@@ -47,13 +47,15 @@ afterEach(() => {
 describe("anonymized boundary refusals", () => {
   test("are built only by the counting constructor", async () => {
     const sources = await productionSources();
-    // A refusal code is only ever the constructor's argument: a file names no
-    // more codes than it builds refusals.
+    // Outside the module that owns the refusals, a refusal code is only ever
+    // the constructor's argument: a file names no more codes than it builds
+    // refusals.
     const namingACodeElsewhere = [...sources]
       .filter(
-        ([, text]) =>
+        ([file, text]) =>
+          file !== REFUSAL_MODULE &&
           [...text.matchAll(REFUSAL_CODE_REFERENCE)].length >
-          [...text.matchAll(REFUSAL_CALL)].length,
+            [...text.matchAll(REFUSAL_CALL)].length,
       )
       .map(([file]) => file);
     expect(namingACodeElsewhere).toEqual([]);

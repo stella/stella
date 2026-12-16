@@ -20,7 +20,6 @@ import {
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { CONNECTOR_TOOL_NAME_REFUSAL_CODE } from "@/api/handlers/chat/anonymization-refusal";
 import {
   createChatAttachmentPart,
   getChatAttachmentUrl,
@@ -111,6 +110,8 @@ const {
   reserveThirdPartyBoundarySourcePlaceholders,
   storedRestorationsOf,
 } = await import("@/api/handlers/chat/third-party-boundary");
+const { createStellaMcpToolSource } =
+  await import("@/api/handlers/chat/tools/external-mcp-tools");
 
 const createBoundary = () => {
   const { scopedDb } = createScopedDbMock({});
@@ -1289,13 +1290,15 @@ describe("chat third-party anonymization boundary", () => {
       participants: ["Jan Novák", "Secret"],
       text: "Secret notes for Jan Novák",
     }));
-    const source = prepareMcpToolSourceForThirdParty({
-      boundary,
-      source: {
-        close: async () => {},
-        tools: async () => [sourceTool],
-      },
-    });
+    const source = (
+      await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source: {
+          close: async () => {},
+          tools: async () => [sourceTool],
+        },
+      })
+    ).unwrap();
     const [preparedTool] = await source.tools();
     const executable = asTestExecutable<unknown, unknown>(preparedTool);
 
@@ -1304,6 +1307,35 @@ describe("chat third-party anonymization boundary", () => {
       participants: ["[PERSON_1]", "[CUSTOM_1]"],
       text: "[CUSTOM_1] notes for [PERSON_1]",
     });
+  });
+
+  test.each([
+    { asks: "by default", listing: undefined, lazy: true },
+    { asks: "lazily", listing: { lazy: true }, lazy: true },
+    { asks: "in full", listing: { lazy: false }, lazy: undefined },
+  ])("lists prepared connector tools $asks", async ({ listing, lazy }) => {
+    const source = (
+      await prepareMcpToolSourceForThirdParty({
+        boundary: createBoundary(),
+        source: createStellaMcpToolSource({
+          closeClients: async () => {},
+          sourceTools: {
+            mcp__test__read: {
+              ...toolDefinition({
+                name: "mcp__test__read",
+                description: "Read the Secret notes.",
+              }).server(async () => undefined),
+              lazy: true,
+            },
+          },
+        }),
+      })
+    ).unwrap();
+
+    const tools = await source.tools(listing);
+    expect(tools).toHaveLength(1);
+    expect(tools.at(0)?.lazy).toBe(lazy);
+    expect(tools.at(0)?.description).toBe("Read the [CUSTOM_1] notes.");
   });
 
   test("reserves static tool metadata in the initial source prepass", async () => {
@@ -1359,13 +1391,15 @@ describe("chat third-party anonymization boundary", () => {
         },
       },
     });
-    const source = prepareMcpToolSourceForThirdParty({
-      boundary,
-      source: {
-        close: async () => {},
-        tools: async () => [sourceTool],
-      },
-    });
+    const source = (
+      await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source: {
+          close: async () => {},
+          tools: async () => [sourceTool],
+        },
+      })
+    ).unwrap();
 
     const [preparedTool] = await source.tools();
     if (!preparedTool) {
@@ -1451,13 +1485,15 @@ describe("chat third-party anonymization boundary", () => {
       },
       type: "object",
     });
-    const source = prepareMcpToolSourceForThirdParty({
-      boundary,
-      source: {
-        close: async () => {},
-        tools: async () => [sourceTool],
-      },
-    });
+    const source = (
+      await prepareMcpToolSourceForThirdParty({
+        boundary,
+        source: {
+          close: async () => {},
+          tools: async () => [sourceTool],
+        },
+      })
+    ).unwrap();
 
     const [preparedTool] = await source.tools();
     if (!preparedTool) {
@@ -1506,7 +1542,7 @@ describe("chat third-party anonymization boundary", () => {
       name: `mcp__crm__${organizationId}`,
       description: "Read a record.",
     }).server(async () => undefined);
-    const source = prepareMcpToolSourceForThirdParty({
+    const prepared = await prepareMcpToolSourceForThirdParty({
       boundary,
       source: {
         close: async () => {},
@@ -1514,8 +1550,8 @@ describe("chat third-party anonymization boundary", () => {
       },
     });
 
-    expect(await rejectionOf(source.tools())).toMatchObject({
-      code: CONNECTOR_TOOL_NAME_REFUSAL_CODE,
+    expect(prepared.isErr() && prepared.error).toMatchObject({
+      code: CHAT_TRANSPORT_ERROR_CODE.connectorToolNameRefusal,
       message:
         "MCP tool names that contain sensitive data cannot cross an anonymized third-party boundary.",
       status: 422,

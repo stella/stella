@@ -193,6 +193,7 @@ const hydrate = async (message: ChatMessage) =>
     messages: [message],
     safeDb,
     sendMode: CHAT_SEND_MODE.rawOverride,
+    sentMessageId: undefined,
     userId: ids.userA1,
     zipNameCodePage: "ibm437",
   });
@@ -241,6 +242,7 @@ describe("chat attachment hydration provenance", () => {
       messages: [message],
       safeDb,
       sendMode: CHAT_SEND_MODE.rawOverride,
+      sentMessageId: undefined,
       userId: ids.userA1,
       zipNameCodePage: "ibm437",
     });
@@ -337,6 +339,7 @@ describe("chat attachment hydration provenance", () => {
           messages: [answerWith(goneFileId), message],
           safeDb,
           sendMode,
+          sentMessageId: undefined,
           userId: ids.userA1,
           zipNameCodePage: "ibm437",
         });

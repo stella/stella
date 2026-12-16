@@ -28,6 +28,7 @@ import {
   CHAT_SEND_MODE,
   CHAT_TRANSPORT_ERROR_CODE,
 } from "@stll/anonymize-chat";
+import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 import {
   AI_FAILURE_CODES,
   CHAT_DECISION_PASSAGE_HREF_PREFIX,
@@ -6582,64 +6583,82 @@ describe("chat stream refs", () => {
 });
 
 describe("chat message hydration", () => {
-  test("refuses stored attachments that cannot be text-hydrated for anonymized third-party sends", async () => {
-    const userFileId = toSafeId<"userFile">(
-      "11111111-1111-4111-8111-111111111111",
-    );
-    const threadId = toSafeId<"chatThread">(
-      "22222222-2222-4222-8222-222222222222",
-    );
-    const userId = toSafeId<"user">("33333333-3333-4333-8333-333333333333");
-    const { safeDb } = createScopedDbMock({
-      query: {
-        userFiles: {
-          findMany: async () => [
-            {
-              extractedText: null,
-              id: userFileId,
-              userId,
-              threadId,
-              fileName: "draft.pdf",
-              mimeType: PDF_MIME_TYPE,
-              s3Key: "user/file",
-            },
-          ],
+  test.each([
+    {
+      holder: "the sent message",
+      code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
+      sentMessageId: "msg_1",
+    },
+    {
+      holder: "a message before the sent one",
+      code: CHAT_TRANSPORT_ERROR_CODE.earlierAttachmentRefusal,
+      sentMessageId: "msg_2",
+    },
+    {
+      holder: "the last user message of a continued or regenerated turn",
+      code: CHAT_TRANSPORT_ERROR_CODE.earlierAttachmentRefusal,
+      sentMessageId: undefined,
+    },
+  ] satisfies {
+    holder: string;
+    code: ChatTransportErrorCode;
+    sentMessageId: string | undefined;
+  }[])(
+    "names an attachment of $holder that cannot be anonymized",
+    async ({ code, sentMessageId }) => {
+      const userFileId = toSafeId<"userFile">(
+        "11111111-1111-4111-8111-111111111111",
+      );
+      const threadId = toSafeId<"chatThread">(
+        "22222222-2222-4222-8222-222222222222",
+      );
+      const userId = toSafeId<"user">("33333333-3333-4333-8333-333333333333");
+      const { safeDb } = createScopedDbMock({
+        query: {
+          userFiles: {
+            findMany: async () => [
+              {
+                extractedText: null,
+                id: userFileId,
+                userId,
+                threadId,
+                fileName: "draft.pdf",
+                mimeType: PDF_MIME_TYPE,
+                s3Key: "user/file",
+              },
+            ],
+          },
         },
-      },
-    });
+      });
 
-    const result = await hydrateMessages({
-      copiesFilesToComputer: false,
-      messages: [
-        {
-          id: "msg_1",
-          role: "user",
-          parts: [
-            createChatAttachmentPart({
-              filename: "draft.pdf",
-              mimeType: PDF_MIME_TYPE,
-              url: toUserFileUrl(userFileId),
-            }),
-          ],
-        },
-      ],
-      safeDb,
-      sendMode: CHAT_SEND_MODE.anonymized,
-      userId,
-      zipNameCodePage: "ibm437",
-    });
+      const result = await hydrateMessages({
+        copiesFilesToComputer: false,
+        messages: [
+          {
+            id: "msg_1",
+            role: "user",
+            parts: [
+              createChatAttachmentPart({
+                filename: "draft.pdf",
+                mimeType: PDF_MIME_TYPE,
+                url: toUserFileUrl(userFileId),
+              }),
+            ],
+          },
+        ],
+        safeDb,
+        sendMode: CHAT_SEND_MODE.anonymized,
+        sentMessageId,
+        userId,
+        zipNameCodePage: "ibm437",
+      });
 
-    expect(Result.isError(result)).toBe(true);
-    if (Result.isOk(result)) {
-      throw new Error("Expected PDF hydration refusal");
-    }
-
-    if (!("status" in result.error)) {
-      throw result.error;
-    }
-
-    expect(result.error.status).toBe(422);
-  });
+      expect(result.isErr() && result.error).toMatchObject({
+        code,
+        status: 422,
+      });
+    },
+  );
 
   test("a PDF for the computer stays out of the messages: the agent reads the copy", async () => {
     const userFileId = toSafeId<"userFile">(
@@ -6684,6 +6703,7 @@ describe("chat message hydration", () => {
       ],
       safeDb,
       sendMode: CHAT_SEND_MODE.rawOverride,
+      sentMessageId: "msg_1",
       userId,
       zipNameCodePage: "ibm437",
     });
