@@ -118,6 +118,8 @@ const applyConnectionEffect = async ({
     case "unchanged":
       return true;
     case "leased": {
+      // Leases are stored from a Date, so both sides hold whole milliseconds.
+      const { expiresAt } = connection;
       const changed = await tx
         .update(mcpUserConnections)
         .set({
@@ -133,7 +135,7 @@ const applyConnectionEffect = async ({
             eq(mcpUserConnections.status, "connected"),
             eq(
               mcpUserConnections.refreshLeaseExpiresAt,
-              sql`${connection.expiresAt.toISOString()}::timestamptz`,
+              sql`${expiresAt.toISOString()}::timestamptz`,
             ),
           ),
         )

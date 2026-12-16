@@ -15,6 +15,11 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  parsePgTimestampCursorValue,
+  pgTimestampCursorBoundary,
+  pgTimestampCursorValue,
+} from "@/api/lib/db-pagination";
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { classifySanctionsIssuer } from "@/api/lib/lists/sanctions/classification";
@@ -33,7 +38,6 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
   isUuidPaginationCursorPart,
-  parseDateTimePaginationCursorPart,
 } from "@/api/lib/pagination";
 import { brandPersistedContactId } from "@/api/lib/safe-id-boundaries";
 
@@ -495,16 +499,16 @@ export const listSanctionsMonitoringEvents = async (
   }: MonitoringPageOptions,
 ) => {
   const position = cursor === undefined ? null : decodePaginationCursor(cursor);
+  const afterTime = parsePgTimestampCursorValue(position?.at(1));
   if (
     cursor !== undefined &&
     (position?.length !== 3 ||
       position.at(0) !== organizationId ||
-      parseDateTimePaginationCursorPart(position.at(1)) === null ||
+      afterTime === null ||
       !isUuidPaginationCursorPart(position.at(2)))
   ) {
     return invalidCursor("contacts.sanctions.events.list");
   }
-  const afterTime = parseDateTimePaginationCursorPart(position?.at(1));
   const afterId = position?.at(2);
   const rows = await tx
     .select({
@@ -514,6 +518,9 @@ export const listSanctionsMonitoringEvents = async (
       sourceEntryId: sanctionsScreeningEvents.sourceEntryId,
       type: sanctionsScreeningEvents.type,
       createdAt: sanctionsScreeningEvents.createdAt,
+      createdAtCursor: pgTimestampCursorValue(
+        sanctionsScreeningEvents.createdAt,
+      ),
     })
     .from(sanctionsScreeningEvents)
     .innerJoin(
@@ -542,7 +549,7 @@ export const listSanctionsMonitoringEvents = async (
           eq(organizationSettings.sanctionsMonitoringMode, "enabled"),
         ),
         typeof afterId === "string" && afterTime !== null
-          ? sql`(${sanctionsScreeningEvents.createdAt}, ${sanctionsScreeningEvents.id}) > (${afterTime.toISOString()}::timestamptz, ${afterId}::uuid)`
+          ? sql`(${sanctionsScreeningEvents.createdAt}, ${sanctionsScreeningEvents.id}) > (${pgTimestampCursorBoundary(afterTime)}, ${afterId}::uuid)`
           : undefined,
       ),
     )
@@ -551,16 +558,14 @@ export const listSanctionsMonitoringEvents = async (
       asc(sanctionsScreeningEvents.id),
     )
     .limit(limit + 1);
-  return Result.ok(
-    createCursorPage({
-      rows,
-      limit,
-      cursorForItem: (row) =>
-        encodePaginationCursor([
-          organizationId,
-          row.createdAt.toISOString(),
-          row.id,
-        ]),
-    }),
-  );
+  const page = createCursorPage({
+    rows,
+    limit,
+    cursorForItem: (row) =>
+      encodePaginationCursor([organizationId, row.createdAtCursor, row.id]),
+  });
+  return Result.ok({
+    ...page,
+    items: page.items.map(({ createdAtCursor: _cursor, ...event }) => event),
+  });
 };

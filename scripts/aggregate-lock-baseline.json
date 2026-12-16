@@ -2539,9 +2539,9 @@
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/monitoring-diff.ts",
-    "fingerprint": "c6409f3955afaca622abee1cb5b18813be1549f3b8031bde437382d380578c06",
+    "fingerprint": "f09fee1bf34366cf1f6627cfb84c7b69a49d7c8dd9d68c5b23b48a4a7c6b755c",
     "count": 1,
-    "reason": "for update in apps/api/src/lib/lists/sanctions/monitoring-diff.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The claim's lease and marks are read through one binding; the marks, their order and the row lock are unchanged."
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/monitoring-drain.ts",

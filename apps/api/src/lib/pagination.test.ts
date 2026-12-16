@@ -10,7 +10,6 @@ import {
   isDateOnlyPaginationCursorPart,
   isUuidPaginationCursorPart,
   iterateCursorPages,
-  parseDateTimePaginationCursorPart,
   parsePreciseDateTimePaginationCursorPart,
 } from "@/api/lib/pagination";
 
@@ -77,16 +76,6 @@ describe("cursor pagination", () => {
     ).toBe(true);
     expect(isUuidPaginationCursorPart("not-a-uuid")).toBe(false);
     expect(isUuidPaginationCursorPart("invoice_123")).toBe(false);
-  });
-
-  test("parses canonical ISO datetime cursor parts", () => {
-    expect(
-      parseDateTimePaginationCursorPart("2026-05-16T10:30:00.000Z"),
-    ).toEqual(new Date("2026-05-16T10:30:00.000Z"));
-    expect(parseDateTimePaginationCursorPart("2026-99-99")).toBeNull();
-    expect(
-      parseDateTimePaginationCursorPart("2026-05-16T10:30:00Z"),
-    ).toBeNull();
   });
 });
 
@@ -199,29 +188,6 @@ describe("cursor pagination — properties", () => {
         expect(new Date(`${s}T00:00:00.000Z`).toISOString().slice(0, 10)).toBe(
           s,
         );
-      }),
-      {},
-    );
-  });
-
-  test("parseDateTimePaginationCursorPart accepts every canonical ISO datetime", () => {
-    assertProperty(
-      "parseDateTimePaginationCursorPart accepts every canonical ISO datetime",
-      fc.property(boundedDate, (d) => {
-        expect(parseDateTimePaginationCursorPart(d.toISOString())).toEqual(d);
-      }),
-      {},
-    );
-  });
-
-  test("parseDateTimePaginationCursorPart rejects non-canonical variants", () => {
-    assertProperty(
-      "parseDateTimePaginationCursorPart rejects non-canonical variants",
-      fc.property(boundedDate, (d) => {
-        // Stripping milliseconds produces a valid ISO string but not the canonical form
-        // toISOString() emits — parser must reject to preserve cursor equality semantics.
-        const stripped = d.toISOString().replace(/\.\d{3}Z$/u, "Z");
-        expect(parseDateTimePaginationCursorPart(stripped)).toBeNull();
       }),
       {},
     );

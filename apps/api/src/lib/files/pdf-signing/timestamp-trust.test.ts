@@ -23,7 +23,7 @@ const keyPool = createTestRsaKeyPool();
 beforeEach(() => keyPool.reset());
 
 const pemOf = (der: Uint8Array) =>
-  `-----BEGIN CERTIFICATE-----\n${Buffer.from(der)
+  `-----BEGIN CERTIFICATE-----\n${der
     .toBase64()
     .replaceAll(/(.{64})/gu, "$1\n")}\n-----END CERTIFICATE-----\n`;
 
