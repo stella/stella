@@ -175,7 +175,6 @@ import {
 import type { ConstantMap } from "@/api/lib/constant-map";
 import {
   CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT,
-  decisionDateNotBeforeFilingYearSql,
   decisionDateWithinBoundsSql,
 } from "@/api/lib/decision-date-bounds-sql";
 import {
@@ -895,7 +894,7 @@ const sitemapPublishedIndexes = (
 ];
 
 const publishedCoverageIndexes = (
-  t: PublishedCourtDateColumns & { sourceId: PgColumn; caseNumber: PgColumn },
+  t: PublishedCourtDateColumns & { sourceId: PgColumn },
 ) => [
   // A source without facet rows still needs exact court counts; cover its
   // published population so that fallback never needs a full-corpus scan.
@@ -903,20 +902,6 @@ const publishedCoverageIndexes = (
     .index("case_law_decisions_source_court_coverage_idx")
     .on(t.sourceId, t.court)
     .where(publishedCaseLawDecisionFor(t)),
-  // No read uses it any more: the coverage page takes its year bounds from
-  // the stored population counts. Declared until the migration that drops it.
-  p
-    .index("case_law_decisions_source_filing_date_coverage_idx")
-    .on(t.sourceId, t.decisionDate, t.id)
-    .where(
-      sql`${publishedCaseLawDecisionFor(t)} AND ${decisionDateNotBeforeFilingYearSql(
-        {
-          date: t.decisionDate,
-          country: t.country,
-          caseNumber: t.caseNumber,
-        },
-      )}`,
-    ),
 ];
 
 /**

@@ -7,3 +7,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- src/db/online-migration-entries/indexes-case-law-decisions-published-flag-walk-idx.ts;
 -- the online phase analyzes the table after building them. This migration
 -- records the schema change and introduces that entry.
+--
+-- It also records the release that retires the filing-date coverage index,
+-- which no reader uses. The online runner drops it with DROP INDEX
+-- CONCURRENTLY (replacements-case-law-filing-date-coverage-index).

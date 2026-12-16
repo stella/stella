@@ -27,7 +27,6 @@
     "case_law_decisions_source_docket_cohort_idx",
     "case_law_decisions_source_fallback_cohort_idx",
     "case_law_decisions_source_fallback_publication_idx",
-    "case_law_decisions_source_filing_date_coverage_idx",
     "case_law_decisions_source_withheld_idx",
     "case_law_decisions_unknown_canary_idx",
     "case_law_decisions_updated_id_idx",
