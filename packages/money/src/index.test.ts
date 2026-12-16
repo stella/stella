@@ -372,8 +372,8 @@ describe("currencyCents() and addCents()", () => {
 });
 
 // Typecheck-only contract: these invalid calls must stay rejected without
-// masquerading as runtime tests.
-const assertAddCentsTypeSafety = (currency: "USD" | "EUR"): void => {
+// masquerading as runtime tests. Exported so the compiler keeps checking it.
+export const assertAddCentsTypeSafety = (currency: "USD" | "EUR"): void => {
   const usd = currencyCents("USD", 100);
   const eur = currencyCents("EUR", 100);
   // @ts-expect-error - currencies differ
@@ -390,8 +390,6 @@ const assertAddCentsTypeSafety = (currency: "USD" | "EUR"): void => {
   // @ts-expect-error - a currency union cannot prove equality
   addCents(unionA, unionB);
 };
-
-void assertAddCentsTypeSafety;
 
 describe("MoneyTotals", () => {
   test("an empty accumulator has no entries", () => {
