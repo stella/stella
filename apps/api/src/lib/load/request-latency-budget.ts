@@ -161,21 +161,22 @@ export const runBeforeAnswerDeadline = <T>(fn: () => T): T => {
 };
 
 /**
- * Run `fn` wanting its answer in hand once `share` of what is left of the
- * budget has passed: optional work stops there (`runBeforeAnswerDeadline`),
- * and the rest of the budget shapes the answer. Outside a scope, `fn` runs as
- * it is.
+ * Run `fn` wanting its answer in hand once `share` of the whole budget has
+ * passed: optional work stops there (`runBeforeAnswerDeadline`), and the rest
+ * of the budget shapes the answer. Shaping an answer takes as long however
+ * late the work was admitted, so the time kept for it is a share of the
+ * call, not of what was left when the work began. Outside a scope, `fn` runs
+ * as it is.
  */
 export const runWithAnswerDeadline = <T>(share: number, fn: () => T): T => {
   const scope = requestLatencyScope.getStore();
   if (scope === undefined) {
     return fn();
   }
-  const now = performance.now();
   return requestLatencyScope.run(
     latencyScope({
       ...scope,
-      answerAtMs: now + Math.max(0, scope.deadlineAtMs - now) * share,
+      answerAtMs: scope.deadlineAtMs - scope.budgetMs * (1 - share),
     }),
     fn,
   );

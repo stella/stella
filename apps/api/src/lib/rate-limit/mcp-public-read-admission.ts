@@ -162,15 +162,27 @@ export const reportPublicReadSlotWait = (waitedMs: number): void => {
 export type PublicReadSlotWait =
   /** Answer the refusal at once. */
   | { type: "none" }
+  /**
+   * A request with no time to wait: answer the refusal at once, and answer
+   * busy should the store not have replied within `withinMs`, the time the
+   * request has left.
+   */
+  | { type: "once"; withinMs: number }
   /** A request waits on it: at most `maxMs`, and not at all behind a full line. */
   | { type: "bounded"; maxMs: number };
 
 const slotWaitBounds = (wait: PublicReadSlotWait, limit: number) => {
   switch (wait.type) {
     case "none":
-      return { maxMs: 0, lineLength: 0 };
+      return { maxMs: 0, lineLength: 0, attemptMs: Number.POSITIVE_INFINITY };
+    case "once":
+      return { maxMs: 0, lineLength: 0, attemptMs: wait.withinMs };
     case "bounded":
-      return { maxMs: wait.maxMs, lineLength: limit * WAITING_READS_PER_SLOT };
+      return {
+        maxMs: wait.maxMs,
+        lineLength: limit * WAITING_READS_PER_SLOT,
+        attemptMs: Number.POSITIVE_INFINITY,
+      };
     default:
       wait satisfies never;
       return panic("Unhandled public-read slot wait");
@@ -218,6 +230,8 @@ type AwaitSlotOptions = {
   /** Give up what `last` left once the store has answered it; not awaited. */
   leaveLine: (last: Promise<StoreReply>) => void;
   maxMs: number;
+  /** How long an attempt without a wait may take before the read is busy. */
+  attemptMs: number;
   timing: AdmissionTiming;
   random: () => number;
   signal: AbortSignal | undefined;
@@ -230,12 +244,13 @@ type AwaitSlotOptions = {
  * its end counts: the read answers busy at the deadline even while an attempt,
  * the first included, is under way, and a slot that attempt still gets is given
  * back, since the time left belongs to the work. Without a wait there is one
- * attempt and no deadline but the command's own.
+ * attempt, which ends at `attemptMs` or the command's own deadline.
  */
 const awaitSlot = async ({
   attempt,
   leaveLine,
   maxMs,
+  attemptMs,
   timing,
   random,
   signal,
@@ -258,17 +273,6 @@ const awaitSlot = async ({
       : ({ type: "refused", refusal } as const);
   };
 
-  if (maxMs <= 0) {
-    const only = readReply(await attempt(0), startedAt);
-    return {
-      slot:
-        only.type === "waiting"
-          ? { type: "refused", refusal: only.refusal }
-          : only,
-      waitedMs: 0,
-    };
-  }
-  const waitEnd = startWaitEnd(startedAt + maxMs, timing, signal);
   // The answer should the store not have said anything by the deadline.
   let refusal = concurrencyBusyError(LINE_PLACE_MS);
   const gaveUp = (last: Promise<StoreReply>) => {
@@ -278,6 +282,29 @@ const awaitSlot = async ({
       waitedMs: timing.now() - startedAt,
     };
   };
+  if (maxMs <= 0) {
+    // A caller that cancels meanwhile is answered with its own reason once
+    // the attempt is decided, as a read that got its slot would be.
+    const attemptEnd = startWaitEnd(startedAt + attemptMs, timing, undefined);
+    try {
+      const last = attempt(0);
+      const reply = await Promise.race([last, attemptEnd.reached]);
+      if (reply === "ended" || attemptEnd.isOver()) {
+        return gaveUp(last);
+      }
+      const only = readReply(reply, startedAt);
+      return {
+        slot:
+          only.type === "waiting"
+            ? { type: "refused", refusal: only.refusal }
+            : only,
+        waitedMs: 0,
+      };
+    } finally {
+      attemptEnd.stop();
+    }
+  }
+  const waitEnd = startWaitEnd(startedAt + maxMs, timing, signal);
   try {
     for (let asked = 1; ; asked += 1) {
       const attemptAt = timing.now();
@@ -390,7 +417,7 @@ export const withMcpPublicReadAdmission = async <T>({
       await releasePlace({ keys, leaseId, redis, redisReady, scheduleTimeout });
     }, "mcp-public-read.acquire-cleanup");
   };
-  const { maxMs, lineLength } = slotWaitBounds(wait, limit);
+  const { maxMs, lineLength, attemptMs } = slotWaitBounds(wait, limit);
   const { slot: acquired, waitedMs } = await awaitSlot({
     attempt: async (placeMs) =>
       await executeAdmissionCommand({
@@ -412,6 +439,7 @@ export const withMcpPublicReadAdmission = async <T>({
       }),
     leaveLine: releaseLeftover,
     maxMs,
+    attemptMs,
     timing,
     random,
     signal,

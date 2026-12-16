@@ -1005,6 +1005,34 @@ describe("a read that finds no free slot", () => {
     expect(slots.leased()).toBe(0);
   });
 
+  test("a request with no time to wait asks once, and answers busy when its time is out", async () => {
+    const { read, advance, slots, started } = setup();
+    const release = slots.holdReplies();
+    const only = read({ limit: 1, wait: { type: "once", withinMs: 50 } });
+    await advance(49);
+    expect(only.state).toEqual({});
+    await advance(1);
+    // Not once the store command's own timeout lets go.
+    expect(only.state).toEqual({ waitedMs: 50, answeredAfterMs: 50 });
+    expect(await only.outcome).toMatchObject(busy);
+    release();
+    await advance(0);
+    expect(slots.leased()).toBe(0);
+    expect(slots.waiting()).toBe(0);
+    expect(started).toEqual([]);
+  });
+
+  test("a request with no time to wait still takes a free slot", async () => {
+    const { read, advance } = setup();
+    const only = read({ limit: 1, wait: { type: "once", withinMs: 50 } });
+    await advance(0);
+    only.finish();
+    expect(await only.outcome).toEqual(
+      Result.ok({ status: "leased", value: only.id }),
+    );
+    expect(only.state.waitedMs).toBe(0);
+  });
+
   test("without a wait the only attempt has the store command's own time", async () => {
     const { read, advance, slots } = setup();
     for (const wait of [

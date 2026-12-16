@@ -332,12 +332,20 @@ describe("the wait for a caller slot", () => {
     expect(maxMs).toBeLessThanOrEqual(10_000);
   });
 
-  test("is nothing once the call's time is spent", () => {
-    expect(
-      runWithinRequestLatencyBudget(
-        { label: "search_case_law", budgetMs: 0 },
-        requestSlotWait,
-      ),
-    ).toEqual({ type: "bounded", maxMs: 0 });
-  });
+  test.each([0, 50, 900])(
+    "is one attempt within the time left, with %d ms left",
+    (budgetMs) => {
+      const clock = spyOn(performance, "now").mockReturnValue(1000);
+      try {
+        expect(
+          runWithinRequestLatencyBudget(
+            { label: "search_case_law", budgetMs },
+            requestSlotWait,
+          ),
+        ).toEqual({ type: "once", withinMs: budgetMs });
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
 });

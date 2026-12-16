@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { sleep } from "@stll/concurrency/sleep";
+import { sleepUntilAborted } from "@stll/concurrency/sleep-until-aborted";
 
 import { LIMITS } from "@/api/lib/limits";
 import { requestStartedAtMs } from "@/api/lib/load/request-latency-budget";
@@ -329,9 +329,9 @@ export const createCorpusSearchAdmission = ({
         result.reason === "busy" &&
         !waitSignal.aborted
       ) {
-        // Not cancelled by the wait limit: the next acquire reports it.
+        // Cut short by the wait limit or a cancel: the next acquire reports it.
         retriedFullQueue = true;
-        await sleep(FULL_QUEUE_RETRY_MS);
+        await sleepUntilAborted(FULL_QUEUE_RETRY_MS, waitSignal);
         result = await budget.acquire(request);
       }
     }

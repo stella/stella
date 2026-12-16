@@ -16,6 +16,7 @@ import {
   runBeforeAnswerDeadline,
   runBeforeRequestDeadline,
   runBoundedRequestStep,
+  runWithAnswerDeadline,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
 
@@ -254,6 +255,35 @@ describe("answer deadline", () => {
       },
     );
   });
+
+  test.each([
+    { startedWorkAtMs: 0, answerMs: 18_000 },
+    // Admitted halfway: the answer is still wanted at 18 s, not at 19 s.
+    { startedWorkAtMs: 10_000, answerMs: 8000 },
+    { startedWorkAtMs: 19_000, answerMs: 0 },
+  ])(
+    "wants the answer at a share of the call, work started at $startedWorkAtMs ms",
+    ({ startedWorkAtMs, answerMs }) => {
+      runWithinRequestLatencyBudget(
+        { label: "search_legislation", budgetMs: 20_000, startedAtMs: 0 },
+        () => {
+          const clock = spyOn(performance, "now").mockReturnValue(
+            startedWorkAtMs,
+          );
+          try {
+            expect(
+              runWithAnswerDeadline(0.9, () => ({
+                answerMs: remainingAnswerTimeMs(),
+                remainingMs: remainingRequestBudgetMs(),
+              })),
+            ).toEqual({ answerMs, remainingMs: 20_000 - startedWorkAtMs });
+          } finally {
+            clock.mockRestore();
+          }
+        },
+      );
+    },
+  );
 
   test("an answer due before the work began is due at its start, never a negative budget", () => {
     // A run that starts after the call that asked for it already answered.

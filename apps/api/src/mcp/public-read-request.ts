@@ -54,18 +54,16 @@ const WAITED_READ_WORK_RESERVE_MS = MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS / 2;
 /**
  * How long a read waits for one of its caller's slots, from the time its call
  * has left: at most half of it, so a read that waited keeps at least as long
- * to run, and never into the reserve its work needs.
+ * to run, and never into the reserve its work needs. A call with no time to
+ * wait asks once, and no longer than the time it has left.
  */
 export const requestSlotWait = (): PublicReadSlotWait => {
   const leftMs =
     remainingRequestBudgetMs() ?? MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS;
-  return {
-    type: "bounded",
-    maxMs: Math.max(
-      0,
-      Math.min(leftMs / 2, leftMs - WAITED_READ_WORK_RESERVE_MS),
-    ),
-  };
+  const maxMs = Math.min(leftMs / 2, leftMs - WAITED_READ_WORK_RESERVE_MS);
+  return maxMs > 0
+    ? { type: "bounded", maxMs }
+    : { type: "once", withinMs: leftMs };
 };
 
 /** What a `busy` answer asks a caller to wait, from the engine's queue. */
