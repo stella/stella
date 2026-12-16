@@ -52,3 +52,12 @@ test("OCR text comes from validated lines of the expected run kind", () => {
     ),
   ).toThrow("Invalid assigned page");
 });
+
+test("a malformed reading reports only a fixed diagnostic", () => {
+  expect(() =>
+    parseAssignedReading(
+      { ...context, reading: { kind: "unexpected" } },
+      native,
+    ),
+  ).toThrow("Invalid assigned reading");
+});

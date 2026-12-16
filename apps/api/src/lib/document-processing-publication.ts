@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -53,7 +53,11 @@ export const parseAssignedReading = (
     kind: Run["kind"];
   },
 ) => {
-  const data = v.parse(envelope, value);
+  const parsed = v.safeParse(envelope, value);
+  if (!parsed.success) {
+    return panic("Invalid assigned reading");
+  }
+  const data = parsed.output;
   if (
     data.runId !== expected.runId ||
     data.claim !== expected.claim ||
@@ -88,7 +92,7 @@ export const stageAssignedReading = async ({
   reading: Reading;
 }) => {
   if (!getContentEncryptionMasterKey()) {
-    return panic("Missing document encryption key");
+    panic("Missing document encryption key");
   }
   const { ciphertext, iv } = await encryptContent(
     run.organizationId,
@@ -160,8 +164,11 @@ export const takeAssignedReading = async (
     Buffer.from(transfer.body, "base64"),
     iv,
   );
-  const value: unknown = JSON.parse(raw);
-  const reading = parseAssignedReading(value, {
+  const decoded = Result.try((): unknown => JSON.parse(raw));
+  if (Result.isError(decoded)) {
+    return panic("Invalid assigned reading");
+  }
+  const reading = parseAssignedReading(decoded.value, {
     runId,
     generation,
     claim: transfer.previous_claim,
