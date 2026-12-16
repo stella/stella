@@ -169,16 +169,21 @@ const applyColorScheme = (scheme: DesktopColorScheme) => {
   restore();
 };
 
+// Reading a computed value makes the browser apply pending style changes now.
+const flushStyles = () => {
+  getComputedStyle(document.documentElement).getPropertyValue("opacity");
+};
+
 const suppressTransitions = () => {
   const style = document.createElement("style");
   style.textContent = "*, *::before, *::after { transition: none !important; }";
   document.head.append(style);
-  void getComputedStyle(document.documentElement).opacity;
+  flushStyles();
   return () => {
     // Commit the themed values while transitions are still suppressed. A
     // requestAnimationFrame callback runs before paint, so removing the style
     // without this second flush can animate the theme change after all.
-    void getComputedStyle(document.documentElement).opacity;
+    flushStyles();
     requestAnimationFrame(() => style.remove());
   };
 };

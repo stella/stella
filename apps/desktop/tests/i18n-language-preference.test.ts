@@ -62,7 +62,7 @@ describe("setPreferredLanguage", () => {
     // type-aware lint; capture the rejection explicitly instead.
     const rejection: unknown = await Promise.allSettled([
       setPreferredLanguage("ar"),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
