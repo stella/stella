@@ -33,11 +33,17 @@ type UnsubscribeOutcome =
  * that opens the link turns nothing off.
  */
 export function UnsubscribePage() {
-  const t = useTranslations("emailUnsubscribe");
-  const rootT = useTranslations();
   const token = useLocation({
     select: (location) => unsubscribeTokenFromHash(location.hash),
   });
+  // Keyed by the link: another link opened in this tab asks again and never
+  // shows the previous link's result.
+  return <UnsubscribeQuestionForLink key={token ?? ""} token={token} />;
+}
+
+const UnsubscribeQuestionForLink = ({ token }: { token: string | null }) => {
+  const t = useTranslations("emailUnsubscribe");
+  const rootT = useTranslations();
   const queryClient = useQueryClient();
   const unsubscribe = useMutation({
     mutationFn: resourceMutation({
@@ -118,7 +124,7 @@ export function UnsubscribePage() {
       }
     />
   );
-}
+};
 
 const UnsubscribeOutcomeScreen = ({
   outcome,

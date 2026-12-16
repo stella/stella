@@ -30,6 +30,7 @@ import {
   deliverNotificationEmail,
 } from "@/api/lib/email/notification-email-worker";
 import type { NotificationEmail } from "@/api/lib/email/notification-email-worker";
+import type { EmailSendOutcome } from "@/api/lib/email/transport";
 import {
   createEmailUnsubscribeToken,
   EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
@@ -153,7 +154,9 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const delivery = () =>
+const ACCEPTED: EmailSendOutcome = { type: "accepted_untracked" };
+
+const delivery = (outcome: EmailSendOutcome = ACCEPTED) =>
   createNotificationEmailDeps(asTestRaw<WorkerDatabase>(testDb), {
     // The application role, so the recipient's row security decides what
     // the email may name.
@@ -164,7 +167,7 @@ const delivery = () =>
     now: () => now,
     sendEmail: async (email) => {
       sent.push(email);
-      return { type: "accepted_untracked" };
+      return outcome;
     },
   });
 
@@ -247,11 +250,14 @@ const assign = async ({
   };
 };
 
-const deliver = async (notificationIds: readonly SafeId<"notification">[]) =>
+const deliver = async (
+  notificationIds: readonly SafeId<"notification">[],
+  outcome?: EmailSendOutcome,
+) =>
   await Promise.all(
     notificationIds.map(
       async (notificationId) =>
-        await deliverNotificationEmail({ notificationId }, delivery()),
+        await deliverNotificationEmail({ notificationId }, delivery(outcome)),
     ),
   );
 
@@ -482,6 +488,16 @@ describe("notification channels", () => {
     ]);
     expect(sent).toEqual([]);
     await resetPreferences();
+  });
+
+  test("an address the transport refuses is recorded as skipped", async () => {
+    await resetPreferences();
+    sent.length = 0;
+    const routed = await assign({ actor: ids.userA1, assignee: ids.userA2 });
+    expect(await deliver(routed.email, { type: "skipped" })).toEqual([
+      { status: "skipped", reason: "suppressed" },
+    ]);
+    expect(sent).toHaveLength(1);
   });
 
   test("a notification read before its email goes out sends nothing", async () => {

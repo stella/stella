@@ -117,9 +117,14 @@ export type NotificationEmailResult =
         | "no_account"
         | "unverified"
         | "turned_off"
-        | "unreadable";
+        | "unreadable"
+        // The transport holds a delivery refusal for the address.
+        | "suppressed";
     }
-  | { status: "sent"; outcome: EmailSendOutcome };
+  | {
+      status: "sent";
+      outcome: Exclude<EmailSendOutcome, { type: "skipped" }>;
+    };
 
 const notificationIdSchema = v.pipe(v.string(), v.uuid());
 
@@ -173,18 +178,18 @@ export const deliverNotificationEmail = async (
     return { status: "skipped", reason: "unreadable" };
   }
   const links = deps.unsubscribeLinks(recipient.userId, visible.kind);
-  return {
-    status: "sent",
-    outcome: await deps.sendEmail({
-      to: account.email,
-      lang: account.locale ?? "en",
-      kind: visible.kind,
-      appUrl,
-      unsubscribeUrl: links.pageUrl,
-      oneClickUnsubscribeUrl: links.oneClickUrl,
-      details: visible.details,
-    }),
-  };
+  const outcome = await deps.sendEmail({
+    to: account.email,
+    lang: account.locale ?? "en",
+    kind: visible.kind,
+    appUrl,
+    unsubscribeUrl: links.pageUrl,
+    oneClickUnsubscribeUrl: links.oneClickUrl,
+    details: visible.details,
+  });
+  return outcome.type === "skipped"
+    ? { status: "skipped", reason: "suppressed" }
+    : { status: "sent", outcome };
 };
 
 class NotificationEmailUnreadableError extends TaggedError(
