@@ -10,6 +10,7 @@ import type {
   SourceTotalBasis,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { storedPublisherRefusalDeadline } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
 import { classifyFailure } from "@stll/errors";
 import { rejectionCause } from "@stll/errors/rejection-cause";
@@ -312,6 +313,8 @@ export type SourceReportedTotal = {
   reportedTotal: number | null;
   reportedTotalAsOf: Date | null;
   reportedTotalOrigin: SourceTotalOrigin | null;
+  /** The source's stored publisher hold, which the poll waits out. */
+  publisherHeldUntilMs?: number | undefined;
 };
 
 /**
@@ -1359,8 +1362,8 @@ export const refreshNextSourceStoredTotal = async (
 /** Every source's reported total, for coverage reporting. */
 export const readSourceReportedTotals = async (
   scopedDb: ScopedDb,
-): Promise<SourceReportedTotal[]> =>
-  await scopedDb(
+): Promise<SourceReportedTotal[]> => {
+  const rows = await scopedDb(
     async (tx) =>
       await tx
         .select({
@@ -1368,11 +1371,19 @@ export const readSourceReportedTotals = async (
           reportedTotal: caseLawSources.reportedTotal,
           reportedTotalAsOf: caseLawSources.reportedTotalAsOf,
           reportedTotalOrigin: caseLawSources.reportedTotalOrigin,
+          config: caseLawSources.config,
         })
         .from(caseLawSources)
         .orderBy(caseLawSources.adapterKey)
         .limit(SOURCE_READ_LIMIT),
   );
+  return rows.map(({ config, ...total }) => {
+    const publisherHeldUntilMs = storedPublisherRefusalDeadline(config);
+    return publisherHeldUntilMs === undefined
+      ? total
+      : { ...total, publisherHeldUntilMs };
+  });
+};
 
 /** Run an operator's count sweep, subject to opt-in for publishers that require it. */
 export const pollActiveSourceTotals = async <T>(

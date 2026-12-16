@@ -49,6 +49,7 @@ import {
 import { isUnusableAnswer } from "@stll/legal-atlas/unusable-answer";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
+import { Temporal } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -5499,6 +5500,8 @@ describe("a listed item whose read stays unavailable", () => {
         const step = stepFailureRun(run, { unusableAnswer: verdictOf(held) });
         run = step.run;
         waits.push(step.delayMs);
+        // The worker waits this long, which outlasts the gate's own cooldown.
+        setSystemTime(Temporal.Now.instant().epochMilliseconds + step.delayMs);
       }
       expect(verdicts).toEqual([...expectedVerdicts]);
       expect(waits).toEqual([...expectedWaits]);

@@ -88,6 +88,8 @@ type SelectDueCountingAdaptersOptions = {
  * A source carrying no row and one never measured are the same case, so both
  * are asked. A date ahead of the clock (a clock that ran backwards, an
  * operator's forward-dated figure) reads as fresh rather than as overdue.
+ *
+ * A source inside its publisher hold is not asked; it stays due.
  */
 export const selectDueCountingAdapters = ({
   adapters,
@@ -96,15 +98,14 @@ export const selectDueCountingAdapters = ({
   staleAfterMs,
   totals,
 }: SelectDueCountingAdaptersOptions): SourceAdapter[] => {
-  const recordedAt = new Map(
-    totals.map(({ adapterKey, reportedTotalAsOf }) => [
-      adapterKey,
-      reportedTotalAsOf,
-    ]),
-  );
+  const totalOf = new Map(totals.map((total) => [total.adapterKey, total]));
 
   return adapters.filter((adapter) => {
-    const recorded = recordedAt.get(adapter.key)?.getTime();
+    const total = totalOf.get(adapter.key);
+    if ((total?.publisherHeldUntilMs ?? 0) > now) {
+      return false;
+    }
+    const recorded = total?.reportedTotalAsOf?.getTime();
     const asked = askedAt.get(adapter.key);
     // The later of the two is what the window runs from: a recorded total
     // proves the publisher answered, an ask proves it was given the chance.

@@ -90,6 +90,7 @@ import {
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import {
+  createPublisherServedReporter,
   extendPublisherRefusalHold,
   publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
@@ -429,22 +430,14 @@ const PAGE_SLOT = {
 
 type PageSlot = (typeof PAGE_SLOT)[keyof typeof PAGE_SLOT];
 
-/**
- * A source declaring a publisher hold is not crawled while the hold runs. An
- * unknown adapter is left to the crawl, which refuses it.
- */
+/** A source is not crawled while its publisher hold runs. */
 const publisherHeldResult = (
   source: PipelineInput["source"],
 ): IngestionPipelineResult | undefined => {
-  const minimumHoldMs = getAdapter(source.adapterKey)?.reconciliation
-    .publisherRefusalHoldMs;
-  const heldUntilMs =
-    minimumHoldMs === undefined
-      ? undefined
-      : publisherRefusalHoldUntil(
-          source.config,
-          Temporal.Now.instant().epochMilliseconds,
-        );
+  const heldUntilMs = publisherRefusalHoldUntil(
+    source.config,
+    Temporal.Now.instant().epochMilliseconds,
+  );
   return heldUntilMs === undefined
     ? undefined
     : {
@@ -515,7 +508,11 @@ const runScopedIngestionPipeline = async ({
   if (!adapter) {
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
-  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  const publisherServed = createPublisherServedReporter({
+    lease: sourceLease,
+    now: () => Temporal.Now.instant().epochMilliseconds,
+    scopedDb,
+  });
 
   const partRetries = crawlPartRetryOwner({
     scopedDb,
@@ -749,14 +746,11 @@ const runScopedIngestionPipeline = async ({
         `Page fetch failed: ${error.message}`,
         cooldownOf(error),
       );
-      if (
-        minimumHoldMs !== undefined &&
-        pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-      ) {
+      if (pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
         await extendPublisherRefusalHold({
           error,
           lease: sourceLease,
-          minimumHoldMs,
+          minimumHoldMs: adapter.reconciliation.publisherRefusalHoldMs,
           nowMs: Temporal.Now.instant().epochMilliseconds,
           scopedDb,
         });
@@ -784,6 +778,7 @@ const runScopedIngestionPipeline = async ({
         ),
       } as const;
     }
+    await publisherServed();
     return observedPageResult.value;
   };
 

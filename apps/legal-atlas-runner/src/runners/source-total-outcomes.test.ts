@@ -223,6 +223,23 @@ describe("selectDueCountingAdapters freshness window", () => {
     ).toEqual([]);
   });
 
+  test.each([
+    ["inside its publisher hold is not asked", NOW + 1, []],
+    ["whose hold has passed is asked", NOW, [ADAPTER_KEYS.PL_SN]],
+  ])("a source %s", (_case, publisherHeldUntilMs, asked) => {
+    expect(
+      selectDueCountingAdapters({
+        adapters: [adapter(ADAPTER_KEYS.PL_SN)],
+        askedAt: NEVER_ASKED,
+        now: NOW,
+        staleAfterMs: SOURCE_TOTAL_STALE_AFTER_MS,
+        totals: [
+          { ...recorded(ADAPTER_KEYS.PL_SN, null), publisherHeldUntilMs },
+        ],
+      }).map(({ key }) => key),
+    ).toEqual(asked);
+  });
+
   test("a total dated ahead of the clock reads as fresh, not overdue", () => {
     expect(
       selectDueCountingAdapters({

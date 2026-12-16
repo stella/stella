@@ -1744,7 +1744,11 @@ export type ReconciliationRevisionCompatibility = {
 export type SourceReconciliation = SourceSliceWalk & {
   /** Present where rows stored without a listing can be upgraded from it. */
   recapture?: SourceRecapture | undefined;
-  /** Minimum source-wide pause after a publisher refusal, shared with the crawl. */
+  /**
+   * A fixed minimum for this source's pause after a publisher refusal, shared
+   * with the crawl. Without it the pause doubles from 15 minutes to 6 hours.
+   * Declaring one also routes standalone probes through the stored hold.
+   */
   publisherRefusalHoldMs?: number | undefined;
   /**
    * Per-record content/identity signal, excluding listing coordinates and corpus-wide revisions.

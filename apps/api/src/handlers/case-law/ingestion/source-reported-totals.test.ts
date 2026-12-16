@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+
 import { databaseRelations } from "@/api/db/database-relations";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -75,6 +77,24 @@ test("a set lands as the whole trio and reads back", async () => {
     reportedTotal: 903_412,
     reportedTotalAsOf: asOf,
     reportedTotalOrigin: SOURCE_TOTAL_ORIGIN.OPERATOR,
+  });
+});
+
+test("a held source states the deadline its total waits for", async () => {
+  const adapterKey = await seedSource();
+  const publisherHeldUntilMs = Date.UTC(2026, 7, 12);
+  await db
+    .update(caseLawSources)
+    .set({ config: { [PUBLISHER_REFUSAL_UNTIL]: publisherHeldUntilMs } })
+    .where(eq(caseLawSources.adapterKey, adapterKey));
+
+  const rows = await readSourceReportedTotals(scopedDb);
+  expect(rows.find((row) => row.adapterKey === adapterKey)).toEqual({
+    adapterKey,
+    reportedTotal: null,
+    reportedTotalAsOf: null,
+    reportedTotalOrigin: null,
+    publisherHeldUntilMs,
   });
 });
 
