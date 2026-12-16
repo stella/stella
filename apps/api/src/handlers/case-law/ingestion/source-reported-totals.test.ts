@@ -2,7 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 
 import { databaseRelations } from "@/api/db/database-relations";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -16,6 +18,7 @@ import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
+  holdSourceRefusedTotal,
   readSourceReportedTotals,
   setSourceReportedTotal,
   SourceReportedTotalError,
@@ -96,6 +99,30 @@ test("a held source states the deadline its total waits for", async () => {
     reportedTotalOrigin: null,
     publisherHeldUntilMs,
   });
+});
+
+test("a refused count holds its source, and no other", async () => {
+  const adapterKey = await seedSource();
+  const other = await seedSource();
+  const nowMs = Date.UTC(2026, 7, 12);
+  const error = await publisherSourceRefusalError({
+    adapterKey: ADAPTER_KEYS.CZ_US,
+    message: "Count refused",
+  });
+
+  await holdSourceRefusedTotal({ scopedDb, adapterKey, error, nowMs });
+  await holdSourceRefusedTotal({
+    scopedDb,
+    adapterKey: "no-such-source",
+    error,
+    nowMs,
+  });
+
+  const rows = await readSourceReportedTotals(scopedDb);
+  const heldUntil = (key: string) =>
+    rows.find((row) => row.adapterKey === key)?.publisherHeldUntilMs;
+  expect(heldUntil(adapterKey)).toBe(nowMs + 15 * 60_000);
+  expect(heldUntil(other)).toBeUndefined();
 });
 
 test("a later set replaces every member, origin included", async () => {

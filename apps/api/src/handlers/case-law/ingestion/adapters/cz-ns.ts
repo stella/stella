@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Domino readers preserve the accepted listing and document parsers while holding rows on unread pages.
 // parser-output-unchanged: [cz-ns] Empty-view refusal preserves accepted listing rows.
 // parser-output-unchanged: [cz-ns] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2190,14 +2191,23 @@ export const czNsAdapter = defineSourceAdapter({
       });
       if (read.type !== "present") {
         return read.type === "unavailable" && read.cause.kind === "thrown"
-          ? { type: "probe-failed", errorTag: errorTag(read.cause.error) }
-          : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+          ? sourceTotalProbeFailed(errorTag(read.cause.error), read.cause.error)
+          : sourceTotalProbeFailed(
+              SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+              unreadPublisherError({
+                outcome: read,
+                message: "Total request failed",
+                adapterKey: ADAPTER_KEYS.CZ_NS,
+                cursor: null,
+              }),
+            );
       }
 
       const text = await readPageResponseText(read.value, signal);
       if (text.type !== "present") {
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          null,
         );
       }
       const context = { adapterKey: ADAPTER_KEYS.CZ_NS, cursor: null };
@@ -2223,9 +2233,10 @@ export const czNsAdapter = defineSourceAdapter({
             count.error.stopKind === "publisher_refusal"
               ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
               : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            count.error,
           );
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return sourceTotalProbeFailed(errorTag(error), error);
     }
   },
 

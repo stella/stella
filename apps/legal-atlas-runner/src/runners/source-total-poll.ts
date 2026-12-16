@@ -26,10 +26,11 @@ import { panic } from "better-result";
 
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
-import type {
-  SourceAdapter,
-  SourceTotalBasis,
-  SourceTotalCount,
+import {
+  type SourceAdapter,
+  type SourceTotalBasis,
+  type SourceTotalCount,
+  sourceTotalProbeFailed,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
@@ -128,6 +129,12 @@ export const probeSourceTotalUnderPublisherHold = async ({
 export type SourceTotalPollOptions = {
   adapters: readonly SourceAdapter[];
   /** Stops the sweep without abandoning the probe already in flight. */
+  /** Starts the stored hold of a source that refused its count. */
+  holdRefusedSource: (options: {
+    adapterKey: SourceAdapter["key"];
+    error: Error;
+    nowMs: number;
+  }) => Promise<void>;
   isDraining: () => boolean;
   now: () => number;
   /** Null defers the probe without recording an ask. */
@@ -165,6 +172,7 @@ type SettledSourceTotal = {
 
 type ProbeSourceTotalOptions = {
   adapter: SourceAdapter;
+  holdRefusedSource: SourceTotalPollOptions["holdRefusedSource"];
   probeHeldTotal: SourceTotalPollOptions["probeHeldTotal"];
   markAsked: () => void;
   timeoutMs: number;
@@ -183,6 +191,7 @@ type SourceTotalProbeResult =
  */
 const probeSourceTotal = async ({
   adapter,
+  holdRefusedSource,
   markAsked,
   probeHeldTotal,
   timeoutMs,
@@ -209,7 +218,20 @@ const probeSourceTotal = async ({
     if (probeState.answeredAt === undefined) {
       return { type: "admission-failed", errorTag: tag };
     }
-    count = { type: "probe-failed", errorTag: tag };
+    count = sourceTotalProbeFailed(tag, error);
+  }
+  // A leased probe has stored its own hold already.
+  if (
+    minimumHoldMs === undefined &&
+    count?.type === "probe-failed" &&
+    count.refusal !== undefined
+  ) {
+    const error = count.refusal;
+    try {
+      await holdRefusedSource({ adapterKey: adapter.key, error, nowMs: now() });
+    } catch (holdError) {
+      count = sourceTotalProbeFailed(errorTag(holdError), holdError);
+    }
   }
   return count === null
     ? null
@@ -326,6 +348,7 @@ type SweepOptions = Omit<SourceTotalPollOptions, "report" | "sleep"> & {
 const sweepSourceTotals = async ({
   adapters,
   askedAt,
+  holdRefusedSource,
   isDraining,
   now,
   probeHeldTotal,
@@ -366,6 +389,7 @@ const sweepSourceTotals = async ({
         async (adapter) =>
           await probeSourceTotal({
             adapter,
+            holdRefusedSource,
             markAsked: () => {
               askedAt.set(adapter.key, askedAtSweepStart);
             },
@@ -422,6 +446,7 @@ const sweepSourceTotals = async ({
  */
 export const runSourceTotalPoll = async ({
   adapters,
+  holdRefusedSource,
   isDraining,
   now,
   probeHeldTotal,
@@ -440,6 +465,7 @@ export const runSourceTotalPoll = async ({
     const summary = await sweepSourceTotals({
       adapters,
       askedAt,
+      holdRefusedSource,
       isDraining,
       now,
       probeHeldTotal,

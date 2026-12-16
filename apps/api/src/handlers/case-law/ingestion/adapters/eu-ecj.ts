@@ -1,3 +1,4 @@
+// parser-output-unchanged: [eu-ecj] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [eu-ecj] notice fields already kept in the stored notice are declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [eu-ecj] Buffer.byteLength preserves exact UTF-8 byte length calculation; parser output is unchanged.
@@ -5211,6 +5212,7 @@ export const euEcjAdapter = defineSourceAdapter({
           "User-Agent": INGESTION_USER_AGENT,
         },
         body: new URLSearchParams({ query: ECJ_TOTAL_COUNT_QUERY }).toString(),
+        refusalScope: "source",
       });
       const outcome =
         response.type === "present"
@@ -5218,8 +5220,19 @@ export const euEcjAdapter = defineSourceAdapter({
           : response;
       if (outcome.type !== "present") {
         return outcome.type === "unavailable" && outcome.cause.kind === "thrown"
-          ? { type: "probe-failed", errorTag: errorTag(outcome.cause.error) }
-          : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+          ? sourceTotalProbeFailed(
+              errorTag(outcome.cause.error),
+              outcome.cause.error,
+            )
+          : sourceTotalProbeFailed(
+              SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+              unreadPublisherError({
+                outcome,
+                message: "Total request failed",
+                adapterKey: ADAPTER_KEYS.EU_ECJ,
+                cursor: null,
+              }),
+            );
       }
       const context = { adapterKey: ADAPTER_KEYS.EU_ECJ, cursor: null };
       const total = await settleCheckedPublisherPage(
@@ -5239,9 +5252,10 @@ export const euEcjAdapter = defineSourceAdapter({
             total.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
               ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
               : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            total.error,
           );
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return sourceTotalProbeFailed(errorTag(error), error);
     }
   },
 

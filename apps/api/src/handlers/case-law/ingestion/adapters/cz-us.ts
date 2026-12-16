@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-us] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
 // parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
@@ -3256,7 +3257,10 @@ export const czUsAdapter = defineSourceAdapter({
         signal,
       });
       if (!first.ok) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          null,
+        );
       }
       const cookies = first.headers
         .getSetCookie()
@@ -3278,6 +3282,7 @@ export const czUsAdapter = defineSourceAdapter({
       if (viewState === null || validation === null) {
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          null,
         );
       }
       const form = new URLSearchParams({
@@ -3302,7 +3307,10 @@ export const czUsAdapter = defineSourceAdapter({
         body: form.toString(),
       });
       if (submit.status !== 302 && !submit.ok) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          null,
+        );
       }
       const results = await nalusResponse(RESULTS_URL, {
         fetchStage: "listing",
@@ -3310,16 +3318,22 @@ export const czUsAdapter = defineSourceAdapter({
         headers: { Cookie: cookies },
       });
       if (!results.ok) {
-        return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+        return sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          null,
+        );
       }
       const total = /z celkem (?<n>\d+)/u.exec(
         await readNalusResponseText(results, "source total results"),
       )?.groups?.["n"];
       return total === undefined
-        ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
+        ? sourceTotalProbeFailed(
+            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            null,
+          )
         : sourceTotalRead(Number.parseInt(total, 10));
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return sourceTotalProbeFailed(errorTag(error), error);
     }
   },
 

@@ -66,6 +66,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
+  holdSourceRefusedTotal,
   readSourceReportedTotals,
   recordSourceReportedTotalUnreadable,
   runSourceStoredTotalMaintenanceTurn,
@@ -1758,6 +1759,8 @@ export const runCaseLawIngest = async (
 
     await runSourceTotalPoll({
       adapters: pollableAdapters,
+      holdRefusedSource: async (refused) =>
+        await holdSourceRefusedTotal({ scopedDb: ingestionDb, ...refused }),
       isDraining,
       now,
       probeHeldTotal: async (adapterKey, minimumHoldMs, probe) => {

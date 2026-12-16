@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-nss] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [cz-nss] extracted cz-nss helpers and metadata-url modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Rich document checks and held-row checkpoints leave parsed document fields unchanged.
@@ -3969,8 +3970,16 @@ export const czNssAdapter = defineSourceAdapter({
 
       if (read.type !== "present") {
         return read.type === "unavailable" && read.cause.kind === "thrown"
-          ? { type: "probe-failed", errorTag: errorTag(read.cause.error) }
-          : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+          ? sourceTotalProbeFailed(errorTag(read.cause.error), read.cause.error)
+          : sourceTotalProbeFailed(
+              SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+              unreadPublisherError({
+                outcome: read,
+                message: "Total request failed",
+                adapterKey: ADAPTER_KEYS.CZ_NSS,
+                cursor: null,
+              }),
+            );
       }
 
       // A zero here is not a corpus of nothing; it is a search that did not
@@ -3980,6 +3989,7 @@ export const czNssAdapter = defineSourceAdapter({
       if (text.type !== "present") {
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          null,
         );
       }
       const context = { adapterKey: ADAPTER_KEYS.CZ_NSS, cursor: null };
@@ -4005,9 +4015,10 @@ export const czNssAdapter = defineSourceAdapter({
             count.error.stopKind === "publisher_refusal"
               ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
               : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            count.error,
           );
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return sourceTotalProbeFailed(errorTag(error), error);
     }
   },
 

@@ -1338,7 +1338,9 @@ describe("the crawl keeps a refused row as its listing", () => {
         return await Promise.resolve(
           new Response(
             input === appellate.odkaz ? "<html>maintenance</html>" : listing,
-            { headers: { "Content-Type": "application/json" } },
+            {
+              headers: { "Content-Type": "application/json" },
+            },
           ),
         );
       }),
@@ -1920,7 +1922,10 @@ describe("a failed publisher read is never built", () => {
       });
       expect(
         await fetchCzRegionalAffectingDocs(CHAIN_DOCUMENT_ID),
-      ).toMatchObject({ type: "refused", scope: "part" });
+      ).toMatchObject({
+        type: "refused",
+        scope: "part",
+      });
     },
   );
 
@@ -1941,7 +1946,9 @@ describe("a failed publisher read is never built", () => {
       ),
     );
     expect(await fetchCzRegionalAffectingDocs(CHAIN_DOCUMENT_ID)).toMatchObject(
-      { type: "unavailable" },
+      {
+        type: "unavailable",
+      },
     );
 
     testFetchState.set(
@@ -1950,7 +1957,9 @@ describe("a failed publisher read is never built", () => {
       ),
     );
     expect(await fetchCzRegionalAffectingDocs(CHAIN_DOCUMENT_ID)).toMatchObject(
-      { type: "unavailable" },
+      {
+        type: "unavailable",
+      },
     );
   });
 
@@ -2009,7 +2018,7 @@ describe("a failed publisher read is never built", () => {
       });
       expect(
         await czRegionalAdapter.getTotalCount(new AbortController().signal),
-      ).toEqual({
+      ).toMatchObject({
         type: "probe-failed",
         errorTag: COUNT_FAULT_TAG[fault],
       });
@@ -2040,9 +2049,10 @@ describe("a failed publisher read is never built", () => {
           new AbortController().signal,
         );
         if (walk === "refused") {
-          expect(total).toEqual({
+          expect(total).toMatchObject({
             type: "probe-failed",
             errorTag: SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+            refusal: { stopKind: "publisher_refusal" },
           });
           expect(years).toEqual(["/opendata/2020", "/opendata/2021"]);
         } else {

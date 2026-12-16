@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-courts] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: The shared SAOS search check returns the same valid JSON records and counts.
 // parser-output-unchanged: Typed dump validation keeps the same items and item parser.
@@ -2715,6 +2716,7 @@ export const plCourtsAdapter = defineSourceAdapter({
         }).toString()}`,
         {
           fetchStage: "listing",
+          refusalScope: "source",
           adapterKey: ADAPTER_KEYS.PL_COURTS,
           signal,
           timeoutMs: ADAPTER_TIMEOUT.LIST,
@@ -2727,8 +2729,19 @@ export const plCourtsAdapter = defineSourceAdapter({
 
       if (outcome.type !== "present") {
         return outcome.type === "unavailable" && outcome.cause.kind === "thrown"
-          ? { type: "probe-failed", errorTag: errorTag(outcome.cause.error) }
-          : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+          ? sourceTotalProbeFailed(
+              errorTag(outcome.cause.error),
+              outcome.cause.error,
+            )
+          : sourceTotalProbeFailed(
+              SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+              unreadPublisherError({
+                outcome,
+                message: "Total request failed",
+                adapterKey: ADAPTER_KEYS.PL_COURTS,
+                cursor: null,
+              }),
+            );
       }
       const checked = await readSaosSearchPage<number>({
         response: outcome.value,
@@ -2750,11 +2763,12 @@ export const plCourtsAdapter = defineSourceAdapter({
           checked.error.classification === "refusal"
             ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
             : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          checked.error,
         );
       }
       return sourceTotalRead(checked.value);
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return sourceTotalProbeFailed(errorTag(error), error);
     }
   },
 

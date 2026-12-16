@@ -1400,6 +1400,47 @@ export const pollActiveSourceTotals = async <T>(
   return await Promise.all(pending);
 };
 
+/**
+ * Hold a source that refused its count, under its row alone: the poll asks
+ * most publishers without the ingestion lease. A key no source carries holds
+ * nothing.
+ */
+export const holdSourceRefusedTotal = async ({
+  adapterKey,
+  error,
+  nowMs,
+  scopedDb,
+}: {
+  adapterKey: string;
+  error: Error;
+  nowMs: number;
+  scopedDb: ScopedDb;
+}): Promise<void> => {
+  const source = (
+    await scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            id: caseLawSources.id,
+            adapterKey: caseLawSources.adapterKey,
+          })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, adapterKey))
+          .limit(1),
+    )
+  ).at(0);
+  if (source === undefined) {
+    return;
+  }
+  await extendPublisherRefusalHold({
+    error,
+    source,
+    minimumHoldMs: undefined,
+    nowMs,
+    scopedDb,
+  });
+};
+
 export type SourceTotalProbeLease = Pick<
   CaseLawSourceIngestionLease,
   "beforeRemoteEffect"

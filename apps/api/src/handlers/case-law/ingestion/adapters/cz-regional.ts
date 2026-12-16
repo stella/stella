@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-regional] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: Annual count validation and sequencing do not change document parsing.
 // parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
@@ -2901,14 +2902,26 @@ export const czRegionalAdapter = defineSourceAdapter({
         });
         if (read.type !== "present") {
           return read.type === "unavailable" && read.cause.kind === "thrown"
-            ? { type: "probe-failed", errorTag: errorTag(read.cause.error) }
-            : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+            ? sourceTotalProbeFailed(
+                errorTag(read.cause.error),
+                read.cause.error,
+              )
+            : sourceTotalProbeFailed(
+                SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+                unreadPublisherError({
+                  outcome: read,
+                  message: "Total request failed",
+                  adapterKey: context.adapterKey,
+                  cursor: null,
+                }),
+              );
         }
         // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- reads the body of the gated year response above before advancing
         const text = await readPageResponseText(read.value, signal);
         if (text.type !== "present") {
           return sourceTotalProbeFailed(
             SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            null,
           );
         }
         const checked = readPublisherTextPage<number>({
@@ -2944,13 +2957,14 @@ export const czRegionalAdapter = defineSourceAdapter({
               settled.error.classification === "refusal"
               ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
               : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+            settled.error,
           );
         }
         total += settled.value;
       }
       return sourceTotalRead(total);
     } catch (error) {
-      return { type: "probe-failed", errorTag: errorTag(error) };
+      return sourceTotalProbeFailed(errorTag(error), error);
     }
   },
 
