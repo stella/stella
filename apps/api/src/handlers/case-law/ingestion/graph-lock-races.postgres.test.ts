@@ -1679,66 +1679,75 @@ if (!databaseUrl || !enabled) {
 
     // A run loads its rules once. A rule retired while it works must not be
     // named by a label that the retirement's sweep has already passed.
+    // Production retires the rule and commits before the sweep runs; here both
+    // share actor `b` under the shared graph gate so the row lock on the rule
+    // is what orders them rather than the exclusive graph gate.
     // timeout: Ten schedules that wait on each other's row locks.
     test("a retired rule's verdict never outlives the sweep that follows it", async () => {
       let fixture: RuleVerdictFixture | undefined;
       let applied: number | undefined;
       const current = () => fixture ?? panic("Rule verdict fixture unset");
-      const results = await withInterleaving({
-        databaseUrl,
-        reset: async () => {
-          applied = undefined;
-          fixture = await ruleVerdictFixture();
-        },
-        a: {
-          steps: [
-            {
-              name: "persist",
-              run: async (tx) => {
-                ({ applied } = await persistRuleVerdict(tx, current()));
-              },
+      const results = await withGraphGate(
+        "shared",
+        async () =>
+          await withInterleaving({
+            databaseUrl,
+            reset: async () => {
+              applied = undefined;
+              fixture = await ruleVerdictFixture();
             },
-          ],
-        },
-        b: {
-          steps: [
-            {
-              name: "retire",
-              run: async (tx) =>
-                await tx
-                  .update(caseLawPolarityRules)
-                  .set({ source: RULE_SOURCE.RETIRED })
-                  .where(eq(caseLawPolarityRules.id, current().ruleId)),
+            a: {
+              steps: [
+                {
+                  name: "persist",
+                  run: async (tx) => {
+                    ({ applied } = await persistRuleVerdict(tx, current()));
+                  },
+                },
+              ],
             },
-            {
-              name: "sweep",
-              run: async (tx) =>
-                await resetRetiredRuleVerdicts(
-                  { transaction: async (run) => await run(tx) },
-                  [current().ruleId],
-                ),
+            b: {
+              steps: [
+                {
+                  name: "retire",
+                  run: async (tx) =>
+                    await tx
+                      .update(caseLawPolarityRules)
+                      .set({ source: RULE_SOURCE.RETIRED })
+                      .where(eq(caseLawPolarityRules.id, current().ruleId)),
+                },
+                {
+                  name: "sweep",
+                  run: async (tx) =>
+                    await resetRetiredRuleVerdicts(
+                      { transaction: async (run) => await run(tx) },
+                      [current().ruleId],
+                    ),
+                },
+              ],
             },
-          ],
-        },
-        readState: async () => ({
-          applied,
-          ruleId: (
-            await db
-              .select({ ruleId: caseLawCitations.polarityRuleId })
-              .from(caseLawCitations)
-              .where(eq(caseLawCitations.id, current().citationId))
-          ).at(0)?.ruleId,
-        }),
-        invariant: (result) => {
-          committedBoth(result);
-          expect(result.state).toEqual({
-            applied:
-              serializedFirst(result, "a.persist", "b.retire") === "a" ? 1 : 0,
-            ruleId: null,
-          });
-        },
-        timeoutMs: 20_000,
-      });
+            readState: async () => ({
+              applied,
+              ruleId: (
+                await db
+                  .select({ ruleId: caseLawCitations.polarityRuleId })
+                  .from(caseLawCitations)
+                  .where(eq(caseLawCitations.id, current().citationId))
+              ).at(0)?.ruleId,
+            }),
+            invariant: (result) => {
+              committedBoth(result);
+              expect(result.state).toEqual({
+                applied:
+                  serializedFirst(result, "a.persist", "b.retire") === "a"
+                    ? 1
+                    : 0,
+                ruleId: null,
+              });
+            },
+            timeoutMs: 20_000,
+          }),
+      );
       expect(results).toHaveLength(10);
     }, 120_000);
 
