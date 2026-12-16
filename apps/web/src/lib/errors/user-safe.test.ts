@@ -61,15 +61,48 @@ test("a transport failure caught the same way keeps the caller's fallback", asyn
   expect(userErrorFromThrown(result.error, FALLBACK)).toBe(FALLBACK);
 });
 
-test("a refused connector client registration names who can fix it", () => {
-  const error = toAPIError({
+test.each([
+  {
     status: 409,
-    value: {
-      code: "mcp_oauth_registration_refused",
-      message: "Server wording",
-    },
+    code: "mcp_oauth_registration_refused",
+    message: en.errors.apiCodes.mcpOAuthRegistrationRefused,
+  },
+  {
+    status: 409,
+    code: "mcp_oauth_redirect_uri_refused",
+    message: en.errors.apiCodes.mcpOAuthRedirectUriRefused,
+  },
+  {
+    status: 409,
+    code: "mcp_oauth_client_auth_unsupported",
+    message: en.errors.apiCodes.mcpOAuthClientAuthUnsupported,
+  },
+  {
+    status: 409,
+    code: "mcp_oauth_code_grant_unsupported",
+    message: en.errors.apiCodes.mcpOAuthCodeGrantUnsupported,
+  },
+  {
+    status: 502,
+    code: "mcp_oauth_client_metadata_rejected",
+    message: en.errors.apiCodes.mcpOAuthClientMetadataRejected,
+  },
+  {
+    status: 502,
+    code: "mcp_oauth_registration_unusable",
+    message: en.errors.apiCodes.mcpOAuthRegistrationAnswerUnusable,
+  },
+  {
+    status: 502,
+    code: "mcp_oauth_binding_invalid",
+    message: en.errors.apiCodes.mcpAuthorizationApprovalRequired,
+  },
+  // An outage keeps the caller's wording, which says to try again.
+  { status: 502, code: "upstream_unavailable", message: FALLBACK },
+])("a failed connector registration says what to do: $code", (failure) => {
+  const error = toAPIError({
+    status: failure.status,
+    value: { code: failure.code, message: "Server wording" },
   });
-  expect(userErrorFromThrown(error, FALLBACK)).toBe(
-    en.errors.apiCodes.mcpOAuthRegistrationRefused,
-  );
+  expect(userErrorFromThrown(error, FALLBACK)).toBe(failure.message);
 });

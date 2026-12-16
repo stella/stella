@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -19,12 +19,18 @@ import {
   getMcpClientMetadataDocumentUrl,
   getMcpOAuthRedirectUri,
   getOAuthEndpointOrigins,
+  MCP_OAUTH_CLIENT_AUTH_UNSUPPORTED_CODE,
+  MCP_OAUTH_CLIENT_METADATA_REJECTED_CODE,
+  MCP_OAUTH_CODE_GRANT_UNSUPPORTED_CODE,
   MCP_OAUTH_INVALID_GRANT_CODE,
+  MCP_OAUTH_REDIRECT_URI_REFUSED_CODE,
   MCP_OAUTH_REFRESH_REFUSED_CODE,
   MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+  MCP_OAUTH_REGISTRATION_UNUSABLE_CODE,
   oauthDomainsMatch,
   refreshOAuthToken,
   registerOAuthClient,
+  revokeOAuthToken,
   tokenExpiresAt,
   validateApprovedOAuthIssuer,
 } from "@/api/lib/mcp-upstream/oauth";
@@ -39,6 +45,8 @@ import {
 } from "@/api/lib/mcp-upstream/url-safety";
 import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { SENSITIVE_LOG_ATTRIBUTE_KEY_PATTERN } from "@/api/lib/observability/log-attribute-policy";
+import { logger } from "@/api/lib/observability/logger";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -501,6 +509,8 @@ describe("upstream metadata binding", () => {
 });
 
 test("classifies refresh outcomes from the token endpoint", async () => {
+  // A description longer than any excerpt, ahead of the name it must not hide.
+  const errorDescription = "d".repeat(2000);
   for (const [status, error, code] of [
     [400, "invalid_grant", MCP_OAUTH_INVALID_GRANT_CODE],
     [503, "temporarily_unavailable", "upstream_unavailable"],
@@ -528,7 +538,9 @@ test("classifies refresh outcomes from the token endpoint", async () => {
         ...transport.dependencies,
         safeOutboundFetchBytes: async () =>
           Result.ok({
-            body: new TextEncoder().encode(JSON.stringify({ error })).buffer,
+            body: new TextEncoder().encode(
+              JSON.stringify({ error_description: errorDescription, error }),
+            ).buffer,
             headers: new Headers(),
             ok: status < 400,
             status,
@@ -548,6 +560,11 @@ test("classifies refresh outcomes from the token endpoint", async () => {
     }
   }
 });
+
+type UpstreamCall = (
+  status: number,
+  body: string,
+) => Promise<Result<unknown, HandlerError>>;
 
 describe("a third party's answer at its OAuth endpoints", () => {
   const answering = (status: number, body: string) => ({
@@ -574,23 +591,16 @@ describe("a third party's answer at its OAuth endpoints", () => {
   const register = async (
     status: number,
     body: string,
-  ): Promise<Result<unknown, HandlerError<409 | 502>>> => {
-    const metadata = await dynamicClientMetadata();
-    return await registerOAuthClient({
-      metadata: {
-        ...metadata,
-        authorizationServer: {
-          ...metadata.authorizationServer,
-          registration_endpoint: `${issuer}/register`,
-        },
-      },
+  ): Promise<Result<unknown, HandlerError<409 | 502>>> =>
+    await registerOAuthClient({
+      metadata: await dynamicClientMetadata(),
       permit: outboundPermit,
       dependencies: answering(status, body),
       connectorSlug: "example",
       redirectUri: "https://app.example.com/callback",
+      registrationEndpoint: `${issuer}/register`,
       requestedScopes: [],
     });
-  };
   const exchange = async (
     status: number,
     body: string,
@@ -619,15 +629,53 @@ describe("a third party's answer at its OAuth endpoints", () => {
     });
   });
 
-  for (const [status, body] of [
-    [400, '{"error":"unapproved_software_statement"}'],
-    [400, '{"error":"invalid_software_statement"}'],
-    [400, '{"error":"temporarily_closed"}'],
-    [400, "not json"],
-    [401, '{"error":"invalid_token"}'],
-    [403, ""],
+  const refused = {
+    status: 409,
+    code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+    grade: "client",
+  } as const;
+  const redirectRefused = {
+    status: 409,
+    code: MCP_OAUTH_REDIRECT_URI_REFUSED_CODE,
+    grade: "client",
+  } as const;
+  const metadataRejected = {
+    status: 502,
+    code: MCP_OAUTH_CLIENT_METADATA_REJECTED_CODE,
+    grade: "defect",
+  } as const;
+  const unavailable = {
+    status: 502,
+    code: "upstream_unavailable",
+    grade: "transient",
+  } as const;
+  const unusable = {
+    status: 502,
+    code: MCP_OAUTH_REGISTRATION_UNUSABLE_CODE,
+    grade: "defect",
+  } as const;
+
+  for (const [status, body, outcome] of [
+    [400, '{"error":"unapproved_software_statement"}', refused],
+    [400, '{"error":"invalid_software_statement"}', refused],
+    [400, '{"error":"temporarily_closed"}', refused],
+    [400, "not json", refused],
+    [401, '{"error":"invalid_token"}', refused],
+    [403, "", refused],
+    [400, '{"error":"invalid_redirect_uri"}', redirectRefused],
+    [403, '{"error":"invalid_redirect_uri"}', redirectRefused],
+    [400, '{"error":"invalid_client_metadata"}', metadataRejected],
+    [422, '{"error":"invalid_client_metadata"}', metadataRejected],
+    [408, "", unavailable],
+    [429, "", unavailable],
+    [500, '{"error":"invalid_client_metadata"}', unavailable],
+    [503, "", unavailable],
+    [200, '{"unexpected":true}', unusable],
+    [200, "<html></html>", unusable],
+    [201, '{"client_id":""}', unusable],
+    [201, '{"client_id":" \\t "}', unusable],
   ] as const) {
-    test(`a registration refused with ${status} ${body} names the connector's configuration`, async () => {
+    test(`a registration answered with ${status} ${body} is ${outcome.code}`, async () => {
       const result = await register(status, body);
       if (!Result.isError(result)) {
         panic("Expected a refusal");
@@ -635,65 +683,211 @@ describe("a third party's answer at its OAuth endpoints", () => {
       expect({
         status: result.error.status,
         code: result.error.code,
-      }).toEqual({ status: 409, code: MCP_OAUTH_REGISTRATION_REFUSED_CODE });
+        grade: gradeFailure(readEvidence(result.error), OAUTH_SINK).grade,
+      }).toEqual(outcome);
+      expect(result.error.hint).toBeTruthy();
     });
   }
 
-  for (const reason of [
-    "invalid_redirect_uri",
-    "invalid_client_metadata",
-    "unapproved_software_statement",
-  ] as const) {
-    test(`a registration refused as ${reason} is the server's decision and names it`, async () => {
-      const result = await register(
+  test("an error name is read past a description of any length", async () => {
+    const result = await register(
+      400,
+      JSON.stringify({
+        error_description: "d".repeat(2000),
+        error: "invalid_client_metadata",
+      }),
+    );
+    expect(Result.isError(result) ? result.error.code : null).toBe(
+      MCP_OAUTH_CLIENT_METADATA_REJECTED_CODE,
+    );
+  });
+
+  test("a registered client id is kept exactly as issued", async () => {
+    const result = await register(201, '{"client_id":" id-1 "}');
+    expect(Result.isOk(result) ? result.value : null).toMatchObject({
+      clientId: " id-1 ",
+    });
+  });
+
+  test("a refusal records the specified error name it gave", async () => {
+    const result = await register(
+      400,
+      JSON.stringify({
+        error: "unapproved_software_statement",
+        error_description: "account 58213",
+      }),
+    );
+    if (!Result.isError(result)) {
+      panic("Expected a refusal");
+    }
+    expect(result.error.cause).toMatchObject({
+      _tag: "McpDiscoveryError",
+      reason: "unapproved_software_statement",
+    });
+  });
+
+  test("a refused redirect URI names the address to approve", async () => {
+    const result = await register(400, '{"error":"invalid_redirect_uri"}');
+    expect(Result.isError(result) ? result.error.hint : null).toContain(
+      "https://app.example.com/callback",
+    );
+  });
+
+  test("a code exchange answer that breaks the contract stays reported", async () => {
+    const result = await exchange(200, '{"unexpected":true}');
+    if (!Result.isError(result)) {
+      panic("Expected a contract failure");
+    }
+    expect(result.error.code).toBe("internal_error");
+  });
+
+  test("a failed registration records the connector, the server and the error name only", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      await register(
         400,
-        JSON.stringify({ error: reason, error_description: "x" }),
+        JSON.stringify({
+          error: "invalid_client_metadata",
+          error_description: "account 58213 may not register clients",
+          registration_access_token: "reg-6f1d2c",
+        }),
       );
-      if (!Result.isError(result)) {
-        panic("Expected a refusal");
+      await register(400, '{"error":"Bearer eyJhbGciOi is not allowed"}');
+      expect(warn.mock.calls).toEqual([
+        [
+          "mcp.oauth.registration_failed",
+          {
+            connectorSlug: "example",
+            upstreamHost: "as.example.com",
+            upstreamStatus: 400,
+            oauthError: "invalid_client_metadata",
+            refusalCode: MCP_OAUTH_CLIENT_METADATA_REJECTED_CODE,
+            requestedAuthMethod: "none",
+            requestedGrantTypes: ["authorization_code", "refresh_token"],
+            requestedScopeCount: 0,
+          },
+        ],
+        [
+          "mcp.oauth.registration_failed",
+          expect.objectContaining({
+            upstreamStatus: 400,
+            oauthError: undefined,
+          }),
+        ],
+      ]);
+      for (const [, attributes] of warn.mock.calls) {
+        for (const key of Object.keys(attributes ?? {})) {
+          expect(key).not.toMatch(SENSITIVE_LOG_ATTRIBUTE_KEY_PATTERN);
+        }
       }
-      expect({
-        status: result.error.status,
-        code: result.error.code,
-      }).toEqual({ status: 409, code: MCP_OAUTH_REGISTRATION_REFUSED_CODE });
-      expect(result.error.cause).toMatchObject({
-        _tag: "McpDiscoveryError",
-        reason,
-      });
-      expect(
-        gradeFailure(readEvidence(result.error), OAUTH_SINK).grade,
-      ).not.toBe("defect");
-    });
-  }
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
-  for (const status of [429, 503]) {
-    test(`a registration answered with ${status} stays an upstream outage`, async () => {
-      const result = await register(status, "");
-      if (!Result.isError(result)) {
-        panic("Expected an outage");
-      }
-      expect({
-        status: result.error.status,
-        code: result.error.code,
-      }).toEqual({ status: 502, code: "upstream_unavailable" });
-      expect(
-        gradeFailure(readEvidence(result.error), OAUTH_SINK),
-      ).toMatchObject({ reason: "upstream_unavailable", grade: "transient" });
+  const refresh: UpstreamCall = async (status, body) =>
+    await refreshOAuthToken({
+      metadata: await dynamicClientMetadata(),
+      permit: outboundPermit,
+      dependencies: answering(status, body),
+      clientId: "client",
+      clientSecret: null,
+      refreshToken:
+        asTestRaw<Parameters<typeof refreshOAuthToken>[0]["refreshToken"]>(
+          "refresh",
+        ),
     });
-  }
+  const revoke: UpstreamCall = async (status, body) =>
+    await revokeOAuthToken({
+      permit: outboundPermit,
+      dependencies: answering(status, body),
+      clientId: "client",
+      clientSecret: null,
+      endpoint: new URL(`${issuer}/revoke`),
+      revocable: {
+        token:
+          asTestRaw<Parameters<typeof refreshOAuthToken>[0]["refreshToken"]>(
+            "refresh",
+          ),
+        tokenTypeHint: "refresh_token",
+      },
+    });
+  const discover: UpstreamCall = async (status, body) =>
+    await discoverOAuthMetadata({
+      rawMcpUrl: connectorUrl,
+      permit: outboundPermit,
+      dependencies: answering(status, body),
+    });
+  const discoverServer: UpstreamCall = async (status, body) => {
+    const resource = discoveryTransport().dependencies;
+    const refusing = answering(status, body);
+    return await discoverOAuthMetadata({
+      rawMcpUrl: connectorUrl,
+      permit: outboundPermit,
+      dependencies: {
+        ...resource,
+        safeOutboundFetchBytes: async (request) =>
+          new URL(request.url).hostname === "mcp.example.com"
+            ? await resource.safeOutboundFetchBytes(request)
+            : await refusing.safeOutboundFetchBytes(),
+      },
+    });
+  };
+  // Every function of this module that sends a request to a connector's servers.
+  const upstreamCalls = {
+    registration: register,
+    "code exchange": exchange,
+    "token refresh": refresh,
+    "token revocation": revoke,
+    "resource discovery": discover,
+    "server discovery": discoverServer,
+  } satisfies Record<string, UpstreamCall>;
 
-  for (const [name, call] of [
-    ["registration", register],
-    ["code exchange", exchange],
-  ] as const) {
-    test(`a ${name} answer that breaks the contract stays reported`, async () => {
-      const result = await call(200, '{"unexpected":true}');
-      if (!Result.isError(result)) {
-        panic("Expected a contract failure");
-      }
-      expect(result.error.code).toBe("internal_error");
-    });
-  }
+  const oauthErrorNames = fc.oneof(
+    fc.constantFrom(
+      "invalid_redirect_uri",
+      "invalid_client_metadata",
+      "invalid_software_statement",
+      "unapproved_software_statement",
+      "invalid_request",
+      "invalid_client",
+      "invalid_grant",
+      "invalid_token",
+      "access_denied",
+    ),
+    fc.string(),
+  );
+  const refusalBodies = fc.oneof(
+    fc
+      .record({ error: oauthErrorNames, error_description: fc.string() })
+      .map((answer) => JSON.stringify(answer)),
+    fc.json(),
+    fc.string(),
+  );
+
+  test("mcp-upstream.refusal-code", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      await assertProperty(
+        "mcp-upstream.refusal-code",
+        fc.asyncProperty(
+          fc.integer({ min: 400, max: 499 }),
+          refusalBodies,
+          async (status, body) => {
+            for (const [name, call] of Object.entries(upstreamCalls)) {
+              const result = await call(status, body);
+              const code = Result.isError(result) ? result.error.code : null;
+              expect(code, name).toBeString();
+              expect(code, name).not.toBe("internal_error");
+            }
+          },
+        ),
+        { numRuns: 60 },
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   for (const [failure, error, code] of [
     [
@@ -744,19 +938,34 @@ describe("a third party's answer at its OAuth endpoints", () => {
     });
   }
 
-  test("an authorization server without dynamic registration is its own state", async () => {
+  test("a server whose metadata rules out stella's sign-in is refused before any request", async () => {
+    const metadata = await dynamicClientMetadata();
+    let requests = 0;
     const result = await registerOAuthClient({
-      metadata: await dynamicClientMetadata(),
+      metadata: {
+        ...metadata,
+        authorizationServer: {
+          ...metadata.authorizationServer,
+          token_endpoint_auth_methods_supported: ["private_key_jwt"],
+        },
+      },
       permit: outboundPermit,
-      dependencies: discoveryTransport().dependencies,
+      dependencies: {
+        ...discoveryTransport().dependencies,
+        safeOutboundFetchBytes: async () => {
+          requests += 1;
+          return panic("A refused registration sends no request");
+        },
+      },
       connectorSlug: "example",
       redirectUri: "https://app.example.com/callback",
+      registrationEndpoint: `${issuer}/register`,
       requestedScopes: [],
     });
-    if (!Result.isError(result)) {
-      panic("Expected no registration");
-    }
-    expect(result.error.code).toBe("upstream_unavailable");
+    expect(Result.isError(result) ? result.error.code : null).toBe(
+      MCP_OAUTH_CLIENT_AUTH_UNSUPPORTED_CODE,
+    );
+    expect(requests).toBe(0);
   });
 
   test("a refused token refresh grades as the upstream", () => {
@@ -839,28 +1048,33 @@ describe("clientRegistrationMode", () => {
           registration_endpoint: "https://as.example.com/register",
         }),
       ),
-    ).toBe("cimd");
+    ).toEqual({ type: "cimd" });
   });
 
-  test("falls back to dynamic registration when only DCR is offered", () => {
+  test("falls back to dynamic registration at the endpoint the server names", () => {
     expect(
       clientRegistrationMode(
         authorizationServer({
           registration_endpoint: "https://as.example.com/register",
         }),
       ),
-    ).toBe("dcr");
+    ).toEqual({
+      type: "dcr",
+      registrationEndpoint: "https://as.example.com/register",
+    });
   });
 
   test("reports unsupported when neither mechanism is offered", () => {
-    expect(clientRegistrationMode(authorizationServer({}))).toBe("unsupported");
+    expect(clientRegistrationMode(authorizationServer({}))).toEqual({
+      type: "unsupported",
+    });
     expect(
       clientRegistrationMode(
         authorizationServer({
           client_id_metadata_document_supported: false,
         }),
       ),
-    ).toBe("unsupported");
+    ).toEqual({ type: "unsupported" });
   });
 });
 
@@ -892,10 +1106,75 @@ describe("buildOAuthClientRegistrationRequest", () => {
     requestedScopes: ["openid", "profile"],
   };
 
+  test("mcp-oauth-registration.offered-metadata", () => {
+    const authMethods = fc.constantFrom(
+      "none",
+      "client_secret_post",
+      "client_secret_basic",
+      "private_key_jwt",
+    );
+    const grants = fc.constantFrom(
+      "authorization_code",
+      "refresh_token",
+      "client_credentials",
+    );
+    assertProperty(
+      "mcp-oauth-registration.offered-metadata",
+      fc.property(
+        fc.option(fc.uniqueArray(authMethods), { nil: undefined }),
+        fc.option(fc.uniqueArray(grants), { nil: undefined }),
+        (methods, grantTypes) => {
+          const request = buildOAuthClientRegistrationRequest({
+            ...registrationInput,
+            authorizationServer: {
+              token_endpoint_auth_methods_supported: methods,
+              grant_types_supported: grantTypes,
+            },
+          });
+          const usable = methods?.filter(
+            (method) => method === "none" || method === "client_secret_post",
+          );
+          if (usable?.length === 0) {
+            expect(Result.isError(request) ? request.error.code : null).toBe(
+              MCP_OAUTH_CLIENT_AUTH_UNSUPPORTED_CODE,
+            );
+            return;
+          }
+          if (
+            grantTypes !== undefined &&
+            !grantTypes.includes("authorization_code")
+          ) {
+            expect(Result.isError(request) ? request.error.code : null).toBe(
+              MCP_OAUTH_CODE_GRANT_UNSUPPORTED_CODE,
+            );
+            return;
+          }
+          const sent = request.unwrap();
+          expect(usable?.map(String) ?? ["none"]).toContain(
+            sent.token_endpoint_auth_method,
+          );
+          expect(sent.grant_types).toContain("authorization_code");
+          expect(sent.grant_types.includes("refresh_token")).toBe(
+            grantTypes?.includes("refresh_token") ?? true,
+          );
+        },
+      ),
+    );
+  });
+
+  test("the registered redirect URI is one a server can accept", () => {
+    const redirect = new URL(getMcpOAuthRedirectUri());
+    expect(redirect.hash).toBe("");
+    expect(redirect.username).toBe("");
+    expect(
+      redirect.protocol === "https:" || redirect.hostname === "localhost",
+    ).toBe(true);
+  });
+
   test("registers a public client that names the connector it is for", () => {
     const request = buildOAuthClientRegistrationRequest(registrationInput);
 
-    expect(request).toEqual({
+    expect(request.unwrap()).toEqual({
       client_name: "stella",
       client_uri: "https://app.example.com",
       grant_types: ["authorization_code", "refresh_token"],
@@ -912,7 +1191,6 @@ describe("buildOAuthClientRegistrationRequest", () => {
     [["none"], "none"],
     [["client_secret_post", "none"], "none"],
     [["client_secret_basic", "client_secret_post"], "client_secret_post"],
-    [["private_key_jwt"], "none"],
   ] as const)(
     "registers with a method the server supports: %p gives %s",
     (supported, method) => {
@@ -923,8 +1201,33 @@ describe("buildOAuthClientRegistrationRequest", () => {
             supported === undefined
               ? {}
               : { token_endpoint_auth_methods_supported: [...supported] },
-        }).token_endpoint_auth_method,
+        }).unwrap().token_endpoint_auth_method,
       ).toBe(method);
+    },
+  );
+
+  test.each([
+    [["private_key_jwt"], "private_key_jwt"],
+    [["client_secret_basic", "x-vendor"], "client_secret_basic"],
+    [[], "lists no token endpoint authentication method"],
+  ] as const)(
+    "refuses a server whose methods exclude stella's: %p",
+    (supported, named) => {
+      const request = buildOAuthClientRegistrationRequest({
+        ...registrationInput,
+        authorizationServer: {
+          token_endpoint_auth_methods_supported: [...supported],
+        },
+      });
+      if (!Result.isError(request)) {
+        panic("Expected a refusal");
+      }
+      expect({
+        status: request.error.status,
+        code: request.error.code,
+      }).toEqual({ status: 409, code: MCP_OAUTH_CLIENT_AUTH_UNSUPPORTED_CODE });
+      expect(request.error.message).toContain(named);
+      expect(request.error.message).not.toContain("x-vendor");
     },
   );
 
@@ -933,7 +1236,7 @@ describe("buildOAuthClientRegistrationRequest", () => {
       buildOAuthClientRegistrationRequest({
         ...registrationInput,
         authorizationServer: { grant_types_supported: grantTypesSupported },
-      }).grant_types;
+      }).unwrap().grant_types;
 
     expect(grantTypes(["authorization_code"])).toEqual(["authorization_code"]);
     expect(grantTypes(["authorization_code", "refresh_token"])).toEqual([
@@ -942,13 +1245,31 @@ describe("buildOAuthClientRegistrationRequest", () => {
     ]);
   });
 
+  test.each([[["client_credentials", "refresh_token"]], [[]]])(
+    "refuses a server without the authorization code grant: %p",
+    (grantTypesSupported) => {
+      const request = buildOAuthClientRegistrationRequest({
+        ...registrationInput,
+        authorizationServer: { grant_types_supported: grantTypesSupported },
+      });
+      expect(
+        Result.isError(request)
+          ? { status: request.error.status, code: request.error.code }
+          : null,
+      ).toEqual({
+        status: 409,
+        code: MCP_OAUTH_CODE_GRANT_UNSUPPORTED_CODE,
+      });
+    },
+  );
+
   test("omits contacts and scope rather than sending them empty", () => {
     // RFC 7591 §2 makes both optional, and an authorization server that
     // rejects an empty array would refuse the whole registration.
     const request = buildOAuthClientRegistrationRequest({
       ...registrationInput,
       requestedScopes: [],
-    });
+    }).unwrap();
 
     expect(Object.keys(request)).not.toContain("contacts");
     expect(Object.keys(request)).not.toContain("scope");

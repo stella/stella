@@ -207,7 +207,8 @@ const assertStaticTokenAccepted = async ({
     return staticTokenRejected();
   }
   if (
-    clientRegistrationMode(metadata.value.authorizationServer) !== "unsupported"
+    clientRegistrationMode(metadata.value.authorizationServer).type !==
+    "unsupported"
   ) {
     return staticTokenRejected();
   }
