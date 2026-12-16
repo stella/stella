@@ -91,8 +91,9 @@ function ProfileField({
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
   const field = PROFILE_FIELDS[name];
+  // Each field sends its own save at once: a save writes only its field, and
+  // nothing waits behind another save while the signed-in account can change.
   const update = useMutation({
-    scope: { id: `profile-${user.id}` },
     mutationFn: createUserUpdateMutation({
       queryClient,
       owner: { userId: user.id, organizationId: user.activeOrganizationId },
