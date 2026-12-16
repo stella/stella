@@ -441,6 +441,20 @@ export const finalizeDesktopEditSessionHandler = async ({
             set: { closedAt },
           },
           recordTransitionAuditEvent: async (auditTx) => {
+            await auditTx.insert(bufferObjectCleanupIntents).values(
+              buildDesktopEditCheckpointCleanupIntents({
+                now: closedAt,
+                sessions: [
+                  {
+                    checkpointFileId: editSession.checkpointFileId,
+                    checkpointSizeBytes: editSession.checkpointSizeBytes,
+                    fileType: editSession.fileType,
+                    organizationId: authorizedSession.value.organizationId,
+                    workspaceId: authorizedSession.value.workspaceId,
+                  },
+                ],
+              }),
+            );
             await recordAuditEvent(auditTx, {
               action: AUDIT_ACTION.UPDATE,
               resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
@@ -461,22 +475,6 @@ export const finalizeDesktopEditSessionHandler = async ({
             closed satisfies never;
             return panic("Unhandled desktop edit session transition");
         }
-
-        // audit: skip - the audited transition above owns the delayed cleanup.
-        await tx.insert(bufferObjectCleanupIntents).values(
-          buildDesktopEditCheckpointCleanupIntents({
-            now: closedAt,
-            sessions: [
-              {
-                checkpointFileId: editSession.checkpointFileId,
-                checkpointSizeBytes: editSession.checkpointSizeBytes,
-                fileType: editSession.fileType,
-                organizationId: authorizedSession.value.organizationId,
-                workspaceId: authorizedSession.value.workspaceId,
-              },
-            ],
-          }),
-        );
 
         return {
           error: {
