@@ -595,12 +595,18 @@ fn work_session_keys(segment: &ActivitySegment) -> [Option<String>; 5] {
   let app = &segment.app_identifier;
   [
     Some(format!("call:{app}")),
-    segment.document.as_ref().map(|path| format!("document:{path}")),
+    segment
+      .document
+      .as_ref()
+      .map(|path| format!("document:{path}")),
     segment
       .window_title
       .as_ref()
       .map(|title| format!("window:{app}:{title}")),
-    segment.browser_host.as_ref().map(|host| format!("site:{host}")),
+    segment
+      .browser_host
+      .as_ref()
+      .map(|host| format!("site:{host}")),
     Some(format!("app:{app}")),
   ]
 }
