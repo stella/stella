@@ -88,7 +88,11 @@ test.each([
   { failure: "a refused query", status: 400, rejection: "definite" },
   { failure: "an absent index", status: 404, reach: "index_missing" },
   { failure: "a spent budget", reach: "budget_expired" },
-  { failure: "a caller's cancel", reach: "caller_aborted", rejection: "transient" },
+  {
+    failure: "a caller's cancel",
+    reach: "caller_aborted",
+    rejection: "transient",
+  },
 ] as const)(
   "$failure ends the wait at once and stays its cause",
   async ({ failure, ...grade }) => {
