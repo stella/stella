@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { STATUTE_SLUG_PATTERN } from "@stll/api-contract/statute-route";
 import type { StoredStatuteVersionChanges } from "@stll/api-contract/statute-version-changes";
 
@@ -96,6 +97,27 @@ const WINDOW_DISPOSITION_BASIS_PAIRING = sql.join(
   ],
   sql.raw(" OR "),
 );
+
+/**
+ * The stored publication evidence, exactly one of its two shapes: no missing,
+ * extra or mistyped member. The coalesce keeps a malformed value, whose
+ * comparisons are NULL, from passing the CHECK.
+ *
+ * The day has to exist. `pg_input_is_valid` follows the session's DateStyle
+ * for ambiguous spellings only; the pattern before it admits year-month-day
+ * alone, which reads the same under every setting.
+ */
+const WORDING_PUBLICATION_SHAPE = sql.raw(`wording_publication IS NULL
+  OR wording_publication = '{"type": "incomplete-evidence"}'::jsonb
+  OR coalesce(
+    wording_publication->>'type' = 'published'
+    AND wording_publication->>'on' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    AND pg_input_is_valid(wording_publication->>'on', 'date')
+    AND jsonb_typeof(wording_publication->'act') = 'string'
+    AND length(wording_publication->>'act') BETWEEN 1 AND 256
+    AND wording_publication - 'type' - 'on' - 'act' = '{}'::jsonb,
+    false
+  )`);
 
 /**
  * The prefix a source's publisher expression ids carry. Lower-case and
@@ -276,6 +298,15 @@ export const legislationDocuments = p.pgTable(
     windowDispositionBasis: p
       .varchar("window_disposition_basis", { length: 32 })
       .$type<LegislationWindowDispositionBasis>(),
+    /**
+     * When the latest wording this version incorporates was published, and
+     * which act published it; null where the source states no such evidence.
+     * Returned beside the text and never compared with a read's date: which
+     * version applied is decided by its window alone.
+     */
+    wordingPublication: jsonb(
+      "wording_publication",
+    ).$type<LegislationWordingPublication>(),
     fulltext: p.text(),
     sections: jsonb().$type<DecisionSection[]>(),
     documentAst: jsonb("document_ast").$type<DocumentAst | EmptyAst>(),
@@ -356,6 +387,10 @@ export const legislationDocuments = p.pgTable(
     p.check(
       "legislation_documents_window_disposition_basis_pairing",
       WINDOW_DISPOSITION_BASIS_PAIRING,
+    ),
+    p.check(
+      "legislation_documents_wording_publication_shape",
+      WORDING_PUBLICATION_SHAPE,
     ),
     p.check(
       "legislation_documents_identity_mode_values",

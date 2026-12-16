@@ -69,7 +69,7 @@ const prepare = async () => {
   `);
   await client.exec(`CREATE TABLE system_audit_runs (
     id uuid PRIMARY KEY, actor text NOT NULL, subject text NOT NULL,
-    counts jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+    counts jsonb NOT NULL, changed_ids uuid[], created_at timestamptz NOT NULL DEFAULT now()
   );
   ALTER TABLE system_audit_runs ENABLE ROW LEVEL SECURITY;
   ALTER TABLE system_audit_runs FORCE ROW LEVEL SECURITY;

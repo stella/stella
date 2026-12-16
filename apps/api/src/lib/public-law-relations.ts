@@ -140,6 +140,15 @@ export const DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit when a legislation version's wording was
+ * published before a later release grants the column and its readers return
+ * it. This release neither grants the column nor reads it.
+ */
+export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: { wording_publication: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: tolerate these future public census grants without
  * requiring the relation or reading it. Deploy this declaration before the
  * follow-up migration grants the columns and its readers require them.
@@ -903,6 +912,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     expected_document_count: "required",
   },
   legislation_documents: {
+    ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",
     eli: "required",

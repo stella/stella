@@ -20,11 +20,13 @@ export const recoverVersionChanges = async (
     })
   ).andThen((outcome) => outcome);
   if (refreshed.isErr()) {
+    // The version written comes first; the ones it closed share its Work.
+    const documentId = options.around?.at(0);
     observeFailure(refreshed.error, {
       sink: VERSION_CHANGES_REFRESH_FAILURE,
       ctx: {
         step: "legislation.versionChanges",
-        ...(options.around === undefined ? {} : { documentId: options.around }),
+        ...(documentId === undefined ? {} : { documentId }),
       },
     });
   }

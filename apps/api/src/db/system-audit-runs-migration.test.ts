@@ -13,12 +13,15 @@ import {
   SYSTEM_AUDIT_PURGE_BATCH_SIZE,
 } from "@/api/lib/scheduler/tasks/system-audit-retention";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { SYSTEM_AUDIT_CHANGED_IDS_MAX } from "@/api/lib/system-audit/actors";
 import { systemAuditRow } from "@/api/lib/system-audit/record";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-const MIGRATION = new URL(
-  "../../drizzle/20261003125100_system_audit_runs/migration.sql",
-  import.meta.url,
+const MIGRATIONS = [
+  "20261003125100_system_audit_runs",
+  "20261216185609_system_audit_run_changed_ids",
+].map(
+  (name) => new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
 );
 const RUN_ID = toSafeId<"schedulerJobRun">(
   "0192f1d2-0000-7000-8000-000000000001",
@@ -36,11 +39,11 @@ const createDatabase = async () => {
     GRANT CREATE ON SCHEMA public TO app_owner;
     SET ROLE app_owner;
   `);
+  const migrations = await Promise.all(
+    MIGRATIONS.map(async (migration) => await Bun.file(migration).text()),
+  );
   await db.exec(
-    (await Bun.file(MIGRATION).text()).replaceAll(
-      "--> statement-breakpoint",
-      "",
-    ),
+    migrations.join("\n").replaceAll("--> statement-breakpoint", ""),
   );
   return db;
 };
@@ -133,6 +136,24 @@ test("rows are append-only for the owner too, and checked on the way in", async 
       error: expect.stringContaining("check constraint"),
     });
   }
+
+  // A run names its changed records up to the cap.
+  const insertNaming = async (count: number) =>
+    await db.query(
+      `INSERT INTO system_audit_runs (id, actor, subject, counts, changed_ids)
+       SELECT gen_random_uuid(), 'system:x', 'run', '{}', array_agg(gen_random_uuid())
+       FROM generate_series(1, $1)`,
+      [count],
+    );
+
+  await insertNaming(SYSTEM_AUDIT_CHANGED_IDS_MAX);
+  const refused = await deniedOrEmpty(
+    async () => await insertNaming(SYSTEM_AUDIT_CHANGED_IDS_MAX + 1),
+  );
+  expect(refused).toMatchObject({
+    type: "error",
+    error: expect.stringContaining("system_audit_runs_changed_ids_check"),
+  });
 }, 90_000);
 
 test("the purge deletes only rows past retention, in bounded batches", async () => {

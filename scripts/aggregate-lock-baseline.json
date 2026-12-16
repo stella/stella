@@ -1134,13 +1134,6 @@
   },
   {
     "file": "apps/api/src/handlers/legislation/ingestion.ts",
-    "fingerprint": "e947825d4cb23a5dbe8fd8d6b9b6e40513465fb16b46de71479e55d105692c41",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/legislation/ingestion.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/handlers/legislation/ingestion.ts",
     "fingerprint": "f55e528fa7aa78844a2c1805e8a8516704991c80eae54e941abd347711030a8b",
     "count": 1,
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/legislation/ingestion.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."

@@ -21,6 +21,7 @@ type MessageKey = keyof typeof MCP_APP_MESSAGES.en;
 const EXPRESSION_LABELS = {
   consolidation: "timelineKindConsolidation",
   promulgated: "timelineKindPromulgated",
+  "as-published": "timelineKindAsPublished",
   unversioned: "timelineKindUnversioned",
 } as const satisfies Record<LegislationExpressionKind, MessageKey>;
 const DISPOSITION_LABELS = {

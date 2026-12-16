@@ -1,5 +1,8 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
+import * as v from "valibot";
 
+import { legislationWordingPublicationSchema } from "@stll/api-contract/legislation-wording-publication";
+import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import { createStatuteSlug } from "@stll/api-contract/statute-route";
 import { compareCodeUnit } from "@stll/collation";
 import { createSha256 } from "@stll/sha256/bun";
@@ -38,6 +41,32 @@ type SanitizedLegislationDocumentInput = Omit<
   amendments?: SanitizedLegislationAmendmentSnapshot | undefined;
 };
 
+/**
+ * The evidence as it is stored. Evidence the contract refuses is a connector
+ * defect, named here rather than by the database check.
+ */
+const sanitizeWordingPublication = ({
+  eli,
+  wordingPublication,
+}: LegislationDocumentInput): LegislationWordingPublication | undefined => {
+  if (wordingPublication === undefined) {
+    return undefined;
+  }
+  const evidence = v.safeParse(
+    legislationWordingPublicationSchema,
+    wordingPublication,
+  );
+  if (!evidence.success) {
+    return panic("legislation wording publication is not valid evidence", {
+      eli,
+      issues: evidence.issues.map(({ message }) => message),
+    });
+  }
+  return evidence.output.type === "published"
+    ? { ...evidence.output, act: stripDangerousChars(evidence.output.act) }
+    : evidence.output;
+};
+
 const sanitizeInput = (
   input: LegislationDocumentInput,
   amendments: SanitizedLegislationAmendmentSnapshot | undefined,
@@ -63,6 +92,7 @@ const sanitizeInput = (
           ...input.expression,
           publisherId: stripDangerousChars(input.expression.publisherId),
         },
+  wordingPublication: sanitizeWordingPublication(input),
 });
 
 /**
@@ -136,6 +166,11 @@ export const legislationSourceHash = (
               typed.windowDispositionBasis,
             ],
           ]),
+      // Appended only where a source states it, so a source that makes no
+      // such statement keeps every hash it has.
+      ...(input.wordingPublication === undefined
+        ? []
+        : [{ wordingPublication: input.wordingPublication }]),
     ]),
   );
   return hasher.digest("hex");
@@ -315,6 +350,7 @@ export class LegislationRevision {
       status: input.status ?? "current",
       effectiveDate: input.effectiveDate ?? null,
       ...window,
+      wordingPublication: input.wordingPublication ?? null,
       fulltext: text,
       sections,
       documentAst: ast,

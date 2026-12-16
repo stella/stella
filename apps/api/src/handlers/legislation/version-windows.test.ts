@@ -1,12 +1,24 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
 
 import {
   defectiveJunctions,
+  impliedExpressionKind,
+  opensBeforeEntryIntoForce,
+  settleWindows,
   storedWindow,
   windowDisposition,
   windowJunction,
 } from "@/api/handlers/legislation/version-windows";
+import type { WorkWindow } from "@/api/handlers/legislation/version-windows";
 import type { VersionWindow } from "@/api/lib/legal-search/legislation-ingestion-types";
+
+/** The day so many days into a history that crosses a leap day. */
+const dayAt = (offset: number): string =>
+  Temporal.PlainDate.from("2024-02-20").add({ days: offset }).toString();
 
 describe("the publisher's window in the corpus's terms", () => {
   test("an unversioned work has no window", () => {
@@ -128,6 +140,54 @@ describe("the publisher's window in the corpus's terms", () => {
       { type: "inclusive-end" },
       { type: "inclusive-end" },
     ]);
+  });
+});
+
+describe("a text as published, until the first consolidation", () => {
+  const asPublished = {
+    type: "as-published",
+    validFrom: "2011-12-12",
+    end: { type: "exclusive", on: "2018-07-01" },
+  } as const satisfies VersionWindow;
+
+  test("its window meets the first consolidation and can apply", () => {
+    const stored = storedWindow(asPublished);
+    expect(stored).toEqual({
+      versionValidFrom: "2011-12-12",
+      versionValidTo: "2018-07-01",
+    });
+    expect(windowDisposition(asPublished)).toEqual({
+      windowDisposition: "effective",
+      windowDispositionBasis: null,
+    });
+    expect(
+      windowJunction(
+        { validFrom: "2011-12-12", validTo: stored.versionValidTo },
+        { validFrom: "2018-07-01" },
+      ),
+    ).toEqual({ type: "contiguous" });
+  });
+
+  test("it has to hold a day, like a consolidation", () => {
+    expect(() =>
+      storedWindow({
+        ...asPublished,
+        end: { type: "exclusive", on: asPublished.validFrom },
+      }),
+    ).toThrow("closes on or before it opens");
+  });
+
+  test("only its own window and an unversioned one name a kind", () => {
+    const dates = { validFrom: "2020-01-01", end: { type: "open" } } as const;
+    expect(impliedExpressionKind(asPublished)).toBe("as-published");
+    expect(impliedExpressionKind({ type: "unversioned" })).toBe("unversioned");
+    for (const version of [
+      { type: "consolidation", ...dates },
+      { type: "never-in-force", basis: "publisher-flag", ...dates },
+      { type: "invalid-window", basis: "reversed", ...dates },
+    ] as const satisfies readonly VersionWindow[]) {
+      expect(impliedExpressionKind(version)).toBe("consolidation");
+    }
   });
 });
 
@@ -335,12 +395,236 @@ describe("how adjacent consolidation windows meet", () => {
     ).toEqual({ type: "gap", days: 304 });
   });
 
-  test("an open earlier window says nothing about the junction", () => {
+  test("an open window before a later version is a defect", () => {
+    const earlier = { validFrom: "2025-01-01", validTo: null };
+    const later = { validFrom: "2025-06-01", validTo: null };
+    expect(windowJunction(earlier, later)).toEqual({ type: "open" });
+    expect(defectiveJunctions([later, earlier])).toEqual([
+      { earlier, later, junction: { type: "open" } },
+    ]);
+    expect(defectiveJunctions([later])).toEqual([]);
+  });
+
+  test("two versions opening the same day are a defect, whatever their ends", () => {
+    for (const ends of [
+      [null, null],
+      ["2025-02-01", null],
+      [null, "2025-02-01"],
+      ["2025-01-02", "2025-02-01"],
+    ] as const) {
+      const windows = ends.map((validTo) => ({
+        validFrom: "2025-01-01",
+        validTo,
+      }));
+      expect(
+        defectiveJunctions(windows).map(({ junction }) => junction),
+      ).toEqual([{ type: "same-day" }]);
+    }
+  });
+
+  test("legislation windows are reported exactly when a day has two texts or a lone day has none", () => {
+    const window = fc.record({
+      opensOn: fc.integer({ min: 0, max: 12 }),
+      days: fc.option(fc.integer({ min: 1, max: 8 }), { nil: null }),
+    });
+    const reached = new Set<boolean>();
+    assertProperty(
+      "legislation windows are reported exactly when a day has two texts or a lone day has none",
+      fc.property(fc.array(window, { minLength: 1, maxLength: 5 }), (chain) => {
+        // Past every possible start and close, so an open window is seen open.
+        const texts = Array.from(
+          { length: 24 },
+          (_, on) =>
+            chain.filter(
+              ({ opensOn, days }) =>
+                opensOn <= on && (days === null || on < opensOn + days),
+            ).length,
+        );
+        const broken = texts.some(
+          (count, on) =>
+            count > 1 ||
+            (count === 0 &&
+              (texts[on - 1] ?? 0) > 0 &&
+              (texts[on + 1] ?? 0) > 0),
+        );
+        reached.add(broken);
+        expect(
+          defectiveJunctions(
+            chain.map(({ opensOn, days }) => ({
+              validFrom: dayAt(opensOn),
+              validTo: days === null ? null : dayAt(opensOn + days),
+            })),
+          ).length > 0,
+        ).toBe(broken);
+      }),
+      { numRuns: 500 },
+    );
+    expect(reached).toEqual(new Set([true, false]));
+  });
+});
+
+describe("a work's whole history, as its publisher states it", () => {
+  /** A text as published, then consolidations, each stated to follow on. */
+  const history = fc.record({
+    /** Days each version applies; null leaves the last one open. */
+    lengths: fc.array(fc.integer({ min: 1, max: 40 }), {
+      minLength: 1,
+      maxLength: 6,
+    }),
+    lastIsOpen: fc.boolean(),
+    /** How the publisher states an end, which may differ per version. */
+    endTypes: fc.array(fc.constantFrom("exclusive", "last-day-in-force"), {
+      minLength: 6,
+      maxLength: 6,
+    }),
+  });
+  const MARGIN = 3;
+
+  test("legislation history covers each day from entry into force once", () => {
+    assertProperty(
+      "legislation history covers each day from entry into force once",
+      fc.property(history, ({ lengths, lastIsOpen, endTypes }) => {
+        let opensOn = MARGIN;
+        const versions = lengths.map((days, index): VersionWindow => {
+          const closesOn = opensOn + days;
+          const open = lastIsOpen && index === lengths.length - 1;
+          const endType = endTypes[index] ?? "exclusive";
+          const version: VersionWindow = {
+            type: index === 0 ? "as-published" : "consolidation",
+            validFrom: dayAt(opensOn),
+            end: open
+              ? { type: "open" }
+              : {
+                  type: endType,
+                  on: dayAt(endType === "exclusive" ? closesOn : closesOn - 1),
+                },
+          };
+          opensOn = closesOn;
+          return version;
+        });
+        const stored = versions.map(storedWindow).map((window) => ({
+          validFrom: window.versionValidFrom ?? "",
+          validTo: window.versionValidTo,
+        }));
+
+        for (let on = 0; on < opensOn + MARGIN; on++) {
+          const day = dayAt(on);
+          const applies = stored.filter(
+            ({ validFrom, validTo }) =>
+              validFrom <= day && (validTo === null || day < validTo),
+          );
+          const lives = on >= MARGIN && (lastIsOpen || on < opensOn);
+          expect(applies).toHaveLength(lives ? 1 : 0);
+        }
+        expect(defectiveJunctions(stored)).toEqual([]);
+        const [asPublished] = versions;
+        expect(
+          asPublished !== undefined &&
+            opensBeforeEntryIntoForce(asPublished, dayAt(MARGIN)),
+        ).toBe(false);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  /** Versions opening on distinct days, and the order they arrive in. */
+  const arrivals = fc
+    .uniqueArray(
+      fc.record({ opensOn: fc.nat({ max: 40 }), statesEnd: fc.boolean() }),
+      {
+        selector: ({ opensOn }) => opensOn,
+        minLength: 1,
+        maxLength: 8,
+      },
+    )
+    .chain((versions) =>
+      fc.record({
+        versions: fc.constant(
+          versions.toSorted((a, b) => a.opensOn - b.opensOn),
+        ),
+        order: fc.shuffledSubarray([...versions.keys()], {
+          minLength: versions.length,
+          maxLength: versions.length,
+        }),
+      }),
+    );
+
+  test("legislation windows settle independently of arrival order", () => {
+    assertProperty(
+      "legislation windows settle independently of arrival order",
+      fc.property(arrivals, ({ versions, order }) => {
+        const stated = versions.map(
+          ({ opensOn, statesEnd }, index): WorkWindow => {
+            const next = versions[index + 1];
+            return {
+              validFrom: dayAt(opensOn),
+              validTo:
+                statesEnd && next !== undefined ? dayAt(next.opensOn) : null,
+              closedBySuccessor: false,
+            };
+          },
+        );
+        let stored: WorkWindow[] = [];
+        for (const index of order) {
+          stored = settleWindows([
+            ...stored,
+            ...stated.slice(index, index + 1),
+          ]);
+          // After every arrival, not only the last: no day has two texts.
+          expect(
+            defectiveJunctions(stored)
+              .map(({ junction }) => junction.type)
+              .filter((type) => type !== "inclusive-end"),
+          ).toEqual([]);
+          expect(
+            stored.filter(({ validTo }) => validTo === null).length,
+          ).toBeLessThanOrEqual(1);
+        }
+        expect(
+          stored.toSorted((a, b) => (a.validFrom < b.validFrom ? -1 : 1)),
+        ).toEqual(
+          versions.map(({ opensOn, statesEnd }, index) => {
+            const next = versions[index + 1];
+            return {
+              validFrom: dayAt(opensOn),
+              validTo: next === undefined ? null : dayAt(next.opensOn),
+              closedBySuccessor: next !== undefined && !statesEnd,
+            };
+          }),
+        );
+        expect(defectiveJunctions(stored)).toEqual([]);
+        expect(settleWindows(stored)).toEqual(stored);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  test("an end the publisher stated is never moved, so its overlap still shows", () => {
+    const windows: WorkWindow[] = [
+      {
+        validFrom: "2020-01-01",
+        validTo: "2022-01-01",
+        closedBySuccessor: false,
+      },
+      { validFrom: "2021-01-01", validTo: null, closedBySuccessor: false },
+    ];
+    expect(settleWindows(windows)).toEqual(windows);
     expect(
-      windowJunction(
-        { validFrom: "2025-01-01", validTo: null },
-        { validFrom: "2025-06-01" },
+      defectiveJunctions(windows).map(({ junction }) => junction.type),
+    ).toEqual(["overlap"]);
+  });
+
+  test("a text as published may not open before its act takes effect; a consolidation may", () => {
+    const dates = { validFrom: "2012-03-22", end: { type: "open" } } as const;
+    const asPublished = { type: "as-published", ...dates } as const;
+    expect(opensBeforeEntryIntoForce(asPublished, "2014-01-01")).toBe(true);
+    expect(opensBeforeEntryIntoForce(asPublished, "2012-03-22")).toBe(false);
+    expect(opensBeforeEntryIntoForce(asPublished, null)).toBe(false);
+    expect(
+      opensBeforeEntryIntoForce(
+        { type: "consolidation", ...dates },
+        "2014-01-01",
       ),
-    ).toEqual({ type: "open" });
+    ).toBe(false);
   });
 });

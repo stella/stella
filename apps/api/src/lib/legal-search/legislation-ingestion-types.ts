@@ -6,6 +6,7 @@ import type {
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationPublisherEvidence } from "@stll/api-contract/legislation-publisher-evidence";
 import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
+import type { LegislationWordingPublication } from "@stll/api-contract/legislation-wording-publication";
 import type {
   SliceCoverage,
   SourceSliceWalk,
@@ -78,6 +79,12 @@ export type VersionWindow =
   /** A work kept as one text with no consolidation history. */
   | { type: "unversioned" }
   | { type: "consolidation"; validFrom: string; end: VersionWindowEnd }
+  /**
+   * The text as first published, for the days before the publisher's first
+   * consolidation: from the stated entry into force to that consolidation or
+   * the stated end of validity. Its kind is always `as-published`.
+   */
+  | { type: "as-published"; validFrom: string; end: VersionWindowEnd }
   /** The publisher states the version never took effect. */
   | {
       type: "never-in-force";
@@ -108,8 +115,11 @@ type LegislationExpressionIdentity = {
   publisherId: string;
   /**
    * The kind of text the version holds. Omitted, it follows the window: a
-   * work declared `unversioned` is one, anything else a consolidation. A
-   * connector states `promulgated` for the text as first published.
+   * work declared `unversioned` or `as-published` is one, anything else a
+   * consolidation. A connector states `promulgated` for the text as first
+   * published that its publisher lists beside the consolidations, and
+   * `as-published` with a window that never applied, whose own type cannot
+   * say it.
    */
   kind?: LegislationExpressionKind | undefined;
 };
@@ -226,6 +236,11 @@ export type LegislationDocumentInput = {
   language: string;
   documentType?: string | null;
   status?: LegislationDocumentStatus;
+  /**
+   * The day the publisher states this text takes effect. Beside a version
+   * `as-published` it is the act's entry into force, and the version opens no
+   * earlier.
+   */
   effectiveDate?: string | null;
   /**
    * The consolidation this row holds. Required: a connector that reads no
@@ -242,6 +257,13 @@ export type LegislationDocumentInput = {
    * typed version without an id is refused.
    */
   expression?: LegislationExpressionIdentity | undefined;
+  /**
+   * When the latest wording this version incorporates was published, for a
+   * publisher that states it per act. Omitted by a source that makes no such
+   * statement; one that does, but not for every incorporated act, says
+   * `incomplete-evidence` rather than naming the latest date it found.
+   */
+  wordingPublication?: LegislationWordingPublication | undefined;
   /**
    * Where the observation comes from. Only one declared `live` restores a
    * withdrawn version, and only one withdrawn for no longer being listed: an

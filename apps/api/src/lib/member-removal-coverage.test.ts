@@ -221,6 +221,7 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "legislation_documents.sections",
   "legislation_documents.document_ast",
   "legislation_documents.metadata",
+  "legislation_documents.wording_publication",
   "legislation_amendment_snapshots.coverage",
   // Global publisher effects, source evidence and channel clocks contain no member identifiers.
   "legislation_amendment_snapshots.channel_snapshots",
