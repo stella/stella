@@ -19,7 +19,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const MIGRATIONS = [
   "20261003125100_system_audit_runs",
-  "20261216102547_system_audit_run_changed_ids",
+  "20261216113423_system_audit_run_changed_ids",
 ].map(
   (name) => new URL(`../../drizzle/${name}/migration.sql`, import.meta.url),
 );
