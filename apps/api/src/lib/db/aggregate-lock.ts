@@ -3564,6 +3564,37 @@ export const lockCaseLawDecisionRows = async ({
 };
 
 /**
+ * Lock, in id order, the decisions no other transaction holds, and answer
+ * which. It never waits, so a transaction that locks many decisions outside
+ * the citation graph cannot close a circle over decision rows with a graph
+ * writer, which may hold some of them and still need a lower one its
+ * citations move to. Rows that triggers on the decisions write are not
+ * covered: `case_law_ranking_signal_changes` is still taken with a wait.
+ */
+export const lockFreeCaseLawDecisionRows = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: ExecuteTransaction;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}): Promise<ReadonlySet<string>> => {
+  if (decisionIds.length === 0) {
+    return new Set();
+  }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "nowait");
+  const rows = executedRows(
+    await tx.execute(sql`
+      SELECT id::text AS id FROM case_law_decisions
+      WHERE id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])
+      ORDER BY case_law_decisions.id
+      FOR NO KEY UPDATE SKIP LOCKED
+    `),
+  );
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+  return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
+};
+
+/**
  * Lock decisions about to be removed together with every decision their
  * removal goes on to lock: their other versions, which their citations may
  * move to, the decisions that cite any of these, and every version of the

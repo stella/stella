@@ -33,6 +33,10 @@
  * the same reason nothing is stamped on the row: the sweep's position lives
  * in `case_law_citation_authority_sweep`, not on the decisions it visits.
  *
+ * **It never waits for a decision another writer holds.** Such a decision is
+ * skipped and keeps its stored value until the next pass; the sweep records
+ * which ones, so a decision every pass skips is reported by id.
+ *
  * Court weights are passed in via `courtWeightEntries` rather than loaded
  * internally: this keeps the function a `tx`-in/count-out unit that is safe to
  * exercise against a pglite fixture in tests. Production callers load the
@@ -80,11 +84,15 @@ import {
 } from "@/api/lib/case-law/decision-work";
 import { loadLocalCourtWeights } from "@/api/lib/case-law/local-case-law-config";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution";
-import { tryLockCaseLawKey } from "@/api/lib/db/aggregate-lock";
+import {
+  lockFreeCaseLawDecisionRows,
+  tryLockCaseLawKey,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { setCorpusBackfillStatementTimeout } from "@/api/lib/legal-search/backfill-statement-timeout";
 import { logger } from "@/api/lib/observability/logger";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -102,6 +110,12 @@ const firstNumber = (result: unknown, key: string): number => {
   const value = Number(row[key] ?? 0);
   return Number.isFinite(value) ? value : 0;
 };
+
+/** Decision ids a statement returned as one comma-separated text. */
+const decisionIdList = (value: unknown): SafeId<"caseLawDecision">[] =>
+  typeof value === "string" && value.length > 0
+    ? value.split(",").map(brandPersistedCaseLawDecisionId)
+    : [];
 
 /**
  * The weights a production caller passes as `courtWeightEntries`. Flattened
@@ -216,20 +230,19 @@ const instantSql = (instant: CitationAuthorityInstant): SQL => {
   }
 };
 
-export type CitationAuthorityBatchOptions = {
-  /** Keyset position: the last decision id already examined, or null. */
-  after: string | null;
-  /** Decisions per statement. The bound the statement timeout is judged on. */
-  limit: number;
+/** What a decision's value is computed from, besides the graph itself. */
+type CitationAuthorityValueOptions = {
   now: CitationAuthorityInstant;
   courtWeightEntries: readonly CourtWeightEntry[];
   /** Defaults to `citationContributionWeight`. */
   contributionWeight?: CitationContributionWeight | undefined;
-  /**
-   * Recompute exactly these decisions instead of the keyset slice after
-   * `after`: a writer that just changed their incoming citations.
-   */
-  decisionIds?: readonly SafeId<"caseLawDecision">[] | undefined;
+};
+
+export type CitationAuthorityBatchOptions = CitationAuthorityValueOptions & {
+  /** Keyset position: the last decision id already examined, or null. */
+  after: string | null;
+  /** Decisions per statement. The bound the statement timeout is judged on. */
+  limit: number;
 };
 
 export type CitationAuthorityBatch = {
@@ -237,6 +250,11 @@ export type CitationAuthorityBatch = {
   scanned: number;
   /** Of those, how many were rewritten because their value moved. */
   written: number;
+  /**
+   * Of those, the ones whose value moved while another transaction held the
+   * row, in id order. They keep their stored value until a later pass.
+   */
+  skipped: readonly SafeId<"caseLawDecision">[];
   /** Of those examined, how many hold at least one counted citation. */
   cited: number;
   /** The last decision examined: the next batch's `after`. */
@@ -259,7 +277,8 @@ export const hasResolvedCitations = async (
 };
 
 /**
- * Recompute the next keyset slice of the corpus, writing only what moved.
+ * The common table expressions that compute `agg (decision_id, authority,
+ * cnt)` for the decisions `batch` selects the ids of.
  *
  * The aggregate keeps the shape the whole-corpus statement had, with the batch
  * as its driving side: the citation join is nested inside the LEFT JOIN so a
@@ -274,52 +293,26 @@ export const hasResolvedCitations = async (
  * value once the pass has reached it; a pass is therefore also the backfill
  * when the rule changes.
  *
- * Every batch row is compared, including a decision with no citations at all:
- * that is what resets a decision whose last citation went away. The write
- * guard reads the row as it stands at the write, not as the batch read it.
- *
  * The citing side carries the same two public gates as the search lateral that
  * scores a page live: a decision the corpus does not publish does not weigh on
  * one it does. A listing-only citing row that is later enriched re-enters the
  * count when the sweep next reaches its targets.
  */
-export const recomputeCitationAuthorityBatch = async (
-  tx: CitationAuthorityTx,
+const authorityValuesSql = (
+  batch: SQL,
   {
-    after,
     contributionWeight = citationContributionWeight,
     courtWeightEntries,
-    decisionIds,
-    limit,
     now,
-  }: CitationAuthorityBatchOptions,
-): Promise<CitationAuthorityBatch> => {
-  // audit: skip — recomputes derived public case-law citation authority
+  }: CitationAuthorityValueOptions,
+): SQL => {
   const contribution = contributionWeight({
     aliases: { citation: "edge", citing: "edge" },
     now: instantSql(now),
     courtWeightEntries,
   });
-  // Omitted rather than bound as `$1 IS NULL OR ...`: an OR on a parameter is
-  // not an index condition, and the first batch would filter from the start
-  // of the primary key instead of ranging over it.
-  const keysetClause =
-    after === null ? sql`` : sql`WHERE d.id > ${after}::uuid`;
-  const afterClause =
-    decisionIds === undefined
-      ? keysetClause
-      : sql`WHERE d.id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])`;
-
-  await setCorpusBackfillStatementTimeout(tx);
-  // sql-perf-allow: bounded by batch CTE primary-key keyset page (ORDER BY d.id LIMIT limit) before GROUP BY bw.decision_id
-  const result: unknown = await tx.execute(sql`
-    WITH batch AS (
-      SELECT d.id
-        FROM case_law_decisions d
-       ${afterClause}
-       ORDER BY d.id
-       LIMIT ${limit}
-    ),
+  return sql`
+    batch AS (${batch}),
     batch_work AS (
       SELECT b.id AS decision_id,
              ${decisionWorkIdArraySql(sql`b.id`)} AS work_ids
@@ -368,32 +361,125 @@ export const recomputeCitationAuthorityBatch = async (
              })}
         ) edge ON true
        GROUP BY bw.decision_id
-    ),
+    )`;
+};
+
+/** Whether the value `agg` holds for decision `d` is worth a write. */
+const authorityMovedSql = sql`(
+  d.citation_count IS DISTINCT FROM agg.cnt
+  OR abs(d.citation_authority - agg.authority)
+       > ${CITATION_AUTHORITY_WRITE_TOLERANCE}::double precision
+)`;
+
+/**
+ * Compute these decisions' values and write the ones that moved, in one
+ * statement. The caller holds the rows, or names a single one, so the
+ * statement's plan never decides the order rows are locked in.
+ */
+const writeMovedAuthority = async (
+  tx: CitationAuthorityTx,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  values: CitationAuthorityValueOptions,
+): Promise<number> => {
+  if (decisionIds.length === 0) {
+    return 0;
+  }
+  // audit: skip — recomputes derived public case-law citation authority
+  const result: unknown = await tx.execute(sql`
+    WITH ${authorityValuesSql(
+      sql`
+        SELECT d.id
+          FROM case_law_decisions d
+         WHERE d.id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])`,
+      values,
+    )},
     updated AS (
       UPDATE case_law_decisions d
          SET citation_authority = agg.authority,
              citation_count = agg.cnt
         FROM agg
        WHERE agg.decision_id = d.id
-         AND (
-               d.citation_count IS DISTINCT FROM agg.cnt
-            OR abs(d.citation_authority - agg.authority)
-                 > ${CITATION_AUTHORITY_WRITE_TOLERANCE}::double precision
-         )
+         AND ${authorityMovedSql}
       RETURNING d.id
     )
+    SELECT count(*)::int AS written FROM updated
+  `);
+  return firstNumber(result, "written");
+};
+
+/**
+ * Recompute one decision, for a writer that just changed its incoming
+ * citations. It waits for the row, so it belongs under the citation graph.
+ */
+export const recomputeDecisionCitationAuthority = async (
+  tx: CitationAuthorityTx,
+  {
+    decisionId,
+    ...values
+  }: CitationAuthorityValueOptions & {
+    decisionId: SafeId<"caseLawDecision">;
+  },
+): Promise<void> => {
+  await setCorpusBackfillStatementTimeout(tx);
+  await writeMovedAuthority(tx, [decisionId], values);
+};
+
+/**
+ * Recompute the next keyset slice of the corpus, writing only what moved.
+ *
+ * Every batch row is compared, including a decision with no citations at all:
+ * that is what resets a decision whose last citation went away.
+ *
+ * The batch runs outside the citation graph, so it never waits for a decision
+ * while it holds others. The first statement only finds what moved; the rows
+ * no other transaction holds are then locked, and the rest are reported as
+ * `skipped`. What is written is computed again under those locks, so it holds
+ * every change that committed since the first statement; a later one is the
+ * next pass's, as it is for a decision the pass already left.
+ */
+export const recomputeCitationAuthorityBatch = async (
+  tx: CitationAuthorityTx,
+  { after, limit, ...values }: CitationAuthorityBatchOptions,
+): Promise<CitationAuthorityBatch> => {
+  // Omitted rather than bound as `$1 IS NULL OR ...`: an OR on a parameter is
+  // not an index condition, and the first batch would filter from the start
+  // of the primary key instead of ranging over it.
+  const afterClause = after === null ? sql`` : sql`WHERE d.id > ${after}::uuid`;
+
+  await setCorpusBackfillStatementTimeout(tx);
+  const result: unknown = await tx.execute(sql`
+    WITH ${authorityValuesSql(
+      sql`
+        SELECT d.id
+          FROM case_law_decisions d
+         ${afterClause}
+         ORDER BY d.id
+         LIMIT ${limit}`,
+      values,
+    )}
     SELECT (SELECT count(*) FROM batch)::int AS scanned,
-           (SELECT count(*) FROM updated)::int AS written,
            (SELECT count(*) FROM agg WHERE agg.cnt > 0)::int AS cited,
            (SELECT b.id::text FROM batch b ORDER BY b.id DESC LIMIT 1)
-             AS last_id
+             AS last_id,
+           (SELECT string_agg(d.id::text, ',' ORDER BY d.id)
+              FROM agg
+              JOIN case_law_decisions d ON d.id = agg.decision_id
+             WHERE ${authorityMovedSql}) AS moved
   `);
-
   const row = executedRows(result).at(0);
   const lastId = isRecord(row) ? row["last_id"] : null;
+  const moved = decisionIdList(isRecord(row) ? row["moved"] : null);
+
+  const held = await lockFreeCaseLawDecisionRows({ tx, decisionIds: moved });
+  const written = await writeMovedAuthority(
+    tx,
+    moved.filter((id) => held.has(id)),
+    values,
+  );
   return {
     scanned: firstNumber(result, "scanned"),
-    written: firstNumber(result, "written"),
+    written,
+    skipped: moved.filter((id) => !held.has(id)),
     cited: firstNumber(result, "cited"),
     lastId: typeof lastId === "string" && lastId.length > 0 ? lastId : null,
   };
@@ -417,12 +503,21 @@ export type CitationAuthoritySweepStep =
       batch: CitationAuthorityBatch;
       /** This batch reached the end of the corpus, closing the pass. */
       passComplete: boolean;
+      /** Skipped by this batch and by the pass before it. */
+      skippedAgain: readonly SafeId<"caseLawDecision">[];
+      /**
+       * Decisions the sweep skipped when it last reached them; on the batch
+       * that closes a pass, how many that pass skipped.
+       */
+      skippedTotal: number;
     };
 
 type SweepPosition = {
   cursor: string | null;
   /** Whether a new pass may start: the last one began an interval ago. */
   due: boolean;
+  /** Decisions the sweep skipped when it last reached them. */
+  skipped: readonly SafeId<"caseLawDecision">[];
 };
 
 const readSweepPosition = async (
@@ -433,6 +528,7 @@ const readSweepPosition = async (
   // so a host clock running ahead cannot start passes back to back.
   const result: unknown = await tx.execute(sql`
     SELECT cursor_decision_id::text AS cursor,
+           array_to_string(skipped_decision_ids, ',') AS skipped,
            (pass_started_at IS NULL
              OR pass_started_at <= now() - make_interval(secs => ${intervalMs / 1000}))
              AS due
@@ -441,31 +537,40 @@ const readSweepPosition = async (
   `);
   const row = executedRows(result).at(0);
   if (!isRecord(row)) {
-    return { cursor: null, due: true };
+    return { cursor: null, due: true, skipped: [] };
   }
   const cursor = row["cursor"];
   return {
     cursor: typeof cursor === "string" && cursor.length > 0 ? cursor : null,
     due: row["due"] === true,
+    skipped: decisionIdList(row["skipped"]),
   };
+};
+
+type WriteSweepPositionOptions = {
+  cursor: string | null;
+  passStarted: boolean;
+  skipped: readonly SafeId<"caseLawDecision">[];
 };
 
 const writeSweepPosition = async (
   tx: CitationAuthorityTx,
-  { cursor, passStarted }: { cursor: string | null; passStarted: boolean },
+  { cursor, passStarted, skipped }: WriteSweepPositionOptions,
 ): Promise<void> => {
   // audit: skip — background ranking bookkeeping, not a user action
   await tx.execute(sql`
     INSERT INTO ${caseLawCitationAuthoritySweep}
-      (scope, cursor_decision_id, pass_started_at, updated_at)
+      (scope, cursor_decision_id, skipped_decision_ids, pass_started_at, updated_at)
     VALUES (
       ${CITATION_AUTHORITY_SWEEP_SCOPE.GLOBAL},
       ${cursor}::uuid,
+      string_to_array(${skipped.join(",")}, ',')::uuid[],
       now(),
       now()
     )
     ON CONFLICT (scope) DO UPDATE
       SET cursor_decision_id = EXCLUDED.cursor_decision_id,
+          skipped_decision_ids = EXCLUDED.skipped_decision_ids,
           pass_started_at = ${
             passStarted
               ? sql`EXCLUDED.pass_started_at`
@@ -520,11 +625,25 @@ const tryAdvanceCitationAuthoritySweep = async (
     courtWeightEntries,
   });
   const passComplete = batch.scanned < limit;
-  await writeSweepPosition(tx, {
-    cursor: passComplete ? null : batch.lastId,
-    passStarted,
-  });
-  return { type: "advanced", batch, passComplete };
+  const cursor = passComplete ? null : batch.lastId;
+  // The batch answers for every decision between the two positions, and the
+  // last one for everything after its start. Lowercase UUID text sorts as the
+  // ids do.
+  const outsideBatch = position.skipped.filter(
+    (id) =>
+      (position.cursor !== null && id <= position.cursor) ||
+      (cursor !== null && id > cursor),
+  );
+  const skipped = [...outsideBatch, ...batch.skipped];
+  await writeSweepPosition(tx, { cursor, passStarted, skipped });
+  const skippedBefore = new Set(position.skipped);
+  return {
+    type: "advanced",
+    batch,
+    passComplete,
+    skippedAgain: batch.skipped.filter((id) => skippedBefore.has(id)),
+    skippedTotal: skipped.length,
+  };
 };
 
 export type CitationAuthoritySweepTurn =
@@ -708,6 +827,16 @@ export const createCitationAuthoritySweep = ({
   };
 };
 
+/**
+ * The governor's limits for authority batches. A batch holds the rows it
+ * writes until its transaction commits, so the whole transaction is what is
+ * timed: the size grows only while batches stay under the target, and one
+ * decision with many citations can still take a small batch past it.
+ */
+export const citationAuthorityBatchConfig = (
+  config: HealthConfig,
+): HealthConfig => ({ ...config, targetDurationMs: 50, minSize: 10 });
+
 type CitationAuthoritySweepRuntimeOptions = Pick<
   CitationAuthoritySweepOptions,
   "initialSize" | "intervalMs"
@@ -721,7 +850,7 @@ export const createCitationAuthoritySweepRuntime = (
   db: IngestionScopedDb,
   { initialSize, intervalMs }: CitationAuthoritySweepRuntimeOptions,
 ) => {
-  const config = schedulerBackfillConfig();
+  const config = citationAuthorityBatchConfig(schedulerBackfillConfig());
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const readVerdict = createDatabaseLoadVerdictReader({
     db: { transaction: db },

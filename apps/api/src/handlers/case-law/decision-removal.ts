@@ -357,8 +357,13 @@ export const CASE_LAW_DECISION_ROW_REMOVAL: readonly RowRemovalEntry[] = [
     reason:
       "Its runner stops a receipt for review once the decision is missing or redacted; erasure already did the latter.",
   },
+  {
+    table: "case_law_citation_authority_sweep",
+    type: "kept",
+    reason:
+      "A walk cursor and the ids its last pass skipped; the next pass drops an id that is gone.",
+  },
   ...[
-    "case_law_citation_authority_sweep",
     "case_law_citation_resolution_census_runs",
     "case_law_citation_resolution_progress",
     "case_law_decision_identifier_backfills",
