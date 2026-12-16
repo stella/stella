@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { CircleHelpIcon } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
+import { Popover, PopoverPanel, PopoverTrigger } from "@stll/ui/popover";
 
 import type { GuideAnchorProps } from "@/features/guides/guide-anchor";
 
@@ -28,29 +29,47 @@ export const EmptyScreen = ({
   "data-guide-anchor": guideAnchorId,
 }: EmptyScreenProps) => {
   const t = useTranslations("common.emptyScreen");
-  const help = `${t("needHelp")} ${t("letUsKnowAt")} ${SUPPORT_EMAIL}`;
+  const help = t("needHelp");
   return (
     <section className="flex min-w-0 items-center justify-center gap-1 px-2 py-12">
-      <Button
-        data-guide-anchor={guideAnchorId}
-        disabled={disabledReason !== undefined}
-        disabledReason={disabledReason}
-        onClick={onClick}
-        tooltip={description}
-        variant="outline"
-      >
-        <Icon />
-        {label}
-      </Button>
-      <Button
-        aria-label={help}
-        render={<a href={`mailto:${SUPPORT_EMAIL}`} />}
-        size="icon"
-        tooltip={help}
-        variant="muted"
-      >
-        <CircleHelpIcon />
-      </Button>
+      <h2 className="min-w-0">
+        <Button
+          data-guide-anchor={guideAnchorId}
+          disabled={disabledReason !== undefined}
+          disabledReason={disabledReason}
+          onClick={onClick}
+          variant="outline"
+        >
+          <Icon />
+          {label}
+        </Button>
+      </h2>
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button
+              aria-label={help}
+              size="icon"
+              tooltip={help}
+              variant="muted"
+            />
+          }
+        >
+          <CircleHelpIcon />
+        </PopoverTrigger>
+        <PopoverPanel aria-label={help} className="w-72">
+          <p>{description}</p>
+          <p className="text-muted-foreground">
+            {t("letUsKnowAt")}{" "}
+            <a
+              className="underline underline-offset-2"
+              href={`mailto:${SUPPORT_EMAIL}`}
+            >
+              {SUPPORT_EMAIL}
+            </a>
+          </p>
+        </PopoverPanel>
+      </Popover>
     </section>
   );
 };

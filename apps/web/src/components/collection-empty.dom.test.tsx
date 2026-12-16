@@ -153,7 +153,7 @@ test("filters that hide every record say so and offer to clear them", () => {
   expect(clearFilters).toHaveBeenCalledTimes(1);
 });
 
-test("an empty collection with nothing narrowing it shows its first-use screen", () => {
+test("an empty collection with nothing narrowing it offers one action and help on demand", async () => {
   const { view } = renderPage({ query: "   " });
   expect(
     view.getByRole("button", { name: messages.contacts.emptyTitle }),
@@ -163,6 +163,15 @@ test("an empty collection with nothing narrowing it shows its first-use screen",
   expect(
     view.queryByRole("button", { name: messages.common.clearSearch }),
   ).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", { name: messages.common.emptyScreen.needHelp }),
+  );
+  expect(
+    await view.findByText(messages.contacts.emptyDescription),
+  ).toBeDefined();
+  expect(view.getByRole("link").getAttribute("href")).toBe(
+    "mailto:hello@stll.app",
+  );
 });
 
 test("an empty list row says the same things inside a list", () => {
