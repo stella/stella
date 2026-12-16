@@ -106,7 +106,10 @@ const forEachMember = (
   audience: PatientReadAudience | undefined,
   report: (reads: PatientCorpusReads) => void,
 ): void => {
-  for (const reads of audience?.members ?? []) {
+  if (audience === undefined) {
+    return;
+  }
+  for (const reads of audience.members) {
     report(reads);
   }
 };
@@ -143,7 +146,11 @@ export const sharedPatientCorpusReads = () => {
      * then left the queue unadmitted, as far as that caller saw.
      */
     addCaller: (atMs: number): ((atMs: number) => void) => {
-      const joined = [...(patientReads.getStore()?.members ?? [])].filter(
+      const caller = patientReads.getStore();
+      if (caller === undefined) {
+        return () => undefined;
+      }
+      const joined = [...caller.members].filter(
         (reads) => !audience.members.has(reads),
       );
       for (const reads of joined) {
