@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
 
-import {
-  compositeOver,
-  contrastRatio,
-  THEME_SCHEMES,
-  themeColorOf,
-} from "./theme-contrast";
+import { contrastRatio } from "./contrast-ratio";
+import { compositeOver, THEME_SCHEMES, themeColorOf } from "./theme-contrast";
 
 // Text needs 4.5:1 against what it sits on (WCAG 1.4.3, AA; placeholder text
 // has no exemption). These are the foreground tokens product text is coloured
