@@ -69,21 +69,23 @@ sources are in scope and where the request will run.
 
 ## Make the consistent choice easy
 
-- Start with a working example. The matter view picker shows the effect
-  of a choice, `FloatingSelectionBar` reveals actions in context, and
-  `DockedComposer` keeps chat beside its sources. Reuse the interaction
-  and its owner. Add a shared variant when a need recurs. [review]
-- Shared controls own type, icon size, internal spacing and states.
-  Screens arrange them. For example, use `numeric` on table headings
-  and cells for figures, and `align` for other alignment. [review]
-- Turn measurable promises into browser checks at the shared component.
-  Try long translations and both reading directions. Measure alignment,
-  movement on selection, overlay clearance and contrast on the surfaces
-  a control can actually cover. [review]
-- Use the existing design lint baseline to keep exceptions shrinking.
-  Block reproducible violations. Ask an independent reviewer to look at
-  the screenshots for harder questions. Can a first-time user predict
-  the next action? What can disappear without losing meaning? [review]
+The matter view picker shows the effect of a choice,
+`FloatingSelectionBar` reveals actions in context, and `DockedComposer`
+keeps chat beside its sources. Start with a working example and reuse
+its owner. Shared controls own type, icon size, internal spacing and
+states. Screens arrange them.
+
+- Use `numeric` on table headings and cells for figures, and `align` for
+  other alignment. Keep exceptions shrinking through the design lint
+  baseline. [test: packages/ui/src/components/table.test.tsx,
+  scripts/design-lint-baseline.test.ts]
+- Measure field heights and column alignment at the shared component
+  in both reading directions. [test: apps/web/e2e/ui-playground/control-sizes.geometry.spec.ts,
+  apps/web/e2e/ui-playground/sortable-head.geometry.spec.ts]
+- Check movement on selection, overlay clearance and contrast on the
+  surfaces a control can actually cover.
+  [test: apps/web/e2e/ui-playground/workspace-table.geometry.spec.ts,
+  apps/web/e2e/ui-playground/pdf-fit-width.geometry.spec.ts]
 
 ## Micro-interactions
 
@@ -430,7 +432,9 @@ ornament.
   should feel like native tools, not a tech demo. Reserve badges for
   states that change a decision, such as an overdue deadline. Keep
   matter numbers and dates as plain text. Avoid repeating a status with a dot, icon and label.
-  Keep essential labels and accessible names. [review]
+  Keep essential labels and accessible names. Ask an independent reviewer
+  to look at screenshots, including long translations. Can a first-time user
+  predict the next action? What can disappear without losing meaning? [review]
 - **No centred hero sections** in application views. Heroes
   belong on marketing pages; app screens use content-first
   layouts. [review]
