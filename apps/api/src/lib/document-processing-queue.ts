@@ -63,6 +63,7 @@ import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { encryptContent } from "@/api/lib/content-encryption";
 import {
+  lockLeasedDispatchSource,
   withAggregateEntityBatch,
   withAggregateLock,
   withAggregateRowQuery,
@@ -1295,6 +1296,45 @@ export const lockOcrPreference = async (
   return rows.at(0)?.enabled ?? null;
 };
 
+const lockDirectDispatchSource = async (
+  tx: RootTransaction,
+  runContext: Pick<
+    typeof documentProcessingRuns.$inferSelect,
+    "organizationId" | "workspaceId" | "entityId" | "entityVersionId"
+  >,
+) => {
+  const workspace = await lockRunWorkspace(tx, runContext);
+  if (!workspace) {
+    return undefined;
+  }
+
+  // Deleting a version takes this same entity lock before tombstoning and
+  // rejects the tombstone while an OCR run is dispatching. Conversely, a
+  // worker that arrives after the tombstone observes the replaced current
+  // version and cancels without sending the withdrawn bytes to a provider.
+  const entityRows = (
+    await withAggregateRowQuery({
+      tx,
+      aggregate: "entity",
+      id: { id: runContext.entityId, workspaceId: runContext.workspaceId },
+      mode: "update",
+      select: (lockTx) =>
+        lockTx
+          .select({
+            id: entities.id,
+            workspaceId: entities.workspaceId,
+            currentVersionId: entities.currentVersionId,
+          })
+          .from(entities),
+    })
+  ).rows;
+  return {
+    status: workspace.status,
+    versionCurrent:
+      entityRows.at(0)?.currentVersionId === runContext.entityVersionId,
+  };
+};
+
 export const processDocumentProcessingRun = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
@@ -1336,32 +1376,14 @@ export const processDocumentProcessingRun = async (
       return null;
     }
 
-    const workspace = await lockRunWorkspace(tx, runContext);
+    const workspace =
+      envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased"
+        ? await lockLeasedDispatchSource(tx, runId, runContext)
+        : await lockDirectDispatchSource(tx, runContext);
     if (!workspace) {
       return null;
     }
-
-    // Deleting a version takes this same entity lock before tombstoning and
-    // rejects the tombstone while an OCR run is dispatching. Conversely, a
-    // worker that arrives after the tombstone observes the replaced current
-    // version and cancels without sending the withdrawn bytes to a provider.
-    const entityRows = (
-      await withAggregateRowQuery({
-        tx,
-        aggregate: "entity",
-        id: { id: runContext.entityId, workspaceId: runContext.workspaceId },
-        mode: "update",
-        select: (lockTx) =>
-          lockTx
-            .select({
-              id: entities.id,
-              workspaceId: entities.workspaceId,
-              currentVersionId: entities.currentVersionId,
-            })
-            .from(entities),
-      })
-    ).rows;
-    if (entityRows.at(0)?.currentVersionId !== runContext.entityVersionId) {
+    if (!workspace.versionCurrent) {
       await tx
         .update(documentProcessingRuns)
         .set({

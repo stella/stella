@@ -64,6 +64,21 @@ describe("document-processing worker environment", () => {
     expect(validateWorkerEnv().exitCode).toBe(0);
   });
 
+  test("leased claims require an explicit runtime login", () => {
+    const leased = { ...baseEnv, DOCUMENT_PROCESSING_CLAIM_MODE: "leased" };
+    const missing = validateWorkerEnv(leased);
+    expect(missing.exitCode).not.toBe(0);
+    expect(missing.stderr.toString()).toContain("DATABASE_RUNTIME_LOGIN");
+    expect(
+      validateWorkerEnv({ ...leased, DATABASE_RUNTIME_LOGIN: "fixture" })
+        .exitCode,
+    ).toBe(0);
+    expect(
+      validateWorkerEnv({ ...leased, DOCUMENT_PROCESSING_CLAIM_MODE: "other" })
+        .exitCode,
+    ).not.toBe(0);
+  });
+
   test("refuses to boot without a Redis endpoint", () => {
     const withoutRedis = Object.fromEntries(
       Object.entries(baseEnv).filter(([key]) => key !== "REDIS_URL"),
