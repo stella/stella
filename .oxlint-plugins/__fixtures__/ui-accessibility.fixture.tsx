@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+declare const active: boolean;
 declare const Button: (props: { className: string }) => ReactNode;
 declare const cn: (...classes: string[]) => string;
 export const Examples = () => (
@@ -24,6 +25,13 @@ export const Examples = () => (
     <input className="outline-0 focus-visible:ring-ring" />
     {/* oxlint-disable-next-line ui-accessibility/aria-label-needs-role */}
     <div aria-labelledby="heading" />
+    {/* oxlint-disable-next-line ui-accessibility/visible-focus */}
+    <input className={active ? "outline-none" : "focus-visible:ring-2"} />
+    {/* oxlint-disable-next-line ui-accessibility/reveal-on-focus */}
+    <Button className={cn("opacity-0", active ? "group-hover:opacity-100" : "focus-visible:opacity-100")} />
+    {/* oxlint-disable-next-line ui-accessibility/aria-label-needs-role */}
+    <span role={"generic"} aria-label="Count" />
+    <input className={cn("focus-visible:ring-2", active ? "outline-none" : "outline-hidden")} />
     <div className="focus-within:ring-2">
       <input className="outline-none" />
     </div>

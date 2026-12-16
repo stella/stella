@@ -8,6 +8,7 @@ import {
   jsxName,
   staticStringValue,
   templateElementRaw,
+  unwrapExpression,
 } from "./utils.ts";
 
 const OWNER = "ui-accessibility";
@@ -26,15 +27,67 @@ const attr = (node: ESTree.JSXOpeningElement, name: string) =>
       item.type === "JSXAttribute" && jsxName(item.name) === name,
   );
 
-const classes = (attribute: ESTree.JSXAttribute) => {
-  const value = attribute.value;
-  if (value?.type !== "JSXExpressionContainer") {
-    return classTokens(staticStringValue(value) ?? "");
+const attributeExpression = ({ value }: ESTree.JSXAttribute) =>
+  value?.type === "JSXExpressionContainer" ? value.expression : value;
+
+// Combine siblings in cn() but keep the arms of a conditional exclusive.
+// Discard unrelated classes before combining so styling variants don't multiply.
+const alternatives = (value: unknown): string[][] => {
+  const node = unwrapExpression(value);
+  if (!node) {
+    return [[]];
   }
-  return everyNode(value.expression).flatMap((node) =>
-    classTokens(staticStringValue(node) ?? templateElementRaw(node) ?? ""),
-  );
+  switch (node.type) {
+    case "ConditionalExpression":
+      return [
+        ...alternatives(node.consequent),
+        ...alternatives(node.alternate),
+      ];
+    case "LogicalExpression":
+      return [
+        ...(node.operator === "&&" ? [[]] : alternatives(node.left)),
+        ...alternatives(node.right),
+      ];
+    case "CallExpression":
+      return combine(node.arguments);
+    case "ArrayExpression":
+      return combine(node.elements);
+    case "TemplateLiteral":
+      return combine([
+        ...(Array.isArray(node.quasis) ? node.quasis : []),
+        ...(Array.isArray(node.expressions) ? node.expressions : []),
+      ]);
+    default:
+      return [
+        classTokens(
+          staticStringValue(node) ?? templateElementRaw(node) ?? "",
+        ).filter(
+          (token) =>
+            token.includes("opacity-") ||
+            token.includes("outline-") ||
+            INDICATOR.test(token),
+        ),
+      ];
+  }
 };
+
+function combine(parts: unknown): string[][] {
+  let paths: string[][] = [[]];
+  if (Array.isArray(parts)) {
+    for (const part of parts) {
+      const choices = alternatives(part);
+      if (choices.some((tokens) => tokens.length > 0)) {
+        paths = paths.flatMap((path) =>
+          choices.map((tokens) => [...path, ...tokens]),
+        );
+      }
+    }
+  }
+  return paths;
+}
+
+const classes = (attribute: ESTree.JSXAttribute) =>
+  alternatives(attributeExpression(attribute));
 
 const isControl = (name: string) => FIELDS.has(name) || CONTROL.test(name);
 
@@ -91,8 +144,10 @@ const needsIndicator = (node: ESTree.JSXOpeningElement, tokens: string[]) => {
   const outer = attr(wrapper.openingElement, "className");
   return (
     !outer ||
-    !classes(outer).some(
-      (token) => token.includes("focus-within:") && hasIndicator(token),
+    !classes(outer).every((outerTokens) =>
+      outerTokens.some(
+        (token) => token.includes("focus-within:") && hasIndicator(token),
+      ),
     )
   );
 };
@@ -108,15 +163,21 @@ const rule = (
     return {
       JSXOpeningElement(node: ESTree.JSXOpeningElement) {
         const attribute = violation(node);
-        if (
-          attribute &&
-          guardEnforcesLine({
-            guard: OWNER,
-            file: filenameForContext(context),
-            line: context.sourceCode.getLocFromIndex(attribute.range[0]).line,
-          })
-        ) {
-          context.report({ node: attribute, messageId: "inaccessible" });
+        if (!attribute) {
+          return;
+        }
+        const file = filenameForContext(context);
+        const first = context.sourceCode.getLocFromIndex(
+          attribute.range[0],
+        ).line;
+        const last = context.sourceCode.getLocFromIndex(
+          attribute.range[1],
+        ).line;
+        for (let line = first; line <= last; line++) {
+          if (guardEnforcesLine({ guard: OWNER, file, line })) {
+            context.report({ node: attribute, messageId: "inaccessible" });
+            return;
+          }
         }
       },
     };
@@ -136,11 +197,14 @@ export default eslintCompatPlugin({
         const hidden = attr(node, "aria-hidden");
         if (
           hidden &&
-          (!hidden.value || staticStringValue(hidden.value) === "true")
+          (!hidden.value ||
+            staticStringValue(attributeExpression(hidden)) === "true")
         ) {
           return undefined;
         }
-        return needsReveal(node, classes(attribute)) ? attribute : undefined;
+        return classes(attribute).some((tokens) => needsReveal(node, tokens))
+          ? attribute
+          : undefined;
       },
     ),
     "visible-focus": rule(
@@ -150,7 +214,8 @@ export default eslintCompatPlugin({
         if (!FIELDS.has(jsxName(node.name) ?? "")) {
           return undefined;
         }
-        return attribute && needsIndicator(node, classes(attribute))
+        return attribute &&
+          classes(attribute).some((tokens) => needsIndicator(node, tokens))
           ? attribute
           : undefined;
       },
@@ -163,7 +228,10 @@ export default eslintCompatPlugin({
           return undefined;
         }
         const role = attr(node, "role");
-        if (role && !NO_NAME.has(staticStringValue(role.value) ?? "")) {
+        if (
+          role &&
+          !NO_NAME.has(staticStringValue(attributeExpression(role)) ?? "")
+        ) {
           return undefined;
         }
         return attr(node, "aria-label") ?? attr(node, "aria-labelledby");
