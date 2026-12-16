@@ -79,6 +79,7 @@ import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisi
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
+  DatabaseError,
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
@@ -3184,6 +3185,30 @@ describe("an absorption stopped part way", () => {
 
     expect(Result.isOk(outcome) && outcome.value.type).toBe("raw-incomplete");
     await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    expect(await retry()).toEqual({ type: "absorbed" });
+    await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
+
+  test("by a last write that fails returns the failure, and its retry completes it", async () => {
+    const { fixture, ruling, standalone, absorb, retry } = await standing();
+    // The database refuses the record for a reason that is not a chain.
+    await db.execute(
+      sql.raw(
+        `ALTER TABLE case_law_decisions ADD CONSTRAINT synthetic_refusal CHECK (NOT coalesce(metadata ? '${ABSORBED_INTO_METADATA_KEY}', false)) NOT VALID`,
+      ),
+    );
+    try {
+      const outcome = await absorb({});
+      if (!Result.isError(outcome)) {
+        expect.unreachable("A refused write is a failure");
+      }
+      expect(DatabaseError.is(outcome.error)).toBe(true);
+      await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+    } finally {
+      await db.execute(
+        sql`ALTER TABLE case_law_decisions DROP CONSTRAINT synthetic_refusal`,
+      );
+    }
     expect(await retry()).toEqual({ type: "absorbed" });
     await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
   });

@@ -2294,9 +2294,10 @@ const SEEDS = {
       `SELECT NOT (buckets @> '[{"kind":"pending-text"}]'::jsonb) AS repaired FROM case_law_population_projections WHERE decision_id = $1`,
     ),
     seed: async (client) => {
-      // An upgraded database: two textless listing-only decisions absorbed
-      // into a third before the absorbed counts, each still projected into
-      // the pending-text bucket as the earlier bucket function projected it.
+      // An upgraded database: no pass recorded yet, and two textless
+      // listing-only decisions absorbed into a third before the absorbed
+      // counts, each still projected into the pending-text bucket as the
+      // earlier bucket function projected it.
       const absorbed = (sourceDocumentId: string) =>
         `'${JSON.stringify({
           _stellaPartialObservation: { isListingOnly: true },
@@ -2307,6 +2308,7 @@ const SEEDS = {
           },
         })}'::jsonb`;
       await exec(client, [
+        "DELETE FROM public.database_backfill_states WHERE name = 'case-law-absorbed-counts-observed'",
         `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'absorbed-counts-source', 'Source')`,
       ]);
       await withoutFixtureGuards(

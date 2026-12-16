@@ -43,6 +43,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.case_law_decision_absorption_one_hop() FROM PUBLIC;--> statement-breakpoint
 
 CREATE TRIGGER case_law_decision_absorption_one_hop_insert
 BEFORE INSERT ON public.case_law_decisions

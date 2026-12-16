@@ -5178,6 +5178,45 @@ describe("OpenAI-compatible MCP tools", () => {
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
     });
 
+    test("names each result whose 0 stands for no stored citation count", async () => {
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body: { query } }: { body: { query: string } }) => ({
+          ...answered(query, null),
+          relaxedHitCount: 0,
+          hits: [
+            {
+              ...createCaseLawHit(`dec-${query}`, query),
+              citationCount: query === "new" ? "not_counted" : 0,
+            },
+          ],
+        }),
+      );
+
+      const result = await handleMcpToolCall({
+        args: { country: "CZE", queries: ["old", "new"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      });
+
+      expect(result.isError).not.toBe(true);
+      const page = asTestRaw<{
+        results: { decisionId: string; citationCount: number }[];
+        searches: { warnings: { code: string; message: string }[] }[];
+      }>(parseToolPayload(result));
+      expect(page.results.map(({ citationCount }) => citationCount)).toEqual([
+        0, 0,
+      ]);
+      // Said once for the page, and a counted 0 is not named.
+      const warnings = page.searches.flatMap((search) => search.warnings);
+      expect(warnings.map(({ code }) => code)).toEqual(["not_counted"]);
+      const uncounted = page.results.findIndex(
+        ({ decisionId }) => decisionId === "dec-new",
+      );
+      expect(warnings.at(0)?.message.match(/results\[\d+\]/gu)).toEqual([
+        `results[${uncounted}]`,
+      ]);
+    });
+
     test("names the phrasing whose partial matches went unread", async () => {
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body: { query } }: { body: { query: string } }) =>

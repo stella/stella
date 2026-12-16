@@ -277,9 +277,10 @@ if (!databaseUrl || !runPostgresTests) {
         const targetHit = searchHits.find(
           (hit) => hit["decision_id"] === decisionId,
         );
-        // Ranked on the live citations, counted by the sweep further down.
+        // Counted and ranked by the stored figures, which the sweep further
+        // down writes.
         expect(Number(targetHit?.["citation_count"])).toBe(0);
-        expect(Number(targetHit?.["citation_authority"])).toBeGreaterThan(0);
+        expect(Number(targetHit?.["citation_authority"])).toBe(0);
         const searchFacets = executedRows(
           await tx.execute(search.facets.court),
         );
@@ -371,12 +372,11 @@ if (!databaseUrl || !runPostgresTests) {
             .flatMap((group) => group.decisions)
             .find(({ id }) => id === decisionId)?.citationCount,
         ).toBe(1);
-        expect(executedRows(await tx.execute(search.hits))).toContainEqual(
-          expect.objectContaining({
-            decision_id: decisionId,
-            citation_count: 1,
-          }),
-        );
+        const sweptHit = executedRows(await tx.execute(search.hits))
+          .filter(isRecord)
+          .find((hit) => hit["decision_id"] === decisionId);
+        expect(Number(sweptHit?.["citation_count"])).toBe(1);
+        expect(Number(sweptHit?.["citation_authority"])).toBeGreaterThan(0);
 
         expect(
           await withRedistributableSubject(

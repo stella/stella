@@ -20,6 +20,7 @@ export const MCP_NOTE_AUDIENCE = {
   provision_scope_unread: "agent",
   phrasing_timed_out: "agent",
   partial_matches_unread: "agent",
+  not_counted: "agent",
   query_words_apart: "agent",
   query_words_absent: "agent",
 } as const satisfies Record<

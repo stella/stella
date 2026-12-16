@@ -61,7 +61,6 @@ import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
 import {
   absorbedRowLookup,
   decisionIdOf,
-  readDecisionsAbsorbedInto,
 } from "@/api/lib/case-law/public-subject";
 import type {
   RedistributableDecisionSubject,
@@ -203,13 +202,22 @@ export const canonicalRuleApplies = (
   work: DecisionWork,
 ): boolean => direction === "incoming" || !isSingleManifestationWork(work);
 
-/** The statement `readDecisionWork` runs; the query-plan registry reads it. */
+/**
+ * The statement `readDecisionWork` runs; the query-plan registry reads it.
+ * Each version comes with the rows absorbed into it, so a work is one
+ * statement whether or not it holds any.
+ */
 export const decisionWorkQuery = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
   subjectId: ResolvedDecisionId,
 ) =>
   tx
-    .select({ id: sql<string>`decision_work.id` })
+    .select({
+      id: sql<string>`decision_work.id`,
+      absorbedIds: sql<
+        string[]
+      >`to_jsonb(ARRAY(${rowsAbsorbedIntoSql(sql`decision_work.id`)}))`,
+    })
     .from(
       sql`(${decisionWorkMembersSql(sql`${decisionIdOf(subjectId)}`)}) AS decision_work`,
     );
@@ -235,10 +243,9 @@ export const readDecisionWork = async (
     return panic("A decision's work must hold the decision itself");
   }
   // A row absorbed into a version is part of the judgment: citations that
-  // still name it are citations of the work (`readDecisionsAbsorbedInto`).
-  const absorbed = await readDecisionsAbsorbedInto(tx, ids);
-  const absorbedIds = absorbed
-    .map(({ absorbedId }) => absorbedId)
+  // still name it are citations of the work (`rowsAbsorbedIntoSql`).
+  const absorbedIds = read.rows
+    .flatMap((row) => row.absorbedIds.map(brandPersistedCaseLawDecisionId))
     .toSorted(compareCodeUnit);
   return {
     subjectId,

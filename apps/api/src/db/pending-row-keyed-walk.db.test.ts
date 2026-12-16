@@ -262,7 +262,7 @@ test(
     let runsPastWindow = 0;
     let withNullKeys = 0;
     await assertProperty(
-      "a keyed walk writes every owed row exactly once",
+      "a keyed walk writes every owed row exactly once, whatever the keys and windows",
       writesEveryOwedRowOnce(query, (rows, sizes) => {
         runsPastWindow += longestKeyRun(rows) > Math.max(...sizes) ? 1 : 0;
         withNullKeys += rows.some(({ key, listed }) => listed && key === null)
@@ -324,7 +324,7 @@ test(
         params,
       );
     await assertProperty(
-      "a keyed walk writes held rows once it waits for them",
+      "rows a writer holds are passed over and written once the pass waits for them",
       fc.asyncProperty(
         rowsArbitrary,
         fc.infiniteStream(fc.boolean()),
@@ -437,7 +437,7 @@ test(
   async () => {
     const seen = { ahead: 0, behind: 0, stopped: 0 };
     await assertProperty(
-      "rows that arrive or move during a keyed walk are written once",
+      "rows that arrive or move during the walk are written once, by the running pass ahead of the cursor and by the next behind it",
       fc.asyncProperty(
         rowsArbitrary,
         sizeArbitrary,

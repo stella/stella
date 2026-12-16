@@ -79,7 +79,7 @@ import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/deci
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
-import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   movedPackDecisionIds,
   packPointerChange,
@@ -573,36 +573,33 @@ const absorbDecisionRowTx = async (
   await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
 };
 
-/** Run an absorption's last write; a refused chain is its typed failure. */
-const refusingChain = async <T>(
+/**
+ * Run an absorption's last write. A failed write changes nothing and leaves
+ * the hold pending, so the failure is returned for the retry to work; a
+ * refused chain has its own type.
+ */
+const absorptionWriteResult = async <T>(
   ids: Pick<DecisionAbsorptionChainError, "decisionId" | "judgmentId">,
   write: () => Promise<T>,
-): Promise<Result<T, DecisionAbsorptionChainError>> => {
-  const written = await Result.tryPromise({
+): Promise<Result<T, DatabaseError | DecisionAbsorptionChainError>> =>
+  await Result.tryPromise({
     try: write,
-    catch: (cause) => cause,
+    catch: (cause) =>
+      isPgConstraintError(
+        cause,
+        PG_ERROR.CHECK_VIOLATION,
+        ABSORPTION_ONE_HOP_CONSTRAINT,
+      )
+        ? new DecisionAbsorptionChainError({
+            message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: the record would chain two absorptions`,
+            ...ids,
+            cause,
+          })
+        : new DatabaseError({
+            message: `the absorption of decision ${ids.decisionId} into ${ids.judgmentId} was not written`,
+            cause,
+          }),
   });
-  if (!Result.isError(written)) {
-    return Result.ok(written.value);
-  }
-  const { error } = written;
-  if (
-    isPgConstraintError(
-      error,
-      PG_ERROR.CHECK_VIOLATION,
-      ABSORPTION_ONE_HOP_CONSTRAINT,
-    )
-  ) {
-    return Result.err(
-      new DecisionAbsorptionChainError({
-        message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: the record would chain two absorptions`,
-        ...ids,
-        cause: error,
-      }),
-    );
-  }
-  throw error;
-};
 
 export const absorbStandaloneSupplementRow = async ({
   scopedDb,
@@ -707,7 +704,7 @@ export const absorbStandaloneSupplementRow = async ({
     });
   }
 
-  const written = await refusingChain(
+  const written = await absorptionWriteResult(
     { decisionId: row.id, judgmentId },
     async () =>
       await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {

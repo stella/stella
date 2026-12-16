@@ -191,7 +191,6 @@ describe.skipIf(!enabled)("the rows an absorption locks", () => {
               [NAMES_ROW, ROW],
               [NAMES_TARGET, target],
             ] as const) {
-              // oxlint-disable-next-line no-await-in-loop -- one session, in order
               await client.unsafe(
                 `INSERT INTO ${table} (id, metadata) VALUES ('${id}', jsonb_build_object(
                    '_stellaAbsorbedInto', jsonb_build_object(

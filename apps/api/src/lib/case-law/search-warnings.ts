@@ -149,6 +149,9 @@ export const caseLawSearchWarnings = ({
  *   hits; the returned cursor runs it again.
  * - `partial_matches_unread`: the partial matches a short page tops up with
  *   were due and could not be read, so the list is shorter than usual.
+ * - `not_counted`: results whose citations have no stored count yet. A
+ *   result's `citationCount` is a number, so the page names each result whose
+ *   0 stands for no count.
  */
 export const AGENT_CASE_LAW_SEARCH_WARNING_CODES = [
   "filter_read",
@@ -159,6 +162,7 @@ export const AGENT_CASE_LAW_SEARCH_WARNING_CODES = [
   "provision_scope_unread",
   "phrasing_timed_out",
   "partial_matches_unread",
+  "not_counted",
 ] as const;
 
 type AgentCaseLawSearchWarningCode =
@@ -353,6 +357,19 @@ export const partialMatchesUnreadWarning = ({
   hint: "Pass the returned nextCursor as cursor, with the same queries in the same order, to run this phrasing again with its partial matches; it may repeat the hits above. If they stay unread after a rerun, search this phrasing on its own or narrow it with a court, date range or provision filter. Pass strict: true if only decisions holding every word are wanted.",
 });
 
+/**
+ * Results with no stored citation count, named one by one by their index on
+ * the page, so a 0 on any other result reads as uncited. By index rather than
+ * by id: an id inside a message is masked on the chat surface.
+ */
+export const citationsNotCountedWarning = (
+  resultIndexes: readonly number[],
+): AgentCaseLawSearchWarning => ({
+  code: "not_counted",
+  message: `Citations are not counted yet for ${resultIndexes.map((index) => `results[${index}]`).join(", ")}. A citationCount of 0 there means unknown; on any other result it means uncited.`,
+  hint: "Leave the named results out of any ranking or comparison by citations.",
+});
+
 export const manyRequiredTermsWarning = ({
   terms,
   wordCount,
@@ -527,6 +544,7 @@ export const AGENT_CASE_LAW_SEARCH_WARNING_PRODUCERS = {
     phrasingTimedOutWarning({ query: "náhrada škody promlčení" }),
   partial_matches_unread: () =>
     partialMatchesUnreadWarning({ query: "náhrada škody promlčení" }),
+  not_counted: () => citationsNotCountedWarning([0, 3]),
 } as const satisfies Record<
   AgentCaseLawSearchWarningCode,
   () => AgentCaseLawSearchWarning

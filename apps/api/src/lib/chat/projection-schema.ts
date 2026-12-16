@@ -525,7 +525,7 @@ const buildMediationLists = (
       }
       case "json":
       case "contentText": {
-        return;
+        break;
       }
       default: {
         annotation satisfies never;

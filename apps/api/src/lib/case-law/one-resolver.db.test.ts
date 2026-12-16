@@ -684,9 +684,7 @@ describe("counts", () => {
   ])("a host citing $named counts once, everywhere", async ({ cited }) => {
     await cite(...cited);
     for (const stats of ["exact", "absent"] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       await setStats(stats);
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       expect(await pageOf(citingId, "outgoing")).toEqual(CITED_ONCE);
     }
     const incoming = await pageOf(holderId, "incoming");
@@ -703,13 +701,10 @@ describe("counts", () => {
       [holderId, holderId],
       [holderId, absorbedId, secondAbsorbedId],
     ]) {
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       await cite(...cited);
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       const stored = await sweptFiguresOf(holderId);
       expect(stored.citation_count === 0).toBe(cited.length === 0);
       expect(stored.citation_authority === 0).toBe(cited.length === 0);
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       expect(await searchHitOf(holderId)).toMatchObject(stored);
     }
   });
@@ -739,9 +734,7 @@ describe("counts", () => {
   test("a citation of an absorbed row counts for nothing while its decision is not published", async () => {
     await cite(orphanId, intoRemovedId);
     for (const stats of ["exact", "absent"] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       await setStats(stats);
-      // oxlint-disable-next-line no-await-in-loop -- one session, in order
       expect(await pageOf(citingId, "outgoing")).toEqual({
         total: 0,
         listed: [],

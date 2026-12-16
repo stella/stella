@@ -28,6 +28,73 @@ const hasSafeSearchPath = (routine: DefinerFunction) => {
 const describeViolation = (routine: DefinerFunction) =>
   `${routine.identity}: ${searchPathSetting(routine)?.slice("search_path=".length) ?? "unset"}`;
 
+/**
+ * Runs with its owner's rights, so each caller is granted by name. A null
+ * ACL is the built-in default, which grants EXECUTE to PUBLIC (grantee 0).
+ */
+const definersPublicMayExecute = sql`
+  SELECT n.nspname || '.' || p.proname || '(' ||
+           pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' AS identity
+  FROM pg_catalog.pg_proc AS p
+  JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+  WHERE p.prosecdef
+    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    AND NOT EXISTS (
+      SELECT 1
+      FROM pg_catalog.pg_depend AS dependency
+      WHERE dependency.classid = 'pg_proc'::pg_catalog.regclass
+        AND dependency.objid = p.oid
+        AND dependency.deptype = 'e'
+    )
+    AND EXISTS (
+      SELECT 1
+      FROM pg_catalog.aclexplode(
+        coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))
+      ) AS privilege
+      WHERE privilege.grantee = 0 AND privilege.privilege_type = 'EXECUTE'
+    )
+  ORDER BY identity
+`;
+
+describe.skipIf(!enabled)("security-definer callers (postgres)", () => {
+  test("no security-definer function is executable by PUBLIC", async () => {
+    const databaseUrl =
+      process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient({ max: 1 });
+      const fixtureSchema = `definer_acl_${Bun.randomUUIDv7().replaceAll("-", "")}`;
+      const schema = sql.identifier(fixtureSchema);
+      await db.execute(sql`CREATE SCHEMA ${schema}`);
+      try {
+        await db.execute(sql`
+          CREATE FUNCTION ${schema}.default_grant() RETURNS integer
+          LANGUAGE sql SECURITY DEFINER
+          SET search_path = pg_catalog, pg_temp
+          AS 'SELECT 1'
+        `);
+        await db.execute(sql`
+          CREATE FUNCTION ${schema}.revoked() RETURNS integer
+          LANGUAGE sql SECURITY DEFINER
+          SET search_path = pg_catalog, pg_temp
+          AS 'SELECT 1'
+        `);
+        await db.execute(
+          sql`REVOKE ALL ON FUNCTION ${schema}.revoked() FROM PUBLIC`,
+        );
+        const routines = await db.execute<{ identity: string }>(
+          definersPublicMayExecute,
+        );
+        // The fixture alone: one the query must find, none of ours.
+        expect(routines.map(({ identity }) => identity)).toEqual([
+          `${fixtureSchema}.default_grant()`,
+        ]);
+      } finally {
+        await db.execute(sql`DROP SCHEMA ${schema} CASCADE`);
+      }
+    });
+  });
+});
+
 describe.skipIf(!enabled)("security-definer search paths (postgres)", () => {
   test("every security-definer function ends its search path with pg_temp", async () => {
     const migration = Bun.file(

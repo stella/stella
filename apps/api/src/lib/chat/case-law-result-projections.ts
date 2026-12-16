@@ -20,7 +20,6 @@ import type { SearchTotal } from "@stll/api-contract/search";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { AGENT_CASE_LAW_SEARCH_WARNING_CODES } from "../case-law/search-warnings";
-import { storedCitationCountSchema } from "../case-law/stored-citation-count";
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "../search/pagination-outcome-projection";
 import { CASE_LAW_COURT_PROJECTION } from "./case-law-court-projection";
 import {
@@ -114,8 +113,9 @@ const caseLawSearchIdentityFields = {
   url: v.nullable(publicUrl()),
   source_url: v.optional(publicUrl()),
   ...DECISION_REFERENCE.entries,
-  // The decision's stored count, or `not_counted` before its first.
-  citationCount: storedCitationCountSchema,
+  // The decision's stored count; 0 before its first, and a `not_counted`
+  // warning then names the result.
+  citationCount: v.number(),
   // `ln(1 + weighted citations)`, the score the ranking blends in.
   citationAuthority: v.number(),
   country: v.string(),

@@ -1958,11 +1958,14 @@ const searchCaseLawWork = async ({
   const first = pages.at(0) ?? panic("Case-law search ran no query");
   const single =
     queries.length === 1 && first.type === "page" ? first.page : undefined;
+  const shown = await caseLawSearchResults(merged, searchArgs, context);
   // One entry per query, in input order. Required words and warnings belong
-  // to each phrasing independently of the first phrasing's facets.
+  // to each phrasing independently of the first phrasing's facets; the call's
+  // and the page's own warnings are said once, with the first.
   const searches = requests.map(
     ({ interpretation, query, subCursor }, index) => {
-      const warnings = index === 0 ? filterWarnings : [];
+      const warnings =
+        index === 0 ? [...filterWarnings, ...shown.warnings] : [];
       const outcome = pages.at(index);
       if (outcome?.type === "timed_out") {
         return timedOutPhrasingNote({
@@ -2025,7 +2028,7 @@ const searchCaseLawWork = async ({
     facets: first.type === "page" ? first.page.facets : null,
     searches: searchNotesForCall(searches, requests),
     ...mergedCaseLawPageEnd({ pages, single, hitCount: merged.length }),
-    results: await caseLawSearchResults(merged, searchArgs, context),
+    results: shown.results,
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });
   return toolDataResult(projectionPayload(SEARCH_CASE_LAW_PROJECTION, payload));

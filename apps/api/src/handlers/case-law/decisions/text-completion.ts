@@ -11,6 +11,7 @@ import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
 import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { decisionTextWithheldReason } from "@/api/lib/legal-search/corpus-source";
@@ -188,7 +189,7 @@ export const readDecisionTextCompletion = async ({
       decisionIds: [decisionId],
       countries,
     })
-  ).get(String(decisionId));
+  ).get(decisionIdOf(decisionId));
 
 export const decisionTextCompletionReasons = (
   completion: DecisionTextCompletionCheck,

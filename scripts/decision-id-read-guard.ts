@@ -741,26 +741,28 @@ const collectDeclarations = (program: Program, names: SourceNames): void => {
 
 /** The names a binding pattern declares. */
 const boundNames = (pattern: Node): string[] => {
-  switch (pattern.type) {
-    case "Identifier":
-      return [pattern.name];
-    case "AssignmentPattern":
-      return boundNames(pattern.left);
-    case "RestElement":
-      return boundNames(pattern.argument);
-    case "ArrayPattern":
-      return pattern.elements.flatMap((element) =>
-        element === null ? [] : boundNames(element),
-      );
-    case "ObjectPattern":
-      return pattern.properties.flatMap((property) =>
-        boundNames(
-          property.type === "Property" ? property.value : property.argument,
-        ),
-      );
-    default:
-      return [];
+  if (pattern.type === "Identifier") {
+    return [pattern.name];
   }
+  if (pattern.type === "AssignmentPattern") {
+    return boundNames(pattern.left);
+  }
+  if (pattern.type === "RestElement") {
+    return boundNames(pattern.argument);
+  }
+  if (pattern.type === "ArrayPattern") {
+    return pattern.elements.flatMap((element) =>
+      element === null ? [] : boundNames(element),
+    );
+  }
+  if (pattern.type === "ObjectPattern") {
+    return pattern.properties.flatMap((property) =>
+      boundNames(
+        property.type === "Property" ? property.value : property.argument,
+      ),
+    );
+  }
+  return [];
 };
 
 /** Names bound to a value somewhere in the file, whatever else they name. */
