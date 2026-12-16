@@ -47,10 +47,13 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import { isCorpusObjectInUseTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
+  areStillUnheldTx,
+  askForUnheldCorpusAddresses,
   deleteHeldCorpusObject,
   lockCorpusAddressesTx,
   readHeldCorpusAddressesTx,
 } from "@/api/lib/legal-search/corpus-address-holds";
+import type { UnheldCorpusAddresses } from "@/api/lib/legal-search/corpus-address-holds";
 import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
@@ -647,33 +650,47 @@ const lockStoredVersionTx = async (
 ): Promise<StoredVersion | undefined> =>
   (await storedVersionQuery(tx, where).for("update")).at(0);
 
-type KeptAddress = { address: string; packKey: string };
+/** `objectKey` is the object a removal holds: the pack, or the address itself. */
+type KeptAddress = { address: string; objectKey: string };
 
 /**
- * The packed addresses a write keeps. A statute's own payloads are standalone
- * objects, so a packed address can only come from an earlier read of its row.
+ * The addresses a write keeps from an earlier read of its row: its payloads
+ * when it uploaded none, and a fetched original that was already in a pack.
  */
-const keptPackedAddresses = (
-  { input }: LegislationRevision,
-  {
-    textS3Key,
-    normalizedS3Key,
-    astS3Key,
-  }: LegislationRevisionProjection["pointers"],
+const keptAddresses = (
+  { revision: { input }, pointers, write }: LegislationRevisionProjection,
   { sourceRawS3Key }: StoredSourceRaw,
-): KeptAddress[] =>
-  [
-    textS3Key,
-    normalizedS3Key,
-    astS3Key,
-    // Without a fetched original the locked row's own address is kept.
-    input.sourceRaw === undefined ? null : sourceRawS3Key,
-  ].flatMap((address) => {
-    const location = address === null ? null : parseCorpusLocation(address);
-    return address !== null && location?.type === "packed"
-      ? [{ address, packKey: location.packKey }]
-      : [];
-  });
+): KeptAddress[] => {
+  const payloads =
+    write?.type === "uploaded"
+      ? []
+      : [
+          pointers.textS3Key,
+          pointers.normalizedS3Key,
+          pointers.astS3Key,
+        ].flatMap((address) => {
+          if (address === null) {
+            return [];
+          }
+          const location = parseCorpusLocation(address);
+          return [
+            {
+              address,
+              objectKey:
+                location.type === "packed" ? location.packKey : address,
+            },
+          ];
+        });
+  // Without a fetched original the locked row's own address is kept. An
+  // original outside a pack is never removed.
+  if (input.sourceRaw === undefined || sourceRawS3Key === null) {
+    return payloads;
+  }
+  const original = parseCorpusLocation(sourceRawS3Key);
+  return original.type === "packed"
+    ? [...payloads, { address: sourceRawS3Key, objectKey: original.packKey }]
+    : payloads;
+};
 
 const rowHoldsAddress = (
   row: StoredVersion | undefined,
@@ -685,21 +702,23 @@ const rowHoldsAddress = (
     row.astS3Key === address ||
     row.sourceRawS3Key === address);
 
-type LostKeptAddressOptions = {
+type LostAddressOptions = {
   kept: readonly KeptAddress[];
+  /** What the write uploaded to, or null when it uploaded nothing. */
+  uploaded: UnheldCorpusAddresses | null;
   row: StoredVersion | undefined;
   input: LegislationDocumentInput;
   sourceRaw: StoredSourceRaw;
 };
 
 /**
- * Why a write may not keep its packed addresses, or null. Asked under their
- * locks and the row's: a row that left the pack since it was read no longer
- * kept it in storage.
+ * Why a write may not rely on its addresses, or null. Asked under their locks
+ * and the row's: a row that left an address since it was read no longer kept
+ * it in storage.
  */
-const lostKeptAddressTx = async (
+const lostAddressTx = async (
   tx: Transaction,
-  { kept, row, input, sourceRaw }: LostKeptAddressOptions,
+  { kept, uploaded, row, input, sourceRaw }: LostAddressOptions,
 ): Promise<"moved" | "corpus-address-held" | null> => {
   // Without a fetched original the stored one is kept, and a row that is gone
   // keeps nothing in storage. The next attempt starts from no stored original.
@@ -715,9 +734,14 @@ const lostKeptAddressTx = async (
   }
   const held = await readHeldCorpusAddressesTx(
     tx,
-    kept.map(({ packKey }) => packKey),
+    kept.map(({ objectKey }) => objectKey),
   );
-  return held.size > 0 ? "corpus-address-held" : null;
+  if (held.size > 0) {
+    return "corpus-address-held";
+  }
+  return uploaded === null || (await areStillUnheldTx(tx, uploaded))
+    ? null
+    : "corpus-address-held";
 };
 
 const samePointers = (
@@ -821,15 +845,17 @@ const commitLegislationVersion = async ({
 }: CommitLegislationVersionOptions) => {
   const { revision, pointers } = projection;
   const input = revision.input;
-  const kept = keptPackedAddresses(revision, pointers, sourceRaw);
+  const kept = keptAddresses(projection, sourceRaw);
+  const corpusWrite = projection.write;
+  const uploaded = corpusWrite?.type === "uploaded" ? corpusWrite.unheld : null;
   // Before any other lock, the caller's own fence included, as everything that
   // removes an address takes it (`CASE_LAW_CORPUS_LOCK_ORDER`).
-  const lockKept = async (tx: Transaction) =>
-    await lockCorpusAddressesTx(
-      tx,
-      kept.map(({ packKey }) => packKey),
-    );
-  return await runTransactionAfter(scopedDb, lockKept, async (tx) => {
+  const lockAddresses = async (tx: Transaction) =>
+    await lockCorpusAddressesTx(tx, [
+      ...kept.map(({ objectKey }) => objectKey),
+      ...(uploaded === null ? [] : uploaded.addresses),
+    ]);
+  return await runTransactionAfter(scopedDb, lockAddresses, async (tx) => {
     await declareWriterContract(tx);
     // Share the registered Work fence with amendment observations before
     // expression locks, including when no amendment snapshot was observed.
@@ -860,7 +886,13 @@ const commitLegislationVersion = async ({
     if (row !== undefined && row.id !== documentId) {
       return { type: "rebind", id: row.id, row } as const;
     }
-    const lost = await lostKeptAddressTx(tx, { kept, row, input, sourceRaw });
+    const lost = await lostAddressTx(tx, {
+      kept,
+      uploaded,
+      row,
+      input,
+      sourceRaw,
+    });
     if (lost !== null) {
       return { type: lost, id: documentId, row } as const;
     }
@@ -1137,6 +1169,43 @@ const reportRejectedAmendments = ({
   );
 };
 
+type ReclaimUnusedUploadOptions = {
+  documentId: SafeId<"legislationDocument">;
+  projection: LegislationRevisionProjection;
+  reclaim: NonNullable<LegislationCorpusDependencies["reclaim"]>;
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"legislationSource">;
+};
+
+/** Remove what was uploaded for a document that was not inserted. */
+const reclaimUnusedUpload = async ({
+  documentId,
+  projection: { write },
+  reclaim,
+  scopedDb,
+  sourceId,
+}: ReclaimUnusedUploadOptions): Promise<void> => {
+  if (write?.type !== "uploaded") {
+    return;
+  }
+  const released = await Result.tryPromise(
+    async () =>
+      await reclaim({
+        keys: write.outcome.written,
+        deleteObject: deleteHeldCorpusObject({
+          isInUse: isCorpusObjectInUseTx,
+          scopedDb,
+        }),
+      }),
+  );
+  if (released.isErr()) {
+    observeFailure(released.error, {
+      sink: uploadReclaimFailure,
+      ctx: { source: sourceId, documentId, stage: "upload-reclaim" },
+    });
+  }
+};
+
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
  * over the corpus payload plus all persisted metadata: an unchanged
@@ -1225,7 +1294,10 @@ export const processLegislationDocument = async (
     const stored = existing === undefined ? null : storedCorpusWrite(existing);
     const uploaded =
       corpusMode === "off"
-        ? Result.ok(revision.withoutCorpusWrite(classification))
+        ? Result.ok({
+            type: "projected" as const,
+            projection: revision.withoutCorpusWrite(classification),
+          })
         : (
             await Result.tryPromise(
               async () =>
@@ -1233,6 +1305,8 @@ export const processLegislationDocument = async (
                   documentId,
                   stored,
                   classification,
+                  askForUnheld: async (addresses) =>
+                    await askForUnheldCorpusAddresses(scopedDb, addresses),
                   write: writeCorpus,
                 }),
             )
@@ -1248,40 +1322,28 @@ export const processLegislationDocument = async (
       );
       return { type: "corpus-write-failed" } as const;
     }
+    if (uploaded.value.type === "address-held") {
+      return { type: "corpus-address-held" } as const;
+    }
+    const { projection } = uploaded.value;
     const written = await commitLegislationVersion({
       documentId,
       order: observation.order,
       stated,
       sourceRaw,
-      projection: uploaded.value,
+      projection,
       scopedDb,
     });
     // Only a definitive loss of a fresh UUID proves exclusive ownership.
     // Existing identities can share keys, and a commit error can be ambiguous.
     if (existing === undefined && written.id !== documentId && reclaim) {
-      const outcome = uploaded.value.outcome;
-      if (outcome?.type === "written") {
-        const released = await Result.tryPromise(
-          async () =>
-            await reclaim({
-              keys: outcome.written,
-              deleteObject: deleteHeldCorpusObject({
-                isInUse: isCorpusObjectInUseTx,
-                scopedDb,
-              }),
-            }),
-        );
-        if (released.isErr()) {
-          observeFailure(released.error, {
-            sink: uploadReclaimFailure,
-            ctx: {
-              source: revisionInput.sourceId,
-              documentId,
-              stage: "upload-reclaim",
-            },
-          });
-        }
-      }
+      await reclaimUnusedUpload({
+        documentId,
+        projection,
+        reclaim,
+        scopedDb,
+        sourceId: revisionInput.sourceId,
+      });
     }
     return written;
   };

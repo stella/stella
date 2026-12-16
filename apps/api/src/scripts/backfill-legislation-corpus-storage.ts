@@ -9,7 +9,9 @@
  * Reports by default, writing nothing. `--apply` writes. The walk is bounded
  * by `--limit` documents examined, pauses while the database-load brake holds,
  * and is resumable with `--after <id>`, the last id a run printed.
- * Idempotent: a document with a recorded corpus write leaves the walk.
+ * Idempotent: a document with a recorded corpus write leaves the walk. A
+ * document one of whose objects is being removed is logged, counted and passed
+ * over: the run still succeeds, and a later one stores it.
  *
  *   # how many documents have no corpus write
  *   bun run src/scripts/backfill-legislation-corpus-storage.ts
@@ -38,11 +40,16 @@ import {
 import {
   advanceLegislationCorpusStorageResume,
   backfillLegislationCorpusStorageRow,
+  countLegislationCorpusStorageOutcome,
+  isLegislationCorpusStorageUnfinished,
+  legislationCorpusStorageExitCode,
   type LegislationCorpusStorageOutcome,
   type LegislationCorpusStorageResume,
+  NO_LEGISLATION_CORPUS_STORAGE_OUTCOMES,
   readLegislationCorpusStoragePage,
 } from "@/api/lib/legal-search/legislation-corpus-storage-backfill";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { refreshCorpusS3, refreshS3 } from "@/api/lib/s3";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
@@ -91,9 +98,7 @@ await runScriptWithErrorOutput(async () => {
       ? null
       : brandPersistedLegislationDocumentId(plan.after);
   let examined = 0;
-  let written = 0;
-  let skipped = 0;
-  let failed = 0;
+  let counts = NO_LEGISLATION_CORPUS_STORAGE_OUTCOMES;
   let resume: LegislationCorpusStorageResume<SafeId<"legislationDocument">> = {
     after: cursor,
     held: false,
@@ -159,25 +164,27 @@ await runScriptWithErrorOutput(async () => {
       }
       cursor = last.id;
       examined += rows.length;
-      const failedIds = new Set(
+      const unfinishedIds = new Set(
         outcomes.flatMap(([documentId, outcome]) =>
-          outcome.type === "failed" ? [documentId] : [],
+          isLegislationCorpusStorageUnfinished(outcome) ? [documentId] : [],
         ),
       );
       resume = advanceLegislationCorpusStorageResume(
         resume,
-        rows.map((row) => ({ id: row.id, failed: failedIds.has(row.id) })),
+        rows.map(({ id }) => ({ id, unfinished: unfinishedIds.has(id) })),
       );
       for (const [documentId, outcome] of outcomes) {
+        counts = countLegislationCorpusStorageOutcome(counts, outcome);
         switch (outcome.type) {
           case "written":
-            written += 1;
-            break;
           case "skipped":
-            skipped += 1;
+            break;
+          case "address-held":
+            logger.info("scripts.legislation_corpus_storage_address_held", {
+              documentId,
+            });
             break;
           case "failed":
-            failed += 1;
             observeFailure(outcome.error, {
               sink: documentFailed,
               ctx: { documentId },
@@ -189,7 +196,7 @@ await runScriptWithErrorOutput(async () => {
         }
       }
       console.info(
-        `  examined=${String(examined)} written=${String(written)} skipped=${String(skipped)} failed=${String(failed)} last=${last.id}`,
+        `  examined=${String(examined)} written=${String(counts.written)} skipped=${String(counts.skipped)} held=${String(counts["address-held"])} failed=${String(counts.failed)} last=${last.id}`,
       );
     },
     sleep: Bun.sleep,
@@ -200,16 +207,21 @@ await runScriptWithErrorOutput(async () => {
 
   console.info(
     apply
-      ? `Done. Examined ${String(examined)} documents with no corpus write: wrote ${String(written)}, skipped ${String(skipped)}, ${String(failed)} failed.`
+      ? `Done. Examined ${String(examined)} documents with no corpus write: wrote ${String(counts.written)}, skipped ${String(counts.skipped)}, left ${String(counts["address-held"])} whose objects are being removed, ${String(counts.failed)} failed.`
       : `${String(examined)} documents have no corpus write. Report only: nothing written. Re-run with --apply to write.`,
   );
+  if (counts["address-held"] > 0) {
+    console.info(
+      "Run again once the removals are over to store the documents left.",
+    );
+  }
   if (!progress.reachedEnd && cursor !== null) {
     console.info(
       resume.after === null
-        ? `Stopped at --limit ${String(limit)}; resume without --after to retry the failed documents.`
-        : `Stopped at --limit ${String(limit)}; resume with --after ${resume.after}${resume.held ? " (before the first failed document, so it is retried)" : ""}.`,
+        ? `Stopped at --limit ${String(limit)}; resume without --after to retry the unfinished documents.`
+        : `Stopped at --limit ${String(limit)}; resume with --after ${resume.after}${resume.held ? " (before the first unfinished document, so it is retried)" : ""}.`,
     );
   }
   // Non-zero on partial failure; a rerun retries the documents still unwritten.
-  process.exit(failed === 0 ? 0 : 1);
+  process.exit(legislationCorpusStorageExitCode(counts));
 });

@@ -166,14 +166,11 @@ describe("case-law corpus upload intents", () => {
       source.indexOf("const referencedPackKeysTx"),
       source.indexOf("export const isCorpusObjectInUseTx"),
     );
-    expect(liveness).toMatch(
-      /await unionAll\(\s*tx\s*\.select\(\{ packKey: caseLawCorpusPackRefs\.packKey \}\)/u,
-    );
-    expect(liveness).toContain("CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE");
+    expect(liveness).toContain("await unionAll(first, second, ...others)");
     expect(liveness.match(/await /gu)).toHaveLength(1);
     // The cleanup and the holds ask it, and nobody asks the table alone.
     expect(source.match(/await referencedPackKeysTx\(/gu)).toHaveLength(2);
-    expect(source.match(/\.from\(caseLawCorpusPackRefs\)/gu)).toHaveLength(1);
+    expect(source).not.toContain(".from(caseLawCorpusPackRefs)");
   });
 
   test("keeps rollout tombstones synchronous and historical repair bounded", () => {
