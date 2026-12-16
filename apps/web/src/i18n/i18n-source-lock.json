@@ -3599,6 +3599,7 @@
   "errors.apiCodes.aiDeadlineExceeded": "The AI did not answer in time. Try again in a moment.",
   "errors.apiCodes.aiOutputInvalid": "The AI answer had an unexpected format. Try again.",
   "errors.apiCodes.aiOutputModerated": "The AI provider moderated the output. Rephrase the request or choose another model.",
+  "errors.apiCodes.aiPromptBlocked": "The AI provider blocked this request. Rephrase it or choose another model.",
   "errors.apiCodes.aiProviderTaskUnsupported": "The configured AI provider cannot do this task. Choose a provider that can.",
   "errors.apiCodes.aiUnknown": "The AI request failed. Try again.",
   "errors.apiCodes.alreadyOrganizationMember": "This person is already a member of this organization.",

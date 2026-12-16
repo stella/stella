@@ -1587,6 +1587,8 @@ const PROVIDER_OWNED_ERROR_KIND = {
   model_unavailable: true,
   provider_unavailable: true,
   provider_stream_incomplete: true,
+  // The provider's block reason is the run error's code.
+  prompt_blocked: true,
   // Named by this service from the run's own outcome, not by the provider.
   output_incomplete: false,
   output_invalid: false,
@@ -1671,6 +1673,11 @@ const recoveredProviderStatus = ({
   }
   if (!isOwnedRunFailure(error) && kind === "output_invalid") {
     return new ModelOutputInvalidError({ model });
+  }
+  // A refusal the model answered with is the same filtered outcome as a
+  // `content_filter` finish.
+  if (!isOwnedRunFailure(error) && kind === "output_moderated") {
+    return new ModelOutputModeratedError({ model });
   }
   if (
     !hasProviderFailureInCauseChain(evidence) &&

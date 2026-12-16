@@ -84,7 +84,7 @@
   ],
   "expect": {
     "outcome": "error",
-    "errorKind": "unknown",
+    "errorKind": "output_moderated",
     "usage": {
       "promptTokens": 31,
       "completionTokens": 7,

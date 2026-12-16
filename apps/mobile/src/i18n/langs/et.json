@@ -130,6 +130,7 @@
       "aiDeadlineExceeded": "AI ei vastanud õigeaegselt. Proovi hetke pärast uuesti.",
       "aiOutputInvalid": "Tehisintellekti vastus oli ootamatus vormingus. Proovige uuesti.",
       "aiOutputModerated": "Tehisintellekti teenusepakkuja modereeris väljundit. Sõnastage taotlus ümber või valige teine mudel.",
+      "aiPromptBlocked": "Tehisintellekti teenusepakkuja blokeeris selle taotluse. Sõnastage see ümber või valige teine mudel.",
       "aiUnknown": "Tehisintellekti taotlus nurjus. Proovige uuesti.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
       "errorFailed": "Teie arvutis töötav agent lõpetas selle vastuse põhjust nimetamata. Proovige uuesti.",

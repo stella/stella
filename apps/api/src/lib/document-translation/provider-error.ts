@@ -37,6 +37,7 @@ export const documentTranslationProviderErrorCode = (
     case "output_incomplete":
     case "output_invalid":
     case "output_moderated":
+    case "prompt_blocked":
     case "empty_completion":
     case "loop_detected":
     case "model_unavailable":

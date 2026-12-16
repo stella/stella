@@ -130,6 +130,7 @@
       "aiDeadlineExceeded": "Die KI hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es gleich noch einmal.",
       "aiOutputInvalid": "Die KI-Antwort hatte ein unerwartetes Format. Versuchen Sie es erneut.",
       "aiOutputModerated": "Der KI-Anbieter hat die Ausgabe moderiert. Formulieren Sie die Anfrage um oder wählen Sie ein anderes Modell.",
+      "aiPromptBlocked": "Der KI-Anbieter hat diese Anfrage blockiert. Formulieren Sie sie um oder wählen Sie ein anderes Modell.",
       "aiUnknown": "Die KI-Anfrage ist fehlgeschlagen. Versuchen Sie es erneut.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
       "errorFailed": "Der Agent auf Ihrem Computer hat diese Antwort ohne Angabe von Gründen beendet. Versuchen Sie es erneut.",

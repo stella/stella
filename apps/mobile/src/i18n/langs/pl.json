@@ -130,6 +130,7 @@
       "aiDeadlineExceeded": "AI nie odpowiedziała na czas. Spróbuj ponownie za chwilę.",
       "aiOutputInvalid": "Odpowiedź AI miała nieoczekiwany format. Spróbuj ponownie.",
       "aiOutputModerated": "Dostawca AI objął odpowiedź moderacją. Przeformułuj żądanie lub wybierz inny model.",
+      "aiPromptBlocked": "Dostawca AI zablokował to żądanie. Przeformułuj je lub wybierz inny model.",
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
       "errorActionsUnchecked": "Agent programistyczny na Twoim komputerze nie mógł sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytał Cię o nie, i wyślij to ponownie.",
       "errorFailed": "Agent na Twoim komputerze zakończył tę odpowiedź bez podania przyczyny. Spróbuj ponownie.",

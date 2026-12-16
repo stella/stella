@@ -113,6 +113,7 @@ import type {
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
+import { classifyAIError } from "@/api/lib/ai-error";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { COURT_PARAGRAPH_NUMBER_DECISIONS_MAX } from "@/api/lib/case-law/court-paragraph-numbers";
 import type { ChatTool } from "@/api/lib/chat/chat-tool-types";
@@ -125,6 +126,7 @@ import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { createStreamMessageCapture } from "@/api/lib/chat/stream-message-capture";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
+import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import {
   ChatEmptyCompletionError,
   ChatLoopDetectedError,
@@ -5845,7 +5847,7 @@ describe("chat attempt terminal classification", () => {
       },
       finishReason: "stop",
       messages: [],
-      modelInfo: { modelId: "gpt-test", provider: "openai" },
+      modelInfo: { keySource: "byok", modelId: "gpt-test", provider: "openai" },
       state,
       threadId: toSafeId<"chatThread">("11111111-1111-4111-8111-111111111111"),
     });
@@ -5855,6 +5857,56 @@ describe("chat attempt terminal classification", () => {
     expect(capturedErrors).toEqual([state.emptyCompletion]);
   });
 
+  test("fails a filtered finish that streamed no answer as moderated, without the fallback", () => {
+    const state = createChatAttemptState();
+    const capturedErrors: unknown[] = [];
+
+    recordChatAttemptFinish({
+      captureError: (error) => {
+        capturedErrors.push(error);
+      },
+      finishReason: "content_filter",
+      messages: [],
+      modelInfo: { keySource: "byok", modelId: "gpt-test", provider: "openai" },
+      state,
+      threadId: toSafeId<"chatThread">("11111111-1111-4111-8111-111111111111"),
+    });
+
+    expect(state.moderatedCompletion).toBeInstanceOf(ModelOutputModeratedError);
+    expect(state.emptyCompletion).toBeNull();
+    // An anticipated provider decision, reported by the stream's own sink.
+    expect(capturedErrors).toEqual([]);
+    const moderated = state.moderatedCompletion;
+    if (moderated === null) {
+      panic("A filtered empty finish recorded no moderated completion");
+    }
+    expect(classifyAIError(moderated)).toBe("output_moderated");
+    expect(
+      shouldAttemptChatFallback({
+        hasFallbackModel: true,
+        hasNativeContinuation: false,
+        primaryError: moderated,
+        runMode: undefined,
+      }),
+    ).toBe(false);
+  });
+
+  test("keeps a filtered finish that streamed an answer", () => {
+    const state = { ...createChatAttemptState(), producedAnswer: true };
+
+    recordChatAttemptFinish({
+      captureError: () => {},
+      finishReason: "content_filter",
+      messages: [],
+      modelInfo: { keySource: "byok", modelId: "gpt-test", provider: "openai" },
+      state,
+      threadId: toSafeId<"chatThread">("11111111-1111-4111-8111-111111111111"),
+    });
+
+    expect(state.moderatedCompletion).toBeNull();
+    expect(state.emptyCompletion).toBeNull();
+  });
+
   test("keeps a stop that streamed an answer", () => {
     const state = { ...createChatAttemptState(), producedAnswer: true };
 
@@ -5862,7 +5914,7 @@ describe("chat attempt terminal classification", () => {
       captureError: () => {},
       finishReason: "stop",
       messages: [],
-      modelInfo: { modelId: "gpt-test", provider: "openai" },
+      modelInfo: { keySource: "byok", modelId: "gpt-test", provider: "openai" },
       state,
       threadId: toSafeId<"chatThread">("11111111-1111-4111-8111-111111111111"),
     });
@@ -5882,7 +5934,7 @@ describe("chat attempt terminal classification", () => {
       captureError: () => {},
       finishReason: "stop",
       messages,
-      modelInfo: { modelId: "gpt-test", provider: "openai" },
+      modelInfo: { keySource: "byok", modelId: "gpt-test", provider: "openai" },
       state,
       threadId: toSafeId<"chatThread">("11111111-1111-4111-8111-111111111111"),
     });

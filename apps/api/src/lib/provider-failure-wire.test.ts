@@ -63,6 +63,7 @@ const fixtureSchema = v.strictObject({
         "parse",
         "schema",
         "moderation",
+        "prompt-block",
         "deadline",
         "loop",
         "empty",
@@ -140,6 +141,24 @@ const evidenceFor = (
       return new ModelOutputInvalidError({ model });
     case "moderation":
       return new ModelOutputModeratedError({ model });
+    case "prompt-block": {
+      // The run error the Gemini adapter ends a blocked prompt with: the
+      // response's block reason is its code.
+      const code = evidence?.["code"];
+      const message = evidence?.["message"];
+      if (typeof code !== "string" || typeof message !== "string") {
+        return panic("A prompt block needs its code and message");
+      }
+      expect(
+        classifyRunErrorChunk({
+          type: EventType.RUN_ERROR,
+          message,
+          code,
+          timestamp: 1,
+        }),
+      ).toBe(fixture.expected.kind);
+      return Object.assign(new Error(message), { code });
+    }
     case "deadline":
       return new ModelDeadlineExceededError({ deadlineMs: 1000 });
     case "loop":

@@ -107,6 +107,23 @@ describe("AI REST failure codes", () => {
     [new ModelRunUnfinishedError({ model }), "provider_stream_incomplete", 502],
     [new ModelOutputIncompleteError({ model }), "output_incomplete", 502],
     [new ModelOutputModeratedError({ model }), "output_moderated", 502],
+    // The Gemini adapter's run error for a blocked prompt.
+    [
+      Object.assign(
+        new Error("Gemini blocked the prompt (blockReason=SAFETY)."),
+        { code: "SAFETY" },
+      ),
+      "prompt_blocked",
+      502,
+    ],
+    // The OpenAI adapters' run error for a refusal the model answered with.
+    [
+      Object.assign(new Error("Model refused: I can't help with that."), {
+        code: "refusal",
+      }),
+      "output_moderated",
+      502,
+    ],
     [new ModelOutputInvalidError({ model }), "output_invalid", 502],
     [
       new ModelDeadlineExceededError({ deadlineMs: 1 }),

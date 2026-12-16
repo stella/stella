@@ -172,10 +172,12 @@ export const AI_ERROR_KIND_SHAPES = {
     notAShape:
       "A structured answer its schema rejects (`generateTanStackObjectForTask`); a chat turn carries no schema.",
   },
-  output_moderated: {
-    notAShape:
-      "A text generation the provider filtered (`generateTanStackTextForTask`); a chat turn keeps a `content_filter` answer.",
-  },
+  // A filtered finish that showed nothing; a chat turn keeps a filtered
+  // answer that did.
+  output_moderated: ["refusal", "content-filter"],
+  // The provider blocked the prompt before the model answered (Gemini's
+  // prompt block, its content-filter variant).
+  prompt_blocked: ["content-filter"],
   deadline_exceeded: {
     notAShape:
       "A caller's own deadline on an awaited generation (`deadlineMs`); a chat turn is bounded by its lease instead.",
@@ -883,8 +885,10 @@ export type ExpectedSettlement =
 /**
  * What a turn whose run `verdict` answers must settle as, from `position`:
  * an answer or a call the loop ran completes it, a card makes it wait, a
- * failure fails it, and a run that added nothing fails it retryably, as an
- * empty response when the provider stopped normally. After a tool the loop
+ * failure fails it, and a run that added nothing fails it: retryably, as an
+ * empty response, when the provider stopped normally; for good, as the
+ * provider's content decision (`output_moderated`), when it filtered the
+ * answer, since sending it again meets the same filter. After a tool the loop
  * ran, the run already shows that call.
  */
 export const expectedSettlement = (
@@ -904,11 +908,26 @@ export const expectedSettlement = (
       if (position === "after-tool-result") {
         return { status: "completed" };
       }
-      return {
-        failureCode: verdict.finishReason === "stop" ? "empty-response" : "any",
-        failureRetryable: true,
-        status: "failed",
-      };
+      switch (verdict.finishReason) {
+        case "stop":
+          return {
+            failureCode: "empty-response",
+            failureRetryable: true,
+            status: "failed",
+          };
+        case "content_filter":
+          return {
+            failureCode: "provider-error",
+            failureRetryable: false,
+            status: "failed",
+          };
+        default:
+          return {
+            failureCode: "any",
+            failureRetryable: true,
+            status: "failed",
+          };
+      }
     default:
       kind satisfies never;
       return panic(`Unhandled verdict: ${String(kind)}`);

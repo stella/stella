@@ -50,6 +50,7 @@ export const CHAT_FAILURE_KEYS = {
   provider_stream_incomplete: "sendErrorStreamIncomplete",
   output_incomplete: "sendErrorStreamIncomplete",
   output_moderated: "aiOutputModerated",
+  prompt_blocked: "aiPromptBlocked",
   output_invalid: "aiOutputInvalid",
   deadline_exceeded: "aiDeadlineExceeded",
   loop_detected: "sendErrorLoopDetected",

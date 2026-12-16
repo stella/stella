@@ -76,6 +76,7 @@ describe("AI API failures", () => {
       AI_FAILURE_CODES.output_moderated,
       messages.errors.apiCodes.aiOutputModerated,
     ],
+    [AI_FAILURE_CODES.prompt_blocked, messages.errors.apiCodes.aiPromptBlocked],
     [AI_FAILURE_CODES.unknown, messages.errors.apiCodes.aiUnknown],
     [
       AI_FAILURE_CODES.deadline_exceeded,

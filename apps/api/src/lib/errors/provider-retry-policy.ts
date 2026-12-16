@@ -100,6 +100,7 @@ export const isTransientProviderFailure = (error: unknown): boolean => {
     case "output_incomplete":
     case "output_invalid":
     case "output_moderated":
+    case "prompt_blocked":
     case "deadline_exceeded":
     case "loop_detected":
     case "empty_completion":

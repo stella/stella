@@ -537,6 +537,7 @@
       "aiDeadlineExceeded": "The AI did not answer in time. Try again in a moment.",
       "aiOutputInvalid": "The AI answer had an unexpected format. Try again.",
       "aiOutputModerated": "The AI provider moderated the output. Rephrase the request or choose another model.",
+      "aiPromptBlocked": "The AI provider blocked this request. Rephrase it or choose another model.",
       "aiProviderTaskUnsupported": "The configured AI provider cannot do this task. Choose a provider that can.",
       "aiUnknown": "The AI request failed. Try again.",
       "alreadyOrganizationMember": "This person is already a member of this organization.",

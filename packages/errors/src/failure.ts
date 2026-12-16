@@ -111,6 +111,10 @@ export const FAILURE_REASON_GRADE = {
   // decision about the content, not a fault of this service.
   // parser-output-unchanged: a failure grade for moderated model output; no parser output depends on it.
   model_output_moderated: "anticipated",
+  // The provider refused the request itself under its content policy, before
+  // the model answered.
+  // parser-output-unchanged: a failure grade for a blocked model request; no parser output depends on it.
+  provider_prompt_blocked: "anticipated",
   credentials_token_unreadable: "anticipated",
   client_disconnected: "anticipated",
   optional_file_absent: "anticipated",

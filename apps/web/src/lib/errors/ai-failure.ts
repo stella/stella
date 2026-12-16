@@ -19,6 +19,7 @@ export const AI_FAILURE_ERROR_KEYS = {
     "chat.sendErrorStreamIncomplete",
   [AI_FAILURE_CODES.output_incomplete]: "chat.sendErrorStreamIncomplete",
   [AI_FAILURE_CODES.output_moderated]: "errors.apiCodes.aiOutputModerated",
+  [AI_FAILURE_CODES.prompt_blocked]: "errors.apiCodes.aiPromptBlocked",
   [AI_FAILURE_CODES.output_invalid]: "errors.apiCodes.aiOutputInvalid",
   [AI_FAILURE_CODES.deadline_exceeded]: "errors.apiCodes.aiDeadlineExceeded",
   [AI_FAILURE_CODES.loop_detected]: "chat.sendErrorLoopDetected",

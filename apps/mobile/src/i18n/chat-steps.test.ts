@@ -174,6 +174,7 @@ const WEB_FAILURE_KEYS = {
   aiDeadlineExceeded: ["errors", "apiCodes", "aiDeadlineExceeded"],
   aiOutputInvalid: ["errors", "apiCodes", "aiOutputInvalid"],
   aiOutputModerated: ["errors", "apiCodes", "aiOutputModerated"],
+  aiPromptBlocked: ["errors", "apiCodes", "aiPromptBlocked"],
   aiUnknown: ["errors", "apiCodes", "aiUnknown"],
   errorActionsUnchecked: ["chat", "localRun", "errorActionsUnchecked"],
   errorFailed: ["chat", "localRun", "errorFailed"],

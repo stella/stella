@@ -1,3 +1,4 @@
+import type { BlockedReason as GeminiBlockedReason } from "@google/genai";
 import { panic, Result } from "better-result";
 
 /**
@@ -87,6 +88,36 @@ const INCOMPLETE_STREAM_CODES: ReadonlySet<string> = new Set([
   "incomplete-stream",
   "truncated-stream",
 ]);
+
+/**
+ * The run error codes of a prompt the provider blocked before the model
+ * answered: the Gemini adapter ends such a stream with a run error whose code
+ * is the response's `promptFeedback.blockReason`. Keyed by the SDK's own
+ * enum, so a reason an SDK upgrade adds fails the typecheck until it is here.
+ */
+const GEMINI_PROMPT_BLOCK_REASONS = {
+  BLOCKED_REASON_UNSPECIFIED: true,
+  SAFETY: true,
+  OTHER: true,
+  BLOCKLIST: true,
+  PROHIBITED_CONTENT: true,
+  IMAGE_SAFETY: true,
+  MODEL_ARMOR: true,
+  JAILBREAK: true,
+} as const satisfies Record<GeminiBlockedReason, true>;
+
+// Own keys only, so a code named `toString` is no block reason.
+const PROMPT_BLOCK_CODES: ReadonlySet<string> = new Set(
+  Object.keys(GEMINI_PROMPT_BLOCK_REASONS),
+);
+
+/**
+ * The run error code TanStack's OpenAI adapters end a response with when the
+ * model answered with a refusal instead of an answer: the same outcome as
+ * Anthropic's `refusal` stop, which the stop reason table reads as a
+ * filtered finish.
+ */
+const MODEL_REFUSAL_CODE = "refusal";
 
 /**
  * The run error codes a chat turn ends with when its own runtime, not a
@@ -465,6 +496,12 @@ const classifyAIErrorInternal = (
     if (runtimeKind !== undefined) {
       return runtimeKind;
     }
+    if (PROMPT_BLOCK_CODES.has(error["code"])) {
+      return "prompt_blocked";
+    }
+    if (error["code"] === MODEL_REFUSAL_CODE) {
+      return "output_moderated";
+    }
   }
   if (ChatLoopDetectedError.is(error)) {
     return "loop_detected";
@@ -638,6 +675,8 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   provider_stream_incomplete: true,
   output_incomplete: true,
   output_moderated: true,
+  // The same request meets the same policy.
+  prompt_blocked: false,
   output_invalid: true,
   deadline_exceeded: true,
   loop_detected: true,
@@ -746,101 +785,148 @@ const aiKindHandlerError = (
   const code = AI_FAILURE_CODES[kind];
   switch (kind) {
     case "quota_exhausted":
-      return new HandlerError({
-        code,
-        status: 429,
-        message:
-          "The AI provider's quota is exhausted. Try again shortly, or contact your workspace admin.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 429,
+          message:
+            "The AI provider's quota is exhausted. Try again shortly, or contact your workspace admin.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "provider_billing":
-      return new HandlerError({
-        code,
-        status: 402,
-        message:
-          "The AI provider reported a billing or credit problem. An administrator should check the provider account.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 402,
+          message:
+            "The AI provider reported a billing or credit problem. An administrator should check the provider account.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "provider_credentials_rejected":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI provider rejected the configured credentials. An administrator should check the provider API key in organization settings.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI provider rejected the configured credentials. An administrator should check the provider API key in organization settings.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "model_unavailable":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The configured AI model is no longer available from the provider. An administrator should update the model in organization settings.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The configured AI model is no longer available from the provider. An administrator should update the model in organization settings.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "provider_unavailable":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI provider is temporarily unavailable. Please try again in a moment.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI provider is temporarily unavailable. Please try again in a moment.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "provider_stream_incomplete":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI model's reply was cut off before it finished. Please try again.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI model's reply was cut off before it finished. Please try again.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "output_incomplete":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI model's answer was cut off before it was complete. Please try again.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI model's answer was cut off before it was complete. Please try again.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "output_invalid":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI model's answer did not have the expected structure. Please try again.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI model's answer did not have the expected structure. Please try again.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "output_moderated":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI provider stopped the answer under its content policy. Rephrase the request or choose another model.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI provider stopped the answer under its content policy. Rephrase the request or choose another model.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
+    case "prompt_blocked":
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI provider blocked this request under its content policy. Rephrase it or choose another model.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "deadline_exceeded":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI model did not answer in time. Please try again in a moment.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI model did not answer in time. Please try again in a moment.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "loop_detected":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI model repeated the same work and could not recover. Please try again with a narrower request.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI model repeated the same work and could not recover. Please try again with a narrower request.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     case "empty_completion":
-      return new HandlerError({
-        code,
-        status: 502,
-        message:
-          "The AI model returned an empty reply. Please try again, or rephrase the request.",
-        cause: error,
-      });
+      return classifyFailure(
+        new HandlerError({
+          code,
+          status: 502,
+          message:
+            "The AI model returned an empty reply. Please try again, or rephrase the request.",
+          cause: error,
+        }),
+        AI_ERROR_KIND_FAILURE_REASON[kind],
+      );
     // A computer's run and a turn's delivery limit end a chat turn, never a
     // request this maps; the code still names the reason for whoever reads one.
     case "local_runner_needs_login":
