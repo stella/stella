@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -45,6 +46,11 @@ const RUNTIME_COMMANDS = new Set(["bash", "bun", "bunx", "git"]);
 const COMMAND_SEPARATOR = /&&|\|\||[;|]/u;
 const ENV_ASSIGNMENT = /^\w+=/u;
 const MODULE_FILE = /\.[cm]?[jt]sx?$/u;
+// Modules that load every file of a directory by listing it, which no
+// import walk can follow: reaching one walks that directory too.
+const LISTED_DIRECTORIES = new Map([
+  ["scripts/ownership.ts", "scripts/ownership"],
+]);
 const RESOLVE_SUFFIXES = ["", ".ts", ".tsx", ".mts", ".js", "/index.ts"];
 
 const lefthookSchema = v.record(v.string(), v.unknown());
@@ -283,6 +289,12 @@ const undeclaredHookDependencies = async (
       continue;
     }
     seen.add(file);
+    const listed = LISTED_DIRECTORIES.get(repoRelativePath(root, file));
+    if (listed !== undefined) {
+      for (const entry of readdirSync(path.join(root, listed))) {
+        queue.push(path.join(root, listed, entry));
+      }
+    }
     // scanImports rejects an executable script's leading shebang line.
     const source = readFileSync(file, "utf-8").replace(/^#![^\n]*/u, "");
     packageBins(repoRelativePath(root, file), source, ARGV_PACKAGE_BIN);
@@ -385,6 +397,30 @@ test("reports a bare import a lint plugin reaches through a relative module", as
           kind: "import",
           file: "packages/leaf/src/leaf.ts",
           specifier: "@scope/undeclared/sub",
+        },
+      ]);
+    },
+  );
+});
+
+test("walks the ownership rows the lint config loads by listing their directory", async () => {
+  await withFixture(
+    {
+      "package.json": JSON.stringify({}),
+      "lefthook.yml": lefthookFixture({
+        lint: "bun scripts/precommit-lint.ts {staged_files}",
+      }),
+      "scripts/precommit-lint.ts": "",
+      [LINT_CONFIG]: 'import "./scripts/ownership.ts";\nexport default {};\n',
+      "scripts/ownership.ts": "export const OWNERSHIP = [];\n",
+      "scripts/ownership/row.ts": 'import "undeclared-row-pkg";\n',
+    },
+    async (root) => {
+      expect(await undeclaredHookDependencies(root)).toEqual([
+        {
+          kind: "import",
+          file: "scripts/ownership/row.ts",
+          specifier: "undeclared-row-pkg",
         },
       ]);
     },

@@ -19,6 +19,7 @@
         "@stll/oxlint-config": "5.1.0",
         "@stll/portable-path": "workspace:*",
         "@stll/property-testing": "workspace:*",
+        "@stll/scripts": "workspace:*",
         "@stll/sha256": "workspace:^",
         "@stll/test-policy": "workspace:*",
         "@stll/test-state": "workspace:*",
