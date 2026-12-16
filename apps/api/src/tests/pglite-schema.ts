@@ -2585,7 +2585,7 @@ export const installPgliteDecisionAbsorptionOneHop = async (
   for (const statement of readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261215205313_decision_absorption_one_hop",
+      "20261216071823_decision_absorption_one_hop",
       "migration.sql",
     ),
   ).filter((candidate) => {
@@ -2847,7 +2847,7 @@ export const installPgliteCaseLawPopulationCounts = async (
   for (const statement of readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261215205312_case_law_absorbed_counts",
+      "20261216071822_case_law_absorbed_counts",
       "migration.sql",
     ),
   ).filter((candidate) =>
