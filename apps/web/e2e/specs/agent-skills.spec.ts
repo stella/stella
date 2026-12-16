@@ -1,62 +1,23 @@
-import {
-  type APIRequestContext,
-  type Locator,
-  type Page,
-  request as playwrightRequest,
-  type Response,
-} from "@playwright/test";
+import type { Locator, Page, Response } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import * as v from "valibot";
 
-import { apiDelete, apiGet, apiStatus, E2E_API_ORIGIN } from "../helpers/api";
-import { signInWithEmailOtp } from "../helpers/sign-in";
+import { apiDelete, apiGet, apiStatus } from "../helpers/api";
+import { test } from "../helpers/member-test";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
-import { expect, test } from "../helpers/test";
+import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
 const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
 const AGENT_SKILLS_TEST_TIMEOUT_MS = 180_000;
 
-// A colleague seeded into the owner's organization with the member role
-// (apps/api/scripts/seed-test-user.ts).
-const MEMBER_EMAIL = "alice@stella.dev";
-
 const SKILL_URL_PATTERN =
   /\/knowledge\/tools\/skills\/(?<skillId>[0-9a-f-]{36})$/u;
 
-// The owner's seeded session always has its organization active.
-const sessionSchema = v.object({
-  session: v.object({ activeOrganizationId: v.string() }),
-});
 type SkillPayload = { slug: string };
 type AuditLogPage = { items: unknown[] };
 
 const escapeRegExp = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-
-const readActiveOrganizationId = async (
-  request: APIRequestContext,
-): Promise<string> => {
-  const response = await request.get(`${E2E_API_ORIGIN}/api/auth/get-session`);
-  expect(response.ok(), await response.text()).toBe(true);
-  const payload = v.parse(sessionSchema, await response.json());
-  return payload.session.activeOrganizationId;
-};
-
-// Signs the member in on its own request context and activates the owner's
-// organization, so a browser context built from it lands in the same org.
-const signInMember = async (organizationId: string) => {
-  const memberApi = await playwrightRequest.newContext({
-    extraHTTPHeaders: { origin: new URL(WEB_BASE_URL).origin },
-  });
-  await signInWithEmailOtp(memberApi, MEMBER_EMAIL);
-  const activation = await memberApi.post(
-    `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
-    { data: { organizationId } },
-  );
-  expect(activation.ok(), await activation.text()).toBe(true);
-  return memberApi;
-};
 
 const skillIdFromUrl = (page: Page): string => {
   const { pathname } = new URL(page.url());
@@ -140,6 +101,7 @@ const commitSkillField = async ({
 test("a team skill is authored, used in chat, read by members, and removed", async ({
   browser,
   browserErrors,
+  member: { api: memberApi },
   page,
   request,
 }) => {
@@ -149,8 +111,6 @@ test("a team skill is authored, used in chat, read by members, and removed", asy
   const teamSkillName = `Clause review ${token}`;
   const teamSkillDescription = `Checks clauses against house rules ${token}.`;
   const privateSkillName = `Research notes ${token}`;
-  const organizationId = await readActiveOrganizationId(request);
-  const memberApi = await signInMember(organizationId);
   let teamSkillId: string | null = null;
   let privateSkillId: string | null = null;
 
@@ -391,6 +351,5 @@ test("a team skill is authored, used in chat, read by members, and removed", asy
     if (teamSkillId !== null) {
       await apiDelete(request, `/skills/${teamSkillId}`);
     }
-    await memberApi.dispose();
   }
 });
