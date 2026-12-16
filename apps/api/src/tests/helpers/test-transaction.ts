@@ -85,6 +85,18 @@ export const scopedDbDouble = (
 ): IngestionScopedDb => asTestRaw<IngestionScopedDb>(script);
 
 /**
+ * A scoped database that production's own factory built on a test driver, typed
+ * as production's. Only the driver's result types differ: every callback still
+ * runs in the scoped transaction the factory opens. A function that hands its
+ * callback a bare database, or an untyped handle, does not typecheck here.
+ */
+export const driverScopedDb = (
+  scopedDb: <TResult>(
+    run: (tx: DriverTransaction) => Promise<TResult>,
+  ) => Promise<TResult>,
+): ScopedDb => asTestRaw<ScopedDb>(scopedDb);
+
+/**
  * The `ScopedDb` production hands its writers: every callback runs in a real
  * transaction on `database`, committed when it returns and rolled back when it
  * throws. Tests never stand the bare database in for one: outside a

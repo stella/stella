@@ -9,7 +9,6 @@
 import { describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
   caseLawIndexJobs,
@@ -26,7 +25,7 @@ import {
   guardPostgresSuiteSeeding,
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -46,10 +45,7 @@ if (!databaseUrl || !runPostgresTests) {
     const { db, cleanUp } = database;
     const sourceId = createSafeId<"caseLawSource">();
     const decisionIds: SafeId<"caseLawDecision">[] = [];
-    const scopedDb = asTestRaw<ScopedDb>(
-      async (callback: (tx: typeof db) => Promise<unknown>) =>
-        await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-    );
+    const scopedDb = transactionScopedDb(db);
 
     cleanUp(async () => {
       if (decisionIds.length > 0) {

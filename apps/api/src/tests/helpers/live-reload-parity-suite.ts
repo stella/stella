@@ -67,6 +67,7 @@ import { loadWebChat } from "@/api/tests/helpers/chat-web-client";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { liveReloadParityShardOf } from "@/api/tests/helpers/live-reload-parity-shards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -122,7 +123,7 @@ export const registerLiveReloadParityFixture = (file: string) => {
         const fixture = await getRlsFixture();
         testDb = withQueryLogger(fixture.testDb, profile.logger);
         ids = fixture.ids;
-        scopedDb = asTestRaw<ScopedDb>(
+        scopedDb = driverScopedDb(
           createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
         );
         safeDb = toSafeDbMock(scopedDb);

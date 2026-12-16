@@ -17,7 +17,7 @@ import {
   isFolioAIContentBlock,
 } from "@stll/folio-core/server";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { entities, entityVersions, fields, properties } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
@@ -31,6 +31,7 @@ import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-ac
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -143,7 +144,7 @@ beforeAll(async () => {
   // The caller reaches both of the firm's matters, so only the tool's own
   // check, not matter access, keeps the other matter's file out.
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
     ),
   );

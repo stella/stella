@@ -11,7 +11,6 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { ACCOUNT_EXPORT_PROJECTIONS } from "@/api/account-export-projections";
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
@@ -91,7 +90,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { DecisionCopyStore } from "./withdrawn-copy-registry";
@@ -392,10 +391,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
     const withdrawal = await redactCaseLawDecision({
       reason: "takedown",
       decisionId,
-      scopedDb: asTestRaw<ScopedDb>(
-        async <T>(read: (tx: Transaction) => Promise<T>) =>
-          await db.transaction(async (tx) => await read(asTestRaw(tx))),
-      ),
+      scopedDb: transactionScopedDb(db),
       sweepRaw: async () => ({ type: "swept", legacy: "none" }),
       deleteCorpus: async (keys, options) =>
         await deleteCorpusDocument(keys, {
@@ -1821,10 +1817,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
       const withdrawal = await redactCaseLawDecision({
         reason: "takedown",
         decisionId: sourceDecisionId,
-        scopedDb: asTestRaw<ScopedDb>(
-          async <T>(run: (tx: Transaction) => Promise<T>) =>
-            await db.transaction(async (tx) => await run(asTestRaw(tx))),
-        ),
+        scopedDb: transactionScopedDb(db),
         sweepRaw: async () => ({ type: "swept", legacy: "none" }),
         deleteCorpus: async (keys, options) =>
           await deleteCorpusDocument(keys, {

@@ -25,6 +25,7 @@ import type {
 import { responseByteStream } from "@/api/tests/helpers/response-byte-stream";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import { stampedDownloadHandler } from "./get";
 
@@ -167,7 +168,7 @@ describe("stamped downloads bound the received body", () => {
       );
       let databaseReads = 0;
       let auditCalls = 0;
-      const scopedDb = asTestRaw<ScopedDb>(async () => {
+      const scopedDb = scopedDbDouble(async () => {
         databaseReads += 1;
         return [
           {

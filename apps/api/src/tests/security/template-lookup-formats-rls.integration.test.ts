@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   templateLookupFormats,
   templateLookupFormatUserDefaults,
@@ -25,6 +24,7 @@ import {
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -69,7 +69,7 @@ afterAll(async () => {
 
 describe("organization company format isolation", () => {
   test("a default is shared with colleagues, scoped to its registry, and can be cleared", async () => {
-    const scopedDb = asTestRaw<ScopedDb>(
+    const scopedDb = driverScopedDb(
       createScopedDb(testDb, [], ids.orgA, ids.userA1),
     );
     const context = {
@@ -89,7 +89,7 @@ describe("organization company format isolation", () => {
         >({ ...context, body: { registry, formatId } }),
       );
     expect(await setDefault(formatA)).toEqual({ success: true });
-    const colleagueDb = asTestRaw<ScopedDb>(
+    const colleagueDb = driverScopedDb(
       createScopedDb(testDb, [], ids.orgA, ids.userA2),
     );
     const listed = await listLookupFormats.handler(
@@ -115,7 +115,7 @@ describe("organization company format isolation", () => {
     expect(cleared).toMatchObject({ defaultFormat: null });
   });
   test("saved templates are reusable by colleagues with stable bounded pages", async () => {
-    const scopedDb = asTestRaw<ScopedDb>(
+    const scopedDb = driverScopedDb(
       createScopedDb(testDb, [], ids.orgA, ids.userA1),
     );
     const safeDb = toSafeDbMock(scopedDb);
@@ -150,7 +150,7 @@ describe("organization company format isolation", () => {
     if (!("id" in created)) {
       throw new Error("Expected saved format");
     }
-    const colleagueDb = asTestRaw<ScopedDb>(
+    const colleagueDb = driverScopedDb(
       createScopedDb(testDb, [], ids.orgA, ids.userA2),
     );
     const listContext = {
@@ -259,7 +259,7 @@ describe("personal company format defaults", () => {
   const scopedFor = (
     organizationId: SafeId<"organization">,
     userId: SafeId<"user">,
-  ) => asTestRaw<ScopedDb>(createScopedDb(testDb, [], organizationId, userId));
+  ) => driverScopedDb(createScopedDb(testDb, [], organizationId, userId));
   const contextFor = (
     organizationId: SafeId<"organization">,
     userId: SafeId<"user">,

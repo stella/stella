@@ -41,6 +41,7 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -66,7 +67,7 @@ beforeAll(async () => {
   safeDb = asTestRaw<SafeDb>(
     createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
 

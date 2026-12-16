@@ -12,7 +12,7 @@ import * as v from "valibot";
 
 import { SEARCH_QUERY_PARAM_MAX_BYTES } from "@stll/api-contract/limits";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { clauseCategories, clauses } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
@@ -22,7 +22,7 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encodePaginationCursor } from "@/api/lib/pagination";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -44,7 +44,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   const scoped = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
-  safeDb = toSafeDbMock(asTestRaw<ScopedDb>(scoped));
+  safeDb = toSafeDbMock(driverScopedDb(scoped));
   await testDb.insert(clauseCategories).values({
     id: categoryId,
     organizationId: ids.orgA,

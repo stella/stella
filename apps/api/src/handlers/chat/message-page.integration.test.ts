@@ -4,7 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -26,6 +26,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/file-key";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -59,7 +60,7 @@ beforeAll(async () => {
   // type differs from production only in the query-result driver (erased at
   // runtime), so it is cast to the production ScopedDb shape.
   const scoped = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
-  safeDb = toSafeDbMock(asTestRaw<ScopedDb>(scoped));
+  safeDb = toSafeDbMock(driverScopedDb(scoped));
 });
 
 afterAll(async () => {

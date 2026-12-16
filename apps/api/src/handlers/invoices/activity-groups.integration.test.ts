@@ -5,7 +5,6 @@ import { eq, inArray } from "drizzle-orm";
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import { featureEnrolments, invoices, timeEntries } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { exportCsvHandler } from "@/api/handlers/time-entries/csv/export";
@@ -17,6 +16,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -104,7 +104,7 @@ const seedEntries = async () => {
 const exportContext = () => ({
   organizationId: ids.orgA,
   workspaceId: ids.wsA2,
-  scopedDb: asTestRaw<ScopedDb>(
+  scopedDb: driverScopedDb(
     createScopedDb(db, [ids.wsA2], ids.orgA, ids.userAdmin),
   ),
   query: { dateFrom: DAY, dateTo: DAY },

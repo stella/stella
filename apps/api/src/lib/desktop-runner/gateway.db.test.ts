@@ -73,7 +73,6 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   chatBrowserSiteGrants,
   chatMessageRevisions,
@@ -179,6 +178,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { unqueuedSteers } from "@/api/tests/helpers/steered-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { chatBackgroundTasksScalingScenario } from "@/api/tests/read-scaling/chat-background-tasks";
 import { chatLocalFilesUndoScalingScenario } from "@/api/tests/read-scaling/chat-local-files-undo";
 import { chatLocalRunnersScalingScenario } from "@/api/tests/read-scaling/chat-local-runners";
@@ -3808,14 +3808,7 @@ describe("chat turns on a computer", () => {
       const target =
         (
           await resolveTruncationTarget({
-            safeDb: toSafeDbMock(
-              asTestRaw<ScopedDb>(
-                async (callback: (tx: typeof db) => Promise<unknown>) =>
-                  await db.transaction(
-                    async (tx) => await callback(asTestRaw(tx)),
-                  ),
-              ),
-            ),
+            safeDb: toSafeDbMock(transactionScopedDb(db)),
             threadId: chatThreadId,
             targetMessageId: messageId,
           })

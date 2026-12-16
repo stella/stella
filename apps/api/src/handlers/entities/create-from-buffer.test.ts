@@ -58,7 +58,10 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock, toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -776,7 +779,7 @@ describe("service-owned buffer publication in the database", () => {
     const fixture = await getRlsFixture();
     db = fixture.testDb;
     ids = fixture.ids;
-    serviceScopedDb = asTestRaw<ScopedDb>(
+    serviceScopedDb = driverScopedDb(
       createScopedDb(db, [ids.wsA1], ids.orgA, null),
     );
     await db.insert(correspondence).values({
@@ -853,7 +856,7 @@ describe("service-owned buffer publication in the database", () => {
     createdEntityIds.push(...siblingRows.map(({ id }) => id));
     const createNamedDocument = async (creator: SafeId<"user"> | null) =>
       await createEntityFromBufferForTest({
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(db, [ids.wsA1], ids.orgA, creator),
         ),
         organizationId: ids.orgA,

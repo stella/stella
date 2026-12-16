@@ -11,7 +11,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   entities,
@@ -39,6 +39,7 @@ import { broadcastWorkspaceResourceSetUpdated } from "@/api/lib/resource-realtim
 import { ensureActiveWorkspace } from "@/api/mcp/tool-utils";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -117,7 +118,7 @@ describe("removeWorkspaceMemberHandler RLS integration", () => {
           server: null,
         });
 
-        const scopedDb = asTestRaw<ScopedDb>(
+        const scopedDb = driverScopedDb(
           createMembershipScopedDb(rlsTx, databaseIdentity),
         );
         const authorizedChatWorkspaceIds = new Set([ids.wsA2]);

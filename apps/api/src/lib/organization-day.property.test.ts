@@ -16,8 +16,10 @@ import { exportPdfHandler } from "@/api/handlers/time-entries/pdf/export";
 import { toSafeId } from "@/api/lib/branded-types";
 import { daysUntilDate } from "@/api/lib/scouts/work-attention.logic";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  scopedDbDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 
 // Every path that decides "which day is it" for an organization must answer
 // with the calendar day in the organization's zone, including the hours after
@@ -122,7 +124,7 @@ const timeEntryRow = {
 /** The export's first read answers with the rows and the organization's zone. */
 const exportScopedDb = (zone: TimeZoneId): ScopedDb => {
   let call = 0;
-  return asTestRaw<ScopedDb>(async () => {
+  return scopedDbDouble(async () => {
     call += 1;
     return call === 1
       ? { rows: [timeEntryRow], timeZone: zone }

@@ -6,7 +6,7 @@ import type { ChatSendRequest as ContractChatSendRequest } from "@stll/api-contr
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkills,
   caseLawDecisions,
@@ -67,6 +67,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { withPublicLawReaderRole } from "@/api/tests/pglite-test-db";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
@@ -185,7 +186,7 @@ export const createFirstSendHarness = async ({
   testDb: TestDatabase;
 }) => {
   const stream = createRecordingStream();
-  const scopedDb = asTestRaw<ScopedDb>(
+  const scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
   const safeDb: SafeDb = toSafeDbMock(scopedDb);

@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entityVersions,
   fields,
@@ -21,7 +21,7 @@ import { createScopedDb } from "@/api/db/scoped";
 import { readReportExportHistory } from "@/api/handlers/reports/export-history";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -73,7 +73,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   const scoped = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
-  safeDb = toSafeDbMock(asTestRaw<ScopedDb>(scoped));
+  safeDb = toSafeDbMock(driverScopedDb(scoped));
 
   await testDb.insert(properties).values({
     id: fallbackPropertyId,

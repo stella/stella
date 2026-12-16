@@ -60,6 +60,7 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -92,10 +93,7 @@ let safeDb: SafeDb;
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
+  scopedDb = transactionScopedDb(db);
   safeDb = asTestRaw<SafeDb>(
     async (callback: (tx: typeof db) => Promise<unknown>) =>
       await Result.tryPromise({

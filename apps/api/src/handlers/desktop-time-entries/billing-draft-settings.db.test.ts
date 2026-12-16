@@ -11,7 +11,6 @@ import {
 } from "@stll/api-contract/desktop-billing-drafts";
 import { createTestState } from "@stll/test-state";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   agentSkillResources,
   agentSkills,
@@ -37,8 +36,10 @@ import {
 } from "@/api/tests/helpers/desktop-device-proof";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -368,7 +369,7 @@ const callSettings = async (
       userId,
       keyId: "linked-desktop",
       memberRole: sessionMemberRole("member"),
-      scopedDb: asTestRaw<ScopedDb>(
+      scopedDb: driverScopedDb(
         createMembershipScopedDb(db, {
           organizationId,
           userId,

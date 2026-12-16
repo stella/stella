@@ -731,10 +731,8 @@ const decisionReadPending = async (id: SafeId<"caseLawDecision">) => {
 /** What a probe returns while the text is shown, as JSON. */
 const shownOutput = (output: unknown) => JSON.stringify(output ?? null);
 
-const scopedTestDb = asTestRaw<ScopedDb>(
-  async <T>(run: (tx: unknown) => Promise<T>) =>
-    await db.transaction(async (tx) => await run(tx)),
-);
+const scopedTestDb: ScopedDb = async (run) =>
+  await transactionScopedDb(db)(run);
 
 /** Remove the document as `removal` says, with the object store up or down. */
 const removeDocument = async (

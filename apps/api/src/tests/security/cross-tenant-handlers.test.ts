@@ -40,7 +40,6 @@ import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   agentSkills,
   auditLogs,
@@ -351,7 +350,10 @@ import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { createRlsDesktopCredentials } from "@/api/tests/security/rls-desktop-credentials";
 import {
@@ -1705,7 +1707,7 @@ const isolationCases: IsolationCase[] = [
     name: "file field download metadata",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readFileHandler, workspaceA, {
-        scopedDb: asTestRaw<ScopedDb>(workspaceA.scopedDb),
+        scopedDb: driverScopedDb(workspaceA.scopedDb),
         fieldId: testIds.fieldB1,
         organizationId: testIds.orgA,
         workspaceId: testIds.wsA1,
@@ -1714,7 +1716,7 @@ const isolationCases: IsolationCase[] = [
       }),
     runBPositive: async ({ ids: testIds, workspaceB }) =>
       await runHandler(readFileHandler, workspaceB, {
-        scopedDb: asTestRaw<ScopedDb>(workspaceB.scopedDb),
+        scopedDb: driverScopedDb(workspaceB.scopedDb),
         fieldId: testIds.fieldB1,
         organizationId: testIds.orgB,
         workspaceId: testIds.wsB1,
@@ -1728,7 +1730,7 @@ const isolationCases: IsolationCase[] = [
     name: "email preview file lookup",
     runAAgainstB: async ({ ids: testIds, workspaceA }) =>
       await runHandler(readEmailHtmlPreviewHandler, workspaceA, {
-        scopedDb: asTestRaw<ScopedDb>(workspaceA.scopedDb),
+        scopedDb: driverScopedDb(workspaceA.scopedDb),
         fieldId: testIds.fieldB1,
         organizationId: testIds.orgA,
         workspaceId: testIds.wsA1,
@@ -1736,7 +1738,7 @@ const isolationCases: IsolationCase[] = [
       }),
     runBPositive: async ({ ids: testIds, workspaceB }) =>
       await runHandler(readEmailHtmlPreviewHandler, workspaceB, {
-        scopedDb: asTestRaw<ScopedDb>(workspaceB.scopedDb),
+        scopedDb: driverScopedDb(workspaceB.scopedDb),
         fieldId: testIds.fieldB1,
         organizationId: testIds.orgB,
         workspaceId: testIds.wsB1,

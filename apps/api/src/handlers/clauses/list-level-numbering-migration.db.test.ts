@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 import * as v from "valibot";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { clauses, clauseVariants, clauseVersions } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -14,6 +14,7 @@ import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { type ClauseBody, normalizeClauseBody } from "@/api/lib/clauses/types";
 import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -160,9 +161,7 @@ const storedRows = async () => ({
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1)),
   );
   await testDb.insert(clauses).values([
     {

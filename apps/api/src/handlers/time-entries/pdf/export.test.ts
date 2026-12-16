@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { toSafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import { exportPdfHandler } from "./export";
 
@@ -25,7 +25,7 @@ const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
 
 const scopedDbReturning = (rows: unknown[]): ScopedDb => {
   let call = 0;
-  return asTestRaw<ScopedDb>(async () => {
+  return scopedDbDouble(async () => {
     call += 1;
     return call === 1
       ? { rows, timeZone: "UTC" }

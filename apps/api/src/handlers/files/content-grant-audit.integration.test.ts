@@ -157,6 +157,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { asicPreviewScalingScenario } from "@/api/tests/read-scaling/asic-preview";
 import { cadesPreviewScalingScenario } from "@/api/tests/read-scaling/cades-preview";
 import { dataBoxPreviewScalingScenario } from "@/api/tests/read-scaling/data-box-preview";
@@ -315,7 +316,7 @@ const seedFile = async (
 };
 
 const scopedDbA = (): ScopedDb =>
-  asTestRaw<ScopedDb>(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+  driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
 
 const recorderA = (): AuditRecorder =>
   createAuditRecorder({
@@ -551,7 +552,7 @@ const setupDedicatedDownload = async () => {
     PDF_MIME_TYPE,
   );
 
-  const scopedDb = asTestRaw<ScopedDb>(
+  const scopedDb = driverScopedDb(
     createScopedDb(testDb, [workspaceId], organizationId, userId),
   );
   const recordAuditEvent = createAuditRecorder({
@@ -716,7 +717,7 @@ const seedAssignedMatterFile = async () => {
 const redeemThroughEndpoint = async (grant: string, now: number) => {
   const endpoint = createReadFileContentEndpoint({
     database: (grantee) =>
-      asTestRaw<ScopedDb>(
+      driverScopedDb(
         createScopedDb(
           testDb,
           CURRENT_MEMBERSHIP,
@@ -775,7 +776,7 @@ describe("file URL grants", () => {
     let opens = 0;
     const endpoint = createRedeemDeliveryEndpoint({
       database: (grantee) =>
-        asTestRaw<ScopedDb>(
+        driverScopedDb(
           createScopedDb(
             testDb,
             CURRENT_MEMBERSHIP,

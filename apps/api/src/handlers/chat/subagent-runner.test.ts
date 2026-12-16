@@ -9,7 +9,7 @@ import { createPipelineContext } from "@stll/anonymize";
 import { AI_ERROR_KINDS } from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { usageEvents } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { deanonymizeFromBoundary } from "@/api/handlers/chat/third-party-boundary";
@@ -43,6 +43,7 @@ import {
 } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -93,7 +94,7 @@ beforeAll(async () => {
   ids = fixture.ids;
   testDb = fixture.testDb;
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createScopedDb(fixture.testDb, [ids.wsA1], ids.orgA, ids.userA1),
     ),
   );

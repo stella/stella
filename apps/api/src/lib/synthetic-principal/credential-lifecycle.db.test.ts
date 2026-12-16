@@ -10,7 +10,6 @@ import { eq } from "drizzle-orm";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { session } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   entities,
@@ -50,6 +49,7 @@ import {
   syntheticCredentialPrincipal,
 } from "@/api/tests/helpers/session-credential-issuer-probes";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -211,7 +211,7 @@ const setup = async () => {
   );
   expect(renewed?.tokenExpiresAt).toEqual(source.expiresAt);
 
-  const scopedDb = asTestRaw<ScopedDb>(
+  const scopedDb = driverScopedDb(
     createScopedDb(
       testDb,
       [workspaceId],

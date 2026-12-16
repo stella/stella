@@ -11,7 +11,6 @@ import {
 } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -47,7 +46,7 @@ import {
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -190,7 +189,7 @@ const createRunningTurn = async (): Promise<Fixture> => {
       data: [{ content: "Do kdy trvá nájem?", type: "text" }],
     }),
   });
-  const db = asTestRaw<ScopedDb>(
+  const db = driverScopedDb(
     createScopedDb(testDb, [workspaceId], organizationId, ownerId),
   );
   const safeDb = toSafeDbMock(db);

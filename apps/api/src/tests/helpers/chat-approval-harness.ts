@@ -123,6 +123,7 @@ import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-conte
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { rootPoolConnectionCount } from "@/api/tests/test-database-environment";
@@ -505,7 +506,7 @@ export const createApprovalHarness = ({
         serverValidatedWorkspaceIds: [],
         userId: executionUserId,
       };
-      const executionScopedDb = asTestRaw<ScopedDb>(
+      const executionScopedDb = driverScopedDb(
         createMembershipScopedDb(testDb, databaseIdentity),
       );
       const workspaces = await executionScopedDb(

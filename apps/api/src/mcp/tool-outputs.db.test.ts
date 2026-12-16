@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
@@ -30,6 +30,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -503,9 +504,7 @@ const requestContext = async ({
   userId,
 }: Caller): Promise<AuthorizedMcpRequestContext> => {
   const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
-  const scopedDb = asTestRaw<ScopedDb>(
-    createMembershipScopedDb(testDb, identity),
-  );
+  const scopedDb = driverScopedDb(createMembershipScopedDb(testDb, identity));
   const safeDb = asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity));
   const usable = filterUsableMcpWorkspaces({
     accessibleWorkspaces: await loadAccessibleMcpWorkspaces({

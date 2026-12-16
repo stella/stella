@@ -17,8 +17,10 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 
 import {
   DESKTOP_PRESENCE_INSTALLATION_LIMIT,
@@ -46,10 +48,10 @@ if (!databaseUrl || !runPostgres) {
         const { db: secondDb } = openClient({ connection });
         const organizationId = mintAuthProviderId<"organization">();
         const userId = mintAuthProviderId<"user">();
-        const firstScoped = asTestRaw<ScopedDb>(
+        const firstScoped = driverScopedDb(
           createScopedDb(markRlsDatabase(firstDb), [], organizationId, userId),
         );
-        const secondScoped = asTestRaw<ScopedDb>(
+        const secondScoped = driverScopedDb(
           createScopedDb(markRlsDatabase(secondDb), [], organizationId, userId),
         );
         const report = {
@@ -209,7 +211,7 @@ if (!databaseUrl || !runPostgres) {
         const userId = mintAuthProviderId<"user">();
         const actorUserId = mintAuthProviderId<"user">();
         const memberId = mintAuthProviderIdValue();
-        const scopedDb = asTestRaw<ScopedDb>(
+        const scopedDb = driverScopedDb(
           createScopedDb(
             markRlsDatabase(reportingDb),
             [],
