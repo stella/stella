@@ -18,15 +18,18 @@ import {
   FolioDocxReviewer,
 } from "@stll/folio-core/server";
 
+const actors = ["left", "right"] as const;
+type Actor = (typeof actors)[number];
 const operations = [
   "edit",
   "offline",
+  "defer",
   "lost",
   "crash",
   "retry",
   "takeover",
 ] as const;
-type Action = { op: (typeof operations)[number] };
+type Action = { actor: Actor; op: (typeof operations)[number] };
 const open = async () => {
   const { document } = await FolioDocxReviewer.openRoomBase(
     await createDocx(createEmptyDocument({ initialText: "." })),
@@ -39,12 +42,12 @@ const open = async () => {
   const restore = () =>
     restoreCanonicalRoomAuthority({ document, records }).unwrap();
   const authority = restore();
-  for (const actor of ["left", "right"]) {
+  for (const actor of actors) {
     const lease = authority.grantIdLease(actor);
     lease.answer.unwrap();
     records.push(...lease.records);
   }
-  const pending: DocumentBatch[] = [];
+  const pending: Record<Actor, DocumentBatch[]> = { left: [], right: [] };
   return {
     authority,
     restore,
@@ -73,24 +76,24 @@ const roomText = (authority: Awaited<ReturnType<typeof open>>["authority"]) => {
 type Snapshot = {
   text: string;
   restored: string;
-  journal: string[];
+  journal: { actor: string; opId: string }[];
   revision: number;
 };
 const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
   open,
   act(app, action) {
     const step = ++app.step;
-    const { op } = action;
+    const { actor, op } = action;
     if (op === "takeover") {
       app.authority = app.restore();
       return action;
     }
     const batch =
       op === "retry"
-        ? app.pending.shift()
+        ? app.pending[actor].shift()
         : ({
             schema: DOCUMENT_OP_SCHEMA_VERSION,
-            actor: step % 2 === 0 ? "left" : "right",
+            actor,
             opId: `edit-${step}`,
             baseRev: op === "offline" ? 0 : app.authority.headRev,
             ops: [
@@ -105,6 +108,11 @@ const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
     if (!batch) {
       return action;
     }
+    if (op === "defer") {
+      // The editor keeps the base revision it saw before losing transport.
+      app.pending[actor].push(batch);
+      return action;
+    }
     const result = app.authority.submit(batch);
     if (result.answer.type !== "ack") {
       return panic("A plain text insert should sequence", result.answer.reason);
@@ -115,7 +123,7 @@ const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
     if (op === "lost" || op === "crash") {
       // Both disconnects look identical to the editor. Only a lost reply
       // already has a durable record when its operation is retried.
-      app.pending.push(batch);
+      app.pending[actor].push(batch);
       app.authority = app.restore();
     }
     return action;
@@ -124,7 +132,7 @@ const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
     return {
       text: roomText(authority),
       restored: roomText(restore()),
-      journal: authority.journal.map((entry) => entry.opId),
+      journal: authority.journal.map(({ actor, opId }) => ({ actor, opId })),
       revision: authority.headRev,
     };
   },
@@ -133,38 +141,48 @@ const room = host<Awaited<ReturnType<typeof open>>, Action, Action, Snapshot>({
 const initial = () => ({
   step: 0,
   text: ".",
-  pending: new Array<{ id: number; anchor: string }>(),
-  committed: new Array<number>(),
+  pending: new Array<{ actor: Actor; id: number; anchor: string }>(),
+  committed: new Array<{ id: number; actor: Actor }>(),
 });
 export default test<Action, ReturnType<typeof initial>, { room: typeof room }>({
   id: "collaboration-room-recovery",
   hosts: { room },
   maxSteps: 16,
   state: initial,
-  choices: () => operations.map((op) => choice({ op }, op === "retry" ? 3 : 1)),
+  choices: () =>
+    actors.flatMap((actor) =>
+      operations.map((op) => choice({ op, actor }, op === "retry" ? 3 : 1)),
+    ),
   act(w, action) {
     const state = w.state;
     const step = ++state.step;
-    const { op } = action;
+    const { actor, op } = action;
     // Each edit targets the start of its base revision. Later inserts
     // at the same gap follow earlier ones, just before the original anchor.
+    const pending = state.pending.findIndex((entry) => entry.actor === actor);
+    const retry =
+      op === "retry" && pending !== -1
+        ? state.pending.splice(pending, 1).at(0)
+        : undefined;
     const edit =
       op === "retry"
-        ? state.pending.shift()
+        ? retry
         : {
+            actor,
             id: step,
             anchor: op === "offline" ? "." : state.text.charAt(0),
           };
-    if (edit && (op === "lost" || op === "crash")) {
+    if (edit && (op === "lost" || op === "crash" || op === "defer")) {
       state.pending.push(edit);
     }
     if (
       edit &&
       op !== "takeover" &&
       op !== "crash" &&
-      !state.committed.includes(edit.id)
+      op !== "defer" &&
+      !state.committed.some(({ id }) => id === edit.id)
     ) {
-      state.committed.push(edit.id);
+      state.committed.push({ id: edit.id, actor: edit.actor });
       state.text = state.text.replace(
         edit.anchor,
         () => String.fromCodePoint(64 + edit.id) + edit.anchor,
@@ -177,7 +195,7 @@ export default test<Action, ReturnType<typeof initial>, { room: typeof room }>({
     const actual = w.snapshots.room;
     expect(actual.revision, "durable-revision").toEqual(committed.length);
     expect(actual.journal, "one-record-per-edit").toEqual(
-      committed.map((id) => `edit-${id}`),
+      committed.map(({ id, actor }) => ({ actor, opId: `edit-${id}` })),
     );
     expect(actual.text, "sequenced-editor-text").toEqual(w.state.text);
     expect(actual.restored, "replayed-editor-text").toEqual(actual.text);
