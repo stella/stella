@@ -2681,7 +2681,7 @@ const remapOccurrence = (
         break;
       default:
         target.path satisfies never;
-        return panic("Unhandled canonical path");
+        panic("Unhandled canonical path");
     }
   }
 };
