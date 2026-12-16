@@ -2,10 +2,12 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import {
+  readerAnnotationSpansSchema,
+  strictReaderAnnotationSpansSchema,
+} from "@stll/api-contract/legal-reader-annotation-input";
+import {
   READER_ANNOTATION_BODY_MAX_LENGTH,
   READER_ANNOTATION_COLORS,
-  READER_ANNOTATION_MAX_SPANS,
-  READER_ANNOTATION_QUOTE_MAX_LENGTH,
   READER_ANNOTATION_STYLES,
   READER_ANNOTATION_VISIBILITIES,
   READER_DOCUMENT_TARGET_TYPES,
@@ -17,7 +19,6 @@ import type {
   ReaderAnnotationVisibility,
   ReaderDocumentTargetType,
 } from "@stll/api-contract/legal-reader-annotations";
-import { READER_TEXT_QUOTE_CONTEXT_LENGTH } from "@stll/legal-ast/reader-text-quote";
 
 import { resourceIdSchema, uuidSchema } from "@/api/lib/custom-schema";
 
@@ -157,38 +158,6 @@ const targetSchemaFields = {
 } as const;
 
 /** The text either side of a quote in its block; empty at a block edge. */
-const quoteContextSchema = v.pipe(
-  v.string(),
-  v.maxLength(READER_TEXT_QUOTE_CONTEXT_LENGTH),
-);
-
-/**
- * Where on the document one paragraph's share of the annotation sits, and
- * the words it covers with their context: after a re-parse the position can
- * name other words, the quote cannot.
- */
-const spanSchema = v.object({
-  blockAnchorId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-  startOffset: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  endOffset: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  quote: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(READER_ANNOTATION_QUOTE_MAX_LENGTH),
-  ),
-  // Optional so a reader page loaded before the context was kept can still
-  // save: a span without it is stored with none, and placed by its stored
-  // position and words like a mark made before the context existed.
-  quotePrefix: v.optional(quoteContextSchema, ""),
-  quoteSuffix: v.optional(quoteContextSchema, ""),
-});
-
-const spansSchema = v.pipe(
-  v.array(spanSchema),
-  v.minLength(1),
-  v.maxLength(READER_ANNOTATION_MAX_SPANS),
-);
-
 /** A comment's words, on every route that writes one. */
 export const annotationCommentTextSchema = v.pipe(
   v.string(),
@@ -208,7 +177,7 @@ export const createAnnotationBodySchema = v.union([
     style: annotationStyleSchema,
     requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
     visibility: v.optional(annotationVisibilitySchema),
-    spans: spansSchema,
+    spans: readerAnnotationSpansSchema,
   }),
   v.object({
     ...targetSchemaFields,
@@ -216,32 +185,13 @@ export const createAnnotationBodySchema = v.union([
     body: annotationCommentTextSchema,
     requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
     visibility: v.optional(annotationVisibilitySchema),
-    spans: spansSchema,
+    spans: readerAnnotationSpansSchema,
   }),
 ]);
 
 export type CreateAnnotationBody = v.InferOutput<
   typeof createAnnotationBodySchema
 >;
-
-const strictSpanSchema = v.strictObject({
-  blockAnchorId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-  startOffset: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  endOffset: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  quote: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(READER_ANNOTATION_QUOTE_MAX_LENGTH),
-  ),
-  quotePrefix: v.optional(quoteContextSchema, ""),
-  quoteSuffix: v.optional(quoteContextSchema, ""),
-});
-
-const strictSpansSchema = v.pipe(
-  v.array(strictSpanSchema),
-  v.minLength(1),
-  v.maxLength(READER_ANNOTATION_MAX_SPANS),
-);
 
 /**
  * Body for creating a highlight or comment on a library section shard, where
@@ -254,14 +204,14 @@ export const createLibraryAnnotationBodySchema = v.union([
     style: annotationStyleSchema,
     requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
     visibility: v.optional(annotationVisibilitySchema),
-    spans: strictSpansSchema,
+    spans: strictReaderAnnotationSpansSchema,
   }),
   v.strictObject({
     kind: v.literal("comment"),
     body: annotationCommentTextSchema,
     requestId: v.optional(resourceIdSchema("legalReaderAnnotation")),
     visibility: v.optional(annotationVisibilitySchema),
-    spans: strictSpansSchema,
+    spans: strictReaderAnnotationSpansSchema,
   }),
 ]);
 

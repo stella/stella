@@ -208,42 +208,6 @@
     "reason": "Existing SKILL_PROPOSAL_STATUSES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::guestAnnotationSchema::minLength:1::1",
-    "reason": "Existing guestAnnotationSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::inputSchema::minLength:1::1",
-    "reason": "Existing inputSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::legacyGuestAnnotationStoreSchema::minLength:1::1",
-    "reason": "Existing legacyGuestAnnotationStoreSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::spanSchema::maxLength:64::1",
-    "reason": "Existing spanSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::spanSchema::minLength:1::1",
-    "reason": "Existing spanSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::spanSchema::minLength:1::2",
-    "reason": "Existing spanSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::spanSchema::minValue:0::1",
-    "reason": "Existing spanSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::spanSchema::minValue:1::1",
-    "reason": "Existing spanSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::spansSchema::minLength:1::1",
-    "reason": "Existing spansSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/components/pdf/versions-sidebar.tsx::MENU_OWNED_KEYS::domain:[\"Escape\",\"ArrowDown\",\"ArrowUp\"]::1",
     "reason": "Existing MENU_OWNED_KEYS domain; contract ownership pending migration."
   },
