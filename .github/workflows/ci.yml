@@ -4702,9 +4702,8 @@ jobs:
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
         env:
           CI_IMAGE_MIRROR_ENABLED: "true"
-        run: |
-          bun .workflow-tooling/scripts/ci-service-images.ts --pull-compose docker-compose.yml rustfs gotenberg rustfs-setup > /dev/null
-          bun .workflow-tooling/scripts/ci-service-images.ts --pull apps/api/Dockerfile
+        # Only inventory names are accepted before registry logout.
+        run: bun .workflow-tooling/scripts/ci-service-images.ts --pull-inventory rustfs gotenberg aws-cli bun
 
       - name: Pull the OCR models for the candidate build
         timeout-minutes: 5

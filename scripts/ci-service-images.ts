@@ -585,7 +585,7 @@ export const IMAGE_MODE_BUDGET_MS = {
   "--resolve": MIRROR_LOOKUP_DEADLINE_MS,
   "--pull": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-compose": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
-  "--pull-images": IMAGE_PULL_BUDGET_MS,
+  "--pull-images": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-local-images": IMAGE_PULL_BUDGET_MS,
   "--pull-stage-images": IMAGE_PULL_BUDGET_MS,
   "--pull-large-image": LARGE_IMAGE_PULL_BUDGET_MS,
