@@ -48,7 +48,10 @@ test.each(["current", "superseded", "unassigned"] as const)(
       workspaceId: createSafeId<"workspace">(),
       entityId: createSafeId<"entity">(),
     };
-    const source = { status: "active", versionCurrent: state === "current" };
+    const source = {
+      status: "active",
+      versionCurrent: state === "current",
+    } as const;
     const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];
     const tx = transactionDouble({
       execute: async (statement: SQL) => {
