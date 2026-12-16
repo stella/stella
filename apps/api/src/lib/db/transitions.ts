@@ -989,13 +989,19 @@ const assertLifecycleGraph = ({
   }
 };
 
-const assertTransitionFence = (table: PgTable, fence: string | undefined) => {
+const assertTransitionFence = <TTable extends PgTable>(
+  table: TTable,
+  fence: string | undefined,
+) => {
   if (fence !== undefined && !Object.hasOwn(getColumns(table), fence)) {
     panic("The declared transition fence is not a table column");
   }
 };
 
-const assertTransitionIdentity = (table: PgTable, key: string) => {
+const assertTransitionIdentity = <TTable extends PgTable>(
+  table: TTable,
+  key: string,
+) => {
   // Runtime callers can supply keys outside the generic column domain.
   const runtimeColumns: Readonly<Record<string, AnyPgColumn>> =
     getColumns(table);
