@@ -61,6 +61,7 @@ export const READER_ANNOTATION_STYLES = [
 export type ReaderAnnotationStyle = (typeof READER_ANNOTATION_STYLES)[number];
 
 /** Bounds shared by the API validator and the guest annotation store. */
+export const READER_ANNOTATION_MIN_SPANS = 1;
 export const READER_ANNOTATION_MAX_SPANS = 40;
 export const READER_ANNOTATION_QUOTE_MAX_LENGTH = 2000;
 export const READER_ANNOTATION_BODY_MAX_LENGTH = 10_000;

@@ -1,17 +1,17 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { readerAnnotationSpansSchema } from "@stll/api-contract/legal-reader-annotation-input";
 import {
   READER_ANNOTATION_BODY_MAX_LENGTH,
   READER_ANNOTATION_COLORS,
   READER_ANNOTATION_MAX_SPANS,
-  READER_ANNOTATION_QUOTE_MAX_LENGTH,
+  READER_ANNOTATION_MIN_SPANS,
   READER_ANNOTATION_STYLES,
   READER_ANNOTATION_VISIBILITIES,
   READER_DOCUMENT_TARGET_TYPES,
 } from "@stll/api-contract/legal-reader-annotations";
 import { mapWithConcurrency } from "@stll/concurrency";
-import { READER_TEXT_QUOTE_CONTEXT_LENGTH } from "@stll/legal-ast/reader-text-quote";
 
 import type {
   CreateAnnotationInput,
@@ -46,57 +46,35 @@ const annotationStyleSchema = v.picklist(READER_ANNOTATION_STYLES);
 const annotationVisibilitySchema = v.picklist(READER_ANNOTATION_VISIBILITIES);
 const annotationTargetTypeSchema = v.picklist(READER_DOCUMENT_TARGET_TYPES);
 const uuidSchema = v.pipe(v.string(), v.uuid());
-const quoteContextSchema = v.pipe(
-  v.string(),
-  v.maxLength(READER_TEXT_QUOTE_CONTEXT_LENGTH),
-);
-const spanSchema = v.object({
-  blockAnchorId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-  endOffset: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  quote: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(READER_ANNOTATION_QUOTE_MAX_LENGTH),
-  ),
-  // A tab's marks stored before the context was kept read as having none,
-  // which agrees with any surroundings: they stay the reader's own words.
-  quotePrefix: v.optional(quoteContextSchema, ""),
-  quoteSuffix: v.optional(quoteContextSchema, ""),
-  startOffset: v.pipe(v.number(), v.integer(), v.minValue(0)),
-});
-const spansSchema = v.pipe(
-  v.array(spanSchema),
-  v.minLength(1),
-  v.maxLength(READER_ANNOTATION_MAX_SPANS),
-);
 const inputSchema = v.variant("kind", [
   v.object({
     color: annotationColorSchema,
     kind: v.literal("highlight"),
-    spans: spansSchema,
+    spans: readerAnnotationSpansSchema,
     style: annotationStyleSchema,
     visibility: annotationVisibilitySchema,
   }),
   v.object({
     body: v.pipe(
       v.string(),
-      v.minLength(1),
+      v.nonEmpty(),
       v.maxLength(READER_ANNOTATION_BODY_MAX_LENGTH),
     ),
     kind: v.literal("comment"),
-    spans: spansSchema,
+    spans: readerAnnotationSpansSchema,
     visibility: annotationVisibilitySchema,
   }),
 ]);
+const rowIdsSchema = v.pipe(
+  v.array(uuidSchema),
+  v.minLength(READER_ANNOTATION_MIN_SPANS),
+  v.maxLength(READER_ANNOTATION_MAX_SPANS),
+);
 const guestAnnotationSchema = v.object({
   createdAt: v.pipe(v.string(), v.isoTimestamp()),
   input: inputSchema,
   requestId: uuidSchema,
-  rowIds: v.pipe(
-    v.array(uuidSchema),
-    v.minLength(1),
-    v.maxLength(READER_ANNOTATION_MAX_SPANS),
-  ),
+  rowIds: rowIdsSchema,
   targetId: uuidSchema,
   targetType: annotationTargetTypeSchema,
 });
@@ -117,11 +95,7 @@ const legacyGuestAnnotationStoreSchema = v.object({
         decisionId: uuidSchema,
         input: inputSchema,
         requestId: uuidSchema,
-        rowIds: v.pipe(
-          v.array(uuidSchema),
-          v.minLength(1),
-          v.maxLength(READER_ANNOTATION_MAX_SPANS),
-        ),
+        rowIds: rowIdsSchema,
       }),
     ),
     v.maxLength(GUEST_ANNOTATIONS_MAX_ITEMS),

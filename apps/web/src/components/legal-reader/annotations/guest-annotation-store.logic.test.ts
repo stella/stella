@@ -22,6 +22,7 @@ import type {
   GuestAnnotationStore,
   GuestAnnotationTarget,
 } from "@/components/legal-reader/annotations/guest-annotation-store.logic";
+import { GUEST_ANNOTATIONS_STORAGE_KEY } from "@/lib/account/storage-keys";
 import { pruneUserStorage } from "@/lib/account/user-scoped-storage";
 import type { StorageOwner } from "@/lib/account/user-scoped-storage";
 
@@ -82,6 +83,42 @@ const sequentialIds = () => {
 };
 
 describe("guest annotation store", () => {
+  test("restores guest marks only within the reader span bounds", () => {
+    const storage = memoryStorage();
+    for (const { width, startOffset, endOffset, expected } of [
+      { width: 1, startOffset: 0, endOffset: 1, expected: 1 },
+      { width: 64, startOffset: 0, endOffset: 1, expected: 1 },
+      { width: 65, startOffset: 0, endOffset: 1, expected: 0 },
+      { width: 0, startOffset: 0, endOffset: 1, expected: 0 },
+      { width: 1, startOffset: -1, endOffset: 1, expected: 0 },
+      { width: 1, startOffset: 0, endOffset: 0, expected: 0 },
+      { width: 1, startOffset: 0, endOffset: 1.5, expected: 0 },
+    ]) {
+      const span = {
+        blockAnchorId: "a".repeat(width),
+        quote: "č",
+        startOffset,
+        endOffset,
+      };
+      storage.setItem(
+        GUEST_ANNOTATIONS_STORAGE_KEY,
+        JSON.stringify({
+          version: 2,
+          items: [
+            {
+              ...decision,
+              createdAt: "2026-09-09T12:00:00.000Z",
+              input: { ...input, spans: [span] },
+              requestId: decision.targetId,
+              rowIds: [decision.targetId],
+            },
+          ],
+        }),
+      );
+      expect(readGuestAnnotationStore(storage).items).toHaveLength(expected);
+    }
+  });
+
   test("round-trips a bounded, versioned annotation and rebuilds its rows", () => {
     const store = createGuestAnnotation({
       input,
