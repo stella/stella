@@ -112,7 +112,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               narrative: `Reviewed the lease\n\n${"and its annexes ".repeat(40)}`,
               splitGroupId: replaced,
             };
-            // Time carrying no charge bills nothing.
+            // Time carrying no charge bills nothing; a narrative whose cut
+            // would end on a space is still marked as cut.
             const noCharge = {
               ...entryRow(fixture, {
                 dateWorked: DAY_ENTRIES_DATE,
@@ -120,6 +121,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 createdAt: new Date("2020-01-15T09:00:00Z"),
                 durationMinutes: 12,
               }),
+              narrative: `${"a".repeat(DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH)} b`,
               noCharge: true,
             };
             // Worked at 02:00 on the 16th there, recorded on the 15th in UTC:
@@ -217,7 +219,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 {
                   ...matter,
                   id: String(noCharge.id),
-                  narrative: "Day entries boundary",
+                  narrative: `${"a".repeat(DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH - 1)}…`,
                   durationMinutes: 12,
                   billedMinutes: 0,
                   splitFrom: null,

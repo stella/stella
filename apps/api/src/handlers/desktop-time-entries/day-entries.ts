@@ -29,9 +29,10 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { authorizeDesktopTimeEntries } from "./authorize";
 
 /** A run of what JavaScript's `\s` matches, which the preview collapses to
- * one space: Postgres's `\s` lacks the Unicode spaces. */
+ * one space, spelled out: Postgres's `\s` lacks the Unicode spaces and
+ * follows the database's locale. */
 const PREVIEW_WHITESPACE =
-  "[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+";
+  "[ \\t\\n\\v\\f\\r\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+";
 
 /**
  * The member's own client time on one work date, so a review on one computer
@@ -75,10 +76,11 @@ export const createDesktopDayEntriesEndpoint = (
                 matterId: workspaces.id,
                 matterName: workspaces.name,
                 matterReference: workspaces.reference,
-                // A preview never needs more than its own length, plus one
-                // character to know it was cut, once whitespace is collapsed
-                // as the preview collapses it.
-                narrative: sql<string>`left(btrim(regexp_replace(${timeEntries.narrative}, ${PREVIEW_WHITESPACE}, ' ', 'g')), ${DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH + 1})`,
+                // Whitespace collapsed as the preview collapses it, the preview
+                // never needs more than its own length plus one character to
+                // know it was cut; one more, as a cut can end on a space the
+                // preview trims.
+                narrative: sql<string>`left(btrim(regexp_replace(${timeEntries.narrative}, ${PREVIEW_WHITESPACE}, ' ', 'g')), ${DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH + 2})`,
                 durationMinutes: timeEntries.durationMinutes,
                 billedMinutes: timeEntries.billedMinutes,
                 billable: timeEntries.billable,
