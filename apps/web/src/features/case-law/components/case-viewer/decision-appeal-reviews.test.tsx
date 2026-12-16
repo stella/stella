@@ -212,7 +212,7 @@ test("a Court of Justice ruling says nothing about appeals against it and still 
   // A reading that may lack a remedy is no appeal status either.
   const partial = {
     ...silent,
-    reason: "last_instance_court_remedies_partial",
+    reason: "remedies_partial",
   } satisfies DecisionReviews;
   expect(renderReviews("EU", partial)).toBe("");
   expect(renderHeaderButton("EU", partial)).toBe("");

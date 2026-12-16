@@ -1968,7 +1968,7 @@ test("a final ruling whose remedies are read in part says so, and never an appea
   const partial = await read();
   expect(partial).toMatchObject({
     status: "not_applicable",
-    reason: "last_instance_court_remedies_partial",
+    reason: "remedies_partial",
     reviewedByTruncated: false,
     reviewedBy: [{ kind: "rectification" }],
   });
@@ -1987,7 +1987,7 @@ test("a final ruling whose remedies are read in part says so, and never an appea
   }
   expect(await read()).toMatchObject({
     status: "not_applicable",
-    reason: "last_instance_court_remedies_partial",
+    reason: "remedies_partial",
     reviewedByTruncated: true,
   });
 });

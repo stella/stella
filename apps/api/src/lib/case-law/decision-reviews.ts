@@ -586,7 +586,7 @@ export const readDecisionReviewsWithin = async (
         status: "not_applicable",
         reason:
           reviewedByTruncated || evidence.pendingReplay
-            ? "last_instance_court_remedies_partial"
+            ? "remedies_partial"
             : "last_instance_court",
         ...fields,
       });

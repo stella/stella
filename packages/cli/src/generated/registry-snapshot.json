@@ -1513,7 +1513,7 @@
                 "none_in_court_data_held",
                 "reviews_not_extracted_check_court_register",
                 "last_instance_court",
-                "last_instance_court_remedies_partial"
+                "remedies_partial"
               ],
               "type": "string"
             },
@@ -4530,7 +4530,7 @@
                     "none_in_court_data_held",
                     "reviews_not_extracted_check_court_register",
                     "last_instance_court",
-                    "last_instance_court_remedies_partial"
+                    "remedies_partial"
                   ],
                   "type": "string"
                 },
@@ -4803,7 +4803,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "description": "More candidates exist: add a court, ECLI or full published reference.",
           "type": "string"
         },
         "missing": {
@@ -5012,7 +5012,7 @@
                     "none_in_court_data_held",
                     "reviews_not_extracted_check_court_register",
                     "last_instance_court",
-                    "last_instance_court_remedies_partial"
+                    "remedies_partial"
                   ],
                   "type": "string"
                 },
@@ -5285,7 +5285,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "description": "More candidates exist: add a court, ECLI or full published reference.",
           "type": "string"
         },
         "missing": {
