@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A person's own notification preference is stored on their account, which belongs to no organization: the change comes from their session or the signed unsubscribe link, so there is no organization audit log to record it in, and it changes only how they hear about activity, never what anyone can see or do."
+}

@@ -19,6 +19,7 @@ import { desktopRunnerRoute } from "@/api/handlers/desktop-runner/routes";
 import { desktopTimeEntriesRoute } from "@/api/handlers/desktop-time-entries/routes";
 import { devPublicRoute } from "@/api/handlers/dev/routes";
 import { desktopDictationRoute } from "@/api/handlers/dictation/routes";
+import { emailUnsubscribeRoute } from "@/api/handlers/email-unsubscribe/route";
 import { pdfSigningSessionsRoute } from "@/api/handlers/entities/pdf-signing-sessions-route";
 import {
   feedbackPublicRoute,
@@ -138,6 +139,8 @@ const ROOT_ROUTE_TABLES: Readonly<Record<string, readonly RouteEntry[]>> = {
   desktopRunnerRoute,
   desktopTimeEntriesRoute,
   devPublicRoute,
+  // Token-authenticated unsubscribe link; the standard API rate budget.
+  emailUnsubscribeRoute,
   feedbackPublicRoute,
   feedbackRoute,
   healthRoute,

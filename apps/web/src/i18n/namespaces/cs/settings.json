@@ -65,6 +65,18 @@
     "weekStartSaturday": "Sobota",
     "weekStartSunday": "Neděle"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Přihlaste se do aplikace stella a změňte nastavení e-mailů.",
+    "confirmAction": "Vypnout tyto e-maily",
+    "confirmAllAction": "Vypnout všechny e-maily",
+    "confirmBody": "Vypněte e-maily pro tento druh oznámení, nebo všechny e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
+    "confirmTitle": "Přestat posílat tyto e-maily?",
+    "doneAllBody": "Už vám nebudou chodit e-maily s oznámeními od aplikace stella. Znovu je můžete zapnout v nastavení.",
+    "doneKindBody": "Už vám nebudou chodit e-maily pro: {kind}. Znovu je můžete zapnout v nastavení aplikace stella.",
+    "doneTitle": "E-maily jsou vypnuté",
+    "expiredTitle": "Platnost odkazu vypršela",
+    "invalidTitle": "Tento odkaz není platný"
+  },
   "notifications": {
     "empty": "Zatím žádná oznámení",
     "emptyUnread": "Žádná nepřečtená oznámení",
@@ -81,6 +93,52 @@
     },
     "loadOlder": "Načíst starší",
     "markAllRead": "Označit vše jako přečtené",
+    "preferences": {
+      "channel": {
+        "inApp": "V aplikaci",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Když vaše organizace zveřejní oznámení.",
+          "title": "Oznámení organizace"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Když workflow čeká na vaše schválení.",
+          "title": "Schvalování"
+        },
+        "flowRunCompleted": {
+          "description": "Když workflow, které jste spustili, skončí.",
+          "title": "Dokončená workflow"
+        },
+        "flowRunFailed": {
+          "description": "Když workflow, které jste spustili, selže.",
+          "title": "Neúspěšná workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
+          "title": "Agent může pokračovat"
+        },
+        "mention": {
+          "description": "Když vás někdo zmíní v komentáři.",
+          "title": "Zmínky"
+        },
+        "reportExportFailed": {
+          "description": "Když export reportu, který jste spustili, selže.",
+          "title": "Neúspěšné exporty reportů"
+        },
+        "reportExportSucceeded": {
+          "description": "Když je export reportu, který jste spustili, připravený.",
+          "title": "Hotové exporty reportů"
+        },
+        "taskAssigned": {
+          "description": "Když vám někdo přidělí úkol.",
+          "title": "Přidělené úkoly"
+        }
+      },
+      "pushUnavailable": "Pro push oznámení se přihlaste do aplikace stella v telefonu.",
+      "thisBrowser": "Tento prohlížeč"
+    },
     "title": "Oznámení",
     "unreadLabel": "{count, plural, one {# nepřečtené oznámení} few {# nepřečtená oznámení} other {# nepřečtených oznámení} many {# nepřečteného oznámení}}"
   },
@@ -857,6 +915,10 @@
       "memoryExtraction": {
         "description": "Když je zapnuto, stella na pozadí prochází shrnutá vlákna chatů a navrhuje záznamy do paměti, které musí člověk potvrdit, než ovlivní asistenta. Běží to na vlastním klíči poskytovatele AI vašeho týmu, takže to nechte vypnuté, pokud nechcete, aby se toto využití AI na pozadí účtovalo na váš klíč.",
         "title": "Extrakce paměti"
+      },
+      "notificationDetails": {
+        "description": "E-maily a push oznámení uvedou jen, co se stalo, ne jakého úkolu, spisu nebo člověka se to týká.",
+        "title": "Bez podrobností v e-mailech"
       },
       "organizationIdHint": "Trvalé ID, které se nikdy nemění. Použijte ho při kontaktu s podporou nebo při nastavování integrací.",
       "pastInvitations": "Dřívější pozvánky",

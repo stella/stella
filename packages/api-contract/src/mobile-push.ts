@@ -1,18 +1,14 @@
 // Push notifications for the stella mobile app: how the app registers the
 // device it runs on, and what an alert it receives carries.
 //
-// Alerts travel through Apple, so they never carry privileged content: the
-// text is a fixed sentence per notification kind, in the device's language,
-// and the data names only opaque ids the app resolves through the API after
-// the person opens it.
+// An alert's text is a fixed sentence per notification kind, in the device's
+// language. Unless the organization keeps details out of alerts, it also
+// names the item, its matter and who caused it. The data names only opaque
+// ids the app resolves through the API after the person opens it.
 
 import * as v from "valibot";
 
-import {
-  NOTIFICATION_ENTITY_TYPES,
-  NOTIFICATION_KIND,
-  NOTIFICATION_KINDS,
-} from "./notifications";
+import { NOTIFICATION_ENTITY_TYPES, NOTIFICATION_KINDS } from "./notifications";
 import type { NotificationEntityType, NotificationKind } from "./notifications";
 
 /** Platforms a device can register for. Android joins with its own sender. */
@@ -115,27 +111,6 @@ export type PushDeviceRegistrationResponse = { device: PushDevice };
  */
 export type PushDeviceRemovalResponse = { removed: boolean };
 
-/**
- * The notifications that reach a phone: those that ask something of the
- * person (a mention, an approval, a task assigned to them, a chat they asked
- * to hear about once their agent's usage limit reset). Exports, finished or
- * failed runs and announcements stay in the app's inbox, so a phone buzzes
- * only when someone needs them.
- */
-export const MOBILE_PUSH_KINDS = [
-  NOTIFICATION_KIND.MENTION,
-  NOTIFICATION_KIND.FLOW_RUN_AWAITING_APPROVAL,
-  NOTIFICATION_KIND.TASK_ASSIGNED,
-  NOTIFICATION_KIND.LOCAL_RUN_LIMIT_RESET,
-] as const satisfies readonly NotificationKind[];
-
-const MOBILE_PUSH_KIND_SET: ReadonlySet<NotificationKind> = new Set(
-  MOBILE_PUSH_KINDS,
-);
-
-export const isMobilePushKind = (kind: NotificationKind): boolean =>
-  MOBILE_PUSH_KIND_SET.has(kind);
-
 /** The key the stella data sits under in an APNs payload, beside `aps`. */
 export const MOBILE_PUSH_DATA_KEY = "stella" as const;
 
@@ -159,7 +134,11 @@ export type MobilePushData = {
 
 export type MobilePushPayload = {
   aps: {
-    alert: { body: string };
+    /**
+     * The kind's sentence; with details on, the item as the title and its
+     * matter as the subtitle.
+     */
+    alert: { title?: string; subtitle?: string; body: string };
     sound: "default";
     /** The person's unread notifications in this organization. */
     badge?: number;

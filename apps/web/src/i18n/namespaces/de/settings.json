@@ -65,6 +65,18 @@
     "weekStartSaturday": "Samstag",
     "weekStartSunday": "Sonntag"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Melden Sie sich bei stella an, um Ihre E-Mail-Einstellungen zu ändern.",
+    "confirmAction": "Diese E-Mails deaktivieren",
+    "confirmAllAction": "Alle E-Mails deaktivieren",
+    "confirmBody": "Deaktivieren Sie E-Mails für diese Art von Benachrichtigung oder alle Benachrichtigungs-E-Mails von stella. Sie können sie in Ihren Einstellungen wieder aktivieren.",
+    "confirmTitle": "Diese E-Mails abbestellen?",
+    "doneAllBody": "Sie erhalten keine Benachrichtigungs-E-Mails von stella mehr. Sie können sie in Ihren Einstellungen wieder aktivieren.",
+    "doneKindBody": "Sie erhalten keine E-Mails mehr für: {kind}. Sie können sie in Ihren stella-Einstellungen wieder aktivieren.",
+    "doneTitle": "E-Mails sind deaktiviert",
+    "expiredTitle": "Dieser Link ist abgelaufen",
+    "invalidTitle": "Dieser Link ist ungültig"
+  },
   "notifications": {
     "empty": "Noch keine Benachrichtigungen",
     "emptyUnread": "Keine ungelesenen Benachrichtigungen",
@@ -81,6 +93,52 @@
     },
     "loadOlder": "Ältere laden",
     "markAllRead": "Alle als gelesen markieren",
+    "preferences": {
+      "channel": {
+        "inApp": "In der App",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
+          "title": "Ankündigungen"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
+          "title": "Freigaben"
+        },
+        "flowRunCompleted": {
+          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
+          "title": "Abgeschlossene Workflows"
+        },
+        "flowRunFailed": {
+          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
+          "title": "Fehlgeschlagene Workflows"
+        },
+        "localRunLimitReset": {
+          "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
+          "title": "Agent kann fortfahren"
+        },
+        "mention": {
+          "description": "Wenn Sie jemand in einem Kommentar erwähnt.",
+          "title": "Erwähnungen"
+        },
+        "reportExportFailed": {
+          "description": "Wenn ein von Ihnen gestarteter Berichtsexport fehlschlägt.",
+          "title": "Fehlgeschlagene Berichtsexporte"
+        },
+        "reportExportSucceeded": {
+          "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
+          "title": "Fertige Berichtsexporte"
+        },
+        "taskAssigned": {
+          "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
+          "title": "Zugewiesene Aufgaben"
+        }
+      },
+      "pushUnavailable": "Für Push melden Sie sich in der stella-App auf Ihrem Telefon an.",
+      "thisBrowser": "Dieser Browser"
+    },
     "title": "Benachrichtigungen",
     "unreadLabel": "{count, plural, one {# ungelesene Benachrichtigung} other {# ungelesene Benachrichtigungen}}"
   },
@@ -857,6 +915,10 @@
       "memoryExtraction": {
         "description": "Wenn aktiviert, prüft stella zusammengefasste Chatverläufe im Hintergrund und schlägt Erinnerungen vor, die eine Person bestätigen muss, bevor sie den Assistenten beeinflussen. Dies läuft über den eigenen KI-Anbieterschlüssel Ihres Teams, lassen Sie es daher deaktiviert, sofern Sie diese Hintergrund-KI-Nutzung nicht über Ihren Schlüssel abrechnen möchten.",
         "title": "Gedächtnis-Extraktion"
+      },
+      "notificationDetails": {
+        "description": "Benachrichtigungs-E-Mails und Push-Benachrichtigungen sagen nur, was passiert ist, nicht welche Aufgabe, Akte oder Person betroffen ist.",
+        "title": "Keine Details in E-Mails"
       },
       "organizationIdHint": "Dauerhafte ID, die sich nie ändert. Verwenden Sie sie für Supportanfragen und beim Einrichten von Integrationen.",
       "pastInvitations": "Frühere Einladungen",

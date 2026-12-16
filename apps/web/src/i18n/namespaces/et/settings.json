@@ -65,6 +65,18 @@
     "weekStartSaturday": "Laupäev",
     "weekStartSunday": "Pühapäev"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "E-posti seadete muutmiseks logige rakendusse stella sisse.",
+    "confirmAction": "Lülita need e-kirjad välja",
+    "confirmAllAction": "Lülita kõik e-kirjad välja",
+    "confirmBody": "Lülitage välja e-kirjad selle teavitustüübi jaoks või kõik stella teavituste e-kirjad. Saate need seadetes uuesti sisse lülitada.",
+    "confirmTitle": "Kas lõpetada need e-kirjad?",
+    "doneAllBody": "Te ei saa enam stella teavituste e-kirju. Saate need seadetes uuesti sisse lülitada.",
+    "doneKindBody": "Te ei saa enam e-kirju teemal: {kind}. Saate need stella seadetes uuesti sisse lülitada.",
+    "doneTitle": "E-kirjad on välja lülitatud",
+    "expiredTitle": "See link on aegunud",
+    "invalidTitle": "See link ei kehti"
+  },
   "notifications": {
     "empty": "Teavitusi veel pole",
     "emptyUnread": "Lugemata teavitusi pole",
@@ -81,6 +93,52 @@
     },
     "loadOlder": "Laadi vanemad",
     "markAllRead": "Märgi kõik loetuks",
+    "preferences": {
+      "channel": {
+        "inApp": "Rakenduses",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kui teie organisatsioon avaldab teadaande.",
+          "title": "Teadaanded"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kui töövoog ootab teie kinnitust.",
+          "title": "Kinnitused"
+        },
+        "flowRunCompleted": {
+          "description": "Kui teie käivitatud töövoog lõpeb.",
+          "title": "Lõpetatud töövood"
+        },
+        "flowRunFailed": {
+          "description": "Kui teie käivitatud töövoog ebaõnnestub.",
+          "title": "Ebaõnnestunud töövood"
+        },
+        "localRunLimitReset": {
+          "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
+          "title": "Agent saab jätkata"
+        },
+        "mention": {
+          "description": "Kui keegi mainib teid kommentaaris.",
+          "title": "Mainimised"
+        },
+        "reportExportFailed": {
+          "description": "Kui teie käivitatud aruande eksport ebaõnnestub.",
+          "title": "Ebaõnnestunud aruandeekspordid"
+        },
+        "reportExportSucceeded": {
+          "description": "Kui teie käivitatud aruande eksport on valmis.",
+          "title": "Valmis aruandeekspordid"
+        },
+        "taskAssigned": {
+          "description": "Kui keegi määrab teile ülesande.",
+          "title": "Määratud ülesanded"
+        }
+      },
+      "pushUnavailable": "Push-teavituste saamiseks logige oma telefonis stella rakendusse sisse.",
+      "thisBrowser": "See brauser"
+    },
     "title": "Teavitused",
     "unreadLabel": "{count, plural, one {# lugemata teavitus} other {# lugemata teavitust}}"
   },
@@ -857,6 +915,10 @@
       "memoryExtraction": {
         "description": "Kui see on sisse lülitatud, vaatab stella taustal kokkuvõtlikke vestlusi ja pakub mälukirjeid, mille inimene peab kinnitama, enne kui need assistenti mõjutavad. See kasutab teie meeskonna enda AI-teenusepakkuja võtit, seega jätke see välja, kui te ei soovi, et see taustal toimuv AI-kasutus arvestataks teie võtmele.",
         "title": "Mälu ekstraktimine"
+      },
+      "notificationDetails": {
+        "description": "Teavitusmeilid ja push-teavitused ütlevad ainult, mis juhtus, mitte seda, millise ülesande, toimiku või inimesega on tegu.",
+        "title": "Meilides üksikasju pole"
       },
       "organizationIdHint": "Püsiv ID, mis ei muutu kunagi. Kasutage seda toega ühendust võttes või liidestuste seadistamisel.",
       "pastInvitations": "Varasemad kutsed",

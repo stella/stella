@@ -18,6 +18,7 @@ notifications.metadata         jsonb               not null          notificatio
 notifications.entity_type      text                null              notifications.ts:73
 notifications.entity_id        text                null              notifications.ts:74
 notifications.idempotency_key  text                not null          notifications.ts:75
-notifications.read_at          timestamptz         null              notifications.ts:77  NULL means unread.
-notifications.created_at       timestamptz         default,not null  notifications.ts:78
+notifications.in_inbox         boolean             default,not null  notifications.ts:81  Whether the row shows in its recipient's inbox.
+notifications.read_at          timestamptz         null              notifications.ts:83  NULL means unread.
+notifications.created_at       timestamptz         default,not null  notifications.ts:84
 ```

@@ -295,6 +295,10 @@ const ALWAYS_ON_ROUTE_PREFIXES: ReadonlyMap<string, string> = new Map([
     "Desktop billing routes enforce authenticated activity and billing feature decisions on every deployment",
   ],
   [
+    "/public/email-unsubscribe",
+    "An email's unsubscribe link only turns off its recipient's own notification emails; it stays mounted on every deployment so a link in an email already sent keeps working",
+  ],
+  [
     "/public/invoice-links",
     "Invoice links have no member to enrol; their token verifier requires FEATURE_INVOICE_LINKS and time billing, answering disabled deployments like dead links",
   ],

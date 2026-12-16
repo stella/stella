@@ -75,6 +75,9 @@ const listNotifications = createSafeRootHandler(
     const conditions: SQL[] = [
       eq(notifications.userId, user.id),
       eq(notifications.organizationId, session.activeOrganizationId),
+      // A kind the person turned off in the app is filed only for push or
+      // email, and stays out of the inbox.
+      eq(notifications.inInbox, true),
     ];
     if (cursor) {
       const keysetCondition = notificationCursor.keysetAfter({

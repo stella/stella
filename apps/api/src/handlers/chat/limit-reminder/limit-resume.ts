@@ -38,7 +38,7 @@ import { resolveServerStartedMember } from "@/api/lib/chat/server-started-member
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import type { DueChatLimitReminder } from "@/api/lib/db/chat-limit-reminder-system";
-import { pingNotificationRecipients } from "@/api/lib/notifications";
+import { pingNotificationRecipients } from "@/api/lib/notifications/notifications";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";

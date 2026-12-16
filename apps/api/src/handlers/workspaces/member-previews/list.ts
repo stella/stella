@@ -60,6 +60,8 @@ const UNPROJECTED_USER_PROFILE_COLUMNS = [
   "detectedCountry",
   // Two-factor configuration is private authentication state.
   "twoFactorEnabled",
+  // How notifications reach this person is a private preference.
+  "notificationOverrides",
   // Account lifecycle metadata is not part of the display profile.
   "deletedAt",
   // Registration time is not displayed in avatar previews.

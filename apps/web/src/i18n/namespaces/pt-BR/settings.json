@@ -65,6 +65,18 @@
     "weekStartSaturday": "Sábado",
     "weekStartSunday": "Domingo"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Entre na stella para alterar suas configurações de e-mail.",
+    "confirmAction": "Desativar estes e-mails",
+    "confirmAllAction": "Desativar todos os e-mails",
+    "confirmBody": "Desative os e-mails deste tipo de notificação ou todos os e-mails de notificação do stella. Você pode reativá-los nas suas configurações.",
+    "confirmTitle": "Parar de receber estes e-mails?",
+    "doneAllBody": "Você não receberá mais e-mails de notificação do stella. Você pode reativá-los nas suas configurações.",
+    "doneKindBody": "Você não receberá mais e-mails de: {kind}. Você pode reativá-los nas configurações do stella.",
+    "doneTitle": "Os e-mails estão desativados",
+    "expiredTitle": "Este link expirou",
+    "invalidTitle": "Este link não é válido"
+  },
   "notifications": {
     "empty": "Nenhuma notificação ainda",
     "emptyUnread": "Nenhuma notificação não lida",
@@ -81,6 +93,52 @@
     },
     "loadOlder": "Carregar mais antigas",
     "markAllRead": "Marcar todas como lidas",
+    "preferences": {
+      "channel": {
+        "inApp": "No app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quando sua organização publica um comunicado.",
+          "title": "Comunicados"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quando um fluxo de trabalho aguarda sua aprovação.",
+          "title": "Aprovações"
+        },
+        "flowRunCompleted": {
+          "description": "Quando um fluxo de trabalho que você iniciou termina.",
+          "title": "Fluxos de trabalho concluídos"
+        },
+        "flowRunFailed": {
+          "description": "Quando um fluxo de trabalho que você iniciou falha.",
+          "title": "Fluxos de trabalho com falha"
+        },
+        "localRunLimitReset": {
+          "description": "Quando o agente de programação no seu computador pode continuar um chat sobre o qual você perguntou.",
+          "title": "O agente pode continuar"
+        },
+        "mention": {
+          "description": "Quando alguém menciona você em um comentário.",
+          "title": "Menções"
+        },
+        "reportExportFailed": {
+          "description": "Quando uma exportação de relatório que você iniciou falha.",
+          "title": "Exportações de relatório com falha"
+        },
+        "reportExportSucceeded": {
+          "description": "Quando uma exportação de relatório que você iniciou fica pronta.",
+          "title": "Exportações de relatório prontas"
+        },
+        "taskAssigned": {
+          "description": "Quando alguém atribui uma tarefa a você.",
+          "title": "Tarefas atribuídas"
+        }
+      },
+      "pushUnavailable": "Para receber push, entre no app stella no seu celular.",
+      "thisBrowser": "Este navegador"
+    },
     "title": "Notificações",
     "unreadLabel": "{count, plural, one {# notificação não lida} other {# notificações não lidas} many {# notificações não lidas}}"
   },
@@ -857,6 +915,10 @@
       "memoryExtraction": {
         "description": "Quando ativado, o stella revisa em segundo plano as conversas resumidas e propõe memórias que uma pessoa precisa confirmar antes que influenciem o assistente. Isso funciona com a própria chave do provedor de IA da sua equipe, então deixe desativado, a menos que queira que esse uso de IA em segundo plano seja cobrado na sua chave.",
         "title": "Extração de memória"
+      },
+      "notificationDetails": {
+        "description": "E-mails de notificação e notificações push dizem só o que aconteceu, não qual tarefa, caso ou pessoa está envolvida.",
+        "title": "Sem detalhes nos e-mails"
       },
       "organizationIdHint": "ID permanente que nunca muda. Use-o ao entrar em contato com o suporte ou ao configurar integrações.",
       "pastInvitations": "Convites anteriores",

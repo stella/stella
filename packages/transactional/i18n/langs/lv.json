@@ -46,6 +46,33 @@
     "subject": "Jauna pieslēgšanās jūsu stella kontam",
     "time": "Laiks"
   },
+  "notificationDetails": {
+    "announcement": "Paziņojums",
+    "assignedBy": "Piešķīra",
+    "chat": "Tērzēšana",
+    "item": "Vienums",
+    "matter": "Lieta",
+    "mentionedBy": "Pieminēja",
+    "report": "Pārskats",
+    "task": "Uzdevums",
+    "workflow": "Darbplūsma"
+  },
+  "notificationEmail": {
+    "action": "Atvērt stella",
+    "detailsNotice": "Jūsu organizācija paziņojumu e-pastos iekļauj detaļas. Administrators tās var izslēgt organizācijas iestatījumos.",
+    "line": {
+      "announcement": "Atveriet stella, lai to izlasītu.",
+      "flowRunAwaitingApproval": "Atveriet stella, lai pārskatītu soli un to apstiprinātu.",
+      "flowRunCompleted": "Atveriet stella, lai skatītu rezultātu.",
+      "flowRunFailed": "Atveriet stella, lai redzētu, kas nogāja greizi.",
+      "localRunLimitReset": "Atveriet stella, lai turpinātu tērzēšanu.",
+      "mention": "Atveriet stella, lai izlasītu komentāru.",
+      "taskAssigned": "Atveriet stella, lai skatītu uzdevumu."
+    },
+    "privacy": "Jūsu privātuma aizsardzībai šajā e-pastā nav nekādu detaļu. Lai tās redzētu, pierakstieties stella.",
+    "reason": "Jūs saņemat šo e-pastu, jo stella iestatījumos šāda veida paziņojumiem ir ieslēgts e-pasts.",
+    "unsubscribe": "Izslēgt šos e-pastus"
+  },
   "otp": {
     "changeEmail": "Izmantojiet šo kodu, lai apstiprinātu savu jauno e-pasta adresi.",
     "deleteAccount": "Izmantojiet šo kodu, lai apstiprinātu sava konta dzēšanu.",

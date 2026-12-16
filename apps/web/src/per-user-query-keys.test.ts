@@ -51,7 +51,7 @@ import {
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
-import { notificationsOptions } from "@/lib/notification-queries";
+import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
 import {
@@ -100,6 +100,7 @@ import {
 import { connectedAppsOptions } from "@/routes/_protected.settings/-queries/connections";
 import { memoriesKeys } from "@/routes/_protected.settings/-queries/memories";
 import { memoryMattersOptions } from "@/routes/_protected.settings/-queries/memory-matters";
+import { notificationPreferencesOptions } from "@/routes/_protected.settings/-queries/notification-preferences";
 import { auditLogOptions } from "@/routes/_protected.settings/organization/-queries/audit-logs";
 import { timeReportOptions } from "@/routes/_protected.time_.report/-components/report-query";
 
@@ -674,6 +675,15 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/auth-queries.ts"],
     keys: () => [professionalUseOptions(USER).queryKey],
   },
+  "me/notification-preferences/get.ts": {
+    kind: "keyed",
+    calls: ['api.me["notification-preferences"].get'],
+    files: ["routes/_protected.settings/-queries/notification-preferences.ts"],
+    keys: () => [
+      notificationPreferencesOptions({ organizationId: ORG, userId: USER })
+        .queryKey,
+    ],
+  },
   "me/pending-tasks.ts": {
     kind: "keyed",
     calls: ['api.me.delete["pending-tasks"].get'],
@@ -701,7 +711,7 @@ const PER_USER_READS: Record<string, PerUserRead> = {
   "notifications/list.ts": {
     kind: "keyed",
     calls: ["api.notifications.get"],
-    files: ["lib/notification-queries.ts"],
+    files: ["lib/notifications/notification-queries.ts"],
     keys: () => [
       notificationsOptions({ organizationId: ORG, userId: USER }).queryKey,
     ],

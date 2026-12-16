@@ -37,6 +37,38 @@ for (const { distance, crowded } of [
   });
 }
 
+for (const { neighbour, top, crowded } of [
+  { neighbour: "a row scrolled out of the list", top: 102, crowded: false },
+  { neighbour: "the list's last shown row", top: 90, crowded: true },
+]) {
+  test(`an undersized target under a scrolling list is crowded only by ${neighbour}`, async ({
+    page,
+  }) => {
+    // The list shows two 44px rows; the third starts at its bottom edge, 88px.
+    // safe-html: static test controls with a numeric fixture offset.
+    await setPhoneContent(
+      page,
+      `
+      <style>
+        #list { position: absolute; top: 0; left: 0; width: 200px; height: 88px; overflow-y: auto; }
+        #list button { display: block; width: 200px; height: 44px; padding: 0; border: 0; }
+        #small { position: absolute; top: ${top}px; left: 50px; width: 10px; height: 10px; padding: 0; border: 0; }
+      </style>
+      <div id="list">
+        <button>One</button><button>Two</button><button>Three</button><button>Four</button>
+      </div>
+      <button id="small" aria-label="Small"></button>
+    `,
+    );
+    const problems = await findPhoneLayoutProblems(page);
+    if (crowded) {
+      expect(problems).toContain("small touch targets:");
+    } else {
+      expect(problems).toEqual([]);
+    }
+  });
+}
+
 for (const pseudo of ["before", "after"]) {
   for (const pointerEvents of ["auto", "none"]) {
     test(`${pseudo} enlarges a touch target only with pointer events ${pointerEvents}`, async ({

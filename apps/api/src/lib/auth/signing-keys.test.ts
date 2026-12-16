@@ -14,6 +14,10 @@ import {
   type SigningKeyPurpose,
 } from "@/api/lib/auth/signing-keys";
 import { toSafeId } from "@/api/lib/branded-types";
+import {
+  checkEmailUnsubscribeToken,
+  createEmailUnsubscribeToken,
+} from "@/api/lib/email/unsubscribe-token";
 import { installedFileDeliveryGrantStore } from "@/api/lib/file-delivery/grant-store";
 import {
   checkFileContentGrant,
@@ -122,6 +126,25 @@ const VERIFIERS = {
     },
     accepts: async (grant) =>
       (await redeemFileDeliveryLink(grant, NOW)) === FILE_DELIVERY_URL,
+  },
+  emailUnsubscribe: {
+    sign: async (key) =>
+      await Promise.resolve(
+        createEmailUnsubscribeToken({
+          key,
+          now: NOW,
+          kind: "task_assigned",
+          userId: toSafeId<"user">("user-a"),
+        }),
+      ),
+    accepts: async (token) =>
+      await Promise.resolve(
+        checkEmailUnsubscribeToken({
+          key: deriveSigningKey("emailUnsubscribe"),
+          now: NOW,
+          token,
+        }).status === "valid",
+      ),
   },
   feedbackApproval: {
     sign: async (key) =>

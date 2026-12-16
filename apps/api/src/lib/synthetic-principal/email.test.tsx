@@ -19,6 +19,7 @@ test("the monitoring address never requires a delivery transport", async () => {
   await sendOTPEmail({ ...otp, email: SYNTHETIC_PRINCIPAL.user.email });
   await sendReportExportStatusEmail({
     appUrl: "https://my.stll.app",
+    details: null,
     email: SYNTHETIC_PRINCIPAL.user.email,
     lang: "en",
     status: "completed",

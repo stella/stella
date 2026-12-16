@@ -12,7 +12,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, userIdSchema } from "@/api/lib/custom-schema";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { NewNotification } from "@/api/lib/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 import {
   lockTaskAssignmentMembers,
   removeTaskAssignment,

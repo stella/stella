@@ -94,6 +94,9 @@ export const BASELINE_PATHS = {
   /** packages/scripts/src/i18n-check.ts, apps/landing */
   landingI18nSourceLock: "apps/landing/src/i18n/i18n-source-lock.json",
   /** packages/scripts/src/i18n-check.ts, packages/transactional */
+  transactionalI18nCheck:
+    "packages/transactional/i18n/i18n-check-baseline.json",
+  /** packages/scripts/src/i18n-check.ts, packages/transactional */
   transactionalI18nSourceLock:
     "packages/transactional/i18n/i18n-source-lock.json",
   /** packages/scripts/src/i18n-check.ts, apps/desktop */

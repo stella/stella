@@ -46,6 +46,33 @@
     "subject": "Nové prihlásenie do vášho účtu stella",
     "time": "Čas"
   },
+  "notificationDetails": {
+    "announcement": "Oznámenie",
+    "assignedBy": "Pridelil(a)",
+    "chat": "Chat",
+    "item": "Položka",
+    "matter": "Spis",
+    "mentionedBy": "Zmienka od",
+    "report": "Report",
+    "task": "Úloha",
+    "workflow": "Pracovný postup"
+  },
+  "notificationEmail": {
+    "action": "Otvoriť v aplikácii stella",
+    "detailsNotice": "Vaša organizácia uvádza v e-mailoch s oznámeniami podrobnosti. Správca ich môže vypnúť v nastaveniach organizácie.",
+    "line": {
+      "announcement": "Otvorte aplikáciu stella a prečítajte si ho.",
+      "flowRunAwaitingApproval": "Otvorte aplikáciu stella, skontrolujte krok a schváľte ho.",
+      "flowRunCompleted": "Otvorte aplikáciu stella a pozrite si výsledok.",
+      "flowRunFailed": "Otvorte aplikáciu stella a pozrite si, čo sa nepodarilo.",
+      "localRunLimitReset": "Otvorte aplikáciu stella a pokračujte v chate.",
+      "mention": "Otvorte aplikáciu stella a prečítajte si komentár.",
+      "taskAssigned": "Otvorte aplikáciu stella a pozrite si úlohu."
+    },
+    "privacy": "Z dôvodu ochrany vašich údajov tento e-mail neobsahuje žiadne podrobnosti. Zobrazíte ich po prihlásení do aplikácie stella.",
+    "reason": "Tento e-mail dostávate, pretože máte v nastaveniach aplikácie stella pre tento druh oznámení zapnutý e-mail.",
+    "unsubscribe": "Vypnúť tieto e-maily"
+  },
   "otp": {
     "changeEmail": "Použite tento kód na overenie vašej novej e-mailovej adresy.",
     "deleteAccount": "Použite tento kód na overenie vymazania vášho účtu.",

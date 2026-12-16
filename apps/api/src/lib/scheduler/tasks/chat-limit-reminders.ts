@@ -12,7 +12,7 @@ import {
 import {
   type NotificationPing,
   pingNotificationRecipients,
-} from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const SEND_CHAT_LIMIT_REMINDERS_TASK =

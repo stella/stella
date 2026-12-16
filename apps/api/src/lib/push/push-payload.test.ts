@@ -30,11 +30,12 @@ const pointer = (kind: NotificationKind): PushNotificationPointer => ({
   workspaceId: kind === "announcement" ? null : "ws-1",
   entityType: kind === "announcement" ? null : "entity",
   entityId: kind === "announcement" ? null : "entity-1",
+  details: null,
 });
 
 describe("mobile push payload", () => {
   test.each(NOTIFICATION_KINDS)(
-    "a %s alert is a fixed sentence in every language, naming nothing",
+    "without details, a %s alert is a fixed sentence in every language, naming nothing",
     (kind) => {
       const bodies = UI_LOCALES.map(
         (locale) =>
@@ -130,5 +131,29 @@ describe("mobile push payload", () => {
       entityType: null,
       entityId: null,
     });
+  });
+
+  test("with details, the alert names the task, its matter and who assigned it; the data stays opaque ids", () => {
+    const payload = buildMobilePushPayload({
+      notification: {
+        ...pointer("task_assigned"),
+        entityType: "task",
+        details: [
+          { field: "task", value: "Draft the reply brief" },
+          { field: "assignedBy", value: "Petra Harbrook" },
+          { field: "matter", value: "Harbrook v. Northgate" },
+        ],
+      },
+      locale: "en",
+      unreadCount: 1,
+    });
+    expect(payload.aps.alert).toEqual({
+      title: "Draft the reply brief",
+      subtitle: "Harbrook v. Northgate",
+      body: "A task was assigned to you\nAssigned by: Petra Harbrook",
+    });
+    expect(JSON.stringify(payload[MOBILE_PUSH_DATA_KEY])).not.toContain(
+      "Draft the reply brief",
+    );
   });
 });

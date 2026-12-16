@@ -99,6 +99,14 @@ const updateOrganizationSettingsBodySchema = v.object({
     ),
   ),
   matterNumberingEnabled: v.optional(v.boolean()),
+  notificationDetailsHidden: v.optional(
+    v.pipe(
+      v.boolean(),
+      v.description(
+        "True to leave out what notification emails and push alerts are about (task, matter, person, workflow); they then only say what kind of thing happened.",
+      ),
+    ),
+  ),
   documentNamePattern: v.optional(
     v.nullable(
       v.pipe(
@@ -157,7 +165,7 @@ const config = {
   contract: "patch",
   description:
     "Change the organization's general settings: document processing mode, " +
-    "matter-number pattern, padding, whether titles show that number, prompt caching, organization AI instructions, memory " +
+    "matter-number pattern, padding, whether titles show that number, whether notification emails and push alerts include details, prompt caching, organization AI instructions, memory " +
     "extraction, time policy, and time zone. Only the fields you pass are written and the matter-number " +
     "pattern is validated against its padding first. Turning document " +
     "processing off is refused while an automatic run is still going. " +
@@ -264,6 +272,7 @@ type ExistingGeneralSettings = ExistingTimePolicy &
     | "timeZone"
     | "practiceJurisdictions"
     | "matterNumberingEnabled"
+    | "notificationDetailsHidden"
     | "documentNamePattern"
   >;
 
@@ -308,6 +317,10 @@ const generalSettingAuditChanges = (
     body.matterNumberingEnabled,
     existing?.matterNumberingEnabled ?? false,
   );
+  const notificationDetailsHidden = settingChange(
+    body.notificationDetailsHidden,
+    existing?.notificationDetailsHidden ?? false,
+  );
   const documentNamePattern = settingChange(
     body.documentNamePattern,
     existing?.documentNamePattern ?? null,
@@ -330,6 +343,7 @@ const generalSettingAuditChanges = (
   );
   return {
     ...(matterNumberingEnabled ? { matterNumberingEnabled } : {}),
+    ...(notificationDetailsHidden ? { notificationDetailsHidden } : {}),
     ...(documentNamePattern ? { documentNamePattern } : {}),
     ...(managedAIResidency ? { managedAIResidency } : {}),
     ...(promptCachingEnabled ? { promptCachingEnabled } : {}),
@@ -532,6 +546,9 @@ export const updateOrganizationSettingsHandler = async function* ({
 
   const timePolicyUpdate = timePolicyValues(body);
   const matterNumberingUpdate = pickDefined(body, ["matterNumberingEnabled"]);
+  const notificationDetailsUpdate = pickDefined(body, [
+    "notificationDetailsHidden",
+  ]);
   const documentNamingUpdate = pickDefined(body, ["documentNamePattern"]);
 
   const updateOutcome = yield* Result.await(
@@ -557,6 +574,7 @@ export const updateOrganizationSettingsHandler = async function* ({
         Object.keys({
           ...timePolicyUpdate,
           ...matterNumberingUpdate,
+          ...notificationDetailsUpdate,
           ...documentNamingUpdate,
         }).length > 0,
       ].some(Boolean);
@@ -601,6 +619,8 @@ export const updateOrganizationSettingsHandler = async function* ({
                       organizationSettings.memoryExtractionEnabled,
                     matterNumberingEnabled:
                       organizationSettings.matterNumberingEnabled,
+                    notificationDetailsHidden:
+                      organizationSettings.notificationDetailsHidden,
                     documentNamePattern:
                       organizationSettings.documentNamePattern,
                     promptCachingEnabled:
@@ -684,6 +704,7 @@ export const updateOrganizationSettingsHandler = async function* ({
           ...timePolicyUpdate,
           ...(wantsTimeZoneUpdate ? { timeZone: body.timeZone } : {}),
           matterNumberingEnabled: body.matterNumberingEnabled,
+          notificationDetailsHidden: body.notificationDetailsHidden,
           documentNamePattern: body.documentNamePattern,
         })
         .onConflictDoUpdate({
@@ -721,6 +742,7 @@ export const updateOrganizationSettingsHandler = async function* ({
             timeNarrativeRequired: timePolicyUpdate.timeNarrativeRequired,
             ...(wantsTimeZoneUpdate ? { timeZone: body.timeZone } : {}),
             matterNumberingEnabled: body.matterNumberingEnabled,
+            notificationDetailsHidden: body.notificationDetailsHidden,
             documentNamePattern: body.documentNamePattern,
             updatedAt: new Date(),
           },
@@ -787,6 +809,7 @@ export const updateOrganizationSettingsHandler = async function* ({
     ...timePolicyUpdate,
     ...(body.timeZone !== undefined ? { timeZone: body.timeZone } : {}),
     ...matterNumberingUpdate,
+    ...notificationDetailsUpdate,
     ...documentNamingUpdate,
   });
 };

@@ -3,13 +3,16 @@ import type { Job } from "bullmq";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import { isMobilePushKind } from "@stll/api-contract/mobile-push";
+import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
 
 import { notifications } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
+import { readNotificationOverrides } from "@/api/lib/db/account-row";
 import type { BoundedReadResult } from "@/api/lib/db/read-bounded";
+import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
+import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -64,10 +67,13 @@ export type PushRecipient = {
 
 /** What delivery reads and writes, injected so tests run without a gateway. */
 export type PushDeliveryDeps = {
-  /** The row's recipient, through the owner connection; null when it is gone. */
+  /**
+   * The row's recipient, through the owner connection, and whether they
+   * still take its kind by push; null when it is gone.
+   */
   readRecipient: (
     notificationId: SafeId<"notification">,
-  ) => Promise<PushRecipient | null>;
+  ) => Promise<(PushRecipient & { pushEnabled: boolean }) | null>;
   /**
    * The notification as its recipient sees it now, with their unread count:
    * null once it is read, or once they cannot reach the matter it points into.
@@ -97,7 +103,7 @@ export type PushDeliveryResult =
         | "invalid_job"
         | "not_found"
         | "not_unread"
-        | "not_pushed"
+        | "turned_off"
         | "no_devices"
         | "too_many_devices";
     }
@@ -137,14 +143,14 @@ export const deliverPushNotification = async (
   if (recipient === null) {
     return { status: "skipped", reason: "not_found" };
   }
+  // Checked again at send time: push turned off while the job waited, or
+  // between retries, sends nothing.
+  if (!recipient.pushEnabled) {
+    return { status: "skipped", reason: "turned_off" };
+  }
   const visible = await deps.readAsRecipient(recipient, notificationId);
   if (visible === null) {
     return { status: "skipped", reason: "not_unread" };
-  }
-  // Only kinds that ask something of the person reach a phone; a job for
-  // another kind (queued before the list narrowed) sends nothing.
-  if (!isMobilePushKind(visible.notification.kind)) {
-    return { status: "skipped", reason: "not_pushed" };
   }
   const alreadyDelivered = new Set(data.deliveredTokenHashes);
   const listed = await deps.listDevices(recipient);
@@ -217,16 +223,25 @@ const createDeliveryDeps = (
       .select({
         userId: notifications.userId,
         organizationId: notifications.organizationId,
+        kind: notifications.kind,
       })
       .from(notifications)
       .where(eq(notifications.id, notificationId))
       .limit(1);
-    return row === undefined
-      ? null
-      : {
-          userId: brandPersistedUserId(row.userId),
-          organizationId: brandPersistedOrganizationId(row.organizationId),
-        };
+    if (row === undefined) {
+      return null;
+    }
+    const userId = brandPersistedUserId(row.userId);
+    const overrides = await readNotificationOverrides(db, [userId]);
+    return {
+      userId,
+      organizationId: brandPersistedOrganizationId(row.organizationId),
+      pushEnabled: notificationChannelEnabled(
+        overrides.get(userId) ?? {},
+        row.kind,
+        NOTIFICATION_CHANNEL.PUSH,
+      ),
+    };
   },
   // Read under the recipient's membership as it stands now: the same row
   // security that decides what their inbox shows decides whether they are
@@ -243,6 +258,7 @@ const createDeliveryDeps = (
         .select({
           id: notifications.id,
           kind: notifications.kind,
+          metadata: notifications.metadata,
           organizationId: notifications.organizationId,
           workspaceId: notifications.workspaceId,
           entityType: notifications.entityType,
@@ -254,9 +270,21 @@ const createDeliveryDeps = (
       if (row === undefined) {
         return null;
       }
+      const { metadata, ...pointer } = row;
       return {
-        notification: row,
-        unreadCount: await tx.$count(notifications, unread),
+        notification: {
+          ...pointer,
+          details: await readNotificationDetails(tx, {
+            ...pointer,
+            metadata,
+            organizationId: recipient.organizationId,
+          }),
+        },
+        // The badge counts what the inbox shows.
+        unreadCount: await tx.$count(
+          notifications,
+          and(unread, eq(notifications.inInbox, true)),
+        ),
       };
     }),
   listDevices: async (recipient) => await listDeliverableDevices(db, recipient),

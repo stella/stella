@@ -1,6 +1,8 @@
 import acceptProfessionalUse from "@/api/handlers/me/accept-professional-use";
 import disconnectOAuthConnection from "@/api/handlers/me/disconnect-oauth-connection";
 import listOAuthConnections from "@/api/handlers/me/list-oauth-connections";
+import readNotificationPreferences from "@/api/handlers/me/notification-preferences/get";
+import updateNotificationPreferences from "@/api/handlers/me/notification-preferences/update";
 import deleteAccountPendingTasks from "@/api/handlers/me/pending-tasks";
 import readProfessionalUse from "@/api/handlers/me/professional-use";
 import registerPushDevice from "@/api/handlers/me/push-devices/register";
@@ -32,6 +34,10 @@ export const meRoute = mount(
     routes({
       "/oauth-connections": { GET: listOAuthConnections },
       "/guide-progress": { PATCH: updateGuideProgress },
+      "/notification-preferences": {
+        GET: readNotificationPreferences,
+        PATCH: updateNotificationPreferences,
+      },
       "/professional-use": {
         GET: readProfessionalUse,
         POST: acceptProfessionalUse,

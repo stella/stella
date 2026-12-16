@@ -6,7 +6,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register();
 const { act, cleanup, fireEvent, render } =
   await import("@testing-library/react");
-const { ActionRow, ItemRow, RowsSection, ShortcutRow } =
+const { ActionRow, GridRow, ItemRow, RowsGrid, RowsSection, ShortcutRow } =
   await import("./index");
 
 afterEach(() => {
@@ -174,4 +174,104 @@ test("a selectable row is picked through its labelled checkbox, and cannot be wh
     fireEvent.click(pending);
   });
   expect(picks).toStrictEqual([true]);
+});
+
+const GRID_COLUMNS = [
+  { label: "In-app" },
+  { label: "Push", disabledReason: "Sign in on your phone to get alerts." },
+  { label: "Email" },
+] as const;
+
+test("a grid names each box by its row and column, and a box changes only its own cell", async () => {
+  const changes: [number, boolean][] = [];
+  const view = render(
+    <RowsGrid columns={GRID_COLUMNS} title="Notifications">
+      <GridRow
+        checked={[true, false, false]}
+        description="When a colleague assigns you a task"
+        onChange={(column, checked) => {
+          changes.push([column, checked]);
+        }}
+        title="Task assigned"
+      />
+    </RowsGrid>,
+  );
+  const email = view.getByRole("checkbox", { name: "Task assigned Email" });
+  await act(async () => {
+    fireEvent.click(email);
+  });
+  expect(changes).toStrictEqual([[2, true]]);
+  expect(
+    view
+      .getByRole("checkbox", { name: "Task assigned In-app" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(email.getAttribute("aria-checked")).toBe("false");
+});
+
+test("a disabled column disables its box in every row and says why once", async () => {
+  const changes: number[] = [];
+  const view = render(
+    <RowsGrid columns={GRID_COLUMNS} title="Notifications">
+      {["Mention", "Task assigned"].map((title) => (
+        <GridRow
+          checked={[true, true, true]}
+          key={title}
+          onChange={(column) => {
+            changes.push(column);
+          }}
+          title={title}
+        />
+      ))}
+    </RowsGrid>,
+  );
+  for (const title of ["Mention", "Task assigned"]) {
+    const push = view.getByRole("checkbox", { name: `${title} Push` });
+    expect(
+      push.getAttribute("aria-disabled") ?? push.dataset["disabled"],
+    ).not.toBeUndefined();
+    await act(async () => {
+      fireEvent.click(push);
+    });
+  }
+  expect(changes).toStrictEqual([]);
+  // Shown once, under the grid: getByText fails on none or several.
+  const reason = view.getByText("Sign in on your phone to get alerts.");
+  // Each disabled box points at the reason; the others do not.
+  const describedBy = (name: string) =>
+    view.getByRole("checkbox", { name }).getAttribute("aria-describedby") ?? "";
+  expect(describedBy("Mention Push").split(" ")).toContain(reason.id);
+  expect(describedBy("Mention Email").split(" ")).not.toContain(reason.id);
+});
+
+test("a pending grid row takes no change on any column", async () => {
+  const changes: number[] = [];
+  const view = render(
+    <RowsGrid columns={[{ label: "In-app" }, { label: "Email" }]}>
+      <GridRow
+        checked={[true, false]}
+        onChange={(column) => {
+          changes.push(column);
+        }}
+        state={PENDING}
+        title="Mention"
+      />
+    </RowsGrid>,
+  );
+  for (const name of ["Mention In-app", "Mention Email"]) {
+    await act(async () => {
+      fireEvent.click(view.getByRole("checkbox", { name }));
+    });
+  }
+  expect(changes).toStrictEqual([]);
+});
+
+test("a grid row refuses a value count that is not its columns'", () => {
+  expect(() =>
+    render(
+      <RowsGrid columns={[{ label: "In-app" }, { label: "Email" }]}>
+        <GridRow checked={[true]} onChange={() => undefined} title="Mention" />
+      </RowsGrid>,
+    ),
+  ).toThrow("one value per column");
 });

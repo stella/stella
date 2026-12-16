@@ -46,6 +46,33 @@
     "subject": "Naujas prisijungimas prie jūsų stella paskyros",
     "time": "Laikas"
   },
+  "notificationDetails": {
+    "announcement": "Pranešimas",
+    "assignedBy": "Priskyrė",
+    "chat": "Pokalbis",
+    "item": "Elementas",
+    "matter": "Byla",
+    "mentionedBy": "Paminėjo",
+    "report": "Ataskaita",
+    "task": "Užduotis",
+    "workflow": "Darbo eiga"
+  },
+  "notificationEmail": {
+    "action": "Atidaryti stella",
+    "detailsNotice": "Jūsų organizacija pranešimų el. laiškuose nurodo išsamią informaciją. Administratorius gali tai išjungti organizacijos nustatymuose.",
+    "line": {
+      "announcement": "Atidarykite stella, kad jį perskaitytumėte.",
+      "flowRunAwaitingApproval": "Atidarykite stella, kad peržiūrėtumėte veiksmą ir jį patvirtintumėte.",
+      "flowRunCompleted": "Atidarykite stella, kad pamatytumėte rezultatą.",
+      "flowRunFailed": "Atidarykite stella, kad pamatytumėte, kas nepavyko.",
+      "localRunLimitReset": "Atidarykite stella, kad tęstumėte pokalbį.",
+      "mention": "Atidarykite stella, kad perskaitytumėte komentarą.",
+      "taskAssigned": "Atidarykite stella, kad pamatytumėte užduotį."
+    },
+    "privacy": "Siekiant apsaugoti jūsų privatumą, šiame laiške nėra jokių išsamių duomenų. Prisijunkite prie stella, kad juos pamatytumėte.",
+    "reason": "Gaunate šį laišką, nes stella nustatymuose šios rūšies pranešimams įjungtas el. paštas.",
+    "unsubscribe": "Išjungti šiuos laiškus"
+  },
   "otp": {
     "changeEmail": "Naudokite šį kodą naujo el. pašto adreso patvirtinimui.",
     "deleteAccount": "Naudokite šį kodą paskyros ištrynimui patvirtinti.",

@@ -1,7 +1,11 @@
 import { Result, TaggedError } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
+import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
+import {
+  NOTIFICATION_ENTITY_TYPE,
+  NOTIFICATION_KIND,
+} from "@stll/api-contract/notifications";
 import { resolveUiLocale } from "@stll/locales";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -13,11 +17,17 @@ import {
   isTransactionalEmailConfigured,
   sendReportExportStatusEmail,
 } from "@/api/lib/email/email";
+import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
+import {
+  notificationChannelEnabled,
+  parseNotificationOverrides,
+} from "@/api/lib/notifications/notification-preferences";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
-} from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import type { MembershipScopedDb } from "@/api/lib/root-scoped-db";
 
 export type ReportExportNotificationEmail = Parameters<
   typeof sendReportExportStatusEmail
@@ -30,6 +40,11 @@ type ReportExportNotificationDelivery = {
 
 type NotifyReportExportStatusOptions = {
   delivery?: ReportExportNotificationDelivery;
+  /**
+   * Reads what the email may name under the requester's membership as it
+   * stands now, so a matter they lost since queueing the export is not named.
+   */
+  detailsDb: MembershipScopedDb;
   exportId: SafeId<"reportExport">;
   organizationId: SafeId<"organization">;
   scopedDb: ScopedDb;
@@ -58,12 +73,14 @@ const defaultDelivery: ReportExportNotificationDelivery = {
  * nor two workers racing the same row can send it twice. Finalization failure
  * leaves the claim in `sending` and returns `finalize_failed`, preserving that
  * at-most-once boundary without reporting a terminal outcome. The message
- * contract contains only terminal status, locale, recipient, and a tenant-scoped
- * export recovery URL; report content and artifact metadata never enter this
- * boundary.
+ * contract contains terminal status, locale, recipient, a tenant-scoped export
+ * recovery URL and, unless the organization keeps details out, the report's
+ * template name and matter; report content and artifact metadata never enter
+ * this boundary.
  */
 export const notifyReportExportStatus = async ({
   delivery = defaultDelivery,
+  detailsDb,
   exportId,
   organizationId,
   scopedDb,
@@ -166,15 +183,34 @@ export const notifyReportExportStatus = async ({
     });
   }
 
-  const recipientResult = await Result.tryPromise(
-    async () =>
-      await scopedDb((tx) =>
-        tx.query.user.findFirst({
+  const kind =
+    claim.status === "completed"
+      ? NOTIFICATION_KIND.REPORT_EXPORT_SUCCEEDED
+      : NOTIFICATION_KIND.REPORT_EXPORT_FAILED;
+  const recipientResult = await Result.tryPromise(async () => ({
+    account: await scopedDb(
+      async (tx) =>
+        await tx.query.user.findFirst({
           where: { id: { eq: userId } },
-          columns: { email: true, emailVerified: true },
+          columns: {
+            email: true,
+            emailVerified: true,
+            notificationOverrides: true,
+          },
         }),
-      ),
-  );
+    ),
+    details: await detailsDb(
+      async (tx) =>
+        await readNotificationDetails(tx, {
+          organizationId,
+          kind,
+          metadata: {},
+          workspaceId,
+          entityType: NOTIFICATION_ENTITY_TYPE.REPORT_EXPORT,
+          entityId: exportId,
+        }),
+    ),
+  }));
   if (Result.isError(recipientResult)) {
     captureNotificationError(recipientResult.error, {
       exportId,
@@ -189,8 +225,16 @@ export const notifyReportExportStatus = async ({
     });
   }
 
-  const recipient = recipientResult.value;
-  if (recipient === undefined || !recipient.emailVerified) {
+  const { account: recipient, details } = recipientResult.value;
+  if (
+    recipient === undefined ||
+    !recipient.emailVerified ||
+    !notificationChannelEnabled(
+      parseNotificationOverrides(recipient.notificationOverrides),
+      kind,
+      NOTIFICATION_CHANNEL.EMAIL,
+    )
+  ) {
     return finalizeNotificationStatus({
       exportId,
       scopedDb,
@@ -204,6 +248,7 @@ export const notifyReportExportStatus = async ({
     async () =>
       await delivery.send({
         appUrl: reportExportRecoveryUrl({ exportId, workspaceId }),
+        details,
         email: recipient.email,
         lang: resolveUiLocale(claim.lang) ?? "en",
         status,

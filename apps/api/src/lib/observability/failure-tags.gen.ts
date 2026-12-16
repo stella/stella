@@ -421,6 +421,7 @@ export const FAILURE_TAGS = [
   "NormattivaUnavailableError",
   "NormattivaValidationError",
   "NotIconSite",
+  "NotificationEmailUnreadableError",
   "NotificationFinalizationError",
   "OAuthMetadataError",
   "OcrSearchablePdfError",

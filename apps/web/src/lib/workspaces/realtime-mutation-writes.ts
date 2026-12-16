@@ -266,6 +266,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/public/invoice-links/download",
     },
   ],
+  unsubscribeFromEmail: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/public/email-unsubscribe/:token",
+    },
+  ],
   updateTask: [
     {
       type: "handler-route",
@@ -642,6 +649,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/session-sign-ins/review",
     } satisfies SessionSignInsWrite<typeof SESSION_SIGN_IN_REVIEW_PATH>,
   ],
+  saveNotificationPreference: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/me/notification-preferences",
+    },
+  ],
   deleteOrganization: [
     {
       type: "auth-plugin-endpoint",
@@ -680,6 +694,9 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "POST",
       route: "/organization/update",
     } satisfies AuthPluginEndpointWrite<"updateOrganization">,
+  ],
+  updateOrganizationSettings: [
+    { type: "handler-route", method: "POST", route: "/organization-settings" },
   ],
   recordClaimReview: [
     {

@@ -13,6 +13,7 @@
   --rows-inset-x: 16px;
   --rows-inset-y: 12px;
   --rows-media: 32px;
+  --rows-grid-cell: 56px;
 }
 
 [data-density="compact"] {
@@ -22,4 +23,5 @@
   --rows-inset-x: 14px;
   --rows-inset-y: 9px;
   --rows-media: 28px;
+  --rows-grid-cell: 52px;
 }

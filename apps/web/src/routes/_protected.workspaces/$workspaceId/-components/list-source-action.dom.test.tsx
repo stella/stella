@@ -92,6 +92,7 @@ const settings = {
   documentNamePattern: null,
   matterNumberPadding: 3,
   matterNumberingEnabled: false,
+  notificationDetailsHidden: false,
   practiceJurisdictions: [],
   promptCachingEnabled: true,
   managedAIResidency: "eu",

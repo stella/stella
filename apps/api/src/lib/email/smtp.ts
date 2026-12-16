@@ -1,5 +1,6 @@
 import { createTransport } from "nodemailer";
 
+import { listUnsubscribeHeaders } from "@/api/lib/email/transport";
 import type { EmailTransport } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 
@@ -51,7 +52,17 @@ export const createSMTPTransport = (
   });
 
   return {
-    async send({ from, to, subject, html, text, replyTo, inlineImages }) {
+    async send({
+      from,
+      to,
+      subject,
+      html,
+      text,
+      replyTo,
+      inlineImages,
+      listUnsubscribeUrl,
+    }) {
+      const headers = listUnsubscribeHeaders(listUnsubscribeUrl);
       await transporter.sendMail({
         from,
         to,
@@ -59,6 +70,13 @@ export const createSMTPTransport = (
         html,
         text,
         ...(replyTo === undefined ? {} : { replyTo }),
+        ...(headers.length === 0
+          ? {}
+          : {
+              headers: Object.fromEntries(
+                headers.map(({ name, value }) => [name, value]),
+              ),
+            }),
         ...(inlineImages === undefined
           ? {}
           : {

@@ -142,6 +142,22 @@ export const invoiceLinkDownload = {
   },
 } as const;
 
+/**
+ * An email's unsubscribe link: the signed token alone, outside any session.
+ * `kind` turns off email for the link's kind of notification, `all` for every
+ * kind.
+ */
+export const emailUnsubscribe = {
+  route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe,
+  open: async (token: string, scope: "kind" | "all") =>
+    unwrapApiResponse(
+      await apiClient.public["email-unsubscribe"]({ token }).post(
+        { scope },
+        { fetch: { credentials: "omit" } },
+      ),
+    ),
+} as const;
+
 /** Browser dispatches to mounted internal routes; the API authorizes each request. */
 export const mcpConnectorConnection = {
   route: INTERNAL_UI_TRANSPORT_ROUTES.mcpConnectorConnect,

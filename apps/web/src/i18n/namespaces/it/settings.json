@@ -65,6 +65,18 @@
     "weekStartSaturday": "Sabato",
     "weekStartSunday": "Domenica"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Accedi a stella per modificare le impostazioni delle email.",
+    "confirmAction": "Disattiva queste email",
+    "confirmAllAction": "Disattiva tutte le email",
+    "confirmBody": "Disattiva le email per questo tipo di notifica, oppure tutte le email di notifica di stella. Puoi riattivarle nelle impostazioni.",
+    "confirmTitle": "Interrompere queste email?",
+    "doneAllBody": "Non riceverai più email di notifica da stella. Puoi riattivarle nelle impostazioni.",
+    "doneKindBody": "Non riceverai più email per: {kind}. Puoi riattivarle nelle impostazioni di stella.",
+    "doneTitle": "Le email sono disattivate",
+    "expiredTitle": "Questo link è scaduto",
+    "invalidTitle": "Questo link non è valido"
+  },
   "notifications": {
     "empty": "Nessuna notifica",
     "emptyUnread": "Nessuna notifica non letta",
@@ -81,6 +93,52 @@
     },
     "loadOlder": "Carica le precedenti",
     "markAllRead": "Segna tutte come lette",
+    "preferences": {
+      "channel": {
+        "inApp": "Nell’app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quando la tua organizzazione pubblica un annuncio.",
+          "title": "Annunci"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quando un workflow attende la tua approvazione.",
+          "title": "Approvazioni"
+        },
+        "flowRunCompleted": {
+          "description": "Quando un workflow che hai avviato termina.",
+          "title": "Workflow completati"
+        },
+        "flowRunFailed": {
+          "description": "Quando un workflow che hai avviato non riesce.",
+          "title": "Workflow non riusciti"
+        },
+        "localRunLimitReset": {
+          "description": "Quando l’agente di programmazione sul tuo computer può continuare una chat che hai chiesto di seguire.",
+          "title": "L’agente può continuare"
+        },
+        "mention": {
+          "description": "Quando qualcuno ti menziona in un commento.",
+          "title": "Menzioni"
+        },
+        "reportExportFailed": {
+          "description": "Quando un’esportazione di report che hai avviato non riesce.",
+          "title": "Esportazioni di report non riuscite"
+        },
+        "reportExportSucceeded": {
+          "description": "Quando un’esportazione di report che hai avviato è pronta.",
+          "title": "Esportazioni di report pronte"
+        },
+        "taskAssigned": {
+          "description": "Quando qualcuno ti assegna un’attività.",
+          "title": "Attività assegnate"
+        }
+      },
+      "pushUnavailable": "Per le notifiche push, accedi all’app stella sul telefono.",
+      "thisBrowser": "Questo browser"
+    },
     "title": "Notifiche",
     "unreadLabel": "{count, plural, one {# notifica non letta} many {# notifiche non lette} other {# notifiche non lette}}"
   },
@@ -857,6 +915,10 @@
       "memoryExtraction": {
         "description": "Quando è attivo, stella esamina in background le conversazioni riassunte e propone memorie che una persona deve confermare prima che influenzino l’assistente. Usa la chiave del provider AI della tua organizzazione, quindi lascialo disattivato se non vuoi che questo utilizzo AI in background venga addebitato sulla tua chiave.",
         "title": "Estrazione delle memorie"
+      },
+      "notificationDetails": {
+        "description": "Le email di notifica e le notifiche push dicono solo cosa è successo, non quale attività, pratica o persona riguarda.",
+        "title": "Nessun dettaglio nelle email"
       },
       "organizationIdHint": "ID permanente che non cambia mai. Usalo quando contatti l’assistenza o configuri integrazioni.",
       "pastInvitations": "Inviti passati",

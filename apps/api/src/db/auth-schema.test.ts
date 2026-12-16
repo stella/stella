@@ -309,6 +309,10 @@ const HOST_USER_FIELDS = {
     input: "server-managed",
     returned: false,
   }),
+  notificationOverrides: hostField("notificationOverrides", "string", {
+    input: "server-managed",
+    returned: false,
+  }),
 };
 
 const HOST_SESSION_FIELDS = normalizeRuntimeFields(

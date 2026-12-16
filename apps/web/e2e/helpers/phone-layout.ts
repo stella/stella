@@ -188,6 +188,25 @@ const collectPhoneLayoutProblems = (
       current = parent;
     }
   };
+  // The area a clipping box shows its content in (its padding box), on each
+  // axis it clips; null when it clips neither.
+  const clipBox = (box: Element) => {
+    const style = getComputedStyle(box);
+    const clipsX = style.overflowX !== "visible";
+    const clipsY = style.overflowY !== "visible";
+    if (!clipsX && !clipsY) {
+      return null;
+    }
+    const boxRect = box.getBoundingClientRect();
+    const left = boxRect.left + box.clientLeft;
+    const top = boxRect.top + box.clientTop;
+    return {
+      left: clipsX ? left : -Infinity,
+      right: clipsX ? left + box.clientWidth : Infinity,
+      top: clipsY ? top : -Infinity,
+      bottom: clipsY ? top + box.clientHeight : Infinity,
+    };
+  };
   // Buttons widen their hit area on touch with an absolutely positioned
   // pseudo-element; the target is whichever is larger.
   const targetSize = (element: Element, rect: DOMRect) => {
@@ -429,7 +448,33 @@ const collectPhoneLayoutProblems = (
     .map((control) => ({
       ...control,
       size: targetSize(control.element, control.rect),
+      clippedBy: clippingAncestors(control.element).ancestors.flatMap((box) => {
+        const clip = clipBox(box);
+        return clip === null ? [] : [{ box, clip }];
+      }),
     }));
+  // Two controls are only beside each other where both show at once. A box
+  // that clips them both scrolls them together, so it is left out; one that
+  // clips only one of them hides whatever of it lies past its edge (a list
+  // row scrolled out of view is not next to what sits under the list).
+  const shownBeside = (
+    control: (typeof sized)[number],
+    other: (typeof sized)[number],
+  ) => {
+    let { left, top, right, bottom } = control.rect;
+    for (const { box, clip } of control.clippedBy) {
+      if (other.clippedBy.some((shared) => shared.box === box)) {
+        continue;
+      }
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+    return left < right && top < bottom
+      ? { left, top, right, bottom, width: right - left, height: bottom - top }
+      : null;
+  };
   const small: string[] = [];
   for (const target of sized) {
     const { width, height } = target.size;
@@ -438,8 +483,6 @@ const collectPhoneLayoutProblems = (
     }
     // WCAG spacing exception: a small target passes when a 24px circle on its
     // centre touches neither another target nor another small target's circle.
-    const centerX = target.rect.left + target.rect.width / 2;
-    const centerY = target.rect.top + target.rect.height / 2;
     const crowdedBy = sized.find((other) => {
       if (
         other === target ||
@@ -448,13 +491,20 @@ const collectPhoneLayoutProblems = (
       ) {
         return false;
       }
+      const shown = shownBeside(target, other);
+      const otherShown = shownBeside(other, target);
+      if (shown === null || otherShown === null) {
+        return false;
+      }
+      const centerX = shown.left + shown.width / 2;
+      const centerY = shown.top + shown.height / 2;
       const nearestX = Math.max(
-        other.rect.left,
-        Math.min(centerX, other.rect.right),
+        otherShown.left,
+        Math.min(centerX, otherShown.right),
       );
       const nearestY = Math.max(
-        other.rect.top,
-        Math.min(centerY, other.rect.bottom),
+        otherShown.top,
+        Math.min(centerY, otherShown.bottom),
       );
       if (Math.hypot(centerX - nearestX, centerY - nearestY) < minTarget / 2) {
         return true;
@@ -462,8 +512,8 @@ const collectPhoneLayoutProblems = (
       if (other.size.width >= minTarget && other.size.height >= minTarget) {
         return false;
       }
-      const otherCenterX = other.rect.left + other.rect.width / 2;
-      const otherCenterY = other.rect.top + other.rect.height / 2;
+      const otherCenterX = otherShown.left + otherShown.width / 2;
+      const otherCenterY = otherShown.top + otherShown.height / 2;
       return (
         Math.hypot(centerX - otherCenterX, centerY - otherCenterY) < minTarget
       );

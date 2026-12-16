@@ -181,12 +181,40 @@ type ShortcutRowProps = RowBaseProps & {
   editLabel?: string | undefined;
 };
 
+/** One column of a grid section: what each row's box in it turns on. */
+type RowsGridColumn = {
+  label: string;
+  /** Why the column cannot change now; set, every box in it is disabled. */
+  disabledReason?: string | undefined;
+};
+
+/** A section whose rows each turn on two or three things side by side (a
+ *  notification on each channel). The column labels show once, over the
+ *  rows; a disabled column says why under them. */
+type RowsGridProps = {
+  title?: string | undefined;
+  description?: string | undefined;
+  columns:
+    | readonly [RowsGridColumn, RowsGridColumn]
+    | readonly [RowsGridColumn, RowsGridColumn, RowsGridColumn];
+  /** One muted line under the surface. */
+  footnote?: string | undefined;
+  children: React.ReactNode;
+};
+
+/** One row of a grid section: one box per column, in column order. */
+type GridRowProps = Omit<RowBaseProps, "help"> & {
+  checked: readonly boolean[];
+  onChange: (column: number, checked: boolean) => void;
+};
+
 type RowsPanelProps = { children: React.ReactNode };
 
 type RowsEmptyProps = { message: string; action?: RowAction | undefined };
 
 export type {
   ActionRowProps,
+  GridRowProps,
   ItemRowProps,
   LinkRowProps,
   RowAction,
@@ -197,6 +225,8 @@ export type {
   RowMenuItem,
   RowSelection,
   RowsEmptyProps,
+  RowsGridColumn,
+  RowsGridProps,
   RowsPageProps,
   RowsPanelProps,
   RowsSectionProps,

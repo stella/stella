@@ -2611,6 +2611,12 @@
       }
     },
     {
+      "id": "PATCH /v1/me/notification-preferences",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/memories/:memoryId",
       "reason": {
         "type": "awaits-write-harness"

@@ -101,6 +101,11 @@ export default {
           "Queue transport: worker owns its dedicated blocking connection.",
       },
       {
+        path: "apps/api/src/lib/email/notification-email-worker.ts",
+        reason:
+          "Queue transport: worker owns its dedicated blocking connection; during an outage emails are skipped and the in-app notification stands.",
+      },
+      {
         path: "apps/api/src/lib/push/push-delivery-worker.ts",
         reason:
           "Queue transport: worker owns its dedicated blocking connection; during an outage alerts are skipped and the in-app notification stands.",

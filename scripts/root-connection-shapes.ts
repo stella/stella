@@ -136,6 +136,10 @@ export const ROOT_OPERATION_RESULTS = {
     file: "apps/api/src/lib/auth.ts",
     reason: "Returns a workspace event stream's audience.",
   },
+  writeNotificationOverrides: {
+    file: "apps/api/src/lib/db/account-row.ts",
+    reason: "Writes one account's notification preferences and returns them.",
+  },
   writeUserGuideProgress: {
     file: "apps/api/src/lib/guide-progress.ts",
     reason: "Writes the session user's guide progress and returns its value.",

@@ -81,6 +81,7 @@ describe("projectOrganizationSettingsRow", () => {
         matterNumberPattern: "{SEQ}",
         documentNamePattern: null,
         matterNumberingEnabled: false,
+        notificationDetailsHidden: false,
         practiceJurisdictions: [
           { countryCode: "CZ", isPrimary: true },
           { countryCode: "SK", isPrimary: false },

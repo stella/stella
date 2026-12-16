@@ -436,6 +436,7 @@ export const TAGGED_FAILURE_REASON = {
   NormattivaUnavailableError: "upstream_unavailable",
   NormattivaValidationError: "request_invalid",
   NotIconSite: "tagged_failure",
+  NotificationEmailUnreadableError: "tagged_failure",
   NotificationFinalizationError: "tagged_failure",
   OAuthMetadataError: "tagged_failure",
   OcrSearchablePdfError: "tagged_failure",

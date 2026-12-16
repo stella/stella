@@ -45,6 +45,7 @@
     "scripts/check-api-cli-contract.test.ts": ["**"],
     "scripts/check-api-deployment.test.ts": ["**"],
     "scripts/check-api-timeout-mutations.test.ts": ["**"],
+    "scripts/check-audit-mutation-ledger.test.ts": ["**"],
     "scripts/check-base-image-pulls.test.ts": ["**"],
     "scripts/check-bridge-version.test.sh": ["**"],
     "scripts/check-bridge-version.test.ts": ["**"],

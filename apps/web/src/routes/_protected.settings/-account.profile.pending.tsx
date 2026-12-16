@@ -72,7 +72,7 @@ type ProfilePageShellProps = {
   wordEditIdentity: ReactNode;
   /** The locale preference rows (`PreferenceRow`s). */
   localePreferences: ReactNode;
-  /** The chat preference rows: notifications, technical details. */
+  /** The chat preference rows: technical details. */
   chatPreferences: ReactNode;
   /** The danger zone's action. */
   deleteAccount: ReactNode;
@@ -162,16 +162,10 @@ const ProfilePendingView = () => (
   <SettingsPagePending area="account">
     <ProfilePageShell
       chatPreferences={
-        <>
-          <SettingsSwitchRowPending
-            description="settings.account.chatNotificationsDescription"
-            title="settings.account.chatNotifications"
-          />
-          <SettingsSwitchRowPending
-            description="settings.account.chatTechnicalDetailsDescription"
-            title="settings.account.chatTechnicalDetails"
-          />
-        </>
+        <SettingsSwitchRowPending
+          description="settings.account.chatTechnicalDetailsDescription"
+          title="settings.account.chatTechnicalDetails"
+        />
       }
       deleteAccount={
         <ButtonFace size="default" variant="destructive">

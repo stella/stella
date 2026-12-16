@@ -38,6 +38,7 @@ const settings = (status: "enabled" | "hidden" | "undeclared") =>
     documentNamePattern: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: false,
+    notificationDetailsHidden: false,
     practiceJurisdictions: [],
     promptCachingEnabled: true,
     aiInstructions: "",

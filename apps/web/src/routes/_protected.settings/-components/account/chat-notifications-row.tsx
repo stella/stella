@@ -2,10 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
+import { ToggleRow } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
-import { Switch } from "@/components/switch";
 import {
   setChatTurnNotificationsEnabled,
   supportsChatTurnNotifications,
@@ -15,13 +14,10 @@ import { detached } from "@/lib/detached";
 
 const noopSubscribe = (_onStoreChange: () => void) => () => undefined;
 
-const ROW_ID = "chat-notifications";
-
 /** Per-browser opt-in for system notifications when a chat turn ends while
  *  the page is out of sight. */
 export const ChatNotificationsRow = () => {
   const t = useTranslations();
-  const ids = settingsRowIds(ROW_ID);
   const enabled = useChatTurnNotificationsEnabled();
   const supported = useSyncExternalStore(
     noopSubscribe,
@@ -40,31 +36,21 @@ export const ChatNotificationsRow = () => {
   };
 
   return (
-    <SettingsRow
+    <ToggleRow
+      checked={enabled}
       description={t("settings.account.chatNotificationsDescription")}
-      disabled={!supported}
-      footer={
-        supported ? undefined : (
-          <p className="text-muted-foreground text-xs">
-            {t("settings.account.chatNotificationsUnsupported")}
-          </p>
-        )
+      onChange={(next) => {
+        detached(handleChange(next), "chat-notifications-row.toggle");
+      }}
+      state={
+        supported
+          ? { type: "ready" }
+          : {
+              type: "disabled",
+              reason: t("settings.account.chatNotificationsUnsupported"),
+            }
       }
-      id={ROW_ID}
-      interaction="label"
       title={t("settings.account.chatNotifications")}
-    >
-      <Switch
-        aria-describedby={ids.description}
-        aria-labelledby={ids.label}
-        id={ids.control}
-        checked={enabled}
-        disabled={!supported}
-        disabledReason={t("settings.account.chatNotificationsUnsupported")}
-        onCheckedChange={(next) => {
-          detached(handleChange(next), "chat-notifications-row.toggle");
-        }}
-      />
-    </SettingsRow>
+    />
   );
 };

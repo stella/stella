@@ -2930,7 +2930,7 @@
   {
     "access": "write",
     "command": ["capability", "organization-settings", "update"],
-    "description": "Change the organization's general settings: document processing mode, matter-number pattern, padding, whether titles show that number, prompt caching, organization AI instructions, memory extraction, time policy, and time zone. Only the fields you pass are written and the matter-number pattern is validated against its padding first. Turning document processing off is refused while an automatic run is still going. Practice jurisdictions are set through organization-settings.practice-jurisdictions.update.",
+    "description": "Change the organization's general settings: document processing mode, matter-number pattern, padding, whether titles show that number, whether notification emails and push alerts include details, prompt caching, organization AI instructions, memory extraction, time policy, and time zone. Only the fields you pass are written and the matter-number pattern is validated against its padding first. Turning document processing off is refused while an automatic run is still going. Practice jurisdictions are set through organization-settings.practice-jurisdictions.update.",
     "name": "capability:organization-settings.update",
     "title": "organization-settings.update"
   },

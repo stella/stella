@@ -4,7 +4,13 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { reportExports } from "@/api/db/schema";
+import {
+  notifications,
+  organizationSettings,
+  reportExports,
+  templates,
+  workspaces,
+} from "@/api/db/schema";
 import type {
   ReportExportNotificationStatus,
   ReportExportStatus,
@@ -12,10 +18,14 @@ import type {
 import { createScopedDb } from "@/api/db/scoped";
 import { notifyReportExportStatus } from "@/api/handlers/reports/report-export-notification";
 import type { ReportExportNotificationEmail } from "@/api/handlers/reports/report-export-notification";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  driverScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -45,8 +55,16 @@ afterAll(async () => {
   try {
     if (createdExportIds.length > 0) {
       await testDb
+        .delete(notifications)
+        .where(inArray(notifications.entityId, createdExportIds));
+      await testDb
         .delete(reportExports)
         .where(inArray(reportExports.id, createdExportIds));
+    }
+    if (createdTemplateIds.length > 0) {
+      await testDb
+        .delete(templates)
+        .where(inArray(templates.id, createdTemplateIds));
     }
     if (createdUserIds.length > 0) {
       await testDb.delete(user).where(inArray(user.id, createdUserIds));
@@ -69,6 +87,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -86,6 +105,7 @@ describe("report export status notifications", () => {
     expect(recording.deliveries).toEqual([
       {
         appUrl: `http://localhost:3000/workspaces/${ids.wsA1}/reports/${exportId}`,
+        details: [],
         email: requester.email,
         lang: "cs",
         status: "failed",
@@ -96,6 +116,69 @@ describe("report export status notifications", () => {
     const row = await readNotificationState(exportId);
     expect(row?.notificationStatus).toBe("sent");
     expect(row?.notificationAttemptedAt).toBeInstanceOf(Date);
+  });
+
+  test("a requester outside the matter is told the outcome, not the matter's name", async () => {
+    // The test requesters belong to no organization: what they can read now
+    // decides what the email names, whatever the export row was pinned to.
+    const requester = await createTestUser();
+    const exportId = await createTestExport({
+      notificationStatus: "pending",
+      requestedBy: requester.id,
+      status: "completed",
+      templateRef: { type: "stored", templateId: await storedTemplate() },
+    });
+    const recording = createRecordingDelivery();
+    const result = await notifyReportExportStatus({
+      delivery: recording.delivery,
+      detailsDb: detailsDbFor(requester.id),
+      exportId,
+      organizationId: ids.orgA,
+      scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
+      userId: requester.id,
+      workspaceId: ids.wsA1,
+    });
+    expect(result).toEqual({ status: "sent" });
+    expect(recording.deliveries.map(({ details }) => details)).toEqual([[]]);
+  });
+
+  test("a member is told the report and matter by default, and neither once the organization keeps details out", async () => {
+    const templateId = await storedTemplate();
+    await setMemberEmailVerified(true);
+    try {
+      const notify = async () => {
+        const exportId = await createTestExport({
+          notificationStatus: "pending",
+          requestedBy: ids.userA1,
+          status: "completed",
+          templateRef: { type: "stored", templateId },
+        });
+        const recording = createRecordingDelivery();
+        const result = await notifyReportExportStatus({
+          delivery: recording.delivery,
+          detailsDb: detailsDbFor(ids.userA1),
+          exportId,
+          organizationId: ids.orgA,
+          scopedDb: scopedDbFor({ userId: ids.userA1, workspaceId: ids.wsA1 }),
+          userId: ids.userA1,
+          workspaceId: ids.wsA1,
+        });
+        expect(result).toEqual({ status: "sent" });
+        return recording.deliveries.map(({ details }) => details);
+      };
+      await setDetailsHidden(false);
+      expect(await notify()).toEqual([
+        [
+          { field: "report", value: STORED_TEMPLATE_NAME },
+          { field: "matter", value: await matterName() },
+        ],
+      ]);
+      await setDetailsHidden(true);
+      expect(await notify()).toEqual([null]);
+    } finally {
+      await setDetailsHidden(false);
+      await setMemberEmailVerified(false);
+    }
   });
 
   test("links a completed download to its persisted export", async () => {
@@ -111,6 +194,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -120,6 +204,7 @@ describe("report export status notifications", () => {
     expect(recording.deliveries).toEqual([
       {
         appUrl: `http://localhost:3000/workspaces/${ids.wsA1}/reports/${exportId}`,
+        details: [],
         email: requester.email,
         lang: "cs",
         status: "completed",
@@ -143,6 +228,7 @@ describe("report export status notifications", () => {
 
     const result = await notifyReportExportStatus({
       delivery: recording.delivery,
+      detailsDb: detailsDbFor(requester.id),
       exportId,
       organizationId: ids.orgA,
       scopedDb,
@@ -153,6 +239,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -187,6 +274,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -195,6 +283,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -223,6 +312,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(otherUser.id),
       scopedDb: scopedDbFor({ userId: otherUser.id, workspaceId: ids.wsA1 }),
       userId: otherUser.id,
       workspaceId: ids.wsA1,
@@ -231,6 +321,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA2 }),
       userId: requester.id,
       workspaceId: ids.wsA2,
@@ -258,6 +349,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -286,6 +378,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -312,6 +405,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -339,6 +433,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -347,6 +442,7 @@ describe("report export status notifications", () => {
       delivery: recording.delivery,
       exportId,
       organizationId: ids.orgA,
+      detailsDb: detailsDbFor(requester.id),
       scopedDb: scopedDbFor({ userId: requester.id, workspaceId: ids.wsA1 }),
       userId: requester.id,
       workspaceId: ids.wsA1,
@@ -357,6 +453,7 @@ describe("report export status notifications", () => {
     expect(recording.deliveries).toEqual([
       {
         appUrl: `http://localhost:3000/workspaces/${ids.wsA1}/reports/${exportId}`,
+        details: [],
         email: requester.email,
         lang: "cs",
         status: "completed",
@@ -390,9 +487,71 @@ const createTestUser = async ({
 
 type CreateTestExportOptions = {
   notificationAttemptedAt?: Date;
+  templateRef?:
+    | { type: "builtin"; key: string }
+    | { type: "stored"; templateId: SafeId<"template"> };
   notificationStatus: ReportExportNotificationStatus;
   requestedBy: SafeId<"user"> | null;
   status: ReportExportStatus;
+};
+
+/** The name of the matter the test exports live in. */
+const matterName = async () => {
+  const [row] = await testDb
+    .select({ name: workspaces.name })
+    .from(workspaces)
+    .where(eq(workspaces.id, ids.wsA1));
+  return row?.name ?? "";
+};
+
+const STORED_TEMPLATE_NAME = "Quarterly matter status";
+const createdTemplateIds: SafeId<"template">[] = [];
+
+/** A template the organization stored, whose name an email may carry. */
+const storedTemplate = async () => {
+  const id = createSafeId<"template">();
+  await testDb.insert(templates).values({
+    id,
+    organizationId: ids.orgA,
+    name: STORED_TEMPLATE_NAME,
+    fileName: "quarterly-matter-status.docx",
+    s3Key: `${ids.orgA}/test/report-export-notification/${id}.docx`,
+    sizeBytes: 1,
+    scanState: "scanned",
+    createdBy: ids.userA1,
+  });
+  createdTemplateIds.push(id);
+  return id;
+};
+
+/** The fixture's member of the matter; its address starts unverified. */
+const setMemberEmailVerified = async (verified: boolean) => {
+  await testDb
+    .update(user)
+    .set({ emailVerified: verified })
+    .where(eq(user.id, ids.userA1));
+};
+
+/** Reads under the user's membership as it stands, like a queued run's. */
+const detailsDbFor = (userId: SafeId<"user">) =>
+  createRootMembershipScopedDb(
+    { organizationId: ids.orgA, userId },
+    applicationRoleDatabase(testDb),
+  );
+
+/** The organization-wide choice to keep details out of emails and alerts. */
+const setDetailsHidden = async (hidden: boolean) => {
+  await testDb
+    .insert(organizationSettings)
+    .values({
+      id: createSafeId<"organizationSettings">(),
+      organizationId: ids.orgA,
+      notificationDetailsHidden: hidden,
+    })
+    .onConflictDoUpdate({
+      target: organizationSettings.organizationId,
+      set: { notificationDetailsHidden: hidden },
+    });
 };
 
 const createTestExport = async ({
@@ -400,6 +559,7 @@ const createTestExport = async ({
   notificationStatus,
   requestedBy,
   status,
+  templateRef = { type: "builtin", key: SENSITIVE_MARKERS[1] },
 }: CreateTestExportOptions): Promise<SafeId<"reportExport">> => {
   const id = toSafeId<"reportExport">(Bun.randomUUIDv7());
   await testDb.execute(sql`
@@ -419,7 +579,7 @@ const createTestExport = async ({
       ${id},
       ${ids.wsA1},
       ${requestedBy},
-      ${JSON.stringify({ type: "builtin", key: SENSITIVE_MARKERS[1] })}::text::jsonb,
+      ${JSON.stringify(templateRef)}::text::jsonb,
       ${JSON.stringify({ type: "table", version: 1, marker: SENSITIVE_MARKERS[0] })}::text::jsonb,
       ${status},
       'download',

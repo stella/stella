@@ -3,11 +3,11 @@ import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import type { rootDb } from "@/api/db/root";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { FlowTriggerSource } from "@/api/lib/flows/flow-types";
-import { fanOutNotifications } from "@/api/lib/notifications";
+import { fanOutNotifications } from "@/api/lib/notifications/notifications";
 import type {
   NewNotification,
   NotificationFanOutDb,
-} from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 type FlowRunActorSource = {

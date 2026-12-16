@@ -65,6 +65,18 @@
     "weekStartSaturday": "Samedi",
     "weekStartSunday": "Dimanche"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Connectez-vous à stella pour modifier vos paramètres d’e-mail.",
+    "confirmAction": "Désactiver ces e-mails",
+    "confirmAllAction": "Désactiver tous les e-mails",
+    "confirmBody": "Désactivez les e-mails pour ce type de notification, ou tous les e-mails de notification de stella. Vous pourrez les réactiver dans vos paramètres.",
+    "confirmTitle": "Ne plus recevoir ces e-mails ?",
+    "doneAllBody": "Vous ne recevrez plus d’e-mails de notification de stella. Vous pourrez les réactiver dans vos paramètres.",
+    "doneKindBody": "Vous ne recevrez plus d’e-mails pour : {kind}. Vous pourrez les réactiver dans vos paramètres stella.",
+    "doneTitle": "Les e-mails sont désactivés",
+    "expiredTitle": "Ce lien a expiré",
+    "invalidTitle": "Ce lien n’est pas valide"
+  },
   "notifications": {
     "empty": "Aucune notification pour l’instant",
     "emptyUnread": "Aucune notification non lue",
@@ -81,6 +93,52 @@
     },
     "loadOlder": "Charger les plus anciennes",
     "markAllRead": "Tout marquer comme lu",
+    "preferences": {
+      "channel": {
+        "inApp": "Dans l’app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quand votre organisation publie une annonce.",
+          "title": "Annonces"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quand un workflow attend votre approbation.",
+          "title": "Approbations"
+        },
+        "flowRunCompleted": {
+          "description": "Quand un workflow que vous avez lancé se termine.",
+          "title": "Workflows terminés"
+        },
+        "flowRunFailed": {
+          "description": "Quand un workflow que vous avez lancé échoue.",
+          "title": "Workflows échoués"
+        },
+        "localRunLimitReset": {
+          "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
+          "title": "L’agent peut reprendre"
+        },
+        "mention": {
+          "description": "Quand quelqu’un vous mentionne dans un commentaire.",
+          "title": "Mentions"
+        },
+        "reportExportFailed": {
+          "description": "Quand un export de rapport que vous avez lancé échoue.",
+          "title": "Exports de rapports échoués"
+        },
+        "reportExportSucceeded": {
+          "description": "Quand un export de rapport que vous avez lancé est prêt.",
+          "title": "Exports de rapports prêts"
+        },
+        "taskAssigned": {
+          "description": "Quand quelqu’un vous attribue une tâche.",
+          "title": "Tâches attribuées"
+        }
+      },
+      "pushUnavailable": "Pour le push, connectez-vous à l’app stella sur votre téléphone.",
+      "thisBrowser": "Ce navigateur"
+    },
     "title": "Vos notifications",
     "unreadLabel": "{count, plural, one {# notification non lue} other {# notifications non lues} many {# notifications non lues}}"
   },
@@ -857,6 +915,10 @@
       "memoryExtraction": {
         "description": "Lorsque cette option est activée, stella examine en arrière-plan les conversations résumées et propose des souvenirs qu'une personne doit confirmer avant qu'ils n'influencent l'assistant. Cela fonctionne avec la propre clé de fournisseur d'IA de votre équipe ; laissez-la donc désactivée, sauf si vous souhaitez que cette utilisation d'IA en arrière-plan soit facturée sur votre clé.",
         "title": "Extraction de mémoire"
+      },
+      "notificationDetails": {
+        "description": "Les e-mails de notification et les notifications push disent seulement ce qui s’est passé, pas quelle tâche, quel dossier ou quelle personne est concerné.",
+        "title": "Aucun détail dans les e-mails"
       },
       "organizationIdHint": "Identifiant permanent qui ne change jamais. Utilisez-le pour contacter l’assistance ou configurer des intégrations.",
       "pastInvitations": "Invitations passées",

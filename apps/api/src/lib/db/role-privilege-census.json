@@ -2283,6 +2283,8 @@
         "column:public.user.memory_in_answers:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.name:SELECT:EFFECTIVE",
         "column:public.user.name:SELECT:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.user.notification_overrides:SELECT:EFFECTIVE",
+        "column:public.user.notification_overrides:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.preferred_name:SELECT:EFFECTIVE",
         "column:public.user.preferred_name:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.user.reader_answer_language:SELECT:EFFECTIVE",

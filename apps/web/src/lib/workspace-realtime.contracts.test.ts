@@ -451,10 +451,14 @@ test("organization mutations invalidate organization readers without touching wo
 });
 
 // A public page's token write has no member session to refresh.
-const PUBLIC_TOKEN_MUTATIONS = ["openInvoiceLinkFile"] as const;
-type PublicTokenMutation = (typeof PUBLIC_TOKEN_MUTATIONS)[number];
+// The page each one serves, so the list names its writes on its own.
+const PUBLIC_TOKEN_MUTATIONS = {
+  openInvoiceLinkFile: "/invoice-link",
+  unsubscribeFromEmail: "/unsubscribe",
+} as const;
+type PublicTokenMutation = keyof typeof PUBLIC_TOKEN_MUTATIONS;
 const isPublicTokenMutation = (name: string): name is PublicTokenMutation =>
-  PUBLIC_TOKEN_MUTATIONS.some((mutation) => mutation === name);
+  Object.hasOwn(PUBLIC_TOKEN_MUTATIONS, name);
 
 test("every contract has its writes, and every writes entry a contract", () => {
   expect(Object.keys(RESOURCE_MUTATION_WRITES).toSorted()).toEqual(

@@ -229,6 +229,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   openInvoiceLinkFile: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // An email's unsubscribe link: turns the account's notification emails off
+  // by a signed token, outside any member session.
+  unsubscribeFromEmail: {
+    resources: [RESOURCE_TYPE.USER],
+  },
   updateTask: {
     resources: [RESOURCE_TYPE.ENTITY],
     // Any change to a task, its status included. A task is an entity: its own
@@ -461,6 +466,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   reviewSessionSignIn: {
     resources: [RESOURCE_TYPE.USER],
   },
+  // One channel box of how a member is reached; the preferences read takes
+  // the saved box from the answer in place.
+  saveNotificationPreference: {
+    resources: [RESOURCE_TYPE.USER],
+  },
   deleteOrganization: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
@@ -472,6 +482,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   updateOrganization: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  updateOrganizationSettings: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
   // A reviewer's decision on a claim changes the verification as reviewers

@@ -45,6 +45,7 @@ const OTHER_PRODUCERS = {
   "flow-run": [],
   "legal-list-generation-runs": [],
   "legal-list-verification-runs": [],
+  "notification-emails": [],
   "organization-data-exports": [],
   "push-notifications": [],
   "recording-transcriptions": [],

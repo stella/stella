@@ -19,8 +19,8 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { listAnnouncementRecipients } from "@/api/lib/notifications";
-import type { NewNotification } from "@/api/lib/notifications";
+import { listAnnouncementRecipients } from "@/api/lib/notifications/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   mintAuthProviderId,

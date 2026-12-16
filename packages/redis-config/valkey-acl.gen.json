@@ -18,6 +18,7 @@
       "bull:flow-run:*",
       "bull:legal-list-generation-runs:*",
       "bull:legal-list-verification-runs:*",
+      "bull:notification-emails:*",
       "bull:organization-data-exports:*",
       "bull:push-notifications:*",
       "bull:recording-transcriptions:*",

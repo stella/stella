@@ -30,6 +30,8 @@ const UNPROJECTED_NOTIFICATION_COLUMNS = [
   "organizationId",
   // Producer-only dedup key for replay-safe inserts; never read back.
   "idempotencyKey",
+  // The list returns only rows in the inbox, so every row it returns is one.
+  "inInbox",
 ] as const satisfies readonly (keyof NotificationRow)[];
 
 export const notificationParamsSchema = v.object({
@@ -117,6 +119,7 @@ export const readUnreadCountInTx = async (
     and(
       eq(notifications.userId, userId),
       eq(notifications.organizationId, organizationId),
+      eq(notifications.inInbox, true),
       isNull(notifications.readAt),
     ),
   );

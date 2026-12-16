@@ -24,6 +24,14 @@ const {
   await import("@/routes/_protected.settings/-components/settings-shell/settings-shell.pending");
 const { ProfilePending } =
   await import("@/routes/_protected.settings/-account.profile.pending");
+const { NotificationsPending } =
+  await import("@/routes/_protected.settings/-account.notifications.pending");
+const { NOTIFICATION_KINDS } = await import("@stll/api-contract/notifications");
+const {
+  NOTIFICATION_CHANNEL_LABELS,
+  NOTIFICATION_KIND_LABELS,
+  NOTIFICATION_KIND_ORDER,
+} = await import("@/lib/notifications/notification-kind-labels.logic");
 const { ConnectionsPending } =
   await import("@/routes/_protected.settings/-account.connections.pending");
 const { MemoryPending } =
@@ -52,6 +60,21 @@ afterEach(() => {
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
+
+// The English text at a dotted message key.
+const messageAt = (key: string): string => {
+  let node: unknown = messages;
+  for (const part of key.split(".")) {
+    node =
+      typeof node === "object" && node !== null
+        ? Object.getOwnPropertyDescriptor(node, part)?.value
+        : undefined;
+  }
+  if (typeof node !== "string") {
+    throw new TypeError(`No English message at ${key}`);
+  }
+  return node;
+};
 
 const withIntl = (node: ReactNode) => (
   <IntlProvider locale="en" messages={messages}>
@@ -172,10 +195,38 @@ describe("the account pages' pending views", () => {
     const chatRows = [
       ...chat.querySelectorAll('[data-slot="settings-row-title"]'),
     ].map((title) => title.textContent);
-    expect(chatRows).toEqual([
-      messages.settings.account.chatNotifications,
-      messages.settings.account.chatTechnicalDetails,
-    ]);
+    expect(chatRows).toEqual([messages.settings.account.chatTechnicalDetails]);
+  });
+
+  test("notifications: every kind once, in order, with its three channels, then this browser", () => {
+    const view = testing.render(
+      withIntl(
+        <SettingsChromeScope>
+          <NotificationsPending />
+        </SettingsChromeScope>,
+      ),
+    );
+    const text = view.container.textContent;
+    expect(NOTIFICATION_KIND_ORDER.toSorted()).toEqual(
+      NOTIFICATION_KINDS.toSorted(),
+    );
+    const positions = NOTIFICATION_KIND_ORDER.map((kind) =>
+      text.indexOf(messageAt(NOTIFICATION_KIND_LABELS[kind].title)),
+    );
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual(positions.toSorted((a, b) => a - b));
+    for (const label of Object.values(NOTIFICATION_CHANNEL_LABELS)) {
+      expect(text).toContain(messageAt(label));
+    }
+    expect(
+      view.getAllByRole("heading", { hidden: true }).at(-1)?.textContent,
+    ).toBe(messages.notifications.preferences.thisBrowser);
+    expect(
+      view.container.querySelectorAll('[data-slot="checkbox-face"]').length,
+    ).toBe(
+      NOTIFICATION_KINDS.length *
+        Object.keys(NOTIFICATION_CHANNEL_LABELS).length,
+    );
   });
 });
 

@@ -76,6 +76,11 @@ export const user = pgTable(
     // did not advertise a country (local dev, self-hosted without a proxy).
     detectedCountry: text("detected_country"),
     twoFactorEnabled: boolean("two_factor_enabled").default(false).notNull(),
+    // How each kind of notification reaches this person, as a JSON map of
+    // kind -> channel -> on/off holding only what differs from the defaults.
+    // Null until they change one. Written and read only by the notification
+    // preference owner (`lib/notifications/notification-preferences.ts`).
+    notificationOverrides: text("notification_overrides"),
     // The mail provider refused this address: which address (so a changed
     // email is deliverable again), why, and since when. All null, or all set.
     // Written only by the account-row owner from the provider's own events.
@@ -139,6 +144,7 @@ export const AUTH_USER_STELLA_SELECT_COLUMNS = {
   guideProgress: "guide_progress",
   detectedCountry: "detected_country",
   twoFactorEnabled: "two_factor_enabled",
+  notificationOverrides: "notification_overrides",
   emailUndeliverableAddress: "email_undeliverable_address",
   emailUndeliverableReason: "email_undeliverable_reason",
   emailUndeliverableAt: "email_undeliverable_at",

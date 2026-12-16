@@ -1318,7 +1318,7 @@
     "reason": "Authentication or credential bookkeeping; the auth lifecycle owns its own security events."
   },
   {
-    "id": "apps/api/src/lib/notifications.ts::insertNotifications",
+    "id": "apps/api/src/lib/notifications/notifications.ts::insertNotifications",
     "writes": {
       "insert:notifications": 1
     },

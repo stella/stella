@@ -74,7 +74,6 @@ import {
   PROFILE_SHORTCUT_FIELD_CLASS,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
-import { ChatNotificationsRow } from "@/routes/_protected.settings/-components/account/chat-notifications-row";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
@@ -353,12 +352,7 @@ function ProfilePageBody() {
 
   return (
     <ProfilePageShell
-      chatPreferences={
-        <>
-          <ChatNotificationsRow />
-          <ChatTechnicalDetailsRow />
-        </>
-      }
+      chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={
         <Button
           variant="destructive"

@@ -46,6 +46,33 @@
     "subject": "Novo acesso à sua conta stella",
     "time": "Horário"
   },
+  "notificationDetails": {
+    "announcement": "Comunicado",
+    "assignedBy": "Atribuída por",
+    "chat": "Chat",
+    "item": "Item",
+    "matter": "Caso",
+    "mentionedBy": "Mencionado por",
+    "report": "Relatório",
+    "task": "Tarefa",
+    "workflow": "Fluxo de trabalho"
+  },
+  "notificationEmail": {
+    "action": "Abrir no stella",
+    "detailsNotice": "Sua organização inclui detalhes nos e-mails de notificação. Um administrador pode desativá-los nas configurações da organização.",
+    "line": {
+      "announcement": "Abra o stella para lê-lo.",
+      "flowRunAwaitingApproval": "Abra o stella para revisar a etapa e aprová-la.",
+      "flowRunCompleted": "Abra o stella para ver o resultado.",
+      "flowRunFailed": "Abra o stella para ver o que deu errado.",
+      "localRunLimitReset": "Abra o stella para continuar o chat.",
+      "mention": "Abra o stella para ler o comentário.",
+      "taskAssigned": "Abra o stella para ver a tarefa."
+    },
+    "privacy": "Para proteger sua privacidade, este e-mail não contém detalhes. Entre no stella para vê-los.",
+    "reason": "Você recebe este e-mail porque o e-mail está ativado para este tipo de notificação nas suas configurações do stella.",
+    "unsubscribe": "Desativar estes e-mails"
+  },
   "otp": {
     "changeEmail": "Use este código para verificar seu novo endereço de e-mail.",
     "deleteAccount": "Use este código para verificar a exclusão de sua conta.",

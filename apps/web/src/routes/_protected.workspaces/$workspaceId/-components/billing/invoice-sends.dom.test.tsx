@@ -88,6 +88,7 @@ test.each([false, true])(
         documentNamePattern: null,
         matterNumberPadding: 3,
         matterNumberingEnabled: false,
+        notificationDetailsHidden: false,
         practiceJurisdictions: [],
         promptCachingEnabled: true,
         aiInstructions: "",

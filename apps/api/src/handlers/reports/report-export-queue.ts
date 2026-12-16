@@ -301,6 +301,7 @@ const brandActor = (data: ReportExportActorKey): ExportActor => {
 
 const notifyStatus = async (actor: ExportActor) =>
   await notifyReportExportStatus({
+    detailsDb: actor.inputDb,
     exportId: actor.exportId,
     organizationId: actor.organizationId,
     scopedDb: actor.writeDb,

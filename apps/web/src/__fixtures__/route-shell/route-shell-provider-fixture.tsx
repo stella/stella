@@ -301,6 +301,7 @@ const installFixtureNetwork = () => {
     documentNamePattern: null,
     matterNumberPadding: 3,
     matterNumberingEnabled: true,
+    notificationDetailsHidden: false,
     practiceJurisdictions: [],
     promptCachingEnabled: true,
     aiInstructions: "",

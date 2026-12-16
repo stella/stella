@@ -12,6 +12,12 @@ export const INTERNAL_UI_TRANSPORT_ROUTES = {
     path: "/public/invoice-links/download",
     reason: "session_token_exchange",
   },
+  emailUnsubscribe: {
+    id: "email-unsubscribe",
+    method: "POST",
+    path: "/public/email-unsubscribe/:token",
+    reason: "session_token_exchange",
+  },
   mcpConnectorConnect: {
     id: "mcp-connector-connect",
     method: "POST",

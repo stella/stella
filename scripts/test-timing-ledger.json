@@ -2360,7 +2360,7 @@
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
   {
-    "id": "no-unreasoned-timeout::apps/api/src/lib/notifications.integration.test.ts::<module>::setDefaultTimeout",
+    "id": "no-unreasoned-timeout::apps/api/src/lib/notifications/notifications.integration.test.ts::<module>::setDefaultTimeout",
     "count": 1,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },

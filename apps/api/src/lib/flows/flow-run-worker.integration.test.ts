@@ -84,6 +84,7 @@ import { prepareFlowStepFailure } from "@/api/lib/flows/flow-run-worker";
 import type { FlowStep, FlowTrigger } from "@/api/lib/flows/flow-types";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { startFlowRun } from "@/api/lib/flows/start-flow-run";
+import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
@@ -160,6 +161,9 @@ const enqueueFlowStepMock = mock(
   },
 );
 const broadcastUpdate = () => undefined;
+// Notification delivery (realtime, push, email queues) is the worker's
+// side effect after commit; these tests read the notifications themselves.
+const pingRecipients = () => undefined;
 const flushedEntityIds: (readonly SafeId<"entity">[])[] = [];
 const flushSearchRepairs = async (entityIds: readonly SafeId<"entity">[]) => {
   flushedEntityIds.push(entityIds);
@@ -209,6 +213,7 @@ const executeFlowStepWithTestModel = async (
     makeSafeDb,
     enqueueStep: enqueueFlowStepMock,
     broadcastUpdate,
+    pingRecipients,
     createEntity,
     loadAIConfig: async () => Result.ok(null),
     // Governed workflow on: the gate's task must carry an obligation.
@@ -454,6 +459,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           makeSafeDb,
           enqueueStep: enqueueFlowStepMock,
           broadcastUpdate,
+          pingRecipients,
           taskFeatures: { governedWorkflow, legalLists: false },
           flushSearchRepairs,
         },
@@ -1091,6 +1097,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
               makeSafeDb,
               enqueueStep: enqueueFlowStepMock,
               broadcastUpdate,
+              pingRecipients,
               taskFeatures: { governedWorkflow: false, legalLists: false },
               flushSearchRepairs,
             });
@@ -1184,6 +1191,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         loadAIConfig: async () => Result.ok(null),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         taskFeatures: { governedWorkflow: false, legalLists: false },
         flushSearchRepairs,
       },
@@ -2049,6 +2057,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             makeSafeDb,
             enqueueStep: enqueueFlowStepMock,
             broadcastUpdate,
+            pingRecipients,
             loadAIConfig: async () => Result.ok(null),
             generateTextForTask: async (options) =>
               generateTanStackTextForTask({
@@ -2080,6 +2089,9 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           throw new TypeError("The fixture has an error outcome");
         }
         expect(error.kind).toBe(cassette.expect.errorKind);
+        // The failure notice is filed in the run's write; its delivery
+        // (realtime, push, email) is recorded here instead of queued.
+        const pinged: NotificationPing[] = [];
         const dependencies = {
           database:
             asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(
@@ -2087,6 +2099,9 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             ),
           makeScopedDb,
           broadcastUpdate,
+          pingRecipients: (pings: readonly NotificationPing[]) => {
+            pinged.push(...pings);
+          },
         };
         expect(
           prepareFlowStepFailure({ job: undefined, error, dependencies }),
@@ -2139,6 +2154,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           status: "failed",
           error: PROVIDER_CALL_ERROR_MESSAGE,
         });
+        expect(pinged.map((ping) => ping.userId)).toEqual([userId]);
         expect(replay.requests().length).toBeGreaterThan(0);
         expect(replay.takeFindings()).toEqual({
           unconsumed: [],
@@ -2461,6 +2477,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         ),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         createEntity,
         loadAIConfig: async () => Result.ok(null),
         taskFeatures: { governedWorkflow: true, legalLists: false },
@@ -2569,6 +2586,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         ),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         createEntity,
         loadAIConfig: async () => Result.ok(null),
         taskFeatures: { governedWorkflow: true, legalLists: false },
@@ -2821,6 +2839,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         makeSafeDb,
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         flushSearchRepairs,
       },
     );

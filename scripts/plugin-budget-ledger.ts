@@ -26,7 +26,7 @@ import * as v from "valibot";
 
 import oxlintConfig from "../oxlint.config.ts";
 import {
-  type NormalizeBaseEntriesOptions,
+  relocateLedgerEntries,
   runLedgerMembershipGuard,
 } from "./ledger-membership.ts";
 
@@ -195,7 +195,6 @@ type PluginBudgetLedgerOptions = {
   /** What to do instead of budgeting a new site. */
   remediation: string;
   args: readonly string[];
-  normalizeBaseEntries?: (options: NormalizeBaseEntriesOptions) => string[];
 };
 
 export const runPluginBudgetLedger = ({
@@ -204,7 +203,6 @@ export const runPluginBudgetLedger = ({
   todoReason,
   remediation,
   args,
-  normalizeBaseEntries,
 }: PluginBudgetLedgerOptions): number => {
   const ledgerRel = `scripts/${plugin}-ledger.json`;
 
@@ -373,6 +371,8 @@ export const runPluginBudgetLedger = ({
     label: plugin,
     args,
     remediation,
-    normalizeBaseEntries,
+    // Rows are `rule::file::...`: a moved file carries its rows by field 1.
+    normalizeBaseEntries: (options) =>
+      relocateLedgerEntries({ ...options, repoRoot: REPO_ROOT, pathIndex: 1 }),
   });
 };

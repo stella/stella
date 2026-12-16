@@ -22,6 +22,7 @@ export const BULLMQ_QUEUE_HOSTS = {
   "flow-run": "api",
   "legal-list-generation-runs": "api",
   "legal-list-verification-runs": "api",
+  "notification-emails": "api",
   "organization-data-exports": "api",
   "push-notifications": "api",
   "recording-transcriptions": "api",

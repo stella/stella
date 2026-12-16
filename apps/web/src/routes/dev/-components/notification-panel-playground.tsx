@@ -4,7 +4,7 @@ import { BellIcon } from "@stll/ui/icons";
 import { Popover, PopoverTrigger } from "@stll/ui/popover";
 
 import { NotificationPanel } from "@/components/notification-bell";
-import type { Notification } from "@/lib/notification-queries";
+import type { Notification } from "@/lib/notifications/notification-queries";
 import { toSafeId } from "@/lib/safe-id";
 
 const ago = (minutes: number): string =>

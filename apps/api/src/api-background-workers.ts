@@ -14,6 +14,7 @@ import { initDocumentReviewRunWorker } from "@/api/lib/document-review/run-queue
 import { initDocumentTranslationRunWorker } from "@/api/lib/document-translation/run-queue";
 import { initDocumentDescriptionWorker } from "@/api/lib/document-understanding/description-worker";
 import { initUploadedMailCorrespondenceWorker } from "@/api/lib/email/inbound/upload-queue";
+import { initNotificationEmailWorker } from "@/api/lib/email/notification-email-worker";
 import { initEntityDeletionCleanupWorker } from "@/api/lib/entity-deletion-cleanup-queue";
 import { initFlowRunWorker } from "@/api/lib/flows/flow-run-worker";
 import { initFactExtractionRunWorker } from "@/api/lib/lists/generation/run-queue";
@@ -48,6 +49,7 @@ export const initApiBackgroundWorkers = async (mode: BullMqWorkerHostMode) => {
     initFlowRunWorker,
     initFactExtractionRunWorker,
     initListVerificationRunWorker,
+    initNotificationEmailWorker,
     initPushDeliveryWorker,
     initRecordingTranscriptionRunWorker,
     initReportExportWorker,
