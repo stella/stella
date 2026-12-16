@@ -16,6 +16,7 @@
 
 import type { Page } from "@playwright/test";
 
+import { contrastRatio } from "../../../../scripts/theme-contrast";
 import { PDF_PAGE_INLINE_INSET_PX } from "../../src/lib/pdf/pdf-fit-width.logic";
 import {
   expect,
@@ -138,5 +139,60 @@ test("a landscape page fitted to the pane's width is never clipped or covered", 
       sheet.top,
       `${name}: first page starts below the zoom controls`,
     ).toBeGreaterThanOrEqual(bar.bottom);
+  }
+});
+
+test("docked controls remain readable over black and white pages", async ({
+  page,
+  colorScheme,
+}) => {
+  await page.goto("/dev?visual=pdf-fit-width", {
+    waitUntil: "domcontentloaded",
+  });
+  const composer = page.locator('[data-slot="docked-chat-composer"]').first();
+  const label = composer.getByText("Automatic");
+  await expect(label).toBeVisible();
+  await waitForStableGeometry(page, label);
+  for (const palette of ["", "palette-flexoki", "palette-nord"]) {
+    await page.evaluate(
+      ({ name, dark }) => {
+        const root = document.documentElement;
+        root.classList.toggle("dark", dark);
+        root.classList.remove("palette-flexoki", "palette-nord");
+        if (name) {
+          root.classList.add(name);
+        }
+      },
+      { name: palette, dark: colorScheme === "dark" },
+    );
+    // Let the browser resolve theme variables and composite the two layers
+    // over either page colour, independent of glyph antialiasing.
+    const samples = await label.evaluate((text) => {
+      const surface = text.closest('[data-slot="docked-chat-composer"]');
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (!surface || !ctx) {
+        throw new Error("Missing dock label or canvas");
+      }
+      const paint = (color: string) => {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return `#${Array.from(
+          ctx.getImageData(0, 0, 1, 1).data.slice(0, 3),
+          (byte) => byte.toString(16).padStart(2, "0"),
+        ).join("")}`;
+      };
+      return ["black", "white"].map((paper) => {
+        paint(paper);
+        const background = paint(getComputedStyle(surface).backgroundColor);
+        const foreground = paint(getComputedStyle(text).color);
+        return { paper, background, foreground };
+      });
+    });
+    for (const { paper, background, foreground } of samples) {
+      expect(
+        contrastRatio(foreground, background),
+        `${palette} over ${paper} (${foreground} on ${background})`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   }
 });

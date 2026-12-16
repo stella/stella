@@ -18,6 +18,8 @@ import type { Page } from "@playwright/test";
 
 import {
   expect,
+  expectGeometry,
+  stableBoundingBox,
   test,
   waitForStableGeometry,
 } from "../helpers/stable-geometry";
@@ -512,4 +514,45 @@ test("the whole selection cell toggles without opening a result and supports Shi
   await firstSelection.press("Space");
   await expect(firstSelection).toHaveAttribute("aria-checked", "true");
   await expect(firstSelection).toHaveCSS("cursor", "pointer");
+});
+
+test("selection floats above the footer without moving rows or resizing the table", async ({
+  page,
+}) => {
+  const section = page.locator(SECTION);
+  const scroll = page.locator(SCROLL_BOX);
+  const first = page.locator(BODY_ROW).first();
+  const bar = section.locator('[data-slot="floating-selection-bar"]');
+  const footer = section.getByText("bench rows, fixed");
+  const frame = await stableBoundingBox(page, section);
+  const bounds = await stableBoundingBox(page, scroll);
+  const row = await stableBoundingBox(page, first);
+  const checkLayout = async () => {
+    expect(await stableBoundingBox(page, scroll)).toEqual(bounds);
+    expect(await stableBoundingBox(page, first)).toEqual(row);
+  };
+
+  await expect(bar).toHaveCount(0);
+  await first.getByRole("checkbox").click();
+  const checkBar = async () => {
+    const box = await stableBoundingBox(page, bar);
+    expectGeometry(
+      box.x + box.width / 2,
+      frame.x + frame.width / 2,
+      BOX_TOLERANCE_PX,
+    );
+    expect(box.width).toBeLessThanOrEqual(frame.width);
+    expect(box.y + box.height).toBeLessThan(
+      (await stableBoundingBox(page, footer)).y,
+    );
+    await checkLayout();
+  };
+  await checkBar();
+  const single = await bar.getAttribute("aria-label");
+  await bar.getByRole("button", { name: "Select all" }).click();
+  await expect(bar).not.toHaveAttribute("aria-label", single ?? "");
+  await checkBar();
+  await bar.getByRole("button").first().click();
+  await expect(bar).toHaveCount(0);
+  await checkLayout();
 });

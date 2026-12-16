@@ -22,6 +22,7 @@ import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
 
+import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import type { Decision } from "@/features/case-law/components/decision-cells";
 import { DecisionTable } from "@/features/case-law/components/decision-table";
 import { DEFAULT_DECISION_TABLE_LAYOUT } from "@/features/case-law/decision-column-preferences.logic";
@@ -121,7 +122,7 @@ export const WorkspaceTablePlayground = () => {
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-3"
       data-playground-section="workspace-table"
     >
       <div className="flex shrink-0 items-center gap-2">
@@ -165,6 +166,19 @@ export const WorkspaceTablePlayground = () => {
       <div className="text-muted-foreground shrink-0 text-xs">
         bench rows, fixed
       </div>
+      <FloatingSelectionBar
+        count={selectedIds.length}
+        onClear={() => setSelectedIds([])}
+        placement="above-footer"
+      >
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setSelectedIds(decisions.map(({ id }) => id))}
+        >
+          Select all
+        </Button>
+      </FloatingSelectionBar>
     </section>
   );
 };

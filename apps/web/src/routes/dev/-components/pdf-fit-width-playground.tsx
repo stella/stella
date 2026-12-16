@@ -5,6 +5,11 @@ import { Result } from "better-result";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import { DockedChatStackProvider } from "@/components/chat/docked-chat-stack";
+import {
+  DockedComposer,
+  PromptBarPending,
+} from "@/components/chat/docked-composer";
 import { MeasuredPdfProvider } from "@/components/inspector/measured-pdf-provider";
 import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
 import {
@@ -133,6 +138,14 @@ export const PdfFitWidthPlayground = () => {
           <ViewerOverlayBar>
             <PeekPdfControls onReset={NOOP} onZoom={NOOP} scaleOffset={0} />
           </ViewerOverlayBar>
+          <DockedChatStackProvider>
+            <DockedComposer
+              bar={<PromptBarPending>Ask about this document</PromptBarPending>}
+              dock={
+                <span className="text-muted-foreground text-xs">Automatic</span>
+              }
+            />
+          </DockedChatStackProvider>
         </section>
       ))}
     </div>
