@@ -158,14 +158,27 @@ test.describe("Template Studio", () => {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
       });
       await fixtureText.click();
+      const documentEditor = page.getByRole("textbox", {
+        name: "Document content",
+      });
+      await page.keyboard.type(" /signer");
+      const slashMenu = page
+        .getByRole("listbox")
+        .filter({ hasText: "Esc to close" });
+      await expect(
+        slashMenu.getByRole("option", { name: "Make field", selected: true }),
+      ).toBeVisible();
+      await page.keyboard.press("Enter");
+      await expect(slashMenu).toBeHidden();
+      await expect(documentEditor).toContainText("{{ signer }}");
+      await expect(documentEditor).not.toContainText("/signer");
+
+      await page.keyboard.press("End");
       await page.keyboard.insertText(editToken);
       await expect(
         page.locator(".layout-run-text", { hasText: editToken.trim() }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS });
 
-      const documentEditor = page.getByRole("textbox", {
-        name: "Document content",
-      });
       const field = "counterparty";
       await page.keyboard.insertText(` ${field}`);
       for (const _letter of field) {
@@ -226,6 +239,7 @@ test.describe("Template Studio", () => {
       await expect(
         page.locator(".layout-run-text", { hasText: editToken.trim() }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
+      await expect(documentEditor).toContainText("{{ signer | text }}");
       await expect(documentEditor).toContainText(`{{ ${field} | text }}`);
       await expect(documentEditor).toContainText(`{% if ${conditionName} %}`);
     } finally {
