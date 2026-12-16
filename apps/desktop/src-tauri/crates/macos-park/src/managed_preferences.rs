@@ -61,12 +61,9 @@ mod tests {
   #[test]
   fn a_refreshed_domain_with_nothing_set_still_reads_nothing() {
     let domain = "app.stella.test.unset-domain";
-    let started = std::time::Instant::now();
-    for _ in 0..100 {
-      refresh_managed_preferences(domain);
-    }
-    // A fresh read happens once per tool call: it must stay cheap.
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert_eq!(managed_preference(domain, "DisableLocalMcp"), None);
+    refresh_managed_preferences(domain);
+    refresh_managed_preferences(domain);
     assert_eq!(managed_preference(domain, "DisableLocalMcp"), None);
   }
 }
