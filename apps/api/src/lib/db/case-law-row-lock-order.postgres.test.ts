@@ -12,7 +12,7 @@ import { inArray, sql } from "drizzle-orm";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawCitations,
@@ -48,7 +48,7 @@ import {
   // Not a React hook: it pins a transaction's search path to the run's copy.
   useCaseLawSchema as pinRunSchema,
 } from "@/api/tests/helpers/case-law-ingest-schema";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled =
@@ -77,7 +77,6 @@ if (!databaseUrl || !enabled) {
 
   type WriterScope = Rows & {
     scopedDb: ScopedDb;
-    safeDb: SafeDb;
     /** Have the other writer take its row, where the case says when. */
     hold: () => Promise<void>;
   };
@@ -100,11 +99,15 @@ if (!databaseUrl || !enabled) {
     write: (scope: WriterScope) => Promise<unknown>;
   };
 
-  const keysOf = (n: number) => ({
-    textKey: `test/lock-order/${n}/text`,
-    sectionsKey: `test/lock-order/${n}/sections`,
-    astKey: `test/lock-order/${n}/ast`,
-  });
+  /** Whole corpus object keys, the only ones a cleanup may put on hold. */
+  const keysOf = (n: number) => {
+    const document = `legal-corpus/documents/jurisdiction=CZE/00000000-0000-4000-8000-00000000000${n}/${"0".repeat(64)}`;
+    return {
+      textKey: `${document}/text.zst`,
+      sectionsKey: `${document}/sections.json.zst`,
+      astKey: `${document}/ast.json.zst`,
+    };
+  };
 
   const CASES: readonly LockOrderCase[] = [
     {
@@ -165,15 +168,28 @@ if (!databaseUrl || !enabled) {
       locks: "reservations",
       reservations: "cleanup",
       heldFrom: "reclaim",
-      write: async ({ hold, safeDb }) =>
-        await reconcileCaseLawCorpusUploadIntents({
-          limit: ROWS,
-          safeDb,
-          reclaim: async () => {
-            await hold();
-            return { type: "released", keys: [] };
-          },
-        }),
+      write: async ({ hold, scopedDb }) => {
+        const store = startFakeS3();
+        let claimed = false;
+        try {
+          const result = await reconcileCaseLawCorpusUploadIntents({
+            limit: ROWS,
+            // The claim commits first; the other writer comes in between it
+            // and the transaction that drops what it claimed.
+            scopedDb: async (work) => {
+              if (claimed) {
+                await hold();
+              }
+              claimed = true;
+              return await scopedDb(work);
+            },
+            signal: new AbortController().signal,
+          });
+          expect(result).toEqual({ claimed: ROWS, cleaned: ROWS });
+        } finally {
+          store.stop();
+        }
+      },
     },
     {
       writer: "linking a page of unmatched judges",
@@ -465,19 +481,12 @@ if (!databaseUrl || !enabled) {
                 writerPid = await backendPid(tx);
                 return await work(tx);
               });
-            const safeDb = asTestRaw<SafeDb>(
-              async (work: (tx: Transaction) => Promise<unknown>) =>
-                await Result.tryPromise({
-                  try: async () => await scopedDb(work),
-                  catch: (cause) => cause,
-                }),
-            );
 
             if (heldFrom === "start") {
               await hold();
             }
             const outcome = Result.tryPromise({
-              try: async () => await write({ ...rows, scopedDb, safeDb, hold }),
+              try: async () => await write({ ...rows, scopedDb, hold }),
               catch: (cause) => cause,
             });
             const observe = schemaScopedDb(observer.db, schemaName);

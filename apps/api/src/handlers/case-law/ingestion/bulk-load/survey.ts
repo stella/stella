@@ -318,7 +318,6 @@ export const surveyBulkLoadPart = async ({
     decisions += records.length;
     for (const chunk of chunkItems(records, chunkSize)) {
       const surveyed = { members, records: chunk };
-      // db-await-in-loop: one set statement per chunk, in file order, as the load runs them.
       const checked = await (writes === "insert"
         ? surveyInsertChunk(surveyed)
         : surveyReplaceChunk(context, surveyed, replace));
