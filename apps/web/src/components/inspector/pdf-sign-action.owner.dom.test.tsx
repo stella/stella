@@ -15,6 +15,7 @@ const { IntlProvider } = await import("use-intl");
 const { stellaToast, ToastProvider } = await import("@stll/ui/toast");
 const { usePdfSignFlow } = await import("./pdf-sign-action");
 const {
+  attachPdfSignViewer,
   confirmPdfSignPlacement,
   endPdfSignPlacement,
   usePdfSignPlacementStore,
@@ -129,6 +130,30 @@ test("dirty save-and-sign carries placement across its saved-field remount", () 
 
   stubSigningApi();
   act(() => confirmPdfSignPlacement(undefined));
+  expect(usePdfSignPlacementStore.getState().session).toBeNull();
+});
+
+test("the saved version keeps placement across separate viewer commits until its route leaves", async () => {
+  const { hook, transfer } = mountOwner();
+  expect(transfer(savedFieldId, true)).toBe(true);
+  hook.rerender({ fieldId: savedFieldId });
+  const detach = attachPdfSignViewer(savedFieldId);
+  detach();
+  await Promise.resolve();
+  const detachReplacement = attachPdfSignViewer(savedFieldId);
+  const placed = usePdfSignPlacementStore.getState().session?.fieldId;
+  hook.unmount();
+  detachReplacement();
+  expect(placed).toBe(savedFieldId);
+  expect(usePdfSignPlacementStore.getState().session).toBeNull();
+});
+
+test("ordinary placement ends when its last viewer leaves", async () => {
+  const { transfer } = mountOwner();
+  expect(transfer(oldFieldId)).toBe(true);
+  const detach = attachPdfSignViewer(oldFieldId);
+  detach();
+  await Promise.resolve();
   expect(usePdfSignPlacementStore.getState().session).toBeNull();
 });
 
