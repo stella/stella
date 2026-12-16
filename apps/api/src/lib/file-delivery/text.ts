@@ -3,6 +3,10 @@ import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import type {
+  ExtractionWorkerError,
+  SubprocessError,
+} from "@/api/lib/errors/tagged-errors";
 import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
 import { zipNameCodePageFor } from "@/api/lib/files/zip-name-code-page";
 import { LIMITS } from "@/api/lib/limits";
@@ -180,7 +184,11 @@ export const extractFileDeliveryText = async ({
         pool: "heavy-sidecar",
         kind: "file-delivery-text",
         bytes: sizeBytes,
-        run: async ({ signal }) => {
+        run: async ({
+          signal,
+        }): Promise<
+          Result<string | null, ExtractionWorkerError | SubprocessError>
+        > => {
           const workerOptions = {
             signal,
             maxRssBytes: FILE_DELIVERY_TEXT_WORKER_RSS_BYTES,
