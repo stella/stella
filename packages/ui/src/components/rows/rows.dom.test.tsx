@@ -235,15 +235,13 @@ test("a disabled column disables its box in every row and says why once", async 
     });
   }
   expect(changes).toStrictEqual([]);
-  const [reason] = view.getAllByText("Sign in on your phone to get alerts.");
-  expect(
-    view.getAllByText("Sign in on your phone to get alerts."),
-  ).toHaveLength(1);
+  // Shown once, under the grid: getByText fails on none or several.
+  const reason = view.getByText("Sign in on your phone to get alerts.");
   // Each disabled box points at the reason; the others do not.
   const describedBy = (name: string) =>
     view.getByRole("checkbox", { name }).getAttribute("aria-describedby") ?? "";
-  expect(describedBy("Mention Push").split(" ")).toContain(reason?.id);
-  expect(describedBy("Mention Email").split(" ")).not.toContain(reason?.id);
+  expect(describedBy("Mention Push").split(" ")).toContain(reason.id);
+  expect(describedBy("Mention Email").split(" ")).not.toContain(reason.id);
 });
 
 test("a pending grid row takes no change on any column", async () => {
