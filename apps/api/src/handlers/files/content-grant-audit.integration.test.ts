@@ -1245,10 +1245,12 @@ describe("email attachment", () => {
  * transaction (the handler's lookup) has committed: the withdrawal lands
  * while the handler reads and transforms the bytes.
  */
-const withdrawnAfterLookup = (entityVersionId: SafeId<"entityVersion">) => {
+const withdrawnAfterLookup = (
+  entityVersionId: SafeId<"entityVersion">,
+): ScopedDb => {
   const scopedDb = scopedDbA();
   let transactions = 0;
-  return asTestRaw<ScopedDb>(async (fn: Parameters<ScopedDb>[0]) => {
+  return async (fn) => {
     const result = await scopedDb(fn);
     transactions += 1;
     if (transactions === 1) {
@@ -1258,7 +1260,7 @@ const withdrawnAfterLookup = (entityVersionId: SafeId<"entityVersion">) => {
         .where(eq(entityVersions.id, entityVersionId));
     }
     return result;
-  });
+  };
 };
 
 const docxBytes = async () => {

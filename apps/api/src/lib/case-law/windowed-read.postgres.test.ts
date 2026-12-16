@@ -6,7 +6,6 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { createTestState } from "@stll/test-state";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -43,6 +42,7 @@ import {
 } from "@/api/tests/helpers/case-law-publication-view-fixture";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const CITATION_TEXT = "4 Tdo 348/2023";
 const PARAGRAPH_ID = "reasoning";
@@ -170,7 +170,7 @@ const prepareFixture = async (db: GatedTestDb, scale: number) => {
     ast,
     text,
     caseLawDb: asTestRaw<CaseLawPublicReadDb>(readDb),
-    scopedDb: asTestRaw<ScopedDb>(readDb),
+    scopedDb: transactionScopedDb(db),
     payloadBytes: Buffer.byteLength(JSON.stringify(ast)),
   };
 };

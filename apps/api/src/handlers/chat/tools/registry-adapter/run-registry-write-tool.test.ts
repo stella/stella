@@ -16,7 +16,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -44,9 +44,7 @@ const WS_UUID = "0dc54d0c-10d7-501d-897e-e801dbd0998c";
 const OTHER_WS_UUID = "4e919658-a448-5354-8e3a-e99911214d2c";
 const CONTACT_UUID = "6111c8e9-1404-5b6f-8a9a-0e3a93e8179a";
 
-const noopScopedDb: ScopedDb = asTestRaw<ScopedDb>(
-  async (run: (tx: unknown) => unknown) => await run({}),
-);
+const noopScopedDb: ScopedDb = async (run) => await run(transactionDouble({}));
 
 const buildContext = ({
   recordAuditEvent,

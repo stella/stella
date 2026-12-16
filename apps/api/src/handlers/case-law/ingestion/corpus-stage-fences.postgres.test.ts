@@ -543,10 +543,7 @@ if (!databaseUrl || !enabled) {
         written: WriteCorpusResult,
       ) =>
         await reserveNewCaseLawCorpusUploadIntents({
-          scopedDb: asTestRaw<ScopedDb>(
-            async (callback: (inner: Transaction) => Promise<unknown>) =>
-              await callback(tx),
-          ),
+          scopedDb: async (callback) => await callback(tx),
           reservations: [
             {
               decisionId,

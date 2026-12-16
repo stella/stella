@@ -42,6 +42,7 @@ import {
 import { callMcpToolOverHttp } from "@/api/tests/helpers/mcp-http-tool-call";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -156,9 +157,7 @@ const mcpOffered = (role: MemberRole): ReadonlySet<string> =>
     ),
   );
 
-const noopScopedDb = asTestRaw<ScopedDb>(
-  async (run: (tx: unknown) => unknown) => await run({}),
-);
+const noopScopedDb: ScopedDb = async (run) => await run(transactionDouble({}));
 
 const chatWriteTools = (
   role: MemberRole,

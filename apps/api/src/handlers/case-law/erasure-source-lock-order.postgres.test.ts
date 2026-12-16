@@ -31,7 +31,6 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import {
@@ -59,19 +58,20 @@ const backendPid = async (tx: Transaction) => {
 };
 
 /** Each transaction on its own client; the first one's backend is reported. */
-const scopedDbOf = (client: Client, onFirst?: (pid: number) => void) => {
+const scopedDbOf = (
+  client: Client,
+  onFirst?: (pid: number) => void,
+): ScopedDb => {
   let first = true;
-  return asTestRaw<ScopedDb>(
-    async (run: (tx: Transaction) => Promise<unknown>) =>
-      await client.db.transaction(async (raw) => {
-        const tx = testTransaction(raw);
-        if (first) {
-          first = false;
-          onFirst?.(await backendPid(tx));
-        }
-        return await run(tx);
-      }),
-  );
+  return async (run) =>
+    await client.db.transaction(async (raw) => {
+      const tx = testTransaction(raw);
+      if (first) {
+        first = false;
+        onFirst?.(await backendPid(tx));
+      }
+      return await run(tx);
+    });
 };
 
 const sweepRaw = async () => ({

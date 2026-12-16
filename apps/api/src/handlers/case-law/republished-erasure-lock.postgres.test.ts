@@ -18,8 +18,10 @@ import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citatio
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -186,20 +188,18 @@ if (!databaseUrl || !enabled) {
         const erasureReady = new Promise<void>((resolve) => {
           markErasureReady = resolve;
         });
-        const heldScopedDb = asTestRaw<ScopedDb>(
-          async (operation: (tx: typeof eraser.db) => Promise<unknown>) =>
-            await eraser.db.transaction(async (tx) => {
-              const result = await operation(asTestRaw(tx));
-              if (holdFirstTransaction) {
-                holdFirstTransaction = false;
-                markErasureReady?.();
-                await new Promise<void>((resolve) => {
-                  releaseErasure = resolve;
-                });
-              }
-              return result;
-            }),
-        );
+        const heldScopedDb: ScopedDb = async (operation) =>
+          await eraser.db.transaction(async (tx) => {
+            const result = await operation(testTransaction(tx));
+            if (holdFirstTransaction) {
+              holdFirstTransaction = false;
+              markErasureReady?.();
+              await new Promise<void>((resolve) => {
+                releaseErasure = resolve;
+              });
+            }
+            return result;
+          });
         const heldErasure = redactCaseLawDecision({
           reason: "takedown",
           decisionId: canonicalId,

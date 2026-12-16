@@ -176,7 +176,7 @@ describe("startWorkflow when its run cannot be recorded", () => {
       workspaceId: WORKSPACE_ID,
       organizationId: ORGANIZATION_ID,
       userId: USER_ID,
-      scopedDb: asTestRaw<ScopedDb>(readPlan),
+      scopedDb: scopedDbDouble(readPlan),
       runStateStore: claimingStore,
       extractionRunStore: refusingRunStore,
     });

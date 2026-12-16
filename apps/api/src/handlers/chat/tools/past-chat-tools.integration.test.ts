@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/chat/ref-token";
 import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -128,11 +129,11 @@ beforeAll(async () => {
   // Production's Bun SQL driver resolves `execute` to the rows themselves with
   // `timestamptz` as `Date`; drizzle's PGlite driver resolves to `{ rows }`
   // with timestamps as strings. Present the production shape.
-  const scopedRows = asTestRaw<ScopedDb>(
-    async (run: (tx: unknown) => Promise<unknown>) =>
-      await scoped(
-        async (tx) =>
-          await run({
+  const scopedRows: ScopedDb = async (run) =>
+    await scoped(
+      async (tx) =>
+        await run(
+          transactionDouble({
             select: tx.select.bind(tx),
             execute: async (query: SQL) =>
               (await tx.execute(query)).rows.map((row) =>
@@ -143,8 +144,8 @@ beforeAll(async () => {
                   : row,
               ),
           }),
-      ),
-  );
+        ),
+    );
   safeDb = toSafeDbMock(scopedRows);
 
   current = await seedThread({ userId: ids.userA1, workspaceId: ids.wsA1 });

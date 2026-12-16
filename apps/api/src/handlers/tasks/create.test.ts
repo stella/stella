@@ -25,6 +25,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -57,7 +58,7 @@ const assignmentId = toSafeId<"taskAssignee">(
 
 /** Mock scopedDb that throws if called (validates early return). */
 const throwingScopedDb = () =>
-  asTestRaw<ScopedDb>(
+  scopedDbDouble(
     mock(() => {
       throw new Error("scopedDb should not be called");
     }),

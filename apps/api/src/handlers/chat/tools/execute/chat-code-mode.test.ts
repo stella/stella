@@ -33,7 +33,7 @@ import type {
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -68,11 +68,9 @@ afterEach(() => {
 
 const WS_UUID = "0dc54d0c-10d7-501d-897e-e801dbd0998c";
 
-const selectScopedDb = (
-  rows: readonly unknown[],
-  onSelect?: () => void,
-): ScopedDb =>
-  asTestRaw<ScopedDb>(async (run: (tx: unknown) => unknown) => {
+const selectScopedDb =
+  (rows: readonly unknown[], onSelect?: () => void): ScopedDb =>
+  async (run) => {
     const builder = {
       query: {
         organizationSettings: { findFirst: async () => null },
@@ -86,8 +84,8 @@ const selectScopedDb = (
       orderBy: () => builder,
       limit: async () => rows,
     };
-    return await run(builder);
-  });
+    return await run(transactionDouble(builder));
+  };
 
 let userCounter = 0;
 
