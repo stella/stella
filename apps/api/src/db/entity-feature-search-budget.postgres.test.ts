@@ -26,7 +26,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { ORGANIZATION_DELETION_FOR_TEST_SQL } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { schemaTables } from "./schema-tables";
 
@@ -170,19 +170,17 @@ const captureSearchQueries = async (
   query: SearchQuery,
 ): Promise<SearchQueries> => {
   const captured: SQLWrapper[] = [];
-  const captureDb = asTestRaw<ScopedDb>(
-    async <T>(fn: (tx: TestTransaction) => Promise<T>) =>
-      await fn(
-        asTestRaw<TestTransaction>({
-          execute: async (statement: SQLWrapper | string) => {
-            if (typeof statement !== "string") {
-              captured.push(statement);
-            }
-            return [];
-          },
-        }),
-      ),
-  );
+  const captureDb: ScopedDb = async (fn) =>
+    await fn(
+      transactionDouble({
+        execute: async (statement: SQLWrapper | string) => {
+          if (typeof statement !== "string") {
+            captured.push(statement);
+          }
+          return [];
+        },
+      }),
+    );
   await createPgFtsSearchReader(captureDb).search(query);
   if (captured.length !== 4) {
     return panic(

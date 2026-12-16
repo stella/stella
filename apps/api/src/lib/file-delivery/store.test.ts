@@ -10,26 +10,22 @@ import {
   type StoreFileDeliveryOptions,
 } from "@/api/lib/file-delivery/store";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const bytes = new TextEncoder().encode("annual report");
 
 const setup = () => {
   const inserted: unknown[] = [];
-  const scopedDb = asTestRaw<ScopedDb>(
-    async (
-      callback: (tx: {
-        insert: () => { values: (row: unknown) => Promise<void> };
-      }) => unknown,
-    ) =>
-      await callback({
+  const scopedDb: ScopedDb = async (callback) =>
+    await callback(
+      transactionDouble({
         insert: () => ({
-          values: async (row) => {
+          values: async (row: unknown) => {
             inserted.push(row);
           },
         }),
       }),
-  );
+    );
   const putObject = mock<StoreFileDeliveryDependencies["putObject"]>(
     async () => undefined,
   );

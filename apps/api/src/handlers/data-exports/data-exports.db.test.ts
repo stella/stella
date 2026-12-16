@@ -93,6 +93,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-scheduler-job";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -130,7 +131,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+  database = applicationRoleDatabase(testDb);
 
   await testDb.insert(entities).values({
     id: documentId,

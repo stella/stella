@@ -12,9 +12,7 @@
 
 import { panic } from "better-result";
 
-import type { Transaction } from "@/api/db/root";
 import { TRANSACTION_DEADLINE } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
   featureAccessSnapshotFromAuthorization,
@@ -33,17 +31,12 @@ import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const noopAuditRecorder: AuditRecorder = async () => {
   await Promise.resolve();
 };
-
-const adaptTestRlsDb = (db: TestDatabase): RlsDatabase<Transaction> =>
-  // SAFETY: PGlite implements the same Drizzle query and transaction APIs as
-  // the production postgres-js client, and `createTestDb` marks it as RLS-ready.
-  asTestRaw<RlsDatabase<Transaction>>(db);
 
 type McpSecurityPrincipalOptions = {
   db: TestDatabase;
@@ -93,7 +86,7 @@ export const buildMcpSecurityPrincipal = async ({
     );
   }
 
-  const rlsDatabase = adaptTestRlsDb(db);
+  const rlsDatabase = applicationRoleDatabase(db);
   const bootstrapScope = createMcpOperationDatabases(rlsDatabase, {
     deadline: TRANSACTION_DEADLINE.request,
     organizationId,

@@ -10,7 +10,6 @@ import { deferred, settledWithin } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -44,7 +43,6 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -575,29 +573,27 @@ if (!databaseUrl || !runPostgresTests) {
         // connection separate from the one holding the egress fence.
         const compactionSafeDb = (threadId: SafeId<"chatThread">) =>
           toSafeDbMock(
-            asTestRaw<ScopedDb>(
-              async <T>(callback: (tx: Transaction) => Promise<T>) =>
-                await compactor.db.transaction(async (tx) => {
-                  const held = await holdMemberAccessOnTx(tx, {
-                    organizationId,
-                    userId,
-                    workspaceIds: [],
-                  });
-                  if (held.type !== "held") {
-                    return panic("The compaction owner lost access");
-                  }
-                  const locked = await withAggregateLock({
-                    aggregate: "chatThread",
-                    id: { id: threadId, organizationId, userId },
-                    mode: "update",
-                    tx,
-                  });
-                  if (locked.status !== "locked") {
-                    return panic("The compacted thread is missing");
-                  }
-                  return await callback(tx);
-                }),
-            ),
+            async (callback) =>
+              await compactor.db.transaction(async (tx) => {
+                const held = await holdMemberAccessOnTx(tx, {
+                  organizationId,
+                  userId,
+                  workspaceIds: [],
+                });
+                if (held.type !== "held") {
+                  return panic("The compaction owner lost access");
+                }
+                const locked = await withAggregateLock({
+                  aggregate: "chatThread",
+                  id: { id: threadId, organizationId, userId },
+                  mode: "update",
+                  tx,
+                });
+                if (locked.status !== "locked") {
+                  return panic("The compacted thread is missing");
+                }
+                return await callback(tx);
+              }),
           );
 
         const runCompaction = async (

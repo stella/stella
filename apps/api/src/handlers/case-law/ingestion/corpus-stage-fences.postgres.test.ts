@@ -64,7 +64,6 @@ import {
   type FakeS3Hold,
   startFakeS3,
 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -499,10 +498,7 @@ if (!databaseUrl || !enabled) {
         written: WriteCorpusResult,
       ) =>
         await reserveNewCaseLawCorpusUploadIntents({
-          scopedDb: asTestRaw<ScopedDb>(
-            async (callback: (inner: Transaction) => Promise<unknown>) =>
-              await callback(tx),
-          ),
+          scopedDb: async (callback) => await callback(tx),
           reservations: [
             {
               decisionId,

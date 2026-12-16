@@ -22,7 +22,6 @@ import { eq, inArray } from "drizzle-orm";
 import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   aiMemories,
   chatMessages,
@@ -31,7 +30,6 @@ import {
   organizationSettings,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
@@ -46,6 +44,7 @@ import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import * as tanstackGenerate from "@/api/lib/tanstack-ai-generate";
 import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-checkpoint";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -54,7 +53,7 @@ import {
 setDefaultTimeout(120_000);
 
 const { testDb, ids } = await getRlsFixture();
-const database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+const database = applicationRoleDatabase(testDb);
 const extractMemories = createMemoryExtractorTask({ database });
 
 const originalOrganizationMember = (

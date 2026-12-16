@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTestClock } from "@stll/test-kit";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   TEMPLATE_PERSISTENCE_REQUEST_STATUS,
   templatePersistenceRequests,
@@ -11,8 +10,10 @@ import {
 import type { TemplatePersistenceResult } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -55,7 +56,7 @@ const context = () => {
   return {
     scopedDb,
     // The test database's transactions stand in for the server's.
-    safeDb: safeDbFromScoped(asTestRaw<ScopedDb>(scopedDb)),
+    safeDb: safeDbFromScoped(driverScopedDb(scopedDb)),
     organizationId: ids.orgA,
     userId: ids.userA1,
     workspaceId,

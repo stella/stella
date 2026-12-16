@@ -2,21 +2,19 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   entityVersions,
   templateVersions,
   workspaces,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import type { SourceVersionSelection } from "@/api/handlers/data-exports/build-export";
 import { createExportSource } from "@/api/handlers/data-exports/export-source";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { seedDataExportCompleteness } from "@/api/tests/helpers/data-export-completeness";
 import type { DataExportCompletenessFixture } from "@/api/tests/helpers/data-export-completeness";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 
 let fixture: DataExportCompletenessFixture | undefined;
@@ -97,7 +95,7 @@ describe("planned data export source versions", () => {
           organizationId: activeFixture.organizationId,
           userId: activeFixture.userId,
         },
-        asTestRaw<RlsDatabase<Transaction>>(activeFixture.db),
+        applicationRoleDatabase(activeFixture.db),
       ),
       organizationId: activeFixture.organizationId,
       signal: new AbortController().signal,
@@ -148,7 +146,7 @@ describe("planned data export source versions", () => {
           organizationId: activeFixture.organizationId,
           userId: activeFixture.userId,
         },
-        asTestRaw<RlsDatabase<Transaction>>(activeFixture.db),
+        applicationRoleDatabase(activeFixture.db),
       ),
       organizationId: activeFixture.organizationId,
       signal: new AbortController().signal,

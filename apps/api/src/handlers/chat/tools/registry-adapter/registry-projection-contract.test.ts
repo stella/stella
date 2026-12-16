@@ -34,6 +34,7 @@ import { cents } from "@stll/money";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
+import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
@@ -99,8 +100,9 @@ import {
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { savepointDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
-import { toSafeDbMock, withSavepoints } from "@/api/tests/scoped-db-mock";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import type { RegistryReadToolName } from "./ref-field-map";
 import { READ_TOOL_REF_FIELD_MAP } from "./ref-field-map";
@@ -269,13 +271,17 @@ const ANNOTATION_BLOCKS = [
     }) satisfies Block,
 );
 
-const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
+/** The calls a fixture answers on its transaction. */
+type ScriptedReads = Record<string, unknown>;
+
+const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
   // Each request transaction is a real one's double, savepoints included.
-  const transaction =
-    typeof tx === "object" && tx !== null ? withSavepoints(tx) : tx;
-  const scopedDb = asTestRaw<ScopedDb>(
-    async (run: (transaction: unknown) => unknown) => await run(transaction),
-  );
+  const transaction: Transaction = savepointDouble({
+    ...tx,
+    rollback: () => panic("The double rolls back by rejecting its callback"),
+    transaction: async (run) => await run(transaction),
+  });
+  const scopedDb: ScopedDb = async (run) => await run(transaction);
   return authorizedMcpContextForTest(
     buildMcpContextFromChat({
       memberRole: sessionMemberRole("owner"),
@@ -359,7 +365,7 @@ const buildContext = (tx: unknown): AuthorizedMcpRequestContext => {
  */
 const contextFor = (
   toolName: ProjectableReadToolName,
-  tx: unknown,
+  tx: ScriptedReads,
 ): AuthorizedMcpRequestContext =>
   CHAT_READ_SCRIPT_POLICY[toolName] === "script"
     ? buildContext(tx)
@@ -494,7 +500,7 @@ type ContractCall = {
   mode: string;
   buildArgs: (refRegistry: ChatRefRegistry) => Record<string, unknown>;
   /** Fresh per-run `tx` double; omitted for handlers that never touch the DB. */
-  tx?: () => unknown;
+  tx?: () => ScriptedReads;
   /** Arms the module-level mocks this call depends on. */
   setup?: () => void;
   testDependencies?: AuthorizedMcpRequestContext["testDependencies"];

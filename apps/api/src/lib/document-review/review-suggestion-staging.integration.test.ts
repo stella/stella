@@ -56,11 +56,9 @@ import {
   createRootRunActor,
 } from "@/api/lib/root-scoped-db";
 import { brandPersistedDocumentReviewRunId } from "@/api/lib/safe-id-boundaries";
-import {
-  applicationRoleDatabase,
-  memberScopedDb,
-} from "@/api/tests/helpers/application-role-db";
+import { memberScopedDb } from "@/api/tests/helpers/application-role-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,

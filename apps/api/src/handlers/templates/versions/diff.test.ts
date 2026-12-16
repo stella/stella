@@ -9,6 +9,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { loadTemplateVersionDiffSources } from "../versions";
 
@@ -108,11 +109,7 @@ const makeScopedDb = (versions: StubVersionRow[]): ScopedDb => {
     },
   };
 
-  // SAFETY: test stub; the fake tx implements exactly the query
-  // surface `loadTemplateVersionDiffSources` touches.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-  return (async (fn: (t: typeof tx) => unknown) =>
-    fn(tx)) as unknown as ScopedDb;
+  return async (run) => await run(transactionDouble(tx));
 };
 
 // ── Tests ────────────────────────────────────────────────

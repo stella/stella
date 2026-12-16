@@ -6,20 +6,27 @@ import { parseTimeZoneId } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { organizationSettings, workspaces } from "@/api/db/schema";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   readOrganizationTimeZone,
   readWorkspaceOrganizationTimeZone,
 } from "@/api/lib/organization-time-zone";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 
 const db = await getTestDb();
-const reader = asTestRaw<Pick<Transaction, "select">>(db);
+const inTransaction = transactionScopedDb(db);
+const readZone = async (organizationId: SafeId<"organization">) =>
+  await inTransaction(
+    async (tx) => await readOrganizationTimeZone(tx, organizationId),
+  );
+const readWorkspaceZone = async (workspaceId: SafeId<"workspace">) =>
+  await inTransaction(
+    async (tx) => await readWorkspaceOrganizationTimeZone(tx, workspaceId),
+  );
 const zone = (id: string): TimeZoneId =>
   parseTimeZoneId(id) ?? panic(`Runtime does not know ${id}`);
 
@@ -93,19 +100,10 @@ afterAll(async () => {
 describe("reading an organization's time zone", () => {
   test("a chosen zone wins, else the primary jurisdiction decides", async () => {
     expect({
-      chosen: await readOrganizationTimeZone(reader, ORGANIZATIONS.chosen),
-      czechDefault: await readOrganizationTimeZone(
-        reader,
-        ORGANIZATIONS.czechDefault,
-      ),
-      germanDefault: await readOrganizationTimeZone(
-        reader,
-        ORGANIZATIONS.germanDefault,
-      ),
-      neverSaved: await readOrganizationTimeZone(
-        reader,
-        ORGANIZATIONS.neverSaved,
-      ),
+      chosen: await readZone(ORGANIZATIONS.chosen),
+      czechDefault: await readZone(ORGANIZATIONS.czechDefault),
+      germanDefault: await readZone(ORGANIZATIONS.germanDefault),
+      neverSaved: await readZone(ORGANIZATIONS.neverSaved),
     }).toEqual({
       chosen: zone("America/New_York"),
       czechDefault: zone("Europe/Prague"),
@@ -115,12 +113,10 @@ describe("reading an organization's time zone", () => {
   });
 
   test("a workspace reads its organization's zone", async () => {
-    expect(
-      await readWorkspaceOrganizationTimeZone(reader, chosenWorkspaceId),
-    ).toBe(zone("America/New_York"));
-    expect(
-      await readWorkspaceOrganizationTimeZone(reader, neverSavedWorkspaceId),
-    ).toBe(zone("UTC"));
+    expect(await readWorkspaceZone(chosenWorkspaceId)).toBe(
+      zone("America/New_York"),
+    );
+    expect(await readWorkspaceZone(neverSavedWorkspaceId)).toBe(zone("UTC"));
   });
 
   test("a stored zone the runtime does not know is an invariant break", async () => {
@@ -129,10 +125,7 @@ describe("reading an organization's time zone", () => {
       sql`UPDATE organization_settings SET time_zone = 'Mars/Olympus_Mons' WHERE organization_id = ${ORGANIZATIONS.germanDefault}`,
     );
     // bun-types declares `.rejects.toThrow` as void; capture the rejection.
-    const failure = await readOrganizationTimeZone(
-      reader,
-      ORGANIZATIONS.germanDefault,
-    ).then(
+    const failure = await readZone(ORGANIZATIONS.germanDefault).then(
       () => null,
       (error: unknown) => error,
     );

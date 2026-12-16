@@ -23,14 +23,12 @@ import { readFailureBrand } from "@stll/errors";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   chatMessages,
   chatThreadCompactions,
   chatThreads,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
 import * as captureModule from "@/api/lib/analytics/capture";
@@ -47,6 +45,7 @@ import type {
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -68,7 +67,7 @@ const withTestStoredContentEgress = async <T>({
   work: () => Promise<T>;
 }): Promise<Result<T, never>> => Result.ok(await work());
 const compactChatThreads = createChatThreadCompactor({
-  database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+  database: applicationRoleDatabase(testDb),
   withStoredContentEgress: withTestStoredContentEgress,
 });
 
@@ -403,7 +402,7 @@ describe("chat thread compactor", () => {
       beforeDispatchAuthorization: async () => {
         await testDb.delete(member).where(eq(member.id, ids.memberA1org));
       },
-      database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+      database: applicationRoleDatabase(testDb),
       withStoredContentEgress: withTestStoredContentEgress,
     });
 
@@ -429,7 +428,7 @@ describe("chat thread compactor", () => {
           .delete(workspaceMembers)
           .where(eq(workspaceMembers.id, ids.memberA1wsA2));
       },
-      database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+      database: applicationRoleDatabase(testDb),
       withStoredContentEgress: withTestStoredContentEgress,
     });
 
@@ -453,7 +452,7 @@ describe("chat thread compactor", () => {
       beforeDispatchAuthorization: async () => {
         await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
       },
-      database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+      database: applicationRoleDatabase(testDb),
       withStoredContentEgress: withTestStoredContentEgress,
     });
 
@@ -518,7 +517,7 @@ describe("chat thread compactor", () => {
     // signal has fired.
     const task = createChatThreadCompactor({
       compactionTimeoutMs: 20,
-      database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+      database: applicationRoleDatabase(testDb),
       withStoredContentEgress: async ({ signal, work }) => {
         const value = await work();
         signal.throwIfAborted();
@@ -552,7 +551,7 @@ describe("chat thread compactor", () => {
     // Like the dedicated connection, the fence refuses to return once its
     // signal has fired.
     const task = createChatThreadCompactor({
-      database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+      database: applicationRoleDatabase(testDb),
       withStoredContentEgress: async ({ signal, work }) => {
         const value = await work();
         signal.throwIfAborted();

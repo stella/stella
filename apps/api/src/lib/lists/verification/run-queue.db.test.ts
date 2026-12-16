@@ -9,7 +9,6 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   auditLogs,
   entities,
@@ -21,7 +20,6 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -49,6 +47,7 @@ import type { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-genera
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getTestDb,
   releaseTestDb,
@@ -237,7 +236,7 @@ const actorFor = (
   createRootRunActor(
     { organizationId, userId, workspaceId, runId },
     brandPersistedListVerificationRunId,
-    asTestRaw<RlsDatabase<Transaction>>(database),
+    applicationRoleDatabase(database),
   );
 const readRun = async (id: SafeId<"legalListVerificationRun">) =>
   (

@@ -14,9 +14,8 @@ import { eq, sql } from "drizzle-orm";
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { dbClock } from "@stll/test-kit/db";
 
-import type { rootDb, Transaction } from "@/api/db/root";
+import type { rootDb } from "@/api/db/root";
 import { documentProcessingRuns, extractedContent } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -30,6 +29,7 @@ import {
   skipDeadlineScan,
 } from "@/api/lib/scouts/document-deadlines";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -361,7 +361,7 @@ test("a period refusal inside the scout run skips the scan until the period ends
   try {
     await runDocumentDeadlineScout({
       db: asTestRaw<typeof rootDb>(testDb),
-      database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+      database: applicationRoleDatabase(testDb),
       sourceRunId: runId,
       // The member's period is exhausted: admission refuses the scan before
       // any model call.

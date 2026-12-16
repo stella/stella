@@ -20,7 +20,6 @@ import { readFileSync } from "node:fs";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { SETTING_ORGANIZATION_ID } from "@/api/db/rls";
-import type { Transaction } from "@/api/db/root";
 import {
   chatThreads,
   clauses,
@@ -51,7 +50,6 @@ import {
   timeEntries,
   workspaces,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { createContactHandler } from "@/api/handlers/contacts/create";
 import { createWorkspaceHandler } from "@/api/handlers/workspaces/create";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
@@ -102,7 +100,10 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -201,7 +202,7 @@ const config = (
     ...overrides,
   }) ?? panic("Expected a complete review configuration");
 
-const rlsDatabase = () => asTestRaw<RlsDatabase<Transaction>>(testDb);
+const rlsDatabase = () => applicationRoleDatabase(testDb);
 const ownerDb = () => asTestRaw<SchedulerDb>(testDb);
 
 const actorFor = (

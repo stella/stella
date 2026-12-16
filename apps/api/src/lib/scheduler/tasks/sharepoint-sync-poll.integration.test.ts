@@ -31,7 +31,6 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member as organizationMembers } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   auditLogs,
   desktopEditSessions,
@@ -42,7 +41,6 @@ import {
   sharepointFileLinks,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { recordUnchangedLinkedCopy } from "@/api/handlers/sharepoint/file-links";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -76,7 +74,10 @@ import {
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -100,7 +101,7 @@ testState.beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   poll = createSharepointSyncPollTask({
-    database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+    database: applicationRoleDatabase(testDb),
     // A run that takes no time, so a delay counts from the claim exactly.
     clock: () => 0,
   });
@@ -986,7 +987,7 @@ describe("checks that miss", () => {
       },
     });
     const faultyPoll = createSharepointSyncPollTask({
-      database: asTestRaw<RlsDatabase<Transaction>>(faulty),
+      database: applicationRoleDatabase(faulty),
       clock: () => 0,
     });
     const runFaulty = async (due: Date) => {

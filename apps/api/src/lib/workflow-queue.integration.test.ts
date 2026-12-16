@@ -25,14 +25,12 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   extractionRuns as extractionRunsTable,
   fields,
   properties,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import * as aiConfigLoader from "@/api/lib/ai-config-loader";
 import { createSafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
@@ -52,6 +50,7 @@ import * as stragglerCatchUp from "@/api/lib/workflow/straggler-catchup";
 import type { StragglerRunStarter } from "@/api/lib/workflow/straggler-catchup";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -60,7 +59,7 @@ import {
 setDefaultTimeout(120_000);
 
 const { testDb, ids } = await getRlsFixture();
-const database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+const database = applicationRoleDatabase(testDb);
 const extractionRuns = createExtractionRunStore(
   asTestRaw<ExtractionRunDb>(testDb),
 );

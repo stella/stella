@@ -23,9 +23,7 @@ import { eq } from "drizzle-orm";
 import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { legalListVerificationRuns, workspaceMembers } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import * as documentText from "@/api/lib/lists/verification/document-text";
@@ -33,7 +31,7 @@ import { processListVerificationRun } from "@/api/lib/lists/verification/run-que
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedListVerificationRunId } from "@/api/lib/safe-id-boundaries";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -45,7 +43,7 @@ setDefaultTimeout(120_000);
 
 const { testDb, ids } = await getRlsFixture();
 
-const database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+const database = applicationRoleDatabase(testDb);
 
 const originalOrganizationMember = (
   await testDb

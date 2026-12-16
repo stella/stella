@@ -10,7 +10,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   legalListClaimReviewEvents,
@@ -29,6 +28,7 @@ import type {
 } from "@/api/lib/lists/verification/contract";
 import { readVerificationRun } from "@/api/lib/lists/verification/read-run";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -98,11 +98,9 @@ const claim = (
 };
 
 const readAssertedDates = async () => {
-  const run = await readVerificationRun({
-    tx: asTestRaw<Pick<Transaction, "select">>(testDb),
-    workspaceId,
-    runId,
-  });
+  const run = await transactionScopedDb(testDb)(
+    async (tx) => await readVerificationRun({ tx, workspaceId, runId }),
+  );
   return new Map(
     (run?.claims ?? []).map((read) => [read.id, read.assertedOn] as const),
   );

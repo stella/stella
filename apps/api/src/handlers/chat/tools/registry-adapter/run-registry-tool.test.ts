@@ -18,7 +18,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import { buildMcpContextFromChat } from "./mcp-chat-context";
@@ -33,8 +33,9 @@ const OTHER_WS_UUID = "4e919658-a448-5354-8e3a-e99911214d2c";
 const DOCUMENT_UUID = "7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f01";
 
 /** A scopedDb whose select chain resolves to the seeded matter rows. */
-const selectScopedDb = (rows: readonly unknown[]): ScopedDb =>
-  asTestRaw<ScopedDb>(async (run: (tx: unknown) => unknown) => {
+const selectScopedDb =
+  (rows: readonly unknown[]): ScopedDb =>
+  async (run) => {
     const builder = {
       select: () => builder,
       from: () => builder,
@@ -42,8 +43,8 @@ const selectScopedDb = (rows: readonly unknown[]): ScopedDb =>
       orderBy: () => builder,
       limit: async () => rows,
     };
-    return await run(builder);
-  });
+    return await run(transactionDouble(builder));
+  };
 
 /** One matter row, so a list read answers with a page rather than its
  *  empty-state guidance. */
@@ -344,9 +345,7 @@ describe("runRegistryReadTool", () => {
         searchDocuments: { findFirst: async () => undefined },
       },
     };
-    return asTestRaw<ScopedDb>(
-      async (run: (transaction: unknown) => unknown) => await run(tx),
-    );
+    return async (run) => await run(transactionDouble(tx));
   };
 
   const FIELD_UUID = "37286c24-6145-572e-ad27-15a1d4454d59";

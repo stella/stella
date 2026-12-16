@@ -18,6 +18,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -50,10 +51,7 @@ const stubScopedDb = (
       },
     },
   };
-  // SAFETY: test double — exposes only the surface list_templates touches.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-  return (async (run: (t: typeof tx) => unknown) =>
-    await run(tx)) as unknown as ScopedDb;
+  return async (run) => await run(transactionDouble(tx));
 };
 
 /** safeDb stub: the metering callbacks only touch it on a model step, which

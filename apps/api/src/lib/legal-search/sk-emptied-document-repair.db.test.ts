@@ -31,7 +31,7 @@ import {
 } from "@/api/lib/legal-search/sk-emptied-document-repair";
 import type { EmptiedDocumentRepairRow } from "@/api/lib/legal-search/sk-emptied-document-repair-command";
 import { runEmptiedDocumentRepair } from "@/api/lib/legal-search/sk-emptied-document-repair-command";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -154,12 +154,7 @@ const scanAll = async () =>
 
 beforeAll(async () => {
   testDb = await getTestDb();
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: TestDatabase) => Promise<unknown>) =>
-      await testDb.transaction(
-        async (tx) => await callback(asTestRaw<TestDatabase>(tx)),
-      ),
-  );
+  scopedDb = transactionScopedDb(testDb);
   const existing = await testDb.query.caseLawSources.findFirst({
     where: { adapterKey: { eq: ADAPTER_KEYS.SK_COURTS } },
     columns: { id: true },

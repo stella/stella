@@ -48,15 +48,15 @@ import {
   runScopedWorkInTransaction,
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -376,7 +376,7 @@ describe("explicit workspace ceiling vs pins and live membership", () => {
     // Even if serverValidatedWorkspaceIds carries an out-of-ceiling pin (wsA2),
     // explicit token attenuation restricts RLS strictly to tokenWorkspaceIds ([wsA1]).
     const { scopedDb, safeDb } = createMcpOperationDatabases(
-      asTestRaw<RlsDatabase<Transaction>>(testDb),
+      applicationRoleDatabase(testDb),
       {
         deadline: TRANSACTION_DEADLINE.request,
         organizationId: ids.orgA,
