@@ -20,9 +20,9 @@ const renderRefusal = (error: unknown, locale: keyof typeof catalogs) =>
   );
 
 describe("seller profile refusal alerts", () => {
-  for (const locale of ["en", "ar"] as const) {
+  describe.each(["en", "ar"])("%s", (locale) => {
     for (const status of [400, 404, 500] as const) {
-      test(`unclassified ${status} errors show a safe localized alert in ${locale}`, () => {
+      test(`unclassified ${status} errors show a safe localized alert`, () => {
         const markup = renderRefusal(
           new APIError({
             status,
@@ -42,7 +42,7 @@ describe("seller profile refusal alerts", () => {
       });
     }
 
-    test(`unknown thrown values use the localized fallback in ${locale}`, () => {
+    test("unknown thrown values use the localized fallback", () => {
       for (const error of [
         { message: RAW_MESSAGE, status: 400, code: "validation" },
         RAW_MESSAGE,
@@ -59,7 +59,7 @@ describe("seller profile refusal alerts", () => {
       }
     });
 
-    test(`recognized validation errors show the safe message without raw details in ${locale}`, () => {
+    test("recognized validation errors show the safe message without raw details", () => {
       const message = catalogs[locale].errors.api.validation;
       const markup = renderRefusal(
         new APIError({
@@ -75,5 +75,5 @@ describe("seller profile refusal alerts", () => {
       expect(markup).toContain(message);
       expect(markup).not.toContain("Private server details");
     });
-  }
+  });
 });

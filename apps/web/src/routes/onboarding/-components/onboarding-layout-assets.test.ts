@@ -11,8 +11,9 @@ const WEB_BRANDING_DIRECTORY = path.resolve(
 );
 
 describe("onboarding gradient assets", () => {
-  for (const theme of ["light", "dark"] as const) {
-    test(`${theme} gradient matches the landing source`, async () => {
+  test.each(["light", "dark"])(
+    "%s gradient matches the landing source",
+    async (theme) => {
       const landingGradient = await Bun.file(
         path.resolve(LANDING_GRADIENT_DIRECTORY, `hero-${theme}.svg`),
       ).text();
@@ -24,6 +25,6 @@ describe("onboarding gradient assets", () => {
       ).text();
 
       expect(onboardingGradient).toBe(landingGradient);
-    });
-  }
+    },
+  );
 });

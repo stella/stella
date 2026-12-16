@@ -30,8 +30,9 @@ const controlledPanelTag = (markup: string): string => {
 };
 
 describe("Inspector group disclosure", () => {
-  for (const locale of ["en", "ar"] as const) {
-    test(`${locale}: collapsing preserves the active document and exposes an accessible disclosure`, () => {
+  test.each(["en", "ar"])(
+    "%s: collapsing preserves the active document and exposes an accessible disclosure",
+    (locale) => {
       const store = useInspectorTabsStore.getState();
       store.openTask({
         taskId: "deadline",
@@ -107,6 +108,6 @@ describe("Inspector group disclosure", () => {
       expect(controlledPanelTag(expanded)).not.toContain('hidden=""');
       expect(expanded).toContain("Filing deadline");
       queryClient.clear();
-    });
-  }
+    },
+  );
 });
