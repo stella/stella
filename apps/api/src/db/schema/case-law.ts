@@ -59,7 +59,10 @@ import {
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
   storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
-import { CASE_LAW_PUBLISHED_FLAG_INDEXES } from "@/api/db/case-law-published-flag-indexes";
+import {
+  CASE_LAW_PUBLISHED_FLAG_INDEXES,
+  CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES,
+} from "@/api/db/case-law-published-flag-indexes";
 import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
@@ -1085,6 +1088,44 @@ const publishedFlagIndexes = (t: {
   ];
 };
 
+/** The public walks' indexes on `published`; see their declaration for each walk. */
+const publishedFlagWalkIndexes = (t: {
+  citationAuthority: PgColumn;
+  country: PgColumn;
+  court: PgColumn;
+  decisionDate: PgColumn;
+  decisionType: PgColumn;
+  id: PgColumn;
+  language: PgColumn;
+  published: PgColumn;
+  sourceRedistribution: PgColumn;
+}) => {
+  const dateKey = sql`coalesce(${t.decisionDate}, '-infinity'::date)`;
+  const listed = sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.allowed}'`)} AND ${t.published}`;
+  return [
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedDate.name)
+      .on(t.country, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedCourtDate.name)
+      .on(t.country, t.court, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedDecisionTypeDate.name)
+      .on(t.country, sql`lower(${t.decisionType})`, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedLanguageDate.name)
+      .on(t.country, t.language, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.countryAuthority.name)
+      .on(t.country, sql`${t.citationAuthority} DESC`, sql`${t.id} DESC`)
+      .where(sql`${t.published}`),
+  ];
+};
+
 /** The listing's walk for a decision type: one ordered range per folded type. */
 const listedDecisionTypeDateIndex = (
   t: PublishedCourtDateColumns & {
@@ -1824,6 +1865,7 @@ export const caseLawDecisions = p.pgTable(
     ...corpusSampleReaderDecisionPolicies(),
     listedDecisionTypeDateIndex(t),
     ...publishedFlagIndexes(t),
+    ...publishedFlagWalkIndexes(t),
   ],
 );
 

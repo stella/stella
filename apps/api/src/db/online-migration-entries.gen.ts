@@ -120,6 +120,7 @@ export { default as indexes_case_law_decisions_listed_date_idx } from "./online-
 export { default as indexes_case_law_decisions_live_legacy_raw_unpacked_idx } from "./online-migration-entries/indexes-case-law-decisions-live-legacy-raw-unpacked-idx";
 export { default as indexes_case_law_decisions_provision_scope_cursor_idx } from "./online-migration-entries/indexes-case-law-decisions-provision-scope-cursor-idx";
 export { default as indexes_case_law_decisions_published_flag_idx } from "./online-migration-entries/indexes-case-law-decisions-published-flag-idx";
+export { default as indexes_case_law_decisions_published_flag_walk_idx } from "./online-migration-entries/indexes-case-law-decisions-published-flag-walk-idx";
 export { default as indexes_case_law_decisions_republished_ruling_idx } from "./online-migration-entries/indexes-case-law-decisions-republished-ruling-idx";
 export { default as indexes_case_law_decisions_search_candidate_published_idx } from "./online-migration-entries/indexes-case-law-decisions-search-candidate-published-idx";
 export { default as indexes_case_law_decisions_shared_rule_epoch_idx } from "./online-migration-entries/indexes-case-law-decisions-shared-rule-epoch-idx";

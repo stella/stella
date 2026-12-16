@@ -962,6 +962,43 @@
     ]
   },
   {
+    "id": "indexes-case-law-decisions-published-flag-walk-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_court_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, court, COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_decision_type_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, lower((decision_type)::text), COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_language_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language, COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_authority_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, citation_authority DESC, id DESC) WHERE published"
+      }
+    ]
+  },
+  {
     "id": "indexes-case-law-decisions-republished-ruling-idx",
     "lifecycle": "finalized",
     "type": "indexes",
