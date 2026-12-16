@@ -20,7 +20,7 @@ type RedirectDocumentOptions = {
  * The document a canonical redirect resolves its fragment against (see
  * `anchorAfterResolution`). A page read carries the decision's head, and
  * reasons absorbed into a long judgment can sit past it, so a redirect that
- * must find them reads the whole decision. Only a redirect does: it renders
+ * must find them reads the whole decision. Only that redirect does: it renders
  * nothing, so the whole read never reaches a server render.
  */
 export const redirectDocumentAst = async ({
@@ -30,7 +30,7 @@ export const redirectDocumentAst = async ({
 }: RedirectDocumentOptions): Promise<unknown> => {
   if (
     decision.documentWindow.kind === DOCUMENT_WINDOW_KIND.whole ||
-    decision.resolution.type === DECISION_READ_RESOLUTION.DIRECT
+    decision.resolution.type !== DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
   ) {
     return decision.documentAst;
   }

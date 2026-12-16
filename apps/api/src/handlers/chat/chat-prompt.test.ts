@@ -668,6 +668,7 @@ describe("active decision section", () => {
                       descriptor: null,
                       published: true,
                       absorption: null,
+                      canonicalId: DECISION_ID,
                     },
                   ],
                 }),

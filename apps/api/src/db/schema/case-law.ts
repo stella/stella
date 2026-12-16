@@ -2195,6 +2195,8 @@ export const caseLawDecisionAliases = p.pgTable(
       sql`${t.retiredDecisionId} <> ${t.canonicalDecisionId}`,
     ),
     ...caseLawIngestionOnlyPolicies(),
+    // A public read of a retired decision follows its alias.
+    ...publicLawReaderPolicies(),
     // case_law_decision_reject_retired_uuid reads aliases during owner decision INSERT/UPDATE.
     p.pgPolicy("case_law_decision_aliases_owner", {
       for: "all",

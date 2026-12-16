@@ -561,10 +561,10 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     collected: "required",
     checked_at: "required",
   },
-  // Accept the future reader grant before a later release grants and reads it.
+  // Where a retired decision's canonical copy is; the public gate follows it.
   case_law_decision_aliases: {
-    retired_decision_id: "permitted",
-    canonical_decision_id: "permitted",
+    retired_decision_id: "required",
+    canonical_decision_id: "required",
   },
   // Where an earlier document's anchor went; the redirect read answers from it.
   case_law_decision_anchor_redirects: {

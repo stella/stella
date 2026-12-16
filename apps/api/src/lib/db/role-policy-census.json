@@ -1721,6 +1721,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_decision_aliases",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "case_law_decision_anchor_redirects",
     "policy": "case_law_global_access",
     "command": "SELECT",

@@ -22,6 +22,9 @@ type AnchorAfterResolutionOptions = {
  * carry there, or the reasons' first block when that block is not there. A
  * judgment whose document has no blocks (text only) has no such anchor, so
  * none is named rather than one the reader cannot find.
+ *
+ * An address naming a retired copy opens the decision at its start: the same
+ * anchor can name another passage in the canonical copy's document.
  */
 export const anchorAfterResolution = ({
   resolution,
@@ -51,6 +54,8 @@ export const anchorAfterResolution = ({
         ? named
         : inReasons.at(0);
     }
+    case DECISION_READ_RESOLUTION.RETIRED_COPY:
+      return undefined;
     default: {
       resolution satisfies never;
       return panic(`Unhandled decision resolution: ${String(resolution)}`);

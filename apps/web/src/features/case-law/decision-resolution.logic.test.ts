@@ -40,6 +40,19 @@ describe("anchorAfterResolution", () => {
     ).toBe("p-7");
   });
 
+  test("a retired copy's anchor is dropped, even where the decision has one of that name", () => {
+    expect(
+      anchorAfterResolution({
+        resolution: {
+          type: DECISION_READ_RESOLUTION.RETIRED_COPY,
+          retiredDecisionId: "00000000-0000-4000-8000-000000000004",
+        },
+        documentAst: JUDGMENT_AST,
+        anchorId: "p-1",
+      }),
+    ).toBeUndefined();
+  });
+
   test("an anchor into the absorbed reasons lands on the same block", () => {
     expect(
       anchorAfterResolution({

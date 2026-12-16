@@ -6,12 +6,17 @@
  * that part, the part's standalone row is absorbed into it, and a read of the
  * old id or slug returns the ruling with this resolution, so a client can
  * move to the ruling's address and to the part inside it.
+ *
+ * One decision can also be stored twice. One copy is then the decision's own
+ * address, and a read of the other copy's id or slug returns that one.
  */
 export const DECISION_READ_RESOLUTION = {
   /** The address names the returned decision itself. */
   DIRECT: "direct",
   /** The address names a supplement absorbed into the returned decision. */
   ABSORBED_SUPPLEMENT: "absorbed-supplement",
+  /** The address names a copy retired in favour of the returned decision. */
+  RETIRED_COPY: "retired-copy",
 } as const;
 
 export type DecisionReadResolution<TDecisionId extends string = string> =
@@ -26,4 +31,12 @@ export type DecisionReadResolution<TDecisionId extends string = string> =
        * same block.
        */
       anchorPrefix: string;
+    }
+  | {
+      type: typeof DECISION_READ_RESOLUTION.RETIRED_COPY;
+      /**
+       * The copy the address named. Its document is its own, so an anchor
+       * into it names nothing in the returned decision's document.
+       */
+      retiredDecisionId: TDecisionId;
     };

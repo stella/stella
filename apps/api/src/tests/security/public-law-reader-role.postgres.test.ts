@@ -27,6 +27,7 @@ import {
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { readGatedDecisionRow } from "@/api/tests/security/gated-decision-row";
 import {
   cleanUpSearchCensus,
   expectedSearchCensus,
@@ -361,27 +362,36 @@ if (!databaseUrl || !runPostgresTests) {
       }
     });
 
-    test("the request role resolves a published decision through its subject view", async () => {
+    test("the reader resolves a published decision through its subject view, which the request role reads too", async () => {
       await withSearchCensus(databaseUrl, async ({ decisionId }) => {
         await withClient(databaseUrl, async (database) => {
-          const requestDb = asTestRaw<CaseLawPublicReadDb>(
-            async <T>(
-              fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-            ): Promise<T> =>
-              await database.transaction(async (tx) => {
-                await tx.execute(
-                  sql`SET LOCAL ROLE ${sql.identifier(stella.name)}`,
-                );
-                return await fn(tx);
-              }),
+          const roleDb = (role: string): CaseLawPublicReadDb =>
+            asTestRaw<CaseLawPublicReadDb>(
+              async <T>(
+                fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+              ): Promise<T> =>
+                await database.transaction(async (tx) => {
+                  await tx.execute(sql`SET LOCAL ROLE ${sql.identifier(role)}`);
+                  return await fn(tx);
+                }),
+            );
+          expect(
+            await withRedistributableSubject(
+              roleDb(READER_ROLE),
+              "pages",
+              { kind: "id", id: decisionId },
+              async ({ id }) => id,
+            ),
+          ).toBe(decisionId);
+          const asRequestRole = await roleDb(stella.name)(
+            async (tx) => await readGatedDecisionRow(tx, decisionId),
           );
-          const resolvedId = await withRedistributableSubject(
-            requestDb,
-            "pages",
-            { kind: "id", id: decisionId },
-            async ({ id }) => id,
+          expect(asRequestRole).toMatchObject([
+            { id: decisionId, published: true },
+          ]);
+          expect(asRequestRole).toEqual(
+            await readGatedDecisionRow(database, decisionId),
           );
-          expect(resolvedId).toBe(decisionId);
         });
       });
     });

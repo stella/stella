@@ -55,6 +55,7 @@ import {
   listStatuteSitemapStatutesHandler,
 } from "@/api/handlers/legislation/sitemap";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -103,6 +104,7 @@ import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
 import type { PublicLawSharedQuery } from "@/api/lib/public-law-shared-query";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { readGatedDecisionRow } from "@/api/tests/security/gated-decision-row";
 import {
   cleanUpSearchCensus,
   expectedSearchCensus,
@@ -288,13 +290,33 @@ const caseLawReaderDb = (): CaseLawPublicReadDb => {
   return readDb as unknown as CaseLawPublicReadDb;
 };
 
-const caseLawApplicationDb = asTestRaw<CaseLawPublicReadDb>(
-  async <T>(fn: (tx: CaseLawPublicReadTransaction) => Promise<T>): Promise<T> =>
-    await testDb.transaction(async (tx) => {
-      await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(stella.name)}`));
-      return await fn(asTestRaw<CaseLawPublicReadTransaction>(tx));
-    }),
-);
+/** A request transaction: the application role, which is not the reader. */
+const asApplication = async <T>(
+  fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+): Promise<T> =>
+  await testDb.transaction(async (tx) => {
+    await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(stella.name)}`));
+    return await fn(asTestRaw<CaseLawPublicReadTransaction>(tx));
+  });
+
+/** Where a role sees one decision: each of the two decision views. */
+const decisionViewsHolding = async (
+  tx: CaseLawPublicReadTransaction,
+  decisionId: SafeId<"caseLawDecision">,
+) => {
+  const published = await tx
+    .select({ id: publishedCaseLawDecisions.id })
+    .from(publishedCaseLawDecisions)
+    .where(eq(publishedCaseLawDecisions.id, decisionId));
+  const unredacted = await tx
+    .select({ id: unredactedCaseLawDecisions.id })
+    .from(unredactedCaseLawDecisions)
+    .where(eq(unredactedCaseLawDecisions.id, decisionId));
+  return {
+    published: published.map(({ id }) => id),
+    unredacted: unredacted.map(({ id }) => id),
+  };
+};
 
 /**
  * The configuration search headlines are cut with. Migrations create it; the
@@ -372,21 +394,23 @@ afterAll(async () => {
 });
 
 describe("public-law reader role", () => {
-  test("request subject reads both decision views with committed application grants", async () => {
+  test("the gated reader and the application role read both decision views with committed grants", async () => {
     const decisionId = createSafeId<"caseLawDecision">();
     const sourceId = createSafeId<"caseLawSource">();
 
     try {
+      const descriptor = {
+        allowsDerivedAi: true,
+        allowsRedistribution: true,
+        attribution: null,
+        license: "permitted-redistribution",
+      } as const;
+      const metadata = { probe: "read as the application role" };
       await testDb.insert(caseLawSources).values({
         id: sourceId,
         adapterKey: `decision-view-role-${sourceId}`,
         name: "Decision view role test",
-        descriptor: {
-          allowsDerivedAi: true,
-          allowsRedistribution: true,
-          attribution: null,
-          license: "permitted-redistribution",
-        },
+        descriptor,
       });
       await testDb.insert(caseLawDecisions).values({
         id: decisionId,
@@ -395,31 +419,36 @@ describe("public-law reader role", () => {
         court: "Test Court",
         country: "CZE",
         language: "cs",
+        metadata,
       });
-      const reads = await withRedistributableSubject(
-        caseLawApplicationDb,
-        "pages",
-        { kind: "id", id: decisionId },
-        async ({ tx }) => {
-          const published = await tx
-            .select({ id: publishedCaseLawDecisions.id })
-            .from(publishedCaseLawDecisions)
-            .where(eq(publishedCaseLawDecisions.id, decisionId));
-          const unredacted = await tx
-            .select({ id: unredactedCaseLawDecisions.id })
-            .from(unredactedCaseLawDecisions)
-            .where(eq(unredactedCaseLawDecisions.id, decisionId));
-          return {
-            published: published.map(({ id }) => id),
-            unredacted: unredacted.map(({ id }) => id),
-          };
+      const bothViews = { published: [decisionId], unredacted: [decisionId] };
+      expect(
+        await withRedistributableSubject(
+          caseLawReaderDb(),
+          "pages",
+          { kind: "id", id: decisionId },
+          async ({ id, tx }) => await decisionViewsHolding(tx, id),
+        ),
+      ).toEqual(bothViews);
+      expect(
+        await asApplication(
+          async (tx) => await decisionViewsHolding(tx, decisionId),
+        ),
+      ).toEqual(bothViews);
+      expect(
+        await asApplication(
+          async (tx) => await readGatedDecisionRow(tx, decisionId),
+        ),
+      ).toEqual([
+        {
+          id: decisionId,
+          country: "CZE",
+          sourceId,
+          metadata,
+          published: true,
+          descriptor,
         },
-      );
-
-      expect(reads).toEqual({
-        published: [decisionId],
-        unredacted: [decisionId],
-      });
+      ]);
     } finally {
       await testDb
         .delete(caseLawDecisions)

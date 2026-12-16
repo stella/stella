@@ -34,7 +34,10 @@ import {
   metadataWithDecisionAbsorption,
   supplementAnchorPrefix,
 } from "@/api/lib/case-law/decision-absorption";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  withRedistributableDecisions,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
@@ -634,6 +637,192 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
+/** A published decision retired into `canonicalId` by an alias. */
+const insertRetiredCopy = async (
+  slug: string,
+  canonicalId: SafeId<"caseLawDecision">,
+  sourceId = openSourceId,
+): Promise<SafeId<"caseLawDecision">> => {
+  const db = drizzle({ client });
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    caseNumber: slug,
+    country: "CZE",
+    court: "Court",
+    id,
+    language: "cs",
+    slug,
+    sourceId,
+  });
+  await db
+    .insert(caseLawDecisionAliases)
+    .values({ retiredDecisionId: id, canonicalDecisionId: canonicalId });
+  return id;
+};
+
+const insertDecision = async (
+  slug: string,
+  values: Partial<typeof caseLawDecisions.$inferInsert> = {},
+): Promise<SafeId<"caseLawDecision">> => {
+  const id = createSafeId<"caseLawDecision">();
+  await drizzle({ client })
+    .insert(caseLawDecisions)
+    .values({
+      caseNumber: slug,
+      country: "CZE",
+      court: "Court",
+      id,
+      language: "cs",
+      slug,
+      sourceId: openSourceId,
+      ...values,
+    });
+  return id;
+};
+
+test("a retired copy's id and slug reach its canonical copy", async () => {
+  const retiredId = await insertRetiredCopy("retired-copy", openId);
+  const resolution = {
+    type: DECISION_READ_RESOLUTION.RETIRED_COPY,
+    retiredDecisionId: retiredId,
+  };
+
+  for (const path of [`/d/${retiredId}`, "/s/retired-copy?country=CZE"]) {
+    const response = await get(path);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      reached: openId,
+      readOnHandle: 0,
+      resolution,
+    });
+  }
+
+  const read = await withRedistributableSubject(
+    caseLawDb,
+    "pages",
+    { kind: "id", id: retiredId },
+    async (subject) =>
+      await readDecisionHandler({
+        subject,
+        readCourtWeights: async () => await Promise.resolve(new Map()),
+      }),
+  );
+  expect(read).toMatchObject({ id: openId, caseNumber: "open", resolution });
+});
+
+test("a retired copy answers for itself again once its alias is gone", async () => {
+  const retiredId = await insertRetiredCopy("retired-then-back", openId);
+  const response = await get(`/d/${retiredId}`);
+  expect(await response.json()).toMatchObject({ reached: openId });
+
+  await drizzle({ client })
+    .delete(caseLawDecisionAliases)
+    .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredId));
+
+  expect(await (await get(`/d/${retiredId}`)).json()).toMatchObject({
+    reached: retiredId,
+    resolution: { type: DECISION_READ_RESOLUTION.DIRECT },
+  });
+});
+
+/** Every state that takes a stored decision off the public surface. */
+const UNAVAILABLE_STATES = [
+  { state: "restricted", change: () => ({ sourceId: closedSourceId }) },
+  { state: "unlisted", change: () => ({ country: "XAA" }) },
+  {
+    state: "listing-only",
+    change: () => ({
+      metadata: metadataMarkedListingOnly(caseLawDecisions.metadata),
+    }),
+  },
+  {
+    state: "erased",
+    change: () => ({ redactedAt: new Date("2026-10-11T12:00:00.000Z") }),
+  },
+];
+
+test.each(UNAVAILABLE_STATES)(
+  "a retired copy of a decision that is $state answers as that decision does",
+  async ({ state, change }) => {
+    const canonicalSlug = `canonical-${state}`;
+    const retiredSlug = `retired-into-${state}`;
+    const canonicalId = await insertDecision(canonicalSlug);
+    const retiredId = await insertRetiredCopy(retiredSlug, canonicalId);
+    const answerTo = async (path: string) => {
+      const response = await get(path);
+      return { status: response.status, body: await response.json() };
+    };
+    const addresses = [
+      { retired: `/d/${retiredId}`, canonical: `/d/${canonicalId}` },
+      {
+        retired: `/s/${retiredSlug}?country=CZE`,
+        canonical: `/s/${canonicalSlug}?country=CZE`,
+      },
+    ];
+    for (const { retired } of addresses) {
+      expect(await answerTo(retired)).toMatchObject({
+        status: 200,
+        body: { reached: canonicalId },
+      });
+    }
+
+    await drizzle({ client })
+      .update(caseLawDecisions)
+      .set(change())
+      .where(eq(caseLawDecisions.id, canonicalId));
+
+    for (const { retired, canonical } of addresses) {
+      const answer = await answerTo(retired);
+      expect(answer).toEqual(await answerTo(canonical));
+      expect(answer).toEqual({
+        status: 404,
+        body: { message: "Decision not found" },
+      });
+    }
+  },
+);
+
+test("an erased retired copy is not found, though its alias still names it", async () => {
+  const retiredId = await insertRetiredCopy("retired-erased", openId);
+  await drizzle({ client })
+    .update(caseLawDecisions)
+    .set({ redactedAt: new Date("2026-10-11T12:00:00.000Z") })
+    .where(eq(caseLawDecisions.id, retiredId));
+
+  for (const path of [`/d/${retiredId}`, "/s/retired-erased?country=CZE"]) {
+    expect((await get(path)).status).toBe(404);
+  }
+});
+
+test("reasons absorbed into a retired judgment reach its canonical copy", async () => {
+  const retiredJudgment = await insertRetiredCopy("retired-judgment", openId);
+  const absorbedId = await insertAbsorbedRow({
+    slug: "reasons-of-retired",
+    sourceDocumentId: "syn-reasons-of-retired",
+    judgmentId: retiredJudgment,
+  });
+
+  expect(await (await get(`/d/${absorbedId}`)).json()).toMatchObject({
+    reached: openId,
+    resolution: {
+      type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
+      absorbedDecisionId: absorbedId,
+    },
+  });
+});
+
+test("a batch read gives a retired copy no subject", async () => {
+  const retiredId = await insertRetiredCopy("retired-in-batch", openId);
+  expect(
+    await withRedistributableDecisions(
+      caseLawDb,
+      "pages",
+      [retiredId, openId],
+      async (subjects) => await Promise.resolve(subjects.map(({ id }) => id)),
+    ),
+  ).toEqual([openId]);
+});
+
 test(
   "alias writes flatten chains, preserve retries, and refuse cycles, conflicts and stale targets",
   async () => {
@@ -792,7 +981,7 @@ test(
 );
 
 test(
-  "only ingestion can register aliases; request and public-reader roles cannot access them",
+  "only ingestion can register aliases; the public reader reads where they point, the request role nothing",
   async () => {
     const db = drizzle({ client });
     const retiredId = createSafeId<"caseLawDecision">();
@@ -810,17 +999,25 @@ test(
         .insert(caseLawDecisionAliases)
         .values({ retiredDecisionId: retiredId, canonicalDecisionId: openId });
     });
-    for (const role of ["stella", "stella_public_law_reader"]) {
-      expect(
-        await rejectionOf(
-          db.transaction(async (tx) => {
-            await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
-            await tx
-              .select({ id: caseLawDecisionAliases.retiredDecisionId })
-              .from(caseLawDecisionAliases);
-          }),
-        ),
-      ).toMatchObject({
+    const readAliasAs = async (
+      role: "stella" | "stella_public_law_reader",
+      column: "canonicalDecisionId" | "createdAt",
+    ) =>
+      await db.transaction(async (tx) => {
+        await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
+        return await tx
+          .select({ value: caseLawDecisionAliases[column] })
+          .from(caseLawDecisionAliases)
+          .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredId));
+      });
+    expect(
+      await readAliasAs("stella_public_law_reader", "canonicalDecisionId"),
+    ).toEqual([{ value: openId }]);
+    for (const refused of [
+      readAliasAs("stella", "canonicalDecisionId"),
+      readAliasAs("stella_public_law_reader", "createdAt"),
+    ]) {
+      expect(await rejectionOf(refused)).toMatchObject({
         cause: { message: expect.stringContaining("permission denied") },
       });
     }
