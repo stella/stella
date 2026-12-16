@@ -375,18 +375,27 @@ test.describe("lockless DOCX collaboration", () => {
       await expect(page.getByText("Version created").first()).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
       });
-      await expect
-        .poll(async () => await readDocumentText(rejoinedPage))
-        .toContain(secondToken);
       const secondFileField = await currentFile();
       expect(secondFileField.id).not.toBe(publishedFileField.id);
       const secondPublication = await publishedText(secondFileField.id);
-      expect(secondPublication).toBe(await readDocumentText(page));
+      expect(secondPublication.split(onlineToken)).toHaveLength(2);
+      expect(secondPublication.split(secondToken)).toHaveLength(2);
       // A caret can land inside an earlier edit. Undo only the two insertions
       // and require every character of the pre-disconnect document to survive.
       expect(
         secondPublication.replace(secondToken, "").replace(onlineToken, ""),
       ).toBe(beforeDisconnect);
+      // The publisher and its peer can render the new version at different times.
+      await expect
+        .poll(
+          async () =>
+            Promise.all([
+              readDocumentText(page),
+              readDocumentText(rejoinedPage),
+            ]),
+          { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+        )
+        .toEqual([secondPublication, secondPublication]);
     } finally {
       stopTrackingCollaborator();
     }
