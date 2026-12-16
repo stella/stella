@@ -49,8 +49,11 @@ const SEARCH_BUDGET_MS = 8000;
 const SEARCH_CASE_LAW_RESPONSE_DEADLINE_MS = 20_000;
 const SEARCH_LEGISLATION_RESPONSE_DEADLINE_MS = 20_000;
 
-/** The OpenAI-compatible search, which reads both public corpora. */
-const COMPAT_SEARCH_BUDGET_MS = 30_000;
+/**
+ * The OpenAI-compatible search: the caller's matters, then both public
+ * corpora, answered inside the call like the corpus searches.
+ */
+const COMPAT_SEARCH_BUDGET_MS = 25_000;
 
 /**
  * The tools whose work is long by design. Every other key gets the default,
@@ -85,7 +88,7 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
   search: {
     budgetMs: COMPAT_SEARCH_BUDGET_MS,
     reason:
-      "Searches case law and legislation for the OpenAI-compatible search surface in one call. A deadline yields a truncated page and a retry cursor.",
+      "Searches the caller's matters, then case law and legislation, for the OpenAI-compatible search surface in one call. Past the deadline it answers public_read_timeout with a hint to narrow the search.",
   },
   search_case_law: {
     budgetMs: SEARCH_CASE_LAW_RESPONSE_DEADLINE_MS,

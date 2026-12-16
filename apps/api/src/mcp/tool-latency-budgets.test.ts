@@ -59,6 +59,21 @@ describe("MCP tool latency budgets", () => {
     ).toBe(true);
   });
 
+  test("fails a compatibility search that runs past its 25 s deadline", () => {
+    expect(
+      judgeMcpToolLatency({ toolName: "search", elapsedMs: 25_500 }),
+    ).toEqual({
+      toolName: "search",
+      elapsedMs: 25_500,
+      budgetMs: 25_000,
+      overBudget: true,
+    });
+    // It answers inside the call: no cursor resumes a search past it.
+    expect(MCP_TOOL_LATENCY_BUDGET_OVERRIDES.search.reason).not.toMatch(
+      /cursor/iu,
+    );
+  });
+
   test("treats a call at its budget as within it", () => {
     expect(
       judgeMcpToolLatency({ toolName: "list_tasks", elapsedMs: 2000 })
