@@ -1,3 +1,4 @@
+import { CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT } from "../case-law-reconciliation-item-status-constraint-validation";
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
@@ -5,10 +6,5 @@ export default {
   introducedBy: "20261216001557_case_law_reconciliation_owed_items",
   lifecycle: "pending",
   type: "constraints",
-  values: [
-    {
-      tableName: "case_law_reconciliation_items",
-      constraintName: "case_law_reconciliation_items_status_values",
-    },
-  ],
+  values: [CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT],
 } satisfies OnlineMigrationEntry;
