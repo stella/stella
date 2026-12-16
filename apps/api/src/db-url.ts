@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import { DATABASE_COMPONENT_KEYS } from "./db-components";
 import { APPLICATION_RLS_ROLE_NAME } from "./db/role-names";
@@ -183,17 +184,22 @@ export const authenticationPoolSettings = ({
       "Authentication database settings must be configured together",
     );
   }
-  if (
-    !total ||
-    !/^[1-9]\d*$/u.test(total) ||
-    !Number.isSafeInteger(Number(total)) ||
-    Number(total) < 6
-  ) {
+  const budget = v.safeParse(
+    v.pipe(
+      v.string(),
+      v.digits(),
+      v.toNumber(),
+      v.safeInteger(),
+      v.minValue(6),
+    ),
+    total,
+  );
+  if (!budget.success) {
     return panic(
       "Authentication database requires a root pool budget of at least six",
     );
   }
-  return { DATABASE_ROOT_POOL_MAX: String(Number(total) - 2) };
+  return { DATABASE_ROOT_POOL_MAX: String(budget.output - 2) };
 };
 
 export const authenticationDatabaseUrl = (base: string, password: string) => {
