@@ -1359,7 +1359,7 @@ export const processDocumentProcessingRun = async (
   const leased =
     envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased";
   if (leased && dependencies.publishGeneration !== undefined) {
-    return panic("Assigned readers cannot publish");
+    panic("Assigned readers cannot publish");
   }
   const dispatch = await withAggregateTransaction(database, async (tx) => {
     if (dependencies.publishGeneration !== undefined) {
