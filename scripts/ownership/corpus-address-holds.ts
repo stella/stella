@@ -7,7 +7,8 @@ export default {
   summary:
     "A delete request can be applied after its sender gave up on it, so a pack is held from before the first request until " +
     "none can still land and the object is confirmed absent. Every writer asks the owner under the address lock before it " +
-    "uploads a pack or points a row into one.",
+    "uploads a pack or points a row into one. Raw addresses are copied without asking, so a remover leaves a pack with " +
+    "raw members alone.",
   enforcement: {
     kind: "import",
     specifiers: ["@/api/db/schema", "@/api/db/schema/corpus-address-holds"],
