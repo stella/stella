@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseDevQuickStartAttempt } from "./dev-quick-start-storage";
+import {
+  ATTEMPT_EMAIL_MAX_LENGTH,
+  ATTEMPT_FIELD_MAX_LENGTH,
+  parseDevQuickStartAttempt,
+} from "./dev-quick-start-storage";
 import { DEV_QUICK_START_PHASE } from "./dev-quick-start.logic";
 
 const STORED_ATTEMPT = {
@@ -20,6 +24,27 @@ describe("parseDevQuickStartAttempt", () => {
       STORED_ATTEMPT,
     );
   });
+
+  test.each([...Object.keys(STORED_ATTEMPT.identity), "organizationId"])(
+    "preserves stored field bounds for %s",
+    (field) => {
+      const max =
+        field === "email" ? ATTEMPT_EMAIL_MAX_LENGTH : ATTEMPT_FIELD_MAX_LENGTH;
+      for (const length of [0, 1, max, max + 1]) {
+        const value = "a".repeat(length);
+        const attempt =
+          field === "organizationId"
+            ? { ...STORED_ATTEMPT, organizationId: value }
+            : {
+                ...STORED_ATTEMPT,
+                identity: { ...STORED_ATTEMPT.identity, [field]: value },
+              };
+        expect(parseDevQuickStartAttempt(JSON.stringify(attempt))).toEqual(
+          length === 0 || length > max ? null : attempt,
+        );
+      }
+    },
+  );
 
   test("rejects stale progress without its organization binding", () => {
     const { organizationId: _organizationId, ...staleAttempt } = STORED_ATTEMPT;
