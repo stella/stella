@@ -1798,7 +1798,7 @@ const createGateOperations = ({ transaction, cleanup }: StoreContext) => {
         ? decodeCheckpoint({ cursor: row.cursor, batch: row.batch }).batch
         : initialBatchState();
     });
-  /** The hold the crawl or the reconciliation stored after a refusal. */
+  /** The hold that a loop of the source stored after a refusal. */
   const loadPublisherHold = async (
     sourceId: EuCompletionReceipt["sourceId"],
     nowMs: number,

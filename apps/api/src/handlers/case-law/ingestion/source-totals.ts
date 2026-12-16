@@ -1432,14 +1432,15 @@ export const withSourceTotalProbeLease = async (
         ? await work({
             config: lease.source.config,
             beforeRemoteEffect: lease.beforeRemoteEffect,
-            extendHold: async (error, nowMs) =>
+            extendHold: async (error, nowMs) => {
               await extendPublisherRefusalHold({
                 error,
                 lease,
                 minimumHoldMs,
                 nowMs,
                 scopedDb,
-              }),
+              });
+            },
           })
         : null,
   );

@@ -3,8 +3,8 @@
  *
  * A refusal or a bot challenge stops every request to the source until the
  * deadline stored on its row, so a restarted worker waits out the same hold.
- * The crawl, the standing reconciliation and the source-total poll read that
- * deadline before they ask. Each hold logs its start and its end once.
+ * Every standing loop reads that deadline before it asks, and starts the hold
+ * here when it is refused. Each hold logs its start and its end once.
  */
 import { and, eq, sql } from "drizzle-orm";
 
@@ -32,7 +32,10 @@ import { caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawSourceIngestionLease } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawRemovalSource,
+  lockCaseLawSourceIngestionLease,
+} from "@/api/lib/db/aggregate-lock";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -89,7 +92,22 @@ type PublisherHoldWriteOptions = {
   scopedDb: ScopedDb;
 };
 
-type PublisherRefusalHoldOptions = PublisherHoldWriteOptions & {
+type PublisherHoldSource = Pick<
+  CaseLawSourceIngestionLease["source"],
+  "adapterKey" | "id"
+>;
+
+/**
+ * The source a refusal holds. A loop that owns the ingestion lease writes
+ * under it; one that asks without a lease locks the source's row alone.
+ */
+type PublisherHoldTarget =
+  | { lease: PublisherHoldLease; source?: never }
+  | { lease?: never; source: PublisherHoldSource };
+
+type PublisherRefusalHoldOptions = PublisherHoldTarget & {
+  nowMs: number;
+  scopedDb: ScopedDb;
   error: unknown;
   /** The listed item whose request was refused; absent for a listing. */
   item?: string | undefined;
@@ -121,40 +139,73 @@ const lockLeasedConfig = async (tx: Transaction, lease: PublisherHoldLease) => {
     : undefined;
 };
 
+const targetRow = ({ lease, source }: PublisherHoldTarget) =>
+  lease === undefined ? eq(caseLawSources.id, source.id) : leasedSource(lease);
+
+/** The config under the source lock; undefined when the source is not ours. */
+const lockTargetConfig = async (
+  tx: Transaction,
+  target: PublisherHoldTarget,
+) => {
+  if (target.lease !== undefined) {
+    return await lockLeasedConfig(tx, target.lease);
+  }
+  await lockCaseLawRemovalSource({ tx, sourceId: target.source.id });
+  return (
+    await tx
+      .select({ config: caseLawSources.config })
+      .from(caseLawSources)
+      .where(targetRow(target))
+      .limit(1)
+  ).at(0);
+};
+
 type HoldEnd = "served" | "refused-again";
 
 const logHoldEnded = (
-  lease: PublisherHoldLease,
+  source: PublisherHoldSource,
   { run, untilMs }: EndedPublisherRefusalHold,
   ending: HoldEnd,
 ) => {
   logger.info("case_law.publisher_hold.ended", {
-    adapterKey: lease.source.adapterKey,
-    sourceId: lease.source.id,
+    adapterKey: source.adapterKey,
+    sourceId: source.id,
     until: new Date(untilMs).toISOString(),
     ending,
     consecutiveRefusals: run?.refusals ?? 1,
   });
 };
 
-/** Hold the source after a refusal, or lengthen the hold it already has. */
+/** The hold as stored, with the source config it was written into. */
+type StoredPublisherHold = {
+  untilMs: number;
+  config: CaseLawSourceIngestionLease["source"]["config"];
+};
+
+/**
+ * Hold the source after a refusal, or lengthen the hold it already has.
+ * Answers with the stored hold, or undefined when the caller lost its lease
+ * or the source is gone.
+ */
 export const extendPublisherRefusalHold = async ({
   error,
   item,
-  lease,
   minimumHoldMs,
   nowMs,
   scopedDb,
-}: PublisherRefusalHoldOptions): Promise<void> => {
+  ...target
+}: PublisherRefusalHoldOptions): Promise<StoredPublisherHold | undefined> => {
+  const source =
+    target.lease === undefined ? target.source : target.lease.source;
   const refusal = publisherRefusalOf(error);
   // A session hold with no failure behind it was read, not answered.
   const unasked =
     refusal instanceof PublisherPageError &&
     refusal.cooldownUntil !== undefined &&
     refusal.cause === undefined;
-  await lease.beforeDatabaseMark();
+  await target.lease?.beforeDatabaseMark();
   const held = await scopedDb(async (tx) => {
-    const row = await lockLeasedConfig(tx, lease);
+    const row = await lockTargetConfig(tx, target);
     if (row === undefined) {
       return undefined;
     }
@@ -182,20 +233,25 @@ export const extendPublisherRefusalHold = async ({
     const updated = await tx
       .update(caseLawSources)
       .set(write.set)
-      .where(and(leasedSource(lease), write.setWhere))
-      .returning({ id: caseLawSources.id });
+      .where(and(targetRow(target), write.setWhere))
+      .returning({ config: caseLawSources.config });
     await recordSystemAudit(tx, "system:case-law-publisher-refusal", {
       subject: createSafeId<"systemScriptRun">(),
       counts: { updatedSources: updated.length },
     });
-    return { next, ended: endedPublisherRefusalHold(row.config, nowMs) };
+    return {
+      next,
+      ended: endedPublisherRefusalHold(row.config, nowMs),
+      // A hold that changed nothing updates no row.
+      config: updated.at(0)?.config ?? row.config,
+    };
   });
   if (held === undefined) {
-    return;
+    return undefined;
   }
-  const { ended, next } = held;
+  const { config, ended, next } = held;
   if (ended !== undefined) {
-    logHoldEnded(lease, ended, "refused-again");
+    logHoldEnded(source, ended, "refused-again");
   }
   const refusedForMs = nowMs - next.run.sinceMs;
   const log =
@@ -203,12 +259,13 @@ export const extendPublisherRefusalHold = async ({
       ? logger.error
       : logger.warn;
   log("case_law.publisher_hold.started", {
-    adapterKey: lease.source.adapterKey,
-    sourceId: lease.source.id,
+    adapterKey: source.adapterKey,
+    sourceId: source.id,
     until: new Date(next.untilMs).toISOString(),
     consecutiveRefusals: next.run.refusals,
     refusedSince: new Date(next.run.sinceMs).toISOString(),
   });
+  return { untilMs: next.untilMs, config };
 };
 
 /**
@@ -246,7 +303,7 @@ const settlePublisherRefusalHold = async ({
     return stored;
   });
   if (ended !== undefined) {
-    logHoldEnded(lease, ended, "served");
+    logHoldEnded(lease.source, ended, "served");
   }
 };
 

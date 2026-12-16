@@ -5,6 +5,7 @@
 // parser-output-unchanged: fetch entry takes an ID and writes require the claimed snapshot; parsing is unchanged.
 // parser-output-unchanged: the PDF download is read under a byte ceiling; a download within it parses as before.
 // parser-output-unchanged: a source its publisher holds is not asked; a fetched document parses as before.
+// parser-output-unchanged: a refused download keeps its refusal; a fetched document parses as before.
 /**
  * Fetch and parse the PDFs behind Slovak court decisions.
  *
@@ -55,7 +56,13 @@ import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  checkPublisherPageRefusalHeader,
+  type PublisherPageError,
+  readPublisherBytesPage,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
 import type {
   ReadOutcome,
   ReadUnavailableCause,
@@ -392,7 +399,15 @@ export const fetchPdfBytes = async ({
     case "present":
       return await servedPdfBytes(read.value);
     case "refused":
-      return publisherStatusPdf(read.status);
+      if (isDocumentOwnStatus(read.status)) {
+        return publisherStatusPdf(read.status);
+      }
+      throw unreadPublisherError({
+        outcome: read,
+        message: "Document fetch",
+        adapterKey: ADAPTER_KEYS.SK_COURTS,
+        cursor: null,
+      });
     case "unavailable":
       return unavailablePdf(read.cause);
     default:
@@ -403,6 +418,15 @@ export const fetchPdfBytes = async ({
 
 /** The body of a served download, capped, or the failure of reading it. */
 const servedPdfBytes = async (response: Response): Promise<PdfFetchResult> => {
+  const admitted = checkPublisherPageRefusalHeader({
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
+    cursor: null,
+    headers: response.headers,
+  });
+  if (admitted.isErr()) {
+    await response.body?.cancel();
+    throw admitted.error;
+  }
   const body = await Result.tryPromise({
     try: async (): Promise<CappedBody> =>
       response.body === null
@@ -1755,7 +1779,7 @@ export type DecisionDocumentOutcome =
   | { status: "filled"; document: BackfilledDocument }
   | { status: "unavailable" }
   | { status: "claimed" }
-  /** The publisher refused this source; nothing was asked and no attempt counted. */
+  /** The publisher refused this source; nothing is asked until the hold ends. */
   | { status: "publisher-held"; untilMs: number }
   | DeferredDocumentOwnershipRefusal
   /** The source moved mid-fetch; the queue's next pass fetches the current version. */
@@ -1810,7 +1834,23 @@ const assertPdfBody = (bytes: Uint8Array): void => {
     "case_law.ingestion.sk_document_parse_failed",
     skDocumentErrorDiagnostics(sanitizeErrorForOutput(error)),
   );
-  throw error;
+  throw challengePageRefusal(bytes) ?? error;
+};
+
+/** The publisher's refusal, when a bot challenge came in place of the PDF. */
+const challengePageRefusal = (
+  bytes: Uint8Array,
+): PublisherPageError | undefined => {
+  const checked = readPublisherBytesPage<null>({
+    body: bytes,
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
+    cursor: null,
+    inspect: () => Result.err({ type: "expected-content-missing" }),
+    isEmpty: () => false,
+  });
+  return checked.isErr() && checked.error.classification === "refusal"
+    ? checked.error
+    : undefined;
 };
 
 type ParseFetchedDocumentResult =

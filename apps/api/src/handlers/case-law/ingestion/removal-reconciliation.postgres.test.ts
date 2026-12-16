@@ -2,11 +2,15 @@
  * Publisher removal crosses Postgres, derived projections, and object storage.
  * Run only against the migrated Postgres test database; skipped elsewhere.
  */
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import {
+  PUBLISHER_REFUSAL_BASE_HOLD_MS,
+  PUBLISHER_REFUSAL_UNTIL,
+} from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -84,10 +88,12 @@ import {
   RAW_SOURCE_FAMILY,
   rawDocumentPayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { REMOVAL_RETRY_KIND } from "@/api/lib/legal-search/removal-reconciliation-state";
 import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconciliation-state";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { czIsirTransport } from "@/api/tests/helpers/cz-isir-fixture";
+import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -1295,6 +1301,119 @@ if (!databaseUrl || !runPostgresTests) {
         .delete(caseLawSources)
         .where(eq(caseLawSources.id, heldSourceId));
     });
+
+    test.each(["discovery", "retry"] as const)(
+      "a refusal met by the %s lane holds the source for every loop",
+      async (lane) => {
+        const refusedSourceId = createSafeId<"caseLawSource">();
+        const ids = [
+          createSafeId<"caseLawDecision">(),
+          createSafeId<"caseLawDecision">(),
+        ].toSorted();
+        const [first, second] = ids;
+        if (first === undefined || second === undefined) {
+          panic("Refusal fixture needs two decisions");
+        }
+        await db.insert(caseLawSources).values(
+          caseLawSourceRow({
+            id: refusedSourceId,
+            adapterKey: `removal-refused-${refusedSourceId}`,
+            name: "Refused removal source",
+            config: enabledRemovalConfig,
+            removalCheckpoint: {
+              status: "running",
+              cursor: null,
+              ceiling: second,
+            },
+          }),
+        );
+        await db.insert(caseLawDecisions).values(
+          ids.map((id, index) => ({
+            id,
+            sourceId: refusedSourceId,
+            sourceDocumentId: `uksc/2024/90001${index}`,
+            caseNumber: `[2024] UKSC 90001${index}`,
+            country: "GBR",
+            court: "UKSC",
+            language: "en",
+            fulltext: "still present",
+          })),
+        );
+        if (lane === "retry") {
+          await db.insert(caseLawRemovalReconciliationItems).values({
+            sourceId: refusedSourceId,
+            decisionId: first,
+            kind: REMOVAL_RETRY_KIND.PENDING,
+            payload: {
+              type: "pending",
+              operation: "probe",
+              decisionId: first,
+              reason: "publisher-unavailable",
+            },
+            attempts: 1,
+            nextAttemptAt: cycleNow,
+            lastAttemptAt: cycleNow,
+            lastError: "publisher-unavailable",
+          });
+        }
+        let probes = 0;
+        let refusing = true;
+        const sweep = async (at: Date) =>
+          (
+            await reconcilePublisherRemovals({
+              scopedDb,
+              sourceId: refusedSourceId,
+              signal: AbortSignal.timeout(10_000),
+              now: () => at,
+              probe: publisherRemovalProbe(async () => {
+                probes += 1;
+                if (!refusing) {
+                  return { type: "present", value: null };
+                }
+                const refused = await readPublisherFixture({
+                  adapterKey: ADAPTER_KEYS.UK_FCL,
+                  status: 403,
+                });
+                return refused.type === "refused"
+                  ? refused
+                  : panic("Expected a refused probe");
+              }),
+            })
+          ).unwrap();
+        const storedHold = async () =>
+          (
+            await db
+              .select({ config: caseLawSources.config })
+              .from(caseLawSources)
+              .where(eq(caseLawSources.id, refusedSourceId))
+          ).at(0)?.config?.[PUBLISHER_REFUSAL_UNTIL];
+
+        const resumeAt = new Date(
+          cycleNow.getTime() + PUBLISHER_REFUSAL_BASE_HOLD_MS,
+        );
+        expect(await sweep(cycleNow)).toMatchObject({
+          type: "paused",
+          resumeAt,
+        });
+        expect(probes).toBe(1);
+        expect(await storedHold()).toBe(resumeAt.getTime());
+
+        refusing = false;
+        expect(await sweep(new Date(resumeAt.getTime() - 1))).toMatchObject({
+          type: "paused",
+          checked: 0,
+          retried: 0,
+          resumeAt,
+        });
+        expect(probes).toBe(1);
+
+        await sweep(resumeAt);
+        expect(probes).toBeGreaterThan(1);
+        await db
+          .delete(caseLawSources)
+          .where(eq(caseLawSources.id, refusedSourceId));
+      },
+    );
 
     test("a missing removal configuration disables the probe", async () => {
       const disabledSourceId = createSafeId<"caseLawSource">();

@@ -398,6 +398,7 @@ const runCompletionSession = async (
       throw error;
     },
     isEnabled: () => enabledNow(environment.CASE_LAW_EU_COMPLETION_MODE),
+    now,
     onRequest: () => {
       requests++;
     },

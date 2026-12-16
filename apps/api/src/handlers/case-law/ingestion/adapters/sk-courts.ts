@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] a refused document download is typed for the source; a served one parses as before.
 // parser-output-unchanged: [sk-courts] the tip window revisit cadence is a listing setting; parsed output is unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: [sk-courts] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
@@ -233,6 +234,8 @@ export const skCourtsDocumentFetch: SkDocumentFetch = async (
         fetchStage: "document",
         expectedContentType: "pdf",
         adapterKey: ADAPTER_KEYS.SK_COURTS,
+        // A 401 or 403 here answers for every document the walk would ask for.
+        refusalScope: "source",
         redirect: "error",
         signal,
         timeoutMs: DOCUMENT_TIMEOUT_MS,

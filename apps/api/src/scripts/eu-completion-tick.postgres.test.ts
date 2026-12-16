@@ -754,6 +754,29 @@ if (!databaseUrl || !enabled) {
               const refused = await store.getReceipt(receipt.id);
               expect(refused.refusalHoldUntil).toEqual(refused.retryAt);
 
+              // The gate forgot its cooldown: the stored hold stops the turn.
+              const storedHold = await store.loadPublisherHold(sourceId, clock);
+              expect(storedHold).toBeGreaterThanOrEqual(
+                clock + Number(retryAfter) * 1000,
+              );
+              const restarted = fixtureGate({ clock: now });
+              const next = await withPublisherGateFixture(
+                restarted.dependencies,
+                async () =>
+                  await runEuCompletionTickFixture(
+                    AbortSignal.timeout(20_000),
+                    { ...healthyCompletionFixture, now },
+                  ),
+              );
+              expect(restarted.cooldownUntil()).toBe(0);
+              expect(next).toMatchObject({
+                status: "publisher-refused",
+                publisherCooldownUntil: storedHold,
+                requests: 0,
+                attempted: 0,
+              });
+              expect(sent).toHaveLength(1);
+
               expect(
                 (
                   await db
