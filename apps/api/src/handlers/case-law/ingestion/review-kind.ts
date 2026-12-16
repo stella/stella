@@ -62,7 +62,9 @@ export const marksOwnDocket = (text: string, own: string, form: RegExp) =>
  * identifier, and the last `#` part of a title record. A notice may state
  * either alone, so whoever reads a form reads both. The title's earlier parts
  * name the parties and the subject, which may cite the same docket in another
- * form.
+ * form. A title without parts marks no end of its subject, so it is read only
+ * where it is a designation and nothing else: at most one word (`Case`, in
+ * any language), one docket and its form.
  */
 export type DocketLabels = {
   caseIdentifier: readonly string[];
@@ -72,13 +74,23 @@ const marksOwnDocketIn = (
   { caseIdentifier, noticeTitle }: DocketLabels,
   own: string,
   form: RegExp,
-) =>
-  [
-    ...caseIdentifier,
-    ...noticeTitle.flatMap(
-      (title) => title.split("#").findLast((part) => part.trim() !== "") ?? [],
-    ),
-  ].some((text) => marksOwnDocket(text, own, form));
+) => {
+  const bareDesignation = new RegExp(
+    String.raw`^\s*(?:[\p{L}.]+\s+)?(?:C\s*${DASH}\s*)?\d+\/(?:19|20)?\d{2}(?:${form.source})[\s.]*$`,
+    "iu",
+  );
+  const closing = noticeTitle.flatMap((title) => {
+    const parts = title.split("#").filter((part) => part.trim() !== "");
+    const last = parts.at(-1);
+    return last !== undefined &&
+      (parts.length > 1 || bareDesignation.test(last))
+      ? [last]
+      : [];
+  });
+  return [...caseIdentifier, ...closing].some((text) =>
+    marksOwnDocket(text, own, form),
+  );
+};
 
 /**
  * An act beside the ruling on its docket, by the form its own docket is

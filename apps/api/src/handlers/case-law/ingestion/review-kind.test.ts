@@ -174,6 +174,19 @@ test("a title's form is read from its closing designation, not from its subject"
       "Judgment.#Appeal after the order in Case C-42/21 P-DEP#Case C-42/21 P.",
     ),
   ).toBe(false);
+  // Without parts, only a title that is a designation alone.
+  expect(ancillary("Case C-42/21 P-DEP.")).toBe(true);
+  expect(ancillary("C-42/21 P-DEP")).toBe(true);
+  for (const subject of [
+    "Appeal after the costs order in Case C-42/21 P-DEP",
+    "C-42/21 P-DEP and the appeal in Case C-42/21 P.",
+    "#Costs taxed in C-42/21 P-DEP#",
+  ]) {
+    expect({ subject, read: ancillary(subject) }).toEqual({
+      subject,
+      read: false,
+    });
+  }
 });
 
 test("generated: a zero-padded docket keys and marks as its unpadded form, and never as another number", () => {
