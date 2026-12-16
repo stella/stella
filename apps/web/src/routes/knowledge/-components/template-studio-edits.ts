@@ -8,8 +8,8 @@ import {
   createFolioAITextRangeHandle,
   resolveFolioAITextRange,
 } from "@stll/folio-core/ai-edits";
-import { scanDirectives } from "@stll/folio-react";
-import type { DocxEditorRef } from "@stll/folio-react";
+import { resolveSuggestionAnchor, scanDirectives } from "@stll/folio-react";
+import type { AISuggestion, DocxEditorRef } from "@stll/folio-react";
 
 // The decoration plugin is optional (including when the eye is off). Cache
 // by immutable document so caret motion never rescans an unchanged document.
@@ -278,4 +278,35 @@ export const applyStudioChange = ({
     }
   }
   return true;
+};
+
+type SuggestionChange = {
+  edits: StudioEdit[];
+  applied: string[];
+  stale: string[];
+};
+
+// Folio's `applySuggestions` writes with a raw transaction, which the
+// editor refuses while the call still reports every suggestion as applied.
+export const suggestionChange = (
+  doc: EditorState["doc"],
+  suggestions: readonly AISuggestion[],
+): SuggestionChange => {
+  const change: SuggestionChange = { edits: [], applied: [], stale: [] };
+  const taken: Span[] = [];
+  for (const suggestion of suggestions) {
+    const anchor = resolveSuggestionAnchor(doc, suggestion);
+    if (
+      !anchor ||
+      taken.some(({ from, to }) => anchor.from < to && anchor.to > from)
+    ) {
+      change.stale.push(suggestion.id);
+      continue;
+    }
+    const range = { from: anchor.from, to: anchor.to };
+    taken.push(range);
+    change.edits.push({ type: "text", range, text: suggestion.suggestedText });
+    change.applied.push(suggestion.id);
+  }
+  return change;
 };

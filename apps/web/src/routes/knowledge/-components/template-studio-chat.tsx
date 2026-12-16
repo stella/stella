@@ -44,7 +44,6 @@ import type {
   FolioDocumentOperationResult,
 } from "@stll/folio-core";
 import {
-  applySuggestions,
   resolveSuggestionAnchor,
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
@@ -130,6 +129,8 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
+import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
+import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
 import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
 import {
   buildOperationSpecs,
@@ -176,6 +177,8 @@ type TemplateStudioChatProps = {
   /** Ensure + await the lazily created PM view (resolves null if it never
    *  materialises within a few frames). */
   awaitView: () => Promise<EditorView | null>;
+  /** Write to the document as one operation batch; false when refused. */
+  write: (change: StudioChange) => boolean;
 };
 
 // The thread card docks in the composer's column; the stack ties them.
@@ -309,6 +312,7 @@ const TemplateStudioChatInner = ({
   getView,
   ensureView,
   awaitView,
+  write,
   chatThreadId,
   onNewThread,
   onScopedPresetSend,
@@ -317,14 +321,12 @@ const TemplateStudioChatInner = ({
 }: TemplateStudioChatInnerProps) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
-  const author = user.preferredName ?? user.name ?? user.email;
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
   const showToolCallDetails = false;
   const upsertField = useTemplateStudioStore((s) => s.upsertField);
-  const markDirty = useTemplateStudioStore((s) => s.markDirty);
 
   // ---- editor readiness gate ------------------------------------------------
   // Folio's PM view exists almost immediately, but there is a window
@@ -523,12 +525,11 @@ const TemplateStudioChatInner = ({
     if (!view || targets.length === 0) {
       return;
     }
-    const result = applySuggestions({
-      view,
-      suggestions: targets,
-      mode: "direct",
-      author,
-    });
+    const result = suggestionChange(view.state.doc, targets);
+    // A refused write leaves the suggestions pending; `write` reports it.
+    if (result.edits.length > 0 && !write({ edits: result.edits })) {
+      return;
+    }
     setSuggestions((prev) =>
       prev.map((s) => {
         if (result.applied.includes(s.id)) {
@@ -543,9 +544,6 @@ const TemplateStudioChatInner = ({
     for (const id of result.applied) {
       registerAcceptedField(id);
       mirrorAcceptHandlers.get(id)?.();
-    }
-    if (result.applied.length > 0) {
-      markDirty();
     }
   };
 

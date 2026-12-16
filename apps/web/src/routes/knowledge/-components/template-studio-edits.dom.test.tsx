@@ -16,8 +16,10 @@ const { DocxEditor } = await import("@/components/docx/app-docx-editor");
 const { releaseUserStorage } =
   await import("@/lib/account/user-scoped-storage");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
-const { applyStudioChange, studioDirectives } =
+const { applyStudioChange, studioDirectives, suggestionChange } =
   await import("./template-studio-edits");
+const { buildReplacementSuggestions } =
+  await import("./template-studio-suggestions");
 
 afterEach(() => {
   cleanup();
@@ -25,10 +27,9 @@ afterEach(() => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
-test("field edits and manual markers survive a save with decorations off", async () => {
+const openEditor = async (initialText: string) => {
   const editorRef = React.createRef<DocxEditorRef>();
   const live = React.createRef<EditorView>();
-  const initialText = "Signed by Ada and {{party}}.";
   const document = await parseDocx(
     await createDocx(createEmptyDocument({ initialText })),
   );
@@ -64,6 +65,12 @@ test("field edits and manual markers survive a save with decorations off", async
   if (!view) {
     throw new Error("Editor view unavailable");
   }
+  return { editor, view };
+};
+
+test("field edits and manual markers survive a save with decorations off", async () => {
+  const initialText = "Signed by Ada and {{party}}.";
+  const { editor, view } = await openEditor(initialText);
   expect(studioDirectives(view.state).map((d) => d.expr)).toEqual(["party"]);
   const from = initialText.indexOf("Ada") + 1;
   await act(async () => {
@@ -149,4 +156,53 @@ test("field edits and manual markers survive a save with decorations off", async
       editor.createAIEditSnapshot()?.blocks.map((block) => block.text),
     ).toEqual(expected),
   );
+});
+
+test("accepted suggestions are written to the document", async () => {
+  const { editor, view } = await openEditor("Signed by Ada for Lindqvist.");
+  const blockTexts = () =>
+    editor.createAIEditSnapshot()?.blocks.map((block) => block.text);
+  const { suggestions } = buildReplacementSuggestions(
+    view.state.doc,
+    [
+      ["Ada", "{{signer}}"],
+      ["Lindqvist", "{{company}}"],
+    ].map(([literalText = "", suggestedText = ""]) => ({
+      id: literalText,
+      literalText,
+      suggestedText,
+      topic: "",
+      rationale: "",
+    })),
+  );
+  const [signer, company] = suggestions;
+  if (!signer || !company) {
+    throw new Error("Suggestions unavailable");
+  }
+  const accept = async (targets: typeof suggestions) => {
+    const change = suggestionChange(view.state.doc, targets);
+    await act(async () => {
+      expect(applyStudioChange({ editor, view, edits: change.edits })).toBe(
+        true,
+      );
+    });
+    return change;
+  };
+  const all = await accept([signer, company, { ...signer, id: "overlap" }]);
+  expect(all.applied).toEqual([signer.id, company.id]);
+  expect(all.stale).toEqual(["overlap"]);
+  expect(blockTexts()).toEqual(["Signed by {{signer}} for {{company}}."]);
+  expect(suggestionChange(view.state.doc, [signer])).toEqual({
+    edits: [],
+    applied: [],
+    stale: [signer.id],
+  });
+  await act(async () => {
+    view.dom.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }),
+    );
+  });
+  expect(blockTexts()).toEqual(["Signed by Ada for Lindqvist."]);
+  await accept([company]);
+  expect(blockTexts()).toEqual(["Signed by Ada for {{company}}."]);
 });

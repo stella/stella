@@ -1852,6 +1852,7 @@ export const TemplateStudioPage = ({
           fileName={fileName}
           getView={getEditorView}
           templateId={templateId}
+          write={write}
         />
       </div>
     </div>
