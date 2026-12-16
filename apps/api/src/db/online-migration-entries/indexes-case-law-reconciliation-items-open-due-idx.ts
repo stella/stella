@@ -2,7 +2,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "indexes-case-law-reconciliation-items-open-due-idx",
-  introducedBy: "20261216102557_case_law_reconciliation_owed_items",
+  introducedBy: "20261216113420_case_law_reconciliation_owed_items",
   lifecycle: "pending",
   type: "indexes",
   values: [
