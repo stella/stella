@@ -45,7 +45,9 @@ export {
 
 type MigrationIdentityViolation =
   | { type: "invalid-name"; directory: string }
+  | { type: "non-migration-file"; file: string }
   | { type: "removed-base-migration"; directory: string }
+  | { type: "removed-non-migration-file"; file: string }
   | { type: "stale-timestamp"; directory: string; newestBaseDirectory: string };
 
 const ONLINE_MIGRATION_ENTRIES = "apps/api/src/db/online-migration-entries";
@@ -53,13 +55,40 @@ const HASH = /^[0-9a-f]{64}$/u;
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const SNAPSHOT_FILE = /^apps\/api\/drizzle\/[0-9]{14}_[^/]+\/snapshot\.json$/u;
 
-export const findMigrationIdentityViolation = ({
-  addedDirectories,
-  removedDirectories,
-}: MigrationIdentityChanges): MigrationIdentityViolation | null => {
+type ListedRemoval = { file: string; reason: string };
+
+/**
+ * Files other than a `migration.sql` that a change removes from
+ * apps/api/drizzle on purpose. A merged `migration.sql` is never removed,
+ * listed or not. Drop an entry once its removal has merged.
+ */
+const LISTED_REMOVALS: readonly ListedRemoval[] = [];
+
+export const findMigrationIdentityViolation = (
+  {
+    addedDirectories,
+    removedDirectories,
+    addedNonMigrationFiles,
+    removedNonMigrationFiles,
+  }: MigrationIdentityChanges,
+  listedRemovals: readonly ListedRemoval[] = LISTED_REMOVALS,
+): MigrationIdentityViolation | null => {
   const directory = removedDirectories.at(0);
   if (directory !== undefined) {
     return { type: "removed-base-migration", directory };
+  }
+  // `drizzle-kit generate` reads the snapshots on the base as its history.
+  const removedFile = removedNonMigrationFiles.find(
+    (removed) => !listedRemovals.some(({ file }) => file === removed),
+  );
+  if (removedFile !== undefined) {
+    return { type: "removed-non-migration-file", file: removedFile };
+  }
+  // A new migration is SQL only: no check compares a new snapshot file with
+  // the schema. Snapshots already on the base keep their format check below.
+  const file = addedNonMigrationFiles.at(0);
+  if (file !== undefined) {
+    return { type: "non-migration-file", file };
   }
   for (const addedDirectory of addedDirectories) {
     if (!MIGRATION_TIMESTAMP.test(addedDirectory)) {
@@ -485,6 +514,18 @@ if (import.meta.main) {
   if (violation?.type === "invalid-name") {
     panic(
       `New migration directory must start with a 14-digit timestamp: ${violation.directory}`,
+    );
+  }
+  if (violation?.type === "non-migration-file") {
+    panic(
+      `${violation.file} is not a migration.sql. A migration folder holds only ` +
+        `its migration.sql; new drizzle-kit snapshots are not kept. Delete the file.`,
+    );
+  }
+  if (violation?.type === "removed-non-migration-file") {
+    panic(
+      `${violation.file} was removed or renamed. Restore it, or list it with a ` +
+        `reason in LISTED_REMOVALS in scripts/check-migration-order.ts.`,
     );
   }
   if (violation?.type === "removed-base-migration") {

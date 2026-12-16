@@ -13,6 +13,10 @@ export {
 export type MigrationIdentityChanges = {
   addedDirectories: readonly string[];
   removedDirectories: readonly string[];
+  /** Added files under the migration tree other than a `migration.sql`. */
+  addedNonMigrationFiles: readonly string[];
+  /** Deleted or renamed files there other than a `migration.sql`. */
+  removedNonMigrationFiles: readonly string[];
 };
 
 export type MigrationChanges = MigrationIdentityChanges & {
@@ -132,6 +136,8 @@ export const readMigrationChanges = ({
 }): MigrationChanges => {
   const addedDirectories: string[] = [];
   const removedDirectories: string[] = [];
+  const addedNonMigrationFiles: string[] = [];
+  const removedNonMigrationFiles: string[] = [];
   const modifiedFiles: string[] = [];
   const output = new TextDecoder().decode(
     runGit({
@@ -139,6 +145,7 @@ export const readMigrationChanges = ({
         "diff",
         "--no-renames",
         "--name-status",
+        "-z",
         baseRef,
         "--",
         "apps/api/drizzle",
@@ -152,33 +159,41 @@ export const readMigrationChanges = ({
         "ls-files",
         "--others",
         "--exclude-standard",
+        "-z",
         "--",
         "apps/api/drizzle",
       ],
       cwd,
     }),
   );
-  const entries = [
-    ...output.split("\n").map((line) => line.split("\t")),
-    ...untracked
-      .split("\n")
-      .filter(Boolean)
-      .map((file) => ["A", file]),
-  ];
-  for (const [status, filename] of entries) {
-    if (filename === undefined) {
-      continue;
+  const diffFields = output.split("\0");
+  const entries: [string, string][] = [];
+  for (let index = 0; index + 1 < diffFields.length; index += 2) {
+    const status = diffFields.at(index);
+    const filename = diffFields.at(index + 1);
+    if (status !== undefined && status !== "" && filename !== undefined) {
+      entries.push([status, filename]);
     }
+  }
+  for (const file of untracked.split("\0")) {
+    if (file !== "") {
+      entries.push(["A", file]);
+    }
+  }
+  for (const [status, filename] of entries) {
     if (status !== "A" && status !== "D" && status !== "M") {
-      panic(
-        `Unsupported migration change status ${String(status)} for ${filename}`,
-      );
+      panic(`Unsupported migration change status ${status} for ${filename}`);
     }
     if (status === "M" && MIGRATION_FOLDER_FILE.test(filename)) {
       modifiedFiles.push(filename);
       continue;
     }
     if (!MIGRATION_FILE.test(filename)) {
+      if (status === "A") {
+        addedNonMigrationFiles.push(filename);
+      } else if (status === "D") {
+        removedNonMigrationFiles.push(filename);
+      }
       continue;
     }
     const directory = filename.slice(0, -"/migration.sql".length);
@@ -191,6 +206,8 @@ export const readMigrationChanges = ({
   return {
     addedDirectories: [...new Set(addedDirectories)],
     removedDirectories,
+    addedNonMigrationFiles,
+    removedNonMigrationFiles,
     modifiedFiles,
   };
 };

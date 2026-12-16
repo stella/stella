@@ -73,6 +73,8 @@ describe("migration identity", () => {
           migrationDirectory("20260801140000_second"),
         ],
         removedDirectories: [],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
       }),
     ).toBeNull();
   });
@@ -83,6 +85,8 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [directory],
         removedDirectories: [],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
       }),
     ).toEqual({ type: "invalid-name", directory });
   });
@@ -93,6 +97,8 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [],
         removedDirectories: [directory],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
       }),
     ).toEqual({ type: "removed-base-migration", directory });
   });
@@ -103,8 +109,144 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [migrationDirectory("20260801130000_renamed")],
         removedDirectories: [directory],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
       }),
     ).toEqual({ type: "removed-base-migration", directory });
+  });
+
+  test("rejects a snapshot file added beside a new migration", () => {
+    const directory = migrationDirectory("20260801130000_new");
+    const file = `${directory}/snapshot.json`;
+    expect(
+      findMigrationIdentityViolation({
+        addedDirectories: [directory],
+        removedDirectories: [],
+        addedNonMigrationFiles: [file],
+        removedNonMigrationFiles: [],
+      }),
+    ).toEqual({ type: "non-migration-file", file });
+  });
+
+  test("a listed removal covers that file only, and never a migration", () => {
+    const directory = migrationDirectory("20260801120000_existing");
+    const listed = `${directory}/snapshot.json`;
+    const unlisted = `${migrationDirectory("20260801130000_other")}/snapshot.json`;
+    const removals = [
+      { file: listed, reason: "No longer read" },
+      { file: `${directory}/migration.sql`, reason: "Not allowed" },
+    ];
+    const removing = (files: readonly string[], directories: string[] = []) =>
+      findMigrationIdentityViolation(
+        {
+          addedDirectories: [],
+          removedDirectories: directories,
+          addedNonMigrationFiles: [],
+          removedNonMigrationFiles: files,
+        },
+        removals,
+      );
+    expect(removing([listed])).toBeNull();
+    expect(removing([listed, unlisted])).toEqual({
+      type: "removed-non-migration-file",
+      file: unlisted,
+    });
+    expect(removing([], [directory])).toEqual({
+      type: "removed-base-migration",
+      directory,
+    });
+  });
+
+  test.each([
+    { change: "deleted", renamedTo: undefined },
+    { change: "renamed", renamedTo: "old-snapshot.json" },
+  ])(
+    "rejects a base snapshot that is $change while another stays",
+    ({ renamedTo }) => {
+      const cwd = mkdtempSync(path.join(tmpdir(), "migration-snapshot-"));
+      const runGit = (...arguments_: string[]) => {
+        const result = Bun.spawnSync(["git", ...arguments_], {
+          cwd,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(result.exitCode).toBe(0);
+      };
+      const removed = migrationDirectory(
+        "20260429152450_entity-version-ai-summaries",
+      );
+      const kept = migrationDirectory("20260429205610_global-search-indexes");
+      try {
+        runGit("init", "-b", "main");
+        runGit("config", "user.name", "Test User");
+        runGit("config", "user.email", "test@example.com");
+        runGit("config", "commit.gpgsign", "false");
+        for (const directory of [removed, kept]) {
+          mkdirSync(path.join(cwd, directory), { recursive: true });
+          writeFileSync(
+            path.join(cwd, directory, "migration.sql"),
+            "SELECT 1;\n",
+          );
+          writeFileSync(path.join(cwd, directory, "snapshot.json"), "{}\n");
+        }
+        runGit("add", ".");
+        runGit("commit", "-m", "Base migrations");
+        runGit("switch", "-c", "feature");
+        const file = `${removed}/snapshot.json`;
+        if (renamedTo === undefined) {
+          rmSync(path.join(cwd, file));
+        } else {
+          renameSync(path.join(cwd, file), path.join(cwd, removed, renamedTo));
+        }
+        runGit("add", "-A");
+        runGit("commit", "-m", "Change a snapshot");
+
+        const changes = readMigrationChanges({ baseRef: "main", cwd });
+        expect(changes.removedNonMigrationFiles).toEqual([file]);
+        expect(findMigrationIdentityViolation(changes)).toEqual({
+          type: "removed-non-migration-file",
+          file,
+        });
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("parses tracked and untracked non-ASCII migration paths without git quoting", () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "migration-non-ascii-"));
+    const runGit = (...arguments_: string[]) => {
+      const result = Bun.spawnSync(["git", ...arguments_], {
+        cwd,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode).toBe(0);
+    };
+    const tracked = migrationDirectory("20261215120000_café");
+    const untracked = migrationDirectory("20261215120100_naïve");
+    try {
+      runGit("init", "-b", "main");
+      runGit("config", "user.name", "Test User");
+      runGit("config", "user.email", "test@example.com");
+      runGit("config", "commit.gpgsign", "false");
+      runGit("config", "core.quotepath", "true");
+      runGit("commit", "--allow-empty", "-m", "Base");
+      runGit("switch", "-c", "feature");
+      mkdirSync(path.join(cwd, tracked), { recursive: true });
+      writeFileSync(path.join(cwd, tracked, "migration.sql"), "SELECT 1;\n");
+      runGit("add", ".");
+      runGit("commit", "-m", "Add tracked non-ASCII migration");
+      mkdirSync(path.join(cwd, untracked), { recursive: true });
+      writeFileSync(path.join(cwd, untracked, "migration.sql"), "SELECT 1;\n");
+
+      const changes = readMigrationChanges({ baseRef: "main", cwd });
+      expect(changes.addedDirectories).toEqual([tracked, untracked]);
+      expect(changes.addedNonMigrationFiles).toEqual([]);
+      expect(findMigrationIdentityViolation(changes)).toBeNull();
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   test("accepts a pull request without migration changes", () => {
@@ -112,6 +254,8 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [],
         removedDirectories: [],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
       }),
     ).toBeNull();
   });
@@ -155,6 +299,8 @@ describe("migration identity", () => {
       expect(readMigrationChanges({ baseRef: "main", cwd })).toEqual({
         addedDirectories: [renamed],
         removedDirectories: [original],
+        addedNonMigrationFiles: [],
+        removedNonMigrationFiles: [],
         modifiedFiles: [],
       });
     } finally {
@@ -743,6 +889,8 @@ describe("migration immutability", () => {
       const addedFile = `${addedDirectory}/migration.sql`;
       mkdirSync(path.join(cwd, addedDirectory), { recursive: true });
       writeFileSync(path.join(cwd, addedFile), "SELECT 3;\n");
+      const addedSnapshot = `${addedDirectory}/snapshot.json`;
+      writeFileSync(path.join(cwd, addedSnapshot), "{}\n");
       runGit("add", ".");
       runGit("commit", "-m", "Add migration");
       writeFileSync(path.join(cwd, addedFile), "SELECT 4;\n");
@@ -752,6 +900,8 @@ describe("migration immutability", () => {
       expect(readMigrationChanges({ baseRef: "main", cwd })).toEqual({
         addedDirectories: [addedDirectory],
         removedDirectories: [],
+        addedNonMigrationFiles: [addedSnapshot],
+        removedNonMigrationFiles: [],
         modifiedFiles: [FILE],
       });
     } finally {

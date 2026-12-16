@@ -316,7 +316,8 @@ if (import.meta.main) {
   if (result.status === "migration-missing") {
     console.error(result.message);
     console.error(
-      "Generate one with: cd apps/api && bun --bun drizzle-kit generate --name <change-name>",
+      "Generate one with: cd apps/api && bun --bun drizzle-kit generate --name <change-name>\n" +
+        "Commit only its migration.sql and delete the snapshot.json beside it.",
     );
     process.exit(1);
   }
