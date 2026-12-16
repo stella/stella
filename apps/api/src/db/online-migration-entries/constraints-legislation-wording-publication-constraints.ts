@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-legislation-wording-publication-constraints",
-  introducedBy: "20261215203132_legislation_wording_publication",
+  introducedBy: "20261216053322_legislation_wording_publication",
   lifecycle: "pending",
   type: "constraints",
   values: [...LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS],
