@@ -163,9 +163,15 @@ pub struct DayEntriesResponse {
 }
 
 impl DayEntriesResponse {
-  /// The ids of the entries the day holds now.
+  /// The ids of the entries whose time the day holds now: each entry's
+  /// own, and the entry a split one replaced, whose time its parts hold.
   pub fn entry_ids(&self) -> std::collections::BTreeSet<String> {
-    self.entries.iter().map(|entry| entry.id.clone()).collect()
+    self
+      .entries
+      .iter()
+      .flat_map(|entry| std::iter::once(&entry.id).chain(entry.split_from.as_ref()))
+      .cloned()
+      .collect()
   }
 }
 
@@ -635,6 +641,11 @@ mod tests {
     assert_eq!(day.entries.len(), 1);
     assert_eq!(day.entries[0].duration_minutes, 90);
     assert_eq!(day.entries[0].split_from.as_deref(), Some("earlier"));
+    // The entry it was split from still has its time on the day.
+    assert_eq!(
+      day.entry_ids().into_iter().collect::<Vec<_>>(),
+      ["earlier", "entry"]
+    );
     drop(account);
     assert_eq!(requests.load(Ordering::SeqCst), 4);
     server.abort();
