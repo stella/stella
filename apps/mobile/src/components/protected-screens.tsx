@@ -360,7 +360,8 @@ const Screens = () => {
               options={{
                 contentStyle: { backgroundColor: colors.card },
                 presentation: "formSheet",
-                sheetAllowedDetents: [0.5, 1],
+                // Keep the iOS viewport fixed while the detail content scrolls.
+                sheetAllowedDetents: Platform.OS === "ios" ? [1] : [0.5, 1],
                 sheetGrabberVisible: true,
               }}
             />

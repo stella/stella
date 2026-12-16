@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import { publicSiteUrl } from "@stll/api-contract/public-site";
+import { AppleIcon, GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
@@ -23,6 +24,7 @@ import { Text } from "@stll/ui/text";
 
 import { AuthBackdrop } from "@/components/auth-backdrop-view";
 import {
+  directProvidersFor,
   fetchServerAuthCapabilities,
   type MobileSignInProvider,
   type ServerAuthCapabilities,
@@ -30,42 +32,22 @@ import {
 import { useSession } from "@/connection/session-provider";
 import type { SignInError } from "@/connection/sign-in";
 import { DEFAULT_SERVER_URL } from "@/env";
-import { MoreHorizontalIcon } from "@/icons.gen";
+import { MailIcon, MoreHorizontalIcon, SsoIcon } from "@/icons.gen";
 import { useUiColors } from "@/theme";
 
 /** The widest the sign-in panel grows. */
 const SIGN_IN_MAX_WIDTH = 520;
 
-const DIRECT_PROVIDER_KEYS = {
-  apple: "continueWithApple",
-  google: "continueWithGoogle",
-  microsoft: "continueWithMicrosoft",
-  email: "continueWithEmail",
-  sso: "continueWithSso",
-} as const satisfies Record<MobileSignInProvider, string>;
-
-const directProvidersFor = (
-  capabilities: ServerAuthCapabilities | null,
-): readonly MobileSignInProvider[] => {
-  if (capabilities === null) {
-    return [];
-  }
-  const providers: MobileSignInProvider[] = [];
-  if (capabilities.social.apple) {
-    providers.push("apple");
-  }
-  if (capabilities.social.google) {
-    providers.push("google");
-  }
-  if (capabilities.social.microsoft) {
-    providers.push("microsoft");
-  }
-  if (capabilities.emailOtp || capabilities.localPassword) {
-    providers.push("email");
-  }
-  providers.push("sso");
-  return providers;
-};
+const DIRECT_PROVIDERS = {
+  apple: { Icon: AppleIcon, label: "continueWithApple" },
+  google: { Icon: GoogleIcon, label: "continueWithGoogle" },
+  microsoft: { Icon: MicrosoftIcon, label: "continueWithMicrosoft" },
+  email: { Icon: MailIcon, label: "continueWithEmail" },
+  sso: { Icon: SsoIcon, label: "continueWithSso" },
+} as const satisfies Record<
+  MobileSignInProvider,
+  { Icon: React.ComponentType<{ color: string; size: number }>; label: string }
+>;
 
 /**
  * The web sign-in, on the phone: its backdrop, wordmark and beta mark, its
@@ -185,20 +167,31 @@ const SignInScreen = () => {
             </Button>
           ) : (
             <View className="gap-2.5">
-              {directProviders.map((provider, index) => (
-                <Button
-                  disabled={pending || serverUrl.trim() === ""}
-                  key={provider}
-                  loading={pending && activeProvider === provider}
-                  onPress={() => {
-                    submit(provider);
-                  }}
-                  size="lg"
-                  variant={index === 0 ? "default" : "outline"}
-                >
-                  {t(DIRECT_PROVIDER_KEYS[provider])}
-                </Button>
-              ))}
+              {directProviders.map((provider, index) => {
+                const { Icon, label } = DIRECT_PROVIDERS[provider];
+                return (
+                  <Button
+                    icon={
+                      <Icon
+                        color={
+                          index === 0 ? ui.primaryForeground : ui.foreground
+                        }
+                        size={20}
+                      />
+                    }
+                    disabled={pending || serverUrl.trim() === ""}
+                    key={provider}
+                    loading={pending && activeProvider === provider}
+                    onPress={() => {
+                      submit(provider);
+                    }}
+                    size="lg"
+                    variant={index === 0 ? "default" : "outline"}
+                  >
+                    {t(label)}
+                  </Button>
+                );
+              })}
             </View>
           )}
           <Text variant="caption">

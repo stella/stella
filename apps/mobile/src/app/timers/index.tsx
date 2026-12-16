@@ -8,8 +8,9 @@ import { useTranslations } from "use-intl";
 import { Loader } from "@stll/ui/loader";
 
 import { useChanged, useRevisedLoad } from "@/components/changes";
-import { EmptyCard, emptyListProps } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { LoadFailedCard } from "@/components/load-failure";
+import { listContentStyle } from "@/components/screen-content";
 import { TimerCard } from "@/components/timer-card";
 import { barGlyph } from "@/components/ui/bar-glyph";
 import { useNow } from "@/components/use-now";
@@ -124,7 +125,9 @@ const LoadedTimers = ({
   return (
     <ScrollView
       className="bg-background flex-1"
-      {...emptyListProps(!Result.isOk(timers) || timers.value.length === 0)}
+      contentContainerStyle={listContentStyle(
+        !Result.isOk(timers) || timers.value.length === 0,
+      )}
       contentInsetAdjustmentBehavior="automatic"
       refreshControl={
         <RefreshControl

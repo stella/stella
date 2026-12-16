@@ -7,10 +7,11 @@ import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { EmptyCard, emptyListProps } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
 import { RoleFailureNotice } from "@/components/role";
+import { listContentStyle } from "@/components/screen-content";
 import { TaskRow } from "@/components/task-row";
 import type { AccessTokenSource } from "@/connection/session";
 import { dayAt, groupByDue } from "@/state/tasks";
@@ -115,7 +116,7 @@ export const LoadedTasks = ({
 
   return (
     <SectionList
-      {...emptyListProps(tasks.length === 0)}
+      contentContainerStyle={listContentStyle(tasks.length === 0)}
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       keyExtractor={(task) => task.id}

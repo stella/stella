@@ -54,7 +54,7 @@ const completionOrganizationName = (
     ? organizationName
     : null;
 
-/** Only the provider's approved redirect determines where completion is shown. */
+/** The verified mobile app resumes in its own UI as soon as the user approves. */
 export const consentCompletion = ({
   accept,
   redirectUrl,
@@ -63,7 +63,10 @@ export const consentCompletion = ({
 }: ConsentCompletionOptions):
   | { status: "redirect"; redirectUrl: string }
   | { status: "connected"; redirectUrl: string } => {
-  if (!accept) {
+  if (
+    !accept ||
+    (client.type === "verified" && client.brand === "stella_ios")
+  ) {
     return { status: "redirect", redirectUrl };
   }
   if (isLoopbackRedirectUri(redirectUrl)) {

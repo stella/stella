@@ -616,7 +616,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "bidi-text": webOnly(
     "React Native lays out bidirectional text through the platform; there is no <bdi> to wrap",
   ),
-  "brand-icons": webOnly("third-party sign-in artwork the app does not draw"),
+  "brand-icons": renderer("Sign-in marks from @stll/ui/brand-icons", []),
   breadcrumb: webOnly("a phone navigates with a back stack, not a trail"),
   button: renderer("Button from @stll/ui/button", [
     "Pressable",

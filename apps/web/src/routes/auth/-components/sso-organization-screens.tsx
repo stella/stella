@@ -11,7 +11,6 @@ import type {
   PublicSsoProviderOption,
   SsoCallbackErrorCode,
 } from "@stll/api-contract/sso";
-import { ORGANIZATION_LOGO_RULES } from "@stll/auth-model";
 import {
   Accordion,
   AccordionItem,
@@ -36,6 +35,7 @@ import { ssoProvidersQueryOptions } from "@/features/sso/sso-sign-in";
 import type { SsoProviderSource } from "@/features/sso/sso-sign-in.logic";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
+import { organizationLogoSrc } from "@/lib/organization/logo";
 import { queryView } from "@/lib/query-view.logic";
 
 import {
@@ -69,10 +69,6 @@ const SSO_PROTOCOL_LABELS = {
   saml: "SAML 2.0",
   oidc: "OpenID Connect",
 } as const satisfies Record<PublicSsoProviderOption["protocol"], string>;
-
-/** An uploaded raster logo; anything else is never put in an image. */
-const organizationLogoSrc = (logo: string | null): string | null =>
-  logo !== null && ORGANIZATION_LOGO_RULES.pattern.test(logo) ? logo : null;
 
 /** One provider's mark speaks for the screen; several fall back to words. */
 const sharedLook = (

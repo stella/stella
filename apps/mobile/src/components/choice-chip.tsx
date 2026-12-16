@@ -17,7 +17,7 @@ export const ChoiceChip = ({
     accessibilityState={{ selected }}
     disabled={disabled}
     onPress={onPress}
-    size="chip"
+    size="touch"
     variant={selected ? "default" : "outline"}
   >
     {label}

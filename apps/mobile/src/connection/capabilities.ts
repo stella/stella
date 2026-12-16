@@ -12,9 +12,9 @@ const authCapabilitiesSchema = v.object({
   emailOtp: v.boolean(),
   localPassword: v.boolean(),
   social: v.object({
+    apple: v.boolean(),
     google: v.boolean(),
     microsoft: v.boolean(),
-    apple: v.boolean(),
   }),
 });
 
@@ -27,7 +27,26 @@ export type ServerAuthCapabilitiesOutcome =
   | { readonly status: "unavailable" };
 
 export type MobileSignInProvider =
-  "apple" | "google" | "microsoft" | "email" | "sso";
+  keyof ServerAuthCapabilities["social"] | "email" | "sso";
+
+// The schema orders social buttons, with Apple first when available.
+const SOCIAL_PROVIDERS = v.keyof(authCapabilitiesSchema.entries.social).options;
+
+export const directProvidersFor = (
+  capabilities: ServerAuthCapabilities | null,
+): MobileSignInProvider[] => {
+  if (capabilities === null) {
+    return [];
+  }
+  const providers: MobileSignInProvider[] = SOCIAL_PROVIDERS.filter(
+    (provider) => capabilities.social[provider],
+  );
+  if (capabilities.emailOtp || capabilities.localPassword) {
+    providers.push("email");
+  }
+  providers.push("sso");
+  return providers;
+};
 
 /**
  * Reads the server's public auth capabilities so the sign-in screen can show
