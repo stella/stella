@@ -398,7 +398,7 @@ describe("member rules", () => {
       segments: timedSegments([
         segment({ start: 0, title: "Board pack", matterId: "lease" }),
         segment({ start: 30, title: "Board pack" }),
-        segment({ start: 60, title: "Lease and services notes" }),
+        segment({ start: 60, title: "Riverside lease and services notes" }),
       ]),
       candidates: [lease, services],
       resolved: [],
@@ -417,12 +417,12 @@ describe("member rules", () => {
     ).toEqual([
       ["lease", "strong", "session"],
       ["services", "rule", "rule"],
-      // Each matter has a name hit; recent work breaks the tie.
+      // Each matter has a corroborated name hit; recent work breaks the tie.
       ["lease", "likely", "name"],
     ]);
     const unsignalled = matchDay({
       segments: timedSegments([
-        segment({ start: 0, title: "Lease and services notes" }),
+        segment({ start: 0, title: "Riverside lease and services notes" }),
       ]),
       candidates: [matter("lease", "Riverside lease"), services],
       resolved: [],

@@ -7,11 +7,14 @@ import type {
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
 import { assertProperty } from "@stll/property-testing";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import { timedSegments, totalDurationMs } from "../src/activity/activity-logic";
 import {
   cleanSharedContext,
   dayLine,
+  matchBasis,
+  matchBasisFor,
   matchDay,
   recordedElsewhere,
   recordedMatterIds,
@@ -428,7 +431,7 @@ describe("local matter day review", () => {
     expect(groups).toEqual(reversed.groups);
     expect(briefTouches).toEqual(reversed.briefTouches);
   });
-  test("distinctive whole name and client tokens match partial evidence without resolving ambiguity", () => {
+  test("a client's name matches alone, a word of the matter's name only beside a second one, and ambiguity stays unresolved", () => {
     const matters = candidates.map((candidate) => ({
       ...candidate,
       name:
@@ -440,12 +443,17 @@ describe("local matter day review", () => {
     }));
     const cases = [
       { title: "Riverside Lease v3.docx", expected: "a" },
-      { title: "Re Riverside – break clause comments", expected: "a" },
+      { title: "Re Riverside renewal – break clause comments", expected: "a" },
       { title: "Northbank draft reply", expected: "a" },
-      { title: "Ｒｉｖｅｒｓｉｄｅ draft", expected: "a" },
+      { title: "Ｒｉｖｅｒｓｉｄｅ ｌｅａｓｅ draft", expected: "a" },
+      // One word of a matter's name may be an ordinary one: not enough alone.
+      { title: "Re Riverside – break clause comments", expected: undefined },
+      { title: "Ｒｉｖｅｒｓｉｄｅ draft", expected: undefined },
       { title: "Lease tenants Re", expected: undefined },
       { title: "Riverside Meadow draft", expected: undefined },
-      { title: "Riverside Southbank correspondence", expected: undefined },
+      // A lone word of one matter's name never blocks the client's name of
+      // another, which names it alone.
+      { title: "Riverside Southbank correspondence", expected: "b" },
       { title: "RiversideX Northbanker", expected: undefined },
       { title: "101 unrelated", expected: undefined },
     ];
@@ -479,6 +487,194 @@ describe("local matter day review", () => {
       expect(strong.segments.at(0)?.confidence).toBe("strong");
     }
   });
+  test("a name match says which words it rests on, and a group is as sure as most of its time", () => {
+    const matters = candidates.map((candidate) => ({
+      ...candidate,
+      name: candidate.id === "a" ? "Share purchase" : "Office lease",
+      clientName: candidate.id === "a" ? "Northbank" : "Southbank",
+    }));
+    const day = (segments: ReturnType<typeof segment>[]) =>
+      matchDay({
+        segments: timedSegments(segments),
+        candidates: matters,
+        resolved: [],
+        learning: EMPTY_MATTER_LEARNING,
+        nowMs: NOW_MS,
+        captureDetails: true,
+        manualAssignments: [],
+        draftedEntries: [],
+      });
+    // "purchase" alone could be any purchase agreement.
+    expect(
+      day([segment(0, 60, "Purchase agreement.docx")]).segments.at(0)?.matter,
+    ).toBeNull();
+    const named = day([segment(0, 60, "Northbank share purchase.docx")]);
+    expect(named.segments.at(0)?.reason).toEqual({
+      type: "name",
+      // As the matter spells them.
+      tokens: ["Northbank", "Share", "purchase"],
+    });
+    // A minute opened from the matter does not make an hour matched by its
+    // words as sure as itself.
+    const mixed = day([
+      segment(0, 60, "A-101 notes", "a"),
+      segment(60, 3660, "Northbank share purchase.docx"),
+    ]);
+    const group = mixed.groups.find(({ matter }) => matter?.id === "a");
+    expect(group?.confidence).toBe("likely");
+    expect(group?.reason.type).toBe("name");
+    expect(
+      matchBasis(group?.segments ?? []).map(({ reason, durationMs }) => [
+        reason.type,
+        durationMs,
+      ]),
+    ).toEqual([
+      ["name", 3_600_000],
+      ["session", 60_000],
+    ]);
+  });
+
+  test("a client two matters share names neither, and a name's words in another order are one way", () => {
+    // Either matter may carry a signal: shared words name neither all the
+    // same, so a signal never picks one for them.
+    const signalled = (id: string) =>
+      candidates.map((candidate) => ({
+        ...candidate,
+        signals: {
+          ...candidate.signals,
+          lastWorkedAt: candidate.id === id ? "2026-10-01T00:00:00.000Z" : null,
+        },
+      }));
+    const shared = signalled("b").map((candidate) => ({
+      ...candidate,
+      name: candidate.id === "a" ? "Halden lease" : "Beta sale",
+      clientName: "Halden Logistics",
+    }));
+    const matched = (title: string) =>
+      matchDay({
+        segments: timedSegments([segment(0, 30, title)]),
+        candidates: shared,
+        resolved: [],
+        learning: EMPTY_MATTER_LEARNING,
+        nowMs: NOW_MS,
+        captureDetails: true,
+        manualAssignments: [],
+        draftedEntries: [],
+      }).segments.at(0)?.matter?.id;
+    // "Halden" is also the shared client's word: with "Logistics" it names the
+    // client, not one of its matters.
+    expect(matched("Halden Logistics board pack")).toBeUndefined();
+    expect(matched("Halden lease draft")).toBe("a");
+    // One matter's name holding another's client: the words name both, so
+    // neither, whichever carries a signal and whatever the order.
+    for (const id of ["a", "b"]) {
+      const crossed = signalled(id).map((candidate) => ({
+        ...candidate,
+        name: candidate.id === "a" ? "Northbank lease" : "Office lease",
+        clientName: candidate.id === "a" ? "Alpha holdings" : "Northbank",
+      }));
+      for (const ordered of [crossed, crossed.toReversed()]) {
+        for (const title of ["Northbank lease v2", "Northbank draft"]) {
+          expect(
+            matchDay({
+              segments: timedSegments([segment(0, 30, title)]),
+              candidates: ordered,
+              resolved: [],
+              learning: EMPTY_MATTER_LEARNING,
+              nowMs: NOW_MS,
+              captureDetails: true,
+              manualAssignments: [],
+              draftedEntries: [],
+            }).segments.at(0)?.matter,
+            title,
+          ).toBeNull();
+        }
+      }
+    }
+
+    const matters = candidates.map((candidate) => ({
+      ...candidate,
+      // Decomposed accents, as a macOS file name keeps them.
+      name:
+        candidate.id === "a"
+          ? "Dvor\u030ca\u0301k share purchase"
+          : "Office lease",
+      clientName: candidate.id === "a" ? "Northbank" : "Southbank",
+    }));
+    const day = matchDay({
+      segments: timedSegments([
+        segment(0, 600, "Northbank share purchase.docx"),
+        segment(600, 1200, "Share purchase - Northbank.pdf"),
+        segment(1200, 1800, "Dvořák purchase notes"),
+      ]),
+      candidates: matters,
+      resolved: [],
+      learning: EMPTY_MATTER_LEARNING,
+      nowMs: NOW_MS,
+      captureDetails: true,
+      manualAssignments: [],
+      draftedEntries: [],
+    });
+    expect(day.segments.at(2)?.reason).toEqual({
+      type: "name",
+      tokens: [normalizeUnicode("Dvořák", "NFC"), "purchase"],
+    });
+    const bases = matchBasis(day.segments).map(({ reason, durationMs }) => [
+      reason.type === "name" ? reason.tokens : reason.type,
+      durationMs,
+    ]);
+    expect(bases).toEqual([
+      // The same three words, seen in two orders: one way, twenty minutes.
+      [["Northbank", "share", "purchase"], 1_200_000],
+      [[normalizeUnicode("Dvořák", "NFC"), "purchase"], 600_000],
+    ]);
+    // The earliest segment speaks for a way, whatever order they come in.
+    expect(matchBasis(day.segments.toReversed()).at(0)?.reason).toEqual(
+      day.segments.at(0)?.reason,
+    );
+    // Equal time and confidence: the way seen first leads, in any order.
+    const even = day.segments.slice(1);
+    expect(matchBasis(even).map(({ reason }) => reason)).toEqual(
+      matchBasis(even.toReversed()).map(({ reason }) => reason),
+    );
+    expect(matchBasis(even).at(0)?.reason).toEqual(day.segments.at(1)?.reason);
+  });
+
+  test("a member's own minute keeps a short group out of brief touches, and a matter's reasons are its own time's", () => {
+    const result = matchDay({
+      segments: timedSegments([
+        segment(0, 30, "Untitled"),
+        segment(30, 75, "A-101 notes", "a"),
+        segment(75, 145, "B-202 notes", "b"),
+      ]),
+      candidates,
+      resolved: [],
+      learning: EMPTY_MATTER_LEARNING,
+      nowMs: NOW_MS,
+      captureDetails: true,
+      manualAssignments: [{ start: at(0), end: at(30), matterId: "a" }],
+      draftedEntries: [],
+    });
+    const group =
+      result.groups.find(({ matter }) => matter?.id === "a") ??
+      panic("Expected the matter's group");
+    // Most of the group's 75 seconds came another way, yet the member put
+    // part of it on the matter: never a brief touch, unlike B's 70.
+    expect(group.confidence).not.toBe("manual");
+    expect(result.briefTouches.map(({ matter }) => matter?.id)).toEqual(["b"]);
+    // B's 70 seconds came the same way as A's 45, and are B's alone.
+    expect(
+      matchBasisFor("a", result.segments).map(({ confidence, durationMs }) => [
+        confidence,
+        durationMs,
+      ]),
+    ).toEqual([
+      [group.confidence, 45_000],
+      ["manual", 30_000],
+    ]);
+    expect(matchBasisFor(null, result.segments)).toEqual([]);
+  });
+
   test("manual and receipt boundaries partition duration exactly, and drafts exclude only their ranges", () => {
     for (let boundary = 1; boundary < 60; boundary++) {
       const original = timedSegments([segment(0, 60, "A-101")]);

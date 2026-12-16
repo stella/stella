@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import type { MatchReason } from "./day-review-logic";
 import type {
@@ -43,6 +43,7 @@ export const useRuleLabel = () => {
  * chose the matter themselves or nothing named one. */
 export const useMatchReasonLabel = () => {
   const t = useTranslations("activity");
+  const format = useFormatter();
   const ruleLabel = useRuleLabel();
   return (reason: MatchReason): string | null => {
     switch (reason.type) {
@@ -56,7 +57,12 @@ export const useMatchReasonLabel = () => {
       case "reference":
         return t("matchReasonReference", { reference: reason.reference });
       case "name":
-        return t("matchReasonName", { token: reason.token });
+        return t("matchReasonName", {
+          tokens: format.list(
+            reason.tokens.map((token) => t("narrativeTitle", { title: token })),
+            { type: "conjunction" },
+          ),
+        });
       case "learned":
         return t("matchReasonLearned", { token: reason.token });
       default:
