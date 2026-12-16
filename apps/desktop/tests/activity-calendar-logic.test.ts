@@ -928,7 +928,7 @@ describe("suggestions", () => {
       lease === undefined ||
       services === undefined
     ) {
-      return panic("Fixture rows missing");
+      panic("Fixture rows missing");
     }
     const combined = combinedSuggestion([lease, unmatched, services]);
     // The same rows in any order are the same entry.
