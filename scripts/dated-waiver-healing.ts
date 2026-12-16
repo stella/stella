@@ -30,6 +30,7 @@ import {
 import {
   createDocumentationPhase,
   createProbeBudget,
+  type CutOffProbe,
   PROBE_TIMEOUT_MS,
   ProbeInterruptedError,
   type ProbeResult,
@@ -148,6 +149,8 @@ type HealingFailureSummary = Pick<HealingFailure, "key" | "stage">;
 /** A probe whose command never ran or was cut off by the time it shares. */
 export class ProbeUnansweredError extends TaggedError("ProbeUnansweredError")<{
   message: string;
+  /** The longest turn one of its attempts was given. */
+  turnMs: number;
 }> {}
 
 export class HealingRunError extends TaggedError("HealingRunError")<{
@@ -772,14 +775,23 @@ const probeEntry = async ({
         ),
       ),
     );
+    let turnMs = 0;
     const execute = async ({
       command,
       timeoutMs,
     }: {
       command: readonly string[];
       timeoutMs: number;
-    }) =>
-      executeProbeCommand({ command, timeoutMs, cwd: checkout, env, secrets });
+    }) => {
+      turnMs = Math.max(turnMs, timeoutMs);
+      return await executeProbeCommand({
+        command,
+        timeoutMs,
+        cwd: checkout,
+        env,
+        secrets,
+      });
+    };
     const result = await runWaiverProbe(entry, {
       run: async (command) =>
         (isolated ? budget() : documentation).run(command, execute),
@@ -787,6 +799,7 @@ const probeEntry = async ({
     if (result.status === "unanswered") {
       throw new ProbeUnansweredError({
         message: "The probe gave no answer within its time.",
+        turnMs,
       });
     }
     const evidence = {
@@ -856,6 +869,8 @@ export const lapsedProbeSelection = (
   );
 };
 
+type CutOffEntry = CutOffProbe & { entry: DatedWaiver };
+
 type CollectProbeOptions = {
   due: readonly DatedWaiver[];
   /** Lapsed entries to probe this run, beside every documentation entry. */
@@ -865,10 +880,10 @@ type CollectProbeOptions = {
   /** Rejects when it could not answer for the entry. */
   probe: (entry: DatedWaiver) => Promise<HealingEntry["outcome"]>;
   /**
-   * Shares the time the first round left among the entries it cut off. False
-   * when that gives them no longer a turn than before.
+   * Shares the time the first round left among the entries it cut off and
+   * returns the ones that get a longer turn than before.
    */
-  reopenBudget: (cutOff: readonly DatedWaiver[]) => boolean;
+  reopenBudget: (cutOff: readonly CutOffEntry[]) => readonly CutOffEntry[];
 };
 export const collectProbeReport = async ({
   due,
@@ -907,11 +922,17 @@ export const collectProbeReport = async ({
     entry.kind !== "no-llms-txt" &&
     Result.isError(outcome) &&
     outcome.error.cause instanceof ProbeUnansweredError
-      ? [entry]
+      ? [
+          {
+            entry,
+            attempts: entry.probe.attempts,
+            turnMs: outcome.error.cause.turnMs,
+          },
+        ]
       : [],
   );
-  if (cutOff.length > 0 && reopenBudget(cutOff)) {
-    for (const entry of cutOff) {
+  if (cutOff.length > 0) {
+    for (const { entry } of reopenBudget(cutOff)) {
       outcomes.set(entry, await attempt(entry));
     }
   }
@@ -1255,7 +1276,7 @@ const main = async (): Promise<void> => {
       sha,
       now,
       probe: async (entry) => probeEntry({ entry, sha, budget, documentation }),
-      reopenBudget: (cutOff) => budget().reopen(attemptsOf(cutOff)),
+      reopenBudget: (cutOff) => budget().reopen(cutOff),
     });
     // Discovery uses the read-only workflow token and the full inventory, even
     // when no entries are due. A failed discovery remains a recorded run failure.

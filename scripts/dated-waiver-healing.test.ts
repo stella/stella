@@ -2421,6 +2421,7 @@ const runSharedProbes = async ({ owners }: SharedProbeRun) => {
     now: () => clock,
   });
   const probed: string[] = [];
+  const turns: { id: string; timeoutMs: number }[] = [];
   const report = await collectProbeReport({
     due: [
       { ...entry, id: "document", kind: "no-llms-txt" as const },
@@ -2432,23 +2433,28 @@ const runSharedProbes = async ({ owners }: SharedProbeRun) => {
     ],
     sha: "base",
     now: new Date("2026-10-12"),
-    reopenBudget: (cutOff) =>
-      budget.reopen(attemptsOf(cutOff.map(({ probe }) => probe))),
+    reopenBudget: (cutOff) => budget.reopen(cutOff),
     probe: async (owner) => {
       probed.push(owner.id);
       const neededMs = owners.find(({ id }) => id === owner.id)?.neededMs;
       if (neededMs === undefined) {
-        throw new ProbeUnansweredError({ message: "Documentation phase over" });
+        throw new ProbeUnansweredError({
+          message: "Documentation phase over",
+          turnMs: 0,
+        });
       }
+      let turnMs = 0;
       const result = await runWaiverProbe(owner, {
         run: async (command) =>
           budget.run(command, async ({ timeoutMs }) => {
+            turnMs = Math.max(turnMs, timeoutMs);
+            turns.push({ id: owner.id, timeoutMs });
             clock += Math.min(neededMs, timeoutMs);
             return { passed: neededMs < timeoutMs, output: "" };
           }),
       });
       if (result.status === "unanswered") {
-        throw new ProbeUnansweredError({ message: "Cut off" });
+        throw new ProbeUnansweredError({ message: "Cut off", turnMs });
       }
       return result.status === "green"
         ? green
@@ -2458,6 +2464,7 @@ const runSharedProbes = async ({ owners }: SharedProbeRun) => {
   return {
     clock,
     probed,
+    turns,
     statuses: report.entries.map(({ outcome }) => outcome.status),
   };
 };
@@ -2560,4 +2567,40 @@ test("the job boundary emits every aggregate failure without private causes", as
     exitCode: 1,
     output: "Dated waiver healing failed; diagnostic output withheld.",
   });
+});
+
+test("only the probes whose new turn is longer than their own first one run again", async () => {
+  // The late probe's first turn is long, since the quick ones before it gave
+  // theirs back; the time left cannot give it a longer one.
+  const { probed, turns, clock } = await runSharedProbes({
+    owners: [
+      ...["early-1", "early-2", "early-3", "early-4"].map((id) => ({
+        id,
+        attempts: 1,
+        neededMs: 500_000,
+      })),
+      { id: "quick", attempts: 4, neededMs: 1000 },
+      { id: "late", attempts: 1, neededMs: 500_000 },
+      { id: "last", attempts: 3, neededMs: 50_000 },
+    ],
+  });
+  expect(probed).toEqual([
+    "document",
+    "early-1",
+    "early-2",
+    "early-3",
+    "early-4",
+    "quick",
+    "late",
+    "last",
+    "early-1",
+    "early-2",
+    "early-3",
+    "early-4",
+  ]);
+  for (const id of ["early-1", "early-2", "early-3", "early-4"]) {
+    const [first, second] = turns.filter((turn) => turn.id === id);
+    expect(second?.timeoutMs).toBeGreaterThan(first?.timeoutMs ?? 0);
+  }
+  expect(clock).toBeLessThanOrEqual(PROBE_PHASE_BUDGET_MS);
 });
