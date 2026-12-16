@@ -44,6 +44,28 @@ type RequestLatencyScope = {
 const requestLatencyScope = new AsyncLocalStorage<RequestLatencyScope>();
 
 /**
+ * The one way a scope is made. An answer due before the work began (a run
+ * that starts after the call that asked for it has already answered) is due
+ * at the start: the caller no longer waits. So the answer deadline is never
+ * before the start, and a scope cut at it (`runBeforeAnswerDeadline`) never
+ * has a negative budget.
+ */
+const latencyScope = ({
+  label,
+  budgetMs,
+  deadlineAtMs,
+  answerAtMs,
+}: RequestLatencyScope): RequestLatencyScope => ({
+  label,
+  budgetMs,
+  deadlineAtMs,
+  answerAtMs:
+    answerAtMs === undefined
+      ? undefined
+      : Math.max(answerAtMs, deadlineAtMs - budgetMs),
+});
+
+/**
  * Open a request latency scope. `startedAtMs` is the `performance.now()` at
  * which the request began, so time spent before the scope opens (auth,
  * context, server build) is charged to the budget the request is judged by;
@@ -64,7 +86,12 @@ export const runWithinRequestLatencyBudget = <T>(
   fn: () => T,
 ): T =>
   requestLatencyScope.run(
-    { label, budgetMs, deadlineAtMs: startedAtMs + budgetMs, answerAtMs },
+    latencyScope({
+      label,
+      budgetMs,
+      deadlineAtMs: startedAtMs + budgetMs,
+      answerAtMs,
+    }),
     fn,
   );
 
@@ -82,7 +109,7 @@ export const runBeforeRequestDeadline = <T>(
   return scope === undefined
     ? fn()
     : requestLatencyScope.run(
-        {
+        latencyScope({
           label,
           budgetMs: scope.budgetMs - reserveMs,
           deadlineAtMs: scope.deadlineAtMs - reserveMs,
@@ -90,7 +117,7 @@ export const runBeforeRequestDeadline = <T>(
             scope.answerAtMs === undefined
               ? undefined
               : scope.answerAtMs - reserveMs,
-        },
+        }),
         fn,
       );
 };
@@ -125,11 +152,11 @@ export const runBeforeAnswerDeadline = <T>(fn: () => T): T => {
   }
   const deadlineAtMs = answerDeadlineAtMs(scope);
   return requestLatencyScope.run(
-    {
+    latencyScope({
       ...scope,
       budgetMs: scope.budgetMs - (scope.deadlineAtMs - deadlineAtMs),
       deadlineAtMs,
-    },
+    }),
     fn,
   );
 };
