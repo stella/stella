@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { isTestFile } from "../../../.oxlint-plugins/utils";
 import { type Node, parseSource, walk } from "./syntax-tree";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -26,10 +27,15 @@ const PACKAGE_MARKER = /^ context-store: (?<id>[\w.-]+)$/u;
 const STORE_MENTION =
   /async_hooks|AsyncLocalStorage|contextStore|\b(?:import|require)\s*\(\s*(?:[^\s"'`]|`[^`]*\$\{)/u;
 /**
- * Files that load a module by a computed name, which could be the hooks
- * module: each is read here, and the check fails when one no longer does.
+ * Product sources that load a module by a computed name, which could make a
+ * store unread here: each is named with why it cannot, and the check fails
+ * when one no longer loads one. A test file's loads run in the test process,
+ * never in the API's, so they are not counted.
  */
-const COMPUTED_LOADS: Readonly<Record<string, string>> = {};
+const COMPUTED_LOADS: Readonly<Record<string, string>> = {
+  "packages/start-runtime/src/local-module-loader.ts":
+    "Loads the web server bundle and API scripts' local modules; no API source calls it.",
+};
 
 /** Where a store's source is: the API makes one by `contextStore`, a package by a marked `new`. */
 const STORE_ORIGINS = { api: "api", package: "package" } as const;
@@ -159,7 +165,8 @@ export const storeFindings = (
       );
     }
   });
-  return { strays, computedLoads, ids };
+  // An export names the class in its own specifier too: one line, one stray.
+  return { strays: [...new Set(strays)], computedLoads, ids };
 };
 
 /** The ids `CONTEXT_STORES` lists, from the registry's source. */
@@ -249,10 +256,7 @@ const runSources = function* (): Generator<{
     for (const file of new Bun.Glob("**/*.{ts,tsx,mts,cts}").scanSync({
       cwd: path.join(REPO_ROOT, dir),
     })) {
-      if (
-        !file.split(path.sep).includes("node_modules") &&
-        !file.includes(".test.")
-      ) {
+      if (!file.split(path.sep).includes("node_modules") && !isTestFile(file)) {
         yield { file: path.join(dir, file), origin: STORE_ORIGINS.package };
       }
     }
@@ -275,7 +279,7 @@ test("every store the API runs is made from the list, once under each id", () =>
     if (findings.strays.length > 0) {
       strays.set(file, findings.strays);
     }
-    if (findings.computedLoads.length > 0) {
+    if (findings.computedLoads.length > 0 && !isTestFile(file)) {
       computedLoads.set(file, findings.computedLoads);
     }
     made.push(...findings.ids);
