@@ -229,7 +229,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
         },
         pageWords: async () => {
           const words = await readRankedPageWords({
-            aggregate: client.aggregate,
+            aggregateBatch: client.aggregateBatch,
             observer: "unobserved",
             indexId,
             plan,

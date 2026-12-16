@@ -361,7 +361,7 @@ export type CorpusIndexAggregateBatchInput<
  * One batched aggregation with the engine's answer to it. The caller's own
  * aggregation comes back beside the answer, so nothing pairs them by place.
  */
-export type CorpusIndexBatchedAnswer<TAggregation> = {
+type CorpusIndexBatchedAnswer<TAggregation> = {
   aggregation: TAggregation;
   answer: Result<CorpusIndexAggregations, CorpusIndexError>;
 };
@@ -1337,48 +1337,53 @@ const sendMultiSearch = async <
       signal: request.signal,
       searches: aggregations.length,
     },
-    async (remainingAfterWait) =>
-      await Result.tryPromise({
-        try: async () => {
-          const response = await requestJson({
-            ...request,
-            timeoutMs: remainingAfterWait,
-          });
-          const responses = isRecord(response)
-            ? response["responses"]
-            : undefined;
-          const items: readonly unknown[] | null = Array.isArray(responses)
-            ? responses
-            : null;
-          if (items === null || items.length !== aggregations.length) {
-            throw new CorpusIndexError({
-              message: `corpus index multi-search answered ${items === null ? "no" : String(items.length)} responses for ${String(aggregations.length)} searches`,
-            });
-          }
-          // SAFETY: `items` holds exactly one response per aggregation.
-          const answered = aggregations.map((aggregation, position) => ({
-            aggregation,
-            item: items[position],
-            answer: multiSearchAggregations({
-              item: items[position],
-              asked: aggregation.aggs,
-            }),
-          }));
-          const read = answered.filter(({ answer }) => Result.isOk(answer));
-          if (read.length > 0) {
-            reportCorpusEngineAnswer(
-              corpusEngineMultiSearchAnswerOf(
-                read.map(({ item }) => corpusEngineAnswerOf(item)),
-              ),
-            );
-          }
-          return answered.map(({ aggregation, answer }) => ({
-            aggregation,
-            answer,
-          }));
-        },
+    async (
+      remainingAfterWait,
+    ): Promise<
+      Result<CorpusIndexBatchedAnswer<TAggregation>[], CorpusIndexError>
+    > => {
+      const response = await Result.tryPromise({
+        try: async () =>
+          await requestJson({ ...request, timeoutMs: remainingAfterWait }),
         catch: toCorpusIndexError,
-      }),
+      });
+      if (Result.isError(response)) {
+        return response;
+      }
+      const responses = isRecord(response.value)
+        ? response.value["responses"]
+        : undefined;
+      const items: readonly unknown[] | null = Array.isArray(responses)
+        ? responses
+        : null;
+      if (items === null || items.length !== aggregations.length) {
+        return Result.err(
+          new CorpusIndexError({
+            message: `corpus index multi-search answered ${items === null ? "no" : String(items.length)} responses for ${String(aggregations.length)} searches`,
+          }),
+        );
+      }
+      // SAFETY: `items` holds exactly one response per aggregation.
+      const answered = aggregations.map((aggregation, position) => ({
+        aggregation,
+        item: items[position],
+        answer: multiSearchAggregations({
+          item: items[position],
+          asked: aggregation.aggs,
+        }),
+      }));
+      const read = answered.filter(({ answer }) => Result.isOk(answer));
+      if (read.length > 0) {
+        reportCorpusEngineAnswer(
+          corpusEngineMultiSearchAnswerOf(
+            read.map(({ item }) => corpusEngineAnswerOf(item)),
+          ),
+        );
+      }
+      return Result.ok(
+        answered.map(({ aggregation, answer }) => ({ aggregation, answer })),
+      );
+    },
   );
   return Result.isError(sent)
     ? aggregations.map((aggregation) => ({

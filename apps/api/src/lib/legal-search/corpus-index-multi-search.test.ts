@@ -160,7 +160,7 @@ describe("splitting a multi-search at the body limit", () => {
 
   test("searches keep their order, and only a search alone exceeds the limit", () => {
     assertProperty(
-      "multi-search batches keep order and stay within the body limit",
+      "searches keep their order, and only a search alone exceeds the limit",
       fc.property(
         fc.array(fc.integer({ min: 1, max: MULTI_SEARCH_MAX_BYTES / 2 + 10 }), {
           maxLength: 12,
