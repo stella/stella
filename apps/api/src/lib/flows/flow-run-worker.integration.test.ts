@@ -161,6 +161,9 @@ const enqueueFlowStepMock = mock(
   },
 );
 const broadcastUpdate = () => undefined;
+// Notification delivery (realtime, push, email queues) is the worker's
+// side effect after commit; these tests read the notifications themselves.
+const pingRecipients = () => undefined;
 const flushedEntityIds: (readonly SafeId<"entity">[])[] = [];
 const flushSearchRepairs = async (entityIds: readonly SafeId<"entity">[]) => {
   flushedEntityIds.push(entityIds);
@@ -210,6 +213,7 @@ const executeFlowStepWithTestModel = async (
     makeSafeDb,
     enqueueStep: enqueueFlowStepMock,
     broadcastUpdate,
+    pingRecipients,
     createEntity,
     loadAIConfig: async () => Result.ok(null),
     // Governed workflow on: the gate's task must carry an obligation.
@@ -455,6 +459,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           makeSafeDb,
           enqueueStep: enqueueFlowStepMock,
           broadcastUpdate,
+          pingRecipients,
           taskFeatures: { governedWorkflow, legalLists: false },
           flushSearchRepairs,
         },
@@ -1092,6 +1097,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
               makeSafeDb,
               enqueueStep: enqueueFlowStepMock,
               broadcastUpdate,
+              pingRecipients,
               taskFeatures: { governedWorkflow: false, legalLists: false },
               flushSearchRepairs,
             });
@@ -1185,6 +1191,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         loadAIConfig: async () => Result.ok(null),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         taskFeatures: { governedWorkflow: false, legalLists: false },
         flushSearchRepairs,
       },
@@ -2050,6 +2057,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             makeSafeDb,
             enqueueStep: enqueueFlowStepMock,
             broadcastUpdate,
+            pingRecipients,
             loadAIConfig: async () => Result.ok(null),
             generateTextForTask: async (options) =>
               generateTanStackTextForTask({
@@ -2469,6 +2477,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         ),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         createEntity,
         loadAIConfig: async () => Result.ok(null),
         taskFeatures: { governedWorkflow: true, legalLists: false },
@@ -2577,6 +2586,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         ),
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         createEntity,
         loadAIConfig: async () => Result.ok(null),
         taskFeatures: { governedWorkflow: true, legalLists: false },
@@ -2829,6 +2839,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         makeSafeDb,
         enqueueStep: enqueueFlowStepMock,
         broadcastUpdate,
+        pingRecipients,
         flushSearchRepairs,
       },
     );

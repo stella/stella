@@ -193,6 +193,7 @@ export const executeFlowStep = async (
     inputDb,
     enqueueStep = enqueueFlowStep,
     broadcastUpdate = broadcastFlowRunUpdate,
+    pingRecipients = pingNotificationRecipients,
     createEntity = createEntityFromBuffer,
     loadAIConfig = loadOrgAIConfig,
     taskFeatures = deployedTaskFeatures(),
@@ -220,6 +221,8 @@ export const executeFlowStep = async (
     inputDb?: ScopedDb | undefined;
     enqueueStep?: typeof enqueueFlowStep | undefined;
     broadcastUpdate?: typeof broadcastFlowRunUpdate | undefined;
+    /** Delivers the notifications a step files once its write has committed. */
+    pingRecipients?: typeof pingNotificationRecipients | undefined;
     createEntity?: typeof createEntityFromBuffer | undefined;
     loadAIConfig?: typeof loadOrgAIConfig | undefined;
     /** Which task features the deployment enables; tests pin it. */
@@ -334,6 +337,7 @@ export const executeFlowStep = async (
         actorUserId,
         scopedDb,
         broadcastUpdate,
+        pingRecipients,
         taskFeatures,
         flushSearchRepairs,
       });
@@ -371,6 +375,7 @@ export const executeFlowStep = async (
         flowName: run.definitionSnapshot.name,
         scopedDb,
         broadcastUpdate,
+        pingRecipients,
         enqueueStep,
       });
       return;
@@ -385,6 +390,7 @@ export const executeFlowStep = async (
         scopedDb,
         createEntity,
         broadcastUpdate,
+        pingRecipients,
         enqueueStep,
       });
       return;
@@ -850,6 +856,7 @@ type RunCreateDocumentArgs = {
   scopedDb: ScopedDb;
   createEntity: typeof createEntityFromBuffer;
   broadcastUpdate: typeof broadcastFlowRunUpdate;
+  pingRecipients: typeof pingNotificationRecipients;
   enqueueStep: typeof enqueueFlowStep;
 };
 
@@ -862,6 +869,7 @@ const runCreateDocumentStep = async ({
   scopedDb,
   createEntity,
   broadcastUpdate,
+  pingRecipients,
   enqueueStep,
 }: RunCreateDocumentArgs): Promise<void> => {
   const priorMarkdown = await scopedDb(
@@ -899,6 +907,7 @@ const runCreateDocumentStep = async ({
     flowName: run.definitionSnapshot.name,
     scopedDb,
     broadcastUpdate,
+    pingRecipients,
     enqueueStep,
   };
   const created = await Result.tryPromise({
@@ -975,6 +984,7 @@ type CompleteStepArgs = {
   flowName: string;
   scopedDb: ScopedDb;
   broadcastUpdate: typeof broadcastFlowRunUpdate;
+  pingRecipients: typeof pingNotificationRecipients;
   enqueueStep: typeof enqueueFlowStep;
 };
 
@@ -1047,6 +1057,7 @@ const publishCompletedStep = async (
     workspaceId,
     runId,
     broadcastUpdate,
+    pingRecipients,
     enqueueStep,
   }: Omit<CompleteStepArgs, "output">,
   completed: Awaited<ReturnType<typeof completeStepInTransaction>>,
@@ -1058,7 +1069,7 @@ const publishCompletedStep = async (
   }
   const { payload, pings } = completed;
   broadcastUpdate(workspaceId, payload);
-  pingNotificationRecipients(pings);
+  pingRecipients(pings);
 
   if (advance.kind === "advance") {
     await enqueueStep({ runId, stepIndex: advance.nextStepIndex });
@@ -1163,6 +1174,7 @@ const pauseAtReviewGate = async ({
   actorUserId,
   scopedDb,
   broadcastUpdate,
+  pingRecipients,
   taskFeatures,
   flushSearchRepairs,
 }: {
@@ -1173,6 +1185,7 @@ const pauseAtReviewGate = async ({
   actorUserId: SafeId<"user">;
   scopedDb: ScopedDb;
   broadcastUpdate: typeof broadcastFlowRunUpdate;
+  pingRecipients: typeof pingNotificationRecipients;
   taskFeatures: TaskDeploymentFeatures;
   flushSearchRepairs: typeof flushEntitySearchRepairs;
 }): Promise<void> => {
@@ -1268,7 +1281,7 @@ const pauseAtReviewGate = async ({
       panic(`Unhandled review task: ${String(task)}`);
   }
   broadcastUpdate(workspaceId, payload);
-  pingNotificationRecipients(pings);
+  pingRecipients(pings);
   afterCommit(() => {
     detached(
       async () =>
