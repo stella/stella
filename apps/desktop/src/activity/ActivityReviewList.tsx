@@ -1116,6 +1116,7 @@ const DayEntriesSection = ({
 }: DayEntriesSectionProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
+  const locale = useLocale();
   const minutesLabel = useMinutesLabel();
   const entryTime = (worked: number, billed: number) =>
     billed === 0
@@ -1146,7 +1147,7 @@ const DayEntriesSection = ({
         ) : (
           dayEntries.entries
             .toSorted((left, right) =>
-              left.matterName.localeCompare(right.matterName),
+              left.matterName.localeCompare(right.matterName, locale),
             )
             .map((entry) => (
               <ItemRow

@@ -28,6 +28,11 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 
+/** A run of what JavaScript's `\s` matches, which the preview collapses to
+ * one space: Postgres's `\s` lacks the Unicode spaces. */
+const PREVIEW_WHITESPACE =
+  "[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+";
+
 /**
  * The member's own client time on one work date, so a review on one computer
  * can reconcile its day with the timesheet and say what is already recorded
@@ -71,8 +76,9 @@ export const createDesktopDayEntriesEndpoint = (
                 matterName: workspaces.name,
                 matterReference: workspaces.reference,
                 // A preview never needs more than its own length, plus one
-                // character to know it was cut.
-                narrative: sql<string>`left(${timeEntries.narrative}, ${DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH + 1})`,
+                // character to know it was cut, once whitespace is collapsed
+                // as the preview collapses it.
+                narrative: sql<string>`left(btrim(regexp_replace(${timeEntries.narrative}, ${PREVIEW_WHITESPACE}, ' ', 'g')), ${DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH + 1})`,
                 durationMinutes: timeEntries.durationMinutes,
                 billedMinutes: timeEntries.billedMinutes,
                 billable: timeEntries.billable,

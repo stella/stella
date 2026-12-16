@@ -185,9 +185,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             expect(dayEntryNarrativePreview(earlyInZone.narrative)).toStartWith(
               "Reviewed the lease and its annexes",
             );
-            expect(
-              dayEntryNarrativePreview(earlyInZone.narrative),
-            ).toHaveLength(DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH);
+            const preview = dayEntryNarrativePreview(earlyInZone.narrative);
+            expect(preview.length).toBeLessThanOrEqual(
+              DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
+            );
+            // Cut once its whitespace is collapsed, with the ellipsis the
+            // whole narrative's preview has.
+            expect(preview).toEndWith("…");
             expect(
               entries.toSorted((left, right) =>
                 compareCodeUnit(left.id, right.id),
