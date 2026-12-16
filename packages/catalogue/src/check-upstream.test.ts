@@ -164,7 +164,7 @@ describe("inspectUpstreamTarget", () => {
         },
         fetcher,
       ),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

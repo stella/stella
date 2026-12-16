@@ -59,7 +59,7 @@ const withSnapshotFile = async (run: (file: string) => Promise<void>) => {
 const expectSnapshotFailure = async (file: string, message: string) => {
   const failure: unknown = await Promise.allSettled([
     readPinnedSnapshot([target], file),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(failure).toBeInstanceOf(PinnedContentError);
@@ -241,7 +241,7 @@ describe("pinned facts trust boundary", () => {
       await Bun.write(file, serializePinnedSnapshot(snapshot));
       const failure: unknown = await Promise.allSettled([
         readPinnedSnapshot([target], file, changedReader),
-      ]).then(([settlement]) =>
+      ]).then(([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(failure).toBeInstanceOf(PinnedContentError);
