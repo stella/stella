@@ -351,10 +351,10 @@ if (!databaseUrl || !enabled) {
             const blocked = waitForBlockedPid(observer.sql, {
               waitingPid: await moverPid.promise,
               holdingPid: await redactionPid.promise,
-            }).then(
-              () => "waited" as const,
-              () => "not-waited" as const,
-            );
+            })
+              .then(() => "waited" as const)
+              // swallow-ok: a wait that never sees the block reads as not-waited, which the moverWaited assertion below refuses
+              .catch(() => "not-waited" as const);
             const first = await Promise.race([
               mover.then(() => "moved" as const),
               blocked,
