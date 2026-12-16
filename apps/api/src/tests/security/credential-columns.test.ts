@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { is, TransactionRollbackError } from "drizzle-orm";
+import { is } from "drizzle-orm";
 import {
   boolean,
   getTableConfig,
@@ -33,7 +33,7 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
-import { scriptedProxyTransaction } from "@/api/tests/helpers/test-transaction";
+import { scriptedProxySavepoints } from "@/api/tests/helpers/test-transaction";
 
 import drizzleConfig from "../../../drizzle.config";
 import classificationData from "./credential-column-classifications.json";
@@ -319,19 +319,8 @@ const handledMemberTables = async (omittedDelete?: PgTable) => {
     }
     return { rows: query.startsWith("select count(*)") ? [[0]] : [] };
   });
-  const transaction = new Proxy(database, {
+  const script = new Proxy(database, {
     get: (target, property, receiver) => {
-      if (property === "rollback") {
-        return () => {
-          throw new TransactionRollbackError();
-        };
-      }
-      if (property === "transaction") {
-        // Each savepoint is its own handle, as the driver's are, so the
-        // aggregate lock history of the enclosing transaction stays open.
-        return async (run: (savepoint: typeof database) => Promise<unknown>) =>
-          await run(new Proxy(transaction, {}));
-      }
       if (property === "delete") {
         return (table: PgTable) =>
           table === omittedDelete
@@ -341,15 +330,12 @@ const handledMemberTables = async (omittedDelete?: PgTable) => {
       return Reflect.get(target, property, receiver) as unknown;
     },
   });
-  await removeOrganizationMemberInTransaction(
-    scriptedProxyTransaction(transaction),
-    {
-      organizationId,
-      userId,
-      actor: { type: "user", userId: mintAuthProviderId<"user">() },
-      memberId: mintAuthProviderIdValue(),
-    },
-  );
+  await removeOrganizationMemberInTransaction(scriptedProxySavepoints(script), {
+    organizationId,
+    userId,
+    actor: { type: "user", userId: mintAuthProviderId<"user">() },
+    memberId: mintAuthProviderIdValue(),
+  });
   return handled;
 };
 

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { is } from "drizzle-orm";
+import { is, TransactionRollbackError } from "drizzle-orm";
 import type { AnyRelations } from "drizzle-orm";
 import { PgAsyncTransaction } from "drizzle-orm/pg-core";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -86,6 +86,38 @@ export const savepointDouble = (
 export const scriptedProxyTransaction = (
   database: PgRemoteDatabase & { $client?: never; rollback?: never },
 ): Transaction => asHandle<Transaction>(database);
+
+/**
+ * A proxy database whose script answers every statement, typed as a
+ * transaction that nests savepoints: each savepoint is its own handle on the
+ * same script, as a driver's are, and `rollback` aborts by throwing. Like a
+ * driver's transaction, every handle answers `"rollback" in`, which is how the
+ * aggregate lock owner tells a transaction from a database.
+ */
+export const scriptedProxySavepoints = (
+  database: PgRemoteDatabase & { $client?: never; rollback?: never },
+): Transaction => {
+  const savepoint = (): Transaction =>
+    asHandle<Transaction>(
+      new Proxy(database, {
+        has: (target, property) =>
+          property === "rollback" || Reflect.has(target, property),
+        get: (target, property, receiver) => {
+          if (property === "rollback") {
+            return () => {
+              throw new TransactionRollbackError();
+            };
+          }
+          if (property === "transaction") {
+            return async (run: (handle: Transaction) => Promise<unknown>) =>
+              await run(savepoint());
+          }
+          return Reflect.get(target, property, receiver) as unknown;
+        },
+      }),
+    );
+  return savepoint();
+};
 
 /**
  * A scripted scoped database: a unit double that answers each scope with

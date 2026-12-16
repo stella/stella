@@ -12,6 +12,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   savepointDouble,
+  scriptedProxySavepoints,
   scriptedProxyTransaction,
   testTransaction,
   transactionDouble,
@@ -102,6 +103,14 @@ export const transactionHelperMistakes = ({
   scriptedProxyTransaction(bunDatabase),
   // @ts-expect-error A driver's transaction has a server's semantics.
   scriptedProxyTransaction(transaction),
+
+  scriptedProxySavepoints(proxyDatabase),
+  // @ts-expect-error A PGlite database has a server's semantics.
+  scriptedProxySavepoints(database),
+  // @ts-expect-error A server database has a server's semantics.
+  scriptedProxySavepoints(bunDatabase),
+  // @ts-expect-error A driver's transaction has a server's semantics.
+  scriptedProxySavepoints(transaction),
 
   driverScopedDb(createScopedDb(database, [], organizationId, null)),
   // @ts-expect-error A database is not a scope on one.
