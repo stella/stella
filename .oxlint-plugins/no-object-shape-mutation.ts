@@ -5,9 +5,7 @@
 // sideband tags/metadata in a WeakSet or WeakMap instead.
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
 
-import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   filenameForContext,
   getPropertyName,
@@ -57,12 +55,20 @@ const isHostMapTarget = (node: unknown): boolean => {
   return false;
 };
 
+// An object created in the call itself has no readers yet. A function literal
+// counts, so a callable with members is written in one expression.
+const FRESH_LITERAL_TYPES = new Set([
+  "ObjectExpression",
+  "ArrowFunctionExpression",
+  "FunctionExpression",
+]);
+
 const isFreshObjectTarget = (node: unknown): boolean => {
   const target = unwrapExpression(node);
   if (!isAstNode(target)) {
     return false;
   }
-  if (target.type === "ObjectExpression") {
+  if (FRESH_LITERAL_TYPES.has(target.type)) {
     return true;
   }
   if (
@@ -98,33 +104,6 @@ export default eslintCompatPlugin({
         schema: [],
       },
       createOnce(context) {
-        const report = (
-          node: Ranged,
-          messageId: "assign" | "setPrototypeOf" | "deleteProperty",
-        ) => {
-          const filename = filenameForContext(context);
-          if (filename.endsWith(FIXTURE_SUFFIX)) {
-            context.report({ node, messageId });
-            return;
-          }
-          const start = context.sourceCode.getLocFromIndex(node.range[0]).line;
-          const end = context.sourceCode.getLocFromIndex(
-            node.range[1] - 1,
-          ).line;
-          for (let line = start; line <= end; line++) {
-            if (
-              guardEnforcesLine({
-                guard: RULE_NAME,
-                file: filename,
-                line,
-              })
-            ) {
-              context.report({ node, messageId });
-              return;
-            }
-          }
-        };
-
         return {
           before() {
             const filename = filenameForContext(context);
@@ -135,7 +114,7 @@ export default eslintCompatPlugin({
           },
           CallExpression(node) {
             if (isObjectStaticCall(node.callee, "setPrototypeOf")) {
-              report(node, "setPrototypeOf");
+              context.report({ node, messageId: "setPrototypeOf" });
               return;
             }
             if (isObjectStaticCall(node.callee, "assign")) {
@@ -148,7 +127,7 @@ export default eslintCompatPlugin({
               ) {
                 return;
               }
-              report(node, "assign");
+              context.report({ node, messageId: "assign" });
             }
           },
           UnaryExpression(node) {
@@ -162,7 +141,7 @@ export default eslintCompatPlugin({
             if (isHostMapTarget(argument.object)) {
               return;
             }
-            report(node, "deleteProperty");
+            context.report({ node, messageId: "deleteProperty" });
           },
         };
       },
