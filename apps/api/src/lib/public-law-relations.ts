@@ -144,7 +144,7 @@ export const DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION = {
  * published before a later release grants the column and its readers return
  * it. This release neither grants the column nor reads it.
  */
-const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
+export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: { wording_publication: "permitted" },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
