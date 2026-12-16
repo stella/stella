@@ -1,4 +1,4 @@
-// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
+// parser-output-unchanged: a projected error without a stack sets `stack` to undefined instead of deleting it; parsed output never holds one.
 import { Result } from "better-result";
 
 import { isQueryErrorOutputKey } from "./query-field-policy";
@@ -357,11 +357,7 @@ const projectError = ({
   if (cause !== undefined) {
     output.cause = cause;
   }
-  if (queryGraph || ownStack === undefined) {
-    delete output.stack;
-  } else {
-    output.stack = ownStack;
-  }
+  Reflect.set(output, "stack", queryGraph ? undefined : ownStack);
   if (database) {
     redaction.count += 1;
   }

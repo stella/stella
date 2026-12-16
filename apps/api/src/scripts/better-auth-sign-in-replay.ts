@@ -332,9 +332,8 @@ const run = async (
     rejected: 0,
     resolved: 0,
   };
-  globalThis.fetch = Object.assign(localProviderFetch, {
-    preconnect: realFetch.preconnect,
-  });
+  localProviderFetch.preconnect = realFetch.preconnect;
+  globalThis.fetch = localProviderFetch;
   const replayed = await Result.tryPromise({
     try: async () => {
       const rowIterator = rows.value.microsoft.values();

@@ -17,6 +17,34 @@ test("flags Object.assign on an existing object target", async () => {
   ).toEqual([2]);
 });
 
+test("flags Object.assign on a named function or a call result", async () => {
+  expect(
+    await lintSingleRule(
+      "no-object-shape-mutation",
+      [
+        "const read = () => 1;",
+        "export const named = Object.assign(read, { clear: () => undefined });",
+        "const create = () => () => 1;",
+        "export const called = Object.assign(create(), { clear: () => undefined });",
+      ].join("\n"),
+      { sourcePath: PROD_PATH },
+    ),
+  ).toEqual([2, 4]);
+});
+
+test("allows a function literal created in the call", async () => {
+  expect(
+    await lintSingleRule(
+      "no-object-shape-mutation",
+      [
+        "export const arrow = Object.assign(() => 1, { clear: () => undefined });",
+        "export const named = Object.assign(function read() { return 1; }, { clear: () => undefined });",
+      ].join("\n"),
+      { sourcePath: PROD_PATH },
+    ),
+  ).toEqual([]);
+});
+
 test("flags Object.setPrototypeOf and static property delete", async () => {
   expect(
     await lintSingleRule(

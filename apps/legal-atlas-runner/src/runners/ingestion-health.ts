@@ -121,5 +121,6 @@ export const createIngestionHealthRefresh = ({
   const idle = async () => {
     await inFlight;
   };
-  return Object.assign(refresh, { idle });
+  refresh.idle = idle;
+  return refresh;
 };

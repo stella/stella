@@ -270,19 +270,18 @@ export const readContactSanctions = async (
           )
           .limit(limit + 1);
   const matches = createCursorPage({
-    rows: rows.map((row) =>
-      Object.assign(row, {
-        classification: classifySource(row.sourceId),
-        reviewTarget: {
-          source: isSanctionsSource(row.sourceId)
-            ? row.sourceId
-            : panic("Stored sanctions match has an unknown source"),
-          sourceEntryId: row.sourceEntryId,
-          expectedContactFingerprint: row.contactFingerprint,
-          expectedEntryHash: row.entryHash,
-        },
-      }),
-    ),
+    rows: rows.map((row) => ({
+      ...row,
+      classification: classifySource(row.sourceId),
+      reviewTarget: {
+        source: isSanctionsSource(row.sourceId)
+          ? row.sourceId
+          : panic("Stored sanctions match has an unknown source"),
+        sourceEntryId: row.sourceEntryId,
+        expectedContactFingerprint: row.contactFingerprint,
+        expectedEntryHash: row.entryHash,
+      },
+    })),
     limit,
     cursorForItem: (row) =>
       encodePaginationCursor([
@@ -473,11 +472,10 @@ export const listOpenSanctionsMatches = async (
   const classifySource = await loadMonitoringClassifier(tx, organizationId);
   return Result.ok(
     createCursorPage({
-      rows: rows.map((row) =>
-        Object.assign(row, {
-          classification: classifySource(row.source),
-        }),
-      ),
+      rows: rows.map((row) => ({
+        ...row,
+        classification: classifySource(row.source),
+      })),
       limit,
       cursorForItem: (row) =>
         encodePaginationCursor([

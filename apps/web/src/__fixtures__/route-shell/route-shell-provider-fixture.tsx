@@ -257,9 +257,11 @@ const installFixtureNetwork = () => {
   const requests: string[] = [];
   const state: {
     audience: FixtureAudience;
-    response?: (
-      request: Request,
-    ) => Response | undefined | Promise<Response | undefined>;
+    response?:
+      | ((
+          request: Request,
+        ) => Response | undefined | Promise<Response | undefined>)
+      | undefined;
   } = {
     audience: FIXTURE_AUDIENCE.anonymous,
   };

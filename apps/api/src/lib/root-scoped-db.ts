@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, inArray, ne } from "drizzle-orm";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
@@ -24,22 +25,23 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 
 /** Module-private, so the handle types below are constructible only here. */
-const MEMBERSHIP_SCOPE: unique symbol = Symbol("stella.membershipScope");
-const EXPLICIT_PIN: unique symbol = Symbol("stella.explicitPin");
+declare const MEMBERSHIP_SCOPE: unique symbol;
+declare const EXPLICIT_PIN: unique symbol;
+
+type MembershipScope = { readonly [MEMBERSHIP_SCOPE]: true };
+type ExplicitPin = { readonly [EXPLICIT_PIN]: true };
 
 /** A handle whose workspace reach is the user's membership as it stands when
  *  each transaction runs, with no stored workspace ids added. */
-export type MembershipScopedDb = ScopedDb & {
-  readonly [MEMBERSHIP_SCOPE]: true;
-};
+export type MembershipScopedDb = ScopedDb & MembershipScope;
 /** The `Result` form of `MembershipScopedDb`. */
-export type MembershipSafeDb = SafeDb & { readonly [MEMBERSHIP_SCOPE]: true };
+export type MembershipSafeDb = SafeDb & MembershipScope;
 
 /** A run's handle pinned to the workspace proved when it was queued; the
  *  workspace stays reachable through it without a current membership. */
-type PinnedScopedDb = ScopedDb & { readonly [EXPLICIT_PIN]: true };
+type PinnedScopedDb = ScopedDb & ExplicitPin;
 /** The `Result` form of `PinnedScopedDb`. */
-type PinnedSafeDb = SafeDb & { readonly [EXPLICIT_PIN]: true };
+type PinnedSafeDb = SafeDb & ExplicitPin;
 
 /**
  * A background handle whose every transaction holds its organization's row
@@ -136,17 +138,48 @@ export const createRootSafeDb = (
   );
 };
 
+const membershipHandles = new WeakSet<object>();
+
+const isMembershipHandle = <THandle extends object>(
+  handle: THandle,
+): handle is THandle & MembershipScope => membershipHandles.has(handle);
+
+const markMembershipHandle = <THandle extends object>(
+  handle: THandle,
+): THandle & MembershipScope => {
+  membershipHandles.add(handle);
+  if (!isMembershipHandle(handle)) {
+    return panic("markMembershipHandle: WeakSet membership check failed");
+  }
+  return handle;
+};
+
+const pinnedHandles = new WeakSet<object>();
+
+const isPinnedHandle = <THandle extends object>(
+  handle: THandle,
+): handle is THandle & ExplicitPin => pinnedHandles.has(handle);
+
+const markPinnedHandle = <THandle extends object>(
+  handle: THandle,
+): THandle & ExplicitPin => {
+  pinnedHandles.add(handle);
+  if (!isPinnedHandle(handle)) {
+    return panic("markPinnedHandle: WeakSet membership check failed");
+  }
+  return handle;
+};
+
 /** A deferred read uses current membership without adding stored matter IDs. */
 export const createRootMembershipScopedDb = (
   { organizationId, userId }: MembershipOptions,
   database?: RlsDatabase<Transaction>,
 ): MembershipScopedDb =>
-  Object.assign(
+  markMembershipHandle(
     createRootScopedDb(
       { organizationId, userId, workspaceScope: NO_STORED_WORKSPACES },
       database,
     ),
-    { [MEMBERSHIP_SCOPE]: true as const },
   );
 
 /** The `Result` form of `createRootMembershipScopedDb`. */
@@ -154,29 +187,22 @@ export const createRootMembershipSafeDb = (
   { organizationId, userId }: MembershipOptions,
   database?: RlsDatabase<Transaction>,
 ): MembershipSafeDb =>
-  Object.assign(
+  markMembershipHandle(
     createRootSafeDb(
       { organizationId, userId, workspaceScope: NO_STORED_WORKSPACES },
       database,
     ),
-    { [MEMBERSHIP_SCOPE]: true as const },
   );
 
 const createPinnedScopedDb = (
   options: PinnedOptions,
   database: RlsDatabase<Transaction> | undefined,
-): PinnedScopedDb =>
-  Object.assign(createRootScopedDb(options, database), {
-    [EXPLICIT_PIN]: true as const,
-  });
+): PinnedScopedDb => markPinnedHandle(createRootScopedDb(options, database));
 
 const createPinnedSafeDb = (
   options: PinnedOptions,
   database: RlsDatabase<Transaction> | undefined,
-): PinnedSafeDb =>
-  Object.assign(createRootSafeDb(options, database), {
-    [EXPLICIT_PIN]: true as const,
-  });
+): PinnedSafeDb => markPinnedHandle(createRootSafeDb(options, database));
 
 /**
  * The connections a token-authenticated call runs on: the application role

@@ -11,5 +11,6 @@ export const createAuthRequestBudgetHook = (
       throw budget.error;
     }
   };
-  return Object.assign(before, { complete: checkBudget.complete });
+  before.complete = checkBudget.complete;
+  return before;
 };
