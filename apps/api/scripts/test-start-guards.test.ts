@@ -1,20 +1,28 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { API_TEST_PRELOADS } from "./test-preloads";
 
 const apiRoot = path.resolve(import.meta.dirname, "..");
 const repoRoot = path.resolve(apiRoot, "../..");
-// Two real tests that pass with or without the test environment, so only the
-// guards can fail them.
+// Real tests that pass with or without the test environment, so only the
+// guard can fail them.
 const API_TEST = "src/lib/member-roles.test.ts";
 const OTHER_API_TEST = "src/lib/pick-defined.test.ts";
 const SCRIPT_TEST = "scripts/resource-usage.test.ts";
 
-const runTests = async (cwd: string, args: readonly string[]) => {
+type RunTestsOptions = {
+  cwd: string;
+  args: readonly string[];
+  env?: Record<string, string | undefined>;
+};
+
+const runTests = async ({ cwd, args, env = {} }: RunTestsOptions) => {
   const child = Bun.spawn([process.execPath, "test", ...args], {
     cwd,
-    env: process.env,
+    env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -27,48 +35,68 @@ const runTests = async (cwd: string, args: readonly string[]) => {
 };
 
 test("an API test started at the repository root fails and names its command", async () => {
-  const { exitCode, output } = await runTests(repoRoot, [
-    "--preload",
-    `./apps/api/${API_TEST_PRELOADS.environment}`,
-    `./apps/api/${API_TEST}`,
-    `./apps/api/${OTHER_API_TEST}`,
-  ]);
+  const { exitCode, output } = await runTests({
+    cwd: repoRoot,
+    args: [
+      "--preload",
+      `./apps/api/${API_TEST_PRELOADS.environment}`,
+      `./apps/api/${API_TEST}`,
+      `./apps/api/${OTHER_API_TEST}`,
+    ],
+  });
   expect(exitCode, output).not.toBe(0);
   expect(output).toContain(" 0 pass");
   expect(output).toContain(`bun run --cwd apps/api test ${API_TEST}`);
   expect(output).toContain(`bun run --cwd apps/api test ${OTHER_API_TEST}`);
 });
 
-test("an API test started without the test environment stops and names its command", async () => {
-  const { exitCode, output } = await runTests(apiRoot, [`./${API_TEST}`]);
-  expect(exitCode, output).toBe(1);
-  expect(output).not.toMatch(/\d+ pass/u);
-  expect(output).toContain(`bun run test ${API_TEST}`);
-});
-
-test("an API test that follows another test without the environment stops too", async () => {
-  const { exitCode, output } = await runTests(apiRoot, [
-    `./${SCRIPT_TEST}`,
-    `./${API_TEST}`,
-  ]);
-  expect(exitCode, output).toBe(1);
-  expect(output).toContain(`bun run test ${API_TEST}`);
-});
-
-test("an API test with its preloads passes", async () => {
-  const { exitCode, output } = await runTests(apiRoot, [
-    "--preload",
-    API_TEST_PRELOADS.environment,
-    `./${API_TEST}`,
-  ]);
+test("an API script test may start at the repository root", async () => {
+  const { exitCode, output } = await runTests({
+    cwd: repoRoot,
+    args: [`./apps/api/${SCRIPT_TEST}`],
+  });
   expect(exitCode, output).toBe(0);
-  expect(output).toContain(" 1 pass");
 });
 
 test.each([
-  { start: "the repository root", cwd: repoRoot, file: `./apps/api/` },
-  { start: "the package", cwd: apiRoot, file: "./" },
-])("an API script test may start in $start", async ({ cwd, file }) => {
-  const { exitCode, output } = await runTests(cwd, [`${file}${SCRIPT_TEST}`]);
-  expect(exitCode, output).toBe(0);
-});
+  { start: "without the environment flag", flags: [] },
+  {
+    start: "with the environment flag",
+    flags: ["--preload", API_TEST_PRELOADS.environment],
+  },
+])(
+  "a run started in the package $start has the test environment before a test file loads",
+  async ({ flags }) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "api-test-start-"));
+    try {
+      const file = path.join(directory, "environment.test.ts");
+      // Read as the file loads: hooks and tests would see it too late.
+      writeFileSync(
+        file,
+        `import { expect, test } from "bun:test";
+const atLoad = {
+  signIn: process.env.GOOGLE_AUTH_CLIENT_ID,
+  model: process.env.MISTRAL_API_KEY,
+};
+test("environment", () => {
+  expect(atLoad).toEqual({
+    signIn: undefined,
+    model: "stella-test-provider-credential-0",
+  });
+});`,
+      );
+      const { exitCode, output } = await runTests({
+        cwd: apiRoot,
+        args: [...flags, file],
+        env: {
+          GOOGLE_AUTH_CLIENT_ID: "inherited-client",
+          MISTRAL_API_KEY: "inherited-key",
+        },
+      });
+      expect(exitCode, output).toBe(0);
+      expect(output).toContain(" 1 pass");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);

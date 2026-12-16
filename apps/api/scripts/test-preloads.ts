@@ -11,7 +11,10 @@ import path from "node:path";
  * workflows) are held to it by `scripts/api-test-preloads.test.ts`.
  */
 export const API_TEST_PRELOADS = {
-  /** Test environment defaults; every runner loads it first. */
+  /**
+   * Test environment defaults. `bunfig.toml` loads it first too; the flag
+   * serves runs started outside the package.
+   */
   environment: "./src/tests/setup-env.ts",
   /** Selects the corpus index again for the request-work measurements. */
   requestWorkEnvironment: "./src/tests/query-perf/request-work-env.ts",

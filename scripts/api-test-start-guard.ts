@@ -1,7 +1,10 @@
 // The root bunfig.toml preloads this into every `bun test` started at the
 // repository root. Bun reads the bunfig of the start directory only, so an API
 // test started here would run without the preloads apps/api/bunfig.toml lists.
-// It fails to load instead, and names the command that loads them.
+// The file is refused before it loads, and the error names the command to use.
+//
+// Not caught: a run started in a folder without a bunfig, such as
+// `apps/api/src`. Bun does not look in parent folders, so no preload runs there.
 //
 // Imports nothing: some root tests run before `bun install`, and a traced
 // script test may open only the files it declares.
