@@ -555,6 +555,27 @@ describe("local matter day review", () => {
     // client, not one of its matters.
     expect(matched("Acme Corp board pack")).toBeUndefined();
     expect(matched("Acme lease draft")).toBe("a");
+    // One matter's name holding another's client: both are named, and
+    // without a signal to tell them apart neither is chosen.
+    const crossed = candidates.map((candidate) => ({
+      ...candidate,
+      name: candidate.id === "a" ? "Northbank lease" : "Office lease",
+      clientName: candidate.id === "a" ? "Alpha holdings" : "Northbank",
+    }));
+    for (const ordered of [crossed, crossed.toReversed()]) {
+      expect(
+        matchDay({
+          segments: timedSegments([segment(0, 30, "Northbank lease v2")]),
+          candidates: ordered,
+          resolved: [],
+          learning: EMPTY_MATTER_LEARNING,
+          nowMs: NOW_MS,
+          captureDetails: true,
+          manualAssignments: [],
+          draftedEntries: [],
+        }).segments.at(0)?.matter,
+      ).toBeNull();
+    }
 
     const matters = candidates.map((candidate) => ({
       ...candidate,
@@ -592,6 +613,10 @@ describe("local matter day review", () => {
       [["Northbank", "share", "purchase"], 1_200_000],
       [[normalizeUnicode("Dvořák", "NFC"), "purchase"], 600_000],
     ]);
+    // The earliest segment speaks for a way, whatever order they come in.
+    expect(matchBasis(day.segments.toReversed()).at(0)?.reason).toEqual(
+      day.segments.at(0)?.reason,
+    );
     // Equal time and confidence: the way seen first leads, in any order.
     const even = day.segments.slice(1);
     expect(matchBasis(even).map(({ reason }) => reason)).toEqual(
@@ -622,9 +647,16 @@ describe("local matter day review", () => {
     // part of it on the matter: never a brief touch, unlike B's 70.
     expect(group.confidence).not.toBe("manual");
     expect(result.briefTouches.map(({ matter }) => matter?.id)).toEqual(["b"]);
+    // B's 70 seconds came the same way as A's 45, and are B's alone.
     expect(
-      matchBasisFor("a", result.segments).map(({ confidence }) => confidence),
-    ).toEqual([group.confidence, "manual"]);
+      matchBasisFor("a", result.segments).map(({ confidence, durationMs }) => [
+        confidence,
+        durationMs,
+      ]),
+    ).toEqual([
+      [group.confidence, 45_000],
+      ["manual", 30_000],
+    ]);
     expect(matchBasisFor(null, result.segments)).toEqual([]);
   });
 

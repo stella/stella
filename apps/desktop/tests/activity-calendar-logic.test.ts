@@ -785,8 +785,13 @@ describe("worked minutes", () => {
               expect(
                 Math.abs(suggestion.workedMinutes * MINUTE - ownMs),
               ).toBeLessThan(Math.max(1, runs) * MINUTE);
+              // A member's own assignment is never a brief touch.
               expect(ownMs).toBeGreaterThanOrEqual(
-                suggestion.confidence === "manual" ? 0 : BRIEF_MS,
+                suggestion.segments.some(
+                  ({ confidence }) => confidence === "manual",
+                )
+                  ? 0
+                  : BRIEF_MS,
               );
               expect(
                 suggestionPieces(suggestion).reduce(

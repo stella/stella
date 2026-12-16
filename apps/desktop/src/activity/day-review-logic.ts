@@ -287,37 +287,37 @@ const likelyMatter = ({
   }
   const ownWords = (id: string) =>
     distinctiveTokens.own.get(id) ?? new Set<string>();
+  const wordsOf = (id: string) => {
+    const own = ownWords(id);
+    return [...seen].filter((token) => own.has(token));
+  };
   // A client's name is a proper name and names the matter alone. A word of
   // the matter's own name may be an ordinary one ("purchase", "lease"), so
-  // it needs a second word of the matter or its client beside it, and the
-  // words together must not name another matter just as well (a client
-  // two matters share). Only a matter the evidence names this way competes,
-  // so a lone ordinary word never blocks or displaces one it does.
-  const named = candidates.flatMap((matter) => {
-    const hit = hits.get(matter.id);
-    if (hit === undefined) {
-      return [];
-    }
-    const own = ownWords(matter.id);
-    const tokens = [...seen].filter((token) => own.has(token));
-    const alsoNamesAnother = candidates.some(
-      ({ id }) =>
-        id !== matter.id && tokens.every((token) => ownWords(id).has(token)),
-    );
-    return hit.client || (tokens.length >= 2 && !alsoNamesAnother)
-      ? [{ matter, tokens }]
-      : [];
+  // it needs a second word of the matter or its client beside it. Only a
+  // matter the evidence names this way competes, so a lone ordinary word
+  // never blocks or displaces one it does; and every matter whose own words
+  // hold the same words competes beside it (a client two matters share, a
+  // client's name in another matter's name), left to the tie-break.
+  const named = candidates.filter(({ id }) => {
+    const hit = hits.get(id);
+    return hit !== undefined && (hit.client || wordsOf(id).length >= 2);
   });
+  const contenders = candidates.filter(({ id }) =>
+    named.some((matter) => {
+      const words = wordsOf(matter.id);
+      return words.every((token) => ownWords(id).has(token));
+    }),
+  );
   const matter =
-    (named.length === 1
-      ? named.at(0)?.matter
-      : tieBreak(named.map((option) => option.matter))) ?? null;
-  const tokens = named.find((option) => option.matter === matter)?.tokens;
-  return matter === null || tokens === undefined
+    (contenders.length === 1 ? contenders.at(0) : tieBreak(contenders)) ?? null;
+  return matter === null
     ? null
     : {
         matter,
-        reason: { type: "name", tokens: tokens.map(spelledAs(matter)) },
+        reason: {
+          type: "name",
+          tokens: wordsOf(matter.id).map(spelledAs(matter)),
+        },
       };
 };
 
@@ -521,8 +521,11 @@ export const matchBasis = (
           }
         : {
             ...known,
+            // The earliest segment speaks for the way, in any order.
+            ...(segment.startMs < known.firstMs
+              ? { reason: segment.reason, firstMs: segment.startMs }
+              : {}),
             durationMs: known.durationMs + durationMs,
-            firstMs: Math.min(known.firstMs, segment.startMs),
           },
     );
   }
