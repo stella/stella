@@ -373,6 +373,23 @@ if (!databaseUrl || !runPostgresTests) {
       if (!start || !first || !between || !held || !last) {
         panic("expected decision ids");
       }
+      // The ids are minted now, so audits other suites left are further
+      // back. One past them (a fixed id that sorts last) would join every
+      // page here: name it rather than fail on a page it changed.
+      const ahead = await db
+        .selectDistinct({ id: caseLawIndexJobs.decisionId })
+        .from(caseLawIndexJobs)
+        .where(
+          and(
+            eq(caseLawIndexJobs.operation, "redact"),
+            sql`${caseLawIndexJobs.decisionId} > ${start}`,
+          ),
+        );
+      if (ahead.length > 0) {
+        panic(
+          `Another suite left redaction audits past this suite's ids: ${ahead.map(({ id }) => id).join(", ")}`,
+        );
+      }
       // The audit rows predate their compatibility trigger in production.
       await db.execute(sql`
         ALTER TABLE "case_law_index_jobs"

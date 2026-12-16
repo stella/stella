@@ -10,6 +10,7 @@ import {
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawIndexJobs,
   caseLawSources,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
@@ -232,6 +233,12 @@ if (!databaseUrl || !enabled) {
         }
         expect(linkOutcome).toEqual([{ type: "skipped_erased", retiredId }]);
 
+        // The suites share one database, and these fixed ids sort first and
+        // last: an erasure audit left behind would sit past the cursor of any
+        // later suite that pages over the audits.
+        await owner.db
+          .delete(caseLawIndexJobs)
+          .where(inArray(caseLawIndexJobs.decisionId, decisionIds));
         await owner.db
           .delete(caseLawDecisionSourceIdentities)
           .where(
