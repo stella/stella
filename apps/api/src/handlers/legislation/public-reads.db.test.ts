@@ -57,6 +57,7 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
+import { legalDayFromToday } from "@/api/tests/helpers/legal-day";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import {
   createTestPglite,
@@ -117,12 +118,7 @@ const shelfWithheldFuture = createSafeId<"legislationDocument">();
 
 const LEGISLATION_SHELF_WINDOW_DAYS = LIMITS.legislationShelfWindowDays;
 
-/** A calendar date `days` from today (UTC), as the date columns store it. */
-const daysFromToday = (days: number): string => {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
+const daysFromToday = (days: number): string => legalDayFromToday("CZE", days);
 
 /**
  * The default listing, newest consolidation first, ties broken by id
@@ -147,7 +143,7 @@ const enumeratedAmendments = Array.from(
 const longOfficialTitle = `Long legislation title amending ${enumeratedAmendments}`;
 
 /** The window boundary the half-open validity interval turns on. */
-const today = new Date().toISOString().slice(0, 10);
+const today = daysFromToday(0);
 
 type DocumentSeed = {
   id: SafeId<"legislationDocument">;
@@ -869,8 +865,7 @@ const readEliAsOf = async (
 const readAsOf = async (asOf: string | undefined, language?: string) =>
   await readEliAsOf("CZ/2012/89", asOf, language);
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const yesterday = new Date(Date.now() - DAY_MS).toISOString().slice(0, 10);
+const yesterday = daysFromToday(-1);
 
 describe("public statute list", () => {
   test("returns the version in force, not the superseded or future one", async () => {
