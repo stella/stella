@@ -74,7 +74,9 @@ test("image help requests its preview on demand", async () => {
           label: "Map",
           content: "Approximate",
           src: undefined,
-          onOpenChange: (open) => changes.push(open),
+          onOpenChange: (open) => {
+            changes.push(open);
+          },
         }}
       />
     </RowsSection>,
@@ -357,7 +359,9 @@ test("text fields trim changed values on blur or Enter, preserve failed edits an
         requiredMessage="Name required"
         value={state.type === "saved" ? "Jane" : "Jo"}
         state={state}
-        onSave={(value) => saves.push(value)}
+        onSave={(value) => {
+          saves.push(value);
+        }}
       />
     </RowsSection>
   );

@@ -77,7 +77,9 @@ test("read-only notes show their text without management controls", () => {
 
 test("managers can select a note by its content for bulk actions", () => {
   const changes: boolean[] = [];
-  const view = mount(true, (selected) => changes.push(selected));
+  const view = mount(true, (selected) => {
+    changes.push(selected);
+  });
   fireEvent.click(view.getByRole("checkbox", { name: memory.content }));
   expect(changes).toEqual([true]);
 });

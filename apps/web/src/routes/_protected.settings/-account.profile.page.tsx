@@ -6,7 +6,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -129,6 +129,9 @@ function ProfileField({ name }: { name: keyof typeof PROFILE_FIELDS }) {
               ? t("settings.account.displayNameSaved")
               : t("settings.account.wordEditIdentitySaved"),
         } as const;
+      default:
+        update satisfies never;
+        return panic("Unknown profile field save status");
     }
   };
   return (
