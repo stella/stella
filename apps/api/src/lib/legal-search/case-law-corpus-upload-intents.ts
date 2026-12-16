@@ -17,7 +17,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawCorpusPackRefs,
@@ -36,20 +36,32 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
+  CorpusObjectNotDeletedError,
+  isHoldableCorpusAddress,
   lockCorpusAddressesTx,
   readHeldCorpusAddressesTx,
+  recordCorpusAddressHoldsTx,
+  sendRecordedCorpusDeletes,
 } from "@/api/lib/legal-search/corpus-address-holds";
 import {
   type ActiveCorpusProjectionSourceLock,
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { PACK_MEMBER_KINDS } from "@/api/lib/legal-search/corpus-pack";
+import {
+  PACKED_LOCATION_PREFIX,
+  parseCorpusLocation,
+} from "@/api/lib/legal-search/corpus-location";
+import {
+  CORPUS_PACK_PREFIX,
+  PACK_MEMBER_KINDS,
+} from "@/api/lib/legal-search/corpus-pack";
 import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
-import { reclaimCorpusUpload } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
-import { selectCorpusTombstones } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  selectCorpusTombstones,
+  writeCaseLawWithdrawalTombstonesTx,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
@@ -104,7 +116,9 @@ const corpusUploadKeys = ({
 
 /**
  * The object-store addresses a reservation names, as `corpusAddress` lock
- * keys: its pack, or its standalone objects when it has none.
+ * keys: its pack, or its standalone objects when it has none. A row's stored
+ * keys are enqueued without a pack even when they are pack members. Those
+ * name no object of their own: their pack belongs to its references.
  */
 const corpusAddresses = ({
   packKey,
@@ -112,26 +126,20 @@ const corpusAddresses = ({
   sectionsKey,
   textKey,
 }: CorpusUploadKeys & { packKey: string | null }): string[] =>
-  packKey === null ? [textKey, sectionsKey, astKey] : [packKey];
+  packKey === null
+    ? [textKey, sectionsKey, astKey].filter(
+        (key) => !key.startsWith(PACKED_LOCATION_PREFIX),
+      )
+    : [packKey];
 
 type CorpusUploadIntentCleanupPlan =
   /** Another reservation claims these addresses; ask again later. */
   | { type: "defer" }
   /**
-   * Release what this reservation owns and drop its row. `keys` are the
-   * addresses to reclaim (an address a live row points at is excluded), and
-   * `releasablePackKeys` are the packs nothing else reaches into, which are
-   * therefore the reservation's to delete.
+   * Drop the reservation's row and remove `addresses`: the standalone
+   * objects no live row points at, or the pack nothing else reaches into.
    */
-  | {
-      type: "release";
-      keys: {
-        astKey: string | null;
-        sectionsKey: string | null;
-        textKey: string | null;
-      };
-      releasablePackKeys: ReadonlySet<string>;
-    };
+  | { type: "release"; addresses: string[] };
 
 type CorpusUploadIntentLiveness = {
   /** Addresses a decision row still points at. */
@@ -173,20 +181,10 @@ export const planCorpusUploadIntentCleanup = (
   if (rowKeys.some((key) => activeKeys.has(key))) {
     return { type: "defer" };
   }
-  const releasablePackKeys =
-    intent.packKey === null || referencedPackKeys.has(intent.packKey)
-      ? new Set<string>()
-      : new Set([intent.packKey]);
+  const inUse = intent.packKey === null ? currentKeys : referencedPackKeys;
   return {
     type: "release",
-    keys: {
-      astKey: currentKeys.has(intent.astKey) ? null : intent.astKey,
-      sectionsKey: currentKeys.has(intent.sectionsKey)
-        ? null
-        : intent.sectionsKey,
-      textKey: currentKeys.has(intent.textKey) ? null : intent.textKey,
-    },
-    releasablePackKeys,
+    addresses: corpusAddresses(intent).filter((address) => !inUse.has(address)),
   };
 };
 
@@ -1207,6 +1205,156 @@ export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
   );
 };
 
+/**
+ * Give up the stored copies a withdrawn decision stops naming in this
+ * transaction, which holds its row lock: the cleanup takes over the whole
+ * objects and packed members are denied. Once the row has let go of them,
+ * nothing else says that they are still to be removed.
+ */
+export const giveUpWithdrawnCorpusCopyTx = async (
+  tx: Transaction,
+  {
+    decisionId,
+    addresses,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    addresses: readonly (string | null)[];
+  },
+): Promise<void> => {
+  const [first, second, third] = addresses.filter(
+    (address): address is string =>
+      address !== null && parseCorpusLocation(address).type === "object",
+  );
+  if (first !== undefined) {
+    // A reservation names three keys; the cleanup counts a repeated one once.
+    await enqueueStoredCaseLawCorpusKeyCleanupsTx({
+      tx,
+      stored: [
+        {
+          decisionId,
+          textKey: first,
+          sectionsKey: second ?? first,
+          astKey: third ?? first,
+        },
+      ],
+    });
+  }
+  await writeCaseLawWithdrawalTombstonesTx(tx, { decisionId, addresses });
+};
+
+/** `corpusKeys` puts the document's id before the hash and the file name. */
+const STANDALONE_DOCUMENT_ID =
+  /^legal-corpus\/documents\/[^/]+\/(?<documentId>[^/]+)\//u;
+
+/**
+ * The packs among these that anything still reaches into. Two indexed
+ * equality lookups: the pointer columns hold addresses, so asking the
+ * decisions table the same question would mean a pattern scan of it. They are
+ * one statement, so one snapshot: a settle commits its pack reference and
+ * drops its reservation together, and two statements could each miss the side
+ * the other did not see yet. The caller holds the packs' address locks.
+ */
+const referencedPackKeysTx = async (
+  tx: Transaction,
+  packKeys: readonly string[],
+): Promise<ReadonlySet<string>> => {
+  if (packKeys.length === 0) {
+    return new Set();
+  }
+  const rows = await unionAll(
+    tx
+      .select({ packKey: caseLawCorpusPackRefs.packKey })
+      .from(caseLawCorpusPackRefs)
+      .where(inArray(caseLawCorpusPackRefs.packKey, [...packKeys])),
+    tx
+      .select({
+        // Never null here: the filter below names the pack.
+        packKey: sql<string>`${caseLawCorpusUploadIntents.packKey}`.as(
+          "pack_key",
+        ),
+      })
+      .from(caseLawCorpusUploadIntents)
+      .where(
+        and(
+          inArray(caseLawCorpusUploadIntents.packKey, [...packKeys]),
+          eq(
+            caseLawCorpusUploadIntents.status,
+            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+          ),
+        ),
+      ),
+  );
+  return new Set(rows.map(({ packKey }) => packKey));
+};
+
+/**
+ * Whether anything relies on this object: for a pack, a stored pointer into it
+ * or an upload that may still settle; for a decision's standalone object, its
+ * row when that is not redacted, or such an upload. The caller holds the
+ * address lock; the row lock keeps a settlement out until it commits.
+ *
+ * Statutes are not asked about. One never takes up a held pack, and whoever
+ * holds a pack has established that no statute points into it. A statute's
+ * standalone object is held only when its document never got a row.
+ */
+export const isCorpusObjectInUseTx = async (
+  tx: Transaction,
+  address: string,
+): Promise<boolean> => {
+  if (address.startsWith(CORPUS_PACK_PREFIX)) {
+    return (await referencedPackKeysTx(tx, [address])).has(address);
+  }
+  const documentId =
+    STANDALONE_DOCUMENT_ID.exec(address)?.groups?.["documentId"];
+  if (documentId === undefined) {
+    return false;
+  }
+  const decision = eq(caseLawDecisions.id, sql`${documentId}::uuid`);
+  const decisionIds = (
+    await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(decision)
+  ).map(({ id }) => id);
+  await lockCaseLawDecisionRows({ tx, decisionIds });
+  const rows = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        decision,
+        isNull(caseLawDecisions.redactedAt),
+        or(
+          eq(caseLawDecisions.textS3Key, address),
+          eq(caseLawDecisions.normalizedS3Key, address),
+          eq(caseLawDecisions.astS3Key, address),
+        ),
+      ),
+    );
+  if (rows.length > 0) {
+    return true;
+  }
+  const uploads = await tx
+    .select({ id: caseLawCorpusUploadIntents.id })
+    .from(caseLawCorpusUploadIntents)
+    .where(
+      and(
+        eq(caseLawCorpusUploadIntents.decisionId, sql`${documentId}::uuid`),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+        ),
+        or(
+          eq(caseLawCorpusUploadIntents.textS3Key, address),
+          eq(caseLawCorpusUploadIntents.normalizedS3Key, address),
+          eq(caseLawCorpusUploadIntents.astS3Key, address),
+        ),
+      ),
+    )
+    .limit(1);
+  return uploads.length > 0;
+};
+
 export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>
   backoffDelay(Math.min(attemptCount, 11), {
     baseMs: CLEANUP_RETRY_UNIT_MS,
@@ -1214,11 +1362,9 @@ export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>
   });
 
 type ReconcileCaseLawCorpusUploadIntentsOptions = {
-  /** Test seam; production reclaims through the corpus bucket client. */
-  reclaim?: typeof reclaimCorpusUpload;
   limit: number;
-  safeDb: SafeDb;
-  signal?: AbortSignal;
+  scopedDb: ScopedDb;
+  signal: AbortSignal;
 };
 
 export type ReconcileCaseLawCorpusUploadIntentsResult = {
@@ -1232,17 +1378,16 @@ export type ReconcileCaseLawCorpusUploadIntentsResult = {
  * without duplicate ownership.
  */
 export const reconcileCaseLawCorpusUploadIntents = async ({
-  reclaim = reclaimCorpusUpload,
   limit,
-  safeDb,
+  scopedDb,
   signal,
 }: ReconcileCaseLawCorpusUploadIntentsOptions): Promise<ReconcileCaseLawCorpusUploadIntentsResult> => {
   if (!Number.isInteger(limit) || limit < 1) {
     return panic("Corpus upload cleanup limit must be a positive integer");
   }
-  signal?.throwIfAborted();
+  signal.throwIfAborted();
   const now = new Date();
-  const claimedResult = await safeDb(async (tx) => {
+  const claimed = await scopedDb(async (tx) => {
     const rows = await tx
       .select({
         id: caseLawCorpusUploadIntents.id,
@@ -1310,27 +1455,21 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
     }
     return rows;
   });
-  if (Result.isError(claimedResult)) {
-    throw claimedResult.error;
-  }
 
-  if (claimedResult.value.length === 0) {
+  if (claimed.length === 0) {
     return { claimed: 0, cleaned: 0 };
   }
 
-  const cleanupResult = await safeDb(async (tx) => {
-    signal?.throwIfAborted();
-    // The claimed addresses first, held until the deletes below commit: a
-    // stage reserving any of them waits, so it cannot reserve between the
-    // liveness check and the delete (`CASE_LAW_CORPUS_LOCK_ORDER`).
-    await lockCorpusAddressesTx(
-      tx,
-      claimedResult.value.flatMap(corpusAddresses),
-    );
-    const decisionIds = claimedResult.value.map(({ decisionId }) => decisionId);
+  const { cleaned, held, unholdable } = await scopedDb(async (tx) => {
+    signal.throwIfAborted();
+    // The claimed addresses first, locked until the holds below commit: a
+    // stage reserving any of them waits, and then finds it held
+    // (`CASE_LAW_CORPUS_LOCK_ORDER`).
+    await lockCorpusAddressesTx(tx, claimed.flatMap(corpusAddresses));
+    const decisionIds = claimed.map(({ decisionId }) => decisionId);
     const claimedPackKeys = [
       ...new Set(
-        claimedResult.value
+        claimed
           .map(({ packKey }) => packKey)
           .filter((packKey): packKey is string => packKey !== null),
       ),
@@ -1363,45 +1502,7 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
           ),
         ),
       );
-    // Is anything still reaching into these packs? Two indexed equality
-    // lookups: the pointer columns hold addresses, so asking the decisions
-    // table the same question would mean a pattern scan of it. They are one
-    // statement, so one snapshot: a settle commits its pack reference and
-    // drops its reservation together, and two statements could each miss
-    // the side the other did not see yet.
-    const referencedPackKeys = new Set(
-      claimedPackKeys.length === 0
-        ? []
-        : (
-            await unionAll(
-              tx
-                .select({ packKey: caseLawCorpusPackRefs.packKey })
-                .from(caseLawCorpusPackRefs)
-                .where(inArray(caseLawCorpusPackRefs.packKey, claimedPackKeys)),
-              tx
-                .select({
-                  // Never null here: the filter below names the pack.
-                  packKey:
-                    sql<string>`${caseLawCorpusUploadIntents.packKey}`.as(
-                      "pack_key",
-                    ),
-                })
-                .from(caseLawCorpusUploadIntents)
-                .where(
-                  and(
-                    inArray(
-                      caseLawCorpusUploadIntents.packKey,
-                      claimedPackKeys,
-                    ),
-                    eq(
-                      caseLawCorpusUploadIntents.status,
-                      CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-                    ),
-                  ),
-                ),
-            )
-          ).map(({ packKey }) => packKey),
-    );
+    const referencedPackKeys = await referencedPackKeysTx(tx, claimedPackKeys);
 
     const currentKeys = new Set(
       decisions.flatMap(({ astKey, sectionsKey, textKey }) =>
@@ -1417,66 +1518,41 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
         textKey,
       ]),
     );
-    const corpusIoOptions = signal === undefined ? {} : { signal };
-    const cleanupResults = await Promise.all(
-      claimedResult.value.map(async (row) => {
-        const plan = planCorpusUploadIntentCleanup(
-          {
-            astKey: row.astKey,
-            sectionsKey: row.sectionsKey,
-            textKey: row.textKey,
-            packKey: row.packKey,
-          },
-          { currentKeys, activeKeys, referencedPackKeys },
-        );
-        if (plan.type === "defer") {
-          return { type: "deferred" } as const;
-        }
-        const released = await Result.tryPromise({
-          try: async () =>
-            await reclaim({
-              ...corpusIoOptions,
-              keys: plan.keys,
-              releasablePackKeys: plan.releasablePackKeys,
-            }),
-          catch: (cause) => cause,
-        });
-        if (Result.isError(released)) {
-          captureError(
-            released.error,
-            handlerErrorContext("legalsearch.cleanupResults.released_error", {
-              corpusUploadIntentId: row.id,
-              step: "reconcileCaseLawCorpusUploadIntents.reclaim",
-            }),
-          );
-          return { type: "failed", error: released.error } as const;
-        }
-        switch (released.value.type) {
-          case "released":
-          case "retained":
-            // Either way the reservation has nothing left to own: what it
-            // named is gone, or it sits inside a pack other rows keep alive
-            // and no later attempt could reclaim it. The outcome is read
-            // rather than discarded, because a row kept here is retried for
-            // ever.
-            return { type: "cleaned", id: row.id } as const;
-          default:
-            released.value satisfies never;
-            return panic(`Unhandled reclaim: ${String(released.value)}`);
-        }
-      }),
+    const planned = claimed.flatMap((row) => {
+      const plan = planCorpusUploadIntentCleanup(row, {
+        currentKeys,
+        activeKeys,
+        referencedPackKeys,
+      });
+      return plan.type === "release"
+        ? [{ id: row.id, addresses: plan.addresses }]
+        : [];
+    });
+    // A key the holds table would refuse fails the whole insert, so its
+    // reservation stays on its backoff and the others go on without it.
+    const releases = planned.filter(({ addresses }) =>
+      addresses.every(isHoldableCorpusAddress),
     );
-    const cleanedIds = cleanupResults.flatMap((outcome) =>
-      outcome.type === "cleaned" ? [outcome.id] : [],
-    );
-    if (cleanedIds.length === 0) {
-      return 0;
+    const refusedKeys = [
+      ...new Set(planned.flatMap(({ addresses }) => addresses)),
+    ].filter((address) => !isHoldableCorpusAddress(address));
+    if (releases.length === 0) {
+      return { cleaned: 0, held: [], unholdable: refusedKeys };
     }
+    // The holds take over from the reservations in this commit: whatever
+    // happens to the requests below, the removal stays on record.
+    const removals = [
+      ...new Set(releases.flatMap(({ addresses }) => addresses)),
+    ];
+    await recordCorpusAddressHoldsTx(tx, removals);
     const removed = await tx
       .delete(caseLawCorpusUploadIntents)
       .where(
         and(
-          inArray(caseLawCorpusUploadIntents.id, cleanedIds),
+          inArray(
+            caseLawCorpusUploadIntents.id,
+            releases.map(({ id }) => id),
+          ),
           eq(
             caseLawCorpusUploadIntents.status,
             CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
@@ -1484,12 +1560,42 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
         ),
       )
       .returning({ id: caseLawCorpusUploadIntents.id });
-    return removed.length;
+    return {
+      cleaned: removed.length,
+      held: removals,
+      unholdable: refusedKeys,
+    };
   });
-  if (Result.isError(cleanupResult)) {
-    throw cleanupResult.error;
-  }
-  const cleaned = cleanupResult.value;
 
-  return { claimed: claimedResult.value.length, cleaned };
+  const deletes = await sendRecordedCorpusDeletes({
+    addresses: held,
+    scopedDb,
+    signal,
+  });
+  // A run told to stop has not failed on the objects it did not get to: their
+  // holds finish the removal.
+  const failures = [
+    ...deletes.flatMap(({ address, sent }) =>
+      Result.isError(sent) && !signal.aborted
+        ? [{ address, error: sent.error }]
+        : [],
+    ),
+    ...unholdable.map((address) => ({
+      address,
+      error: new CorpusObjectNotDeletedError({
+        message: `${address} is not the key of a corpus object`,
+        address,
+      }),
+    })),
+  ];
+  for (const { address, error } of failures) {
+    captureError(
+      error,
+      handlerErrorContext("legalsearch.cleanupResults.released_error", {
+        address,
+        step: "reconcileCaseLawCorpusUploadIntents.delete",
+      }),
+    );
+  }
+  return { claimed: claimed.length, cleaned };
 };

@@ -1,20 +1,41 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { panic, Result, TaggedError } from "better-result";
+import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
+
+import { mapWithConcurrency } from "@stll/concurrency";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { corpusAddressHolds } from "@/api/db/schema";
+import {
+  CORPUS_PACK_KEY_PATTERN,
+  CORPUS_STANDALONE_KEY_PATTERN,
+  corpusAddressHolds,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
+import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
+import {
+  CORPUS_PACK_PREFIX,
+  readPackFooter,
+} from "@/api/lib/legal-search/corpus-pack";
+import type { CorpusObjectDelete } from "@/api/lib/legal-search/corpus-storage";
+import { LIMITS } from "@/api/lib/limits";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
-import { corpusS3ObjectExists, deleteCorpusS3ObjectOnce } from "@/api/lib/s3";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
+import {
+  corpusS3ObjectExists,
+  deleteCorpusS3ObjectOnce,
+  readCorpusS3ObjectByteLength,
+  readCorpusS3Range,
+} from "@/api/lib/s3";
 
 /**
- * Removing a corpus pack that writers may want again.
+ * Removing a corpus object that writers may want again.
  *
  * Packs are content-addressed: a writer that finds an object under its key
  * uploads nothing and points its rows there. A delete request can be applied
@@ -28,13 +49,25 @@ import { corpusS3ObjectExists, deleteCorpusS3ObjectOnce } from "@/api/lib/s3";
  * 3. {@link releaseCorpusAddressHold} ends the hold once no request can still
  *    land and the object is absent.
  *
- * Every writer asks {@link readHeldCorpusAddressesTx} under the same lock
- * before it relies on a pack, and comes back later while it is held. Nobody
- * asks for standalone objects, so the table takes pack keys only.
+ * Standalone objects are held the same way: their keys are derived from the
+ * content too, so a writer that comes back puts its bytes under the same one.
  *
- * Packs with raw members are outside the protocol: records copy a raw
- * address from one row to another between transactions, without asking for a
- * hold. A remover must leave such a pack alone.
+ * Every decision writer asks {@link readHeldCorpusAddressesTx} under the same
+ * lock before it relies on an object, and comes back later while it is held.
+ * Statute writers ask about packs only. Their standalone objects go only when
+ * the document they were written for never got a row.
+ *
+ * Packs with raw members are never deleted: records copy a raw address from
+ * one row to another between transactions, without asking for a hold.
+ * {@link sendHeldCorpusDelete} reads the pack's members and leaves such a
+ * pack alone; {@link settleCorpusAddressHolds} then ends its hold. A pack that
+ * is not there gets no request either: what an upload still on its way will
+ * put there is not known.
+ *
+ * A committed hold is all that is left to do: if its sender stops,
+ * {@link settleCorpusAddressHolds} finishes the removal. So a row gives its
+ * objects up in the transaction that holds them: no row names an object whose
+ * delete was sent, whatever happens to the sender.
  */
 
 const MINUTE_MS = 60 * 1000;
@@ -70,6 +103,28 @@ const SETTLE_MARGIN_MS = 5 * MINUTE_MS;
 export const CORPUS_ADDRESS_HOLD_SETTLE_MS =
   SEND_WITHIN_MS + 2 * SIGNATURE_SKEW_MS + SETTLE_MARGIN_MS;
 
+/** Background work: one object at a time. */
+const OBJECTS_AT_ONCE = 1;
+
+/**
+ * The caller's signal, and a limit of its own for one object: a store that
+ * does not answer about this one must not cost the others their turn.
+ */
+const forOneObject = (signal: AbortSignal): AbortSignal =>
+  AbortSignal.any([
+    signal,
+    AbortSignal.timeout(LIMITS.corpusObjectIoTimeoutMs),
+  ]);
+
+const HOLDABLE_KEYS = [
+  new RegExp(CORPUS_PACK_KEY_PATTERN, "u"),
+  new RegExp(CORPUS_STANDALONE_KEY_PATTERN, "u"),
+];
+
+/** Whether an address is a whole object key, which is all the table takes. */
+export const isHoldableCorpusAddress = (address: string): boolean =>
+  HOLDABLE_KEYS.some((pattern) => pattern.test(address));
+
 /** Whether the latest attempt was recorded within the last `ms`. */
 const attemptedWithin = (ms: number) =>
   sql<boolean>`${corpusAddressHolds.attemptedAt} > clock_timestamp() - make_interval(secs => ${ms / 1000})`;
@@ -84,6 +139,21 @@ export const lockCorpusAddressesTx = async (
 ): Promise<void> => {
   await lockCaseLawKeys({ tx, namespace: "corpusAddress", keys: addresses });
 };
+
+/**
+ * One transaction under one address's lock, taken before any lock a fenced
+ * runner takes for itself: an ingestion lease locks its source row, which
+ * ranks after the address.
+ */
+const underAddressLock = async <T>(
+  { address, scopedDb }: { address: string; scopedDb: ScopedDb },
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> =>
+  await runTransactionAfter(
+    scopedDb,
+    async (tx) => await lockCorpusAddressesTx(tx, [address]),
+    work,
+  );
 
 /**
  * Which of these addresses are being removed. The caller holds their locks,
@@ -101,6 +171,32 @@ export const readHeldCorpusAddressesTx = async (
     .from(corpusAddressHolds)
     .where(inArray(corpusAddressHolds.address, [...new Set(addresses)]));
   return new Set(rows.map(({ address }) => address));
+};
+
+/**
+ * Record the removal of these objects in the caller's transaction, which
+ * holds their locks and has established that they may go. Commit before a
+ * delete request is sent. Recording a held address again counts as another
+ * attempt and restarts its settle time.
+ */
+export const recordCorpusAddressHoldsTx = async (
+  tx: Transaction,
+  addresses: readonly string[],
+): Promise<void> => {
+  if (addresses.length === 0) {
+    return;
+  }
+  const attemptedAt = sql`clock_timestamp()`;
+  // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
+  await tx
+    .insert(corpusAddressHolds)
+    .values(
+      [...new Set(addresses)].map((address) => ({ address, attemptedAt })),
+    )
+    .onConflictDoUpdate({
+      target: corpusAddressHolds.address,
+      ...replayWrite(corpusAddressHolds, { attemptedAt }),
+    });
 };
 
 type HoldCorpusAddressOptions<User> = {
@@ -133,15 +229,7 @@ export const holdCorpusAddressTx = async <User>(
   if (user !== null) {
     return { type: "in-use", user };
   }
-  const attemptedAt = sql`clock_timestamp()`;
-  // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
-  await tx
-    .insert(corpusAddressHolds)
-    .values({ address, attemptedAt })
-    .onConflictDoUpdate({
-      target: corpusAddressHolds.address,
-      ...replayWrite(corpusAddressHolds, { attemptedAt }),
-    });
+  await recordCorpusAddressHoldsTx(tx, [address]);
   return { type: "held" };
 };
 
@@ -151,15 +239,52 @@ type SendHeldCorpusDeleteOptions = {
   signal: AbortSignal;
 };
 
-/** Why a delete was not sent. Nothing went out, and the hold still stands. */
+/** Why a stored object may not be deleted, whatever its hold says. */
+type UndeletableCorpusObject =
+  /** The object is a pack with raw members and stays. */
+  | "raw-members"
+  /** The pack is not there, so what a late upload will put there is unknown. */
+  | "absent";
+
+/**
+ * Whether the pack at this address may go, from its own list of members; null
+ * when it may. One that cannot be read throws: it is not known to be free of
+ * raw members.
+ */
+const whyPackStays = async (
+  address: string,
+  signal: AbortSignal,
+): Promise<UndeletableCorpusObject | null> => {
+  const byteLength = await readCorpusS3ObjectByteLength(address, signal);
+  if (byteLength === null) {
+    return "absent";
+  }
+  const footer = await readPackFooter({
+    byteLength,
+    readRange: async (range) =>
+      await readCorpusS3Range({ key: address, ...range, signal }),
+  });
+  return footer
+    .unwrap("A pack is kept unless its list of members can be read")
+    .members.some(({ kind }) => kind === "raw")
+    ? "raw-members"
+    : null;
+};
+
+/** Why a signed delete was not sent. */
 type UnsentCorpusDelete =
-  /** The window closed, or the hold is gone: hold the pack again first. */
+  /** The window closed, or the hold is gone: hold the object again first. */
   | "refused"
   /** The signature's date is too far from the database's clock. */
   | "clock_skew";
 
+export type SendHeldCorpusDeleteOutcome =
+  | "sent" // The store accepted the request.
+  | UnsentCorpusDelete
+  | UndeletableCorpusObject;
+
 /**
- * Send the one delete request of a held pack. Only `sent` sent anything. A
+ * Send the one delete request of a held object. Only `sent` sent anything. A
  * failure throws and leaves open whether the request will be applied. Either
  * way the hold stands until it is released.
  */
@@ -167,9 +292,17 @@ export const sendHeldCorpusDelete = async ({
   address,
   scopedDb,
   signal,
-}: SendHeldCorpusDeleteOptions): Promise<"sent" | UnsentCorpusDelete> =>
-  await deleteCorpusS3ObjectOnce(address, {
-    signal,
+}: SendHeldCorpusDeleteOptions): Promise<SendHeldCorpusDeleteOutcome> => {
+  const bounded = forOneObject(signal);
+  // A pack's key is its members, so the answer holds for as long as it is there.
+  const stays = address.startsWith(CORPUS_PACK_PREFIX)
+    ? await whyPackStays(address, bounded)
+    : null;
+  if (stays !== null) {
+    return stays;
+  }
+  return await deleteCorpusS3ObjectOnce(address, {
+    signal: bounded,
     refuse: async (signedAt): Promise<UnsentCorpusDelete | null> => {
       const hold = (
         await scopedDb(
@@ -202,6 +335,86 @@ export const sendHeldCorpusDelete = async ({
       return "clock_skew";
     },
   });
+};
+
+export type HeldCorpusDelete = {
+  address: string;
+  sent: Result<SendHeldCorpusDeleteOutcome, unknown>;
+};
+
+type SendRecordedCorpusDeletesOptions = {
+  addresses: readonly string[];
+  scopedDb: ScopedDb;
+  signal: AbortSignal;
+};
+
+/**
+ * Send the deletes of holds that were just committed, and say how each one
+ * went. One that failed does not stop the others.
+ */
+export const sendRecordedCorpusDeletes = async ({
+  addresses,
+  scopedDb,
+  signal,
+}: SendRecordedCorpusDeletesOptions): Promise<HeldCorpusDelete[]> =>
+  await mapWithConcurrency({
+    items: addresses,
+    limit: OBJECTS_AT_ONCE,
+    operation: async (address) => ({
+      address,
+      sent: await Result.tryPromise({
+        try: async () =>
+          await sendHeldCorpusDelete({ address, scopedDb, signal }),
+        catch: (cause) => cause,
+      }),
+    }),
+  });
+
+export class CorpusObjectNotDeletedError extends TaggedError(
+  "CorpusObjectNotDeletedError",
+)<{
+  message: string;
+  address: string;
+}> {}
+
+/**
+ * Whether a row relies on an object, asked under its address lock. The answer
+ * has to stand until the transaction ends.
+ */
+type CorpusObjectInUse = (tx: Transaction, address: string) => Promise<boolean>;
+
+type DeleteHeldCorpusObjectOptions = {
+  isInUse: CorpusObjectInUse;
+  scopedDb: ScopedDb;
+};
+
+/**
+ * Deletes one standalone object nothing relies on any more, through a hold.
+ * Rejects when a row does, and when the store did not accept the delete; the
+ * removal is then finished from the hold.
+ */
+export const deleteHeldCorpusObject =
+  ({ isInUse, scopedDb }: DeleteHeldCorpusObjectOptions): CorpusObjectDelete =>
+  async (address, signal) => {
+    const held = await underAddressLock({ address, scopedDb }, async (tx) => {
+      if (await isInUse(tx, address)) {
+        return false;
+      }
+      await recordCorpusAddressHoldsTx(tx, [address]);
+      return true;
+    });
+    const outcome = held
+      ? await sendHeldCorpusDelete({ address, scopedDb, signal })
+      : "in-use";
+    if (outcome !== "sent") {
+      await Promise.reject(
+        new CorpusObjectNotDeletedError({
+          message: `The delete of ${address} was not sent: ${outcome}`,
+          address,
+        }),
+      );
+    }
+  };
 
 export type ReleaseCorpusAddressHoldOutcome =
   /** The object is gone for good and writers may use the address again. */
@@ -258,6 +471,28 @@ const readHoldTx = async (
 };
 
 /**
+ * End the hold of this attempt and no later one; false when it is not the
+ * current one. The caller holds the address lock and has established that the
+ * hold is over.
+ */
+const endHoldTx = async (
+  tx: Transaction,
+  { address, attempt }: { address: string; attempt: TimestampCasToken },
+): Promise<boolean> => {
+  // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
+  const ended = await tx
+    .delete(corpusAddressHolds)
+    .where(
+      and(
+        eq(corpusAddressHolds.address, address),
+        timestampMatchesCasToken(corpusAddressHolds.attemptedAt, attempt),
+      ),
+    )
+    .returning({ address: corpusAddressHolds.address });
+  return ended.length > 0;
+};
+
+/**
  * End a hold whose removal is over. The store is asked outside a transaction:
  * nothing uploads to a held address, so an absence seen once no request can
  * still land stays true for as long as that hold stands. It says nothing
@@ -274,31 +509,17 @@ export const releaseCorpusAddressHold = async ({
   if (before.type !== "settled") {
     return before;
   }
-  if (await exists(address, signal)) {
+  if (await exists(address, forOneObject(signal))) {
     return { type: "stored" };
   }
-  const outcome = await scopedDb(async (tx) => {
-    await lockCorpusAddressesTx(tx, [address]);
+  const outcome = await underAddressLock({ address, scopedDb }, async (tx) => {
     // Asked again: since the question above another attempt may have been
     // recorded, which may not have been applied yet, or the hold released.
     const now = await readHoldTx(tx, address);
     if (now.type !== "settled") {
       return now;
     }
-    // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
-    const ended = await tx
-      .delete(corpusAddressHolds)
-      .where(
-        and(
-          eq(corpusAddressHolds.address, address),
-          timestampMatchesCasToken(
-            corpusAddressHolds.attemptedAt,
-            before.attempt,
-          ),
-        ),
-      )
-      .returning({ address: corpusAddressHolds.address });
-    return ended.length > 0
+    return (await endHoldTx(tx, { address, attempt: before.attempt }))
       ? { type: "released" as const }
       : { type: "replaced" as const };
   });
@@ -306,4 +527,205 @@ export const releaseCorpusAddressHold = async ({
   return outcome.type === "replaced"
     ? await releaseCorpusAddressHold({ address, scopedDb, signal, exists })
     : outcome;
+};
+
+type RenewedHold =
+  | { type: "renewed"; attempt: TimestampCasToken }
+  /** The hold is gone, or somebody else recorded an attempt meanwhile. */
+  | { type: "left" }
+  /** A row relies on the object, so its hold has ended. */
+  | { type: "in-use" };
+
+/** Record one more attempt for a settled hold. The caller holds its lock. */
+const renewSettledHoldTx = async (
+  tx: Transaction,
+  { address, isInUse }: { address: string; isInUse: CorpusObjectInUse },
+): Promise<RenewedHold> => {
+  const hold = await readHoldTx(tx, address);
+  if (hold.type !== "settled") {
+    return { type: "left" };
+  }
+  if (await isInUse(tx, address)) {
+    await endHoldTx(tx, { address, attempt: hold.attempt });
+    return { type: "in-use" };
+  }
+  await recordCorpusAddressHoldsTx(tx, [address]);
+  const renewed = await tx
+    .select({ attempt: timestampCasToken(corpusAddressHolds.attemptedAt) })
+    .from(corpusAddressHolds)
+    .where(eq(corpusAddressHolds.address, address));
+  return {
+    type: "renewed",
+    attempt: renewed.at(0)?.attempt ?? panic("A recorded hold is gone"),
+  };
+};
+
+type SettledHold =
+  /** Absent for good: writers may use the address again. */
+  | "released"
+  /** Still stored, so the delete was sent again. */
+  | "sent-again"
+  /** A pack with raw members: it stays, and its hold is over. */
+  | "kept"
+  /** A row relies on it: it stays, and its hold is over. */
+  | "in-use"
+  /** The database did not let the request go; a later run tries again. */
+  | "unsent"
+  /** Somebody else is at it. */
+  | "left";
+
+const settleHold = async ({
+  address,
+  isInUse,
+  scopedDb,
+  signal,
+}: SendHeldCorpusDeleteOptions & {
+  isInUse: CorpusObjectInUse;
+}): Promise<SettledHold> => {
+  const release = await releaseCorpusAddressHold({ address, scopedDb, signal });
+  switch (release.type) {
+    case "released":
+      return "released";
+    case "unsettled":
+    case "not-held":
+      return "left";
+    case "stored":
+      break;
+    default:
+      release satisfies never;
+      return panic(`Unhandled release: ${String(release)}`);
+  }
+  const renewed = await underAddressLock(
+    { address, scopedDb },
+    async (tx) => await renewSettledHoldTx(tx, { address, isInUse }),
+  );
+  if (renewed.type !== "renewed") {
+    return renewed.type;
+  }
+  const { attempt } = renewed;
+  const sent = await sendHeldCorpusDelete({ address, scopedDb, signal });
+  switch (sent) {
+    case "sent":
+      return "sent-again";
+    case "refused":
+    case "clock_skew":
+      return "unsent";
+    case "absent":
+      return "left";
+    case "raw-members":
+      // This attempt sent nothing and the hold had settled before it, so no
+      // request can still land.
+      await underAddressLock(
+        { address, scopedDb },
+        async (tx) => await endHoldTx(tx, { address, attempt }),
+      );
+      return "kept";
+    default:
+      sent satisfies never;
+      return panic(`Unhandled send: ${String(sent)}`);
+  }
+};
+
+/**
+ * Send a hold whose settling failed to the end of the queue, so failures that
+ * stay cannot fill every run. Restarting its settle time is always safe.
+ */
+const postponeHoldTx = async (
+  tx: Transaction,
+  address: string,
+): Promise<void> => {
+  if ((await readHoldTx(tx, address)).type === "settled") {
+    await recordCorpusAddressHoldsTx(tx, [address]);
+  }
+};
+
+const settleFailure = failureSink({
+  event: "corpus_address_holds.settle_failed",
+  expected: [],
+});
+
+export type SettleCorpusAddressHoldsResult = Record<
+  SettledHold | "failed",
+  number
+>;
+
+type SettleCorpusAddressHoldsOptions = {
+  isInUse: CorpusObjectInUse;
+  limit: number;
+  scopedDb: ScopedDb;
+  signal: AbortSignal;
+};
+
+/**
+ * Finish the removals whose requests can no longer land, oldest first. A
+ * failure is reported and leaves its hold for a later run.
+ */
+export const settleCorpusAddressHolds = async ({
+  isInUse,
+  limit,
+  scopedDb,
+  signal,
+}: SettleCorpusAddressHoldsOptions): Promise<SettleCorpusAddressHoldsResult> => {
+  if (!Number.isInteger(limit) || limit < 1) {
+    return panic("The number of holds to settle must be a positive integer");
+  }
+  const due = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({ address: corpusAddressHolds.address })
+        .from(corpusAddressHolds)
+        .where(not(attemptedWithin(CORPUS_ADDRESS_HOLD_SETTLE_MS)))
+        .orderBy(
+          asc(corpusAddressHolds.attemptedAt),
+          asc(corpusAddressHolds.address),
+        )
+        .limit(limit),
+  );
+  const outcomes = await mapWithConcurrency({
+    items: due,
+    limit: OBJECTS_AT_ONCE,
+    operation: async ({ address }): Promise<SettledHold | "failed"> => {
+      signal.throwIfAborted();
+      const settled = await Result.tryPromise({
+        try: async () =>
+          await settleHold({ address, isInUse, scopedDb, signal }),
+        catch: (cause) => cause,
+      });
+      if (Result.isOk(settled)) {
+        return settled.value;
+      }
+      // A run told to stop has not failed on this object.
+      signal.throwIfAborted();
+      observeFailure(settled.error, {
+        sink: settleFailure,
+        ctx: { operation: "settleCorpusAddressHolds" },
+      });
+      const postponed = await Result.tryPromise({
+        try: async () =>
+          await underAddressLock(
+            { address, scopedDb },
+            async (tx) => await postponeHoldTx(tx, address),
+          ),
+        catch: (cause) => cause,
+      });
+      if (Result.isError(postponed)) {
+        observeFailure(postponed.error, {
+          sink: settleFailure,
+          ctx: { operation: "settleCorpusAddressHolds", step: "postpone" },
+        });
+      }
+      return "failed";
+    },
+  });
+  const count = (of: SettledHold | "failed"): number =>
+    outcomes.filter((outcome) => outcome === of).length;
+  return {
+    released: count("released"),
+    "sent-again": count("sent-again"),
+    kept: count("kept"),
+    "in-use": count("in-use"),
+    unsent: count("unsent"),
+    left: count("left"),
+    failed: count("failed"),
+  };
 };

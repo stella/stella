@@ -5,17 +5,21 @@ import {
   allocateLegislationObservation,
   processLegislationDocument,
 } from "@/api/handlers/legislation/ingestion";
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 
 type WriterArgs = Parameters<typeof processLegislationDocument>;
 
-/** The writer runs as the deployment's ingestion role, with its grants only. */
-const asIngestionRole =
-  (scopedDb: ScopedDb): ScopedDb =>
-  async (callback) =>
-    await scopedDb(async (tx) => {
+/**
+ * The writer runs as the deployment's ingestion role, with its grants only. A
+ * fence, so that one the caller brings keeps its place in the lock order.
+ */
+const asIngestionRole = (scopedDb: ScopedDb): ScopedDb =>
+  fenceTransactions({
+    open: scopedDb,
+    enter: async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      return await callback(tx);
-    });
+    },
+  });
 
 /** Each fixture call represents a distinct single-document page. */
 export const processSingleLegislationDocument = async (

@@ -17,24 +17,44 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSources,
   corpusAddressHolds,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
+import { eraseCorpusObjects } from "@/api/handlers/case-law/erasure";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
-import { reserveNewCaseLawCorpusUploadIntents } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
+import {
+  enqueueStoredCaseLawCorpusKeyCleanupsTx,
+  isCorpusObjectInUseTx,
+  reconcileCaseLawCorpusUploadIntents,
+  reserveNewCaseLawCorpusUploadIntents,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   CORPUS_ADDRESS_HOLD_SETTLE_MS,
+  CorpusObjectNotDeletedError,
+  deleteHeldCorpusObject,
   holdCorpusAddressTx,
+  isHoldableCorpusAddress,
   releaseCorpusAddressHold,
   sendHeldCorpusDelete,
+  settleCorpusAddressHolds,
 } from "@/api/lib/legal-search/corpus-address-holds";
-import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  formatCorpusLocation,
+  parseCorpusLocation,
+} from "@/api/lib/legal-search/corpus-location";
+import { encodePack } from "@/api/lib/legal-search/corpus-pack";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatchEntry } from "@/api/lib/legal-search/corpus-pack-batch";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
+import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -48,6 +68,15 @@ const DECISION_ID = toSafeId<"caseLawDecision">(
 );
 const PREFIX = "legal-corpus/packs/jurisdiction=CZE/";
 const ADDRESS = `${PREFIX}${"a".repeat(64)}.stlpack`;
+const STANDALONE = {
+  ...corpusKeys({
+    documentId: DECISION_ID,
+    jurisdiction: "CZE",
+    contentHash: "c".repeat(64),
+  }),
+  contentHash: "c".repeat(64),
+};
+const corpusBucket = envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -196,37 +225,78 @@ test("an address somebody uses is not held", async () => {
   expect(await heldAddresses()).toEqual([]);
 });
 
-test("only a whole pack key is held", async () => {
+test("only a whole object key is held", async () => {
+  const { textKey } = STANDALONE;
   for (const address of [
     "legal-corpus/text/standalone.txt",
     PREFIX,
     `${PREFIX}${"a".repeat(63)}.stlpack`,
     `${ADDRESS}@8+8`,
     `x/${ADDRESS}`,
+    textKey.slice(0, textKey.lastIndexOf("/") + 1),
+    textKey.replace(DECISION_ID, "a-document"),
+    textKey.replace("text.zst", "raw.zst"),
+    `${textKey}/text.zst`,
+    `x/${textKey}`,
   ]) {
     // db-await-in-loop: one refused insert per malformed key
     expect(await rejectionOf(hold(address))).toBeInstanceOf(Error);
+    expect(isHoldableCorpusAddress(address)).toBe(false);
   }
   expect(await heldAddresses()).toEqual([]);
+
+  const keys = [
+    STANDALONE.textKey,
+    STANDALONE.sectionsKey,
+    STANDALONE.astKey,
+    ADDRESS,
+  ];
+  for (const address of keys) {
+    // db-await-in-loop: one address lock per transaction
+    expect(await hold(address)).toEqual({ type: "held" });
+    expect(isHoldableCorpusAddress(address)).toBe(true);
+  }
+  expect((await heldAddresses()).toSorted()).toEqual(keys.toSorted());
 });
 
-test("the database closes the send window, and nothing is sent after it", async () => {
-  expect(await send(ADDRESS)).toBe("refused");
+/** A stored pack of one decision, with the publisher's original or without. */
+const storePack = async (
+  kind: "text" | "raw",
+  member = "a member",
+): Promise<string> => {
+  const { packKey, bytes } = await encodePack({
+    jurisdiction: "CZE",
+    members: [
+      {
+        kind,
+        documentId: DECISION_ID,
+        contentHash: "c".repeat(64),
+        bytes: new TextEncoder().encode(member),
+      },
+    ],
+  });
+  fake.put(corpusBucket, packKey, bytes);
+  return packKey;
+};
 
-  await hold(ADDRESS);
-  await age(ADDRESS, 10 * MINUTE_MS);
-  expect(await send(ADDRESS)).toBe("refused");
+test("the database closes the send window, and nothing is sent after it", async () => {
+  const packKey = await storePack("text");
+  expect(await send(packKey)).toBe("refused");
+
+  await hold(packKey);
+  await age(packKey, 10 * MINUTE_MS);
+  expect(await send(packKey)).toBe("refused");
   expect(deleteRequests()).toEqual([]);
 
   // Another attempt opens it again.
-  await hold(ADDRESS);
-  await age(ADDRESS, 9 * MINUTE_MS);
-  expect(await send(ADDRESS)).toBe("sent");
+  await hold(packKey);
+  await age(packKey, 9 * MINUTE_MS);
+  expect(await send(packKey)).toBe("sent");
   expect(deleteRequests()).toHaveLength(1);
 });
 
 /** Send as a process whose clock is off by `ms`; the database's is not. */
-const sendWithClockOffBy = async (ms: number) => {
+const sendWithClockOffBy = async (address: string, ms: number) => {
   const { rows } = await db.execute<{ now: string }>(
     sql`select extract(epoch from clock_timestamp()) * 1000 as now`,
   );
@@ -244,7 +314,7 @@ const sendWithClockOffBy = async (ms: number) => {
   skew();
   try {
     return await sendHeldCorpusDelete({
-      address: ADDRESS,
+      address,
       scopedDb: onTime,
       signal,
     });
@@ -255,7 +325,8 @@ const sendWithClockOffBy = async (ms: number) => {
 
 test("a delete signed by a clock that is off is not sent, and its hold stays", async () => {
   const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
-  await hold(ADDRESS);
+  const { textKey } = STANDALONE;
+  await hold(textKey);
 
   for (const skewMs of [
     -20 * MINUTE_MS,
@@ -264,17 +335,17 @@ test("a delete signed by a clock that is off is not sent, and its hold stays", a
     20 * MINUTE_MS,
   ]) {
     warn.mockClear();
-    expect(await sendWithClockOffBy(skewMs)).toBe("clock_skew");
+    expect(await sendWithClockOffBy(textKey, skewMs)).toBe("clock_skew");
     expect(warn.mock.calls.map(([event]) => event)).toEqual([
       "corpus_address_holds.clock_skew",
     ]);
   }
   expect(deleteRequests()).toEqual([]);
-  expect(await heldAddresses()).toEqual([ADDRESS]);
+  expect(await heldAddresses()).toEqual([textKey]);
 
   for (const skewMs of [-MINUTE_MS / 2, MINUTE_MS / 2]) {
     warn.mockClear();
-    expect(await sendWithClockOffBy(skewMs)).toBe("sent");
+    expect(await sendWithClockOffBy(textKey, skewMs)).toBe("sent");
     expect(warn).not.toHaveBeenCalled();
   }
   expect(deleteRequests()).toHaveLength(2);
@@ -295,7 +366,7 @@ test("a hold outlives the latest request S3 could still take for it", async () =
 
 test("a delete the store refuses for now is not sent again", async () => {
   // A key of its own: the refusals nobody asks for must not meet another test.
-  const refused = `${PREFIX}${"b".repeat(64)}.stlpack`;
+  const refused = await storePack("text", "a member nobody else stores");
   await hold(refused);
   fake.failNext({
     method: "DELETE",
@@ -485,6 +556,457 @@ test("a store that does not answer keeps the hold", async () => {
     ),
   ).toBeInstanceOf(Error);
   expect(await heldAddresses()).toEqual([ADDRESS]);
+});
+
+const deleteHeld = async (address: string, by: ScopedDb = scopedDb) => {
+  await deleteHeldCorpusObject({
+    isInUse: isCorpusObjectInUseTx,
+    scopedDb: by,
+  })(address, signal);
+};
+
+const settle = async (limit = 10) =>
+  await settleCorpusAddressHolds({
+    isInUse: isCorpusObjectInUseTx,
+    limit,
+    scopedDb,
+    signal,
+  });
+
+/** Reserve the standalone objects for a decision that has no row yet. */
+const reserveStandalone = async () =>
+  await reserveNewCaseLawCorpusUploadIntents({
+    scopedDb,
+    reservations: [
+      {
+        decisionId: createSafeId<"caseLawDecision">(),
+        contentHash: STANDALONE.contentHash,
+        written: STANDALONE,
+        packKey: null,
+        origin: "transfer",
+      },
+    ],
+  });
+
+/** Make every reservation due for the cleanup now. */
+const endReservations = async (): Promise<void> => {
+  const past = new Date("2020-01-01T00:00:00.000Z");
+  await db
+    .update(caseLawCorpusUploadIntents)
+    .set({ leaseExpiresAt: past })
+    .where(sql`true`);
+};
+
+const cleanUp = async () =>
+  await reconcileCaseLawCorpusUploadIntents({ limit: 10, scopedDb, signal });
+
+const NOTHING_SETTLED = {
+  released: 0,
+  "sent-again": 0,
+  kept: 0,
+  "in-use": 0,
+  unsent: 0,
+  left: 0,
+  failed: 0,
+};
+
+test("a pack with a raw member is never deleted, and its hold ends", async () => {
+  const packKey = await storePack("raw");
+  await hold(packKey);
+
+  expect(await send(packKey)).toBe("raw-members");
+  expect(await settle()).toEqual(NOTHING_SETTLED);
+  expect(await heldAddresses()).toEqual([packKey]);
+
+  await endSettleTime(packKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, kept: 1 });
+  expect(await heldAddresses()).toEqual([]);
+  expect(storedKeys()).toEqual([packKey]);
+  expect(deleteRequests()).toEqual([]);
+});
+
+test("a pack's members are read from its end, never the whole object", async () => {
+  const packKey = await storePack("text");
+  await hold(packKey);
+
+  expect(await send(packKey)).toBe("sent");
+  const reads = fake.requests.filter(({ method }) => method === "GET");
+  expect(reads).toHaveLength(2);
+  expect(reads.map(({ range }) => range)).not.toContain(null);
+});
+
+test("a pack that arrives after its removal began is read before anything is deleted", async () => {
+  const packKey = await storePack("raw");
+  const late = fake.objects.get(`${corpusBucket}/${packKey}`);
+  fake.objects.clear();
+  await hold(packKey);
+
+  expect(await send(packKey)).toBe("absent");
+  expect(await heldAddresses()).toEqual([packKey]);
+
+  fake.put(
+    corpusBucket,
+    packKey,
+    late?.bytes ?? panic("The fixture pack is missing"),
+  );
+  await endSettleTime(packKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, kept: 1 });
+  expect(storedKeys()).toEqual([packKey]);
+  expect(deleteRequests()).toEqual([]);
+});
+
+test("an object a row names again is not deleted from its hold", async () => {
+  const { sectionsKey } = STANDALONE;
+  const setRow = async (values: {
+    normalizedS3Key?: string;
+    redactedAt?: Date;
+  }) => {
+    await db
+      .update(caseLawDecisions)
+      .set(values)
+      .where(eq(caseLawDecisions.id, DECISION_ID));
+  };
+  fake.put(corpusBucket, sectionsKey, "payload");
+  await setRow({ normalizedS3Key: sectionsKey });
+  await hold(sectionsKey);
+  await endSettleTime(sectionsKey);
+
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, "in-use": 1 });
+  expect(await heldAddresses()).toEqual([]);
+  expect(storedKeys()).toEqual([sectionsKey]);
+  expect(deleteRequests()).toEqual([]);
+
+  // A redacted row keeps its pointers only to say what is left to delete.
+  await setRow({ redactedAt: new Date("2026-01-01T00:00:00.000Z") });
+  await hold(sectionsKey);
+  await endSettleTime(sectionsKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, "sent-again": 1 });
+  expect(storedKeys()).toEqual([]);
+});
+
+test("an object an open reservation names is not deleted from its hold", async () => {
+  const { textKey } = STANDALONE;
+  fake.put(corpusBucket, textKey, "payload");
+  expect(await reserveStandalone()).toMatchObject({ type: "reserved" });
+  await db
+    .update(caseLawCorpusUploadIntents)
+    .set({ decisionId: DECISION_ID })
+    .where(sql`true`);
+  await hold(textKey);
+  await endSettleTime(textKey);
+
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, "in-use": 1 });
+  expect(storedKeys()).toEqual([textKey]);
+});
+
+test("a pack whose members cannot be read is not deleted and stays held", async () => {
+  fake.put(corpusBucket, ADDRESS, "not a pack");
+  await hold(ADDRESS);
+
+  expect(await rejectionOf(send(ADDRESS))).toBeInstanceOf(Error);
+  await endSettleTime(ADDRESS);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, failed: 1 });
+  expect(deleteRequests()).toEqual([]);
+  expect(await heldAddresses()).toEqual([ADDRESS]);
+});
+
+test("settling ends what is gone, sends again what is stored, and passes over a failure", async () => {
+  const stored = await storePack("text");
+  fake.put(corpusBucket, ADDRESS, "not a pack");
+  const addresses = [ADDRESS, stored, STANDALONE.textKey];
+  for (const [index, address] of addresses.entries()) {
+    // db-await-in-loop: one address lock per transaction
+    await hold(address);
+    // Oldest first: the failure comes before the two others.
+    await age(
+      address,
+      CORPUS_ADDRESS_HOLD_SETTLE_MS + (addresses.length - index) * MINUTE_MS,
+    );
+  }
+
+  expect(await settle()).toEqual({
+    ...NOTHING_SETTLED,
+    failed: 1,
+    "sent-again": 1,
+    released: 1,
+  });
+  expect(deleteRequests().map(({ key }) => key)).toEqual([stored]);
+  expect((await heldAddresses()).toSorted()).toEqual(
+    [ADDRESS, stored].toSorted(),
+  );
+
+  // Both attempts started a settle time of their own.
+  expect(await settle()).toEqual(NOTHING_SETTLED);
+  await endSettleTime(stored);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+  expect(await heldAddresses()).toEqual([ADDRESS]);
+});
+
+test("a limited run does not let one failing hold keep the others waiting", async () => {
+  fake.put(corpusBucket, ADDRESS, "not a pack");
+  await hold(ADDRESS);
+  await hold(STANDALONE.textKey);
+  await age(ADDRESS, CORPUS_ADDRESS_HOLD_SETTLE_MS + MINUTE_MS);
+  await endSettleTime(STANDALONE.textKey);
+
+  expect(await settle(1)).toEqual({ ...NOTHING_SETTLED, failed: 1 });
+  expect(await settle(1)).toEqual({ ...NOTHING_SETTLED, released: 1 });
+});
+
+test("a hold the store gives no answer for goes to the end of the queue", async () => {
+  const { textKey, sectionsKey } = STANDALONE;
+  await hold(textKey);
+  await hold(sectionsKey);
+  await age(textKey, CORPUS_ADDRESS_HOLD_SETTLE_MS + MINUTE_MS);
+  await endSettleTime(sectionsKey);
+  fake.failNext({
+    method: "HEAD",
+    key: textKey,
+    code: "AccessDenied",
+    status: 403,
+  });
+
+  expect(await settle(1)).toEqual({ ...NOTHING_SETTLED, failed: 1 });
+  expect(await settle(1)).toEqual({ ...NOTHING_SETTLED, released: 1 });
+  expect(await heldAddresses()).toEqual([textKey]);
+});
+
+test("a runner that locks its source first gives up an object and settles it", async () => {
+  // As an ingestion lease does: its source lock ranks after the address lock.
+  const fencedDb: ScopedDb = fenceTransactions({
+    open: scopedDb,
+    enter: async (tx) => {
+      await lockCaseLawSourceRows({
+        tx,
+        sourceIds: [SOURCE_ID],
+        strength: "update",
+      });
+    },
+  });
+  const { textKey } = STANDALONE;
+  fake.put(corpusBucket, textKey, "payload");
+  fake.failNext({
+    method: "DELETE",
+    key: textKey,
+    code: "AccessDenied",
+    status: 403,
+  });
+  const settleFenced = async () =>
+    await settleCorpusAddressHolds({
+      isInUse: isCorpusObjectInUseTx,
+      limit: 10,
+      scopedDb: fencedDb,
+      signal,
+    });
+
+  expect(await rejectionOf(deleteHeld(textKey, fencedDb))).not.toBeInstanceOf(
+    CorpusObjectNotDeletedError,
+  );
+  expect(await heldAddresses()).toEqual([textKey]);
+
+  await endSettleTime(textKey);
+  expect(await settleFenced()).toEqual({ ...NOTHING_SETTLED, "sent-again": 1 });
+  await endSettleTime(textKey);
+  expect(await settleFenced()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+
+  await deleteHeld(textKey, fencedDb);
+  expect(storedKeys()).toEqual([]);
+});
+
+test("an object its owner gives up is held until its delete is over", async () => {
+  fake.put(corpusBucket, STANDALONE.textKey, "payload");
+
+  await deleteHeld(STANDALONE.textKey);
+
+  expect(storedKeys()).toEqual([]);
+  expect(await heldAddresses()).toEqual([STANDALONE.textKey]);
+  await endSettleTime(STANDALONE.textKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+});
+
+test("an object whose delete fails stays held, and settling removes it", async () => {
+  const { sectionsKey } = STANDALONE;
+  fake.put(corpusBucket, sectionsKey, "payload");
+  fake.failNext({
+    method: "DELETE",
+    key: sectionsKey,
+    code: "AccessDenied",
+    status: 403,
+  });
+
+  expect(await rejectionOf(deleteHeld(sectionsKey))).toBeInstanceOf(Error);
+  expect(storedKeys()).toEqual([sectionsKey]);
+  expect(await heldAddresses()).toEqual([sectionsKey]);
+
+  await endSettleTime(sectionsKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, "sent-again": 1 });
+  expect(storedKeys()).toEqual([]);
+  await endSettleTime(sectionsKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+});
+
+test("an erasure is complete only when the store took every delete, and each object is held", async () => {
+  const keys = [STANDALONE.textKey, STANDALONE.sectionsKey, STANDALONE.astKey];
+  for (const key of keys) {
+    fake.put(corpusBucket, key, "payload");
+  }
+  const erase = async () =>
+    await eraseCorpusObjects({
+      keys: {
+        textKey: STANDALONE.textKey,
+        sectionsKey: STANDALONE.sectionsKey,
+        astKey: STANDALONE.astKey,
+      },
+      decisionId: DECISION_ID,
+      tombstone: async () => await Promise.resolve(),
+      scopedDb,
+    });
+
+  fake.failNext({
+    method: "DELETE",
+    key: STANDALONE.astKey,
+    code: "AccessDenied",
+    status: 403,
+  });
+  expect(await erase()).toMatchObject({ type: "incomplete" });
+  expect(storedKeys()).toContain(STANDALONE.astKey);
+
+  expect(await erase()).toEqual({ type: "deleted" });
+  expect(storedKeys()).toEqual([]);
+  expect((await heldAddresses()).toSorted()).toEqual(keys.toSorted());
+});
+
+test("a delete that was not sent is reported to the owner", async () => {
+  const packKey = await storePack("raw");
+
+  expect(await rejectionOf(deleteHeld(packKey))).toBeInstanceOf(
+    CorpusObjectNotDeletedError,
+  );
+  expect(storedKeys()).toEqual([packKey]);
+});
+
+test("an owner that gives up an object its row names again deletes nothing", async () => {
+  const { astKey } = STANDALONE;
+  fake.put(corpusBucket, astKey, "payload");
+  await db
+    .update(caseLawDecisions)
+    .set({ astS3Key: astKey })
+    .where(eq(caseLawDecisions.id, DECISION_ID));
+
+  expect(await rejectionOf(deleteHeld(astKey))).toBeInstanceOf(
+    CorpusObjectNotDeletedError,
+  );
+  expect(await heldAddresses()).toEqual([]);
+  expect(storedKeys()).toEqual([astKey]);
+  expect(deleteRequests()).toEqual([]);
+});
+
+test("a held pack something reaches into again is not deleted", async () => {
+  const packKey = await storePack("text");
+  await db.insert(caseLawCorpusPackRefs).values({
+    decisionId: DECISION_ID,
+    kind: "text",
+    packKey,
+    location: formatCorpusLocation({
+      type: "packed",
+      packKey,
+      offset: 0,
+      length: 1,
+      sha256: "d".repeat(64),
+    }),
+  });
+  await hold(packKey);
+  await endSettleTime(packKey);
+
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, "in-use": 1 });
+  expect(await heldAddresses()).toEqual([]);
+  expect(storedKeys()).toEqual([packKey]);
+  expect(deleteRequests()).toEqual([]);
+});
+
+test("a hold the store never answers about does not keep the others waiting", async () => {
+  const { textKey, sectionsKey } = STANDALONE;
+  await hold(textKey);
+  await hold(sectionsKey);
+  await age(textKey, CORPUS_ADDRESS_HOLD_SETTLE_MS + MINUTE_MS);
+  await endSettleTime(sectionsKey);
+  // The limit of its first object has passed before the store answers.
+  const limit = spyOn(AbortSignal, "timeout").mockImplementationOnce(() =>
+    AbortSignal.abort(new DOMException("No answer", "TimeoutError")),
+  );
+
+  expect(await settle()).toEqual({
+    ...NOTHING_SETTLED,
+    failed: 1,
+    released: 1,
+  });
+  expect(limit.mock.calls.at(0)).toEqual([LIMITS.corpusObjectIoTimeoutMs]);
+  expect(await heldAddresses()).toEqual([textKey]);
+});
+
+test("a decision is not reserved onto a standalone object being removed", async () => {
+  await hold(STANDALONE.astKey);
+  expect(await reserveStandalone()).toEqual({ type: "none" });
+
+  await endSettleTime(STANDALONE.astKey);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+  expect(await reserveStandalone()).toMatchObject({ type: "reserved" });
+});
+
+test("a cleanup whose deletes fail has dropped the reservation and left the holds", async () => {
+  const keys = [STANDALONE.textKey, STANDALONE.sectionsKey, STANDALONE.astKey];
+  expect(await reserveStandalone()).toMatchObject({ type: "reserved" });
+  for (const key of keys) {
+    fake.put(corpusBucket, key, "payload");
+    fake.failNext({ method: "DELETE", key, code: "AccessDenied", status: 403 });
+  }
+  await endReservations();
+
+  expect(await cleanUp()).toMatchObject({ claimed: 1, cleaned: 1 });
+  expect(await db.select().from(caseLawCorpusUploadIntents)).toEqual([]);
+  expect(storedKeys().toSorted()).toEqual(keys.toSorted());
+  expect((await heldAddresses()).toSorted()).toEqual(keys.toSorted());
+
+  await Promise.all(keys.map(endSettleTime));
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, "sent-again": 3 });
+  expect(storedKeys()).toEqual([]);
+});
+
+test("a stored key that is no object's key neither fails nor joins a cleanup", async () => {
+  const packed = formatCorpusLocation({
+    type: "packed",
+    packKey: ADDRESS,
+    offset: 0,
+    length: 8,
+    sha256: "d".repeat(64),
+  });
+  const unknown = "legal-corpus/text/standalone.txt";
+  const enqueue = async (key: string) => {
+    const decisionId = createSafeId<"caseLawDecision">();
+    await scopedDb(async (tx) => {
+      await enqueueStoredCaseLawCorpusKeyCleanupsTx({
+        tx,
+        stored: [{ decisionId, textKey: key, sectionsKey: key, astKey: key }],
+      });
+    });
+    return decisionId;
+  };
+  await enqueue(packed);
+  const refused = await enqueue(unknown);
+  expect(await reserveStandalone()).toMatchObject({ type: "reserved" });
+  await endReservations();
+
+  // The pack member leaves its pack alone, the unknown key waits for a person,
+  // and the objects of the third reservation are removed as ever.
+  expect(await cleanUp()).toEqual({ claimed: 3, cleaned: 2 });
+  expect((await heldAddresses()).toSorted()).toEqual(
+    [STANDALONE.textKey, STANDALONE.sectionsKey, STANDALONE.astKey].toSorted(),
+  );
+  expect(
+    await db
+      .select({ decisionId: caseLawCorpusUploadIntents.decisionId })
+      .from(caseLawCorpusUploadIntents),
+  ).toEqual([{ decisionId: refused }]);
 });
 
 test("a decision keeps its packed payload only while its row still names it", async () => {

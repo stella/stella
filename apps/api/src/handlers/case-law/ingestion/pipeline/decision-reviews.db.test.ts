@@ -63,6 +63,7 @@ const prepare = async () => {
       text_s3_key text,
       normalized_s3_key text,
       ast_s3_key text,
+      text_withdrawn_at timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     );
   `);

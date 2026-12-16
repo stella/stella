@@ -1977,6 +1977,23 @@ export const readS3ArrayBuffer = async (
     consume: async (response) => meterStorageRead(await response.arrayBuffer()),
   });
 
+const headCorpusS3Object = async (
+  key: string,
+  signal: AbortSignal,
+  s3Policy: S3CredentialRefreshOptions,
+) =>
+  await presentOrNull(
+    async () =>
+      await corpusCredentials.run(
+        async () =>
+          await getAbortableCorpusS3().send(
+            new HeadObjectCommand({ Bucket: corpusBucket(), Key: key }),
+            { abortSignal: signal },
+          ),
+        s3Policy,
+      ),
+  );
+
 /**
  * Whether the legal-corpus bucket holds `key`.
  *
@@ -1995,18 +2012,26 @@ export const corpusS3ObjectExists = async (
     );
   }
   return (
-    (await presentOrNull(
-      async () =>
-        await corpusCredentials.run(
-          async () =>
-            await getAbortableCorpusS3().send(
-              new HeadObjectCommand({ Bucket: corpusBucket(), Key: key }),
-              { abortSignal: signal ?? s3Policy.signal },
-            ),
-          s3Policy,
-        ),
-    )) !== null
+    (await headCorpusS3Object(key, signal ?? s3Policy.signal, s3Policy)) !==
+    null
   );
+};
+
+/**
+ * The size of a legal-corpus object, or null when it is absent. Strict: an
+ * unanswered question throws instead of reading as an absence.
+ */
+export const readCorpusS3ObjectByteLength = async (
+  key: string,
+  signal: AbortSignal,
+): Promise<number | null> => {
+  const head = await headCorpusS3Object(key, signal, {
+    mode: "maintenance-strict",
+    signal,
+  });
+  return head === null
+    ? null
+    : (head.ContentLength ?? panic(`The store gave no size for ${key}`));
 };
 
 type PutCorpusS3ObjectOptions = {
@@ -2064,20 +2089,6 @@ export const openCorpusS3Writer = async ({
       await writer.end();
     },
   };
-};
-
-/** Delete from the legal-corpus bucket with an abortable AWS SDK request. */
-export const deleteCorpusS3ObjectWithSignal = async (
-  key: string,
-  signal: AbortSignal,
-): Promise<void> => {
-  await corpusCredentials.run(
-    async () =>
-      await getAbortableCorpusS3().send(
-        new DeleteObjectCommand({ Bucket: corpusBucket(), Key: key }),
-        { abortSignal: signal },
-      ),
-  );
 };
 
 /** SigV4's basic ISO 8601 date, to the whole second. */

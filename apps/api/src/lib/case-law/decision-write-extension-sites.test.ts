@@ -45,7 +45,7 @@ const MUTATION_OWNERS = {
     eraseFencedDecision: "redactCaseLawDecision",
   },
   "handlers/case-law/withdraw-document.ts": {
-    withdrawDocument: "withdrawDocument",
+    emptyRowTx: "emptyRowTx",
   },
   "handlers/case-law/ingestion/pipeline/settled-decision-writer.ts": {
     placeSettledRowsTx: "writeSettledDecisions",

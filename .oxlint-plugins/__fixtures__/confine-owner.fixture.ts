@@ -63,7 +63,7 @@ export { heading } from "@stll/folio-core/server";
 
 // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a named stored-reader re-export is confined
 export { readS3ArrayBuffer as readStoredBytes } from "@/api/lib/s3";
-// oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a star stored-reader re-export is confined
+// oxlint-disable-next-line confine-owner/confine-owner -- x2: star re-export reaches the stored reader and the corpus delete
 export * from "@/api/lib/s3";
 // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a named tenant-reader re-export is confined
 export { readTenantS3ArrayBuffer as readTenantBytes } from "@/api/lib/s3-presign";
@@ -73,7 +73,7 @@ export { presignDownloadUrl as signStoredBytes } from "@/api/lib/s3-presign";
 export * from "@/api/lib/s3-presign";
 
 export const loadStoredReaders = async () =>
-  // oxlint-disable-next-line confine-owner/confine-owner -- fixture proves a dynamic stored-reader import is confined
+  // oxlint-disable-next-line confine-owner/confine-owner -- x2: dynamic import reaches the stored reader and the corpus delete
   await import("@/api/lib/s3");
 
 export const loadTenantReadersAndSigner = async () =>

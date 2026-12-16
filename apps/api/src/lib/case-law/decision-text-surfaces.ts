@@ -229,7 +229,7 @@ export const DECISION_TEXT_STATES = [
   {
     key: "withdrawal-stopped",
     serves: "identity",
-    why: "A withdrawal from publication whose object delete failed: the row still names every copy, and the column fences them.",
+    why: "A withdrawal from publication that stopped before it emptied the row: the row still names every copy, and the column fences them.",
   },
   {
     key: "withdrawal-completed",

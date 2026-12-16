@@ -93,6 +93,10 @@ const replacedDecisionState = async (
   decisionDate: string | null;
   holdsDocument: boolean;
   metadata: Record<string, unknown> | null;
+  textWithdrawnAt: Date | null;
+  textS3Key: string | null;
+  normalizedS3Key: string | null;
+  astS3Key: string | null;
   identifiers: {
     type: IdentifierType;
     normalizedValue: string;
@@ -166,6 +170,25 @@ const observedIdentifiers = <
 type ReplacedDecisionState = NonNullable<
   Awaited<ReturnType<typeof replacedDecisionState>>
 >;
+
+/**
+ * The stored copies this write has to give up (`giveUpWithdrawnCorpusCopyTx`):
+ * those of a withdrawn row whose pointers it moves. Only the row says what a
+ * withdrawal that has not emptied it yet still has to remove. An owner's end
+ * that stores the same text again may put it at the same standalone
+ * addresses: the cleanup leaves what the row or an upload names by then.
+ */
+const withdrawnCopyGivenUp = (
+  replaced: ReplacedDecisionState | null,
+  writtenPayload: Partial<DecisionWritePlan["payloadColumns"]>,
+): (string | null)[] => {
+  if (replaced === null || !("textS3Key" in writtenPayload)) {
+    return [];
+  }
+  return replaced.textWithdrawnAt === null
+    ? []
+    : [replaced.textS3Key, replaced.normalizedS3Key, replaced.astS3Key];
+};
 
 type LockedCitationScopeStateOptions = {
   incomingCarriesDocument: boolean;
@@ -406,11 +429,13 @@ type PlannedPayloadFenceOptions = {
   existing: ExistingDecision;
   replacesDocumentWithRedirects: boolean;
   storedPayloadUnchanged: boolean;
+  withdrawalEnd: WithdrawalEnd;
 };
 
 /**
  * The payload this write planned against must still be the row's. A write
- * that keeps the stored payload compares its pointers; one that records
+ * that keeps the stored payload, or ends a withdrawal after asking what is
+ * left of it, compares its pointers; one that records
  * anchor redirects compares the document they were planned from, so a write
  * that replaced it in between makes this one plan again rather than leave
  * that document's anchors unrecorded.
@@ -419,8 +444,9 @@ const plannedPayloadFence = ({
   existing,
   replacesDocumentWithRedirects,
   storedPayloadUnchanged,
+  withdrawalEnd,
 }: PlannedPayloadFenceOptions): SQL | undefined => {
-  if (storedPayloadUnchanged) {
+  if (storedPayloadUnchanged || withdrawalEnd.type === "own-mark") {
     return and(
       sql`${caseLawDecisions.contentHash} IS NOT DISTINCT FROM ${existing.contentHash}`,
       sql`${caseLawDecisions.textS3Key} IS NOT DISTINCT FROM ${existing.textS3Key}`,
@@ -796,6 +822,7 @@ export const describeRowUpdateTx = async (
       existing,
       replacesDocumentWithRedirects: replacedBlockAnchors !== null,
       storedPayloadUnchanged,
+      withdrawalEnd,
     }),
     pendingMirrorPayload === null
       ? undefined
@@ -811,6 +838,13 @@ export const describeRowUpdateTx = async (
 
   return {
     replacedState,
+    withdrawnCopy: withdrawnCopyGivenUp(
+      // A write that leaves the row's detail has not read the row yet.
+      replacedState === null && "textS3Key" in writtenPayload
+        ? await replacedDecisionState(tx, existing.id)
+        : replacedState,
+      writtenPayload,
+    ),
     payloadNeedsGuard,
     set,
     staleDatePolicyBasis: datePolicyBasisMoved(

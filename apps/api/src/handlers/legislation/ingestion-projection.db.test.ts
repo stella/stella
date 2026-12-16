@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -18,6 +18,8 @@ import {
 } from "@/api/db/schema";
 import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/ingestion";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 import { holdCorpusAddressTx } from "@/api/lib/legal-search/corpus-address-holds";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -32,6 +34,7 @@ import {
   reclaimCorpusUpload,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -39,6 +42,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
+let fake: ReturnType<typeof startFakeS3>;
 
 const sourceId = createSafeId<"legislationSource">();
 
@@ -77,6 +81,7 @@ const input = (
 });
 
 beforeAll(async () => {
+  fake = startFakeS3();
   client = await createTestPglite();
   db = drizzle({ client });
   scopedDb = transactionScopedDb(db);
@@ -98,6 +103,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  fake.stop();
   await client.close();
 });
 
@@ -513,7 +519,8 @@ const objectStore = () => {
   const reclaim: typeof reclaimCorpusUpload = async (options) =>
     await reclaimCorpusUpload({
       ...options,
-      deleteObject: async (key) => {
+      deleteObject: async (key, signal) => {
+        await options.deleteObject(key, signal);
         objects.delete(key);
         reclaimed.push(key);
       },
@@ -588,6 +595,13 @@ test.each([
     });
     const final = await store.check(published.id, edition(eli, 2));
     expect(store.reclaimed).toHaveLength(initial === "absent" ? 3 : 0);
+    const held = await db
+      .select({ address: corpusAddressHolds.address })
+      .from(corpusAddressHolds)
+      .where(inArray(corpusAddressHolds.address, store.reclaimed));
+    expect(held.map(({ address }) => address).toSorted()).toEqual(
+      store.reclaimed.toSorted(),
+    );
     const startingEpoch = initial === "existing" ? 1n : 0n;
     expect(final.epoch).toBe(startingEpoch + (first === "older" ? 2n : 1n));
   },
@@ -771,6 +785,31 @@ test("a refresh writes nothing while the pack it would keep is being removed", a
     await processSingleLegislationDocument(refreshed, scopedDb, { corpus }),
   ).toMatchObject({ type: "stored", skipped: false });
   expect(await read()).toEqual({ status: "repealed", ...pack.columns });
+});
+
+test("a refresh locks the pack it keeps before its caller's own lock", async () => {
+  const { read, refreshed, repoint } = await packedStatute(100);
+  const pack = packedPointers("kept");
+  await repoint(pack);
+  const lockedAtFence: boolean[] = [];
+  const fencedDb: ScopedDb = fenceTransactions({
+    open: scopedDb,
+    enter: async (tx) => {
+      const locks = executedRows(
+        await tx.execute(
+          sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()`,
+        ),
+      );
+      lockedAtFence.push(locks.length > 0);
+    },
+  });
+
+  expect(
+    await processSingleLegislationDocument(refreshed, fencedDb, { corpus }),
+  ).toMatchObject({ type: "stored", skipped: false });
+  expect(await read()).toEqual({ status: "repealed", ...pack.columns });
+  // Only the transaction that writes the row keeps a pack.
+  expect(lockedAtFence.filter(Boolean)).toHaveLength(1);
 });
 
 test(
