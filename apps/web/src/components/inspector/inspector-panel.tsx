@@ -1,17 +1,11 @@
-import {
-  Suspense,
-  useCallback,
-  useMemo,
-  useRef,
-  useSyncExternalStore,
-} from "react";
+import { Suspense, useSyncExternalStore } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/shallow";
 
-import { useExternalSyncEffect, useLayoutSyncEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import { matterChromeStyle, resolveMatterColor } from "@stll/ui/matter-colors";
 
 import { clearAnonymization } from "@/components/inspector/anonymize-pdf";
@@ -41,6 +35,7 @@ import type {
   GenericTab,
 } from "@/components/inspector/inspector-tabs-store";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
+import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
 import { useDocxTabEditSession } from "@/components/inspector/use-docx-tab-edit-session";
 import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
@@ -145,19 +140,16 @@ export const InspectorPanel = ({
   // moving to nullable matter binding in Phase D). Cache hit thanks
   // to the workspace route loader. Fetch is skipped when the pane
   // is mounted off-workspace (e.g. a global chat tab on /chat).
-  const subscribeWorkspace = useCallback(
-    (onStoreChange: () => void) =>
-      workspaceId === undefined
-        ? () => undefined
-        : subscribeQueryCacheKey({
-            queryClient: panelQueryClient,
-            queryKey: workspaceOptions(workspaceId).queryKey,
-            exact: true,
-            onStoreChange,
-          }),
-    [panelQueryClient, workspaceId],
-  );
-  const getWorkspaceSnapshot = useCallback(() => {
+  const subscribeWorkspace = (onStoreChange: () => void) =>
+    workspaceId === undefined
+      ? () => undefined
+      : subscribeQueryCacheKey({
+          queryClient: panelQueryClient,
+          queryKey: workspaceOptions(workspaceId).queryKey,
+          exact: true,
+          onStoreChange,
+        });
+  const getWorkspaceSnapshot = () => {
     if (workspaceId === undefined) {
       return undefined;
     }
@@ -167,32 +159,29 @@ export const InspectorPanel = ({
     return isInspectorWorkspaceOrigin(cachedWorkspace)
       ? cachedWorkspace
       : undefined;
-  }, [panelQueryClient, workspaceId]);
+  };
   const workspace = useSyncExternalStore(
     subscribeWorkspace,
     getWorkspaceSnapshot,
     getWorkspaceSnapshot,
   );
-  const matterOrigin = useMemo(
-    () =>
-      workspaceId !== undefined && workspace?.name
-        ? {
-            id: workspaceId,
-            name: workspace.name,
-            color: workspace.color ?? null,
-            onClick: () => {
-              detached(
-                navigate({
-                  to: "/workspaces/$workspaceId",
-                  params: { workspaceId },
-                }),
-                "inspector-panel.navigate",
-              );
-            },
-          }
-        : null,
-    [workspace, navigate, workspaceId],
-  );
+  const matterOrigin =
+    workspaceId !== undefined && workspace?.name
+      ? {
+          id: workspaceId,
+          name: workspace.name,
+          color: workspace.color ?? null,
+          onClick: () => {
+            detached(
+              navigate({
+                to: "/workspaces/$workspaceId",
+                params: { workspaceId },
+              }),
+              "inspector-panel.navigate",
+            );
+          },
+        }
+      : null;
 
   const currentView = useCurrentWorkspaceView();
 
@@ -284,45 +273,42 @@ export const InspectorPanel = ({
     startRename,
   } = useFileTabRename({ tabs });
 
-  const handleCloseTab = useCallback(
-    (tabId: string) => {
-      const action = docxActionOf(docxActionsRef, tabId);
-      if (editingDocxTabId === tabId && action) {
-        action
-          .cancel()
-          .then((cancelled) => {
-            // A failed release keeps the tab and its lock: the person was told.
-            if (!cancelled) {
-              return undefined;
-            }
-            forgetDocxAction(docxActionsRef, tabId);
-            setEditingDocxTabId((current) =>
-              current === tabId ? null : current,
-            );
-            clearAnonymization(tabId);
-            closeTab(tabId, { suggestRevive: true });
+  const handleCloseTab = (tabId: string) => {
+    const action = docxActionOf(docxActionsRef, tabId);
+    if (editingDocxTabId === tabId && action) {
+      action
+        .cancel()
+        .then((cancelled) => {
+          // A failed release keeps the tab and its lock: the person was told.
+          if (!cancelled) {
             return undefined;
-          })
-          .catch((error: unknown) => {
-            getAnalytics().captureError(error, {
-              fingerprintKey: "InspectorPanel:failure",
-              scope: { type: "handler", handlerId: "InspectorPanel:failure" },
-            });
+          }
+          forgetDocxAction(docxActionsRef, tabId);
+          setEditingDocxTabId((current) =>
+            current === tabId ? null : current,
+          );
+          clearAnonymization(tabId);
+          closeTab(tabId, { suggestRevive: true });
+          return undefined;
+        })
+        .catch((error: unknown) => {
+          getAnalytics().captureError(error, {
+            fingerprintKey: "InspectorPanel:failure",
+            scope: { type: "handler", handlerId: "InspectorPanel:failure" },
           });
-        return;
-      }
+        });
+      return;
+    }
 
-      if (editingDocxTabId === tabId) {
-        forgetDocxAction(docxActionsRef, tabId);
-        setEditingDocxTabId(null);
-      }
-      clearAnonymization(tabId);
-      closeTab(tabId, { suggestRevive: true });
-    },
-    [closeTab, docxActionsRef, editingDocxTabId, setEditingDocxTabId],
-  );
+    if (editingDocxTabId === tabId) {
+      forgetDocxAction(docxActionsRef, tabId);
+      setEditingDocxTabId(null);
+    }
+    clearAnonymization(tabId);
+    closeTab(tabId, { suggestRevive: true });
+  };
 
-  const handleOpenFullView = useCallback(async () => {
+  const handleOpenFullView = async () => {
     // The tab to open is the one active when the person asks, read from the
     // store rather than captured from this render.
     const inspector = useInspectorTabsStore.getState();
@@ -388,59 +374,15 @@ export const InspectorPanel = ({
         .setFileMetadataLane(openingTab.id, previousMetadataLane);
       throw error;
     }
-  }, [
-    docxActionsRef,
-    editingDocxTabId,
-    openFullView,
-    setEditingDocxTabId,
-    setPdfViewerState,
-  ]);
+  };
 
   // Keep at most MAX_MOUNTED_PDFS viewers mounted to limit memory.
   // The active tab is always mounted; the rest are the most recently
   // viewed ones. Tabs beyond the limit unmount (and re-load on switch).
-  const MAX_MOUNTED_PDFS = 3;
+  const pdfTabs = tabs.filter((tab): tab is FileTab => tab.type === "pdf");
 
-  const pdfTabs = useMemo(
-    () => tabs.filter((tab): tab is FileTab => tab.type === "pdf"),
-    [tabs],
-  );
-
-  // Ref-backed recency log: "most recent first", capped at
-  // MAX_MOUNTED_PDFS. The ref is written inside `useEffect` (commit
-  // phase) so the recency reflects committed renders only; reading
-  // during render derives `mountedPdfIds` purely from the previous
-  // committed recency plus the current activation/open tabs.
-  const pdfRecencyRef = useRef<string[]>([]);
-
-  /* oxlint-disable react/refs, react/memo-dependencies -- deliberate ref-read-during-render: mountedPdfIds derives from the previous committed recency (pdfRecencyRef) plus current tabs, then the effect below commits the new snapshot. The compiler cannot model this recency pattern, so both its ref-access and inferred-dependency diagnostics are expected here. Load-bearing memo in a compiler-bailout component. */
-  const mountedPdfIds = useMemo(() => {
-    const openIds = new Set(pdfTabs.map((tab) => tab.id));
-    let next = pdfRecencyRef.current.filter((id) => openIds.has(id));
-    if (activeId && activeTab?.type === "pdf") {
-      next = next.filter((id) => id !== activeId);
-      next.unshift(activeId);
-      if (next.length > MAX_MOUNTED_PDFS) {
-        next.length = MAX_MOUNTED_PDFS;
-      }
-    }
-
-    const set = new Set(next);
-    // Always include the active PDF (in case it's not a PDF tab but
-    // we want the set to mirror the union of recent + active).
-    if (activeId && activeTab?.type === "pdf") {
-      set.add(activeId);
-    }
-    return set;
-  }, [activeId, activeTab?.type, pdfTabs]);
-  /* oxlint-enable react/refs, react/memo-dependencies */
-
-  // Commit the latest recency snapshot after the render commits so
-  // discarded renders (Strict Mode, Concurrent) don't pollute the
-  // ref — only the set actually shown to the user is recorded.
-  useLayoutSyncEffect(() => {
-    pdfRecencyRef.current = Array.from(mountedPdfIds);
-  }, [mountedPdfIds]);
+  const pdfRecency = usePdfRecencyStore((state) => state.ids);
+  const mountedPdfIds = new Set(pdfRecency);
 
   // One context menu shared by every ribbon label. Only the active
   // tab's ribbon is mounted at a time so a single instance suffices,
