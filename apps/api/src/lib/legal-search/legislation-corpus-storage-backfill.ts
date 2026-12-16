@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -7,13 +7,20 @@ import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legislationDocuments } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
   type TimestampCasToken,
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
+import {
+  areStillUnheldTx,
+  askForUnheldCorpusAddresses,
+  lockCorpusAddressesTx,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import { recordFirstLegislationCorpusWriteTx } from "@/api/lib/legal-search/corpus-projectability-write";
 import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
+import { writeUnreservedCorpusDocument } from "@/api/lib/legal-search/unreserved-corpus-write";
 
 /**
  * The legislation half of the corpus storage backfill: store the inline
@@ -72,6 +79,25 @@ export type LegislationCorpusStorageOutcome =
   | { type: "skipped" }
   | { type: "failed"; error: unknown };
 
+/** An object the document belongs at is being removed. A later run stores it. */
+class LegislationCorpusAddressHeldError extends TaggedError(
+  "LegislationCorpusAddressHeldError",
+)<{
+  message: string;
+  documentId: SafeId<"legislationDocument">;
+}> {}
+
+/** A failure, so the resume cursor stays before the document. */
+const addressHeld = ({
+  id,
+}: LegislationCorpusStorageRow): LegislationCorpusStorageOutcome => ({
+  type: "failed",
+  error: new LegislationCorpusAddressHeldError({
+    message: "A corpus object of this document is being removed",
+    documentId: id,
+  }),
+});
+
 /** One document's PUTs and recording; an error thrown here fails the row. */
 const storeAndRecord = async ({
   db,
@@ -104,34 +130,54 @@ const storeAndRecord = async ({
   if (fresh.length === 0) {
     return { type: "skipped" };
   }
-  const written = await write({
-    documentId: row.id,
-    jurisdiction: row.country,
-    text: row.fulltext,
-    sections: row.sections,
-    ast: row.documentAst,
-    // The page admits only rows with no recorded corpus write.
-    stored: null,
+  const written = await writeUnreservedCorpusDocument({
+    input: {
+      documentId: row.id,
+      jurisdiction: row.country,
+      text: row.fulltext,
+      sections: row.sections,
+      ast: row.documentAst,
+      // The page admits only rows with no recorded corpus write.
+      stored: null,
+    },
+    askForUnheld: async (addresses) =>
+      await askForUnheldCorpusAddresses(db, addresses),
+    write,
   });
   if (written.isErr()) {
     return { type: "failed", error: written.error };
   }
-  const outcome = written.value;
-  if (outcome.type === "skipped-empty") {
-    // Nothing readable to store; null pointers already represent it.
-    return { type: "skipped" };
+  const corpusWrite = written.value;
+  switch (corpusWrite.type) {
+    case "address-held":
+      return addressHeld(row);
+    case "nothing-to-upload":
+      // Nothing readable to store; null pointers already represent it.
+      return { type: "skipped" };
+    case "uploaded":
+      break;
+    default:
+      corpusWrite satisfies never;
+      return panic(`Unhandled corpus write: ${String(corpusWrite)}`);
   }
-  // A refused compare-and-set is not success: the objects exist but the
-  // row still points nowhere, and only the recording makes the work durable.
-  const recorded = await db(
-    async (tx) =>
-      await recordFirstLegislationCorpusWriteTx(tx, {
+  const { outcome, unheld } = corpusWrite;
+  return await runTransactionAfter(
+    db,
+    async (tx) => await lockCorpusAddressesTx(tx, unheld.addresses),
+    async (tx): Promise<LegislationCorpusStorageOutcome> => {
+      if (!(await areStillUnheldTx(tx, unheld))) {
+        return addressHeld(row);
+      }
+      // A refused compare-and-set is not success: the objects exist but the
+      // row still points nowhere, and only the recording makes the work durable.
+      const recorded = await recordFirstLegislationCorpusWriteTx(tx, {
         id: row.id,
         written: outcome.written,
         updatedAtToken: row.updatedAtToken,
-      }),
+      });
+      return recorded ? { type: "written" } : { type: "skipped" };
+    },
   );
-  return recorded ? { type: "written" } : { type: "skipped" };
 };
 
 /**

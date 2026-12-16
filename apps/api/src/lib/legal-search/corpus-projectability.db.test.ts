@@ -18,6 +18,10 @@ import {
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { DEFAULT_STATEMENT_CEILING } from "@/api/lib/db/statement-ceiling";
 import {
+  lockCorpusAddressesTx,
+  recordCorpusAddressHoldsTx,
+} from "@/api/lib/legal-search/corpus-address-holds";
+import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -26,6 +30,11 @@ import {
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { writeProjectedCorpusColumnsTx } from "@/api/lib/legal-search/corpus-projectability-write";
+import {
+  corpusContentHash,
+  corpusKeys,
+  planCorpusDocumentWrite,
+} from "@/api/lib/legal-search/corpus-storage";
 import {
   backfillLegislationCorpusStorageRow,
   readLegislationCorpusStoragePage,
@@ -186,36 +195,71 @@ test("the legislation storage backfill records a deferred document's first corpu
     limit: 10,
   });
   expect(rows.map(({ id }) => id)).toEqual([documentId(1), documentId(2)]);
+  let duringUpload = async () => await Promise.resolve();
   const write: NonNullable<
     Parameters<typeof backfillLegislationCorpusStorageRow>[0]["write"]
-  > = async ({ documentId: id }) =>
-    await Promise.resolve(
-      Result.ok({
-        type: "written" as const,
-        written: {
-          textKey: `corpus/${id}/text`,
-          sectionsKey: `corpus/${id}/sections`,
-          astKey: `corpus/${id}/ast`,
-          contentHash: HASH,
-        },
-      }),
+  > = async (input) => {
+    const plan = planCorpusDocumentWrite(input);
+    await duringUpload();
+    return await Promise.resolve(
+      Result.ok(
+        plan.type === "put"
+          ? { type: "written" as const, written: plan.written }
+          : plan,
+      ),
     );
+  };
+  const contentHash = corpusContentHash({
+    text: "Text 1",
+    sections: null,
+    ast: null,
+  });
+  const { textKey, astKey } = corpusKeys({
+    documentId: documentId(1),
+    jurisdiction: "CZE",
+    contentHash,
+  });
+  const store = async () => {
+    const outcomes: string[] = [];
+    for (const row of rows) {
+      // db-await-in-loop: two fixture rows, in order
+      const outcome = await backfillLegislationCorpusStorageRow({
+        db: scopedDb,
+        row,
+        write,
+      });
+      outcomes.push(outcome.type);
+    }
+    return outcomes;
+  };
   // Document 2 changes after the page read it: its recording is refused.
   await db
     .update(legislationDocuments)
     .set({ title: "Zákon 2, změněný", updatedAt: new Date(Date.UTC(2030, 0)) })
     .where(eq(legislationDocuments.id, documentId(2)));
 
-  const outcomes: string[] = [];
-  for (const row of rows) {
-    // db-await-in-loop: two fixture rows, in order
-    outcomes.push(
-      (await backfillLegislationCorpusStorageRow({ db: scopedDb, row, write }))
-        .type,
-    );
-  }
+  // One of document 1's objects is being removed: a failure, so a resumed run
+  // starts before it. First the removal begins during the upload, then it is
+  // there before it.
+  const holdObject = async () =>
+    await inTx(async (tx) => {
+      await lockCorpusAddressesTx(tx, [astKey]);
+      await recordCorpusAddressHoldsTx(tx, [astKey]);
+    });
+  let uploads = 0;
+  duringUpload = async () => {
+    uploads += 1;
+    await holdObject();
+  };
+  expect(await store()).toEqual(["failed", "skipped"]);
+  expect(uploads).toBe(1);
+  expect(await store()).toEqual(["failed", "skipped"]);
+  expect(uploads).toBe(1);
+  expect(await statesOf(documentId(1))).toEqual([]);
+  await db.execute(sql`DELETE FROM corpus_address_holds`);
+  duringUpload = async () => await Promise.resolve();
 
-  expect(outcomes).toEqual(["written", "skipped"]);
+  expect(await store()).toEqual(["written", "skipped"]);
   expect(await statesOf(documentId(1))).toEqual([
     { generation: "legislation_v2", action: "upsert" },
   ]);
@@ -231,8 +275,8 @@ test("the legislation storage backfill records a deferred document's first corpu
   expect(stored).toEqual([
     {
       id: documentId(1),
-      textS3Key: `corpus/${documentId(1)}/text`,
-      contentHash: HASH,
+      textS3Key: textKey,
+      contentHash,
     },
     { id: documentId(2), textS3Key: null, contentHash: null },
   ]);

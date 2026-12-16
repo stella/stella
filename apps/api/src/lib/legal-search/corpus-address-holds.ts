@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 
@@ -12,6 +13,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
   timestampCasToken,
@@ -52,10 +54,11 @@ import {
  * Standalone objects are held the same way: their keys are derived from the
  * content too, so a writer that comes back puts its bytes under the same one.
  *
- * Every decision writer asks {@link readHeldCorpusAddressesTx} under the same
- * lock before it relies on an object, and comes back later while it is held.
- * Statute writers ask about packs only. Their standalone objects go only when
- * the document they were written for never got a row.
+ * Every writer asks {@link readHeldCorpusAddressesTx} under the same lock
+ * before it relies on an object, and comes back later while it is held. A
+ * decision writer reserves the address in that transaction. A statute writer
+ * reserves nothing, so it asks twice: {@link askForUnheldCorpusAddresses}
+ * before it uploads and {@link areStillUnheldTx} when it points its row there.
  *
  * Packs with raw members are never deleted: records copy a raw address from
  * one row to another between transactions, without asking for a hold.
@@ -171,6 +174,62 @@ export const readHeldCorpusAddressesTx = async (
     .from(corpusAddressHolds)
     .where(inArray(corpusAddressHolds.address, [...new Set(addresses)]));
   return new Set(rows.map(({ address }) => address));
+};
+
+/** Addresses nobody was removing at `askedAtMs`, on the database's clock. */
+export type UnheldCorpusAddresses = {
+  addresses: readonly string[];
+  askedAtMs: number;
+};
+
+const databaseClockMs = async (tx: Transaction): Promise<number> =>
+  v.parse(
+    v.object({ now_ms: v.pipe(v.number(), v.finite()) }),
+    executedRows(
+      await tx.execute(
+        sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS now_ms`,
+      ),
+    ).at(0),
+  ).now_ms;
+
+/**
+ * For a writer that reserves nothing, before it uploads to these addresses.
+ * Null when one of them is held: upload nothing and come back later.
+ */
+export const askForUnheldCorpusAddresses = async (
+  scopedDb: ScopedDb,
+  addresses: readonly string[],
+): Promise<UnheldCorpusAddresses | null> =>
+  await runTransactionAfter(
+    scopedDb,
+    // Under the locks a hold is recorded under, so one this does not see is
+    // recorded after the clock is read.
+    async (tx) => await lockCorpusAddressesTx(tx, addresses),
+    async (tx) => {
+      const held = await readHeldCorpusAddressesTx(tx, addresses);
+      return held.size > 0
+        ? null
+        : { addresses, askedAtMs: await databaseClockMs(tx) };
+    },
+  );
+
+/**
+ * Whether what was uploaded since the question is there to stay, asked in the
+ * transaction that points a row at it, which holds the address locks.
+ *
+ * A hold that came and went in between would have taken the upload with it and
+ * left no trace. It lasts at least {@link CORPUS_ADDRESS_HOLD_SETTLE_MS}, so
+ * the answer is no once that much time has passed.
+ */
+export const areStillUnheldTx = async (
+  tx: Transaction,
+  { addresses, askedAtMs }: UnheldCorpusAddresses,
+): Promise<boolean> => {
+  const held = await readHeldCorpusAddressesTx(tx, addresses);
+  return (
+    held.size === 0 &&
+    (await databaseClockMs(tx)) - askedAtMs < CORPUS_ADDRESS_HOLD_SETTLE_MS
+  );
 };
 
 /**
@@ -494,10 +553,11 @@ const endHoldTx = async (
 
 /**
  * End a hold whose removal is over. The store is asked outside a transaction:
- * nothing uploads to a held address, so an absence seen once no request can
- * still land stays true for as long as that hold stands. It says nothing
- * about a later hold, so only the one it was asked for is ended. A failed
- * question throws and the hold stays.
+ * no row is pointed at an upload made while the address is held, so an absence
+ * seen once no request can still land is the end of the removal, even when an
+ * upload that will be refused arrives after it. It says nothing about a later
+ * hold, so only the one it was asked for is ended. A failed question throws
+ * and the hold stays.
  */
 export const releaseCorpusAddressHold = async ({
   address,

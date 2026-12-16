@@ -23,6 +23,7 @@ import {
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
+  legislationDocuments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -1289,13 +1290,14 @@ const referencedPackKeysTx = async (
 
 /**
  * Whether anything relies on this object: for a pack, a stored pointer into it
- * or an upload that may still settle; for a decision's standalone object, its
- * row when that is not redacted, or such an upload. The caller holds the
- * address lock; the row lock keeps a settlement out until it commits.
+ * or an upload that may still settle; for a standalone object, the statute that
+ * names it, the decision that names it and is not redacted, or such an upload.
+ * The caller holds the address lock. A statute is only ever pointed at an
+ * object under that lock; a decision's row lock keeps a settlement out until
+ * it commits.
  *
- * Statutes are not asked about. One never takes up a held pack, and whoever
- * holds a pack has established that no statute points into it. A statute's
- * standalone object is held only when its document never got a row.
+ * Statutes are not asked about packs. One never takes up a held pack, and
+ * whoever holds a pack has established that no statute points into it.
  */
 export const isCorpusObjectInUseTx = async (
   tx: Transaction,
@@ -1308,6 +1310,22 @@ export const isCorpusObjectInUseTx = async (
     STANDALONE_DOCUMENT_ID.exec(address)?.groups?.["documentId"];
   if (documentId === undefined) {
     return false;
+  }
+  const statutes = await tx
+    .select({ id: legislationDocuments.id })
+    .from(legislationDocuments)
+    .where(
+      and(
+        eq(legislationDocuments.id, sql`${documentId}::uuid`),
+        or(
+          eq(legislationDocuments.textS3Key, address),
+          eq(legislationDocuments.normalizedS3Key, address),
+          eq(legislationDocuments.astS3Key, address),
+        ),
+      ),
+    );
+  if (statutes.length > 0) {
+    return true;
   }
   const decision = eq(caseLawDecisions.id, sql`${documentId}::uuid`);
   const decisionIds = (

@@ -35,15 +35,19 @@ import {
   reserveNewCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
+  areStillUnheldTx,
+  askForUnheldCorpusAddresses,
   CORPUS_ADDRESS_HOLD_SETTLE_MS,
   CorpusObjectNotDeletedError,
   deleteHeldCorpusObject,
   holdCorpusAddressTx,
   isHoldableCorpusAddress,
+  lockCorpusAddressesTx,
   releaseCorpusAddressHold,
   sendHeldCorpusDelete,
   settleCorpusAddressHolds,
 } from "@/api/lib/legal-search/corpus-address-holds";
+import type { UnheldCorpusAddresses } from "@/api/lib/legal-search/corpus-address-holds";
 import {
   formatCorpusLocation,
   parseCorpusLocation,
@@ -543,6 +547,32 @@ test("a settled hold that took the place of the one asked about is asked about i
   ).toEqual({ type: "stored" });
   expect(answers).toEqual([false, true]);
   expect(await heldAddresses()).toEqual([ADDRESS]);
+});
+
+test("a writer without a reservation relies on an upload only while no removal can have taken it", async () => {
+  const other = `${PREFIX}${"b".repeat(64)}.stlpack`;
+  const stillUnheld = async (asked: UnheldCorpusAddresses) =>
+    await scopedDb(async (tx) => {
+      await lockCorpusAddressesTx(tx, asked.addresses);
+      return await areStillUnheldTx(tx, asked);
+    });
+  const asked =
+    (await askForUnheldCorpusAddresses(scopedDb, [ADDRESS, other])) ??
+    panic("Nobody holds these addresses");
+  expect(await stillUnheld(asked)).toBe(true);
+  // A removal that began after the question may be over by now.
+  expect(
+    await stillUnheld({
+      addresses: asked.addresses,
+      askedAtMs: asked.askedAtMs - CORPUS_ADDRESS_HOLD_SETTLE_MS,
+    }),
+  ).toBe(false);
+
+  await hold(other);
+  expect(await stillUnheld(asked)).toBe(false);
+  expect(
+    await askForUnheldCorpusAddresses(scopedDb, [ADDRESS, other]),
+  ).toBeNull();
 });
 
 test("a store that does not answer keeps the hold", async () => {

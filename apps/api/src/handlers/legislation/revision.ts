@@ -8,6 +8,7 @@ import { corpusStorageMode } from "@/api/env-base";
 import { storedWindow } from "@/api/handlers/legislation/version-windows";
 import type { StoredWindow } from "@/api/handlers/legislation/version-windows";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import {
   sanitizeMetadata,
   stripDangerousChars,
@@ -17,7 +18,6 @@ import {
   reclaimCorpusUpload,
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
-import type { CorpusWriteOutcome } from "@/api/lib/legal-search/corpus-storage";
 import { LEGISLATION_AMENDMENT_LEGACY_CHANNEL } from "@/api/lib/legal-search/legislation-amendment-observations";
 import {
   admitLegislationAmendmentTarget,
@@ -28,6 +28,8 @@ import type { SanitizedLegislationAmendmentSnapshot } from "@/api/lib/legal-sear
 import { typedLegislationClassification } from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { writeUnreservedCorpusDocument } from "@/api/lib/legal-search/unreserved-corpus-write";
+import type { UnreservedCorpusWrite } from "@/api/lib/legal-search/unreserved-corpus-write";
 
 type SanitizedLegislationDocumentInput = Omit<
   LegislationDocumentInput,
@@ -153,32 +155,38 @@ export const legislationCorpusDependencies =
     write: writeCorpusDocument,
   });
 
+type SettledCorpusWrite = Exclude<
+  UnreservedCorpusWrite,
+  { type: "address-held" }
+>;
+
 // Not exported as a constructor: only a revision can pair a storage result
 // with the source fingerprint used to commit its metadata.
 class RevisionProjection {
   readonly revision: LegislationRevision;
   readonly #sourceHash: string;
-  readonly #outcome: CorpusWriteOutcome | null;
+  readonly #write: SettledCorpusWrite | null;
 
   constructor(
     revision: LegislationRevision,
     sourceHash: string,
-    outcome: CorpusWriteOutcome | null,
+    write: SettledCorpusWrite | null,
   ) {
     this.revision = revision;
     this.#sourceHash = sourceHash;
-    this.#outcome = structuredClone(outcome);
+    this.#write = structuredClone(write);
   }
 
   get sourceHash() {
     return this.#sourceHash;
   }
-  get outcome() {
-    return structuredClone(this.#outcome);
+  /** The corpus write behind the pointers, or null with corpus storage off. */
+  get write() {
+    return structuredClone(this.#write);
   }
 
   get pointers() {
-    const outcome = this.#outcome;
+    const outcome = this.#write?.outcome;
     return {
       textS3Key: outcome?.written?.textKey ?? null,
       normalizedS3Key: outcome?.written?.sectionsKey ?? null,
@@ -198,12 +206,19 @@ export type LegislationAmendmentObservation =
   | { type: "accepted" }
   | { type: "rejected"; error: LegislationAmendmentObservationError };
 
-type WriteRevisionCorpusOptions = {
+type WriteRevisionCorpusOptions = Pick<
+  Parameters<typeof writeUnreservedCorpusDocument>[0],
+  "askForUnheld" | "write"
+> & {
   documentId: string;
   stored: Parameters<typeof writeCorpusDocument>[0]["stored"];
   classification: LegislationExpressionClassification;
-  write: typeof writeCorpusDocument;
 };
+
+export type WriteRevisionCorpusResult =
+  /** An address the payload belongs at is being removed. */
+  | { type: "address-held" }
+  | { type: "projected"; projection: LegislationRevisionProjection };
 
 type RevisionSourceRaw = {
   sourceRawS3Key: string | null;
@@ -321,18 +336,29 @@ export class LegislationRevision {
     documentId,
     stored,
     classification,
+    askForUnheld,
     write,
-  }: WriteRevisionCorpusOptions) {
+  }: WriteRevisionCorpusOptions): Promise<
+    Result<WriteRevisionCorpusResult, StoredCorpusValidationError>
+  > {
     const sourceHash = this.sourceHash(classification);
-    const outcome = await write({
-      documentId,
-      jurisdiction: this.#input.country,
-      ...this.payload,
-      stored,
+    const written = await writeUnreservedCorpusDocument({
+      input: {
+        documentId,
+        jurisdiction: this.#input.country,
+        ...this.payload,
+        stored,
+      },
+      askForUnheld,
+      write,
     });
-    if (outcome.isErr()) {
-      return Result.err(outcome.error);
-    }
-    return Result.ok(new RevisionProjection(this, sourceHash, outcome.value));
+    return written.map((settled) =>
+      settled.type === "address-held"
+        ? settled
+        : {
+            type: "projected",
+            projection: new RevisionProjection(this, sourceHash, settled),
+          },
+    );
   }
 }
