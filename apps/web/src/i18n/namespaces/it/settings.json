@@ -116,7 +116,7 @@
         "needsValidation": "Inserisci di nuovo l’endpoint e i deployment di questa risorsa e salva per convalidarli. Fino ad allora, le richieste AI tramite Azure non vanno a buon fine.",
         "noDeployments": "Nessun deployment ancora nell’elenco.",
         "removeDeployment": "Rimuovi {deployment}",
-        "scope": "Scegli per ogni deployment se esegue un modello OpenAI o un modello Claude. I deployment Claude gestiscono anche la modalità PDF. Altri modelli Foundry, come Mistral, Llama o DeepSeek, non sono supportati."
+        "scope": "Scegli per ogni deployment se esegue un modello OpenAI o un modello Claude. Altri modelli Foundry, come Mistral, Llama o DeepSeek, non sono supportati."
       },
       "azureModelNotEnabled": "Verifica che il deployment del modello esista nella risorsa e nella regione Azure selezionate e che questa chiave possa accedervi.",
       "baseUrl": "URL di base",

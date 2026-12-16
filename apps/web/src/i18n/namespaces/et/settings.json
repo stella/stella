@@ -116,7 +116,7 @@
         "needsValidation": "Sisestage selle ressursi lõpp-punkt ja juurutused uuesti ning salvestage, et neid kontrollida. Seni tehisintellekti päringud Azure’i kaudu ebaõnnestuvad.",
         "noDeployments": "Juurutusi pole veel lisatud.",
         "removeDeployment": "Eemalda {deployment}",
-        "scope": "Valige iga juurutuse jaoks, kas see kasutab OpenAI mudelit või Claude’i mudelit. Claude’i juurutused teenindavad ka PDF-režiimi. Muid Foundry mudeleid, näiteks Mistral, Llama või DeepSeek, ei toetata."
+        "scope": "Valige iga juurutuse jaoks, kas see kasutab OpenAI mudelit või Claude’i mudelit. Muid Foundry mudeleid, näiteks Mistral, Llama või DeepSeek, ei toetata."
       },
       "azureModelNotEnabled": "Kontrollige, kas mudeli juurutus on valitud Azure’i ressursis ja piirkonnas olemas ning kas sellel võtmel on sellele juurdepääs.",
       "baseUrl": "Põhi-URL",

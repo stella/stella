@@ -116,7 +116,7 @@
         "needsValidation": "Geben Sie den Endpunkt und die Bereitstellungen dieser Ressource erneut ein und speichern Sie, um sie zu prüfen. Bis dahin schlagen KI-Anfragen über Azure fehl.",
         "noDeployments": "Noch keine Bereitstellungen eingetragen.",
         "removeDeployment": "{deployment} entfernen",
-        "scope": "Wählen Sie für jede Bereitstellung, ob sie ein OpenAI-Modell oder ein Claude-Modell ausführt. Claude-Bereitstellungen bedienen auch den PDF-Modus. Andere Foundry-Modelle wie Mistral, Llama oder DeepSeek werden nicht unterstützt."
+        "scope": "Wählen Sie für jede Bereitstellung, ob sie ein OpenAI-Modell oder ein Claude-Modell ausführt. Andere Foundry-Modelle wie Mistral, Llama oder DeepSeek werden nicht unterstützt."
       },
       "azureModelNotEnabled": "Prüfen Sie, ob die Modellbereitstellung in der ausgewählten Azure-Ressource und Region existiert und ob dieser Schlüssel darauf zugreifen kann.",
       "baseUrl": "Basis-URL",
