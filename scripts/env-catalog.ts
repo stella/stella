@@ -149,7 +149,6 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DATABASE_STATEMENT_TIMEOUT_MS",
   "DATABASE_RLS_POOL_MAX",
   "AUTH_DATABASE_LOGIN",
-  "AUTH_DATABASE_PASSWORD",
   "DATABASE_RUNTIME_LOGIN",
   "DATABASE_ROOT_POOL_MAX",
   "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER",
@@ -447,7 +446,7 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   DATABASE_RLS_POOL_MAX:
     "Maximum RLS pool size. Keep its sum with DATABASE_ROOT_POOL_MAX, plus one connection for the periodic login check outside local development, within the process connection budget.",
   AUTH_DATABASE_LOGIN:
-    "Optional stella_auth_runtime adapter login. Reserves two connections from a root budget of at least six.",
+    "Use stella_auth_runtime for the adapter. Reserves two connections from a root budget of at least six.",
   AUTH_DATABASE_PASSWORD:
     "Password for the separate authentication adapter login. Set both options together.",
   DATABASE_RUNTIME_LOGIN:
