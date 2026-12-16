@@ -209,7 +209,7 @@ describe("credential file round-trip (tmp XDG dir)", () => {
     // type-aware lint; capture the rejection explicitly instead.
     const rejection = await Promise.allSettled([
       writeCredentialFile(configDir, replacement, failingRename),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
