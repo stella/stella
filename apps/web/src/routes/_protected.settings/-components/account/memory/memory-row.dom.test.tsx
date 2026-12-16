@@ -47,7 +47,7 @@ const memory = {
   sourceDataWorkspaceIds: [],
 } satisfies MemoryListItem;
 
-const mount = (canManage: boolean) =>
+const mount = (canManage: boolean, onSelectedChange?: (selected: boolean) => void) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -57,6 +57,7 @@ const mount = (canManage: boolean) =>
               activeOrganizationId="organization"
               memory={memory}
               canManage={canManage}
+              onSelectedChange={onSelectedChange}
             />
           </RowsSection>
         </FormattingProvider>
@@ -65,9 +66,17 @@ const mount = (canManage: boolean) =>
   );
 
 test("read-only notes show their text without management controls", () => {
-  const view = mount(false);
+  const view = mount(false, () => expect.unreachable());
+  expect(view.queryByRole("checkbox")).toBeNull();
   expect(view.getByText(memory.content)).toBeDefined();
   expect(view.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("managers can select a note by its content for bulk actions", () => {
+  const changes: boolean[] = [];
+  const view = mount(true, (selected) => changes.push(selected));
+  fireEvent.click(view.getByRole("checkbox", { name: memory.content }));
+  expect(changes).toEqual([true]);
 });
 
 test("editing from the actions menu saves trimmed text and locks the editor until the request finishes", async () => {

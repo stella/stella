@@ -199,12 +199,20 @@ describe("the account pages' pending views", () => {
       (title) => title.textContent,
     );
     expect(titles).toEqual([
-      messages.common.displayName,
-      messages.settings.account.timezone,
       messages.settings.account.wordEditIdentity,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
       messages.settings.account.title,
+    ]);
+    expect(
+      [
+        ...view.container.querySelectorAll('[data-slot="rows-field"] label'),
+      ].map((label) => label.textContent),
+    ).toEqual([
+      messages.common.displayName,
+      messages.settings.account.timezone,
+      messages.settings.account.preferredName,
+      messages.settings.account.wordEditShortcut,
     ]);
     const chat = view.getByRole("region", { name: messages.navigation.chat });
     const chatRows = [...chat.querySelectorAll('[data-slot="rows-title"]')].map(

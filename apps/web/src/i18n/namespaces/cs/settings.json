@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Vaše jméno",
       "security": {
         "activeNow": "Aktivní teď",
+        "description": "Jak se přihlašujete a kde jste přihlášeni.",
         "desktopApp": "stella desktop",
         "deviceActions": "Další akce: {device}",
         "devicesDescription": "Poloha je přibližná, podle IP adresy. Najetím na místo nebo jeho výběrem zobrazíte mapu.",
@@ -561,7 +562,6 @@
         "turnOn": "Zapnout"
       },
       "wordEditIdentity": "Identita pro úpravy ve Wordu",
-      "wordEditIdentityDescription": "Jméno a iniciály používané při revizích a sledování změn v dokumentech Word.",
       "wordEditIdentitySaved": "Identita pro úpravy ve Wordu aktualizována",
       "wordEditShortcut": "Iniciály pro úpravy ve Wordu",
       "wordEditShortcutDescription": "Krátká značka pro vaše iniciály u úprav ve Wordu.",

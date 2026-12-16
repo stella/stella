@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Jūsu vārds",
       "security": {
         "activeNow": "Aktīva tagad",
+        "description": "Kā pierakstāties un kur esat pierakstījies.",
         "desktopApp": "stella desktop",
         "deviceActions": "Citas darbības: {device}",
         "devicesDescription": "Atrašanās vietas ir aptuvenas, pēc IP adreses. Novietojiet kursoru uz vietas vai izvēlieties to, lai redzētu kartē.",
@@ -561,7 +562,6 @@
         "turnOn": "Ieslēgt"
       },
       "wordEditIdentity": "Word rediģēšanas identitāte",
-      "wordEditIdentityDescription": "Vārds un iniciāļi, ko izmanto, pārskatot vai izsekojot izmaiņas Word dokumentos.",
       "wordEditIdentitySaved": "Word rediģēšanas identitāte atjaunināta",
       "wordEditShortcut": "Iniciāļi Word labojumiem",
       "wordEditShortcutDescription": "Īss apzīmējums jūsu iniciāļiem Word rediģējumos.",

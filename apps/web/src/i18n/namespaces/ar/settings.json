@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "اسمك",
       "security": {
         "activeNow": "نشط الآن",
+        "description": "كيفية تسجيل الدخول والأجهزة التي سجّلت الدخول عليها.",
         "desktopApp": "stella desktop",
         "deviceActions": "إجراءات أخرى: {device}",
         "devicesDescription": "المواقع تقريبية وتستند إلى عنوان IP. مرّر المؤشر فوق مكان أو اختره لرؤيته على الخريطة.",
@@ -561,7 +562,6 @@
         "turnOn": "تفعيل"
       },
       "wordEditIdentity": "هوية تعديل مستندات Word",
-      "wordEditIdentityDescription": "الاسم والأحرف الأولى المستخدمة عند مراجعة مستندات Word أو تتبّع التغييرات فيها.",
       "wordEditIdentitySaved": "تم تحديث هوية تحرير Word",
       "wordEditShortcut": "الأحرف الأولى لتعديلات Word",
       "wordEditShortcutDescription": "وسم قصير للأحرف الأولى من اسمك في تحريرات Word.",

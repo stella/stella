@@ -74,7 +74,7 @@ export const SectionFrame = ({
       data-slot="rows-section"
     >
       {headed && (
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
             {title !== undefined && (
               <h2
@@ -89,13 +89,13 @@ export const SectionFrame = ({
                 )}
               </h2>
             )}
-            {description !== undefined && (
-              <p className="text-muted-foreground text-desc text-pretty">
-                <LabelText label={description} long />
-              </p>
-            )}
           </div>
           {action}
+          {description !== undefined && (
+            <p className="text-muted-foreground text-desc basis-full text-pretty">
+              <LabelText label={description} long />
+            </p>
+          )}
         </div>
       )}
       {/* A section with no rows yet (only its action) draws no empty

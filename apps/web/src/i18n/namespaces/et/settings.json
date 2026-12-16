@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Teie nimi",
       "security": {
         "activeNow": "Praegu aktiivne",
+        "description": "Kuidas sisse logite ja kus olete sisse logitud.",
         "desktopApp": "stella desktop",
         "deviceActions": "Rohkem toiminguid: {device}",
         "devicesDescription": "Asukohad on ligikaudsed ja põhinevad IP-aadressil. Kaardi nägemiseks viige kursor kohale või valige see.",
@@ -561,7 +562,6 @@
         "turnOn": "Lülita sisse"
       },
       "wordEditIdentity": "Wordi muudatuste identiteet",
-      "wordEditIdentityDescription": "Nimi ja initsiaalid, mida kasutatakse Wordi dokumentide läbivaatamisel ja muudatuste jälitamisel.",
       "wordEditIdentitySaved": "Wordi muudatuste isik uuendatud",
       "wordEditShortcut": "Wordi muudatuste initsiaalid",
       "wordEditShortcutDescription": "Lühike silt teie initsiaalide jaoks Wordi muudatustes.",

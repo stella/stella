@@ -8,6 +8,17 @@ export const WINDOWS_ARM64_EXE_URL = `${BASE}/Stella-windows-arm64-setup.exe`;
 
 export type DesktopPlatform = "mac" | "windows" | "other";
 
+const mac = { label: "macOS", href: MACOS_DMG_URL };
+const windows = { label: "Windows", href: WINDOWS_EXE_URL };
+const arm = { label: "Windows ARM64", href: WINDOWS_ARM64_EXE_URL };
+
+// The first installer is the default in onboarding and in account settings.
+export const DESKTOP_INSTALLERS = {
+  mac: [mac, windows],
+  windows: [windows, arm],
+  other: [windows, mac],
+} as const satisfies Record<DesktopPlatform, readonly [typeof mac, typeof mac]>;
+
 const MOBILE_UA =
   /android|iphone|ipad|ipod|webos|blackberry|iemobile|opera mini/u;
 

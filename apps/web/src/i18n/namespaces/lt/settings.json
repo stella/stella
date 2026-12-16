@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Jūsų vardas",
       "security": {
         "activeNow": "Aktyvus dabar",
+        "description": "Kaip prisijungiate ir kur esate prisijungę.",
         "desktopApp": "stella desktop",
         "deviceActions": "Daugiau veiksmų: {device}",
         "devicesDescription": "Vietos yra apytikslės, pagal IP adresą. Užveskite žymeklį ant vietos arba ją pasirinkite, kad pamatytumėte žemėlapyje.",
@@ -561,7 +562,6 @@
         "turnOn": "Įjungti"
       },
       "wordEditIdentity": "„Word“ redagavimo tapatybė",
-      "wordEditIdentityDescription": "Vardas ir inicialai, naudojami peržiūrint ar sekant pakeitimus „Word“ dokumentuose.",
       "wordEditIdentitySaved": "Word redagavimo tapatybė atnaujinta",
       "wordEditShortcut": "Inicialai Word pakeitimams",
       "wordEditShortcutDescription": "Trumpa jūsų inicialų žyma Word pakeitimuose.",

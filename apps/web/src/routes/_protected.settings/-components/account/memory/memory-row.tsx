@@ -190,7 +190,11 @@ export const MemoryRow = ({
       <ItemRow
         selection={
           canManage && onSelectedChange
-            ? { checked: selected, onCheckedChange: onSelectedChange }
+            ? {
+                checked: selected,
+                label: memory.content,
+                onChange: onSelectedChange,
+              }
             : undefined
         }
         actions={actions()}

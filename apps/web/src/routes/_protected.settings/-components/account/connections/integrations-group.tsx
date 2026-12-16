@@ -19,6 +19,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { PlusIcon } from "@stll/ui/icons";
 import {
   ItemRow,
   type RowAction,
@@ -157,6 +158,7 @@ export const IntegrationsGroup = ({
       action={{
         kind: "link",
         ...link,
+        icon: PlusIcon,
         label: t("settings.connections.browseIntegrations"),
       }}
     >

@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Tu nombre",
       "security": {
         "activeNow": "Activo ahora",
+        "description": "Cómo inicias sesión y dónde tienes la sesión iniciada.",
         "desktopApp": "stella desktop",
         "deviceActions": "Más acciones: {device}",
         "devicesDescription": "Las ubicaciones son aproximadas, según la dirección IP. Pase el cursor por un lugar o selecciónelo para verlo en un mapa.",
@@ -561,7 +562,6 @@
         "turnOn": "Activar"
       },
       "wordEditIdentity": "Identidad para ediciones en Word",
-      "wordEditIdentityDescription": "Nombre e iniciales usados al revisar o controlar cambios en documentos de Word.",
       "wordEditIdentitySaved": "Identidad de edición en Word actualizada",
       "wordEditShortcut": "Iniciales para ediciones de Word",
       "wordEditShortcutDescription": "Etiqueta corta con tus iniciales en las ediciones de Word.",

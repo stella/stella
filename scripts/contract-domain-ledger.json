@@ -400,18 +400,6 @@
     "reason": "Existing PROCURACAO_REVIEW_FIELDS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx::ProfilePageBody::maxLength:120::1",
-    "reason": "Existing ProfilePageBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx::ProfilePageBody::maxLength:120::2",
-    "reason": "Existing ProfilePageBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx::ProfilePageBody::maxLength:16::1",
-    "reason": "Existing ProfilePageBody UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx::ProfilePageBody::maxLength:6::1",
     "reason": "Existing ProfilePageBody UI validation or presentation bound; contract migration pending."
   },

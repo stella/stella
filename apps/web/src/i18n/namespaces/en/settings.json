@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Your name",
       "security": {
         "activeNow": "Active now",
+        "description": "How you sign in and where you're signed in.",
         "desktopApp": "stella desktop",
         "deviceActions": "More actions: {device}",
         "devicesDescription": "Locations are approximate, based on the IP address. Hover over or select a place to see it on a map.",
@@ -561,7 +562,6 @@
         "turnOn": "Turn on"
       },
       "wordEditIdentity": "Word edit identity",
-      "wordEditIdentityDescription": "Name and initials used when you review or track changes in Word documents.",
       "wordEditIdentitySaved": "Word edit identity updated",
       "wordEditShortcut": "Initials for Word edits",
       "wordEditShortcutDescription": "Short tag for your initials on Word edits.",

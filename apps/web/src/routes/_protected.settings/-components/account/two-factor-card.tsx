@@ -22,6 +22,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { ShieldCheckIcon } from "@stll/ui/icons";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@stll/ui/input-otp";
 import { ItemRow } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
@@ -121,6 +122,7 @@ export const TwoFactorCard = () => {
   return (
     <>
       <ItemRow
+        media={{ type: "icon", icon: ShieldCheckIcon }}
         title={t("settings.account.twoFactor.authenticatorApp")}
         description={t("settings.account.twoFactor.description")}
         status={

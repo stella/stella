@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Ihr Name",
       "security": {
         "activeNow": "Jetzt aktiv",
+        "description": "Wie Sie sich anmelden und wo Sie angemeldet sind.",
         "desktopApp": "stella desktop",
         "deviceActions": "Weitere Aktionen: {device}",
         "devicesDescription": "Standorte sind ungefähr und beruhen auf der IP-Adresse. Zeigen Sie auf einen Ort oder wählen Sie ihn aus, um ihn auf einer Karte zu sehen.",
@@ -561,7 +562,6 @@
         "turnOn": "Aktivieren"
       },
       "wordEditIdentity": "Identität für Word-Bearbeitungen",
-      "wordEditIdentityDescription": "Name und Initialen für Überarbeitungen und nachverfolgte Änderungen in Word-Dokumenten.",
       "wordEditIdentitySaved": "Word-Bearbeitungsidentität aktualisiert",
       "wordEditShortcut": "Initialen für Word-Änderungen",
       "wordEditShortcutDescription": "Kurzes Kürzel für Ihre Initialen bei Word-Bearbeitungen.",

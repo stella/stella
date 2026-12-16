@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 
-import {
-  ButtonFace,
-  FaceLabelPending,
-  FieldTriggerFace,
-  FormFace,
-} from "@stll/ui/control-face";
+import { FaceLabelPending, FieldTriggerFace } from "@stll/ui/control-face";
 import {
   RowsPage,
   RowsPanel,
@@ -13,16 +8,27 @@ import {
   RowsSkeleton,
 } from "@stll/ui/rows-shell";
 
-import { PendingText, useRowsLabel } from "@/components/pending-text";
+import { useRowsLabel } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
-import { FormFieldSkeleton } from "@/routes/_protected.settings/-components/settings-section.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
-/** The width of the display name and the preferred name fields. */
-export const PROFILE_NAME_FIELD_CLASS = "max-w-lg";
-
-/** The width of the Word edit shortcut field. */
-export const PROFILE_SHORTCUT_FIELD_CLASS = "max-w-xs";
+export const PROFILE_FIELDS = {
+  name: {
+    controlId: "display-name-input",
+    title: "common.displayName",
+    description: "settings.account.displayNameDescription",
+  },
+  preferredName: {
+    controlId: "preferred-name-input",
+    title: "settings.account.preferredName",
+    description: "settings.account.preferredNameDescription",
+  },
+  wordEditShortcut: {
+    controlId: "word-edit-shortcut-input",
+    title: "settings.account.wordEditShortcut",
+    description: "settings.account.wordEditShortcutDescription",
+  },
+} as const;
 
 /** The locale preferences in order, by the caption each row shows. */
 export const LOCALE_PREFERENCE_LABELS = {
@@ -64,25 +70,20 @@ export const ProfilePageShell = ({
   return (
     <>
       <RowsPage title={label("common.profile")}>
-        <RowsSection
-          description={label("settings.account.displayNameDescription")}
-          title={label("common.displayName")}
-        >
-          <RowsPanel>{displayName}</RowsPanel>
-        </RowsSection>
-        <RowsSection
-          description={label("settings.account.timezoneDescription")}
-          title={label("settings.account.timezone")}
-        >
-          <RowsPanel>
-            <div className="flex flex-col gap-2">{timeZone}</div>
+        <RowsSection>
+          {displayName}
+          <RowsPanel
+            field={{
+              controlId: "timezone-select",
+              title: label("settings.account.timezone"),
+              description: label("settings.account.timezoneDescription"),
+            }}
+          >
+            {timeZone}
           </RowsPanel>
         </RowsSection>
-        <RowsSection
-          description={label("settings.account.wordEditIdentityDescription")}
-          title={label("settings.account.wordEditIdentity")}
-        >
-          <RowsPanel>{wordEditIdentity}</RowsPanel>
+        <RowsSection title={label("settings.account.wordEditIdentity")}>
+          {wordEditIdentity}
         </RowsSection>
         <RowsSection title={label("settings.account.localePreferences")}>
           {localePreferences}
@@ -99,12 +100,23 @@ export const ProfilePageShell = ({
   );
 };
 
-/** A form's save button, unavailable until the page is there. */
-const SaveButtonPending = () => (
-  <ButtonFace className="w-fit" size="default" variant="default">
-    <PendingText barClassName="w-10" id="common.save" />
-  </ButtonFace>
-);
+const PendingField = ({ name }: { name: keyof typeof PROFILE_FIELDS }) => {
+  const label = useRowsLabel();
+  const field = PROFILE_FIELDS[name];
+  return (
+    <RowsPanel
+      field={{
+        controlId: field.controlId,
+        title: label(field.title),
+        description: label(field.description),
+      }}
+    >
+      <FieldTriggerFace>
+        <FaceLabelPending className="w-32" />
+      </FieldTriggerFace>
+    </RowsPanel>
+  );
+};
 
 const ProfilePendingView = () => {
   const label = useRowsLabel();
@@ -127,12 +139,7 @@ const ProfilePendingView = () => {
             description={label("settings.account.deleteAccountWarning")}
           />
         }
-        displayName={
-          <FormFace>
-            <FormFieldSkeleton className={PROFILE_NAME_FIELD_CLASS} />
-            <SaveButtonPending />
-          </FormFace>
-        }
+        displayName={<PendingField name="name" />}
         localePreferences={Object.values(LOCALE_PREFERENCE_LABELS).map((id) => (
           <RowsSkeleton key={id} title={label(id)} control="select" />
         ))}
@@ -142,19 +149,10 @@ const ProfilePendingView = () => {
           </FieldTriggerFace>
         }
         wordEditIdentity={
-          <FormFace>
-            <FormFieldSkeleton
-              className={PROFILE_NAME_FIELD_CLASS}
-              description="settings.account.preferredNameDescription"
-              label="settings.account.preferredName"
-            />
-            <FormFieldSkeleton
-              className={PROFILE_SHORTCUT_FIELD_CLASS}
-              description="settings.account.wordEditShortcutDescription"
-              label="settings.account.wordEditShortcut"
-            />
-            <SaveButtonPending />
-          </FormFace>
+          <>
+            <PendingField name="preferredName" />
+            <PendingField name="wordEditShortcut" />
+          </>
         }
       />
     </SettingsPagePending>

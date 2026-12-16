@@ -469,6 +469,7 @@
       "preferredNamePlaceholder": "Az Ön neve",
       "security": {
         "activeNow": "Most aktív",
+        "description": "Bejelentkezési módok és aktív munkamenetek.",
         "desktopApp": "stella desktop",
         "deviceActions": "További műveletek: {device}",
         "devicesDescription": "A helyek hozzávetőlegesek, az IP-cím alapján. Vigye az egeret egy helyre, vagy válassza ki, hogy térképen lássa.",
@@ -561,7 +562,6 @@
         "turnOn": "Bekapcsolás"
       },
       "wordEditIdentity": "Word-szerkesztési azonosító",
-      "wordEditIdentityDescription": "A Word-dokumentumok véleményezésekor és korrektúrázásakor használt név és monogram.",
       "wordEditIdentitySaved": "Word-szerkesztési azonosító frissítve",
       "wordEditShortcut": "Monogram a Word-módosításokhoz",
       "wordEditShortcutDescription": "Rövid jelölés a Word-szerkesztéseknél megjelenő monogramjához.",

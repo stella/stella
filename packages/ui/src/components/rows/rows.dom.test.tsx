@@ -6,7 +6,15 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register();
 const { act, cleanup, fireEvent, render } =
   await import("@testing-library/react");
-const { ActionRow, GridRow, ItemRow, RowsGrid, RowsSection, ShortcutRow } =
+const {
+  ActionRow,
+  GridRow,
+  ItemRow,
+  RowsGrid,
+  RowsSection,
+  ShortcutRow,
+  TextFieldRow,
+} =
   await import("./index");
 
 afterEach(() => {
@@ -334,4 +342,50 @@ test("a grid row refuses a value count that is not its columns'", () => {
       </RowsGrid>,
     ),
   ).toThrow("one value per column");
+});
+
+test("text fields trim changed values on blur or Enter, preserve failed edits and announce saves", () => {
+  const saves: string[] = [];
+  const field = (state: React.ComponentProps<typeof TextFieldRow>["state"]) => (
+    <RowsSection>
+      <TextFieldRow
+        controlId="author"
+        title="Author"
+        description="Shown on edits"
+        dir="auto"
+        maxLength={120}
+        requiredMessage="Name required"
+        value={state.type === "saved" ? "Jane" : "Jo"}
+        state={state}
+        onSave={(value) => saves.push(value)}
+      />
+    </RowsSection>
+  );
+  const view = render(field({ type: "ready" }));
+  const input = view.getByRole("textbox", { name: "Author" });
+  fireEvent.change(input, { target: { value: " Jo " } });
+  fireEvent.blur(input);
+  fireEvent.change(input, { target: { value: " " } });
+  fireEvent.blur(input);
+  expect(view.getByRole("alert").textContent).toBe("Name required");
+  expect(saves).toEqual([]);
+  input.focus();
+  fireEvent.change(input, { target: { value: " Jane " } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(saves).toEqual(["Jane"]);
+  view.rerender(field({ type: "pending", value: "Jane", label: "Saving" }));
+  expect(input.hasAttribute("disabled")).toBe(true);
+  view.rerender(
+    field({
+      type: "error",
+      value: "Jane",
+      message: "Try again",
+      onEdit: () => {},
+    }),
+  );
+  expect(view.getByDisplayValue("Jane")).toBe(input);
+  fireEvent.blur(input);
+  expect(saves).toEqual(["Jane", "Jane"]);
+  view.rerender(field({ type: "saved", label: "Saved" }));
+  expect(view.getByRole("status").textContent).toBe("Saved");
 });

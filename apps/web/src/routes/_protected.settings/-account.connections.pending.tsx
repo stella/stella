@@ -83,6 +83,7 @@ const ConnectionsPendingView = () => {
         ))}
         <RowsSection title={label("settings.account.security.desktopApp")}>
           <RowsSkeleton description={{ type: "skeleton" }} control="button" />
+          <RowsSkeleton title={label("common.download")} control="button" />
         </RowsSection>
       </ConnectionsPageShell>
     </SettingsPagePending>

@@ -111,49 +111,48 @@ const mountCard = (presence: DesktopPresence) => {
   );
 };
 
-const desktopRow = (view: ReturnType<typeof mountCard>) => {
-  const group = view.getByRole("region", {
-    name: messages.settings.account.security.desktopApp,
-  });
-  const rows = within(group).getAllByRole("listitem");
-  expect(rows.length).toBe(1);
-  const [row] = rows;
-  if (!(row instanceof HTMLElement)) {
-    throw new TypeError("The stella desktop group has no row");
-  }
-  return row;
-};
-
-test("not linked: one row says so, with connect, the download and the privacy line", () => {
-  spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
-  const view = mountCard(PRESENCE_FIXTURES.none);
-  const account = messages.settings.account;
-  const row = desktopRow(view);
-  expect(within(row).getByRole("heading").textContent).toBe(
-    account.desktopCardMissingTitle,
-  );
-  const descriptions = [...row.querySelectorAll("p")].map(
-    (line) => line.textContent,
-  );
-  expect(descriptions).toEqual([
-    account.desktopCardMissingDetail,
-    account.desktopPrivacyDescription,
-  ]);
-  expect(
-    within(row).getByRole("button", { name: account.desktopConnectInstalled }),
-  ).toBeDefined();
-  expect(within(row).getAllByRole("link").length).toBeGreaterThan(0);
-});
-
-test("linked from another computer: the row says linked and this computer still gets the download", () => {
-  spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
-  const view = mountCard(PRESENCE_FIXTURES.current);
-  const row = desktopRow(view);
-  expect(within(row).getByRole("heading").textContent).toBe(
-    messages.settings.account.desktopCardConnectedTitle,
-  );
-  expect(within(row).getAllByRole("link").length > 0).toBe(true);
-});
+test.each([PRESENCE_FIXTURES.none, PRESENCE_FIXTURES.current])(
+  "setup keeps the connection action separate from the installers for %o",
+  (presence) => {
+    spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
+    const view = mountCard(presence);
+    const account = messages.settings.account;
+    const group = within(
+      view.getByRole("region", {
+        name: account.security.desktopApp,
+      }),
+    );
+    const rows = group.getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    const [connection, downloads] = rows;
+    if (!connection || !downloads) {
+      throw new TypeError(
+        "Desktop setup requires connection and installer rows",
+      );
+    }
+    expect(
+      within(connection).getByText(
+        presence.type === "none"
+          ? account.desktopCardMissingTitle
+          : account.desktopCardConnectedTitle,
+      ),
+    ).toBeDefined();
+    if (presence.type === "none") {
+      expect(
+        within(connection).getByText(account.desktopCardMissingDetail),
+      ).toBeDefined();
+    }
+    expect(group.getByText(account.desktopPrivacyDescription)).toBeDefined();
+    expect(
+      within(connection).getByRole("button", {
+        name: account.desktopConnectInstalled,
+      }),
+    ).toBeDefined();
+    expect(within(connection).queryByRole("link")).toBeNull();
+    expect(within(downloads).getAllByRole("link")).toHaveLength(2);
+    expect(within(downloads).queryByRole("button")).toBeNull();
+  },
+);
 
 // Presence is recorded per account, not per computer: no account-level state
 // may hide this computer's connect while it holds no link of its own.
@@ -196,7 +195,9 @@ test.each(
 test("a linked app shows the computer it runs on, and nothing when it named none", () => {
   spyOn(desktopBridge, "hasDesktopAccountChallenge").mockReturnValue(false);
   const named = mountCard(PRESENCE_FIXTURES.current);
-  expect(named.container.textContent).toContain("Computer: Example Laptop");
+  expect(named.container.textContent).toContain(
+    "Computer: \u2068Example Laptop\u2069",
+  );
   cleanup();
   const unnamed = mountCard({
     type: "current",

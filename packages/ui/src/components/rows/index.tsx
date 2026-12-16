@@ -22,6 +22,7 @@ import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { DestructiveConfirmDialog } from "../destructive-confirm-dialog";
 import { DirectionalIcon } from "../directional-icon";
+import { Input } from "../input";
 import { Kbd } from "../kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../popover";
@@ -53,6 +54,7 @@ import type {
   RowStatusTone,
   SelectRowProps,
   ShortcutRowProps,
+  TextFieldRowProps,
   ToggleRowProps,
 } from "./contract";
 import {
@@ -159,6 +161,12 @@ const RowsSummary = ({ items, label }: RowsSummaryProps) => (
 );
 
 /* ── Row pieces ──────────────────────────────────────────────────────────── */
+
+const LeadingMedia = ({ media }: { media: RowMedia }) => (
+  <span data-slot="rows-media" className="shrink-0">
+    <Media media={media} />
+  </span>
+);
 
 const Media = ({ media }: { media: RowMedia }) => {
   switch (media.type) {
@@ -555,14 +563,18 @@ const DestructiveAction = ({
 const RowItem = ({
   children,
   slot,
+  media,
   state,
 }: {
   children: React.ReactNode;
   slot: string;
+  media?: RowMedia | undefined;
   state: RowState;
 }) => (
   <li
     className="flex min-w-0 flex-col"
+    data-media={media ? "" : undefined}
+    data-row=""
     data-slot={slot}
     data-state={state.type}
   >
@@ -577,6 +589,76 @@ const Trailing = ({ children }: { children: React.ReactNode }) => (
 );
 
 /* ── Rows ────────────────────────────────────────────────────────────────── */
+
+const TextFieldRow = ({
+  controlId,
+  title,
+  description,
+  value,
+  maxLength,
+  dir,
+  placeholder,
+  requiredMessage,
+  state,
+  onSave,
+}: TextFieldRowProps) => {
+  const [draft, setDraft] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const pending = state.type === "pending";
+  const shown =
+    draft ??
+    (state.type === "pending" || state.type === "error" ? state.value : value);
+  const failure =
+    state.type === "error" && draft === undefined ? state.message : undefined;
+  const error = invalid ? requiredMessage : failure;
+  const status =
+    state.type === "pending" || (state.type === "saved" && draft === undefined)
+      ? state.label
+      : undefined;
+  const save = () => {
+    if (pending || (draft === undefined && state.type !== "error")) {
+      return;
+    }
+    const next = shown.trim();
+    if (requiredMessage && !next) {
+      setInvalid(true);
+      return;
+    }
+    setDraft(undefined);
+    if (next !== value) {
+      onSave(next);
+    }
+  };
+  return (
+    <RowsPanel field={{ controlId, title, description, status, error }}>
+      <Input
+        id={controlId}
+        dir={dir}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        aria-describedby={`${controlId}-description`}
+        aria-invalid={!!error}
+        aria-errormessage={error ? `${controlId}-error` : undefined}
+        value={shown}
+        disabled={pending}
+        onChange={(event) => {
+          if (state.type === "error") {
+            state.onEdit();
+          }
+          setDraft(event.target.value);
+          setInvalid(false);
+        }}
+        onBlur={save}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </RowsPanel>
+  );
+};
 
 /** One switch. Its text is the switch's label. */
 const ToggleRow = ({
@@ -635,9 +717,9 @@ const SelectRow = <Value extends string>({
   const ids = useRowIds();
   const inactive = state.type === "disabled" || state.type === "pending";
   return (
-    <RowItem slot="select-row" state={state}>
+    <RowItem media={media} slot="select-row" state={state}>
       <div className={ROW_BOX_CLASS}>
-        {media !== undefined && <Media media={media} />}
+        {media !== undefined && <LeadingMedia media={media} />}
         <RowText
           description={description}
           descriptionId={ids.description}
@@ -800,11 +882,12 @@ const ItemRow = ({
 }: ItemRowProps) => {
   const ids = useRowIds();
   return (
-    <RowItem slot="item-row" state={state}>
+    <RowItem media={media} slot="item-row" state={state}>
       <div
         className={cn(
           ROW_BOX_CLASS,
           link !== undefined &&
+            selection === undefined &&
             actions === undefined &&
             help === undefined &&
             "relative",
@@ -819,14 +902,14 @@ const ItemRow = ({
             onCheckedChange={(checked) => selection.onChange(checked)}
           />
         )}
-        {media !== undefined && <Media media={media} />}
+        {media !== undefined && <LeadingMedia media={media} />}
         <RowText
           link={
             state.type === "pending" || state.type === "disabled"
               ? undefined
               : link
           }
-          wholeLink={actions === undefined && help === undefined}
+          wholeLink={selection === undefined && actions === undefined && help === undefined}
           badge={badge}
           description={description}
           descriptionId={ids.description}
@@ -1082,6 +1165,7 @@ export {
   RowsSummary,
   SelectRow,
   ShortcutRow,
+  TextFieldRow,
   ToggleRow,
 };
 export type {
@@ -1103,5 +1187,6 @@ export type {
   RowsSummaryProps,
   SelectRowProps,
   ShortcutRowProps,
+  TextFieldRowProps,
   ToggleRowProps,
 } from "./contract";

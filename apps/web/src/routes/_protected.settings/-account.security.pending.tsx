@@ -32,7 +32,10 @@ export const SecurityPageShell = ({
 }: SecurityPageShellProps) => {
   const t = useRowsLabel();
   return (
-    <RowsPage title={t("settings.account.security.title")}>
+    <RowsPage
+      title={t("settings.account.security.title")}
+      description={t("settings.account.security.description")}
+    >
       {review}
       <div id={SIGN_IN_METHODS_SECTION_ID} className="scroll-mt-6">
         <RowsSection title={t("settings.account.signInMethods.title")}>

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useFormStatus } from "react-dom";
 
 import {
   useMutation,
@@ -25,11 +24,10 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
-import { ActionRow, SelectRow } from "@stll/ui/rows";
+import { ActionRow, SelectRow, TextFieldRow } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
 import { setLang } from "@/i18n/client-document-locale";
@@ -46,7 +44,6 @@ import { hideSessionDocument } from "@/lib/account/session-document";
 import { signalSessionChange } from "@/lib/account/session-signal";
 import { createUserUpdateMutation } from "@/lib/account/update-user";
 import { forgetUserStorage } from "@/lib/account/user-scoped-storage";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { sessionOptions } from "@/lib/auth-queries";
@@ -54,7 +51,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
@@ -62,14 +59,12 @@ import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   LOCALE_PREFERENCE_LABELS,
-  PROFILE_NAME_FIELD_CLASS,
-  PROFILE_SHORTCUT_FIELD_CLASS,
+  PROFILE_FIELDS,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
-import { FormField } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 import {
   accountDeletionLeavesTasksUnassigned,
@@ -81,14 +76,75 @@ export function ProfilePage() {
   const { data: session } = useSuspenseQuery(sessionOptions);
   const user = session?.user;
 
+  return <ProfilePageBody key={user?.id} />;
+}
+
+function ProfileField({ name }: { name: keyof typeof PROFILE_FIELDS }) {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const user = useAuthenticatedUser();
+  const { data: session } = useSuspenseQuery(sessionOptions);
+  const field = PROFILE_FIELDS[name];
+  const update = useMutation({
+    scope: { id: `profile-${user.id}` },
+    mutationFn: createUserUpdateMutation({
+      queryClient,
+      owner: { userId: user.id, organizationId: user.activeOrganizationId },
+      input: (value: string) => ({ [name]: value }),
+    }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: sessionOptions.queryKey,
+      });
+    },
+    onError: (error) => notifyUserError(error, t("errors.actionFailed")),
+  });
+  const placeholder = {
+    name: undefined,
+    preferredName: t("settings.account.preferredNamePlaceholder"),
+    wordEditShortcut: t("settings.account.wordEditShortcutPlaceholder"),
+  }[name];
+  const fieldState = () => {
+    switch (update.status) {
+      case "idle":
+        return { type: "ready" } as const;
+      case "pending":
+        return {
+          type: "pending",
+          value: update.variables,
+          label: t("common.saving"),
+        } as const;
+      case "error":
+        return {
+          type: "error",
+          value: update.variables,
+          onEdit: update.reset,
+          message: t("errors.actionFailed"),
+        } as const;
+      case "success":
+        return {
+          type: "saved",
+          label:
+            name === "name"
+              ? t("settings.account.displayNameSaved")
+              : t("settings.account.wordEditIdentitySaved"),
+        } as const;
+    }
+  };
   return (
-    <ProfilePageBody
-      key={[
-        user?.id ?? "anonymous",
-        user?.name ?? "",
-        user?.preferredName ?? "",
-        user?.wordEditShortcut ?? "",
-      ].join(":")}
+    <TextFieldRow
+      controlId={field.controlId}
+      title={t(field.title)}
+      description={t(field.description)}
+      value={session?.user[name] ?? ""}
+      maxLength={name === "wordEditShortcut" ? 16 : 120}
+      dir={name === "wordEditShortcut" ? "ltr" : "auto"}
+      placeholder={placeholder}
+      requiredMessage={
+        name === "name" ? t("settings.account.displayNameRequired") : undefined
+      }
+      state={fieldState()}
+      onSave={(value) => update.mutate(value)}
     />
   );
 }
@@ -111,16 +167,6 @@ function ProfilePageBody() {
       }),
     ),
   );
-  const [displayName, setDisplayName] = useState(
-    () => session?.user.name ?? "",
-  );
-  const [preferredName, setPreferredName] = useState(
-    () => session?.user.preferredName ?? "",
-  );
-  const [wordEditShortcut, setWordEditShortcut] = useState(
-    () => session?.user.wordEditShortcut ?? "",
-  );
-
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
@@ -224,55 +270,6 @@ function ProfilePageBody() {
     },
   });
 
-  const updateDisplayName = useMutation({
-    mutationFn: createUserUpdateMutation({
-      queryClient,
-      owner: {
-        userId: authenticatedUser.id,
-        organizationId: authenticatedUser.activeOrganizationId,
-      },
-      input: () => ({ name: displayName.trim() }),
-    }),
-    onSuccess: async () => {
-      stellaToast.add({
-        title: t("settings.account.displayNameSaved"),
-        type: "success",
-      });
-      await queryClient.invalidateQueries({
-        queryKey: sessionOptions.queryKey,
-      });
-    },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
-  });
-
-  const updateWordEditIdentity = useMutation({
-    mutationFn: createUserUpdateMutation({
-      queryClient,
-      owner: {
-        userId: authenticatedUser.id,
-        organizationId: authenticatedUser.activeOrganizationId,
-      },
-      input: () => ({
-        preferredName: preferredName.trim(),
-        wordEditShortcut: wordEditShortcut.trim(),
-      }),
-    }),
-    onSuccess: async () => {
-      stellaToast.add({
-        title: t("settings.account.wordEditIdentitySaved"),
-        type: "success",
-      });
-      await queryClient.invalidateQueries({
-        queryKey: sessionOptions.queryKey,
-      });
-    },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
-  });
-
   const activeTasks = pendingTasksData ? pendingTasksData.tasks : [];
   const activeTaskMembers = pendingTasksData ? pendingTasksData.members : [];
   const activeTaskGroups: DeletionTaskGroup[] = [];
@@ -356,138 +353,33 @@ function ProfilePageBody() {
           }}
         />
       }
-      displayName={
-        <Form
-          action={async () => {
-            // The column must never go blank: it is the label every
-            // identity surface renders. Stop the empty submit here rather
-            // than letting the server silently keep the previous value.
-            if (displayName.trim().length === 0) {
-              notifyUserProblem(
-                "expected",
-                t("settings.account.displayNameRequired"),
-              );
-              return;
-            }
-            // Awaited, not detached: `ProfileSubmitButton` disables itself
-            // from `useFormStatus().pending`, so returning before the save
-            // settles re-enables it mid-flight and lets a second submit
-            // race the first. The mutation's `onError` renders the toast;
-            // the result keeps the rejection off the unhandled channel and
-            // records it.
-            const saved = await Result.tryPromise(
-              async () => await updateDisplayName.mutateAsync(),
-            );
-            if (Result.isError(saved)) {
-              getAnalytics().captureError(saved.error.cause, {
-                fingerprintKey: "ProfilePageBody:failure",
-                scope: {
-                  type: "handler",
-                  handlerId: "ProfilePageBody:failure",
-                },
-              });
-            }
-          }}
-        >
-          <FormField
-            className={PROFILE_NAME_FIELD_CLASS}
-            label={
-              <Label className="sr-only" htmlFor="display-name-input">
-                {t("common.displayName")}
-              </Label>
-            }
-          >
-            <Input
-              id="display-name-input"
-              maxLength={120}
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </FormField>
-          <ProfileSubmitButton label={t("common.save")} />
-        </Form>
-      }
+      displayName={<ProfileField name="name" />}
       localePreferences={<LocalePreferences />}
       timeZone={
-        <>
-          <Label className="sr-only" htmlFor="timezone-select">
-            {t("settings.account.timezone")}
-          </Label>
-          <TimeZonePicker
-            id="timezone-select"
-            label={t("settings.account.timezone")}
-            disabled={updateTimezone.isPending}
-            jurisdictionCountries={
-              organizationSettings.type === "items"
-                ? organizationSettings.items.practiceJurisdictions.map(
-                    ({ countryCode }) => countryCode,
-                  )
-                : []
-            }
-            onValueChange={(tz) => {
-              if (tz !== storedTz) {
-                updateTimezone.mutate(tz);
-              }
-            }}
-            value={storedTz}
-          />
-        </>
-      }
-      wordEditIdentity={
-        <Form
-          action={async () => {
-            // Awaited for the same reason as the display-name form above.
-            const saved = await Result.tryPromise(
-              async () => await updateWordEditIdentity.mutateAsync(),
-            );
-            if (Result.isError(saved)) {
-              getAnalytics().captureError(saved.error.cause, {
-                fingerprintKey: "ProfilePageBody:failure-2",
-                scope: {
-                  type: "handler",
-                  handlerId: "ProfilePageBody:failure-2",
-                },
-              });
+        <TimeZonePicker
+          id="timezone-select"
+          label={t("settings.account.timezone")}
+          disabled={updateTimezone.isPending}
+          jurisdictionCountries={
+            organizationSettings.type === "items"
+              ? organizationSettings.items.practiceJurisdictions.map(
+                  ({ countryCode }) => countryCode,
+                )
+              : []
+          }
+          onValueChange={(tz) => {
+            if (tz !== storedTz) {
+              updateTimezone.mutate(tz);
             }
           }}
-        >
-          <FormField
-            className={PROFILE_NAME_FIELD_CLASS}
-            description={t("settings.account.preferredNameDescription")}
-            label={
-              <Label htmlFor="preferred-name-input">
-                {t("settings.account.preferredName")}
-              </Label>
-            }
-          >
-            <Input
-              id="preferred-name-input"
-              maxLength={120}
-              placeholder={t("settings.account.preferredNamePlaceholder")}
-              value={preferredName}
-              onChange={(event) => setPreferredName(event.target.value)}
-            />
-          </FormField>
-          <FormField
-            className={PROFILE_SHORTCUT_FIELD_CLASS}
-            description={t("settings.account.wordEditShortcutDescription")}
-            label={
-              <Label htmlFor="word-edit-shortcut-input">
-                {t("settings.account.wordEditShortcut")}
-              </Label>
-            }
-          >
-            <Input
-              dir="ltr"
-              id="word-edit-shortcut-input"
-              maxLength={16}
-              placeholder={t("settings.account.wordEditShortcutPlaceholder")}
-              value={wordEditShortcut}
-              onChange={(event) => setWordEditShortcut(event.target.value)}
-            />
-          </FormField>
-          <ProfileSubmitButton label={t("common.save")} />
-        </Form>
+          value={storedTz}
+        />
+      }
+      wordEditIdentity={
+        <>
+          <ProfileField name="preferredName" />
+          <ProfileField name="wordEditShortcut" />
+        </>
       }
     >
       <Dialog
@@ -784,21 +676,5 @@ const LocalePreferences = () => {
         onChange={setNumberingSystem}
       />
     </>
-  );
-};
-
-const ProfileSubmitButton = ({ label }: { label: string }) => {
-  const t = useTranslations();
-  const { pending } = useFormStatus();
-  return (
-    <Button
-      className="w-fit"
-      disabled={pending}
-      disabledReason={t("common.saving")}
-      loading={pending}
-      type="submit"
-    >
-      {label}
-    </Button>
   );
 };

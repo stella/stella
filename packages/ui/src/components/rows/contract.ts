@@ -168,6 +168,23 @@ type RowBaseProps = {
   state?: RowState | undefined;
 };
 
+type TextFieldRowProps = {
+  controlId: string;
+  title: string;
+  description: string;
+  value: string;
+  maxLength: number;
+  dir: "ltr" | "auto";
+  placeholder?: string | undefined;
+  requiredMessage?: string | undefined;
+  state:
+    | { type: "ready" }
+    | { type: "saved"; label: string }
+    | { type: "pending"; label: string; value: string }
+    | { type: "error"; message: string; value: string; onEdit: () => void };
+  onSave: (value: string) => void;
+};
+
 type ToggleRowProps = RowBaseProps & {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -246,7 +263,16 @@ type GridRowProps = Omit<RowBaseProps, "help"> & {
   onChange: (column: number, checked: boolean) => void;
 };
 
-type RowsPanelProps = { children: React.ReactNode };
+type RowsPanelProps = {
+  children: React.ReactNode;
+  field?: {
+    controlId: string;
+    title: RowLabel;
+    description: RowLabel;
+    status?: string | undefined;
+    error?: string | undefined;
+  };
+};
 
 type RowsEmptyProps = {
   message: string;
@@ -281,5 +307,6 @@ export type {
   SelectOption,
   SelectRowProps,
   ShortcutRowProps,
+  TextFieldRowProps,
   ToggleRowProps,
 };
