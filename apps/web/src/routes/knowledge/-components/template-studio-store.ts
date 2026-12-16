@@ -247,24 +247,32 @@ type TemplateStudioState = {
   clearMirrorRequests: () => void;
 };
 
+const syncMirrorAdaptation = (
+  fields: StudioField[],
+  outline: OutlineNode[],
+) => {
+  if (!fields.some((field) => field.mirrorAdaptAt !== undefined)) {
+    return fields;
+  }
+  const counts = fieldCounts(outline);
+  const next = fields.map((field) => {
+    if (field.mirrorAdaptAt === undefined) {
+      return field;
+    }
+    const aiAdapt = (counts.get(field.path) ?? 0) >= field.mirrorAdaptAt;
+    return field.aiAdapt === aiAdapt ? field : { ...field, aiAdapt };
+  });
+  return next.some((field, index) => field !== fields[index]) ? next : fields;
+};
+
 export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
   templateId: null,
   fields: [],
   outline: [],
   setOutline: (outline) =>
     set((state) => {
-      if (!state.fields.some((field) => field.mirrorAdaptAt !== undefined)) {
-        return { outline };
-      }
-      const counts = fieldCounts(outline);
-      const fields = state.fields.map((field) => {
-        if (field.mirrorAdaptAt === undefined) {
-          return field;
-        }
-        const aiAdapt = (counts.get(field.path) ?? 0) >= field.mirrorAdaptAt;
-        return field.aiAdapt === aiAdapt ? field : { ...field, aiAdapt };
-      });
-      return fields.some((field, index) => field !== state.fields[index])
+      const fields = syncMirrorAdaptation(state.fields, outline);
+      return fields !== state.fields
         ? { outline, fields, isDirty: true }
         : { outline };
     }),
@@ -374,8 +382,11 @@ export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
     })),
   renameField: (oldPath, newPath) =>
     set((state) => ({
-      fields: state.fields.map((f) =>
-        f.path === oldPath ? { ...f, path: newPath } : f,
+      fields: syncMirrorAdaptation(
+        state.fields.map((f) =>
+          f.path === oldPath ? { ...f, path: newPath } : f,
+        ),
+        state.outline,
       ),
       isDirty: true,
     })),

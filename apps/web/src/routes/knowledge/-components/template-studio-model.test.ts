@@ -237,8 +237,17 @@ test("undo and redo follow the mirrored field without overriding an explicit AI 
     expect(adapts()).toBe(false);
     studio.setOutline([original, mirror]);
     expect(adapts()).toBe(true);
-    studio.upsertField(path, { aiAdapt: true });
-    studio.setOutline([original]);
+    const renamed = { ...original, path: "client" };
+    const renamedMirror = { ...mirror, path: renamed.path };
+    studio.setOutline([renamed, renamedMirror]);
+    studio.renameField(path, renamed.path);
+    expect(adapts()).toBe(true);
+    studio.setOutline([renamed]);
+    expect(adapts()).toBe(false);
+    studio.setOutline([renamed, renamedMirror]);
+    expect(adapts()).toBe(true);
+    studio.upsertField(renamed.path, { aiAdapt: true });
+    studio.setOutline([renamed]);
     expect(adapts()).toBe(true);
   } finally {
     studio.reset(templateId);
