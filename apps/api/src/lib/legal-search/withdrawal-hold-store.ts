@@ -401,7 +401,7 @@ export const rowsReservedInSql = (judgmentId: SQLWrapper): SQL => sql`
        AND ${caseLawWithdrawalHolds.ownerDecisionId} = ${judgmentId}`;
 
 /** As SQL: the judgments this row's pending absorptions name, as `id`. */
-export const judgmentsReservedForSql = (decisionId: SQLWrapper): SQL => sql`
+const judgmentsReservedForSql = (decisionId: SQLWrapper): SQL => sql`
     SELECT ${caseLawWithdrawalHolds.ownerDecisionId} AS id ${reservedAbsorptionSql}
        AND ${caseLawWithdrawalHolds.decisionId} = ${decisionId}`;
 
