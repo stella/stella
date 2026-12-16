@@ -2874,15 +2874,16 @@ const config = defineConfig({
       rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
     },
     {
-      files: ["apps/api/src/**/*.{ts,tsx}"],
+      // The API and the packages it runs in-process; test sources as
+      // `isTestFile` names them are out of scope.
+      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
       excludeFiles: [
-        "**/*.test.ts",
-        "**/*.test.tsx",
+        "**/*.{test,spec}.{ts,tsx}",
         "**/*.type-test.ts",
-        "**/*.spec.ts",
         "**/__fixtures__/**",
         "**/__tests__/**",
-        "apps/api/src/tests/**",
+        "**/test/**",
+        "**/tests/**",
       ],
       rules: { "no-test-support-import/no-test-support-import": "error" },
     },

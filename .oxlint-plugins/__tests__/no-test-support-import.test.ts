@@ -34,3 +34,33 @@ test("accepts application imports, including look-alike paths outside the tests 
     ),
   ).toEqual([]);
 });
+
+test("rejects a package module loading any test source", async () => {
+  expect(
+    await lintSingleRule(
+      "no-test-support-import",
+      [
+        'import { planted } from "./planted.test";',
+        'import { fixture } from "../test/fixtures";',
+        'import { helper } from "./__tests__/helper";',
+        'import type { Seed } from "./tests/helpers/seed";',
+        'import { spec } from "./planted.spec.ts";',
+      ].join("\n"),
+      { cwd: "scratch", sourcePath: "packages/scripts/src/planted.ts" },
+    ),
+  ).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("accepts packages and modules whose names only mention tests", async () => {
+  expect(
+    await lintSingleRule(
+      "no-test-support-import",
+      [
+        'import { createTestClock } from "@stll/test-kit";',
+        'import { latestTestRun } from "./test-runs";',
+        'import { contest } from "./contest";',
+      ].join("\n"),
+      { cwd: "scratch", sourcePath: "packages/scripts/src/planted.ts" },
+    ),
+  ).toEqual([]);
+});

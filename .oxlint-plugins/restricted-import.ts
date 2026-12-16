@@ -37,6 +37,7 @@ import {
   isIdentifierReference,
   isSingleAssignment,
   isStringLiteral,
+  isTestModuleId,
   memberPropertyName,
   type ModuleMatcher,
   moduleMatches,
@@ -147,9 +148,6 @@ const lucideGlyphNames = (glyphs: readonly string[]): ReadonlySet<string> =>
 
 // Test support (`asTestRaw` and the other unchecked casts) must not be
 // reachable from production modules.
-const isTestSupportModule = (moduleId: string): boolean =>
-  moduleId.startsWith("apps/api/src/tests/");
-
 // Parser code and the AST it builds, which a retention projection must not
 // reach: the parser directories, the adapters that call them, and the
 // legal-ast package.
@@ -340,17 +338,18 @@ const RESTRICTED_IMPORT_RULES = {
       owners: [ICON_MODULE, "packages/ui/src/icons.test.ts"],
     },
   ],
-  // Production API modules import nothing under apps/api/src/tests/; the
-  // scope (production versus test files) is set by the rule's override in
-  // oxlint.config.ts.
+  // Production modules of the API and the packages import no test source
+  // (`isTestFile`: a test/, tests/ or __tests__/ directory, or a *.test.* or
+  // *.spec.* file); the scope (production versus test files) is set by the
+  // rule's override in oxlint.config.ts.
   "no-test-support-import": [
     {
       messageId: "noTestSupportImport",
       message:
-        "Production modules must not import from apps/api/src/tests/. " +
-        "Move test-only code under that directory and import it only from " +
-        "tests.",
-      modules: [isTestSupportModule],
+        "Production modules must not import test sources (a test/, tests/ " +
+        "or __tests__/ directory, or a *.test.* or *.spec.* file). Move the " +
+        "code a product module needs out of the test tree.",
+      modules: [isTestModuleId],
       restriction: {
         type: "module",
         typeOnlyImports: TYPE_ONLY_IMPORTS.restricted,

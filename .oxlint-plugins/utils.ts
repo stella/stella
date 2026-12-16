@@ -525,6 +525,11 @@ const TEST_DIRECTORY_PATTERN = /(?:^|\/)(?:tests?|__tests__)\//u;
 export const isTestFile = (filename: string): boolean =>
   TEST_FILE_PATTERN.test(filename) || TEST_DIRECTORY_PATTERN.test(filename);
 
+// A module id as canonicalModuleId writes it (no extension) that names a
+// test source under the same patterns.
+export const isTestModuleId = (moduleId: string): boolean =>
+  isTestFile(`${moduleId}.ts`);
+
 // --- Identifiers and scope ---------------------------------------------------
 
 // An Identifier the parser emitted as a value reference (it carries a range,
