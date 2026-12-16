@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { runWithSearchCallerSlotWait } from "@/api/handlers/case-law/decisions/search-telemetry";
+import {
+  ActionAdmissionError,
+  actionAdmissionRefusal,
+} from "@/api/lib/errors/action-admission-error";
 import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
 import {
@@ -11,12 +15,17 @@ import {
 import {
   mcpPublicReadCallerKey,
   reportPublicReadSlotWait,
-  type withMcpPublicReadAdmission,
+  withMcpPublicReadAdmission,
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { requestSlotWait } from "@/api/mcp/public-read-request";
 import { MCP_PUBLIC_CORPUS_CLASS } from "@/api/mcp/static-tool-definitions";
 import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
+import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
+import {
+  internalFailureResult,
+  structuredErrorResult,
+} from "@/api/mcp/tool-utils";
 
 /** Each public-corpus tool's statement budget, by tool name. */
 const corpusStatementBudgetMs: ReadonlyMap<string, number> = new Map(
@@ -33,6 +42,8 @@ type ToolHandlerCallOptions<R> = {
   signal: AbortSignal | undefined;
   admit: typeof withMcpPublicReadAdmission;
   run: () => Promise<R>;
+  /** The answer to a call the envelope refused or its scope failed. */
+  failed: (error: unknown) => R;
 };
 
 /**
@@ -49,12 +60,13 @@ export const runToolHandlerCall = async <R>({
   signal,
   admit,
   run,
-}: ToolHandlerCallOptions<R>): Promise<Result<R, unknown>> => {
+  failed,
+}: ToolHandlerCallOptions<R>): Promise<R> => {
   const statementBudgetMs = corpusStatementBudgetMs.get(toolName);
   if (statementBudgetMs === undefined) {
-    return Result.ok(await run());
+    return await run();
   }
-  const admitted = async (): Promise<Result<R, unknown>> => {
+  const admitted = async (): Promise<R> => {
     let waitedMs = 0;
     const outcome = await admit({
       caller,
@@ -79,12 +91,14 @@ export const runToolHandlerCall = async <R>({
         ),
     });
     if (Result.isError(outcome)) {
-      return Result.err(outcome.error);
+      return failed(outcome.error);
     }
     switch (outcome.value.status) {
       case "leased":
       case "degraded":
-        return outcome.value.value;
+        return Result.isOk(outcome.value.value)
+          ? outcome.value.value.value
+          : failed(outcome.value.value.error);
       default:
         outcome.value satisfies never;
         return panic("Unhandled public-read admission outcome");
@@ -97,3 +111,27 @@ export const runToolHandlerCall = async <R>({
       )
     : await admitted();
 };
+
+/**
+ * How Chat and a Chat MCP App run a tool in the envelope. A chat turn
+ * outlives its request, so the call ends at the tool's deadline rather than
+ * with the request; a refused slot answers the structured busy refusal the
+ * MCP server answers, anything else an internal failure.
+ */
+export const chatToolCallEnvelope = (
+  context: Pick<
+    McpRequestContext,
+    "organizationId" | "userId" | "clientId" | "testDependencies"
+  >,
+  toolName: string,
+) => ({
+  toolName,
+  caller: context,
+  signal: undefined,
+  admit:
+    context.testDependencies?.admitPublicRead ?? withMcpPublicReadAdmission,
+  failed: (error: unknown): InternalToolErrorResult =>
+    ActionAdmissionError.is(error)
+      ? structuredErrorResult(actionAdmissionRefusal(error))
+      : internalFailureResult(error, `chat.${toolName}`),
+});

@@ -79,9 +79,11 @@ import {
   type UncheckedMcpToolName,
 } from "@/api/mcp/static-tool-definitions";
 import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
+import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import { runToolHandlerCall } from "@/api/mcp/tool-handler-call";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type {
+  InternalToolErrorResult,
   InternalToolResult,
   McpToolAccess,
   McpToolDefinition,
@@ -104,7 +106,6 @@ import {
   structuredErrorResult,
 } from "@/api/mcp/tool-utils";
 import {
-  type AuthorizedMcpRequestContext,
   authorizeMcpToolContext,
   mcpToolAuthorityRefusal,
 } from "@/api/mcp/write-tool-authority";
@@ -211,6 +212,50 @@ const transportConfirmation = (
       behavior satisfies never;
       return panic("Unhandled MCP confirmation behavior");
   }
+};
+
+/**
+ * Whether a call may run, and with what approval: refused when it needs a
+ * confirmation the transport cannot ask for or the caller did not give.
+ * Capability-catalog and upstream tools defer the final decision to their
+ * owning dispatch boundary, because the selected target determines risk.
+ */
+type ConfirmationGate =
+  | { type: "refused"; refusal: InternalToolErrorResult }
+  | { type: "open"; approval: "not_required" | "confirmed" };
+
+const confirmationGate = ({
+  definition,
+  args,
+  toolConfirmation,
+  toolName,
+}: {
+  definition: McpToolDefinition;
+  args: Record<string, unknown>;
+  toolConfirmation: ToolConfirmation | undefined;
+  toolName: string;
+}): ConfirmationGate => {
+  const confirmation = transportConfirmation(definition, args);
+  if (!confirmation.required) {
+    return { type: "open", approval: "not_required" };
+  }
+  const unconfirmable = confirmationUnavailableResult({
+    toolConfirmation,
+    subject: toolName,
+  });
+  if (unconfirmable !== null) {
+    return { type: "refused", refusal: unconfirmable };
+  }
+  return args["confirm"] === true
+    ? { type: "open", approval: "confirmed" }
+    : {
+        type: "refused",
+        refusal: structuredErrorResult({
+          code: "confirmation_required",
+          message: confirmation.message,
+          hint: confirmation.hint,
+        }),
+      };
 };
 
 const undeclaredArgumentMessage = ({ key, suggestion }: UndeclaredArgument) =>
@@ -722,11 +767,14 @@ const dispatchCurrentMcpToolCall = async ({
     return serializeForSurface(unknownToolResult(toolName));
   }
 
-  return await runAuthorizedMcpToolCall({
-    context: authorizedContext,
-    mode,
+  return await runToolHandlerCall({
     toolName,
-    ...(dependencies === undefined ? {} : { dependencies }),
+    caller: authorizedContext,
+    signal: authorizedContext.request?.signal,
+    admit:
+      dependencies?.admitPublicRead ??
+      authorizedContext.testDependencies?.admitPublicRead ??
+      withMcpPublicReadAdmission,
     run: async () => {
       const gatewayResult = await callGatewayTool(gatewayCall);
       if (gatewayResult !== undefined) {
@@ -746,36 +794,19 @@ const dispatchCurrentMcpToolCall = async ({
             return serializeForSurface(referenceRefusal);
           }
 
-          // Resolve confirmation from the registry's canonical behavior.
-          // Capability-catalog and upstream tools defer the final decision to their
-          // owning dispatch boundary because the selected target determines risk.
-          const confirmation = transportConfirmation(
-            staticTool,
-            normalizedArgs,
-          );
-          const requiresConfirmation = confirmation.required;
-          const unconfirmable = confirmation.required
-            ? confirmationUnavailableResult({
-                toolConfirmation: context.toolConfirmation,
-                subject: toolName,
-              })
-            : null;
-          if (unconfirmable !== null) {
-            return serializeForSurface(unconfirmable);
+          const gate = confirmationGate({
+            definition: staticTool,
+            args: normalizedArgs,
+            toolConfirmation: context.toolConfirmation,
+            toolName,
+          });
+          if (gate.type === "refused") {
+            return serializeForSurface(gate.refusal);
           }
-          if (confirmation.required && normalizedArgs["confirm"] !== true) {
-            return serializeForSurface(
-              structuredErrorResult({
-                code: "confirmation_required",
-                message: confirmation.message,
-                hint: confirmation.hint,
-              }),
-            );
-          }
-
-          const executionContext = requiresConfirmation
-            ? bindApprovedMcpAuditContext(authorizedContext)
-            : authorizedContext;
+          const executionContext =
+            gate.approval === "confirmed"
+              ? bindApprovedMcpAuditContext(authorizedContext)
+              : authorizedContext;
           const response = await runToolWithRealtime({
             args: normalizedArgs,
             context: executionContext,
@@ -821,6 +852,13 @@ const dispatchCurrentMcpToolCall = async ({
       }
       return finished.value;
     },
+    failed: (error) =>
+      internalErrorResult({
+        mode,
+        context: authorizedContext,
+        toolName,
+        error,
+      }),
   });
 };
 
@@ -1024,34 +1062,3 @@ export async function handleMcpToolCall(
 ): Promise<CallToolResult> {
   return await handleAnyMcpToolCall(call);
 }
-
-type AuthorizedMcpToolCallOptions = Pick<
-  McpToolCallArgs,
-  "toolName" | "dependencies"
-> & {
-  context: AuthorizedMcpRequestContext;
-  mode: McpMode;
-  run: () => Promise<CallToolResult>;
-};
-
-const runAuthorizedMcpToolCall = async ({
-  context,
-  mode,
-  toolName,
-  dependencies,
-  run,
-}: AuthorizedMcpToolCallOptions): Promise<CallToolResult> => {
-  const answered = await runToolHandlerCall({
-    toolName,
-    caller: context,
-    signal: context.request?.signal,
-    admit:
-      dependencies?.admitPublicRead ??
-      context.testDependencies?.admitPublicRead ??
-      withMcpPublicReadAdmission,
-    run,
-  });
-  return Result.isOk(answered)
-    ? answered.value
-    : internalErrorResult({ mode, context, toolName, error: answered.error });
-};

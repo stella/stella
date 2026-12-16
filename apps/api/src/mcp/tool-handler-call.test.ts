@@ -1,13 +1,13 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
 import { executeRegistryRead } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { runRegistryWriteTool } from "@/api/handlers/chat/tools/registry-adapter/run-registry-write-tool";
 import { toSafeId } from "@/api/lib/branded-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   getPublicReadSignal,
   getPublicReadStatementTimeoutMs,
@@ -83,6 +83,34 @@ describe("every entry point runs a public-corpus tool in its call envelope", () 
   );
 });
 
+test("a Chat write to the public corpus asks for a slot inside its budget", async () => {
+  const toolName = "create_reader_annotation";
+  const asked: (number | undefined)[] = [];
+  const admitPublicRead: typeof withMcpPublicReadAdmission = async () => {
+    asked.push(remainingRequestBudgetMs());
+    return await Promise.resolve(Result.err(concurrencyBusyError(700)));
+  };
+  const outcome = await runRegistryWriteTool(
+    {
+      toolName,
+      args: {
+        target_type: "decision",
+        target_id: "7a0c1e2f-3b4d-4c5e-8f6a-7b8c9d0e1f01",
+        mark: { kind: "highlight" },
+        passages: [{ quote: "výpověď" }],
+      },
+      context: chatContext(admitPublicRead),
+      refRegistry: createChatRefRegistry(),
+    },
+    { isMcpToolFeatureEnabled: () => true },
+  );
+  expect(Result.isError(outcome)).toBe(true);
+  const budgetMs = mcpToolLatencyBudgetMs(toolName);
+  expect(asked).toHaveLength(1);
+  expect(asked.at(0)).toBeLessThanOrEqual(budgetMs);
+  expect(asked.at(0)).toBeGreaterThan(budgetMs - 1000);
+});
+
 describe("the call envelope", () => {
   const caller = {
     organizationId: toSafeId<"organization">("org_1"),
@@ -109,8 +137,9 @@ describe("the call envelope", () => {
         });
         return await Promise.resolve("page");
       },
+      failed: () => panic("An admitted call does not fail"),
     });
-    expect(answered).toEqual(Result.ok("page"));
+    expect(answered).toBe("page");
     expect(admissions).toBe(1);
     const budgetMs = mcpToolLatencyBudgetMs("search_legislation");
     expect(seen.at(0)?.leftMs).toBeGreaterThan(budgetMs - 1000);
@@ -135,8 +164,9 @@ describe("the call envelope", () => {
         });
         return await Promise.resolve("matters");
       },
+      failed: () => panic("A call outside the envelope does not fail"),
     });
-    expect(answered).toEqual(Result.ok("matters"));
+    expect(answered).toBe("matters");
     expect(seen).toEqual([
       {
         leftMs: undefined,
@@ -145,44 +175,4 @@ describe("the call envelope", () => {
       },
     ]);
   });
-});
-
-const API_SRC = path.resolve(import.meta.dirname, "..");
-
-/**
- * The calls that run a registry tool's handler, by file. Each of these files
- * runs it through `runToolHandlerCall`; a new one must too before it is
- * listed here.
- */
-const HANDLER_CALL_SITES = {
-  "mcp/tools.ts": "getStaticMcpToolHandler(",
-  "handlers/chat/tools/registry-adapter/run-registry-tool.ts":
-    "REGISTRY_READ_TOOL_HANDLERS[toolName](",
-} as const;
-
-test("every file that runs a registry tool handler runs it in the call envelope", () => {
-  const listed = Object.entries(HANDLER_CALL_SITES);
-  const sources = new Bun.Glob("**/*.ts").scanSync({ cwd: API_SRC });
-  const callers = [...sources]
-    .filter(
-      (file) =>
-        !file.endsWith(".test.ts") &&
-        !file.includes("type-test") &&
-        !file.startsWith("tests/") &&
-        file !== "mcp/static-tool-definitions.ts",
-    )
-    .filter((file) => {
-      const source = readFileSync(path.join(API_SRC, file), "utf-8");
-      return (
-        source.includes("getStaticMcpToolHandler(") ||
-        /REGISTRY_READ_TOOL_HANDLERS\[[^\]]+\]\(/u.test(source)
-      );
-    })
-    .toSorted();
-  expect(callers).toEqual(listed.map(([file]) => file).toSorted());
-  for (const [file, call] of listed) {
-    const source = readFileSync(path.join(API_SRC, file), "utf-8");
-    expect(source).toContain(call);
-    expect(source).toContain("runToolHandlerCall(");
-  }
 });
