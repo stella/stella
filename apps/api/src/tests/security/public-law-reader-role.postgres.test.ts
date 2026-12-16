@@ -1,11 +1,12 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { sql, TransactionRollbackError } from "drizzle-orm";
+import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { stella, stellaIngestion, stellaPublicLawReader } from "@/api/db/rls";
 import type { Transaction } from "@/api/db/root";
+import { unredactedCaseLawDecisions } from "@/api/db/schema";
 import { readCitationGraphFacts } from "@/api/handlers/case-law/analysis/significance";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -361,27 +362,36 @@ if (!databaseUrl || !runPostgresTests) {
       }
     });
 
-    test("the request role resolves a published decision through its subject view", async () => {
+    test("the reader resolves a published decision through its subject view, which the request role reads too", async () => {
       await withSearchCensus(databaseUrl, async ({ decisionId }) => {
         await withClient(databaseUrl, async (database) => {
-          const requestDb = asTestRaw<CaseLawPublicReadDb>(
-            async <T>(
-              fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-            ): Promise<T> =>
-              await database.transaction(async (tx) => {
-                await tx.execute(
-                  sql`SET LOCAL ROLE ${sql.identifier(stella.name)}`,
-                );
-                return await fn(tx);
-              }),
-          );
-          const resolvedId = await withRedistributableSubject(
-            requestDb,
-            "pages",
-            { kind: "id", id: decisionId },
-            async ({ id }) => id,
-          );
-          expect(resolvedId).toBe(decisionId);
+          const roleDb = (role: string): CaseLawPublicReadDb =>
+            asTestRaw<CaseLawPublicReadDb>(
+              async <T>(
+                fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+              ): Promise<T> =>
+                await database.transaction(async (tx) => {
+                  await tx.execute(sql`SET LOCAL ROLE ${sql.identifier(role)}`);
+                  return await fn(tx);
+                }),
+            );
+          expect(
+            await withRedistributableSubject(
+              roleDb(READER_ROLE),
+              "pages",
+              { kind: "id", id: decisionId },
+              async ({ id }) => id,
+            ),
+          ).toBe(decisionId);
+          expect(
+            await roleDb(stella.name)(
+              async (tx) =>
+                await tx
+                  .select({ id: unredactedCaseLawDecisions.id })
+                  .from(unredactedCaseLawDecisions)
+                  .where(eq(unredactedCaseLawDecisions.id, decisionId)),
+            ),
+          ).toEqual([{ id: decisionId }]);
         });
       });
     });

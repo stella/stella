@@ -48,6 +48,7 @@ import {
   readDecisionAbsorption,
   supplementAnchorPrefix,
 } from "@/api/lib/case-law/decision-absorption";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
@@ -197,6 +198,8 @@ const selectLocatedRows = (
       descriptor: caseLawSources.descriptor,
       published: sql<boolean>`${publishedCaseLawDecisionFor(unredactedCaseLawDecisions)}`,
       absorption: decisionAbsorptionSql(unredactedCaseLawDecisions.metadata),
+      // The row's own id, unless an alias retired it into another copy.
+      canonicalId: canonicalDecisionIdSql(unredactedCaseLawDecisions.id),
     })
     .from(unredactedCaseLawDecisions)
     .innerJoin(
@@ -213,9 +216,13 @@ const selectLocatedRow = async (
 
 type LocatedRow = NonNullable<Awaited<ReturnType<typeof selectLocatedRow>>>;
 
+const isRetired = (row: LocatedRow): boolean => row.canonicalId !== row.id;
+
+/** Whether the row is public under its own id; a retired copy never is. */
 const isPublic = (row: LocatedRow, countries: readonly string[]): boolean => {
   if (
     !row.published ||
+    isRetired(row) ||
     !isListed(countries, row.country) ||
     !isRedistributable(row.descriptor)
   ) {
@@ -224,13 +231,42 @@ const isPublic = (row: LocatedRow, countries: readonly string[]): boolean => {
   return true;
 };
 
+type ResolveMovedOptions = {
+  tx: CaseLawPublicReadTransaction;
+  /** The decision the named one moved to; may itself be a retired copy. */
+  movedTo: SafeId<"caseLawDecision">;
+  resolution: DecisionSubjectResolution;
+  countries: readonly string[];
+};
+
+/**
+ * The subject a moved address reaches: the canonical copy of `movedTo`, when
+ * it passes the gate under its own id. Aliases are stored flattened, so one
+ * lookup is the end of the chain.
+ */
+const resolveMoved = async ({
+  tx,
+  movedTo,
+  resolution,
+  countries,
+}: ResolveMovedOptions): Promise<RedistributableDecisionSubject | null> => {
+  const target = await selectLocatedRow(
+    tx,
+    eq(unredactedCaseLawDecisions.id, canonicalDecisionIdSql(movedTo)),
+  );
+  return target !== undefined && isPublic(target, countries)
+    ? subjectOf({ id: target.id, resolution, tx, countries })
+    : null;
+};
+
 /**
  * The subject a locator names within `tx`, or null when it is not public.
  * Missing and unavailable subjects deliberately have one answer.
  *
- * An absorbed supplement row resolves to the judgment it went into, one hop,
- * and only when that judgment passes the same gate: the old address keeps
- * working without exposing anything the judgment's own address would not.
+ * An absorbed supplement row resolves to the judgment it went into, and a
+ * retired copy to its canonical copy. Either way only when that decision
+ * passes the same gate: the old address keeps working without exposing
+ * anything the decision's own address would not.
  */
 const resolveSubjectIn = async (
   tx: CaseLawPublicReadTransaction,
@@ -242,8 +278,21 @@ const resolveSubjectIn = async (
     return null;
   }
   const row = await selectLocatedRow(tx, condition);
+  // An erased row is in no view, so its address is not found even where an
+  // alias still names it. No other retired row is ever removed.
   if (row === undefined) {
     return null;
+  }
+  if (isRetired(row)) {
+    return await resolveMoved({
+      tx,
+      movedTo: row.canonicalId,
+      resolution: {
+        type: DECISION_READ_RESOLUTION.RETIRED_COPY,
+        retiredDecisionId: row.id,
+      },
+      countries,
+    });
   }
   if (row.published) {
     return isPublic(row, countries)
@@ -259,21 +308,14 @@ const resolveSubjectIn = async (
   if (absorption === null) {
     return null;
   }
-  const target = await selectLocatedRow(
+  return await resolveMoved({
     tx,
-    eq(unredactedCaseLawDecisions.id, absorption.decisionId),
-  );
-  if (target === undefined || !isPublic(target, countries)) {
-    return null;
-  }
-  return subjectOf({
-    id: target.id,
+    movedTo: absorption.decisionId,
     resolution: {
       type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
       absorbedDecisionId: row.id,
       anchorPrefix: supplementAnchorPrefix(absorption),
     },
-    tx,
     countries,
   });
 };
@@ -282,10 +324,11 @@ const resolveSubjectIn = async (
  * Gate many decisions, named by id, in one statement and read them in the
  * same snapshot.
  *
- * Only a decision published under its own id passes. An absorbed
- * supplement's id resolves through its judgment, one hop at a time, which is
- * `withRedistributableSubject`'s job; a batch caller that names one gets no
- * subject for it, the same answer as a missing or restricted decision.
+ * Only a decision published under its own id passes. The id of an absorbed
+ * supplement or a retired copy resolves through the decision it moved to, one
+ * at a time, which is `withRedistributableSubject`'s job; a batch caller that
+ * names one gets no subject for it, the same answer as a missing or
+ * restricted decision.
  */
 export const withRedistributableDecisions = async <T>(
   caseLawDb: CaseLawPublicReadDb,
@@ -305,7 +348,7 @@ export const withRedistributableDecisions = async <T>(
             );
       return await read(
         rows
-          .filter((row) => row.published && isPublic(row, countries))
+          .filter((row) => isPublic(row, countries))
           .map((row) =>
             subjectOf({
               id: row.id,

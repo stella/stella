@@ -2484,6 +2484,24 @@ const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
   };
 };
 
+/** What to tell a caller whose id reached the decision it moved to. */
+const movedDecisionMessage = ({
+  id,
+  resolution,
+}: ReadCaseLawDecisionSuccess): string | null => {
+  switch (resolution.type) {
+    case DECISION_READ_RESOLUTION.DIRECT:
+      return null;
+    case DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT:
+      return `This id named written reasons that are now part of decision ${id}, returned here. Cite ${id} from now on.`;
+    case DECISION_READ_RESOLUTION.RETIRED_COPY:
+      return `This id named another copy of decision ${id}, returned here. Cite ${id} from now on; an anchor read under the old id can name another passage here.`;
+    default:
+      resolution satisfies never;
+      return panic(`Unhandled decision resolution: ${String(resolution)}`);
+  }
+};
+
 /** Why an entry has no text, when it has none; see the projection. */
 const decisionTextAbsence = (
   read: ReadCaseLawDecisionSuccess,
@@ -2570,12 +2588,8 @@ const decisionItemResult = ({
   const text = plainText === null || plainText.length === 0 ? null : plainText;
   const url = caseLawDecisionAppUrlOf(read);
 
-  const messages: string[] =
-    read.resolution.type === DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
-      ? [
-          `This id named written reasons that are now part of decision ${read.id}, returned here. Cite ${read.id} from now on.`,
-        ]
-      : [];
+  const moved = movedDecisionMessage(read);
+  const messages: string[] = moved === null ? [] : [moved];
 
   // Pages exist only for a text the caller may read. The starts are computed
   // once and serve the page and the outline alike.

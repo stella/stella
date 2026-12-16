@@ -381,6 +381,19 @@ test.each(CITATION_TEXT_INCOMPLETE_REASONS)(
   },
 );
 
+test("a decision reader names the retired copy its address reached it by", () => {
+  const resolution = {
+    type: DECISION_READ_RESOLUTION.RETIRED_COPY,
+    retiredDecisionId: decisionId,
+  };
+  const response = projectDecisionReader({
+    ...decisionWithText("text"),
+    resolution,
+  });
+  expect(response.resolution).toEqual(resolution);
+  expect(schemaIssues(response)).toEqual([]);
+});
+
 test("a decision reader leaves omission fields out of ordinary reads", () => {
   const ordinary = projectDecisionReader(decisionWithText("text"));
   const projected = projectDecisionReader({

@@ -209,6 +209,10 @@ const readableDecisionResponseSchema = v.object({
       absorbedDecisionId: resourceIdSchema("caseLawDecision"),
       anchorPrefix: boundedString(LABEL_BYTES),
     }),
+    v.object({
+      type: v.literal(DECISION_READ_RESOLUTION.RETIRED_COPY),
+      retiredDecisionId: resourceIdSchema("caseLawDecision"),
+    }),
   ]),
   caseNumber: boundedString(DECISION_READER_TEXT_BYTES.caseNumber),
   caseNumberType: v.picklist([...DECISION_PRIMARY_REFERENCE_TYPES]),
@@ -503,16 +507,15 @@ export const projectDecisionReader = (
     createdAt: decision.createdAt.toISOString(),
     updatedAt: decision.updatedAt.toISOString(),
     resolution:
-      decision.resolution.type === DECISION_READ_RESOLUTION.DIRECT
-        ? decision.resolution
-        : {
-            type: decision.resolution.type,
-            absorbedDecisionId: decision.resolution.absorbedDecisionId,
+      decision.resolution.type === DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
+        ? {
+            ...decision.resolution,
             anchorPrefix: truncateTextBytes(
               decision.resolution.anchorPrefix,
               LABEL_BYTES,
             ),
-          },
+          }
+        : decision.resolution,
     caseNumber: truncateTextBytes(decision.caseNumber, text.caseNumber),
     slug: nullableText(decision.slug, text.slug),
     ecli: nullableText(decision.ecli, text.ecli),

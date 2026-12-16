@@ -581,6 +581,51 @@ describe("absorbed supplement redirect", () => {
   });
 });
 
+describe("retired copy redirect", () => {
+  // The copy's own slug answers with the canonical copy.
+  const redirectFromCopy = async (hash: string): Promise<unknown> => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(slugPageKey(PUBLIC_COUNTRY, "synthetic-copy"), {
+      ...PUBLISHED_DECISION,
+      resolution: {
+        type: DECISION_READ_RESOLUTION.RETIRED_COPY,
+        retiredDecisionId: toSafeId<"caseLawDecision">(
+          "00000000-0000-4000-8000-000000000004",
+        ),
+      },
+    });
+    return await loadPublicCaseLawDecisionRoute({
+      hash,
+      params: {
+        country: "cze",
+        court: "synthetic-court",
+        slug: "synthetic-copy",
+      },
+      queryClient,
+      search: {},
+    }).then(
+      () => panic("Expected the retired copy to redirect."),
+      (error: unknown) => error,
+    );
+  };
+
+  test("moves to the canonical copy's address, at its start", async () => {
+    const redirected = await redirectFromCopy("p-1");
+
+    expect(redirected).toMatchObject({
+      options: { params: { slug: PUBLISHED_DECISION.slug }, replace: true },
+    });
+    expect(redirected).not.toHaveProperty("options.hash");
+  });
+
+  test("keeps a court paragraph range, which the ruling itself numbers", async () => {
+    expect(await redirectFromCopy("par=48")).toHaveProperty(
+      "options.hash",
+      "par=48",
+    );
+  });
+});
+
 describe("decision page loader data", () => {
   test("carries the decision without its document, and where the document is", async () => {
     const queryClient = new QueryClient();
