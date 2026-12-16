@@ -517,6 +517,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   case_law_citation_doctrine_reviews:
     DOCTRINE_COLUMN_GRANTS_BY_RELATION.case_law_citation_doctrine_reviews,
   case_law_decision_reviews: {
+    ...REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION.case_law_decision_reviews,
     reviewing_decision_id: "required",
     reviewed_decision_id: "required",
     reviewed_case_number: "required",

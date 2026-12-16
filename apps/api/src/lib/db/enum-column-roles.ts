@@ -125,6 +125,7 @@ export const ENUM_COLUMN_ROLES = {
     evidence_classification: ATTRIBUTE,
     outcome: ATTRIBUTE,
     source: ATTRIBUTE,
+    unlinked_reason: ATTRIBUTE,
   },
   case_law_decisions: {
     case_number_type: ATTRIBUTE,

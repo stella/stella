@@ -31,6 +31,23 @@ export const DECISION_REVIEW_EVIDENCE_STATUSES = [
 ] as const;
 
 /**
+ * Why a remedy against a Court of Justice ruling is linked to no ruling. The
+ * Court's data names only the docket, and the docket:
+ * - `deciding_ruling_absent`: holds no ruling that decided the case.
+ * - `deciding_ruling_withheld`: holds it, and it is not published.
+ * - `deciding_ruling_unidentified`: holds an act that may be it, and whose
+ *   record does not say so.
+ * - `several_deciding_rulings`: holds more than one.
+ */
+export const REMEDY_UNLINKED_REASONS = [
+  "deciding_ruling_absent",
+  "deciding_ruling_withheld",
+  "deciding_ruling_unidentified",
+  "several_deciding_rulings",
+] as const;
+export type RemedyUnlinkedReason = (typeof REMEDY_UNLINKED_REASONS)[number];
+
+/**
  * What a review link is, derived when it is read from the reviewing act's
  * own record, never stored:
  * - `appeal`: an appeal, and every link outside the EU.
@@ -113,12 +130,18 @@ export const DECISION_REVIEW_BRANCHES = {
     ...reviewEvidence,
   }),
   // A court of last instance: nothing is said about appeals against it, and
-  // `reviews` still names the rulings it reviewed. `remedies_partial` is the
-  // same court where `reviewedBy` may lack a remedy against the ruling: no
+  // `reviews` still names the rulings it reviewed. The other reasons are of the
+  // same court, where `reviewedBy` is not every remedy: `remedy_unlinked`, the
+  // corpus holds a remedy on the ruling's docket that is linked to no ruling;
+  // `remedies_partial`, the list was cut or a remedy waits to be read. No
   // appeal status, not even an unknown one, is ever said of a final ruling.
   not_applicable: v.strictObject({
     status: v.literal("not_applicable"),
-    reason: v.picklist(["last_instance_court", "remedies_partial"]),
+    reason: v.picklist([
+      "last_instance_court",
+      "remedies_partial",
+      "remedy_unlinked",
+    ]),
     ...reviewEvidence,
   }),
   upheld: reviewedStatus,

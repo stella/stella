@@ -127,15 +127,22 @@ test("a ruling with both appeal and remedy links is a broken owner rule", () => 
   ).toThrow("A ruling has both appeal and remedy links");
 });
 
-test("a label marks its own docket in any case and from before the letters, never another court's", () => {
+test("a label marks its own docket in either field, any case and from before the letters, never another court's", () => {
+  /** The label read as the case identifier alone, then as the title alone. */
+  const ancillary = (label: string, own: string) => [
+    isAncillaryByForm({ caseIdentifier: [label], noticeTitle: [] }, own),
+    isAncillaryByForm({ caseIdentifier: [], noticeTitle: [label] }, own),
+  ];
   for (const [label, own] of [
     ["Case c-0042/21 p-dep", "C-42/21"],
+    ["Case C-42/2021 P-DEP", "C-42/21"],
     ["Case 214/85 - REV", "C-214/85"],
+    ["Case 214/1985 - REV", "C-214/85"],
     ["Case 0214/85-DEP", "C-214/85"],
   ] as const) {
-    expect({ label, read: isAncillaryByForm([label], own) }).toEqual({
+    expect({ label, read: ancillary(label, own) }).toEqual({
       label,
-      read: true,
+      read: [true, true],
     });
   }
   for (const [label, own] of [
@@ -145,9 +152,9 @@ test("a label marks its own docket in any case and from before the letters, neve
     ["Case 42/21 P-DEP", "C-42/21"],
     ["Case C-42/21 P", "C-42/21"],
   ] as const) {
-    expect({ label, read: isAncillaryByForm([label], own) }).toEqual({
+    expect({ label, read: ancillary(label, own) }).toEqual({
       label,
-      read: false,
+      read: [false, false],
     });
   }
 });
@@ -157,15 +164,18 @@ test("generated: a zero-padded docket keys and marks as its unpadded form, and n
   assertProperty(
     "generated: a zero-padded docket keys and marks as its unpadded form, and never as another number",
     fc.property(
-      fc.constantFrom("C", "T"),
-      fc.integer({ min: 0, max: 9999 }),
-      fc.integer({ min: 0, max: 9999 }),
+      // Every year each court registers cases in.
+      fc.oneof(
+        fc.tuple(fc.constant("C"), fc.integer({ min: 1953, max: 2052 })),
+        fc.tuple(fc.constant("T"), fc.integer({ min: 1989, max: 2052 })),
+      ),
+      fc.integer({ min: 1, max: 9999 }),
+      fc.integer({ min: 1, max: 9999 }),
       fc.integer({ min: 1, max: 3 }),
-      fc.integer({ min: 0, max: 99 }),
       fc.constantFrom("-", "‑", "–", "−", "‐"),
       fc.constantFrom("", " P", " P-DEP", " RX"),
-      (court, number, other, zeros, year, dash, suffix) => {
-        const yy = String(year).padStart(2, "0");
+      ([court, year], number, other, zeros, dash, suffix) => {
+        const yy = String(year).slice(2);
         // The oracle: the docket as the CELEX number gives it, unpadded.
         const plain = `${court}-${String(number)}/${yy}`;
         const padded = `${court}${dash}${"0".repeat(zeros)}${String(number)}/${yy}`;

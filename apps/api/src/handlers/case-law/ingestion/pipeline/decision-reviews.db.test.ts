@@ -19,8 +19,11 @@ import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
-const MIGRATION =
-  "../../../../../drizzle/20261116180000_case_law_decision_reviews/migration.sql";
+/** Every migration that gives the review table a column the writer sets. */
+const MIGRATIONS = [
+  "../../../../../drizzle/20261116180000_case_law_decision_reviews/migration.sql",
+  "../../../../../drizzle/20261216010500_case_law_decision_review_unlinked_reason/migration.sql",
+];
 const REVIEWING = toSafeId<"caseLawDecision">(
   "019dd78d-2e0c-7000-955a-63d713b246ba",
 );
@@ -78,7 +81,11 @@ const prepare = async () => {
   CREATE POLICY system_audit_runs_owner_access ON system_audit_runs
     FOR ALL TO public USING (current_user = (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.system_audit_runs'::regclass))
     WITH CHECK (current_user = (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.system_audit_runs'::regclass));`);
-  await client.exec(await Bun.file(new URL(MIGRATION, import.meta.url)).text());
+  for (const migration of MIGRATIONS) {
+    await client.exec(
+      await Bun.file(new URL(migration, import.meta.url)).text(),
+    );
+  }
   // The ingestion role's audit insert, as granted by the soft-law serving migration.
   await client.exec(`GRANT INSERT ON TABLE system_audit_runs TO stella_ingestion;
   CREATE POLICY system_audit_runs_ingestion_insert ON system_audit_runs

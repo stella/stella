@@ -16,6 +16,7 @@ import {
   parseEcjNotice,
 } from "@stll/case-law-parsers/eu-ecj-notice";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   caseLawDecisionReviews,
@@ -1712,8 +1713,13 @@ const recordedNoticeMetadata = async (celex: string) => {
 };
 
 /** A whole notice of an act, with the procedure codes the Court records. */
-const actMetadata = (celex: string, codes: readonly string[]) => ({
+const actMetadata = (
+  celex: string,
+  codes: readonly string[],
+  noticeTitle: readonly string[] = [],
+) => ({
   celex,
+  noticeTitle: [...noticeTitle],
   reviewRelations: {
     work: [celex],
     confirms: [],
@@ -1798,20 +1804,44 @@ const remedyCorpus = async (db: ReturnType<typeof drizzle>) => {
       .where(eq(caseLawDecisions.id, id));
     await settle(id, metadata);
   };
-  /** The ruling each remedy is linked to, by the remedy's id. */
-  const targetOf = async (reviewer: SafeId<"caseLawDecision">) => {
+  /** The ruling a remedy is linked to, or the stored reason it has none. */
+  const settledOf = async (reviewer: SafeId<"caseLawDecision">) => {
     const rows = await db
-      .select({ target: caseLawDecisionReviews.reviewedDecisionId })
+      .select({
+        target: caseLawDecisionReviews.reviewedDecisionId,
+        reason: caseLawDecisionReviews.unlinkedReason,
+      })
       .from(caseLawDecisionReviews)
       .where(eq(caseLawDecisionReviews.reviewingDecisionId, reviewer));
     expect(rows).toHaveLength(1);
-    return rows[0]?.target ?? null;
+    return rows[0] ?? panic("A remedy has no stored review");
   };
-  return { insertAct, observeAgain, settle, targetOf };
+  return { insertAct, observeAgain, settle, settledOf };
 };
 
 const firstVersion = (ids: readonly SafeId<"caseLawDecision">[]) =>
   ids[0] ?? panic("A seeded act has no version");
+
+/** What the public reader answers for one EU ruling. */
+const readEuReviews = async (
+  db: ReturnType<typeof drizzle>,
+  id: SafeId<"caseLawDecision">,
+) => {
+  const reviews = requireDecisionReviews(
+    await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readDecisionReviewsWithin({
+          decisionIds: [id],
+          countries: ["EU"],
+          tx,
+        }),
+    ),
+    id,
+  );
+  expect(v.is(decisionReviewsSchema, reviews)).toBe(true);
+  return reviews;
+};
 
 test.each([
   // The first order on each docket is itself a remedy, numbered like a ruling.
@@ -1822,7 +1852,7 @@ test.each([
   async ({ order, judgment, docket }) => {
     await using client = await createTestPglite();
     const db = drizzle({ client });
-    const { insertAct, observeAgain, settle, targetOf } =
+    const { insertAct, observeAgain, settle, settledOf } =
       await remedyCorpus(db);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     const reasons = () =>
@@ -1855,8 +1885,11 @@ test.each([
         }),
       );
       const remedies = [rectifying, revising, opposing];
-      const targets = async () => await Promise.all(remedies.map(targetOf));
-      expect(await targets()).toEqual([null, null, null]);
+      const settled = async () => await Promise.all(remedies.map(settledOf));
+      const all = <T>(state: T) => remedies.map(() => state);
+      expect(await settled()).toEqual(
+        all({ target: null, reason: "deciding_ruling_absent" }),
+      );
       expect(reasons()).toEqual(
         [order, revisionCelex, thirdPartyCelex].map((celex) => ({
           celex,
@@ -1876,19 +1909,44 @@ test.each([
           },
         }),
       );
-      expect(await targets()).toEqual([null, null, null]);
+      // The ruling's arrival alone restates why each remedy is unlinked.
+      expect(await settled()).toEqual(
+        all({ target: null, reason: "deciding_ruling_withheld" }),
+      );
       warn.mockClear();
       await settle(revising, revision);
       expect(reasons()).toEqual([
         { celex: revisionCelex, reason: "deciding_ruling_withheld" },
       ]);
 
+      // A notice whose codes do not name it the ruling: the remedies stay
+      // unlinked, and the ruling's own answer says that there are some.
+      await observeAgain(ruling, actMetadata(judgment, []));
+      expect(await settled()).toEqual(
+        all({ target: null, reason: "deciding_ruling_unidentified" }),
+      );
+      expect(await readEuReviews(db, ruling)).toMatchObject({
+        status: "not_applicable",
+        reason: "remedy_unlinked",
+        reviewedBy: [],
+      });
+
       // Its own notice names it the ruling, and every remedy settles on it.
       await observeAgain(ruling, {
         ...actMetadata(judgment, []),
         procedureType: decided.procedureType,
       });
-      expect(await targets()).toEqual([ruling, ruling, ruling]);
+      expect(await settled()).toEqual(all({ target: ruling, reason: null }));
+      expect(await readEuReviews(db, ruling)).toMatchObject({
+        status: "not_applicable",
+        reason: "last_instance_court",
+      });
+
+      // A later notice that no longer does unlinks them again.
+      await observeAgain(ruling, actMetadata(judgment, ["PREJ", "TAXE"]));
+      expect(await settled()).toEqual(
+        all({ target: null, reason: "deciding_ruling_unidentified" }),
+      );
     } finally {
       warn.mockRestore();
     }
@@ -1908,17 +1966,143 @@ test("a remedy finds a ruling stored as dockets were printed before 1989, in eit
   };
   for (const isRulingFirst of [true, false]) {
     await using client = await createTestPglite();
-    const { insertAct, targetOf } = await remedyCorpus(drizzle({ client }));
+    const { insertAct, settledOf } = await remedyCorpus(drizzle({ client }));
     const earlier = firstVersion(
       await insertAct(isRulingFirst ? ruling : remedy),
     );
     const later = firstVersion(
       await insertAct(isRulingFirst ? remedy : ruling),
     );
-    expect(await targetOf(isRulingFirst ? later : earlier)).toBe(
-      isRulingFirst ? earlier : later,
-    );
+    expect(await settledOf(isRulingFirst ? later : earlier)).toEqual({
+      target: isRulingFirst ? earlier : later,
+      reason: null,
+    });
   }
+});
+
+test("an order beside a ruling never takes its remedies, whichever field prints its form", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { insertAct, settledOf } = await remedyCorpus(db);
+  // An order on costs that records a result, its form in the title alone.
+  const costs = firstVersion(
+    await insertAct({
+      celex: "62016CO0180",
+      caseNumber: "C-180/16",
+      metadata: actMetadata(
+        "62016CO0180",
+        ["PVOI=RF"],
+        ["Order of the Court.#Case C-180/16 P-DEP."],
+      ),
+    }),
+  );
+  const remedy = firstVersion(
+    await insertAct({
+      celex: "62016CO0180(01)",
+      caseNumber: "C-180/16",
+      metadata: actMetadata("62016CO0180(01)", ["RECT"]),
+    }),
+  );
+  expect(await settledOf(remedy)).toEqual({
+    target: null,
+    reason: "deciding_ruling_absent",
+  });
+  // Nor does its own answer claim that the remedy may be against it.
+  expect(await readEuReviews(db, costs)).toMatchObject({
+    status: "not_applicable",
+    reason: "last_instance_court",
+  });
+});
+
+test("a ruling a remedy may be against says that one is unlinked, under either spelling of its docket, and only while the remedy is public", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { insertAct } = await remedyCorpus(db);
+  // An order on a reference may have closed the case: its codes do not say.
+  const order = firstVersion(
+    await insertAct({
+      celex: "61978CO0120",
+      caseNumber: "120/78",
+      metadata: actMetadata("61978CO0120", ["PREJ"], ["Case 120/78."]),
+    }),
+  );
+  const unrelated = firstVersion(
+    await insertAct({
+      celex: "61978CJ0121",
+      caseNumber: "121/78",
+      metadata: actMetadata("61978CJ0121", ["PREJ"]),
+    }),
+  );
+  const none = { status: "not_applicable", reason: "last_instance_court" };
+  expect(await readEuReviews(db, order)).toMatchObject(none);
+  const remedy = firstVersion(
+    await insertAct({
+      celex: "61978CO0120(01)",
+      caseNumber: "120/78",
+      metadata: actMetadata("61978CO0120(01)", ["RECT"]),
+    }),
+  );
+  expect(await readEuReviews(db, order)).toMatchObject({
+    status: "not_applicable",
+    reason: "remedy_unlinked",
+    reviewedBy: [],
+  });
+  // Neither another docket's ruling nor the remedy itself is the one.
+  expect(await readEuReviews(db, unrelated)).toMatchObject(none);
+  expect(await readEuReviews(db, remedy)).toMatchObject(none);
+  await db
+    .update(caseLawDecisions)
+    .set({ redactedAt: new Date("2026-01-01T00:00:00Z") })
+    .where(eq(caseLawDecisions.id, remedy));
+  expect(await readEuReviews(db, order)).toMatchObject(none);
+});
+
+test("a final ruling's links are read before its empty answer", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { insertAct } = await remedyCorpus(db);
+  const ruling = firstVersion(
+    await insertAct({
+      celex: "62019CJ0012",
+      caseNumber: "C-12/19",
+      metadata: actMetadata("62019CJ0012", ["PREJ"]),
+    }),
+  );
+  const reviewer = firstVersion(
+    await insertAct({
+      celex: "62020CJ0044",
+      caseNumber: "C-44/20",
+      metadata: actMetadata("62020CJ0044", ["PVOI=RF"]),
+    }),
+  );
+  // No writer stores an appeal link to a final ruling. One that is there is
+  // shown for what it is, never hidden behind the empty answer.
+  await db.insert(caseLawDecisionReviews).values({
+    reviewingDecisionId: reviewer,
+    reviewedDecisionId: ruling,
+    reviewedCaseNumber: "T-12/19",
+    reviewedCitationKey: "t-12/19",
+    reviewedDocketFamilyKey: "t-12/19",
+    reviewedCourt: "General Court",
+    outcome: "upheld",
+    source: "metadata",
+    evidenceClassification: "metadata_only",
+    openingEvidence: [],
+    parserVersion: 6,
+  });
+  expect(await readEuReviews(db, ruling)).toMatchObject({
+    status: "upheld",
+    reviewedBy: [{ kind: "appeal" }],
+  });
+  // Beside a remedy it is a broken owner rule, and no answer is given.
+  await insertAct({
+    celex: "62019CO0012",
+    caseNumber: "C-12/19",
+    metadata: actMetadata("62019CO0012", ["RECT"]),
+  });
+  expect(String(await rejectionOf(readEuReviews(db, ruling)))).toContain(
+    "A ruling has both appeal and remedy links",
+  );
 });
 
 test("a final ruling whose remedies are read in part says so, and never an appeal status", async () => {
@@ -2018,7 +2202,11 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
     await insertAct({
       celex: "62018CO0577",
       caseNumber: "C-577/18 P",
-      metadata: actMetadata("62018CO0577", ["RESP", "FONC", "PVOI=RI"]),
+      metadata: actMetadata(
+        "62018CO0577",
+        ["RESP", "FONC", "PVOI=RI"],
+        ["Order of the Court.#Case C-577/18 P."],
+      ),
     }),
   );
   await insertAct({ celex: "62018CO0577(02)", caseNumber: "C-577/18 P" });
@@ -2041,7 +2229,11 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
   await insertAct({
     celex: "62020CO0009",
     caseNumber: "C-9/20 P",
-    metadata: actMetadata("62020CO0009", ["PVOI=RF"]),
+    metadata: actMetadata(
+      "62020CO0009",
+      ["PVOI=RF"],
+      ["Order of the Court.#Case C-9/20 P."],
+    ),
   });
   const supplementing = firstVersion(
     await insertAct({
@@ -2099,6 +2291,7 @@ const assertRemedyReads = ({
     const reviews = requireDecisionReviews(read, id);
     return {
       status: reviews.status,
+      reason: "reason" in reviews ? reviews.reason : null,
       reviewedBy: reviews.reviewedBy.map((link) => ({
         link: shown(link, link.reviewingCaseNumber),
         resolved: link.reviewedDecisionId === id,
@@ -2109,16 +2302,28 @@ const assertRemedyReads = ({
   // appeals.
   expect(incoming(judgment)).toEqual({
     status: "not_applicable",
+    reason: "last_instance_court",
     reviewedBy: [
       { link: "rectification:C-180/16 P-REC:unknown", resolved: true },
     ],
   });
   expect(incoming(order)).toEqual({
     status: "not_applicable",
+    reason: "last_instance_court",
     reviewedBy: [{ link: "revision:C-577/18 P-REV:upheld", resolved: true }],
   });
-  // Two deciding rulings on one docket: the link is kept, unresolved.
-  expect(incoming(first)).toEqual({ status: "not_applicable", reviewedBy: [] });
+  // Two deciding rulings on one docket: the link is kept, unresolved, and the
+  // ruling it may be against says so. The remedy itself says nothing of it.
+  expect(incoming(first)).toEqual({
+    status: "not_applicable",
+    reason: "remedy_unlinked",
+    reviewedBy: [],
+  });
+  expect(incoming(supplementing)).toEqual({
+    status: "not_applicable",
+    reason: "last_instance_court",
+    reviewedBy: [],
+  });
   for (const id of rectifying) {
     expect(
       requireDecisionReviews(read, id).reviews.map((link) => ({

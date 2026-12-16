@@ -224,10 +224,10 @@
       "advanced": {"title": 15, "description": 364, "inputSchema": 913, "outputSchema": 66, "annotations": 92, "payloadUtf8Bytes": 1595}
     },
     "read_case_law_citations": {
-      "advanced": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2817, "annotations": 101, "payloadUtf8Bytes": 5334},
-      "anonymized": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2817, "annotations": 101, "payloadUtf8Bytes": 5334},
-      "default": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2817, "annotations": 101, "payloadUtf8Bytes": 5334},
-      "law": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2817, "annotations": 101, "payloadUtf8Bytes": 5334}
+      "advanced": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2835, "annotations": 101, "payloadUtf8Bytes": 5352},
+      "anonymized": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2835, "annotations": 101, "payloadUtf8Bytes": 5352},
+      "default": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2835, "annotations": 101, "payloadUtf8Bytes": 5352},
+      "law": {"title": 23, "description": 683, "inputSchema": 1478, "outputSchema": 2835, "annotations": 101, "payloadUtf8Bytes": 5352}
     },
     "read_case_law_decision": {
       "advanced": {"title": 22, "description": 582, "inputSchema": 3221, "outputSchema": 354, "annotations": 100, "payloadUtf8Bytes": 4433},
@@ -304,16 +304,16 @@
       "default": {"title": 20, "description": 107, "inputSchema": 423, "outputSchema": 398, "annotations": 121, "payloadUtf8Bytes": 1219}
     },
     "resolve_case_law_decision": {
-      "advanced": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4644, "annotations": 114, "payloadUtf8Bytes": 6114},
-      "anonymized": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4644, "annotations": 114, "payloadUtf8Bytes": 6114},
-      "default": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4644, "annotations": 114, "payloadUtf8Bytes": 6114},
-      "law": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4644, "annotations": 114, "payloadUtf8Bytes": 6114}
+      "advanced": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4643, "annotations": 114, "payloadUtf8Bytes": 6113},
+      "anonymized": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4643, "annotations": 114, "payloadUtf8Bytes": 6113},
+      "default": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4643, "annotations": 114, "payloadUtf8Bytes": 6113},
+      "law": {"title": 36, "description": 475, "inputSchema": 609, "outputSchema": 4643, "annotations": 114, "payloadUtf8Bytes": 6113}
     },
     "resolve_law_citation": {
-      "advanced": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4644, "annotations": 105, "payloadUtf8Bytes": 7446},
-      "anonymized": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4644, "annotations": 105, "payloadUtf8Bytes": 7446},
-      "default": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4644, "annotations": 105, "payloadUtf8Bytes": 7446},
-      "law": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4644, "annotations": 105, "payloadUtf8Bytes": 7446}
+      "advanced": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4643, "annotations": 105, "payloadUtf8Bytes": 7445},
+      "anonymized": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4643, "annotations": 105, "payloadUtf8Bytes": 7445},
+      "default": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4643, "annotations": 105, "payloadUtf8Bytes": 7445},
+      "law": {"title": 27, "description": 719, "inputSchema": 1797, "outputSchema": 4643, "annotations": 105, "payloadUtf8Bytes": 7445}
     },
     "resolve_rate": {
       "advanced": {"title": 20, "description": 221, "inputSchema": 495, "outputSchema": 257, "annotations": 98, "payloadUtf8Bytes": 1233},

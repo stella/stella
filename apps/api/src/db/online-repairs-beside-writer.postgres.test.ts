@@ -369,6 +369,22 @@ const typedNoRowSeed = <TTable extends PgTable>(
   );
 };
 
+/** A remedy linked to no ruling, with the reason both checks read. */
+const unlinkedRemedySeed = (constraint: string) =>
+  noRowSeed(
+    "case_law_decision_reviews",
+    constraint,
+    `INSERT INTO case_law_decision_reviews (reviewing_decision_id, unlinked_reason, reviewed_case_number, reviewed_citation_key, reviewed_docket_family_key, reviewed_court, outcome, source, evidence_classification, opening_evidence, parser_version) VALUES ('${ID_2}', 'deciding_ruling_absent', 'C-1/19', 'c-1/19', 'c-1/19', 'Court of Justice', 'unknown', 'metadata', 'metadata_only', '[]'::jsonb, 6)`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          FIXTURE_CASE_LAW_DECISION,
+        ]);
+      },
+    },
+  );
+
 const contactNoRowSeed = (constraint: string, insert?: string) =>
   noRowSeed(
     "contacts",
@@ -1863,6 +1879,12 @@ const SEEDS = {
         ]);
       },
     },
+  ),
+  case_law_decision_reviews_unlinked_reason_values: unlinkedRemedySeed(
+    "case_law_decision_reviews_unlinked_reason_values",
+  ),
+  case_law_decision_reviews_unlinked_reason_unlinked: unlinkedRemedySeed(
+    "case_law_decision_reviews_unlinked_reason_unlinked",
   ),
   case_law_decisions_case_number_type_values:
     EARLIER_NOT_VALID_ROWS.case_law_decisions(

@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import type { RemedyUnlinkedReason } from "@stll/api-contract/case-law-reviews";
+
 import { readCaseLawCelex } from "./eu-case-number";
 import {
   isAncillaryByForm,
@@ -31,22 +33,14 @@ export const docketActSchema = v.object({
     v.nullable(v.array(v.object({ code: v.string() }))),
     null,
   ),
-  caseIdentifier: v.fallback(v.nullable(v.array(v.string())), null),
+  caseIdentifier: v.fallback(v.array(v.string()), []),
+  noticeTitle: v.fallback(v.array(v.string()), []),
 });
 export type DocketAct = v.InferOutput<typeof docketActSchema>;
 
-export type UnlinkedReason =
-  /** The docket holds no ruling that decided the case. */
-  | "deciding_ruling_absent"
-  /** It is held, and not published. */
-  | "deciding_ruling_withheld"
-  /** An act may be it, and its procedure codes do not say so. */
-  | "deciding_ruling_unidentified"
-  | "several_deciding_rulings";
-
 type DecidingRuling =
   | { type: "linked"; decisionId: string }
-  | { type: "unlinked"; reason: UnlinkedReason };
+  | { type: "unlinked"; reason: RemedyUnlinkedReason };
 
 type ActState =
   "absent" | "withheld" | "unidentified" | "ancillary" | "deciding";
@@ -54,13 +48,16 @@ type ActState =
 /**
  * What one version's notice says the act is. A judgment decides its case
  * unless a code makes it a remedy. An order may be anything the Court orders,
- * so it decides only where a code records how the case ended. A code no role
- * is known for leaves either unidentified.
+ * so it decides only where a code records how the case ended, and the form its
+ * docket is printed with is not that of an order beside the ruling. A code no
+ * role is known for leaves either unidentified, and so does an order whose
+ * notice states neither title nor case identifier: no form could be read.
  */
 const noticeStateOf = (
-  { celex, procedureType, caseIdentifier }: DocketAct,
+  act: Omit<DocketAct, "id" | "withheld">,
   document: "J" | "O",
 ): "unidentified" | "ancillary" | "deciding" => {
+  const { celex, procedureType, caseIdentifier, noticeTitle } = act;
   const own = readCaseLawCelex(celex);
   if (own.type === "refused" || procedureType === null) {
     return "unidentified";
@@ -80,12 +77,38 @@ const noticeStateOf = (
   if (document === "J") {
     return "deciding";
   }
-  if (isAncillaryByForm(caseIdentifier ?? [], own.docket)) {
+  if (isAncillaryByForm(act, own.docket)) {
     return "ancillary";
+  }
+  if (caseIdentifier.length === 0 && noticeTitle.length === 0) {
+    return "unidentified";
   }
   return codes.some((code) => isProcedureResult(code.split("=")[1] ?? ""))
     ? "deciding"
     : "unidentified";
+};
+
+const publicActSchema = v.omit(docketActSchema, ["id", "withheld"]);
+
+/**
+ * Whether a published act may be the ruling that decided its case, by its own
+ * record: a first-numbered judgment or order of the Court of Justice that no
+ * code or form shows to be beside the ruling. A remedy on its docket that is
+ * linked to no ruling may then be against it.
+ */
+export const mayBeDecidingRuling = (metadata: unknown): boolean => {
+  const act = v.safeParse(publicActSchema, metadata);
+  if (!act.success) {
+    return false;
+  }
+  const read = readCaseLawCelex(act.output.celex);
+  return (
+    read.type === "read" &&
+    read.court === "C" &&
+    read.isFirstAct &&
+    (read.document === "J" || read.document === "O") &&
+    noticeStateOf(act.output, read.document) !== "ancillary"
+  );
 };
 
 /** The versions of one act as one state: its published, read notices agree. */
@@ -109,7 +132,7 @@ const actStateOf = (
   return states.size === 1 && state !== undefined ? state : "unidentified";
 };
 
-const unlinked = (reason: UnlinkedReason): DecidingRuling => ({
+const unlinked = (reason: RemedyUnlinkedReason): DecidingRuling => ({
   type: "unlinked",
   reason,
 });

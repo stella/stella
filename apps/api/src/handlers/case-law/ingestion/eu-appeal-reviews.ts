@@ -9,7 +9,12 @@ import type { EcjNoticeFacts } from "@stll/case-law-parsers/eu-ecj-notice";
 import { isNoticeOfWork } from "@/api/lib/case-law/notice-modified-at";
 import { logger } from "@/api/lib/observability/logger";
 
-import { type CelexRefusal, DASH, readCaseLawCelex } from "./eu-case-number";
+import {
+  type CelexRefusal,
+  DASH,
+  readCaseLawCelex,
+  readEuDocket,
+} from "./eu-case-number";
 import {
   euReviewerFacts,
   isAncillaryByForm,
@@ -231,7 +236,7 @@ const REVIEWING_DOCUMENTS = new Set(["J", "O", "T"]);
 const REVIEWED_DOCUMENTS = new Set(["J", "O"]);
 
 const GENERAL_COURT_DOCKET = new RegExp(
-  String.raw`\bT\s*${DASH}\s*0*(?<number>\d{1,4})\s*\/\s*(?<year>\d{2})\b`,
+  String.raw`\bT\s*${DASH}\s*(?<number>\d+)\s*\/\s*(?<year>\d{4}|\d{2})\b`,
   "giu",
 );
 const GENERAL_COURT_ECLI =
@@ -300,19 +305,18 @@ const relationTargets = (reviewRelations: Notice["reviewRelations"]) => {
 
 /**
  * The one ruling a review's notice title names, or undefined when the title
- * names none or several. It is identified by the ECLI printed with its
- * docket, else by the docket: an ECLI elsewhere in the title may be another
- * ruling's.
+ * names none, several, or one the General Court's register cannot hold. It
+ * is identified by the ECLI printed with its docket, else by the docket: an
+ * ECLI elsewhere in the title may be another ruling's.
  */
 const titleTarget = (title: readonly string[]) => {
   const text = title.join("\n");
   const dockets = new Set(
-    [...text.matchAll(GENERAL_COURT_DOCKET)].flatMap(({ groups }) => {
-      const number = groups?.["number"];
-      const year = groups?.["year"];
-      return number === undefined || year === undefined
-        ? []
-        : [`T-${number}/${year}`];
+    Array.from(text.matchAll(GENERAL_COURT_DOCKET), ({ groups }) => {
+      const read = readEuDocket(
+        `T-${groups?.["number"] ?? ""}/${groups?.["year"] ?? ""}`,
+      );
+      return read.type === "refused" ? undefined : read.docket;
     }),
   );
   const eclis = new Set(
@@ -397,7 +401,7 @@ export const planEuReviews = ({
   if (remedy !== undefined) {
     return [remedy];
   }
-  if (isAncillaryByForm([...caseIdentifier, ...noticeTitle], own)) {
+  if (isAncillaryByForm({ caseIdentifier, noticeTitle }, own)) {
     return [];
   }
   const targets = relationTargets(reviewRelations);

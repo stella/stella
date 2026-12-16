@@ -16,8 +16,11 @@ export const REVIEW_COLUMN_GRANTS_BY_RELATION = {
   },
 } as const;
 
-// Declared ahead of its grant, which a later release adds with the read.
+// Declared ahead of their grants, which a later release adds with the reads.
 export const REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION = {
+  case_law_decision_reviews: {
+    unlinked_reason: "permitted",
+  },
   case_law_published_decisions: {
     review_extraction_version: "permitted",
   },

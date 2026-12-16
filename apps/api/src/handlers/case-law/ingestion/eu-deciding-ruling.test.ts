@@ -1,14 +1,16 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { RemedyUnlinkedReason } from "@stll/api-contract/case-law-reviews";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   decidingRulingOf,
   type DocketAct,
-  type UnlinkedReason,
+  mayBeDecidingRuling,
 } from "./eu-deciding-ruling";
 
+/** An act whose title prints its docket with no form beside it. */
 const act = (
   celex: string,
   codes: readonly string[] | null,
@@ -18,14 +20,15 @@ const act = (
   celex,
   withheld: false,
   procedureType: codes === null ? null : codes.map((code) => ({ code })),
-  caseIdentifier: null,
+  caseIdentifier: [],
+  noticeTitle: ["Order of the Court.#Case C-180/16 P."],
   ...rest,
 });
 const linked = (celex: string) => ({
   type: "linked" as const,
   decisionId: `id-${celex}`,
 });
-const unlinked = (reason: UnlinkedReason) => ({
+const unlinked = (reason: RemedyUnlinkedReason) => ({
   type: "unlinked" as const,
   reason,
 });
@@ -40,10 +43,16 @@ test("an order beside the ruling is never the ruling", () => {
     act(ORDER, ["ANNU", "SANC", "PVOI", "RECT"]),
     act(ORDER, ["PVOI", "REVI=RI"]),
     act(ORDER, ["PVOI", "OMST=RF"]),
-    // The own docket's form excludes an order whatever result it records.
-    ...["P-DEP", "P(R)", "P (I)", "P-REC", "P-REV", "P-INT", "P TO"].map(
-      (form) =>
+    // The own docket's form excludes an order whatever result it records,
+    // and whichever of the two fields prints it.
+    ...["P-DEP", "P(R)", "P (I)", "P-REC", "P-REV", "P-INT", "P TO"].flatMap(
+      (form) => [
         act(ORDER, ["PVOI=RF"], { caseIdentifier: [`Case C-180/16 ${form}`] }),
+        act(ORDER, ["PVOI=RF"], {
+          caseIdentifier: [],
+          noticeTitle: [`Order of the Court.#Case C-180/16 ${form}.`],
+        }),
+      ],
     ),
   ];
   for (const order of ancillary) {
@@ -76,6 +85,8 @@ test("a judgment decides its case by its codes, an order only with a recorded re
     act(ORDER, ["PVOI=RF", "TAXE"]),
     act(ORDER, []),
     act(ORDER, null),
+    // No field that could print a form was read.
+    act(ORDER, ["PVOI=RF"], { caseIdentifier: [], noticeTitle: [] }),
     act(JUDGMENT, ["PREJ", "TAXE"]),
     act(JUDGMENT, []),
     act(JUDGMENT, null),
@@ -101,6 +112,35 @@ test("a judgment held back keeps the remedy unlinked, even beside an order with 
   expect(decidingRulingOf([])).toEqual(unlinked("deciding_ruling_absent"));
 });
 
+test("a ruling may be the one a remedy is against unless its record shows it beside the ruling", () => {
+  const metadataOf = ({ id: _id, withheld: _withheld, ...facts }: DocketAct) =>
+    facts;
+  for (const possible of [
+    act(JUDGMENT, DECIDED),
+    act(JUDGMENT, null),
+    act(ORDER, ["PVOI=RF"]),
+    act(ORDER, ["PREJ"]),
+  ]) {
+    expect(mayBeDecidingRuling(metadataOf(possible))).toBe(true);
+  }
+  // A record that states only its number is one whose notice was not read.
+  expect(mayBeDecidingRuling({ celex: JUDGMENT })).toBe(true);
+  for (const beside of [
+    act(ORDER, ["PVOI", "RECT"]),
+    act(ORDER, ["PVOI=RF"], { noticeTitle: ["Case C-180/16 P-DEP"] }),
+    // A numbered act, an opinion, a corrigendum, another court's judgment.
+    act("62016CO0180(01)", ["PVOI=RF"]),
+    act("62016CC0180", ["PVOI=RF"]),
+    act("62016CJ0180R(01)", ["PVOI=RF"]),
+    act("62016TJ0180", ["PVOI=RF"]),
+  ]) {
+    expect(mayBeDecidingRuling(metadataOf(beside))).toBe(false);
+  }
+  for (const unread of [null, {}, { celex: 1 }, { celex: "invalid" }]) {
+    expect(mayBeDecidingRuling(unread)).toBe(false);
+  }
+});
+
 test("versions of one ruling are one ruling, read where its notice was", () => {
   const version = (id: string, rest: Partial<DocketAct> = {}) =>
     act(JUDGMENT, DECIDED, { id, ...rest });
@@ -121,6 +161,9 @@ test("versions of one ruling are one ruling, read where its notice was", () => {
 });
 
 test("generated: a remedy links only a published act whose own codes decide the case, whatever order its docket is read in", () => {
+  const labels = fc.array(fc.constantFrom("C-180/16 P", "C-180/16 P-DEP"), {
+    maxLength: 1,
+  });
   const acts = fc.array(
     fc.record({
       id: fc.uuid(),
@@ -134,11 +177,8 @@ test("generated: a remedy links only a published act whose own codes decide the 
           { maxLength: 3 },
         ),
       ),
-      caseIdentifier: fc.option(
-        fc.array(fc.constantFrom("C-180/16 P", "C-180/16 P-DEP"), {
-          maxLength: 1,
-        }),
-      ),
+      caseIdentifier: labels,
+      noticeTitle: labels,
     }),
     { maxLength: 4 },
   );
@@ -152,7 +192,8 @@ test("generated: a remedy links only a published act whose own codes decide the 
       }
       const target = docket.find(({ id }) => id === read.decisionId);
       expect(target?.withheld).toBe(false);
-      for (const { celex, withheld, procedureType, caseIdentifier } of docket) {
+      for (const version of docket) {
+        const { celex, withheld, procedureType } = version;
         if (celex !== target?.celex || withheld || procedureType === null) {
           continue;
         }
@@ -162,7 +203,9 @@ test("generated: a remedy links only a published act whose own codes decide the 
         expect(codes).not.toContain("TAXE");
         if (celex === ORDER) {
           expect(codes).toContain("PVOI=RF");
-          expect(caseIdentifier ?? []).not.toContain("C-180/16 P-DEP");
+          const printed = [...version.caseIdentifier, ...version.noticeTitle];
+          expect(printed).not.toBeEmpty();
+          expect(printed).not.toContain("C-180/16 P-DEP");
         }
       }
     }),

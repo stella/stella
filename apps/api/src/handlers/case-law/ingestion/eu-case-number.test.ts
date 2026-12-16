@@ -27,6 +27,7 @@ test("every document form maps to its court's register", () => {
     // An act numbered beside the first, and a corrigendum.
     ["62014FO0049(01)", "F-49/14"],
     ["62019CJ0311R(01)", "C-311/19"],
+    ["62018CO0577(01)R(01)", "C-577/18"],
     // Third-party proceedings, seizure orders, opinions on agreements.
     ["62019TT0012", "T-12/19"],
     ["62020CS0003", "C-3/20"],
@@ -49,6 +50,8 @@ test("a CELEX number that names no case is refused by its reason, never answered
     "62013fo0060",
     "62013XO0060",
     "62013CJ0060R",
+    "62013CJ0060(01)R",
+    "62013CJ0060R(01)(01)",
     "62013CJ0060 ",
     "62013CJ0060_SUM",
   ]) {
@@ -76,15 +79,22 @@ test("a CELEX number that names no case is refused by its reason, never answered
   }
 });
 
-test("a corrigendum says so beside the act it corrects", () => {
-  expect(readCaseLawCelex("62019CJ0311R(01)")).toMatchObject({
-    court: "C",
-    document: "J",
-    corrigendum: true,
-  });
-  expect(readCaseLawCelex("62019CJ0311(01)")).toMatchObject({
-    corrigendum: false,
-  });
+test("a corrigendum says so beside the act it corrects, and only an unnumbered act is the first", () => {
+  for (const [celex, corrigendum, isFirstAct] of [
+    ["62019CJ0311", false, true],
+    ["62019CJ0311(01)", false, false],
+    ["62019CJ0311R(01)", true, false],
+    ["62019CJ0311(01)R(01)", true, false],
+  ] as const) {
+    expect(readCaseLawCelex(celex)).toEqual({
+      type: "read",
+      court: "C",
+      document: "J",
+      corrigendum,
+      isFirstAct,
+      docket: "C-311/19",
+    });
+  }
 });
 
 test("a docket reads the same in any case, padding or dash, and one without its letter only where the year names the court", () => {
@@ -93,11 +103,13 @@ test("a docket reads the same in any case, padding or dash, and one without its 
     ["C-0042/21 P-DEP", "C-42/21 P-DEP"],
     ["t‑0814/17", "T-814/17"],
     ["C – 42/21", "C-42/21"],
-    ["C-42/2021", "C-42/2021"],
+    ["C-42/2021", "C-42/21"],
+    ["C-42/2021 P-DEP", "C-42/21 P-DEP"],
     ["0214/85", "C-214/85"],
     ["214/85", "C-214/85"],
     ["1/54", "C-1/54"],
-    ["214/1985", "C-214/1985"],
+    ["214/1985", "C-214/85"],
+    ["C-214/1985", "C-214/85"],
     ["360/88 - REV", "C-360/88 - REV"],
   ] as const) {
     expect({ text, read: readEuDocket(text) }).toEqual({
@@ -118,6 +130,76 @@ test("a docket reads the same in any case, padding or dash, and one without its 
       read: refused("not_a_docket"),
     });
   }
+  // A case number no case has, a year its court registered none in.
+  for (const text of [
+    "C-0/21",
+    "C-0000/21",
+    "0/85",
+    "C-12345/21",
+    "C-42/1952",
+    "T-42/88",
+    "F-42/04",
+    "F-42/2017",
+  ]) {
+    expect({ text, read: readEuDocket(text) }).toEqual({
+      text,
+      read: refused("impossible"),
+    });
+  }
+});
+
+test("generated: docket, CELEX number and docket again are one fixed point, and both readers refuse the same cases", () => {
+  // What the courts' registers hold, stated apart from the reader.
+  const opened = { C: 1953, T: 1989, F: 2005 } as const;
+  const closed = { C: 2052, T: 2052, F: 2016 } as const;
+  let accepted = 0;
+  assertProperty(
+    "generated: docket, CELEX number and docket again are one fixed point, and both readers refuse the same cases",
+    fc.property(
+      fc.constantFrom("C" as const, "T" as const, "F" as const),
+      // The hundred years two digits tell apart.
+      fc.integer({ min: 1953, max: 2052 }),
+      fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 9999 })),
+      fc.record({
+        letter: fc.constantFrom("upper", "lower", "none"),
+        dash: fc.constantFrom("-", "‑", "–", " − "),
+        zeros: fc.integer({ min: 0, max: 3 }),
+        fullYear: fc.boolean(),
+      }),
+      fc.constantFrom("", "(01)", "R(01)", "(01)R(02)"),
+      (court, year, number, spelling, suffix) => {
+        const registered =
+          number > 0 && year >= opened[court] && year <= closed[court];
+        const letterless = spelling.letter === "none" && court === "C";
+        const letter =
+          spelling.letter === "lower" ? court.toLowerCase() : court;
+        const text = [
+          letterless ? "" : `${letter}${spelling.dash}`,
+          "0".repeat(spelling.zeros),
+          String(number),
+          "/",
+          spelling.fullYear ? String(year) : String(year).slice(2),
+        ].join("");
+        const celex = `6${String(year)}${court}J${String(number).padStart(4, "0")}${suffix}`;
+        const read = readEuDocket(text);
+        if (letterless && year > 1988) {
+          expect(read).toEqual(refused("court_unstated"));
+          return;
+        }
+        if (!registered) {
+          expect(read).toEqual(refused("impossible"));
+          expect(celexToCaseNumber(celex)).toEqual(refused("impossible"));
+          return;
+        }
+        accepted += 1;
+        const own = `${court}-${String(number)}/${String(year).slice(2)}`;
+        expect(read).toEqual(docket(own));
+        expect(celexToCaseNumber(celex)).toEqual(docket(own));
+        expect(readEuDocket(own)).toEqual(docket(own));
+      },
+    ),
+  );
+  expect(accepted).toBeGreaterThan(0);
 });
 
 test("generated: a CELEX number and every label of its docket read as one docket", () => {

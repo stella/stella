@@ -43,15 +43,16 @@ const remedyRowSchema = v.object({
   reviewer_celex: v.nullable(v.string()),
   reviewed_case_number: v.string(),
   reviewed_decision_id: v.nullable(v.string()),
+  unlinked_reason: v.nullable(v.string()),
   acts: v.array(docketActSchema),
 });
 
 /**
  * Every remedy against a Court of Justice ruling whose link this write
- * changes, with its new target: among those the decision brings, those linked
- * to it, and those on its docket, present or previous. Each settles on the
- * ruling that decided the case, or stays unlinked for a typed reason
- * (`eu-deciding-ruling.ts`).
+ * changes, with its new target or the reason it has none: among those the
+ * decision brings, those linked to it, and those on its docket, present or
+ * previous. Each settles on the ruling that decided the case, or stays
+ * unlinked for a typed reason (`eu-deciding-ruling.ts`).
  *
  * A ruling from before 1989 is stored as its publisher printed it, `120/78`
  * or `C-120/78`, and a remedy always keys its docket with the letter, so a
@@ -67,7 +68,7 @@ const resettledRemedies = async (
 ) => {
   const onDocket = (docketFamilyKey: SQL) => sql`
       SELECT review.reviewing_decision_id, review.reviewed_court, review.reviewed_case_number,
-        review.reviewed_docket_family_key, review.reviewed_decision_id
+        review.reviewed_docket_family_key, review.reviewed_decision_id, review.unlinked_reason
       FROM ${caseLawDecisionReviews} review
       WHERE review.reviewed_court = ${COURT_OF_JUSTICE}
         AND ${docketFamilyKey}`;
@@ -89,14 +90,15 @@ const resettledRemedies = async (
           'c-' || ${previousIdentity?.docketFamilyKey ?? null}::text)`)}
     )
     SELECT review.reviewing_decision_id, reviewer.metadata->>'celex' AS reviewer_celex,
-      review.reviewed_case_number, review.reviewed_decision_id,
+      review.reviewed_case_number, review.reviewed_decision_id, review.unlinked_reason,
       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
           'id', act.id,
           'celex', act.metadata->>'celex',
           'withheld', act.redacted_at IS NOT NULL
             OR jsonb_extract_path_text(act.metadata, '_stellaPartialObservation', 'isListingOnly') IS NOT DISTINCT FROM 'true',
           'procedureType', act.metadata->'procedureType',
-          'caseIdentifier', act.metadata->'caseIdentifier')), '[]'::jsonb)
+          'caseIdentifier', act.metadata->'caseIdentifier',
+          'noticeTitle', act.metadata->'noticeTitle')), '[]'::jsonb)
         FROM ${caseLawDecisions} act
         WHERE act.country = 'EU'
           AND act.court = review.reviewed_court
@@ -120,14 +122,18 @@ const resettledRemedies = async (
         reason: ruling.reason,
       });
     }
-    const target = ruling.type === "linked" ? ruling.decisionId : null;
-    return target === remedy.reviewed_decision_id
+    const settled =
+      ruling.type === "linked"
+        ? { target: ruling.decisionId, unlinkedReason: null }
+        : { target: null, unlinkedReason: ruling.reason };
+    return settled.target === remedy.reviewed_decision_id &&
+      settled.unlinkedReason === remedy.unlinked_reason
       ? []
       : [
           {
             reviewingDecisionId: remedy.reviewing_decision_id,
             reviewedCaseNumber: remedy.reviewed_case_number,
-            target,
+            ...settled,
           },
         ];
   });
@@ -353,11 +359,14 @@ export const writeDecisionReviews = async (
         await replayRawWrite({
           table: caseLawDecisionReviews,
           alias: "review",
-          values: { reviewedDecisionId: sql`settled.target` },
+          values: {
+            reviewedDecisionId: sql`settled.target`,
+            unlinkedReason: sql`settled."unlinkedReason"`,
+          },
           operation: {
             kind: "update",
             from: sql`jsonb_to_recordset(${JSON.stringify(resettled)}::text::jsonb)
-              AS settled("reviewingDecisionId" uuid, "reviewedCaseNumber" text, target uuid)`,
+              AS settled("reviewingDecisionId" uuid, "reviewedCaseNumber" text, target uuid, "unlinkedReason" text)`,
           },
           predicate: sql`review.reviewing_decision_id = settled."reviewingDecisionId"
             AND review.reviewed_court = ${COURT_OF_JUSTICE}

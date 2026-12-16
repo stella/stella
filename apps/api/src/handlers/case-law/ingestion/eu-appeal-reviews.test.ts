@@ -348,9 +348,21 @@ test("without a relation only a review by its form links, and only the single ru
   expect(
     reviewNotice({ codes: ["REEX", "TAXE"], title: title(named) }),
   ).toEqual([]);
-  // No docket, several dockets, or several ECLIs: nothing to link.
+  // A docket whose year is printed in full is the same docket.
+  expect(
+    reviewNotice({
+      codes: ["REEX"],
+      title: title(named.replace("T-134/25", "T-0134/2025")),
+    }),
+  ).toEqual(reviewNotice({ codes: ["REEX"], title: title(named) }));
+  // No docket, one no register holds, several dockets, or several ECLIs:
+  // nothing to link.
   for (const text of [
     "Review of the judgment of the General Court",
+    "Review (T-0/25, EU:T:2026:35)",
+    "Review (T-134/88)",
+    "Review (T-12345/25)",
+    "Review (T-0/25 and T-134/25, EU:T:2026:35)",
     "Review (T-134/25 and T-135/25, EU:T:2026:35)",
     "Review (T-134/25, EU:T:2026:35, EU:T:2026:36)",
   ]) {

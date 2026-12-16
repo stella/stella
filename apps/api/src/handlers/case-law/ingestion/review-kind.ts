@@ -48,7 +48,7 @@ export const marksOwnDocket = (text: string, own: string, form: RegExp) =>
   [
     ...text.matchAll(
       new RegExp(
-        String.raw`(?:\bC\s*${DASH}\s*|(?<![\p{L}\d\/.]|${DASH}\s*))\d+\/\d{2}(?=${form.source})`,
+        String.raw`(?:\bC\s*${DASH}\s*|(?<![\p{L}\d\/.]|${DASH}\s*))\d+\/(?:19|20)?\d{2}(?=${form.source})`,
         "giu",
       ),
     ),
@@ -56,6 +56,24 @@ export const marksOwnDocket = (text: string, own: string, form: RegExp) =>
     const key = docketKeyOf(match[0]);
     return key !== null && key === docketKeyOf(own);
   });
+
+/**
+ * Where a notice prints the act's own docket with its form: the case
+ * identifier, and the title, whose record ends with the case designation. A
+ * notice may state either alone, so whoever reads a form reads both.
+ */
+export type DocketLabels = {
+  caseIdentifier: readonly string[];
+  noticeTitle: readonly string[];
+};
+const marksOwnDocketIn = (
+  { caseIdentifier, noticeTitle }: DocketLabels,
+  own: string,
+  form: RegExp,
+) =>
+  [...caseIdentifier, ...noticeTitle].some((text) =>
+    marksOwnDocket(text, own, form),
+  );
 
 /**
  * An act beside the ruling on its docket, by the form its own docket is
@@ -68,8 +86,8 @@ const ANCILLARY_FORM = new RegExp(
   String.raw`\s*(?:P|RX(?:${DASH}II)?)?\s*(?:(?:${DASH}\s*|\s)(?:DEP|REC|INT|REV|TO)\b|\(\s*[RI]\s*\))`,
   "u",
 );
-export const isAncillaryByForm = (labels: readonly string[], own: string) =>
-  labels.some((text) => marksOwnDocket(text, own, ANCILLARY_FORM));
+export const isAncillaryByForm = (labels: DocketLabels, own: string) =>
+  marksOwnDocketIn(labels, own, ANCILLARY_FORM);
 
 /** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
 const REVIEW_FORM = new RegExp(
@@ -181,23 +199,14 @@ export type EuReviewerFacts = v.InferOutput<typeof euReviewerFacts>;
  * procedure (`REEX`) or its own docket's form (`RX`). It names the kind of a
  * link the Court's data already made, and makes none.
  */
-const isReviewByForm = ({
-  celex,
-  procedureType,
-  noticeTitle,
-  caseIdentifier,
-}: EuReviewerFacts) => {
-  if (
-    procedureRoles(procedureType.map(({ code }) => code)).roles.has("review")
-  ) {
+const isReviewByForm = (facts: EuReviewerFacts) => {
+  const codes = facts.procedureType.map(({ code }) => code);
+  if (procedureRoles(codes).roles.has("review")) {
     return true;
   }
-  const own = celexToCaseNumber(celex);
+  const own = celexToCaseNumber(facts.celex);
   return (
-    own.type === "docket" &&
-    [...caseIdentifier, ...noticeTitle].some((text) =>
-      marksOwnDocket(text, own.docket, REVIEW_FORM),
-    )
+    own.type === "docket" && marksOwnDocketIn(facts, own.docket, REVIEW_FORM)
   );
 };
 

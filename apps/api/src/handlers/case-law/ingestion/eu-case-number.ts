@@ -20,15 +20,16 @@ const unpadded = (num: string) => num.replace(/^0+(?=\d)/u, "");
 
 /**
  * A case-law CELEX number: sector 6, the year, a two-letter descriptor, the
- * case number in four digits, and the number of an act beside the first or of
- * a corrigendum. The descriptor's first letter names the court (C the Court
- * of Justice, T the General Court, F the Civil Service Tribunal) and its
- * second the document (J judgment, O order, C opinion, T third-party
- * proceedings, …), so every document form of a court maps to that court's
- * register, `62013FO0060` (an order) as much as `62009FJ0100`.
+ * case number in four digits, the number of an act beside the first
+ * (`(01)`), and that of a corrigendum to either (`R(01)`, `(01)R(01)`). The
+ * descriptor's first letter names the court (C the Court of Justice, T the
+ * General Court, F the Civil Service Tribunal) and its second the document
+ * (J judgment, O order, C opinion, T third-party proceedings, …), so every
+ * document form of a court maps to that court's register, `62013FO0060` (an
+ * order) as much as `62009FJ0100`.
  */
 const CASE_LAW_CELEX =
-  /^6(?<year>\d{4})(?<court>[CTF])(?<document>[A-Z])(?<num>\d{4})(?<corrigendum>R(?=\())?(?:\(\d+\))?$/u;
+  /^6(?<year>\d{4})(?<court>[CTF])(?<document>[A-Z])(?<num>\d{4})(?<further>\(\d+\))?(?<corrigendum>R\(\d+\))?$/u;
 
 /**
  * The years a court registered cases in. A docket prints two digits of its
@@ -43,6 +44,14 @@ type EuCourt = keyof typeof REGISTER_YEARS;
 
 const isEuCourt = (letter: string): letter is EuCourt =>
   Object.hasOwn(REGISTER_YEARS, letter);
+
+/** Whether a court's register can hold a case of that year and number. */
+const isRegistrable = (court: EuCourt, year: number, num: string) =>
+  year >= REGISTER_YEARS[court].first &&
+  year <= REGISTER_YEARS[court].last &&
+  // A CELEX number holds four digits, and no case is number 0.
+  /^\d{1,4}$/u.test(num) &&
+  num !== "0";
 
 export type CelexRefusal = {
   type: "refused";
@@ -59,6 +68,8 @@ type CaseLawCelex = {
   /** The descriptor's second letter. */
   document: string;
   corrigendum: boolean;
+  /** The first act of its document on the docket: no `(01)`, no corrigendum. */
+  isFirstAct: boolean;
   /** The docket as the Court prints it today: `C-42/21`. */
   docket: string;
 };
@@ -66,7 +77,7 @@ type CaseLawCelex = {
 export const readCaseLawCelex = (
   celex: string,
 ): CaseLawCelex | CelexRefusal => {
-  const { year, court, document, num, corrigendum } =
+  const { year, court, document, num, further, corrigendum } =
     CASE_LAW_CELEX.exec(celex)?.groups ?? {};
   if (
     year === undefined ||
@@ -77,8 +88,7 @@ export const readCaseLawCelex = (
   ) {
     return { type: "refused", reason: "malformed" };
   }
-  const { first, last } = REGISTER_YEARS[court];
-  if (Number(year) < first || Number(year) > last || num === "0000") {
+  if (!isRegistrable(court, Number(year), unpadded(num))) {
     return { type: "refused", reason: "impossible" };
   }
   return {
@@ -86,6 +96,7 @@ export const readCaseLawCelex = (
     court,
     document,
     corrigendum: corrigendum !== undefined,
+    isFirstAct: further === undefined && corrigendum === undefined,
     // "2024" → "24".
     docket: `${court}-${unpadded(num)}/${year.slice(2)}`,
   };
@@ -105,9 +116,10 @@ type DocketRefusal = {
   type: "refused";
   /**
    * `court_unstated` is a docket without its court's letter from a year when
-   * several courts held cases.
+   * several courts held cases; `impossible` has a docket's form, and a year
+   * or case number its court's register cannot hold.
    */
-  reason: "not_a_docket" | "court_unstated";
+  reason: "not_a_docket" | "court_unstated" | "impossible";
 };
 
 /** A docket's court letter, its case number, its year, and the rest. */
@@ -123,25 +135,39 @@ const EU_DOCKET = new RegExp(
 const LAST_LETTERLESS_YEAR = 1988;
 
 /**
+ * The year a docket's digits name. Two digits name the one year of a hundred
+ * from the Court's first on: `C-214/85` is of 1985, `C-42/21` of 2021.
+ */
+const docketYear = (digits: string) => {
+  if (digits.length === 4) {
+    return Number(digits);
+  }
+  const year = 1900 + Number(digits);
+  return year < REGISTER_YEARS.C.first ? year + 100 : year;
+};
+
+/**
  * An EU docket in the form {@link celexToCaseNumber} gives: a label in lower
  * case, or one that pads the case number, `c-0042/21 P-DEP`, reads as
- * `C-42/21 P-DEP`, and a docket from before the letters, `0214/85`, as
- * `C-214/85`.
+ * `C-42/21 P-DEP`; a year in four digits, `C-214/1985`, and a docket from
+ * before the letters, `0214/85`, both as `C-214/85`.
  */
 export const readEuDocket = (text: string): DocketReading | DocketRefusal => {
-  const { court, num, year, rest } = EU_DOCKET.exec(text)?.groups ?? {};
+  const stated = EU_DOCKET.exec(text)?.groups ?? {};
+  const { num, year, rest } = stated;
   if (num === undefined || year === undefined || rest === undefined) {
     return { type: "refused", reason: "not_a_docket" };
   }
-  if (court !== undefined) {
-    return {
-      type: "docket",
-      docket: `${court.toUpperCase()}-${unpadded(num)}/${year}${rest}`,
-    };
+  const full = docketYear(year);
+  if (stated["court"] === undefined && full > LAST_LETTERLESS_YEAR) {
+    return { type: "refused", reason: "court_unstated" };
   }
-  // Two digits name a year of the last century: no letterless docket is later.
-  const full = year.length === 4 ? Number(year) : 1900 + Number(year);
-  return full >= REGISTER_YEARS.C.first && full <= LAST_LETTERLESS_YEAR
-    ? { type: "docket", docket: `C-${unpadded(num)}/${year}${rest}` }
-    : { type: "refused", reason: "court_unstated" };
+  const court = stated["court"]?.toUpperCase() ?? "C";
+  const number = unpadded(num);
+  return isEuCourt(court) && isRegistrable(court, full, number)
+    ? {
+        type: "docket",
+        docket: `${court}-${number}/${String(full).slice(2)}${rest}`,
+      }
+    : { type: "refused", reason: "impossible" };
 };
