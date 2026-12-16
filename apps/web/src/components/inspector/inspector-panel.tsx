@@ -97,6 +97,17 @@ const isInspectorWorkspaceOrigin = (
   "color" in value &&
   (typeof value.color === "string" || value.color === null);
 
+type DocxActions = ReturnType<typeof useDocxTabEditSession>["docxActionsRef"];
+
+// Callbacks read the editing actions when they run, never a render snapshot,
+// so they depend on the ref itself and reach its contents only through here.
+const docxActionOf = (actions: DocxActions, tabId: string) =>
+  actions.current.get(tabId);
+
+const forgetDocxAction = (actions: DocxActions, tabId: string) => {
+  actions.current.delete(tabId);
+};
+
 export const InspectorPanel = ({
   routeMatterColor,
   workspaceId,
@@ -275,8 +286,7 @@ export const InspectorPanel = ({
 
   const handleCloseTab = useCallback(
     (tabId: string) => {
-      // oxlint-disable-next-line react/memo-dependencies -- docxActionsRef.current read at call time in a load-bearing callback (compiler-bailout component). react-compiler and react-hooks/exhaustive-deps disagree on this ref: exhaustive-deps requires it in the dep array (kept), the compiler flags it as unlistable — suppress the compiler side.
-      const action = docxActionsRef.current.get(tabId);
+      const action = docxActionOf(docxActionsRef, tabId);
       if (editingDocxTabId === tabId && action) {
         action
           .cancel()
@@ -285,7 +295,7 @@ export const InspectorPanel = ({
             if (!cancelled) {
               return undefined;
             }
-            docxActionsRef.current.delete(tabId);
+            forgetDocxAction(docxActionsRef, tabId);
             setEditingDocxTabId((current) =>
               current === tabId ? null : current,
             );
@@ -303,35 +313,40 @@ export const InspectorPanel = ({
       }
 
       if (editingDocxTabId === tabId) {
-        docxActionsRef.current.delete(tabId);
+        forgetDocxAction(docxActionsRef, tabId);
         setEditingDocxTabId(null);
       }
       clearAnonymization(tabId);
       closeTab(tabId, { suggestRevive: true });
     },
-    [closeTab, docxActionsRef.current, editingDocxTabId, setEditingDocxTabId],
+    [closeTab, docxActionsRef, editingDocxTabId, setEditingDocxTabId],
   );
 
   const handleOpenFullView = useCallback(async () => {
-    if (!activeTab || activeTab.type !== "pdf") {
+    // The tab to open is the one active when the person asks, read from the
+    // store rather than captured from this render.
+    const inspector = useInspectorTabsStore.getState();
+    const openingTab = inspector.tabs.find(
+      (tab) => tab.id === inspector.activeId,
+    );
+    if (!openingTab || openingTab.type !== "pdf") {
       return;
     }
     const previousPdfViewer = {
       ...useWorkspaceStore.getState().pdfViewer,
     };
-    const previousMetadataLane = activeTab.metadataLane ?? "closed";
+    const previousMetadataLane = openingTab.metadataLane ?? "closed";
     // Carry the sidepeek's edit-session state into the document
     // route so an unlocked-for-editing tab keeps editing in the
     // fullscreen view. Without this, the user would have to click
     // Edit again on a doc they're already editing.
-    const carryEditing = editingDocxTabId === activeTab.id;
+    const carryEditing = editingDocxTabId === openingTab.id;
     if (carryEditing) {
       // Force-checkpoint any pending edits before tearing down the
       // sidepeek editor. The new fullscreen mount opens a fresh
       // session and downloads the latest checkpoint; without this
       // flush, anything typed inside the debounce window is lost.
-      // oxlint-disable-next-line react/memo-dependencies -- docxActionsRef.current read at call time in a load-bearing callback (compiler-bailout component). react-compiler and react-hooks/exhaustive-deps disagree on this ref: exhaustive-deps requires it in the dep array (kept), the compiler flags it as unlistable — suppress the compiler side.
-      const action = docxActionsRef.current.get(activeTab.id);
+      const action = docxActionOf(docxActionsRef, openingTab.id);
       if (action) {
         try {
           await action.flushPendingChanges();
@@ -351,31 +366,30 @@ export const InspectorPanel = ({
     }
     try {
       const openAnonymizeSidebar =
-        getCachedAnonymization(activeTab.id) !== undefined;
+        getCachedAnonymization(openingTab.id) !== undefined;
       setPdfViewerState({
-        activePropertyId: activeTab.propertyId ?? null,
+        activePropertyId: openingTab.propertyId ?? null,
         pendingAnonymizeEntityId: null,
         scaleOffset: 0,
         sidebar: openAnonymizeSidebar ? "anonymize" : "entity",
       });
-      documentOpenTiming.requested(activeTab.id, "full-view");
-      await openFullView(activeTab, { carryEditing });
+      documentOpenTiming.requested(openingTab.id, "full-view");
+      await openFullView(openingTab, { carryEditing });
       // Switch the surviving tab into "metadata-only" persona only
       // after full-view navigation succeeds; otherwise side peek stays
       // visually intact on rejected or aborted transitions.
       useInspectorTabsStore
         .getState()
-        .setFileMetadataLane(activeTab.id, "expanded");
+        .setFileMetadataLane(openingTab.id, "expanded");
     } catch (error) {
       setPdfViewerState(previousPdfViewer);
       useInspectorTabsStore
         .getState()
-        .setFileMetadataLane(activeTab.id, previousMetadataLane);
+        .setFileMetadataLane(openingTab.id, previousMetadataLane);
       throw error;
     }
   }, [
-    activeTab,
-    docxActionsRef.current,
+    docxActionsRef,
     editingDocxTabId,
     openFullView,
     setEditingDocxTabId,

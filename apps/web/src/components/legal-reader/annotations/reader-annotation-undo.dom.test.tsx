@@ -466,7 +466,8 @@ test("scope commit retires old work and accepts new writes before passive effect
     },
   });
   await act(async () => {
-    await Promise.all([creating, undoing, ...(await next.promise)]);
+    const queued = await next.promise;
+    await Promise.all([creating, undoing, ...queued]);
   });
   expect(a.calls).toHaveLength(1);
   expect(b.calls).toHaveLength(1);

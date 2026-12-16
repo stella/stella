@@ -66,7 +66,7 @@ const runBeforeLoad = async (
   }
   const outcome = await Promise.allSettled([
     Promise.resolve().then(() => beforeLoad(args)),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   if (outcome === null) {

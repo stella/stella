@@ -88,7 +88,7 @@ describe("runLeadingSingleFlight", () => {
 
     const rejection = await Promise.allSettled([
       runLeadingSingleFlight(state, operation),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);

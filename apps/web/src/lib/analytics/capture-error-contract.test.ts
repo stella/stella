@@ -52,7 +52,8 @@ describe("captureError contract", () => {
 });
 
 // Stack presence is a runtime property: every manual capture requires an owner.
-const framelessCaptureContract = (error: unknown) => {
+// Exported so the compiler keeps checking constructions nothing calls.
+export const framelessCaptureContract = (error: unknown) => {
   // @ts-expect-error frameless failures require an explicit stable owner/path key
   captureError(error);
   captureError(error, {
@@ -61,10 +62,9 @@ const framelessCaptureContract = (error: unknown) => {
     scope: { type: "handler", handlerId: "no-owner" },
   });
 };
-void framelessCaptureContract;
 
-const requiredScopeContract = (error: unknown) => {
+// Exported so the compiler keeps checking constructions nothing calls.
+export const requiredScopeContract = (error: unknown) => {
   // @ts-expect-error a key does not declare the owning request or handler scope
   captureError(error, { fingerprintKey: "contract:missing-scope" });
 };
-void requiredScopeContract;

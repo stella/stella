@@ -63,7 +63,7 @@ for (const deploymentEnabled of [false, true]) {
               params: { workspaceId: "matter-a" },
             }),
           ),
-        ]).then(([settlement]) =>
+        ]).then(([settlement]): unknown =>
           settlement.status === "fulfilled" ? undefined : settlement.reason,
         );
         const enabled = deploymentEnabled && status === "enabled";

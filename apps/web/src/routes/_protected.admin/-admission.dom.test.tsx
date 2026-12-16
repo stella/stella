@@ -126,7 +126,7 @@ describe("organization admin admission", () => {
               matches: [{ staticData: {} }],
             }),
           ),
-        ]).then(([settlement]) =>
+        ]).then(([settlement]): unknown =>
           settlement.status === "fulfilled" ? null : settlement.reason,
         );
         if (role === "owner" || role === "admin") {

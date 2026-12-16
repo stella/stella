@@ -369,7 +369,7 @@ describe("session-owned auth queries", () => {
     try {
       const outcome = await Promise.allSettled([
         refreshAuthQueries(queryClient),
-      ]).then(([settlement]) =>
+      ]).then(([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(outcome).toBeInstanceOf(Error);

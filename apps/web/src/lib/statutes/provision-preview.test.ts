@@ -50,7 +50,7 @@ describe("a provision read in one version", () => {
     answerMiss("document_unavailable");
     const error = await Promise.allSettled([
       client().query(provisionInVersionOptions({ anchor, documentId })),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(error).toMatchObject({ status: 404 });
