@@ -89,7 +89,7 @@
     "apps/web/src/features/case-law/research/add-question-column.tsx": 1,
     "apps/web/src/features/chat/components/chat-title-rename.tsx": 1,
     "apps/web/src/features/chat/source-chips.tsx": 1,
-    "apps/web/src/features/knowledge/playbook-editor/position-editor.tsx": 1,
+    "apps/web/src/features/knowledge/playbook-editor/position-sources-row.tsx": 1,
     "apps/web/src/features/knowledge/views/knowledge-landing-view.tsx": 1,
     "apps/web/src/features/knowledge/views/playbooks/playbooks-page-view.tsx": 4,
     "apps/web/src/features/knowledge/views/templates/template-list-view.tsx": 1,

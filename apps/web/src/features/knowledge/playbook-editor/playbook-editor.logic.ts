@@ -355,8 +355,8 @@ export const toPositionSourceLookup = (
 
 /**
  * The sources of one position that this reader can open, in stored order.
- * A source the reader cannot open is left out entirely, with no placeholder
- * or count, so the page does not reveal that it exists.
+ * A source the reader cannot open has no name here; it still counts in the
+ * position's `sources`, which the editor shows as a number to every reader.
  */
 export const resolvePositionSources = (
   position: Position,
@@ -374,8 +374,8 @@ export const resolvePositionSources = (
 
 /**
  * Whether any position has a source this reader can open. Sources the reader
- * cannot open do not count: showing a notice because of one would reveal
- * that it exists.
+ * cannot open do not count: the notice is about document names, and the page
+ * shows this reader no name for them.
  */
 export const hasResolvedPositionSources = (
   positions: readonly Position[],
