@@ -14,8 +14,8 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { Decision } from "@/features/case-law/components/decision-cells";
+import { keysOf } from "@/lib/arrays";
 import type { QueryView } from "@/lib/query-view.logic";
-import { keysOf } from "@/lib/record-keys";
 import type {
   JustificationContent,
   WorkspaceFieldContent,

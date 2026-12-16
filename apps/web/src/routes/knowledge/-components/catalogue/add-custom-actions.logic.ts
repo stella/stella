@@ -1,4 +1,4 @@
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 
 type AddCustomPermissions = {
   /** Admin or owner: may add organization-wide connectors. */

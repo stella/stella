@@ -3,7 +3,7 @@ import * as v from "valibot";
 import { knowledgeItemLinkSchema } from "@stll/api-contract/domain-schemas";
 
 import type { TranslationKey } from "@/i18n/types";
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 import { routeSearchSchema } from "@/route-search-params";
 
 /**

@@ -1,6 +1,6 @@
 import type { useTranslations } from "use-intl";
 
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 import type { FlowStep } from "@/routes/knowledge/-components/flow-types";
 
 // Client-side starter presets shown as "start from an example" cards on the

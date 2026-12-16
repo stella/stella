@@ -16,7 +16,7 @@ import type {
   VerificationRun,
 } from "@/features/avt/wire";
 import type { TranslationKey } from "@/i18n/types";
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 
 export type {
   ClaimReview,

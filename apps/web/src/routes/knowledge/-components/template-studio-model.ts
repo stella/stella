@@ -12,8 +12,7 @@ import {
   isLookupRegistry,
 } from "@/components/templates/template-field-manifest";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
-import { optionalArray } from "@/lib/arrays";
-import { keysOf } from "@/lib/record-keys";
+import { keysOf, optionalArray } from "@/lib/arrays";
 import { includesValue } from "@/lib/utils";
 import {
   defaultStudioField,

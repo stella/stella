@@ -20,7 +20,7 @@ import {
   followStorageOwner,
   userScopedStateStorage,
 } from "@/lib/account/user-scoped-storage";
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 import type { WorkspaceEntity } from "@/lib/types";
 import { usePortraitRevealStore } from "@/lib/workspaces/portrait-reveal-store";
 import { viewsQueryWorkspaceId } from "@/lib/workspaces/queries/views.logic";

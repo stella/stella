@@ -6,7 +6,7 @@ import type {
 } from "@/features/case-law/queries/citations";
 import type { TranslationKey } from "@/i18n/types";
 import type { api } from "@/lib/api";
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 
 type CitationsGet = ReturnType<typeof api.case.decisions>["citations"]["get"];
 

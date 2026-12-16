@@ -1,4 +1,4 @@
-import { keysOf } from "@/lib/record-keys";
+import { keysOf } from "@/lib/arrays";
 /** The label of each kind filter's pill, in the order the pills show them. */
 export const TOOLS_CATALOGUE_KIND_LABEL_KEYS = {
   all: "common.all",
