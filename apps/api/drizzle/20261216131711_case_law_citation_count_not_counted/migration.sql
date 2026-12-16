@@ -8,4 +8,5 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- `stored-citation-count.ts`, which names the uncounted case.
 -- squawk-ignore ban-drop-not-null
 ALTER TABLE "case_law_decisions" ALTER COLUMN "citation_count" DROP NOT NULL;--> statement-breakpoint
+-- squawk-ignore ban-drop-default -- an old release inserting during the rollout gets NULL, which readers treat as uncounted
 ALTER TABLE "case_law_decisions" ALTER COLUMN "citation_count" DROP DEFAULT;
