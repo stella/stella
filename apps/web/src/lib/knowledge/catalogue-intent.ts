@@ -2,6 +2,8 @@ import * as v from "valibot";
 
 import { knowledgeItemLinkSchema } from "@stll/api-contract/domain-schemas";
 
+import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/record-keys";
 import { routeSearchSchema } from "@/route-search-params";
 
 /**
@@ -10,9 +12,15 @@ import { routeSearchSchema } from "@/route-search-params";
  * set: anything else is dropped, and the item it names is the page's own
  * template, resolved against the catalogue, never a value from the query.
  */
-const TEMPLATE_INTENTS = ["use", "add", "download"] as const;
+export const TEMPLATE_INTENT_TITLE_KEYS = {
+  use: "knowledge.catalogue.confirmUseTitle",
+  add: "knowledge.catalogue.confirmAddTitle",
+  download: "knowledge.catalogue.confirmDownloadTitle",
+} as const satisfies Record<string, TranslationKey>;
 
-export type TemplateIntent = (typeof TEMPLATE_INTENTS)[number];
+export type TemplateIntent = keyof typeof TEMPLATE_INTENT_TITLE_KEYS;
+
+const TEMPLATE_INTENTS = keysOf(TEMPLATE_INTENT_TITLE_KEYS);
 
 export const templateIntentSearchSchema = routeSearchSchema({
   intent: v.fallback(v.optional(v.picklist(TEMPLATE_INTENTS)), undefined),

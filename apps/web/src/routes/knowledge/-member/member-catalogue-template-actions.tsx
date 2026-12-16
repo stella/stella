@@ -22,7 +22,10 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import type { TemplateIntent } from "@/lib/knowledge/catalogue-intent";
+import {
+  TEMPLATE_INTENT_TITLE_KEYS,
+  type TemplateIntent,
+} from "@/lib/knowledge/catalogue-intent";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -39,12 +42,6 @@ type MemberCatalogueTemplateActionsProps = {
   /** Drops the act from the page's query once it is confirmed or cancelled. */
   onIntentSettled: () => void;
 };
-
-const CONFIRM_TITLE_KEY = {
-  use: "knowledge.catalogue.confirmUseTitle",
-  add: "knowledge.catalogue.confirmAddTitle",
-  download: "knowledge.catalogue.confirmDownloadTitle",
-} as const satisfies Record<TemplateIntent, string>;
 
 /**
  * A member's actions on a catalogue template. Each one is confirmed first,
@@ -193,7 +190,7 @@ export const MemberCatalogueTemplateActions = ({
             <DialogTitle>
               {confirming === null
                 ? ""
-                : t(CONFIRM_TITLE_KEY[confirming], {
+                : t(TEMPLATE_INTENT_TITLE_KEYS[confirming], {
                     name: templateName,
                     organization: organizationName,
                   })}

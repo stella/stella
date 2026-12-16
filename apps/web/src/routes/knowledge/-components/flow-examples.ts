@@ -1,18 +1,12 @@
 import type { useTranslations } from "use-intl";
 
+import { keysOf } from "@/lib/record-keys";
 import type { FlowStep } from "@/routes/knowledge/-components/flow-types";
 
 // Client-side starter presets shown as "start from an example" cards on the
 // empty workflows list. Each preset is a function of the translator so the
 // prefilled draft (name, description, step prompts) lands in the viewer's
 // language instead of being hardcoded to English.
-
-export const FLOW_EXAMPLE_KEYS = [
-  "nda-intake",
-  "due-diligence",
-  "document-summary",
-] as const;
-export type FlowExampleKey = (typeof FLOW_EXAMPLE_KEYS)[number];
 
 export type FlowExample = {
   name: string;
@@ -90,7 +84,10 @@ const FLOW_EXAMPLE_BUILDERS = {
   "nda-intake": ndaIntakeExample,
   "due-diligence": dueDiligenceExample,
   "document-summary": documentSummaryExample,
-} as const satisfies Record<FlowExampleKey, (t: Translate) => FlowExample>;
+} as const satisfies Record<string, (t: Translate) => FlowExample>;
+
+export type FlowExampleKey = keyof typeof FLOW_EXAMPLE_BUILDERS;
+export const FLOW_EXAMPLE_KEYS = keysOf(FLOW_EXAMPLE_BUILDERS);
 
 export const buildFlowExample = (
   key: FlowExampleKey,

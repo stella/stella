@@ -347,7 +347,10 @@ test("a bounded linking read preserves the continuation instead of reporting com
   expect(result.nextCursor).toBe(`page-${calls}`);
 });
 
-for (const retryMode of ["default", "disabled"] as const) {
+for (const { retryMode, createClient } of [
+  { retryMode: "default", createClient: () => new QueryClient() },
+  { retryMode: "disabled", createClient: newQueryClient },
+]) {
   test(`restarts provision pagination after a generation conflict with ${retryMode} retries`, async () => {
     const cursors: (string | null)[] = [];
     globalThis.fetch = Object.assign(
@@ -394,8 +397,7 @@ for (const retryMode of ["default", "disabled"] as const) {
       { preconnect: previousFetch.preconnect },
     );
 
-    const queryClient =
-      retryMode === "default" ? new QueryClient() : newQueryClient();
+    const queryClient = createClient();
     const observer = new InfiniteQueryObserver(
       queryClient,
       decisionProvisionsInfiniteOptions("019ffba6-1445-7000-bd47-9268acb7ba92"),

@@ -20,6 +20,7 @@ import {
   followStorageOwner,
   userScopedStateStorage,
 } from "@/lib/account/user-scoped-storage";
+import { keysOf } from "@/lib/record-keys";
 import type { WorkspaceEntity } from "@/lib/types";
 import { usePortraitRevealStore } from "@/lib/workspaces/portrait-reveal-store";
 import { viewsQueryWorkspaceId } from "@/lib/workspaces/queries/views.logic";
@@ -156,16 +157,6 @@ export const EMPTY_TABLE_VIEW_RECORDS = {
   preservableRowIds: {},
   find: {},
 } satisfies Record<TableViewRecordKey, TableViewRecord<never>>;
-
-const keysOf = <K extends string>(record: Record<K, unknown>): K[] => {
-  const keys: K[] = [];
-  for (const key in record) {
-    if (Object.hasOwn(record, key)) {
-      keys.push(key);
-    }
-  }
-  return keys;
-};
 
 export const TABLE_VIEW_RECORD_KEYS = keysOf(EMPTY_TABLE_VIEW_RECORDS);
 

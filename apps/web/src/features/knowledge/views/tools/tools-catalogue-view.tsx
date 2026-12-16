@@ -32,7 +32,10 @@ import {
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
 import { McpIcon } from "@/components/mcp-icon";
-import { TOOLS_CATALOGUE_KIND_LABEL_KEYS } from "@/features/knowledge/views/tools/tools-catalogue-kinds.logic";
+import {
+  TOOLS_CATALOGUE_KIND_LABEL_KEYS,
+  TOOLS_CATALOGUE_KINDS,
+} from "@/features/knowledge/views/tools/tools-catalogue-kinds.logic";
 import { filterToolsCatalogueEntries } from "@/features/knowledge/views/tools/tools-catalogue-search.logic";
 import type {
   KnowledgeTool,
@@ -42,9 +45,7 @@ import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 
-const FILTERS = ["all", "skill", "mcp"] as const;
-
-export type ToolsCatalogueKind = (typeof FILTERS)[number];
+export type ToolsCatalogueKind = (typeof TOOLS_CATALOGUE_KINDS)[number];
 
 const KIND_LABEL_KEY = TOOLS_CATALOGUE_KIND_LABEL_KEYS satisfies Record<
   ToolsCatalogueKind,
@@ -333,7 +334,7 @@ export const ToolsCatalogueView = <TTool extends KnowledgeTool>({
       )}
 
       <div className="flex items-center gap-1.5">
-        {FILTERS.map((option) => (
+        {TOOLS_CATALOGUE_KINDS.map((option) => (
           <Button
             aria-pressed={filter === option}
             key={option}

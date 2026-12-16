@@ -7,9 +7,13 @@ import { isFieldPath } from "@stll/template-conditions";
 import { slugify as slugifyText } from "@stll/text-normalize";
 
 import { DATE_FORMAT_STYLES } from "@/components/templates/template-date-format";
-import { isLookupRegistry } from "@/components/templates/template-field-manifest";
+import {
+  isInputType,
+  isLookupRegistry,
+} from "@/components/templates/template-field-manifest";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
 import { optionalArray } from "@/lib/arrays";
+import { keysOf } from "@/lib/record-keys";
 import { includesValue } from "@/lib/utils";
 import {
   defaultStudioField,
@@ -25,19 +29,6 @@ import {
   templateValueSourcePatch,
 } from "@/routes/knowledge/-components/template-value-source";
 // ── Manifest <-> state ───────────────────────────────────
-
-const INPUT_TYPE_VALUES = [
-  "text",
-  "number",
-  "boolean",
-  "date",
-  "select",
-] as const;
-
-export const isInputType = (
-  value: string,
-): value is TemplateEditableField["inputType"] =>
-  INPUT_TYPE_VALUES.some((type) => type === value);
 
 /** Words kept from a selection when deriving a field path. */
 const WORDS_IN_FIELD_PATH = 4;
@@ -94,6 +85,23 @@ export const fieldHasLoopBounds = (field: StudioField): boolean =>
   field.validation?.minItems !== undefined ||
   field.validation?.maxItems !== undefined;
 
+type ValidationBound = {
+  [K in keyof FieldValidation]-?: NonNullable<FieldValidation[K]> extends number
+    ? K
+    : never;
+}[keyof FieldValidation];
+
+const VALIDATION_BOUNDS = {
+  minLength: parseBound,
+  maxLength: parseBound,
+  min: parseBound,
+  max: parseBound,
+  minItems: parseBound,
+  maxItems: parseBound,
+} satisfies Record<ValidationBound, typeof parseBound>;
+
+const VALIDATION_BOUND_KEYS = keysOf(VALIDATION_BOUNDS);
+
 /** Parse the full persisted `validation` record verbatim so scalar rules the
  *  Studio UI does not surface (required/minLength/maxLength/min/max/pattern,
  *  authored via prepare/suggest/import) round-trip through a Studio save
@@ -109,24 +117,13 @@ const parseValidation = (raw: unknown): FieldValidation | undefined => {
   if (typeof raw["pattern"] === "string") {
     validation.pattern = raw["pattern"];
   }
-  const numericKeys = [
-    "minLength",
-    "maxLength",
-    "min",
-    "max",
-    "minItems",
-    "maxItems",
-  ] as const;
-  const numericBounds = new Map<(typeof numericKeys)[number], number>();
-  for (const key of numericKeys) {
-    const bound = parseBound(raw[key]);
-    if (bound !== undefined) {
-      numericBounds.set(key, bound);
-    }
-  }
+  const bounds = VALIDATION_BOUND_KEYS.flatMap((key) => {
+    const bound = VALIDATION_BOUNDS[key](raw[key]);
+    return bound === undefined ? [] : [[key, bound] as const];
+  });
   const merged: FieldValidation = {
     ...validation,
-    ...Object.fromEntries(numericBounds),
+    ...Object.fromEntries(bounds),
   };
   return Object.keys(merged).length > 0 ? merged : undefined;
 };
