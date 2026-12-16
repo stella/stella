@@ -9,8 +9,14 @@
  * (`supplement-absorption.ts`).
  *
  * The hold it records is refused: no schedule retries it, the census counts
- * it, and the supplement's next placement absorbs the row or publishes it as
- * a decision of its own again (`absorptionWithdrawalEnd`).
+ * it, and the supplement's next placement takes the row to the judgment the
+ * hold names, which absorbs it or leaves it withheld. No placement publishes
+ * it again (`withheldByTakedownSql`, `absorptionWithdrawalEnd`).
+ *
+ * A redaction reads the supplements it withholds under their dockets' locks
+ * (`lockSupplementDocketsTx`), and confirms them again under the rows' locks:
+ * a placement that moved one off the decision first is seen, and one that
+ * comes later waits.
  */
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";

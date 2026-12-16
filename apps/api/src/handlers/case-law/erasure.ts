@@ -18,7 +18,11 @@ import {
 } from "@/api/db/schema";
 import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { standingSupplementsOf } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
+import {
+  lockSupplementDocketsTx,
+  sameStandingSupplements,
+  standingSupplementsOf,
+} from "@/api/handlers/case-law/ingestion/absorption-row-locks";
 import { withholdStandingSupplementsTx } from "@/api/handlers/case-law/ingestion/supplement-withholding";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -652,6 +656,16 @@ const takeProjectionFencesTx = async (
   return Result.ok(lockedSubjects);
 };
 
+/** A supplement beside the group moved while the fence took its locks. */
+const supplementsMovedFence = (
+  decisionId: SafeId<"caseLawDecision">,
+): RedactionFence => ({
+  type: "lock-failed",
+  cause: new ConcurrentModificationError({
+    message: `A supplement beside case-law decision ${decisionId} moved during its redaction fence`,
+  }),
+});
+
 /**
  * Fence the redaction group. Under the graph first, the order every writer
  * takes: graph, republication, sources, decision rows. A removed decision
@@ -676,6 +690,12 @@ const fenceRedactionTx = async (
 ): Promise<RedactionFence> => {
   const { canonicalId, decisionIds, detachedCanonicalId } =
     await resolveRedactionGroupTx(tx, decisionId, evidence);
+  // A supplement whose own row stands beside a decision taken down is
+  // withheld with it, read only under the dockets every placement locks;
+  // taken before any source or decision row (`lockSupplementDocketsTx`).
+  if (!(await lockSupplementDocketsTx(tx, decisionIds))) {
+    return supplementsMovedFence(decisionId);
+  }
   // A redaction that retains its recovery writes the removal ledger under
   // its sources held exclusively: taken first, before the projection fences
   // share them, so no lock is upgraded while decision rows are held.
@@ -688,8 +708,7 @@ const fenceRedactionTx = async (
       ).map(({ sourceId }) => sourceId)
     : [];
   await lockCaseLawRemovalSources({ tx, sourceIds: removalSourceIds });
-  // A supplement whose own row stands beside a decision taken down is
-  // withheld with it, so that row is fenced and locked among them.
+  // Each such row is fenced and locked among them.
   const standing = await standingSupplementsOf(tx, decisionIds);
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
@@ -707,6 +726,16 @@ const fenceRedactionTx = async (
     tx,
     decisionIds: lockedSubjects.map(({ subject }) => subject.entityId),
   });
+  // Under the rows' locks, each supplement is still its judgment's, and
+  // none joined: a row is withheld only for the judgment that holds it now.
+  if (
+    !sameStandingSupplements(
+      standing,
+      await standingSupplementsOf(tx, decisionIds),
+    )
+  ) {
+    return supplementsMovedFence(decisionId);
+  }
   const lockedIds = lockedSubjects
     .map(({ subject }) => subject.entityId)
     .filter((id) => decisionIds.includes(id));

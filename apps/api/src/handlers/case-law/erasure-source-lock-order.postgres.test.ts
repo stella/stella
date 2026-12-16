@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { compareCodeUnit } from "@stll/collation";
 import { chunk } from "@stll/concurrency/chunk";
 
@@ -11,11 +13,17 @@ import {
   caseLawCitations,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
   caseLawRemovalReconciliationItems,
   caseLawSources,
+  caseLawWithdrawalHolds,
 } from "@/api/db/schema";
 import { refreshDecisionCitationStats } from "@/api/handlers/case-law/decisions/citation-stats";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
+import {
+  detachSupplement,
+  lockSupplementTarget,
+} from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
@@ -293,6 +301,102 @@ if (!databaseUrl || !enabled) {
         ).toEqual([{ cited: null }]);
       });
     }, 30_000); // timeout: a refresh and a redaction on separate clients, the redaction waiting on the refresh's commit
+
+    test("a supplement standing beside a decision under redaction moves only after it, and is withheld for the decision that held it", async () => {
+      await withSource(
+        async ({ openClient, sourceId, decisionIds: [judgment, row] }) => {
+          const observer = openClient();
+          const docket = {
+            sourceId,
+            court: "Lock order fixture court",
+            caseNumber: `lock-order-${judgment}`,
+            language: "cs",
+          };
+          // The row's supplement, held by the judgment while its row stands.
+          await observer.db.insert(caseLawDecisionSupplements).values({
+            ...docket,
+            sourceDocumentId: "lock-order-1",
+            kind: DECISION_SUPPLEMENT_KIND.REASONS,
+            judgmentDecisionTypes: [],
+            documentAst: EMPTY_AST,
+            sourceHash: "lock-order-supplement",
+            metadata: {},
+            decisionId: judgment,
+            observedAt: new Date("2026-01-01T00:00:00.000Z"),
+          });
+          try {
+            const redactionPid = Promise.withResolvers<number>();
+            const held = pausedAfterProjectionFence();
+            const redaction = retainingRedaction({
+              decisionId: judgment,
+              scopedDb: scopedDbOf(openClient(), redactionPid.resolve),
+              lockSource: held.lockSource,
+            });
+            await held.paused;
+            // Past the redaction's read of the supplements beside the
+            // judgment: a placement moves this one off it, under its docket.
+            const moverPid = Promise.withResolvers<number>();
+            const mover = openClient().db.transaction(async (raw) => {
+              const tx = testTransaction(raw);
+              moverPid.resolve(await backendPid(tx));
+              await lockSupplementTarget(tx, docket);
+              return await detachSupplement(tx, {
+                sourceId,
+                sourceDocumentId: "lock-order-1",
+                decisionId: judgment,
+              });
+            });
+            // Either the move commits at once, or it waits for the redaction.
+            const blocked = waitForBlockedPid(observer.sql, {
+              waitingPid: await moverPid.promise,
+              holdingPid: await redactionPid.promise,
+            }).then(
+              () => "waited" as const,
+              () => "not-waited" as const,
+            );
+            const first = await Promise.race([
+              mover.then(() => "moved" as const),
+              blocked,
+            ]).finally(() => {
+              held.release.resolve(undefined);
+            });
+            expectRedacted(await redaction);
+            const detached = await mover;
+            await blocked;
+            const moverWaited = first === "waited";
+            const withheld = (
+              await observer.db
+                .select({ at: caseLawDecisions.textWithdrawnAt })
+                .from(caseLawDecisions)
+                .where(eq(caseLawDecisions.id, row))
+            ).at(0)?.at;
+            // The redaction holds the docket from before its read: the move
+            // waits for it, and finds the supplement gone with the judgment.
+            expect({
+              moverWaited,
+              detached,
+              withheld: withheld !== null && withheld !== undefined,
+            }).toEqual({ moverWaited: true, detached: false, withheld: true });
+            expect(
+              await observer.db
+                .select({
+                  ownerDecisionId: caseLawWithdrawalHolds.ownerDecisionId,
+                  state: caseLawWithdrawalHolds.state,
+                })
+                .from(caseLawWithdrawalHolds)
+                .where(eq(caseLawWithdrawalHolds.decisionId, row)),
+            ).toEqual([{ ownerDecisionId: judgment, state: "refused" }]);
+          } finally {
+            await observer.db
+              .delete(caseLawWithdrawalHolds)
+              .where(eq(caseLawWithdrawalHolds.decisionId, row));
+            await observer.db
+              .delete(caseLawDecisionSupplements)
+              .where(eq(caseLawDecisionSupplements.sourceId, sourceId));
+          }
+        },
+      );
+    }, 30_000); // timeout: a redaction and a placement on separate clients, the placement waiting on the redaction's commit
 
     test("a decision 5,000 others cite is removed within the statement timeout, its rows found by index", async () => {
       await withSource(async ({ openClient, sourceId, decisionIds }) => {

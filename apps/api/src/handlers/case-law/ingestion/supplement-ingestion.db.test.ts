@@ -61,6 +61,7 @@ import {
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
 import {
   absorbStandaloneSupplementRow,
+  absorptionWithdrawalEnd,
   DecisionAbsorptionChainError,
   DecisionAbsorptionFullError,
   rehomeSupplementRaw,
@@ -1359,12 +1360,15 @@ describe("the standalone row a full ruling refuses, once the ruling is redacted"
     });
   });
 
-  test("of a ruling that went into the redacted one is withheld with it", async () => {
-    const { fixture, ruling, standalone } = await standing();
+  /** The ruling, absorbed into a decision of another docket: its host. */
+  const absorbedIntoHost = async (
+    { sourceId }: Fixture,
+    rulingId: SafeId<"caseLawDecision">,
+  ) => {
     const host = createSafeId<"caseLawDecision">();
     await db.insert(caseLawDecisions).values({
       id: host,
-      sourceId: fixture.sourceId,
+      sourceId,
       sourceDocumentId: `synthetic-${host}`,
       caseNumber: "II Ka 7/21",
       court: COURT,
@@ -1376,7 +1380,7 @@ describe("the standalone row a full ruling refuses, once the ruling is redacted"
       .delete(caseLawDecisions)
       .where(
         and(
-          eq(caseLawDecisions.sourceId, fixture.sourceId),
+          eq(caseLawDecisions.sourceId, sourceId),
           sql`${caseLawDecisions.metadata} ? ${ABSORBED_INTO_METADATA_KEY}`,
         ),
       );
@@ -1391,7 +1395,13 @@ describe("the standalone row a full ruling refuses, once the ruling is redacted"
           },
         },
       })
-      .where(eq(caseLawDecisions.id, ruling.id));
+      .where(eq(caseLawDecisions.id, rulingId));
+    return host;
+  };
+
+  test("of a ruling that went into the redacted one is withheld with it", async () => {
+    const { fixture, ruling, standalone } = await standing();
+    const host = await absorbedIntoHost(fixture, ruling.id);
 
     await redact(host);
 
@@ -1400,6 +1410,49 @@ describe("the standalone row a full ruling refuses, once the ruling is redacted"
       judgmentId: ruling.id,
       lastError: null,
     });
+  });
+
+  test("of a ruling that went into the redacted one stays withheld when it is placed again", async () => {
+    const { fixture, ruling, standalone } = await standing();
+    const host = await absorbedIntoHost(fixture, ruling.id);
+    await redact(host);
+    const stored = await storedOf(standalone.id);
+    // The ruling carries no mark of its own: its host's takedown is its own.
+    // Absorbed, it keeps no payload, and the supplement is parked again.
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: null })
+      .where(eq(caseLawDecisions.id, ruling.id));
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({ decisionId: null, mergedSourceHash: null })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, "339001"),
+        ),
+      );
+
+    await place(fixture);
+
+    expect(await publishedIds(fixture.sourceId)).not.toContain("339001");
+    const { at } = await withdrawalMarkOf(standalone.id);
+    expect(decisionTextShown({ redactedAt: null, textWithdrawnAt: at })).toBe(
+      false,
+    );
+    expect(
+      (await holdsOn(standalone.id)).map(({ ownerDecisionId }) => ({
+        ownerDecisionId,
+      })),
+    ).toEqual([{ ownerDecisionId: ruling.id }]);
+    // Absorbed into the ruling, or left as it was: nothing of it is public,
+    // and no placement builds the end of its withdrawal.
+    expect([stored.fulltext, null]).toContain(
+      (await storedOf(standalone.id)).fulltext,
+    );
+    expect(await absorptionWithdrawalEnd(scopedDb, standalone.id)).toBe(
+      undefined,
+    );
   });
 });
 

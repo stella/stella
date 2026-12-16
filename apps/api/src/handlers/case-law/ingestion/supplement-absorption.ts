@@ -111,6 +111,7 @@ import {
 import {
   markAbsorptionHoldAbsorbedTx,
   readAbsorptionHoldTx,
+  readWithholdingJudgmentTx,
   recordWithdrawalHoldTx,
   releaseOtherAbsorptionHoldsTx,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
@@ -313,14 +314,20 @@ export type AbsorptionWithdrawalEnd = {
 /**
  * The end of the withdrawal an absorption holds on this row, read from the
  * absorption's own hold at the instant the row is withdrawn at; none when no
- * absorption holds it there.
+ * absorption holds it there, and none when the row is withheld with a
+ * decision taken down (`withheldByTakedownSql`): no placement ends that.
  */
 export const absorptionWithdrawalEnd = async (
   scopedDb: ScopedDb,
   rowId: SafeId<"caseLawDecision">,
 ): Promise<AbsorptionWithdrawalEnd | undefined> => {
-  const hold = await scopedDb(
-    async (tx) => await readAbsorptionHoldTx(tx, rowId),
+  const hold = await scopedDb(async (tx) =>
+    (await readWithholdingJudgmentTx(tx, {
+      type: "row",
+      decisionId: rowId,
+    })) === undefined
+      ? await readAbsorptionHoldTx(tx, rowId)
+      : undefined,
   );
   return hold === undefined
     ? undefined

@@ -31,7 +31,10 @@ import type {
   ProcessSupplementResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
-import { detachSupplement } from "@/api/handlers/case-law/ingestion/supplement-composition";
+import {
+  detachSupplement,
+  lockSupplementTarget,
+} from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SupplementTargetKey } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import { assertDocketKeyedSupplementAllowed } from "@/api/lib/legal-search/decision-language-identity";
@@ -121,8 +124,16 @@ const leaveFormerHolder = async (
     return Result.ok(rewritten.value);
   }
   // The rewrite parks a supplement it leaves out; one still naming the
-  // former holder is detached here.
+  // former holder is detached here, under the docket's lock, as every move
+  // of a supplement is: a redaction reads the supplements it withholds under
+  // the same lock (`lockSupplementDocketsTx`).
   const left = await scopedDb(async (tx): Promise<FormerHolderLeft> => {
+    await lockSupplementTarget(tx, {
+      sourceId,
+      court: placement.document.court,
+      caseNumber: placement.document.caseNumber,
+      language: placement.document.language,
+    });
     if (
       await detachSupplement(tx, {
         sourceId,

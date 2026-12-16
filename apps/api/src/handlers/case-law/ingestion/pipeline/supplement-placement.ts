@@ -54,7 +54,10 @@ import {
   RAW_SOURCE_FAMILY,
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { RawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
-import { readAbsorptionHoldTx } from "@/api/lib/legal-search/withdrawal-hold-store";
+import {
+  readTakenDownDecisionsTx,
+  readWithholdingJudgmentTx,
+} from "@/api/lib/legal-search/withdrawal-hold-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -111,47 +114,13 @@ type PlaceSupplementOptions = {
 };
 
 /**
- * The redacted one of these rulings that held the supplement: the takedown
- * removed the supplement's record, and the hold on its own row still names
- * it. Without it, a docket that holds other rulings would have the reasons
- * published again, alone or under a ruling they do not explain.
- */
-const redactedJudgmentHolding = async (
-  tx: Transaction,
-  {
-    sourceId,
-    sourceDocumentId,
-    rulings,
-  }: Pick<PlaceSupplementOptions, "sourceId" | "sourceDocumentId"> & {
-    rulings: readonly SupplementJudgmentRow[];
-  },
-): Promise<SupplementJudgmentRow | undefined> => {
-  const redacted = rulings.filter((ruling) => ruling.redacted);
-  if (redacted.length === 0) {
-    return undefined;
-  }
-  const own = (
-    await tx
-      .select({ id: caseLawDecisions.id })
-      .from(caseLawDecisions)
-      .where(
-        and(
-          eq(caseLawDecisions.sourceId, sourceId),
-          eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
-        ),
-      )
-      .limit(1)
-  ).at(0);
-  const hold =
-    own === undefined ? undefined : await readAbsorptionHoldTx(tx, own.id);
-  return redacted.find(({ id }) => id === hold?.ownerDecisionId);
-};
-
-/**
  * Store the supplement under its docket's lock and choose the judgment it
- * joins: the one holding it already, unless a correction moved it off, or
- * the one ruling it now names. A supplement whose own row is erased, or
- * whose judgment is redacted, is dropped here.
+ * joins: the one its own row is withheld with, whatever the docket holds now,
+ * since no placement ends a withholding (`withheldByTakedownSql`); else the
+ * one holding it already, unless a correction moved it off, or the one
+ * ruling it now names. A ruling is redacted when it, or a decision it went
+ * into, is taken down. A supplement whose own row is erased, or whose
+ * judgment is redacted, is dropped here.
  */
 export const placeSupplementTx = async (
   tx: Transaction,
@@ -234,9 +203,23 @@ export const placeSupplementTx = async (
     outcome.status === "ownership-lost"
       ? panic("Supplement upsert lost its locked row")
       : (outcome.row.at(0) ?? panic("Supplement upsert has no accepted row"));
-  const rulings = await selectRulingsUnder(tx, {
+  const docket = await selectRulingsUnder(tx, {
     key,
     decisionTypes: supplement.target.decisionTypes,
+  });
+  // A ruling absorbed into a decision taken down carries no mark of its own.
+  const takenDown = await readTakenDownDecisionsTx(
+    tx,
+    docket.map(({ id }) => id),
+  );
+  const rulings = docket.map((ruling) => ({
+    ...ruling,
+    redacted: takenDown.has(ruling.id),
+  }));
+  const withheldWith = await readWithholdingJudgmentTx(tx, {
+    type: "publisher",
+    sourceId,
+    sourceDocumentId,
   });
   const selection = selectSupplementJudgment({
     target: supplement.target,
@@ -251,28 +234,19 @@ export const placeSupplementTx = async (
       ? undefined
       : rulings.find(({ id }) => id === row.decisionId);
   const leavesHolder =
+    withheldWith === undefined &&
     row.decisionId !== null &&
     (holder === undefined ||
       !supplementCanJoin({ target: supplement.target, candidate: holder }));
-  const takenDown =
-    row.decisionId === null
-      ? await redactedJudgmentHolding(tx, {
-          sourceId,
-          sourceDocumentId,
-          rulings: rulings.filter((ruling) =>
-            supplementCanJoin({ target: supplement.target, candidate: ruling }),
-          ),
-        })
-      : undefined;
   const judgment = ((): SupplementJudgmentRow | null => {
+    if (withheldWith !== undefined) {
+      return { id: withheldWith, redacted: true };
+    }
     if (leavesHolder) {
       return null;
     }
     if (row.decisionId !== null) {
       return { id: row.decisionId, redacted: holder?.redacted === true };
-    }
-    if (takenDown !== undefined) {
-      return takenDown;
     }
     return selection.type === "judgment" ? selection.judgment : null;
   })();

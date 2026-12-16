@@ -23,6 +23,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   timestampCasToken,
   timestampMatchesCasToken,
@@ -403,6 +404,136 @@ export const rowsReservedInSql = (judgmentId: SQLWrapper): SQL => sql`
 export const judgmentsReservedForSql = (decisionId: SQLWrapper): SQL => sql`
     SELECT ${caseLawWithdrawalHolds.ownerDecisionId} AS id ${reservedAbsorptionSql}
        AND ${caseLawWithdrawalHolds.decisionId} = ${decisionId}`;
+
+/**
+ * As SQL: every decision a row placed in this one ends up in, as `id`: the
+ * decision, and, for each one that is absorbed or whose absorption is
+ * pending, the decision that one goes into.
+ */
+export const absorptionDestinationsSql = (decisionId: SQLWrapper): SQL => sql`
+    WITH RECURSIVE reached (id) AS (
+      SELECT ${decisionId}::uuid
+      UNION
+      SELECT onward.id
+        FROM reached
+        CROSS JOIN LATERAL (
+          SELECT ${decisionAbsorbedIntoSql(sql`along.metadata`)}::uuid AS id
+            FROM ${caseLawDecisions} along
+           WHERE along.id = reached.id
+             AND ${decisionAbsorbedIntoSql(sql`along.metadata`)} IS NOT NULL
+          UNION ALL
+          ${judgmentsReservedForSql(sql`reached.id`)}
+        ) onward
+    )
+    SELECT reached.id FROM reached`;
+
+/**
+ * As SQL: the decision is taken down, itself or with a decision it ends up
+ * in. An absorbed decision carries no mark of its own when the one it went
+ * into is redacted, so its own column never answers this.
+ */
+const decisionTakenDownSql = (
+  decisionId: SQLWrapper,
+): SQL<boolean> => sql<boolean>`EXISTS (
+    SELECT 1
+      FROM (${absorptionDestinationsSql(decisionId)}) destination
+      JOIN ${caseLawDecisions} reached_decision
+        ON reached_decision.id = destination.id
+     WHERE reached_decision.redacted_at IS NOT NULL
+  )`;
+
+/** As SQL: the judgments whose absorptions hold this withdrawn row, as `id`. */
+const absorptionOwnersSql = (decisions: typeof caseLawDecisions): SQL => sql`
+    SELECT held.owner_decision_id AS id
+      FROM ${caseLawWithdrawalHolds} held
+     WHERE held.decision_id = ${decisions.id}
+       AND held.since = ${decisions.textWithdrawnAt}
+       AND held.owner_kind = ${WITHDRAWAL_HOLD_OWNER.ABSORPTION}`;
+
+/**
+ * As SQL over a row: it is a supplement of a decision taken down, and is
+ * withheld with it. No write of the row and no placement of the supplement
+ * ends that; only a release made for it could. A row a second judgment holds
+ * too, which is not taken down, had moved there before the takedown, and is
+ * that judgment's.
+ */
+const withheldByTakedownSql = (
+  decisions: typeof caseLawDecisions,
+): SQL => sql`(${decisions.textWithdrawnAt} IS NOT NULL
+    AND EXISTS (SELECT 1 FROM (${absorptionOwnersSql(decisions)}) judgment)
+    AND NOT EXISTS (
+      SELECT 1
+        FROM (${absorptionOwnersSql(decisions)}) judgment
+       WHERE NOT ${decisionTakenDownSql(sql`judgment.id`)}
+    ))`;
+
+/** A supplement's own row: by its id, or by the publisher's id for it. */
+type SupplementRowRef =
+  | { type: "row"; decisionId: SafeId<"caseLawDecision"> }
+  | {
+      type: "publisher";
+      sourceId: SafeId<"caseLawSource">;
+      sourceDocumentId: string;
+    };
+
+/**
+ * The judgment a supplement's own row is withheld with, undefined when the
+ * row is not withheld or there is none.
+ */
+export const readWithholdingJudgmentTx = async (
+  tx: Pick<Transaction, "select">,
+  row: SupplementRowRef,
+): Promise<SafeId<"caseLawDecision"> | undefined> =>
+  (
+    await tx
+      .select({ judgmentId: caseLawWithdrawalHolds.ownerDecisionId })
+      .from(caseLawWithdrawalHolds)
+      .innerJoin(
+        caseLawDecisions,
+        and(
+          eq(caseLawDecisions.id, caseLawWithdrawalHolds.decisionId),
+          holdAtRowInstant(caseLawDecisions),
+        ),
+      )
+      .where(
+        and(
+          row.type === "row"
+            ? eq(caseLawDecisions.id, row.decisionId)
+            : and(
+                eq(caseLawDecisions.sourceId, row.sourceId),
+                eq(caseLawDecisions.sourceDocumentId, row.sourceDocumentId),
+              ),
+          eq(
+            caseLawWithdrawalHolds.ownerKind,
+            WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+          ),
+          withheldByTakedownSql(caseLawDecisions),
+        ),
+      )
+      .orderBy(caseLawWithdrawalHolds.ownerDecisionId)
+      .limit(1)
+  ).at(0)?.judgmentId;
+
+/** Which of these decisions are taken down, themselves or with another. */
+export const readTakenDownDecisionsTx = async (
+  tx: Pick<Transaction, "select">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
+  if (decisionIds.length === 0) {
+    return new Set();
+  }
+  const rows = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        inArray(caseLawDecisions.id, [...decisionIds]),
+        decisionTakenDownSql(caseLawDecisions.id),
+      ),
+    )
+    .limit(decisionIds.length);
+  return new Set(rows.map(({ id }) => id));
+};
 
 /**
  * The row is absorbed into `key`'s judgment: absorption holds that name
