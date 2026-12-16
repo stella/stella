@@ -2,7 +2,10 @@ import { guardEnvWrites } from "@stll/test-state/env-write-guard";
 
 import { envApiServerSchema } from "../env-schema";
 import { panicOnUnlistedEnvironmentWrite } from "./env-write-guard";
-import { configureTestDatabaseEnvironment } from "./test-database-environment";
+import {
+  configureFixtureLoadGate,
+  configureTestDatabaseEnvironment,
+} from "./test-database-environment";
 
 // Preserve configured providers while preventing inherited credentials from
 // authenticating an unmocked model call. Derive coverage from the env owner.
@@ -32,8 +35,7 @@ if (
   process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" ||
   process.env["STELLA_RUN_QUERY_PERF_TESTS"] === "true"
 ) {
-  process.env["DB_LOAD_GATE_EBS_SIGNAL"] = "disabled";
-  delete process.env["DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER"];
+  configureFixtureLoadGate(process.env);
 }
 
 configureTestDatabaseEnvironment(process.env);
