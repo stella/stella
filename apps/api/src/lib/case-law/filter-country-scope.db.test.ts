@@ -15,6 +15,7 @@ import {
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
+import { CASE_LAW_PUBLISHED_FLAG_INDEXES } from "@/api/db/case-law-published-flag-indexes";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -46,6 +47,7 @@ import {
   indexedAccessPaths,
   scanOccurrences,
 } from "@/api/tests/query-plans/plan-walker";
+import { onPublishedFlag } from "@/api/tests/query-plans/published-flag";
 
 const openSourceId = createSafeId<"caseLawSource">();
 const withheldSourceId = createSafeId<"caseLawSource">();
@@ -744,6 +746,27 @@ test("the language probe keeps an indexed plan at N and 10N", async () => {
       ).toBe(true);
       expect(await query).toEqual([]);
     });
+    // The same probe once the published view selects on the typed column.
+    const [held] = (
+      await db.execute<{ published: number }>(
+        sql`SELECT count(*)::integer AS published FROM case_law_decisions WHERE published`,
+      )
+    ).rows;
+    expect(held?.published).toBeGreaterThanOrEqual(rows);
+    const onFlag = onPublishedFlag(
+      caseLawLanguageMembershipQuery({
+        tx: asTestRaw<CaseLawPublicReadTransaction>(db),
+        country: "CZE",
+        language: "zz",
+      }),
+    );
+    expect(
+      scanOccurrences(
+        explainRoot(await db.execute(sql`EXPLAIN (FORMAT JSON) ${onFlag}`)),
+      )
+        .filter(({ relation }) => relation === "case_law_decisions")
+        .map(({ index }) => index),
+    ).toEqual([CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageDate.name]);
   }
 });
 

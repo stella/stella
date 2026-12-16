@@ -72,6 +72,27 @@ type ReadCourtNamesOptions = {
   country: string;
 };
 
+/** The statement `readCourtNames` sends. Exported for the plan contract. */
+export const courtNamesQuery = (country: string): SQL => sql`
+  WITH RECURSIVE court_walk AS (
+    SELECT min(first_decision.court) AS court
+    FROM case_law_published_decisions first_decision
+    WHERE first_decision.country = ${country}
+    UNION ALL
+    SELECT (
+      SELECT min(next_decision.court)
+      FROM case_law_published_decisions next_decision
+      WHERE next_decision.country = ${country}
+        AND next_decision.court > court_walk.court
+    )
+    FROM court_walk
+    WHERE court_walk.court IS NOT NULL
+  )
+  SELECT court_walk.court
+  FROM court_walk
+  WHERE court_walk.court IS NOT NULL
+`;
+
 /**
  * Every court spelling the jurisdiction holds, by loose index scan: one
  * `min(court)` per distinct court, each a descent of the
@@ -97,26 +118,7 @@ export const readCourtNames = async ({
   country,
 }: ReadCourtNamesOptions): Promise<string[]> => {
   const result: unknown = await caseLawDb(
-    async (tx) =>
-      await tx.execute(sql`
-        WITH RECURSIVE court_walk AS (
-          SELECT min(first_decision.court) AS court
-          FROM case_law_published_decisions first_decision
-          WHERE first_decision.country = ${country}
-          UNION ALL
-          SELECT (
-            SELECT min(next_decision.court)
-            FROM case_law_published_decisions next_decision
-            WHERE next_decision.country = ${country}
-              AND next_decision.court > court_walk.court
-          )
-          FROM court_walk
-          WHERE court_walk.court IS NOT NULL
-        )
-        SELECT court_walk.court
-        FROM court_walk
-        WHERE court_walk.court IS NOT NULL
-      `),
+    async (tx) => await tx.execute(courtNamesQuery(country)),
   );
   return executedRows(result)
     .filter(isRecord)

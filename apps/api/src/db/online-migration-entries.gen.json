@@ -913,6 +913,55 @@
     ]
   },
   {
+    "id": "indexes-case-law-decisions-published-flag-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_search_candidate_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (id, country, source_id, court, decision_date, decision_type, language, citation_authority, language_group_key) WHERE published"
+      },
+      {
+        "name": "case_law_decisions_language_group_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language_group_key, id, language, source_id) WHERE published"
+      },
+      {
+        "name": "case_law_decisions_citation_match_key_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (regexp_replace((citation_key)::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text), country, decision_date, id) WHERE ((citation_key IS NOT NULL) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_court_date_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, court, COALESCE(decision_date, '-infinity'::date), id) WHERE published"
+      },
+      {
+        "name": "case_law_decisions_country_date_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, COALESCE(decision_date, '-infinity'::date), id) WHERE published"
+      },
+      {
+        "name": "case_law_decisions_source_arrivals_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, created_at) WHERE published"
+      },
+      {
+        "name": "case_law_decisions_country_language_date_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language, COALESCE(decision_date, '-infinity'::date), id) WHERE published"
+      }
+    ]
+  },
+  {
     "id": "indexes-case-law-decisions-republished-ruling-idx",
     "lifecycle": "finalized",
     "type": "indexes",
