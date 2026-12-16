@@ -182,9 +182,7 @@ export const readMigrationChanges = ({
   }
   for (const [status, filename] of entries) {
     if (status !== "A" && status !== "D" && status !== "M") {
-      panic(
-        `Unsupported migration change status ${String(status)} for ${filename}`,
-      );
+      panic(`Unsupported migration change status ${status} for ${filename}`);
     }
     if (status === "M" && MIGRATION_FOLDER_FILE.test(filename)) {
       modifiedFiles.push(filename);
