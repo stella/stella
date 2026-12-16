@@ -4,7 +4,7 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { MigrationOwnedOnlineRepair } from "./online-migration-connection";
 
 /**
- * The status check migration 20261216001557_case_law_reconciliation_owed_items
+ * The status check migration 20261216053318_case_law_reconciliation_owed_items
  * widens NOT VALID on the reconciliation items. Every stored row already met
  * the narrower check it replaces, so validation has no data work.
  */
@@ -14,7 +14,7 @@ export const CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT = {
 } as const satisfies OnlineConstraintValidation;
 
 export const CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT_VALIDATION = {
-  introducedBy: "20261216001557_case_law_reconciliation_owed_items",
+  introducedBy: "20261216053318_case_law_reconciliation_owed_items",
   name: CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT.constraintName,
   readCompletion: async (connection) =>
     await readConstraintCompletion({
