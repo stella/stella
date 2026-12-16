@@ -50,11 +50,13 @@ import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
 import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
-import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
