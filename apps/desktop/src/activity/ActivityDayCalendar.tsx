@@ -862,7 +862,7 @@ export const ActivityDayCalendar = ({
         errorMessage={errorMessage}
         onRetry={() => {
           if (submission.type === "retry") {
-            submitBatch(submission, () => undefined);
+            submitBatch(submission);
           }
         }}
       />
@@ -2324,15 +2324,25 @@ function useBatchSubmission({
   });
   const [errorMessage, setError] = useState<string | null>(null);
   const sending = useRef(false);
+  /** What each batch accepted in this window does once saved, by its key, so
+   * a retry that saves it does the same. */
+  const afterSaving = useRef(
+    new Map<string, (items: readonly BatchItem[]) => void>(),
+  );
 
+  /** Sends `pending`; `onSaved` runs once it is saved. A retry passes none
+   * and runs what its first attempt was given. */
   const submitBatch = (
     pending: PendingBatch,
-    onSaved: (items: readonly BatchItem[]) => void,
+    onSaved?: (items: readonly BatchItem[]) => void,
   ) => {
     if (sending.current) {
       return;
     }
     sending.current = true;
+    if (onSaved !== undefined) {
+      afterSaving.current.set(pending.idempotencyKey, onSaved);
+    }
     setError(null);
     updateSubmission({
       type: "submitting",
@@ -2368,7 +2378,9 @@ function useBatchSubmission({
           return undefined;
         }
         updateSubmission({ type: "saved", count: entries.length });
-        onSaved(pending.items);
+        const saved = afterSaving.current.get(pending.idempotencyKey);
+        afterSaving.current.delete(pending.idempotencyKey);
+        saved?.(pending.items);
         return undefined;
       })
       .catch((error: unknown) => {
