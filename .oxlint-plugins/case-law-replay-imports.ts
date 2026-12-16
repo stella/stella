@@ -23,7 +23,7 @@ const REPLAY_ENTRYPOINTS = [
  * outside them without building the closure, so the closure refuses any file
  * that would escape them.
  */
-export const REPLAY_CLOSURE_ROOTS = ["apps/api/", "packages/", "node_modules/"];
+export const REPLAY_CLOSURE_ROOTS = ["apps/api/", "packages/"];
 
 type ValueImportClosureOptions = {
   root: string;
@@ -167,8 +167,11 @@ export const valueImportClosure = ({
       if (specifier.startsWith("@stll/")) {
         const resolved = resolvePackage(specifier);
         const workspace = repoRelativePath(root, resolved);
+        // Published @stll packages can live in Bun's external cache or in
+        // node_modules. Only workspace links resolve back to repository source.
         if (
           isPathInside(root, resolved) &&
+          !workspace.split("/").includes("node_modules") &&
           !/\.(?:json|png|wasm)$/u.test(workspace)
         ) {
           pending.push(workspace);

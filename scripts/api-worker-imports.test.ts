@@ -905,7 +905,7 @@ const graph = valueImportClosure({
   },
   leaves: runtimeEnv,
   edges,
-  roots: ["apps/", "packages/", "scripts/", "node_modules/"],
+  roots: ["apps/", "packages/", "scripts/"],
 });
 
 for (const file of graph) {

@@ -11,6 +11,7 @@ import {
 } from "@stll/scripts/src/git-renames";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import { replayImportClosure } from "../case-law-replay-imports.ts";
 import { REPLAY_WRITER_REGISTRY } from "../case-law-replay-writer-registry.ts";
 import type { ReplayWriterOwner } from "../case-law-replay-writer-registry.ts";
 import { getPropertyName, isAstNode, staticStringValue } from "../utils.ts";
@@ -35,6 +36,14 @@ const key = ({ file, owner }: { file: string; owner: string }) =>
 const registered: readonly ReplayWriterOwner[] = REPLAY_WRITER_REGISTRY;
 
 describe.serial("replay writer classifications", () => {
+  test("replay follows workspace links without scanning installed dependencies", () => {
+    const files = [...replayImportClosure(root)];
+    expect(files.some((file) => file.startsWith("packages/"))).toBe(true);
+    expect(
+      files.filter((file) => file.split("/").includes("node_modules")),
+    ).toEqual([]);
+  });
+
   test(
     "every unguarded replay owner has exactly one current classification",
     async () => {
