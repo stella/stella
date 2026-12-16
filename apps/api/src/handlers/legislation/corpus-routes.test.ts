@@ -48,7 +48,7 @@ test("a member statute search reads under the public statute search's budget", a
       audit: NO_AUDIT,
       safeDb: NO_DB,
       scopedDb: NO_DB,
-      body: { query: "náhrada", country: "CZ" },
+      body: { query: "náhrada", jurisdiction: "CZ" },
       request: new Request("http://localhost/v1/legislation/corpus/search", {
         method: "POST",
       }),
