@@ -145,6 +145,7 @@ export const readMigrationChanges = ({
         "diff",
         "--no-renames",
         "--name-status",
+        "-z",
         baseRef,
         "--",
         "apps/api/drizzle",
@@ -158,23 +159,28 @@ export const readMigrationChanges = ({
         "ls-files",
         "--others",
         "--exclude-standard",
+        "-z",
         "--",
         "apps/api/drizzle",
       ],
       cwd,
     }),
   );
-  const entries = [
-    ...output.split("\n").map((line) => line.split("\t")),
-    ...untracked
-      .split("\n")
-      .filter(Boolean)
-      .map((file) => ["A", file]),
-  ];
-  for (const [status, filename] of entries) {
-    if (filename === undefined) {
-      continue;
+  const diffFields = output.split("\0");
+  const entries: [string, string][] = [];
+  for (let index = 0; index + 1 < diffFields.length; index += 2) {
+    const status = diffFields.at(index);
+    const filename = diffFields.at(index + 1);
+    if (status !== undefined && status !== "" && filename !== undefined) {
+      entries.push([status, filename]);
     }
+  }
+  for (const file of untracked.split("\0")) {
+    if (file !== "") {
+      entries.push(["A", file]);
+    }
+  }
+  for (const [status, filename] of entries) {
     if (status !== "A" && status !== "D" && status !== "M") {
       panic(
         `Unsupported migration change status ${String(status)} for ${filename}`,

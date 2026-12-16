@@ -213,6 +213,42 @@ describe("migration identity", () => {
     },
   );
 
+  test("parses tracked and untracked non-ASCII migration paths without git quoting", () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "migration-non-ascii-"));
+    const runGit = (...arguments_: string[]) => {
+      const result = Bun.spawnSync(["git", ...arguments_], {
+        cwd,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode).toBe(0);
+    };
+    const tracked = migrationDirectory("20261215120000_café");
+    const untracked = migrationDirectory("20261215120100_naïve");
+    try {
+      runGit("init", "-b", "main");
+      runGit("config", "user.name", "Test User");
+      runGit("config", "user.email", "test@example.com");
+      runGit("config", "commit.gpgsign", "false");
+      runGit("config", "core.quotepath", "true");
+      runGit("commit", "--allow-empty", "-m", "Base");
+      runGit("switch", "-c", "feature");
+      mkdirSync(path.join(cwd, tracked), { recursive: true });
+      writeFileSync(path.join(cwd, tracked, "migration.sql"), "SELECT 1;\n");
+      runGit("add", ".");
+      runGit("commit", "-m", "Add tracked non-ASCII migration");
+      mkdirSync(path.join(cwd, untracked), { recursive: true });
+      writeFileSync(path.join(cwd, untracked, "migration.sql"), "SELECT 1;\n");
+
+      const changes = readMigrationChanges({ baseRef: "main", cwd });
+      expect(changes.addedDirectories).toEqual([tracked, untracked]);
+      expect(changes.addedNonMigrationFiles).toEqual([]);
+      expect(findMigrationIdentityViolation(changes)).toBeNull();
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
   test("accepts a pull request without migration changes", () => {
     expect(
       findMigrationIdentityViolation({
