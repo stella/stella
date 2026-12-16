@@ -21,7 +21,7 @@ import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-ch
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -49,7 +49,7 @@ testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
   safeDb = toSafeDbMock(scopedDb);

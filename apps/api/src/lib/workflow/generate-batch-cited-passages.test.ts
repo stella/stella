@@ -2,7 +2,6 @@ import type { AnyTextAdapter } from "@tanstack/ai";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
@@ -18,7 +17,7 @@ import type {
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 const organizationId = toSafeId<"organization">("org_test");
 const workspaceId = toSafeId<"workspace">("workspace_test");
@@ -153,7 +152,7 @@ const gradedPassages = async ({
     organizationId,
     admission: testModelAdmission(organizationId),
     workspaceId,
-    scopedDb: asTestRaw<ScopedDb>(async () => {
+    scopedDb: scopedDbDouble(async () => {
       throw new Error("unexpected database access");
     }),
     orgAIConfig: null,

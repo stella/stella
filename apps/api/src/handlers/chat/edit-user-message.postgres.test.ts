@@ -8,7 +8,7 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -47,6 +47,7 @@ import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -269,7 +270,7 @@ const suite = (
       route: "/v1/chat" satisfies ApiRoutePath,
       headers: {},
       safeDb: rlsSafeDb(requester),
-      scopedDb: asTestRaw<ScopedDb>(
+      scopedDb: driverScopedDb(
         createScopedDb(
           markRlsDatabase(database),
           [],

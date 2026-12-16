@@ -35,6 +35,7 @@ import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -65,10 +66,7 @@ beforeAll(async () => {
   fakeS3 = startFakeS3();
   client = await createTestPglite();
   db = drizzle({ client });
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
+  scopedDb = transactionScopedDb(db);
 });
 
 afterAll(async () => {

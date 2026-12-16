@@ -46,6 +46,7 @@ import {
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -198,7 +199,7 @@ describe("runtime boundary isolation", () => {
       serverValidatedWorkspaceIds: [] as SafeId<"workspace">[],
       userId: actorId,
     };
-    const membershipScopedDb = asTestRaw<ScopedDb>(
+    const membershipScopedDb = driverScopedDb(
       createMembershipScopedDb(testDb, membershipIdentity),
     );
     const membershipSafeDb = asTestRaw<SafeDb>(

@@ -29,7 +29,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -57,9 +57,7 @@ beforeAll(
   async () => {
     fixture = await getRlsFixture();
     const { testDb, ids } = fixture;
-    scopedDb = asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [], ids.orgA, ids.userA1),
-    );
+    scopedDb = driverScopedDb(createScopedDb(testDb, [], ids.orgA, ids.userA1));
   },
   { timeout: 30_000 },
 );
@@ -165,7 +163,7 @@ test.each([
       eq(desktopPresence.userId, ids.userA2),
       eq(desktopPresence.organizationId, ids.orgA),
     );
-    const ownerScoped = asTestRaw<ScopedDb>(
+    const ownerScoped = driverScopedDb(
       createScopedDb(testDb, [], ids.orgA, ids.userA2),
     );
     const installations = Array.from(
@@ -245,7 +243,7 @@ test("app-role presence access is confined to the owner for reads, inserts, and 
     version: "0.9.43",
     protocol: 0,
   });
-  const otherScoped = asTestRaw<ScopedDb>(
+  const otherScoped = driverScopedDb(
     createScopedDb(testDb, [], ids.orgA, ids.userA2),
   );
   await reportDesktopPresence({

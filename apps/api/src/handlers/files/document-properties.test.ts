@@ -4,7 +4,6 @@ import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/files/utils";
@@ -14,7 +13,7 @@ import {
   responseByteFile,
   responseByteStream,
 } from "@/api/tests/helpers/response-byte-stream";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import { readDocumentProperties } from "./document-properties";
 
@@ -57,7 +56,7 @@ describe("document properties enforce the storage body limit", () => {
       store.put(envBase.S3_BUCKET, key, new Uint8Array(1), DOCX_MIME_TYPE);
       let databaseReads = 0;
       let auditCalls = 0;
-      const scopedDb = asTestRaw<ScopedDb>(async () => {
+      const scopedDb = scopedDbDouble(async () => {
         databaseReads += 1;
         return [
           {

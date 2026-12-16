@@ -4,13 +4,12 @@ import * as v from "valibot";
 
 import { connectableConnectorCatalogSchema } from "@stll/api-contract/chat-connector";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { mcpConnectors } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createConnectorTools } from "@/api/handlers/chat/tools/connector-tools";
 import { createSafeId } from "@/api/lib/branded-types";
 import { loadConnectableMcpConnectorsForUser } from "@/api/lib/mcp-upstream/connections";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -39,7 +38,7 @@ test("the catalog continuation expands through the tool in stable slug order", a
   // Insertion order must not determine the prompt or its continuation.
   await testDb.insert(mcpConnectors).values(rows.toReversed());
   const safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(createScopedDb(testDb, [], ids.orgA, ids.userA1)),
+    driverScopedDb(createScopedDb(testDb, [], ids.orgA, ids.userA1)),
   );
   const context = { safeDb, organizationId: ids.orgA, userId: ids.userA1 };
   const first = await loadConnectableMcpConnectorsForUser(context);

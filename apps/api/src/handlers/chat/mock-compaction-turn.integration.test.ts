@@ -30,7 +30,7 @@ import {
   SKILL_SUMMARY_SECRET,
   skillSummaryMessage,
 } from "@/api/tests/helpers/skill-summary-fixture";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -63,7 +63,7 @@ testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
   safeDb = toSafeDbMock(scopedDb);
@@ -122,7 +122,7 @@ test("accepted matter scope is resolved once and filters historical skills befor
       queries.push(query);
     },
   });
-  const countedScoped = asTestRaw<ScopedDb>(
+  const countedScoped = driverScopedDb(
     createScopedDb(counted, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
   );
   let compactions = 0;

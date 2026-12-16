@@ -5,7 +5,6 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import type { MentionedEntity } from "@/api/handlers/chat/mentioned-entities";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { buildMcpContextFromChat } from "@/api/handlers/chat/tools/registry-adapter/mcp-chat-context";
@@ -16,7 +15,7 @@ import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -207,7 +206,7 @@ describe("holdReadToMentionedEntities", () => {
 });
 
 /** A scopedDb no read in this file reaches: the handler and lookup are fakes. */
-const unusedScopedDb = asTestRaw<ScopedDb>(async () =>
+const unusedScopedDb = scopedDbDouble(async () =>
   panic("unexpected database read"),
 );
 

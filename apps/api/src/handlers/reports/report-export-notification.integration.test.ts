@@ -15,7 +15,7 @@ import type { ReportExportNotificationEmail } from "@/api/handlers/reports/repor
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -440,7 +440,7 @@ const scopedDbFor = ({
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
 }): ScopedDb =>
-  asTestRaw<ScopedDb>(createScopedDb(testDb, [workspaceId], ids.orgA, userId));
+  driverScopedDb(createScopedDb(testDb, [workspaceId], ids.orgA, userId));
 
 type CreateRecordingDeliveryOptions = {
   onSend?: (delivery: ReportExportNotificationEmail) => Promise<void>;

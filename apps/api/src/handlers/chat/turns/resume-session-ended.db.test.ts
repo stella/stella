@@ -13,7 +13,6 @@ import { eq } from "drizzle-orm";
 
 import { session } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -44,7 +43,7 @@ import {
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { serveForTest } from "@/api/tests/helpers/test-server";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -112,9 +111,7 @@ const turnRequest = async (
   );
 
 const ownerDb = (turn: Pick<Turn, "organizationId" | "owner">) =>
-  asTestRaw<ScopedDb>(
-    createScopedDb(testDb, [], turn.organizationId, turn.owner),
-  );
+  driverScopedDb(createScopedDb(testDb, [], turn.organizationId, turn.owner));
 
 const textChunk = (messageId: string, delta: string): StreamChunk => ({
   type: EventType.TEXT_MESSAGE_CONTENT,

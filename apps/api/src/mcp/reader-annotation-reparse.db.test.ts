@@ -7,7 +7,7 @@ import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { legalReaderAnnotations } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
@@ -27,6 +27,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -134,7 +135,7 @@ const requestContext = (
     organizationId,
     recordAuditEvent: async () => undefined,
     safeDb: asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity)),
-    scopedDb: asTestRaw<ScopedDb>(createMembershipScopedDb(testDb, identity)),
+    scopedDb: driverScopedDb(createMembershipScopedDb(testDb, identity)),
     toolConfirmation: TOOL_CONFIRMATION.caller,
     userId,
     userEmail: "reader@example.test",

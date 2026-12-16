@@ -4,7 +4,6 @@ import { eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   chatThreads,
   chatToolGrants,
@@ -29,6 +28,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -132,7 +132,7 @@ test("chat inherits only its organization's instructions and retains granted too
       other: instructions[0],
     },
   ]) {
-    const scopedDb = asTestRaw<ScopedDb>(
+    const scopedDb = driverScopedDb(
       createScopedDb(
         testDb,
         tenant.workspaceIds,

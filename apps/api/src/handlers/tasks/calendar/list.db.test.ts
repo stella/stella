@@ -6,7 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   entityVersions,
@@ -29,6 +29,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -173,7 +174,7 @@ const defineCalendarRangeSuite = ({ label, connect }: CalendarSuiteDatabase) =>
         })),
       );
       safeDb = toSafeDbMock(
-        asTestRaw<ScopedDb>(
+        driverScopedDb(
           createScopedDb(testDb, [workspaceId], organizationId, userId),
         ),
       );

@@ -4,14 +4,14 @@ import { eq, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { clauses, clauseVersions } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import { updateClauseHandler } from "./update";
@@ -68,7 +68,7 @@ if (!databaseUrl || !runPostgresTests) {
               createdBy: userId,
             });
             const firstBase = toSafeDbMock(
-              asTestRaw<ScopedDb>(
+              driverScopedDb(
                 createScopedDb(
                   markRlsDatabase(first.db),
                   [],
@@ -78,7 +78,7 @@ if (!databaseUrl || !runPostgresTests) {
               ),
             );
             const secondBase = toSafeDbMock(
-              asTestRaw<ScopedDb>(
+              driverScopedDb(
                 createScopedDb(
                   markRlsDatabase(second.db),
                   [],

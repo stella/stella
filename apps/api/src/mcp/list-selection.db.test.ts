@@ -10,7 +10,7 @@ import {
 import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { invoices, templates } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
@@ -45,6 +45,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -172,9 +173,7 @@ const requestContext = async (
     // feature, the database keeps a scope to work tasks.
     ...(legalLists ? { featureAccessSnapshot: legalListsSnapshot() } : {}),
   };
-  const scopedDb = asTestRaw<ScopedDb>(
-    createMembershipScopedDb(testDb, identity),
-  );
+  const scopedDb = driverScopedDb(createMembershipScopedDb(testDb, identity));
   const safeDb = asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity));
   const usable = filterUsableMcpWorkspaces({
     accessibleWorkspaces: await loadAccessibleMcpWorkspaces({

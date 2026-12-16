@@ -14,7 +14,6 @@ import { calculateDocumentTotals } from "@stll/invoicing";
 import { assertProperty } from "@stll/property-testing";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   expenses,
@@ -64,7 +63,10 @@ import {
 } from "@/api/tests/helpers/issuing-seller";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -587,7 +589,7 @@ describe("invoice lines", () => {
       const exportContext = {
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
         ),
         query: {

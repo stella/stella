@@ -13,7 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   BILLING_STATUS,
@@ -68,6 +68,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -1421,7 +1422,7 @@ const mcpContextFor = async (
     safeDb: asTestRaw<SafeDb>(
       createSafeDb(testDb, workspaceIds, organizationId, actor.userId),
     ),
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createScopedDb(testDb, workspaceIds, organizationId, actor.userId),
     ),
     userId: actor.userId,

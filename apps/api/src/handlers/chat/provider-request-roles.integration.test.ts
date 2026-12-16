@@ -90,6 +90,7 @@ import type {
   ReplayedRequest,
 } from "@/api/tests/helpers/provider-wire-replay";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -177,7 +178,7 @@ const boundaryOf = (run: TaskRun) =>
   createChatThirdPartyBoundary({
     anonymizationScopeId: Bun.randomUUIDv7(),
     organizationId: ids.orgA,
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
     ),
     sendMode: run.sendMode,
@@ -529,7 +530,7 @@ const TASK_REQUESTS = {
         asTestRaw<Parameters<typeof draftSkillFromChat.handler>[0]>(
           handlerContext(run, {
             body: { threadId: await seedThread() },
-            scopedDb: asTestRaw<ScopedDb>(
+            scopedDb: driverScopedDb(
               createScopedDb(
                 testDb,
                 [ids.wsA1, ids.wsA2],

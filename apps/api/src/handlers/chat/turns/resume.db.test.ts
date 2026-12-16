@@ -31,6 +31,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { handlerFailure } from "@/api/tests/helpers/agent-skill-db";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -59,7 +60,7 @@ afterAll(async () => {
 });
 
 const ownerDb = () =>
-  asTestRaw<ScopedDb>(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
+  driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1));
 
 type SeededRun = {
   execution: ChatTurnExecution;
@@ -518,7 +519,7 @@ describe("chat turn resume", () => {
     const log = logFor(run);
     await log.append([customChunk("privileged")]);
     const colleague: Viewer = {
-      db: asTestRaw<ScopedDb>(
+      db: driverScopedDb(
         createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA2),
       ),
       organizationId: ids.orgA,
@@ -528,7 +529,7 @@ describe("chat turn resume", () => {
     // The owner is also a member of another organization; switching to it
     // must not reach the turn.
     const otherOrganization: Viewer = {
-      db: asTestRaw<ScopedDb>(
+      db: driverScopedDb(
         createScopedDb(testDb, [ids.wsB1], ids.orgB, ids.userA1),
       ),
       organizationId: ids.orgB,

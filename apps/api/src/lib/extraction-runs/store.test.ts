@@ -9,12 +9,12 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import { extractionRuns, workspaces } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -274,7 +274,7 @@ describe("extraction run store contract", () => {
       FROM pg_catalog.pg_policies
       WHERE tablename = 'extraction_runs'
     `);
-    const scopedDb = asTestRaw<ScopedDb>(
+    const scopedDb = driverScopedDb(
       createScopedDb(testDb, [workspaceId], organizationId, userId),
     );
     const existing = await createRun();

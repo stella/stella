@@ -29,6 +29,7 @@ import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { runQueuedKickoff } from "@/api/lib/rate-limit/queued-action-admission";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 const state = createTestState({ file: import.meta.path, config: env });
 
@@ -89,7 +90,7 @@ const startAfterFailedClaimWrite = async () =>
     workspaceId: WORKSPACE_ID,
     organizationId: ORGANIZATION_ID,
     userId: USER_ID,
-    scopedDb: asTestRaw<ScopedDb>(() => {
+    scopedDb: scopedDbDouble(async () => {
       throw new Error("the plan must not be read after a failed claim");
     }),
     runStateStore,

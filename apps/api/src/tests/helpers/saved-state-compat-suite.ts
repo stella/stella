@@ -38,6 +38,7 @@ import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provi
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { savedStateCompatShardOf } from "@/api/tests/helpers/saved-state-compat-shards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -381,7 +382,7 @@ export const registerSavedStateCompat = ({
         const fixture = await getRlsFixture();
         testDb = withQueryLogger(fixture.testDb, profile.logger);
         ids = fixture.ids;
-        scopedDb = asTestRaw<ScopedDb>(
+        scopedDb = driverScopedDb(
           createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
         );
         safeDb = toSafeDbMock(scopedDb);

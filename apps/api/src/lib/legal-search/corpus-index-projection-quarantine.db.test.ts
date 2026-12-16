@@ -26,7 +26,7 @@ import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-i
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -128,7 +128,10 @@ import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-pu
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -2240,10 +2243,7 @@ describe("a canonical write to a state that names a stalled copy", () => {
   });
 });
 
-const scopedDb = asTestRaw<ScopedDb>(
-  async (callback: (tx: typeof db) => Promise<unknown>) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-);
+const scopedDb: ScopedDb = async (run) => await transactionScopedDb(db)(run);
 const publicReadDb = asTestRaw<CaseLawPublicReadDb>(
   async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
     await withPublicLawReaderRole(

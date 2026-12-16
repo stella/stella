@@ -69,6 +69,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -88,7 +89,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   rawDb = asTestRaw<Pick<typeof rootDb, "transaction">>(testDb);
-  scopedDbA = asTestRaw<ScopedDb>(
+  scopedDbA = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
 });
@@ -136,9 +137,7 @@ const seedRunningTurn = async (): Promise<{
     workspaceId: ids.wsA1,
   });
   const scopedDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1)),
   );
   const inserted = await withChatRunPings(
     async (pings) =>

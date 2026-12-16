@@ -22,7 +22,6 @@ import { createTestState } from "@stll/test-state";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   agentSkillComments,
   agentSkillProposals,
@@ -129,7 +128,10 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -603,7 +605,7 @@ const driveHandler = async ({
     session: { activeOrganizationId: ids.orgA },
     user: { id: ids.userA1 },
     safeDb: memberSafeDb(),
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createScopedDb(markRlsDatabase(testDb), [], ids.orgA, ids.userA1),
     ),
     modelAdmission: admitFixtureModelDispatch({
@@ -866,7 +868,7 @@ const OWNED_KIND_DRIVERS: Record<
         safeDb: asTestRaw<SafeDb>(
           createSafeDb(testDb, [workspaceId], ids.orgA, ids.userA1),
         ),
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(
             markRlsDatabase(testDb),
             [workspaceId],
@@ -1143,7 +1145,7 @@ const OWNED_KIND_DRIVERS: Record<
         safeDb: asTestRaw<SafeDb>(
           createSafeDb(testDb, [workspaceId], ids.orgA, ids.userA1),
         ),
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(
             markRlsDatabase(testDb),
             [workspaceId],

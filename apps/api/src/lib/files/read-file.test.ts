@@ -12,6 +12,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readFileHandler } from "@/api/lib/files/read-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -105,7 +106,7 @@ const read = async ({
   fieldId,
   purpose,
   recordAuditEvent = recordingAudit().recordAuditEvent,
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   ),
 }: ReadOptions) =>
@@ -150,7 +151,7 @@ test("a recording is displayed natively from its original", async () => {
 describe("a file link and its version", () => {
   test("is looked up, audited and signed in one transaction", async () => {
     const { fieldId } = await seedFile("application/pdf");
-    const scopedDb = asTestRaw<ScopedDb>(
+    const scopedDb = driverScopedDb(
       createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
     );
     const opened: unknown[] = [];

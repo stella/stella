@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { auditLogs, templateFills, templates } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import {
@@ -29,6 +29,7 @@ import { handleMcpToolCall } from "@/api/mcp/tools";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -80,7 +81,7 @@ const seedTemplate = async (): Promise<SafeId<"template">> => {
 };
 
 const scopedDb = () =>
-  asTestRaw<ScopedDb>(createScopedDb(db, [], ids.orgA, ids.userA1));
+  driverScopedDb(createScopedDb(db, [], ids.orgA, ids.userA1));
 const safeDb = () =>
   asTestRaw<SafeDb>(createSafeDb(db, [], ids.orgA, ids.userA1));
 

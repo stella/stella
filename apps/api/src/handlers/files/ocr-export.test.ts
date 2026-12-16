@@ -16,6 +16,10 @@ import { createOcrSearchablePdfKey } from "@/api/lib/file-key";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
+  driverScopedDb,
+  scopedDbDouble,
+} from "@/api/tests/helpers/test-transaction";
+import {
   createTestIds,
   setupRlsTestData,
 } from "@/api/tests/security/rls-helpers";
@@ -75,7 +79,7 @@ describe("OCR text export", () => {
 
   test("returns 404 without auditing when no tenant-scoped current projection exists", async () => {
     let audited = false;
-    const scopedDb = asTestRaw<ScopedDb>(async () => null);
+    const scopedDb = scopedDbDouble(async () => null);
 
     const response = await readOcrExport({
       source: { kind: "request", sessionId: "fixture-session" },
@@ -141,7 +145,7 @@ describe("OCR text export matter access", () => {
     memberId: typeof ids.userA1;
     workspaceIds: (typeof ids.wsA1)[];
   }) =>
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createMembershipScopedDb(markRlsDatabase(database), {
         organizationId: ids.orgA,
         serverValidatedWorkspaceIds: workspaceIds,

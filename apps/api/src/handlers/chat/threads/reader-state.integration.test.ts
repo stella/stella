@@ -25,7 +25,6 @@ import type {
 } from "@stll/api-contract/chat-thread-state";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -38,6 +37,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import * as sseModule from "@/api/lib/sse";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedChatTurns } from "@/api/tests/read-scaling/chat-active-runs";
 import {
   chatPinnedThreadsScalingScenario,
@@ -141,7 +141,7 @@ const contextOf = (caller: Caller) => ({
       : null,
   memberRole: sessionMemberRole("member"),
   safeDb: toSafeDbMock(
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createScopedDb(testDb, caller.workspaceIds, ids.orgA, caller.userId),
     ),
   ),
