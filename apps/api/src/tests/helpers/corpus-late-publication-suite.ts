@@ -60,6 +60,7 @@ import {
 } from "@/api/tests/helpers/corpus-engine-publication";
 import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { polledSettlement } from "@/api/tests/helpers/corpus-settlement-verdict";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -473,11 +474,10 @@ const cleanUpToSettlement = async (
         leases: settlementLeases,
         testNow: task.value.createdAt.add({ hours: PAST_MATURATION_HOURS }),
       });
-      const proofs = verdicts.flatMap(({ result }) =>
-        result.isOk() && result.value.status === "verified"
-          ? [result.value.proof]
-          : [],
-      );
+      const proofs = verdicts.flatMap((verdict) => {
+        const result = polledSettlement(verdict);
+        return result?.status === "verified" ? [result.proof] : [];
+      });
       if (proofs.length === 0) {
         return undefined;
       }

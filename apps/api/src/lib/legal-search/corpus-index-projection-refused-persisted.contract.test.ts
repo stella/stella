@@ -60,6 +60,7 @@ import {
 } from "@/api/tests/helpers/corpus-flip-fixture";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
+import { polledSettlement } from "@/api/tests/helpers/corpus-settlement-verdict";
 import { installTestRefusal } from "@/api/tests/helpers/test-fetch";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -492,8 +493,9 @@ describe.skipIf(!runEngineTests)(
                 leases,
               });
             let settled = false;
-            for (const { lease: held, result } of verdicts) {
-              const verdict = result.isOk() ? result.value : null;
+            for (const polled of verdicts) {
+              const { lease: held } = polled;
+              const verdict = polledSettlement(polled);
               if (verdict?.status === "verified") {
                 // db-await-in-loop: one settlement per verified lease
                 await runInTransaction(

@@ -23,6 +23,7 @@ import {
   type CorpusProjectionRevision,
   corpusRevisionClause,
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
+import { polledSettlement } from "@/api/tests/helpers/corpus-settlement-verdict";
 
 /**
  * The not-found window of erase, then append, against the engine itself: a
@@ -156,28 +157,12 @@ const settled = async (
   revision: CorpusProjectionRevision,
   task: CorpusIndexDeleteTask,
 ): Promise<boolean> => {
-  const verdict = (
-    await CorpusProjectionCleanupSettlementProof.verifyAll({
-      client,
-      indexId: INDEX_ID,
-      leases: [leaseFor(revision, task)],
-    })
-  ).at(0);
-  if (verdict === undefined) {
-    return panic("Expected one settlement verdict");
-  }
-  if (verdict.result.isErr()) {
-    const { error } = verdict.result;
-    if (error.reach !== "listing_changed") {
-      return panic(`Settlement read failed: ${error.message}`, error);
-    }
-    // The engine replaces the samples' splits one after another, and a split
-    // list that changes under the read proves nothing yet: ask again. The
-    // turn counts towards the gap, so the bound still holds it to account.
-    console.info(`settlement not read: ${error.message}`);
-    return false;
-  }
-  return verdict.result.value.status === "verified";
+  const [verdict] = await CorpusProjectionCleanupSettlementProof.verifyAll({
+    client,
+    indexId: INDEX_ID,
+    leases: [leaseFor(revision, task)],
+  });
+  return polledSettlement(verdict)?.status === "verified";
 };
 
 /**

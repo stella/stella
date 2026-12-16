@@ -20,6 +20,7 @@ import {
 import { coalescedCorpusProjectionDeleteBatch } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { corpusProjectionRevisionsQuery } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { isRecord } from "@/api/lib/type-guards";
+import { polledSettlement } from "@/api/tests/helpers/corpus-settlement-verdict";
 
 /**
  * A delete task against the engine itself, for a revision written again after
@@ -140,20 +141,15 @@ const verifyNow = async ({
   task: CorpusIndexDeleteTask;
   intentIds: CorpusProjectionCleanupSettlementLease["intentIds"];
 }) => {
-  const verdict = (
-    await CorpusProjectionCleanupSettlementProof.verifyAll({
-      client,
-      indexId,
-      leases: [leaseFor({ indexId, task, intentIds })],
-      // Past any maturation period, so a survivor is not held back as
-      // unconfirmed; every split of this index is mature anyway.
-      testNow: task.createdAt.add({ hours: 24 * 8 }),
-    })
-  ).at(0);
-  if (verdict === undefined || verdict.result.isErr()) {
-    return panic("Expected one settlement verdict", verdict?.result);
-  }
-  return verdict.result.value;
+  const [verdict] = await CorpusProjectionCleanupSettlementProof.verifyAll({
+    client,
+    indexId,
+    leases: [leaseFor({ indexId, task, intentIds })],
+    // Past any maturation period, so a survivor is not held back as
+    // unconfirmed; every split of this index is mature anyway.
+    testNow: task.createdAt.add({ hours: 24 * 8 }),
+  });
+  return polledSettlement(verdict);
 };
 
 const isEngineLag = (
@@ -192,7 +188,7 @@ const verifyOnceCaughtUp = async ({
   await waitFor(
     async () => {
       const result = await verifyNow({ indexId, task, intentIds });
-      return isEngineLag(result) ? undefined : result;
+      return result === undefined || isEngineLag(result) ? undefined : result;
     },
     {
       description: "delete pipeline to catch up",

@@ -36,6 +36,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { polledSettlement } from "@/api/tests/helpers/corpus-settlement-verdict";
 
 /**
  * The engine facts a batch build with the engine's offline indexer
@@ -68,6 +69,8 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const LOCK_WAIT_TIMEOUT_MS = 90_000;
 /** The engine's delete pipeline polls for work about once a minute. */
 const DELETE_SETTLE_TIMEOUT_MS = 240_000;
+/** How long a settlement read the engine turned away is asked again. */
+const SETTLEMENT_READ_TIMEOUT_MS = 60_000;
 const TEST_TIMEOUT_MS = 600_000;
 const SIGKILL_EXIT = 128 + 9;
 const INGEST_CLI_SOURCE = "_ingest-cli-source";
@@ -720,19 +723,21 @@ const leaseFor = ({
   leaseToken: Bun.randomUUIDv7(),
 });
 
-const settle = async (lease: CorpusProjectionCleanupSettlementLease) => {
-  const verdict = (
-    await CorpusProjectionCleanupSettlementProof.verifyAll({
-      client,
-      indexId: lease.indexId,
-      leases: [lease],
-    })
-  ).at(0);
-  if (verdict === undefined) {
-    return panic("Expected one settlement verdict");
-  }
-  return verdict.result.unwrap();
-};
+/** The settlement as the engine answers it; a read it turned away is asked again. */
+const settle = async (lease: CorpusProjectionCleanupSettlementLease) =>
+  await waitForExternalState({
+    description: "the engine answers the settlement read",
+    intervalMs: 2000,
+    timeoutMs: SETTLEMENT_READ_TIMEOUT_MS,
+    read: async () => {
+      const [verdict] = await CorpusProjectionCleanupSettlementProof.verifyAll({
+        client,
+        indexId: lease.indexId,
+        leases: [lease],
+      });
+      return polledSettlement(verdict) ?? null;
+    },
+  });
 
 test("the offline indexer harness refuses a data directory the node owns or one that holds it", () => {
   const spec = {
