@@ -60,6 +60,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-reconciliation-items-status-values",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-replay-blocked-reason-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -1257,6 +1262,19 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (country, citation_authority DESC, id DESC) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-reconciliation-items-open-due-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reconciliation_items_open_due_idx",
+        "tableName": "case_law_reconciliation_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reconciliation_items USING btree (source_id, next_attempt_at) WHERE ((status)::text = ANY ((ARRAY['parked'::character varying, 'owed'::character varying])::text[]))"
       }
     ]
   },
@@ -2778,6 +2796,11 @@
   {
     "id": "repairs-case-law-population-repair",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reconciliation-items-status-validation",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

@@ -5217,10 +5217,56 @@ export const lockUnleasedCaseLawSourceForReconciliation = async (
   return rows.length === 1;
 };
 
-/** Select one expired continuation while excluding a live source owner. */
+/**
+ * Whether a governor hold that began at `heldSince` keeps a walk: alive
+ * then and not resumed since. The one SQL form of `holdKeeps`, shared by
+ * every mark and by the expiry sweep.
+ */
+export const caseLawWalkHoldKeeps = (heldSince: Date) => {
+  const since = sql`${heldSince.toISOString()}::timestamptz`;
+  return sql`(${caseLawReconciliationWalks.expiresAt} > ${since} AND (${caseLawReconciliationWalks.resumedAt} IS NULL OR ${caseLawReconciliationWalks.resumedAt} < ${since}))`;
+};
+
+type CaseLawWalkExpiry = {
+  cutoff: Date;
+  maxAgeMs: number;
+  /** When the governor hold in force began; null when none is. */
+  holdStartedAt: Date | null;
+};
+
+/**
+ * Whether a walk has expired by `cutoff`: the one SQL form of
+ * `reconciliationWalkExpired`, shared by the sweep's select and its delete.
+ * A walk whose row records a hold (`held_at`), or that the hold in force
+ * keeps (`caseLawWalkHoldKeeps`), expires only `maxAgeMs` after its
+ * observation. The second refusal holds even for a walk the sweep could not
+ * mark because its lease ended only after the mark.
+ */
+export const caseLawWalkExpired = ({
+  cutoff,
+  maxAgeMs,
+  holdStartedAt,
+}: CaseLawWalkExpiry) => {
+  const at = sql`${cutoff.toISOString()}::timestamptz`;
+  const unmarked = sql`${caseLawReconciliationWalks.heldAt} IS NULL`;
+  const unheld =
+    holdStartedAt === null
+      ? unmarked
+      : sql`(${unmarked} AND NOT ${caseLawWalkHoldKeeps(holdStartedAt)})`;
+  const pastMaxAge = sql`${caseLawReconciliationWalks.observedAt} + make_interval(secs => ${maxAgeMs / 1000}) <= ${at}`;
+  return sql`(${caseLawReconciliationWalks.expiresAt} <= ${at} AND (${unheld} OR ${pastMaxAge}))`;
+};
+
+/**
+ * Pick one expired continuation (`caseLawWalkExpired`) and lock its source,
+ * excluding a live source owner. Only the source is locked: the walk may
+ * have changed between this statement's snapshot and that lock, so the
+ * caller deletes it with the same predicate, never by id alone. With the
+ * source locked, no owner or sweep changes the walk before the delete.
+ */
 export const lockExpiredCaseLawReconciliationWalk = async (
   tx: Transaction,
-  cutoff: Date,
+  expiry: CaseLawWalkExpiry,
 ) => {
   const walk = (
     await tx
@@ -5235,7 +5281,7 @@ export const lockExpiredCaseLawReconciliationWalk = async (
       )
       .where(
         and(
-          sql`${caseLawReconciliationWalks.expiresAt} <= ${cutoff.toISOString()}::timestamptz`,
+          caseLawWalkExpired(expiry),
           sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
         ),
       )
@@ -5249,6 +5295,44 @@ export const lockExpiredCaseLawReconciliationWalk = async (
     "update",
   );
   return walk?.id;
+};
+
+/**
+ * Lock the sources whose staged walk a governor hold that began at
+ * `heldSince` may mark: no live lease (a leased walk is marked by its own
+ * turn, under its lease), not marked yet, alive at `heldSince` and not
+ * resumed since. A source another transaction holds is skipped, so the
+ * sweep never waits on a lease. Returns those walks.
+ */
+export const lockCaseLawReconciliationWalksForHoldMark = async (
+  tx: Transaction,
+  heldSince: Date,
+) => {
+  const walks = await tx
+    .select({
+      id: caseLawReconciliationWalks.id,
+      sourceId: caseLawSources.id,
+    })
+    .from(caseLawReconciliationWalks)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, caseLawReconciliationWalks.sourceId),
+    )
+    .where(
+      and(
+        isNull(caseLawReconciliationWalks.heldAt),
+        caseLawWalkHoldKeeps(heldSince),
+        sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
+      ),
+    )
+    // Skipped locks never wait, so no lock order is needed.
+    .for("update", { of: caseLawSources, skipLocked: true });
+  recordCaseLawSourceLocks(
+    tx,
+    walks.map(({ sourceId }) => sourceId),
+    "update",
+  );
+  return walks.map(({ id }) => id);
 };
 
 /** Fence snapshot writers before removal discards their inputs. */

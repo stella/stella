@@ -134,9 +134,35 @@ const reconciliationTurnResult = async <T>(
     })),
   ]);
 
+const logTurnStop = (
+  phase: ReconciliationPhase,
+  fields: NonNullable<Parameters<typeof logger.warn>[1]> & {
+    reason: ReconciliationTurnStop["type"];
+  },
+) => {
+  if (phase === "admission") {
+    // Still waiting to be admitted (a held load brake, a spent budget):
+    // nothing was leased, listed or written. The admitter says why.
+    logger.info("case_law.reconciliation.turn_held_at_admission", fields);
+    return;
+  }
+  logger.warn(
+    fields.reason === "phase-wedge"
+      ? "case_law.reconciliation.turn_wedged"
+      : "case_law.reconciliation.turn_expired",
+    fields,
+  );
+};
+
 type BoundedTurnOptions<T> = {
   adapterKey: string;
   sourceId: SafeId<"caseLawSource">;
+  /**
+   * The time since this source's previous turn began: one rotation of the
+   * runner's loop. Work held behind a staged walk waits whole rotations, so
+   * the turn log carries it to be watched.
+   */
+  sinceLastTurnMs?: number | undefined;
   nowMs?: (() => number) | undefined;
   workWindowMs: number;
   settlementWindowMs: number;
@@ -155,6 +181,7 @@ type BoundedTurnOptions<T> = {
 export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
   adapterKey,
   sourceId,
+  sinceLastTurnMs,
   nowMs = () => Temporal.Now.instant().epochMilliseconds,
   workWindowMs,
   settlementWindowMs,
@@ -203,6 +230,7 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     ...loggedTurnCounts(counts),
     durationMs: nowMs() - startedAtMs,
     sinceProgressMs: nowMs() - lastProgressAtMs,
+    sinceLastTurnMs,
   });
   const stop = (type: ReconciliationTurnStop["type"]) => {
     if (finished.signal.aborted) {
@@ -212,21 +240,7 @@ export const runBoundedReconciliationTurn = async <T extends TurnOutcome>({
     stopCause = cause;
     cancelled.abort(cause);
     finished.abort();
-    if (phase === "admission") {
-      // Still waiting to be admitted (a held load brake, a spent budget):
-      // nothing was leased, listed or written. The admitter says why.
-      logger.info("case_law.reconciliation.turn_held_at_admission", {
-        ...fields(),
-        reason: type,
-      });
-    } else {
-      logger.warn(
-        type === "phase-wedge"
-          ? "case_law.reconciliation.turn_wedged"
-          : "case_law.reconciliation.turn_expired",
-        { ...fields(), reason: type },
-      );
-    }
+    logTurnStop(phase, { ...fields(), reason: type });
     cancellation.resolve(cause);
   };
   const after = (delayMs: number, signal: AbortSignal, elapsed: () => void) => {

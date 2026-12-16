@@ -10,6 +10,7 @@ import {
   MAX_CYCLE_MS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
+import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { handlerErrorContext } from "@stll/errors/exception-context";
 import { withExceptionScope } from "@stll/errors/exception-scope-context";
 /**
@@ -59,6 +60,7 @@ import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,
   leasedPublisherProceedingCheck,
+  reconciliationLoadGovernorInputs,
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -1609,12 +1611,23 @@ export const runCaseLawIngest = async (
     }
     const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.reconciliationFetchDelayMs;
     const reconcilable: ReconciliationSource[] = [];
+    // One governor for every source's walks and owed-item batches: the turns
+    // are serial, and the database they read and write is shared. A held
+    // source's turns come back no later than the loop's longest idle sleep.
+    const { admitOwedBatch, listingAdmission } =
+      createReconciliationLoadGovernor(
+        reconciliationLoadGovernorInputs(ingestionDb),
+      );
     let nextExpirySweep = 0;
     const expire = async () => {
       const at = new Date();
       if (at.getTime() >= nextExpirySweep) {
         nextExpirySweep = at.getTime() + SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
-        await expireReconciliationContinuations(backfillDb, at);
+        await expireReconciliationContinuations(
+          backfillDb,
+          at,
+          listingAdmission,
+        );
       }
     };
     for (const { adapterKey, name } of SOURCES) {
@@ -1630,12 +1643,21 @@ export const runCaseLawIngest = async (
       // walk threw is held out of that source's selection order until its
       // retry comes due, so it cannot be handed back on every turn.
       const sliceRetries: SliceRetrySchedule = new Map();
+      // When this source's previous turn began in this process, so each turn
+      // logs the rotation it waited.
+      let previousTurnAtMs: number | undefined;
       reconcilable.push({
         adapterKey,
         runWorkUnit: async () => {
           const sleep = async (ms: number) => {
             await Bun.sleep(ms);
           };
+          const turnAtMs = Temporal.Now.instant().epochMilliseconds;
+          const sinceLastTurnMs =
+            previousTurnAtMs === undefined
+              ? undefined
+              : turnAtMs - previousTurnAtMs;
+          previousTurnAtMs = turnAtMs;
           const outcome = await runReconciliationWorkUnit({
             adapterKey,
             sourceId: source.id,
@@ -1643,6 +1665,7 @@ export const runCaseLawIngest = async (
             reparseStoredRaw: adapter?.reparseStoredRaw,
             scopedDb: backfillDb,
             now: () => new Date(),
+            sinceLastTurnMs,
             fetchDelayMs,
             sleep,
             sliceRetries,
@@ -1650,6 +1673,8 @@ export const runCaseLawIngest = async (
             databaseWindowMs:
               LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
               BACKFILL_DEADLINE_TRANSACTION_GRACE_MS,
+            admitOwedBatch,
+            listingAdmission,
             admitTurn: async ({ signal, run }) => {
               await expire();
               return await run({

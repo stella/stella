@@ -1,0 +1,4 @@
+{
+  "drop-constraint": "The case_law_reconciliation_items status check is dropped and re-added, widened, in the same statement, so the column is never unconstrained; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "The widened status check is added NOT VALID with no table scan; every stored row already satisfies it. ACCESS EXCLUSIVE acquisition is bounded by the 1s lock_timeout."
+}

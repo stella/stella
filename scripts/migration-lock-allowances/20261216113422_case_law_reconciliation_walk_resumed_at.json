@@ -1,0 +1,3 @@
+{
+  "add-column": "One nullable timestamptz column with no default on case_law_reconciliation_walks (at most one row per source): a catalog-only change that rewrites no rows, under 1s lock_timeout and 5s statement_timeout."
+}

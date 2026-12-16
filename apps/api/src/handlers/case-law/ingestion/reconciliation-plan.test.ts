@@ -35,11 +35,14 @@ import {
   floorSliceWalk,
   isSliceSettled,
   partitionShortSliceCandidates,
+  RECONCILIATION_CANDIDATE,
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
   RECONCILIATION_SETTLED_RECHECK_MS,
   RECONCILIATION_SLICE_STALE_MS,
+  selectReconciliationCandidate,
   selectReconciliationWorkUnit,
   SLICE_WALK_REASON,
+  tipCandidateKey,
   tipWindowSlices,
   wholeSourceBacklogOf,
 } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
@@ -58,6 +61,7 @@ const baseInput = (
 ): SelectReconciliationWorkUnitInput => ({
   now: NOW,
   hasDueParkedItems: false,
+  parkedRetriesReadListing: false,
   tipSlices: [],
   tipCheckedAt: new Map(),
   unsettledShortSlices: [],
@@ -543,6 +547,7 @@ describe("a whole-source slice that still owes decisions", () => {
     terminal: 0,
     failed: false,
     documentRequestsLeft: 4000,
+    listedToday: false,
     ...overrides,
   });
 
@@ -571,6 +576,19 @@ describe("a whole-source slice that still owes decisions", () => {
     expect(wholeSourceBacklogOf(ledger({ documentRequestsLeft: 1 }))).toBe(
       "all",
     );
+  });
+
+  test("a slice listed today owes no second listing that day, its requests left or not", () => {
+    for (const documentRequestsLeft of [4000, 1]) {
+      expect(
+        wholeSourceBacklogOf(
+          ledger({ listedToday: true, documentRequestsLeft }),
+        ),
+      ).toBeNull();
+      expect(wholeSourceBacklogOf(ledger({ documentRequestsLeft }))).toBe(
+        "all",
+      );
+    }
   });
 
   test("a failed walk and an unwalked source owe the backlog arm nothing", () => {
@@ -771,6 +789,69 @@ describe("a slice held for retry", () => {
       ),
     ).toEqual({ type: "parked-retries" });
   });
+});
+
+describe("a staged walk", () => {
+  const tips = ["2024-03-02", "2024-03-01"];
+  const below = "2024-01-15";
+  const owners = [
+    {
+      name: "a tip",
+      walk: { slice: "2024-03-02", reason: SLICE_WALK_REASON.TIP },
+      owner: tipCandidateKey("2024-03-02"),
+    },
+    {
+      name: "the history",
+      walk: { slice: below, reason: SLICE_WALK_REASON.RETRY },
+      owner: RECONCILIATION_CANDIDATE.HISTORY,
+    },
+    {
+      name: "the parked retries",
+      walk: { slice: below, reason: "parked-retries" as const },
+      owner: RECONCILIATION_CANDIDATE.PARKED_RETRIES,
+    },
+  ];
+  test.each(
+    owners.flatMap((owned) =>
+      [true, false].map((parkedListing) => ({ ...owned, parkedListing })),
+    ),
+  )(
+    "held by $name leaves every listing to its owner (parked retries list: $parkedListing)",
+    ({ walk, owner, parkedListing }) => {
+      const readsListing = (key: string) =>
+        key !== RECONCILIATION_CANDIDATE.TEXTLESS_DETAIL_RECHECKS &&
+        (key !== RECONCILIATION_CANDIDATE.PARKED_RETRIES || parkedListing);
+      const input = baseInput({
+        tipSlices: tips,
+        hasDueParkedItems: true,
+        hasDueTextlessDetailRechecks: true,
+        sweepSlice: "2024-01-10",
+        parkedRetriesReadListing: parkedListing,
+        // The owner went last, so every other candidate would go before it.
+        attempts: new Map([[owner, NOW.getTime()]]),
+      });
+      const free = selectReconciliationCandidate(input);
+      expect(free.blocked).toEqual([]);
+      const { candidate, due, blocked } = selectReconciliationCandidate({
+        ...input,
+        pendingWalk: walk,
+      });
+      expect(due).toContain(owner);
+      expect(due.filter((key) => key !== owner && readsListing(key))).toEqual(
+        [],
+      );
+      expect(blocked.toSorted()).toEqual(
+        free.due.filter((key) => key !== owner && readsListing(key)).toSorted(),
+      );
+      // Work that reads no listing still takes its turn beside the walk,
+      // never-tried work in the fixed order.
+      expect(candidate).toBe(
+        !parkedListing && owner !== RECONCILIATION_CANDIDATE.PARKED_RETRIES
+          ? RECONCILIATION_CANDIDATE.PARKED_RETRIES
+          : RECONCILIATION_CANDIDATE.TEXTLESS_DETAIL_RECHECKS,
+      );
+    },
+  );
 });
 
 describe("RECONCILIATION_SETTLED_RECHECK_MS", () => {

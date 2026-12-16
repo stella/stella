@@ -230,6 +230,7 @@ export const planPublicationUnit = async ({
   const unit = selectReconciliationWorkUnit({
     now,
     hasDueParkedItems: false,
+    parkedRetriesReadListing: false,
     tipSlices: dueTips,
     tipCheckedAt,
     wideRetrySlice: wideRetry?.slice,

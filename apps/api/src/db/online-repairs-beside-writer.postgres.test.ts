@@ -18,6 +18,7 @@ import {
   caseLawDecisionIdentifiers,
   caseLawIndexJobs,
   caseLawMatterLinks,
+  caseLawReconciliationItems,
   chatLocalRunStepContents,
   chatRunLogs,
   chatThreadShares,
@@ -1873,6 +1874,18 @@ const SEEDS = {
       status: "succeeded",
       runId: toSafeId(ID_3),
       erasureJobId: toSafeId(ID_3),
+    },
+  ),
+  case_law_reconciliation_items_status_values: typedNoRowSeed(
+    caseLawReconciliationItems,
+    "case_law_reconciliation_items_status_values",
+    {
+      id: toSafeId(ID),
+      sourceId: toSafeId(ID_2),
+      slice: "2026-01",
+      identityKey: "document:fixture",
+      payload: { documentId: "fixture" },
+      status: "owed",
     },
   ),
   case_law_identifier_retry_shape: noRowSeed(

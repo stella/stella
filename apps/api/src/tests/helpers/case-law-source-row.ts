@@ -40,6 +40,7 @@ const defaultCaseLawSourceRow = () =>
     redistributionEpoch: 1,
     redistributionMirroredEpoch: 0,
     config: {},
+    reconciliationAttempts: null,
     descriptor: null,
     reportedTotal: null,
     reportedTotalAsOf: null,

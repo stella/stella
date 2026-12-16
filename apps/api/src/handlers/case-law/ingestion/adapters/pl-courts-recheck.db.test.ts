@@ -14,7 +14,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import type { SaosItem } from "@stll/case-law-adapters/pl-courts";
@@ -25,6 +25,9 @@ import type {
   StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { defaultConfig } from "@stll/db-load-gate/health";
+import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
+import type { ReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -186,11 +189,18 @@ const seedSource = async (): Promise<SafeId<"caseLawSource">> => {
   return id;
 };
 
-/** A fresh tip, and the judgment's date as a stale slice owing one record. */
+/** The walk's days after the judgment's date; a day with no row is owed. */
+const LATER_DAYS = [0, -1, -2, -3, -4].map(day);
+
+/** Every later day settled, the judgment's date a stale slice owing a record. */
 const seedLedger = async (sourceId: SafeId<"caseLawSource">): Promise<void> => {
   const rows = [
-    { slice: day(0), reported: 0, collected: 0, checkedAt: NOW },
-    { slice: day(-1), reported: 0, collected: 0, checkedAt: NOW },
+    ...LATER_DAYS.map((slice) => ({
+      slice,
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    })),
     { slice: SLICE, reported: 1, collected: 0, checkedAt: addUtcDays(NOW, -2) },
   ];
   for (const row of rows) {
@@ -276,7 +286,7 @@ const seedTextlessListing = async (
 const seedSettledLedger = async (
   sourceId: SafeId<"caseLawSource">,
 ): Promise<void> => {
-  for (const slice of [day(0), day(-1), SLICE]) {
+  for (const slice of [...LATER_DAYS, SLICE]) {
     await db.insert(caseLawCoverageSlices).values({
       id: createSafeId<"caseLawCoverageSlice">(),
       sourceId,
@@ -324,11 +334,13 @@ type RunUnitOptions = {
   sourceId: SafeId<"caseLawSource">;
   readStoredRaw?: StoredRawResultReader;
   now?: () => Date;
+  governor?: ReconciliationLoadGovernor;
 };
 const runUnit = async ({
   sourceId,
   readStoredRaw,
   now = () => NOW,
+  governor,
 }: RunUnitOptions) =>
   await runReconciliationWorkUnit({
     adapterKey: "pl-courts",
@@ -343,6 +355,8 @@ const runUnit = async ({
     },
     sliceRetries: new Map(),
     readStoredRaw,
+    admitOwedBatch: governor?.admitOwedBatch,
+    listingAdmission: governor?.listingAdmission,
   });
 
 test("a judgment whose detail read failed is read again by the reconciliation and settles enriched", async () => {
@@ -379,24 +393,21 @@ test("a judgment whose detail read failed is read again by the reconciliation an
       data: { ...JUDGMENT, judges: [{ name: RAPPORTEUR }] },
     }),
   );
-  const outcome = await runReconciliationWorkUnit({
-    adapterKey: "pl-courts",
-    sourceId,
-    reconciliation,
-    reparseStoredRaw: undefined,
-    scopedDb,
-    now: () => NOW,
-    fetchDelayMs: 0,
-    sleep: async () => {
-      await Promise.resolve();
-    },
-    sliceRetries: new Map(),
-  });
-
-  // The held row was selected, built from its detail and written.
-  expect(outcome).toMatchObject({
+  // The walk selects the held row and owes it; the next turn builds it from
+  // its detail and writes it.
+  expect(await runUnit({ sourceId })).toMatchObject({
     type: "worked",
-    summary: { slice: SLICE, keyable: 1, heldBefore: 0, written: 1 },
+    summary: {
+      slice: SLICE,
+      keyable: 1,
+      heldBefore: 0,
+      scheduled: 1,
+      written: 0,
+    },
+  });
+  expect(await runUnit({ sourceId })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 1, written: 1 },
   });
   const after = await storedRow(sourceId);
   expect(after.metadata["detailReadState"]).toBe("read");
@@ -579,6 +590,113 @@ test("textless held rechecks claim each capped page in one statement before read
   });
   expect(rawReads).toBe(205);
   expect(claimStatements).toBe(2);
+});
+
+test("a governor hold during a recheck page gives the untried rows their due time back, and the first turn after it runs them", async () => {
+  const sourceId = await seedSource();
+  await seedTextlessQueue({
+    sourceId,
+    count: 4,
+    updatedAt: new Date(NOW.getTime() - 20 * DAY_IN_MS),
+  });
+  await seedSettledLedger(sourceId);
+  // Two rows were rechecked before, so both kinds of due time are restored.
+  const earlier = new Date(NOW.getTime() - 10 * DAY_IN_MS);
+  await db
+    .update(caseLawDecisions)
+    .set({
+      textlessDetailRecheckedAt: earlier,
+      updatedAt: sql`${caseLawDecisions.updatedAt}`,
+    })
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        inArray(caseLawDecisions.caseNumber, ["recheck-0", "recheck-1"]),
+      ),
+    );
+  const recheckTimes = async () =>
+    (
+      await db
+        .select({
+          at: caseLawDecisions.textlessDetailRecheckedAt,
+          updatedAt: caseLawDecisions.updatedAt,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+    )
+      .map(({ at: recheckedAt, updatedAt }) => ({
+        recheckedAt: recheckedAt?.getTime() ?? null,
+        updatedAt: updatedAt.getTime(),
+      }))
+      .toSorted(
+        (left, right) => (left.recheckedAt ?? 0) - (right.recheckedAt ?? 0),
+      );
+  const updatedAt = NOW.getTime() - 20 * DAY_IN_MS;
+  // Noon, so the turns after each hold never cross into an unseeded tip.
+  let at = new Date(`${day(0)}T12:00:00.000Z`);
+  let verdicts = 0;
+  let healthyVerdicts = 0;
+  const governor = createReconciliationLoadGovernor({
+    readVerdict: async () => {
+      verdicts += 1;
+      return await Promise.resolve({
+        kind: verdicts > healthyVerdicts ? "stop" : "normal",
+        signals: [],
+      } as const);
+    },
+    config: defaultConfig,
+    clock: () => at.getTime(),
+  });
+  let rawReads = 0;
+  const run = async () =>
+    await runUnit({
+      sourceId,
+      now: () => at,
+      governor,
+      readStoredRaw: async () => {
+        rawReads += 1;
+        return await Promise.resolve(Result.ok(null));
+      },
+    });
+  // Busy from the start: nothing is claimed or read, held turn after turn.
+  const before = await recheckTimes();
+  expect(await run()).toEqual({ type: "idle" });
+  at = new Date(at.getTime() + 5000);
+  expect(await run()).toEqual({ type: "idle" });
+  expect(rawReads).toBe(0);
+  expect(await recheckTimes()).toEqual(before);
+
+  // One verdict admits the turn and one each of two rows; the third is held.
+  at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  const claimedAt = at.getTime();
+  healthyVerdicts = verdicts + 3;
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: {
+      unit: "textless-detail-rechecks",
+      keyable: 4,
+      failed: 2,
+      deferred: 2,
+    },
+  });
+  expect(rawReads).toBe(2);
+  // The never rechecked rows, due the longest, went first.
+  expect(await recheckTimes()).toEqual([
+    { recheckedAt: earlier.getTime(), updatedAt },
+    { recheckedAt: earlier.getTime(), updatedAt },
+    { recheckedAt: claimedAt, updatedAt },
+    { recheckedAt: claimedAt, updatedAt },
+  ]);
+  expect(await run()).toEqual({ type: "idle" });
+  expect(rawReads).toBe(2);
+
+  healthyVerdicts = Number.POSITIVE_INFINITY;
+  at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "textless-detail-rechecks", keyable: 2, deferred: 0 },
+  });
+  expect(rawReads).toBe(4);
 });
 
 test("textless rechecks renew the lease on missing raw and stop at the ingest deadline", async () => {

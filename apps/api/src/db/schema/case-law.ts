@@ -1,4 +1,4 @@
-import { eq, getColumns } from "drizzle-orm";
+import { eq, getColumns, inArray } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { ExtraConfigColumn, PgColumn } from "drizzle-orm/pg-core";
 import * as p from "drizzle-orm/pg-core";
@@ -562,6 +562,14 @@ export const caseLawSources = p.pgTable(
       .default(0n)
       .notNull(),
     config: jsonb().$type<Record<string, unknown>>().default({}),
+    /**
+     * When each kind of owed reconciliation work last finished an attempt,
+     * whatever its result, in epoch milliseconds. Orders the work and owes
+     * nothing: the ledger, item and walk rows say what is owed.
+     */
+    reconciliationAttempts: jsonb("reconciliation_attempts").$type<
+      Record<string, number>
+    >(),
     // License / redistribution terms. null = legacy source (public
     // court records, treated as redistributable); see corpus-source.ts. A
     // migration-owned trigger validates inserts and descriptor changes while
@@ -2794,7 +2802,11 @@ export const caseLawCoverageSlices = p.pgTable(
     /** What the crawl produced for it; null with `reported`. */
     collected: p.integer(),
     checkedAt: timestamptz("checked_at").defaultNow().notNull(),
-    /** When the first page of a verified publication range was requested. */
+    /**
+     * When the first page of a verified publication range was requested. On a
+     * slice whose later walk is unfinished, when it was last read before that
+     * walk, since `checkedAt` then holds the never-read stamp.
+     */
     proofObservedAt: timestamptz("proof_observed_at"),
     /**
      * Why the last listing walk of this slice failed, null when it listed.
@@ -2868,6 +2880,17 @@ export const caseLawReconciliationWalks = p.pgTable(
     observedAt: timestamptz("observed_at").notNull(),
     /** Absolute expiry from the slice's ordinary freshness or retry window. */
     expiresAt: timestamptz("expires_at").notNull(),
+    /**
+     * When the load-governor hold that keeps the walk began, written only
+     * while the walk was alive then; null when none keeps it. A held walk
+     * outlives `expiresAt`, up to its maximum age, across process restarts.
+     */
+    heldAt: timestamptz("held_at"),
+    /**
+     * When its owner last resumed it from a hold. A hold that began before
+     * this never marks the walk again.
+     */
+    resumedAt: timestamptz("resumed_at"),
     /** Phase the walk will next resume. The page counters describe this phase. */
     phase: p.text({ enum: RECONCILIATION_WALK_PHASES }).notNull(),
     pagesDone: p.integer("pages_done").notNull(),
@@ -3036,14 +3059,29 @@ export const caseLawCompletenessCensus = p.pgTable(
  * Parked rows stay missing in coverage while the rest of a slice progresses.
  * Source-scoped identity prevents duplicate retries of the same listing.
  */
-export const RECONCILIATION_ITEM_STATUSES = ["parked", "terminal"] as const;
+export const RECONCILIATION_ITEM_STATUSES = [
+  "parked",
+  "terminal",
+  "owed",
+] as const;
 
 export const RECONCILIATION_ITEM_STATUS = {
-  /** Awaiting its next attempt; `next_attempt_at` says when. */
+  /** Awaiting its next attempt after a failed one; `next_attempt_at` says when. */
   PARKED: RECONCILIATION_ITEM_STATUSES[0],
   /** Deliberately retired; nothing re-attempts this on its own. */
   TERMINAL: RECONCILIATION_ITEM_STATUSES[1],
+  /**
+   * Named by a proven listing and never tried: due at once, no attempt spent,
+   * no backoff, and no failure. Its first failed attempt parks it.
+   */
+  OWED: RECONCILIATION_ITEM_STATUSES[2],
 } as const;
+
+/** The statuses the due-retry read fetches: everything not retired. */
+export const RECONCILIATION_OPEN_ITEM_STATUSES = [
+  RECONCILIATION_ITEM_STATUS.PARKED,
+  RECONCILIATION_ITEM_STATUS.OWED,
+] as const;
 
 export type ReconciliationItemStatus =
   (typeof RECONCILIATION_ITEM_STATUS)[keyof typeof RECONCILIATION_ITEM_STATUS];
@@ -3091,6 +3129,12 @@ export const caseLawReconciliationItems = p.pgTable(
       .index("case_law_reconciliation_items_due_idx")
       .on(t.sourceId, t.nextAttemptAt)
       .where(eq(t.status, RECONCILIATION_ITEM_STATUS.PARKED)),
+    // The same read over owed rows too, which a proven listing writes by the
+    // thousand for one slice.
+    p
+      .index("case_law_reconciliation_items_open_due_idx")
+      .on(t.sourceId, t.nextAttemptAt)
+      .where(inArray(t.status, [...RECONCILIATION_OPEN_ITEM_STATUSES])),
     // Settledness per slice: a slice is done when what is held plus what is
     // terminal accounts for everything the publisher listed.
     p

@@ -86,22 +86,39 @@ type RecordCensusOptions = {
   observedAt: Date;
 };
 
+/**
+ * Writes that commit with the observation. `admit` runs first in the write
+ * transaction, under the lease; when it refuses, nothing is written.
+ */
+export type CensusSettlement = {
+  admit?: ((tx: Transaction) => Promise<boolean>) | undefined;
+  write: (tx: Transaction) => Promise<void>;
+};
+
+export type CensusOutcome = "recorded" | "refused" | "lease-lost";
+
 /** Read identities without blocking renewal, then fence the observation write. */
 export const recordCompletenessCensus = async (
   scopedDb: ScopedDb,
   options: RecordCensusOptions,
   writeDb: ScopedDb = scopedDb,
-  settle?: (tx: Transaction) => Promise<void>,
-) => {
+  settle?: CensusSettlement,
+): Promise<CensusOutcome> => {
   const capability = censusCapabilityFor(options.adapterKey);
   if (capability === undefined) {
     createUnrecognizedSourceReporter(SOURCE_REPORT_FEATURE.completenessCensus)(
       options.adapterKey,
     );
-    if (settle !== undefined) {
-      await writeDb(settle);
+    if (settle === undefined) {
+      return "recorded";
     }
-    return;
+    return await writeDb(async (tx): Promise<CensusOutcome> => {
+      if (settle.admit !== undefined && !(await settle.admit(tx))) {
+        return "refused";
+      }
+      await settle.write(tx);
+      return "recorded";
+    });
   }
   const sliceDate = publicationRangeLabel(options.slice);
   const yearToken = /^\d{4}/u.exec(sliceDate)?.at(0);
@@ -177,7 +194,7 @@ export const recordCompletenessCensus = async (
       evidenceRef: capability.evidenceRef,
     } as const satisfies typeof census.$inferInsert;
   });
-  await writeDb(async (tx) => {
+  return await writeDb(async (tx): Promise<CensusOutcome> => {
     if (
       !(await lockCaseLawSourceIngestionLease({
         tx,
@@ -185,7 +202,10 @@ export const recordCompletenessCensus = async (
         leaseToken: options.leaseToken,
       }))
     ) {
-      return;
+      return "lease-lost";
+    }
+    if (settle?.admit !== undefined && !(await settle.admit(tx))) {
+      return "refused";
     }
     // audit: skip - Public corpus observation under the ingestion lease; no tenant actor.
     await tx
@@ -198,6 +218,7 @@ export const recordCompletenessCensus = async (
         // the stored column type, so no JavaScript Date precision is involved.
         setWhere: sql`${census.observedAt} <= excluded.observed_at`,
       });
-    await settle?.(tx);
+    await settle?.write(tx);
+    return "recorded";
   });
 };

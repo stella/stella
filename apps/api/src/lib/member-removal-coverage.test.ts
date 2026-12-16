@@ -121,6 +121,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_sitemap_shard_counts.months",
   "case_law_sources.config",
   "case_law_sources.descriptor",
+  // Attempt times in milliseconds, keyed by kind of owed work or date slice.
+  "case_law_sources.reconciliation_attempts",
   // Corpus enumeration cursor and publisher backoff contain no member identifiers.
   "case_law_sources.removal_checkpoint",
   "chat_thread_compactions.summary",

@@ -202,8 +202,8 @@ export const discardOldWholeSourceRollover = async (
 
 /**
  * Spend the rest of the day's allowance. Once the day cannot cover the next
- * item, or a backlog walk stored nothing, the slice asks for no document and
- * takes no turn to ask before the next UTC day.
+ * item, the slice asks for no document and takes no turn to ask before the
+ * next UTC day.
  */
 export const closeWholeSourceRequestDay = async (
   scopedDb: ScopedDb,
