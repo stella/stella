@@ -48,3 +48,10 @@ export const corpusEngineReads = (
       ),
   };
 };
+
+/**
+ * The client methods a search reads through. A fake engine stubs every one
+ * of them (`satisfies Record<CorpusEngineReadMethod, ...>`), so a read added
+ * here cannot reach a real endpoint from a test that fakes the others.
+ */
+export type CorpusEngineReadMethod = keyof ReturnType<typeof corpusEngineReads>;
