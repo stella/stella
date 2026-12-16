@@ -1,12 +1,11 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql, TransactionRollbackError } from "drizzle-orm";
+import { sql, TransactionRollbackError } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { stella, stellaIngestion, stellaPublicLawReader } from "@/api/db/rls";
 import type { Transaction } from "@/api/db/root";
-import { unredactedCaseLawDecisions } from "@/api/db/schema";
 import { readCitationGraphFacts } from "@/api/handlers/case-law/analysis/significance";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -28,6 +27,7 @@ import {
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { readGatedDecisionRow } from "@/api/tests/security/gated-decision-row";
 import {
   cleanUpSearchCensus,
   expectedSearchCensus,
@@ -383,15 +383,15 @@ if (!databaseUrl || !runPostgresTests) {
               async ({ id }) => id,
             ),
           ).toBe(decisionId);
-          expect(
-            await roleDb(stella.name)(
-              async (tx) =>
-                await tx
-                  .select({ id: unredactedCaseLawDecisions.id })
-                  .from(unredactedCaseLawDecisions)
-                  .where(eq(unredactedCaseLawDecisions.id, decisionId)),
-            ),
-          ).toEqual([{ id: decisionId }]);
+          const asRequestRole = await roleDb(stella.name)(
+            async (tx) => await readGatedDecisionRow(tx, decisionId),
+          );
+          expect(asRequestRole).toMatchObject([
+            { id: decisionId, published: true },
+          ]);
+          expect(asRequestRole).toEqual(
+            await readGatedDecisionRow(database, decisionId),
+          );
         });
       });
     });

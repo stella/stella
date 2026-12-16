@@ -725,54 +725,62 @@ test("a retired copy answers for itself again once its alias is gone", async () 
   });
 });
 
-test("a retired copy is not found unless its canonical copy passes the gate", async () => {
-  const db = drizzle({ client });
-  const restricted = await insertDecision("canonical-restricted", {
-    sourceId: closedSourceId,
-  });
-  const otherCountry = await insertDecision("canonical-other-country", {
-    country: "XAA",
-  });
-  const listingOnly = await insertDecision("canonical-listing-only");
-  const erased = await insertDecision("canonical-erased");
-  const targets = [
-    { canonicalId: restricted, sourceId: closedSourceId },
-    { canonicalId: otherCountry, sourceId: openSourceId },
-    { canonicalId: listingOnly, sourceId: openSourceId },
-    { canonicalId: erased, sourceId: openSourceId },
-  ];
-  const retired = await Promise.all(
-    targets.map(
-      async ({ canonicalId, sourceId }, index) =>
-        await insertRetiredCopy(
-          `retired-into-hidden-${String(index)}`,
-          canonicalId,
-          sourceId,
-        ),
-    ),
-  );
-  await db
-    .update(caseLawDecisions)
-    .set({ metadata: metadataMarkedListingOnly(caseLawDecisions.metadata) })
-    .where(eq(caseLawDecisions.id, listingOnly));
-  await db
-    .update(caseLawDecisions)
-    .set({ redactedAt: new Date("2026-10-11T12:00:00.000Z") })
-    .where(eq(caseLawDecisions.id, erased));
+/** Every state that takes a stored decision off the public surface. */
+const UNAVAILABLE_STATES = [
+  { state: "restricted", change: () => ({ sourceId: closedSourceId }) },
+  { state: "unlisted", change: () => ({ country: "XAA" }) },
+  {
+    state: "listing-only",
+    change: () => ({
+      metadata: metadataMarkedListingOnly(caseLawDecisions.metadata),
+    }),
+  },
+  {
+    state: "erased",
+    change: () => ({ redactedAt: new Date("2026-10-11T12:00:00.000Z") }),
+  },
+];
 
-  for (const [index, id] of retired.entries()) {
-    for (const path of [
-      `/d/${id}`,
-      `/s/retired-into-hidden-${String(index)}?country=CZE`,
-    ]) {
+test.each(UNAVAILABLE_STATES)(
+  "a retired copy of a decision that is $state answers as that decision does",
+  async ({ state, change }) => {
+    const canonicalSlug = `canonical-${state}`;
+    const retiredSlug = `retired-into-${state}`;
+    const canonicalId = await insertDecision(canonicalSlug);
+    const retiredId = await insertRetiredCopy(retiredSlug, canonicalId);
+    const answerTo = async (path: string) => {
       const response = await get(path);
-      expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({
-        message: "Decision not found",
+      return { status: response.status, body: await response.json() };
+    };
+    const addresses = [
+      { retired: `/d/${retiredId}`, canonical: `/d/${canonicalId}` },
+      {
+        retired: `/s/${retiredSlug}?country=CZE`,
+        canonical: `/s/${canonicalSlug}?country=CZE`,
+      },
+    ];
+    for (const { retired } of addresses) {
+      expect(await answerTo(retired)).toMatchObject({
+        status: 200,
+        body: { reached: canonicalId },
       });
     }
-  }
-});
+
+    await drizzle({ client })
+      .update(caseLawDecisions)
+      .set(change())
+      .where(eq(caseLawDecisions.id, canonicalId));
+
+    for (const { retired, canonical } of addresses) {
+      const answer = await answerTo(retired);
+      expect(answer).toEqual(await answerTo(canonical));
+      expect(answer).toEqual({
+        status: 404,
+        body: { message: "Decision not found" },
+      });
+    }
+  },
+);
 
 test("an erased retired copy is not found, though its alias still names it", async () => {
   const retiredId = await insertRetiredCopy("retired-erased", openId);

@@ -104,6 +104,7 @@ import { PUBLIC_LAW_SHARED_QUERY } from "@/api/lib/public-law-shared-query";
 import type { PublicLawSharedQuery } from "@/api/lib/public-law-shared-query";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { readGatedDecisionRow } from "@/api/tests/security/gated-decision-row";
 import {
   cleanUpSearchCensus,
   expectedSearchCensus,
@@ -398,16 +399,18 @@ describe("public-law reader role", () => {
     const sourceId = createSafeId<"caseLawSource">();
 
     try {
+      const descriptor = {
+        allowsDerivedAi: true,
+        allowsRedistribution: true,
+        attribution: null,
+        license: "permitted-redistribution",
+      } as const;
+      const metadata = { probe: "read as the application role" };
       await testDb.insert(caseLawSources).values({
         id: sourceId,
         adapterKey: `decision-view-role-${sourceId}`,
         name: "Decision view role test",
-        descriptor: {
-          allowsDerivedAi: true,
-          allowsRedistribution: true,
-          attribution: null,
-          license: "permitted-redistribution",
-        },
+        descriptor,
       });
       await testDb.insert(caseLawDecisions).values({
         id: decisionId,
@@ -416,6 +419,7 @@ describe("public-law reader role", () => {
         court: "Test Court",
         country: "CZE",
         language: "cs",
+        metadata,
       });
       const bothViews = { published: [decisionId], unredacted: [decisionId] };
       expect(
@@ -431,6 +435,20 @@ describe("public-law reader role", () => {
           async (tx) => await decisionViewsHolding(tx, decisionId),
         ),
       ).toEqual(bothViews);
+      expect(
+        await asApplication(
+          async (tx) => await readGatedDecisionRow(tx, decisionId),
+        ),
+      ).toEqual([
+        {
+          id: decisionId,
+          country: "CZE",
+          sourceId,
+          metadata,
+          published: true,
+          descriptor,
+        },
+      ]);
     } finally {
       await testDb
         .delete(caseLawDecisions)
