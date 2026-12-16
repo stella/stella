@@ -6139,6 +6139,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
+          # This single-platform check can use the runner's bundled BuildKit.
+          driver: docker
           cleanup: false
 
       - *setup_bun_cached
