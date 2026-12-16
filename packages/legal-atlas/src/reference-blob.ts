@@ -2660,7 +2660,7 @@ const remapOccurrence = (
       break;
     default:
       recognition satisfies never;
-      return panic("Unhandled canonical recognition");
+      panic("Unhandled canonical recognition");
   }
   for (const target of occurrence.targets) {
     remapTargetIdentity(target.identity, remap);
