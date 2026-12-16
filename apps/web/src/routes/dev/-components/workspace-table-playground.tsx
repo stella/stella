@@ -18,6 +18,7 @@
 
 import { useState } from "react";
 
+import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { Button } from "@stll/ui/button";
@@ -65,7 +66,11 @@ const BENCH_HEADNOTES = [
   "The limitation period for a claim in unjust enrichment begins when the enriched party could first have been called upon to return the benefit.",
 ] as const;
 
-const BENCH_TYPES = ["judgment", "resolution", "order"] as const;
+const BENCH_TYPES = [
+  "judgment",
+  "resolution",
+  "order",
+] as const satisfies readonly DecisionTypeKind[];
 
 /** A plain ISO date, which is one of the two shapes a decision date takes. */
 const benchDate = (index: number): string => {

@@ -47,12 +47,10 @@ import { DecisionCitationBox } from "@/features/case-law/components/case-viewer/
 import { DecisionFacts } from "@/features/case-law/components/case-viewer/decision-facts";
 import {
   buildDecisionFacts,
+  DECISION_FACT_KINDS,
   hasDecisionFacts,
 } from "@/features/case-law/components/case-viewer/decision-facts.logic";
-import type {
-  DecisionFactKind,
-  DecisionFactsInput,
-} from "@/features/case-law/components/case-viewer/decision-facts.logic";
+import type { DecisionFactsInput } from "@/features/case-law/components/case-viewer/decision-facts.logic";
 import { useDecisionAnnotationSurface } from "@/features/case-law/components/case-viewer/use-decision-annotation-surface";
 import { useDecisionCitationAnchors } from "@/features/case-law/components/case-viewer/use-decision-citation-anchors";
 import { useDecisionProvisionAnchors } from "@/features/case-law/components/case-viewer/use-decision-provision-anchors";
@@ -73,13 +71,9 @@ import { toSafeId } from "@/lib/safe-id";
  * Every fact the header's info popover carries, so the text is not preceded
  * by a table of them. The source has its own button beside it.
  */
-const HEADER_DECISION_FACTS = [
-  "decisionType",
-  "subject",
-  "legalAreas",
-  "keywords",
-  "judges",
-] as const satisfies readonly DecisionFactKind[];
+const HEADER_DECISION_FACTS = DECISION_FACT_KINDS.filter(
+  (kind) => kind !== "source",
+);
 
 /** A compact decision reader composed for the inspector's bounded width. */
 export const CaseDecisionInspectorView = ({

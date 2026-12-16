@@ -21,6 +21,33 @@ const persisted = (fields: ReturnType<typeof parseFields>) => {
 };
 
 describe("template value-source state", () => {
+  test.each([
+    { length: 8.5, upper: 10 },
+    { length: 0, upper: 0 },
+  ])(
+    "keeps the supported manifest bounds for a maximum length of $length",
+    ({ length, upper }) => {
+      const validation = {
+        required: false,
+        minLength: Number.NaN,
+        maxLength: length,
+        min: -1,
+        max: upper,
+        minItems: "3",
+        maxItems: Number.POSITIVE_INFINITY,
+        other: 42,
+      };
+      const fields = parseFields({
+        fields: [{ path: "reference", inputType: "text", validation }],
+      });
+      expect(persisted(fields)?.validation).toEqual({
+        required: false,
+        maxLength: Math.floor(length),
+        max: upper,
+      });
+    },
+  );
+
   test("drops rival persisted sources and round-trips the selected source", () => {
     const fields = parseFields({
       version: 1,

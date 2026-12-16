@@ -6,6 +6,7 @@ import type {
 } from "@/features/case-law/queries/citations";
 import type { TranslationKey } from "@/i18n/types";
 import type { api } from "@/lib/api";
+import { keysOf } from "@/lib/arrays";
 
 type CitationsGet = ReturnType<typeof api.case.decisions>["citations"]["get"];
 
@@ -67,25 +68,6 @@ export type CitationTreatment = DecisionCitation["treatment"];
  * API's union, so a new treatment fails typecheck here rather than rendering
  * unlabelled.
  */
-export const CITATION_TREATMENT_ORDER = [
-  "negative",
-  "mixed",
-  "neutral",
-  "positive",
-  "supportive",
-  "unclassified",
-] as const satisfies readonly CitationTreatment[];
-
-/**
- * A treatment the API names but the order above omits. Empty when the order
- * is total; otherwise the label map below is asked for an impossible entry,
- * which is the typecheck failure that points here.
- */
-type MissingFromOrder = Exclude<
-  CitationTreatment,
-  (typeof CITATION_TREATMENT_ORDER)[number]
->;
-
 export const CITATION_TREATMENT_LABEL = {
   negative: "caseLaw.citation.treatment.negative",
   mixed: "caseLaw.citation.treatment.mixed",
@@ -93,8 +75,9 @@ export const CITATION_TREATMENT_LABEL = {
   positive: "caseLaw.citation.treatment.positive",
   supportive: "caseLaw.citation.treatment.supportive",
   unclassified: "caseLaw.citation.treatment.unclassified",
-} as const satisfies Record<CitationTreatment, TranslationKey> &
-  Record<MissingFromOrder, never>;
+} as const satisfies Record<CitationTreatment, TranslationKey>;
+
+export const CITATION_TREATMENT_ORDER = keysOf(CITATION_TREATMENT_LABEL);
 
 /**
  * Colour per treatment, as an SVG fill class: the year strip and the timeline

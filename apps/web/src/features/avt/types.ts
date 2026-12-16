@@ -16,6 +16,7 @@ import type {
   VerificationRun,
 } from "@/features/avt/wire";
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 
 export type {
   ClaimReview,
@@ -139,45 +140,19 @@ export type EditableFactDetails = FactDetails &
 export type FactConfidence = NonNullable<FactDetails["confidence"]>;
 export type FactDatePrecision = NonNullable<FactDetails["occurredOnPrecision"]>;
 
-export const CLAIM_OVERRIDE_STATES = [
-  "supported",
-  "tension",
-  "contradicted",
-  "nocover",
-  "notverifiable",
-] as const satisfies readonly ClaimOverrideState[];
-
-true satisfies Exclude<
-  ClaimOverrideState,
-  (typeof CLAIM_OVERRIDE_STATES)[number]
-> extends never
-  ? true
-  : never;
-
 export type GenerationRunSummary =
   ListsRoutes[":listId"]["generations"]["get"]["response"][200]["items"][number];
 export type GenerationRunErrorCode = NonNullable<
   GenerationRunSummary["errorCode"]
 >;
 
-export const FACT_CONFIDENCES = [
-  "high",
-  "medium",
-  "low",
-] as const satisfies readonly FactConfidence[];
-
-true satisfies Exclude<
-  FactConfidence,
-  (typeof FACT_CONFIDENCES)[number]
-> extends never
-  ? true
-  : never;
-
 export const CONFIDENCE_LABEL_KEYS = {
   high: "common.high",
   medium: "common.medium",
   low: "common.low",
 } as const satisfies Record<FactConfidence, TranslationKey>;
+
+export const FACT_CONFIDENCES = keysOf(CONFIDENCE_LABEL_KEYS);
 
 /** A confidence as a phrase that stands alone in a row ("High confidence"). */
 export const CONFIDENCE_PHRASE_KEYS = {
@@ -186,8 +161,8 @@ export const CONFIDENCE_PHRASE_KEYS = {
   low: "avt.anchorFacts.confidenceLevels.low",
 } as const satisfies Record<FactConfidence, TranslationKey>;
 
-type StateMeta = {
-  state: ClaimState;
+type StateMeta<S extends ClaimState> = {
+  state: S;
   labelKey: TranslationKey;
   chipKey: TranslationKey;
 };
@@ -223,7 +198,20 @@ export const STATE_META = {
     labelKey: "avt.states.notverifiable.label",
     chipKey: "avt.states.notverifiable.chip",
   },
-} as const satisfies Record<ClaimState, StateMeta>;
+} as const satisfies { [S in ClaimState]: StateMeta<S> };
+
+export const CLAIM_OVERRIDE_STATES = Object.values(STATE_META)
+  .map(({ state }) => state)
+  .filter(
+    (state) => state !== "recordconflict",
+  ) satisfies readonly ClaimOverrideState[];
+
+true satisfies Exclude<
+  ClaimOverrideState,
+  (typeof CLAIM_OVERRIDE_STATES)[number]
+> extends never
+  ? true
+  : never;
 
 type ClaimTypeMeta = {
   type: ClaimType;

@@ -56,35 +56,23 @@ const UNBREAKABLE_TOKEN = `lipuid ${"133214628ed4f5188e833512a6fdbe5c".repeat(10
  * room for still cannot fit. Twelve is what the wide schedules in the corpus
  * run to, and it is what makes the local scroll box the only way to read it.
  */
-const BENCH_TABLE_HEADERS = [
-  "Položka",
-  "Rok",
-  "Sazba",
-  "Základ",
-  "Koeficient",
-  "Úrok",
-  "Náklady",
-  "Daň",
-  "Celkem",
-  "Měna",
-  "Splatnost",
-  "Poznámka",
-] as const;
+const BENCH_TABLE_COLUMNS = [
+  { header: "Položka", value: "Náhrada nemajetkové újmy" },
+  { header: "Rok", value: "2022" },
+  { header: "Sazba", value: "14,25 %" },
+  { header: "Základ", value: "1 240 000" },
+  { header: "Koeficient", value: "1,35" },
+  { header: "Úrok", value: "62 400" },
+  { header: "Náklady", value: "18 150" },
+  { header: "Daň", value: "21 %" },
+  { header: "Celkem", value: "1 341 700" },
+  { header: "Měna", value: "CZK" },
+  { header: "Splatnost", value: "30. 6. 2022" },
+  { header: "Poznámka", value: "§ 2958 odst. 1 písm. b)" },
+];
 
-const BENCH_TABLE_ROW = [
-  "Náhrada nemajetkové újmy",
-  "2022",
-  "14,25 %",
-  "1 240 000",
-  "1,35",
-  "62 400",
-  "18 150",
-  "21 %",
-  "1 341 700",
-  "CZK",
-  "30. 6. 2022",
-  "§ 2958 odst. 1 písm. b)",
-] as const;
+const BENCH_TABLE_HEADERS = BENCH_TABLE_COLUMNS.map(({ header }) => header);
+const BENCH_TABLE_ROW = BENCH_TABLE_COLUMNS.map(({ value }) => value);
 
 const textCell = (text: string) => ({
   inlines: [{ type: "text" as const, text }],

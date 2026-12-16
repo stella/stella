@@ -1,9 +1,11 @@
+import { knowledgeAudienceKey } from "@/lib/knowledge/knowledge-cache";
+
 /**
  * Catalogue reads: the same bytes for every visitor, keyed under their own
  * audience so no entry is ever shared with an organization's own Knowledge.
  */
 export const publicKnowledgeKeys = {
-  all: ["knowledge", "public"] as const,
+  all: knowledgeAudienceKey("public"),
   templates: {
     all: () => [...publicKnowledgeKeys.all, "templates"] as const,
     catalogue: () =>

@@ -68,21 +68,27 @@ const CONFIGURED_FIELDS = [
     }),
     '{{ role | select("a") | options_from("company_type") }}',
   ],
-  [
-    studioField({
-      path: "deposit",
-      inputType: "number",
-      validation: { min: 0, max: 10, required: true },
-    }),
-    "{{ deposit | number | required | min(0) | max(10) }}",
-  ],
-  [
-    studioField({
-      path: "reference",
-      validation: { pattern: "^[0-9]+$", minLength: 2, maxLength: 8 },
-    }),
-    '{{ reference | text | pattern("^[0-9]+$") | min_length(2) | max_length(8) }}',
-  ],
+  ...[
+    { lower: 0, upper: 10 },
+    { lower: 2, upper: 8 },
+    { lower: 4, upper: 4 },
+  ].flatMap(({ lower: min, upper: max }) => [
+    [
+      studioField({
+        path: "deposit",
+        inputType: "number",
+        validation: { min, max, required: true },
+      }),
+      `{{ deposit | number | required | min(${min}) | max(${max}) }}`,
+    ] as const,
+    [
+      studioField({
+        path: "reference",
+        validation: { pattern: "^[0-9]+$", minLength: min, maxLength: max },
+      }),
+      `{{ reference | text | pattern("^[0-9]+$") | min_length(${min}) | max_length(${max}) }}`,
+    ] as const,
+  ]),
   [
     studioField({
       path: "attendees",
@@ -172,16 +178,16 @@ const asMarker = (field: StudioField): string =>
 
 describe("field configuration as a filter chain", () => {
   test.each(
-    CONFIGURED_FIELDS.map(
-      ([field, marker]) => [field.path, field, marker] as const,
-    ),
-  )("%s declares itself in the document", (_path, field, marker) => {
+    CONFIGURED_FIELDS.map(([field, marker]) => [marker, field] as const),
+  )("%s declares itself in the document", (marker, field) => {
     expect(asMarker(field)).toBe(marker);
   });
 
-  test.each(CONFIGURED_FIELDS.map(([field]) => [field.path, field] as const))(
+  test.each(
+    CONFIGURED_FIELDS.map(([field, marker]) => [marker, field] as const),
+  )(
     "%s is read back by the scanner as the chain it was written from",
-    (_path, field) => {
+    (_marker, field) => {
       const scanned = scanMarkers(asMarker(field)).at(0);
       expect(scanned?.meta).toEqual({
         kind: "placeholder",

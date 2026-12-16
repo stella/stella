@@ -1,11 +1,15 @@
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
+export const knowledgeAudienceKey = <Audience extends "member" | "public">(
+  audience: Audience,
+) => ["knowledge", audience] as const;
+
 /**
  * The prefix every organization's Knowledge query sits under, followed by the
  * organization id. Nothing a visitor without an account reads is kept here.
  */
 export const memberKnowledgeKeys = {
-  all: () => ["knowledge", "member"] as const,
+  all: () => knowledgeAudienceKey("member"),
 };
 
 /**

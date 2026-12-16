@@ -14,6 +14,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { Decision } from "@/features/case-law/components/decision-cells";
+import { keysOf } from "@/lib/arrays";
 import type { QueryView } from "@/lib/query-view.logic";
 import type {
   JustificationContent,
@@ -391,11 +392,6 @@ const setFilters = ({
   ...(language === undefined ? {} : { language }),
 });
 
-/** What the reader can do to the column a question is asked in, in menu order. */
-const QUESTION_COLUMN_ACTIONS = ["edit", "run", "remove", "delete"] as const;
-
-export type QuestionColumnAction = (typeof QUESTION_COLUMN_ACTIONS)[number];
-
 /**
  * What the organization grants this reader over its questions, one flag per
  * action of the `caseLawResearch` resource. Derived from the permission
@@ -424,10 +420,11 @@ const COLUMN_ACTION_GRANT = {
   run: "run",
   remove: null,
   delete: "delete",
-} as const satisfies Record<
-  QuestionColumnAction,
-  keyof QuestionColumnGrants | null
->;
+} as const satisfies Record<string, keyof QuestionColumnGrants | null>;
+
+export type QuestionColumnAction = keyof typeof COLUMN_ACTION_GRANT;
+
+const QUESTION_COLUMN_ACTIONS = keysOf(COLUMN_ACTION_GRANT);
 
 /**
  * The header actions this reader may take, in menu order. A reader who holds

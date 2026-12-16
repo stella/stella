@@ -148,18 +148,6 @@
     "reason": "Existing envWebClientSchema UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/features/avt/types.ts::CLAIM_OVERRIDE_STATES::domain:[\"supported\",\"tension\",\"contradicted\",\"nocover\",\"notverifiable\"]::1",
-    "reason": "Existing CLAIM_OVERRIDE_STATES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/avt/types.ts::FACT_CONFIDENCES::domain:[\"high\",\"medium\",\"low\"]::1",
-    "reason": "Existing FACT_CONFIDENCES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/avt/verification-view.tsx::STAT_STATES::domain:[\"contradicted\",\"tension\",\"supported\",\"recordconflict\",\"nocover\",\"notverifiable\"]::1",
-    "reason": "Existing STAT_STATES domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/features/case-law/citation-format.ts::INDIGOBOOK_MONTHS::domain:[\"Jan.\",\"Feb.\",\"Mar.\",\"Apr.\",\"May\",\"June\",\"July\",\"Aug.\",\"Sept.\",\"Oct.\",\"Nov.\",\"Dec.\"]::1",
     "reason": "Existing INDIGOBOOK_MONTHS domain; contract ownership pending migration."
   },
@@ -168,32 +156,12 @@
     "reason": "Existing POLISH_GENITIVE_MONTHS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/case-law/citation-treatment.ts::CITATION_TREATMENT_ORDER::domain:[\"negative\",\"mixed\",\"neutral\",\"positive\",\"supportive\",\"unclassified\"]::1",
-    "reason": "Existing CITATION_TREATMENT_ORDER domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/case-law/components/case-decision-inspector-view.tsx::HEADER_DECISION_FACTS::domain:[\"decisionType\",\"subject\",\"legalAreas\",\"keywords\",\"judges\"]::1",
-    "reason": "Existing HEADER_DECISION_FACTS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/features/case-law/components/case-viewer/analysis/types.ts::OPTION_VARS::domain:[\"--option-blue\",\"--option-amber\",\"--option-violet\",\"--option-emerald\",\"--option-cyan\",\"--option-orange\",\"--option-indigo\",\"--option-teal\"]::1",
     "reason": "Existing OPTION_VARS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/case-law/components/case-viewer/decision-facts.logic.ts::DECISION_FACT_KINDS::domain:[\"decisionType\",\"legalAreas\",\"subject\",\"keywords\",\"judges\",\"source\"]::1",
-    "reason": "Existing DECISION_FACT_KINDS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/features/case-law/queries/citations.ts::CITATION_DIRECTIONS::domain:[\"incoming\",\"outgoing\"]::1",
     "reason": "Existing CITATION_DIRECTIONS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/case-law/queries/provisions.test.ts::<module>::domain:[\"default\",\"disabled\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/case-law/research/question-columns.logic.ts::QUESTION_COLUMN_ACTIONS::domain:[\"edit\",\"run\",\"remove\",\"delete\"]::1",
-    "reason": "Existing QUESTION_COLUMN_ACTIONS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/features/chat/queries.test.ts::<module>::domain:[\"http\",\"stream\"]::1",
@@ -204,16 +172,8 @@
     "reason": "Existing PRESERVED_TARGET_ATTRIBUTES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/knowledge/public/public-knowledge-keys.ts::publicKnowledgeKeys::domain:[\"knowledge\",\"public\"]::1",
-    "reason": "Existing publicKnowledgeKeys domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx::AddSkillForm::maxLength:2::1",
     "reason": "Existing AddSkillForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/knowledge/views/tools/tools-catalogue-view.tsx::FILTERS::domain:[\"all\",\"skill\",\"mcp\"]::1",
-    "reason": "Existing FILTERS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/features/statutes/components/statute-compare-view.tsx::SKELETON_ROWS::domain:[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]::1",
@@ -244,16 +204,8 @@
     "reason": "Existing SHORTCUT_CONTEXTS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/lib/knowledge/catalogue-intent.ts::TEMPLATE_INTENTS::domain:[\"use\",\"add\",\"download\"]::1",
-    "reason": "Existing TEMPLATE_INTENTS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/lib/knowledge/catalogue-intent.ts::playbooksIntentSearchSchema::maxLength:64::1",
     "reason": "Existing playbooksIntentSearchSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/lib/knowledge/knowledge-cache.ts::memberKnowledgeKeys::domain:[\"knowledge\",\"member\"]::1",
-    "reason": "Existing memberKnowledgeKeys domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/lib/organization/ai-config-queries.test.ts::INSTANCE_SOURCES::domain:[\"preserve\",\"explicit\"]::1",
@@ -376,14 +328,6 @@
     "reason": "Existing ZOOM_OPTIONS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/dev/-components/inspector-pane-playground.tsx::BENCH_TABLE_HEADERS::domain:[\"Položka\",\"Rok\",\"Sazba\",\"Základ\",\"Koeficient\",\"Úrok\",\"Náklady\",\"Daň\",\"Celkem\",\"Měna\",\"Splatnost\",\"Poznámka\"]::1",
-    "reason": "Existing BENCH_TABLE_HEADERS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/dev/-components/inspector-pane-playground.tsx::BENCH_TABLE_ROW::domain:[\"Náhrada nemajetkové újmy\",\"2022\",\"14,25 %\",\"1 240 000\",\"1,35\",\"62 400\",\"18 150\",\"21 %\",\"1 341 700\",\"CZK\",\"30. 6. 2022\",\"§ 2958 odst. 1 písm. b)\"]::1",
-    "reason": "Existing BENCH_TABLE_ROW domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/dev/-components/ui-playground.tsx::BUTTON_SIZES::domain:[\"xs\",\"sm\",\"default\",\"lg\",\"xl\"]::1",
     "reason": "Existing BUTTON_SIZES domain; contract ownership pending migration."
   },
@@ -400,32 +344,8 @@
     "reason": "Existing BENCH_HEADNOTES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/dev/-components/workspace-table-playground.tsx::BENCH_TYPES::domain:[\"judgment\",\"resolution\",\"order\"]::1",
-    "reason": "Existing BENCH_TYPES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/catalogue/add-custom-actions.logic.ts::ADD_CUSTOM_ACTIONS::domain:[\"mcp\",\"skill-blueprint\",\"skill-import\"]::1",
-    "reason": "Existing ADD_CUSTOM_ACTIONS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/knowledge/-components/clause-form-dialog.tsx::ClauseFormDialogBody::maxLength:10::1",
     "reason": "Existing ClauseFormDialogBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/flow-examples.ts::FLOW_EXAMPLE_KEYS::domain:[\"nda-intake\",\"due-diligence\",\"document-summary\"]::1",
-    "reason": "Existing FLOW_EXAMPLE_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-field-filters.test.ts::CONFIGURED_FIELDS::max:10::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-field-filters.test.ts::CONFIGURED_FIELDS::maxLength:8::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-field-filters.test.ts::CONFIGURED_FIELDS::minLength:2::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/knowledge/-components/template-list.tsx::TemplateGuidanceDialogBody::maxLength:10000::1",
@@ -440,20 +360,8 @@
     "reason": "Existing STUDIO_FACETS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/knowledge/-components/template-studio-model.ts::INPUT_TYPE_VALUES::domain:[\"text\",\"number\",\"boolean\",\"date\",\"select\"]::1",
-    "reason": "Existing INPUT_TYPE_VALUES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-studio-model.ts::numericKeys::domain:[\"minLength\",\"maxLength\",\"min\",\"max\",\"minItems\",\"maxItems\"]::1",
-    "reason": "Existing numericKeys domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/knowledge/-components/template-wizard.tsx::FIELD_TYPE_CHOICES::domain:[\"text\",\"number\",\"date\",\"select\",\"company\"]::1",
     "reason": "Existing FIELD_TYPE_CHOICES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/tools.tsx::KIND_VALUES::domain:[\"all\",\"skill\",\"mcp\"]::1",
-    "reason": "Existing KIND_VALUES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/routes/law/-case-detail-search.ts::optionalPublicDecisionSearchQuerySchema::maxLength:512::1",
