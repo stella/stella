@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
@@ -206,7 +206,20 @@ if (!databaseUrl || !enabled) {
       expect(asked).toBe(0);
       expect((await readDecision(decisionId))?.documentFetchAttempts).toBe(0);
 
-      await holdUntil(Temporal.Now.instant().epochMilliseconds - 1);
+      // A worker whose clock runs a day ahead still waits: the hold is the
+      // database's to end.
+      try {
+        setSystemTime(new Date(untilMs + 86_400_000));
+        expect(await fetchOnce()).toEqual({
+          status: "publisher-held",
+          untilMs,
+        });
+      } finally {
+        setSystemTime();
+      }
+      expect(asked).toBe(0);
+
+      await holdUntil(Temporal.Now.instant().epochMilliseconds - 60_000);
       expect(await fetchOnce()).toEqual({ status: "unavailable" });
       expect(asked).toBe(1);
     });

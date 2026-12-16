@@ -1769,7 +1769,6 @@ export const runCaseLawIngest = async (
           return null;
         }
         return await probeSourceTotalUnderPublisherHold({
-          now,
           probe,
           withLease: async (work) =>
             await withSourceTotalProbeLease(

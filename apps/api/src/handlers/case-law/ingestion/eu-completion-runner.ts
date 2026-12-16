@@ -900,6 +900,7 @@ const createGuardedLease = ({
   raiseFailure,
 }: GuardedLeaseOptions): CaseLawSourceIngestionLease => ({
   source: lease.source,
+  publisherHeldUntilMs: lease.publisherHeldUntilMs,
   leaseToken: lease.leaseToken,
   purpose: lease.purpose,
   release: lease.release,
@@ -1601,7 +1602,6 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
                   adapterKey: ADAPTER_KEYS.EU_ECJ,
                 },
                 minimumHoldMs: undefined,
-                nowMs: options.now(),
                 scopedDb: options.ingestionDb,
               }),
           ),

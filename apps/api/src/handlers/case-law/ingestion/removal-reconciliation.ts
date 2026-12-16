@@ -8,6 +8,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  sql,
 } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -27,10 +28,7 @@ import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import { probeCzIsirRemoval } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-removal";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import {
-  extendPublisherRefusalHold,
-  publisherRefusalHoldUntil,
-} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
+import { extendPublisherRefusalHold } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { removalReconciliationStatus } from "@/api/handlers/case-law/ingestion/source-controls";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -45,6 +43,10 @@ import {
   AdapterFetchError,
   DatabaseError,
 } from "@/api/lib/errors/tagged-errors";
+import {
+  databaseNowMs,
+  openPublisherHoldUntilMs,
+} from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import {
   REMOVAL_SUPERSEDED_REASON,
@@ -133,6 +135,13 @@ const readRemovalControl = (config: RemovalSource["config"]) => {
     ? panic("Invalid publisher removal control")
     : status;
 };
+const pausedUntilMs = sql`case when ${caseLawSources.removalCheckpoint} ->> 'status' = 'paused' then (extract(epoch from (${caseLawSources.removalCheckpoint} ->> 'resumeAt')::timestamptz) * 1000)::float8 end`;
+
+/** The later of the source's publisher hold and this walk's own pause. */
+const waitsUntilMs = sql<
+  number | null
+>`greatest(${openPublisherHoldUntilMs}, case when ${pausedUntilMs} > ${databaseNowMs} then ${pausedUntilMs} end)`;
+
 const readSource = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
@@ -144,6 +153,7 @@ const readSource = async (
           config: caseLawSources.config,
           adapterKey: caseLawSources.adapterKey,
           removalCheckpoint: caseLawSources.removalCheckpoint,
+          waitsUntilMs,
         })
         .from(caseLawSources)
         .where(eq(caseLawSources.id, sourceId))
@@ -159,10 +169,8 @@ const readerForSource = (
     : (probe ?? ownEntry(REMOVAL_SOURCE_PROBES, source.adapterKey));
 
 /** When the source's publisher may be asked again after a refusal any loop saw. */
-const publisherHoldEnd = (source: RemovalSource, now: Date): Date | null => {
-  const untilMs = publisherRefusalHoldUntil(source.config, now.getTime());
-  return untilMs === undefined ? null : new Date(untilMs);
-};
+const publisherHoldEnd = (source: RemovalSource): Date | null =>
+  source.waitsUntilMs === null ? null : new Date(source.waitsUntilMs);
 
 const expectedSource = (
   sourceId: SafeId<"caseLawSource">,
@@ -295,7 +303,6 @@ const pauseRefusedSource = async ({
     error,
     source: { id: progress.sourceId, adapterKey: source.adapterKey },
     minimumHoldMs: undefined,
-    nowMs: progress.now.getTime(),
     scopedDb: progress.scopedDb,
   });
   if (held === undefined) {
@@ -747,7 +754,7 @@ const discoverPublisherRemovals = async ({
     if (reader === undefined) {
       return { type: "disabled", checked };
     }
-    const heldUntil = publisherHoldEnd(source, now());
+    const heldUntil = publisherHoldEnd(source);
     if (heldUntil !== null) {
       return { type: "paused", checked, resumeAt: heldUntil };
     }
@@ -772,10 +779,6 @@ const discoverPublisherRemovals = async ({
         now: now(),
       });
     if (state?.status === "paused") {
-      const resumeAt = new Date(state.resumeAt);
-      if (resumeAt.getTime() > now().getTime()) {
-        return { type: "paused", checked, resumeAt };
-      }
       // db-await-in-loop: resume the exact saved discovery state after the durable publisher hold.
       if (!(await commit(state.resume))) {
         return { type: "contended", checked };
@@ -982,7 +985,7 @@ const retryPublisherRemovals = async ({
     const reader =
       mode === "claimed-erasures" ||
       source.removalCheckpoint?.status === "paused" ||
-      publisherHoldEnd(source, now()) !== null
+      publisherHoldEnd(source) !== null
         ? undefined
         : readerForSource(source, probe);
     const isErasure =
@@ -1066,7 +1069,7 @@ const prepareRemovalRun = async ({
   if (source === undefined || readerForSource(source, probe) === undefined) {
     return { type: "disabled", checked: 0 };
   }
-  const heldUntil = publisherHoldEnd(source, now());
+  const heldUntil = publisherHoldEnd(source);
   if (heldUntil !== null) {
     return { type: "paused", checked: 0, resumeAt: heldUntil };
   }
@@ -1076,10 +1079,6 @@ const prepareRemovalRun = async ({
   );
   if (state?.status !== "paused") {
     return { type: "ready" };
-  }
-  const resumeAt = new Date(state.resumeAt);
-  if (resumeAt.getTime() > now().getTime()) {
-    return { type: "paused", checked: 0, resumeAt };
   }
   const resumed = await commitRemovalProgress({
     scopedDb,

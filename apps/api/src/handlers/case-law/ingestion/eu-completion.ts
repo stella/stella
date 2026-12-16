@@ -231,10 +231,7 @@ const createCompletionChecks = (
         }),
       );
     }
-    const heldUntilMs = await dependencies.store.loadPublisherHold(
-      sourceId,
-      now(),
-    );
+    const heldUntilMs = await dependencies.store.loadPublisherHold(sourceId);
     if (heldUntilMs !== undefined) {
       return Result.err(
         new EuCompletionStop({

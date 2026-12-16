@@ -29,6 +29,10 @@ import {
   disableSortedPlansOtherThanIndexes,
   expectSourceLedCanaryPlan,
 } from "@/api/tests/helpers/document-canary-plan";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+} from "@/api/tests/helpers/publisher-hold";
 
 import {
   buildEuCompletionPageQuery,
@@ -640,16 +644,16 @@ if (!databaseUrl || !enabled) {
       ).toBe(holdUntil);
     });
     test("the source's stored publisher hold is read until its deadline passes", async () => {
-      const { store, sourceId, currentTime } = await fixture();
-      const nowMs = currentTime();
-      expect(await store.loadPublisherHold(sourceId, nowMs)).toBeUndefined();
-      const untilMs = nowMs + 60_000;
+      const { store, sourceId } = await fixture();
+      expect(await store.loadPublisherHold(sourceId)).toBeUndefined();
+      const untilMs = (await readDatabaseNowMs({ db, sourceId })) + 60_000;
       await db
         .update(caseLawSources)
         .set({ config: { [PUBLISHER_REFUSAL_UNTIL]: untilMs } })
         .where(eq(caseLawSources.id, sourceId));
-      expect(await store.loadPublisherHold(sourceId, nowMs)).toBe(untilMs);
-      expect(await store.loadPublisherHold(sourceId, untilMs)).toBeUndefined();
+      expect(await store.loadPublisherHold(sourceId)).toBe(untilMs);
+      await elapsePublisherHold({ db, sourceId });
+      expect(await store.loadPublisherHold(sourceId)).toBeUndefined();
     });
     test("receipt backoff grows without exhausting systemic attempts", async () => {
       const state = await fixture();

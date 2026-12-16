@@ -14,7 +14,6 @@ import {
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
-import { Temporal } from "@stll/time";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { skCourtsDocumentFetch } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
@@ -109,7 +108,6 @@ const holdingOnRefusal = async (
           error,
           source,
           minimumHoldMs: undefined,
-          nowMs: Temporal.Now.instant().epochMilliseconds,
           scopedDb,
         });
   if (held === undefined) {

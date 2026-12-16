@@ -47,6 +47,7 @@ import {
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { DeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   recordDocumentStageError,
@@ -61,11 +62,11 @@ import {
   type PublisherPageError,
   readPublisherBytesPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
-import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
-import type {
-  ReadOutcome,
-  ReadUnavailableCause,
+import {
+  isLiveReadRefusal,
+  type ReadOutcome,
+  type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
 import { sanitizeErrorForOutput } from "@stll/errors";
@@ -75,6 +76,7 @@ import {
   type DocumentFetchOutcome,
   type DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { skDocumentErrorDiagnostics } from "@stll/legal-atlas/sk-document-fetch-diagnostics";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
@@ -83,7 +85,6 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
-  caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { corpusStorageMode } from "@/api/env-base";
@@ -146,6 +147,7 @@ import {
   withDeferredDocumentSourceOwnership,
 } from "@/api/lib/legal-search/deferred-document-source-ownership";
 import { writeDeferredDocumentState } from "@/api/lib/legal-search/deferred-document-state";
+import { readPublisherHold } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import {
   openRawSourceWriteWindow,
   type RawSourceWriteWindow,
@@ -374,9 +376,10 @@ const readCappedDocumentBody = async (
  * client-error status about the request itself, or a body that broke off after
  * the publisher answered. Everything that answers for every document at once
  * throws, so the caller backs off: a connection that never got an answer, any
- * 5xx, and the statuses in `PUBLISHER_WIDE_CLIENT_STATUSES`. A status no rule
- * names throws too; backing off for a document costs a delay, while treating
- * an outage as per-document failures spends every document's attempts.
+ * 5xx, a refusal, and the statuses in `PUBLISHER_WIDE_CLIENT_STATUSES`. A
+ * status no rule names throws too; backing off for a document costs a delay,
+ * while treating an outage as per-document failures spends every document's
+ * attempts.
  */
 export const fetchPdfBytes = async ({
   documentUrl,
@@ -399,9 +402,6 @@ export const fetchPdfBytes = async ({
     case "present":
       return await servedPdfBytes(read.value);
     case "refused":
-      if (isDocumentOwnStatus(read.status)) {
-        return publisherStatusPdf(read.status);
-      }
       throw unreadPublisherError({
         outcome: read,
         message: "Document fetch",
@@ -1920,24 +1920,18 @@ const parseFetchedDocument = async ({
   }
 };
 
-/** The stored hold of the source's publisher, while it lasts. */
-const readPublisherHold = async (
-  fence: DeferredDocumentSourceFence,
-): Promise<number | undefined> => {
-  const source = await fence.scopedDb(async (tx) =>
-    (
-      await tx
-        .select({ config: caseLawSources.config })
-        .from(caseLawSources)
-        .where(eq(caseLawSources.id, fence.sourceId))
-        .limit(1)
-    ).at(0),
-  );
-  return publisherRefusalHoldUntil(
-    source?.config,
-    Temporal.Now.instant().epochMilliseconds,
-  );
-};
+/**
+ * What a refused request counts as. The document's next failure parks it, so
+ * one the publisher never serves cannot hold its source or slow the walk
+ * time after time. Until then it waits out the queue's longest cooldown, and
+ * a refusal of the whole source has days to lift before documents are parked.
+ */
+const REFUSED_DOCUMENT_FETCH_ATTEMPTS = MAX_DOCUMENT_FETCH_ATTEMPTS - 1;
+
+/** The publisher declined the request, for this document or for them all. */
+const isRefusedDocumentFetch = (error: unknown): boolean =>
+  ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL ||
+  (error instanceof AdapterFetchError && isLiveReadRefusal(error.cause));
 
 const runDecisionDocumentFetch = async ({
   decisionId,
@@ -1951,7 +1945,7 @@ const runDecisionDocumentFetch = async ({
   fence: DeferredDocumentSourceFence;
 }): Promise<DecisionDocumentOutcome> => {
   // Before the claim: a claim counts an attempt, and none is made here.
-  const heldUntilMs = await readPublisherHold(fence);
+  const heldUntilMs = await readPublisherHold(scopedDb, fence.sourceId);
   if (heldUntilMs !== undefined) {
     return { status: "publisher-held", untilMs: heldUntilMs };
   }
@@ -1983,17 +1977,23 @@ const runDecisionDocumentFetch = async ({
   ) {
     throw result.error;
   }
+  const refused =
+    Result.isError(result) && isRefusedDocumentFetch(result.error);
+  const countedAttempts = refused
+    ? Math.max(claim.attempts, REFUSED_DOCUMENT_FETCH_ATTEMPTS)
+    : claim.attempts;
   if (
-    claim.attempts >= MAX_DOCUMENT_FETCH_ATTEMPTS &&
-    (Result.isError(result) ||
-      (result.value.status !== "filled" &&
-        result.value.status !== "unavailable"))
+    refused ||
+    (claim.attempts >= MAX_DOCUMENT_FETCH_ATTEMPTS &&
+      (Result.isError(result) ||
+        (result.value.status !== "filled" &&
+          result.value.status !== "unavailable")))
   ) {
     await scopedDb(
       async (tx) =>
         await writeDeferredDocumentState(tx, {
           set: {
-            documentFetchAttempts: sql`greatest(${caseLawDecisions.documentFetchAttempts}, ${claim.attempts}::int)`,
+            documentFetchAttempts: sql`greatest(${caseLawDecisions.documentFetchAttempts}, ${countedAttempts}::int)`,
           },
           where: and(
             eq(caseLawDecisions.id, claim.decision.id),

@@ -102,7 +102,7 @@ export const selectDueCountingAdapters = ({
 
   return adapters.filter((adapter) => {
     const total = totalOf.get(adapter.key);
-    if ((total?.publisherHeldUntilMs ?? 0) > now) {
+    if (total?.publisherHeldUntilMs !== undefined) {
       return false;
     }
     const recorded = total?.reportedTotalAsOf?.getTime();

@@ -36,6 +36,7 @@ import {
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { storedPublisherRefusalDeadline } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
@@ -100,7 +101,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
-import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -1515,7 +1515,7 @@ test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
     }
 
     if (origin === "both") {
-      expect(publisherRefusalHoldUntil(source.config, now.getTime())).toBe(
+      expect(storedPublisherRefusalDeadline(source.config)).toBe(
         now.getTime() + 60_000,
       );
       expect(await readPublisherCooldown("cellar-eu")).not.toBeNull();

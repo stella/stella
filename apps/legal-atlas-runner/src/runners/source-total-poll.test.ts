@@ -304,11 +304,10 @@ describe("runSourceTotalPoll", () => {
       ],
       probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
         await probeSourceTotalUnderPublisherHold({
-          now: () => nowMs,
           probe,
           withLease: async (work) =>
             await work({
-              config: { reconciliationPublisherRefusedUntil: deadline },
+              publisherHeldUntilMs: nowMs < deadline ? deadline : undefined,
               beforeRemoteEffect: async (effect) => await effect(),
               extendHold: async () => {},
             }),
@@ -353,17 +352,15 @@ describe("runSourceTotalPoll", () => {
       ],
       probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
         await probeSourceTotalUnderPublisherHold({
-          now: () => NOW,
           probe,
           withLease: async (work) => {
             events.push("leased");
             try {
               return await work({
-                config: null,
+                publisherHeldUntilMs: undefined,
                 beforeRemoteEffect: async (effect) => await effect(),
-                extendHold: async (error, nowMs) => {
+                extendHold: async (error) => {
                   expect(error).toBe(refusal);
-                  expect(nowMs).toBe(NOW);
                   events.push("held");
                 },
               });
@@ -408,7 +405,7 @@ describe("runSourceTotalPoll", () => {
           ],
           holdRefusedSource: async (hold) => {
             holds.push(hold);
-            heldUntilMs = hold.nowMs + TIMING.wakeIntervalMs;
+            heldUntilMs = NOW + TIMING.wakeIntervalMs;
           },
           sweeps: 1,
           totals: [{ ...unmeasured(key), publisherHeldUntilMs: heldUntilMs }],
@@ -416,7 +413,7 @@ describe("runSourceTotalPoll", () => {
 
       const { unreadable } = await restart();
       expect(unreadable).toHaveLength(1);
-      expect(holds).toEqual([{ adapterKey: key, error: refusal, nowMs: NOW }]);
+      expect(holds).toEqual([{ adapterKey: key, error: refusal }]);
 
       await restart();
       expect(asked).toBe(1);

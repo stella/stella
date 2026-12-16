@@ -77,10 +77,7 @@ const fixture = () => {
         ...initialBatchState(),
         holdUntil: sourceHoldUntil,
       }),
-      loadPublisherHold: async (_sourceId: typeof sourceId, nowMs: number) =>
-        publisherHoldUntil !== undefined && publisherHoldUntil > nowMs
-          ? publisherHoldUntil
-          : undefined,
+      loadPublisherHold: async () => publisherHoldUntil,
       getApproval: async () => null,
       readSweepCursor: async () => null,
       reserve: async ({ limit }: { limit: number }) => {
@@ -159,7 +156,7 @@ const fixture = () => {
     hold: () => {
       sourceHoldUntil = 1000;
     },
-    holdPublisher: (untilMs: number) => {
+    holdPublisher: (untilMs: number | undefined) => {
       publisherHoldUntil = untilMs;
     },
   };
@@ -194,7 +191,10 @@ describe("bounded EU completion orchestration", () => {
       requests: 0,
     });
     expect(state.events).toEqual([]);
-    state.setTime(1000);
+    // The store reads the database's clock; this worker's changes nothing.
+    state.setTime(2000);
+    expect(await state.run()).toMatchObject({ status: "publisher-refused" });
+    state.holdPublisher(undefined);
     expect(await state.run()).toMatchObject({
       status: "completed",
       attempted: 2,

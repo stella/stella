@@ -225,7 +225,9 @@ describe("selectDueCountingAdapters freshness window", () => {
 
   test.each([
     ["inside its publisher hold is not asked", NOW + 1, []],
-    ["whose hold has passed is asked", NOW, [ADAPTER_KEYS.PL_SN]],
+    // The database states only open holds; this worker's clock runs ahead.
+    ["whose hold only this worker finds passed is not asked", NOW - 1, []],
+    ["without an open hold is asked", undefined, [ADAPTER_KEYS.PL_SN]],
   ])("a source %s", (_case, publisherHeldUntilMs, asked) => {
     expect(
       selectDueCountingAdapters({

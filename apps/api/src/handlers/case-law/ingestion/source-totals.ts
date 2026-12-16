@@ -10,7 +10,6 @@ import type {
   SourceTotalBasis,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { storedPublisherRefusalDeadline } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { HealthConfig, Signal } from "@stll/db-load-gate/health";
 import { classifyFailure } from "@stll/errors";
 import { rejectionCause } from "@stll/errors/rejection-cause";
@@ -61,6 +60,7 @@ import {
   startCycleDeadline,
 } from "@/api/lib/legal-search/cycle-deadline";
 import type { CycleDeadline } from "@/api/lib/legal-search/cycle-deadline";
+import { openPublisherHoldUntilMs } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -313,7 +313,7 @@ export type SourceReportedTotal = {
   reportedTotal: number | null;
   reportedTotalAsOf: Date | null;
   reportedTotalOrigin: SourceTotalOrigin | null;
-  /** The source's stored publisher hold, which the poll waits out. */
+  /** The source's open publisher hold, which the poll waits out. */
   publisherHeldUntilMs?: number | undefined;
 };
 
@@ -1371,18 +1371,15 @@ export const readSourceReportedTotals = async (
           reportedTotal: caseLawSources.reportedTotal,
           reportedTotalAsOf: caseLawSources.reportedTotalAsOf,
           reportedTotalOrigin: caseLawSources.reportedTotalOrigin,
-          config: caseLawSources.config,
+          publisherHeldUntilMs: openPublisherHoldUntilMs,
         })
         .from(caseLawSources)
         .orderBy(caseLawSources.adapterKey)
         .limit(SOURCE_READ_LIMIT),
   );
-  return rows.map(({ config, ...total }) => {
-    const publisherHeldUntilMs = storedPublisherRefusalDeadline(config);
-    return publisherHeldUntilMs === undefined
-      ? total
-      : { ...total, publisherHeldUntilMs };
-  });
+  return rows.map(({ publisherHeldUntilMs, ...total }) =>
+    publisherHeldUntilMs === null ? total : { ...total, publisherHeldUntilMs },
+  );
 };
 
 /** Run an operator's count sweep, subject to opt-in for publishers that require it. */
@@ -1408,12 +1405,10 @@ export const pollActiveSourceTotals = async <T>(
 export const holdSourceRefusedTotal = async ({
   adapterKey,
   error,
-  nowMs,
   scopedDb,
 }: {
   adapterKey: string;
   error: Error;
-  nowMs: number;
   scopedDb: ScopedDb;
 }): Promise<void> => {
   const source = (
@@ -1436,17 +1431,15 @@ export const holdSourceRefusedTotal = async ({
     error,
     source,
     minimumHoldMs: undefined,
-    nowMs,
     scopedDb,
   });
 };
 
 export type SourceTotalProbeLease = Pick<
   CaseLawSourceIngestionLease,
-  "beforeRemoteEffect"
+  "beforeRemoteEffect" | "publisherHeldUntilMs"
 > & {
-  config: CaseLawSourceIngestionLease["source"]["config"];
-  extendHold: (error: unknown, nowMs: number) => Promise<void>;
+  extendHold: (error: unknown) => Promise<void>;
 };
 
 type SourceTotalProbeLeaseOptions = {
@@ -1471,14 +1464,13 @@ export const withSourceTotalProbeLease = async (
     async (lease) =>
       lease.source.enabled && !isDraining()
         ? await work({
-            config: lease.source.config,
+            publisherHeldUntilMs: lease.publisherHeldUntilMs,
             beforeRemoteEffect: lease.beforeRemoteEffect,
-            extendHold: async (error, nowMs) => {
+            extendHold: async (error) => {
               await extendPublisherRefusalHold({
                 error,
                 lease,
                 minimumHoldMs,
-                nowMs,
                 scopedDb,
               });
             },

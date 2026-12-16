@@ -16,10 +16,7 @@ import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
-import {
-  PUBLISHER_REFUSAL_BASE_HOLD_MS,
-  publisherRefusalHoldUntil,
-} from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { PUBLISHER_REFUSAL_BASE_HOLD_MS } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { Temporal } from "@stll/time";
 
@@ -57,6 +54,11 @@ import type {
 import { SkDocumentNonPdfError } from "@/api/lib/legal-search/sk-document-fetch-diagnostics";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+  readStoredPublisherHold,
+} from "@/api/tests/helpers/publisher-hold";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -1243,6 +1245,8 @@ if (!databaseUrl || !runPostgresTests) {
         ) => Promise<void>,
       ) => {
         let asked = 0;
+        // What a turn stores is there for the next one.
+        const { storage: rawStorage } = memorySkDocumentRawStorage();
         const { redis } = publisherGateRedisFixture(
           () => Temporal.Now.instant().epochMilliseconds,
         );
@@ -1259,7 +1263,7 @@ if (!databaseUrl || !runPostgresTests) {
                   { redis: () => redis, sleep: async () => undefined },
                   async () =>
                     await DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]({
-                      rawStorage: memorySkDocumentRawStorage().storage,
+                      rawStorage,
                       decisionId,
                       scopedDb,
                       signal: new AbortController().signal,
@@ -1283,23 +1287,53 @@ if (!databaseUrl || !runPostgresTests) {
           sourceId: source,
         });
 
-      const storedHold = async (source: SafeId<"caseLawSource">) => {
-        const [row] = await db
-          .select({ config: caseLawSources.config })
-          .from(caseLawSources)
-          .where(eq(caseLawSources.id, source));
-        return publisherRefusalHoldUntil(
-          row?.config,
-          Temporal.Now.instant().epochMilliseconds,
-        );
-      };
+      const storedHold = async (source: SafeId<"caseLawSource">) =>
+        await readStoredPublisherHold({ db, sourceId: source });
+
+      /** Let the document's own cooldown pass. */
+      const makeDue = async (id: SafeId<"caseLawDecision">) =>
+        await db
+          .update(caseLawDecisions)
+          .set({ documentFetchAttemptedAt: null })
+          .where(eq(caseLawDecisions.id, id));
+
+      test.each([401, 403, 451])(
+        "an HTTP %d for one document parks it after two and never holds the source",
+        async (status) => {
+          const source = await heldSource();
+          const refused = await pendingIn(source, "refused");
+          const next = await pendingIn(source, "next");
+          let answer: number = status;
+          await drainWith(
+            () => new Response(null, { status: answer }),
+            async (drain, asked) => {
+              expect(await rejectionOf(drain(refused))).toBeInstanceOf(
+                AdapterFetchError,
+              );
+              expect(await storedHold(source)).toBeUndefined();
+              expect(
+                (await readFetchState(refused))?.documentFetchAttempts,
+              ).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS - 1);
+
+              answer = 404;
+              expect(await drain(next)).toEqual({ status: "unavailable" });
+              expect(asked()).toBe(2);
+
+              answer = status;
+              await makeDue(refused);
+              expect(await rejectionOf(drain(refused))).toBeInstanceOf(
+                AdapterFetchError,
+              );
+              expect(
+                (await readFetchState(refused))?.documentFetchAttempts,
+              ).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS);
+              expect(await storedHold(source)).toBeUndefined();
+            },
+          );
+        },
+      );
 
       test.each([
-        {
-          refusal: "a 403",
-          answer: () => new Response(null, { status: 403 }),
-          holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
-        },
         {
           refusal: "a 429 with Retry-After",
           answer: () =>
@@ -1319,12 +1353,12 @@ if (!databaseUrl || !runPostgresTests) {
           holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
         },
       ])(
-        "$refusal stops the walk once; the next document is not asked for",
+        "$refusal stops the walk once, and parks its document after two",
         async ({ answer, holdMs }) => {
           const source = await heldSource();
           const first = await pendingIn(source, "first");
           const next = await pendingIn(source, "next");
-          const startedAt = Temporal.Now.instant().epochMilliseconds;
+          const startedAt = await readDatabaseNowMs({ db, sourceId: source });
           await drainWith(answer, async (drain, asked) => {
             const refused = await drain(first);
             const untilMs = await storedHold(source);
@@ -1339,6 +1373,19 @@ if (!databaseUrl || !runPostgresTests) {
             });
             expect(asked()).toBe(1);
             expect((await readFetchState(next))?.documentFetchAttempts).toBe(0);
+            expect((await readFetchState(first))?.documentFetchAttempts).toBe(
+              MAX_DOCUMENT_FETCH_ATTEMPTS - 1,
+            );
+
+            await elapsePublisherHold({ db, sourceId: source });
+            await makeDue(first);
+            expect(await drain(first)).toMatchObject({
+              status: "publisher-held",
+            });
+            expect(asked()).toBe(2);
+            expect((await readFetchState(first))?.documentFetchAttempts).toBe(
+              MAX_DOCUMENT_FETCH_ATTEMPTS,
+            );
           });
         },
       );

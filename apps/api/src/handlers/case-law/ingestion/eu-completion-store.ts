@@ -22,7 +22,6 @@ import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
 } from "@stll/case-law-ingestion-core/partial-observation";
-import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { type BatchState, initialBatchState } from "@stll/db-load-gate/health";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
@@ -62,6 +61,7 @@ import {
   transitionLifecycle,
   transitionLifecycleBatch,
 } from "@/api/lib/db/transitions";
+import { openPublisherHoldUntilMs } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -1801,18 +1801,17 @@ const createGateOperations = ({ transaction, cleanup }: StoreContext) => {
   /** The hold that a loop of the source stored after a refusal. */
   const loadPublisherHold = async (
     sourceId: EuCompletionReceipt["sourceId"],
-    nowMs: number,
   ): Promise<number | undefined> => {
     const source = await transaction(async (tx) =>
       (
         await tx
-          .select({ config: caseLawSources.config })
+          .select({ untilMs: openPublisherHoldUntilMs })
           .from(caseLawSources)
           .where(eq(caseLawSources.id, sourceId))
           .limit(1)
       ).at(0),
     );
-    return publisherRefusalHoldUntil(source?.config, nowMs);
+    return source?.untilMs ?? undefined;
   };
   const savePreflightGateState = async (batch: BatchState) =>
     await cleanup(async (tx) => {

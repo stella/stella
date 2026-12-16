@@ -93,6 +93,11 @@ import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconcili
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { czIsirTransport } from "@/api/tests/helpers/cz-isir-fixture";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+  readStoredPublisherHold,
+} from "@/api/tests/helpers/publisher-hold";
 import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -1232,7 +1237,9 @@ if (!databaseUrl || !runPostgresTests) {
     test("a source its publisher refused is not probed until the stored hold ends", async () => {
       const id = createSafeId<"caseLawDecision">();
       const heldSourceId = createSafeId<"caseLawSource">();
-      const resumeAt = new Date(cycleNow.getTime() + 60_000);
+      const resumeAt = new Date(
+        (await readDatabaseNowMs({ db, sourceId })) + 3_600_000,
+      );
       const removalCheckpoint = {
         status: "running",
         cursor: null,
@@ -1275,13 +1282,16 @@ if (!databaseUrl || !runPostgresTests) {
           })
         ).unwrap();
 
-      expect(await sweep(cycleNow)).toEqual({
-        type: "paused",
-        checked: 0,
-        retried: 0,
-        resumeAt,
-        nextRetryAt: resumeAt,
-      });
+      // The database ends the hold, whatever this worker's clock says.
+      for (const at of [cycleNow, new Date(resumeAt.getTime() + 60_000)]) {
+        expect(await sweep(at)).toEqual({
+          type: "paused",
+          checked: 0,
+          retried: 0,
+          resumeAt,
+          nextRetryAt: resumeAt,
+        });
+      }
       expect(probes).toBe(0);
       expect(
         (
@@ -1292,7 +1302,8 @@ if (!databaseUrl || !runPostgresTests) {
         ).at(0)?.removalCheckpoint,
       ).toEqual(removalCheckpoint);
 
-      expect(await sweep(resumeAt)).toMatchObject({
+      await elapsePublisherHold({ db, sourceId: heldSourceId });
+      expect(await sweep(cycleNow)).toMatchObject({
         type: "complete",
         checked: 1,
       });
@@ -1380,34 +1391,35 @@ if (!databaseUrl || !runPostgresTests) {
               }),
             })
           ).unwrap();
-        const storedHold = async () =>
-          (
-            await db
-              .select({ config: caseLawSources.config })
-              .from(caseLawSources)
-              .where(eq(caseLawSources.id, refusedSourceId))
-          ).at(0)?.config?.[PUBLISHER_REFUSAL_UNTIL];
-
-        const resumeAt = new Date(
-          cycleNow.getTime() + PUBLISHER_REFUSAL_BASE_HOLD_MS,
+        const held = { db, sourceId: refusedSourceId };
+        const refusedFrom = await readDatabaseNowMs(held);
+        const refused = await sweep(cycleNow);
+        const refusedTo = await readDatabaseNowMs(held);
+        const untilMs =
+          (await readStoredPublisherHold(held)) ?? panic("Expected a hold");
+        expect(untilMs).toBeGreaterThanOrEqual(
+          refusedFrom + PUBLISHER_REFUSAL_BASE_HOLD_MS,
         );
-        expect(await sweep(cycleNow)).toMatchObject({
-          type: "paused",
-          resumeAt,
-        });
+        expect(untilMs).toBeLessThanOrEqual(
+          refusedTo + PUBLISHER_REFUSAL_BASE_HOLD_MS,
+        );
+        const resumeAt = new Date(untilMs);
+        expect(refused).toMatchObject({ type: "paused", resumeAt });
         expect(probes).toBe(1);
-        expect(await storedHold()).toBe(resumeAt.getTime());
 
         refusing = false;
-        expect(await sweep(new Date(resumeAt.getTime() - 1))).toMatchObject({
-          type: "paused",
-          checked: 0,
-          retried: 0,
-          resumeAt,
-        });
+        for (const at of [cycleNow, new Date(untilMs + 60_000)]) {
+          expect(await sweep(at)).toMatchObject({
+            type: "paused",
+            checked: 0,
+            retried: 0,
+            resumeAt,
+          });
+        }
         expect(probes).toBe(1);
 
-        await sweep(resumeAt);
+        await elapsePublisherHold(held);
+        await sweep(new Date(cycleNow.getTime() + 3_600_000));
         expect(probes).toBeGreaterThan(1);
         await db
           .delete(caseLawSources)

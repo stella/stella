@@ -35,7 +35,7 @@ import type {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   PUBLISHER_REFUSAL_UNTIL,
-  publisherRefusalHoldUntil,
+  storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
@@ -89,6 +89,7 @@ import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/m
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { extendPublisherRefusalHold } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { readReconciliationAttempts } from "@/api/handlers/case-law/ingestion/reconciliation-attempts";
 import {
   countParkedItem,
@@ -506,6 +507,26 @@ const runUnitWith = async ({
     admitOwedBatch,
     listingAdmission,
   });
+
+/** The test database follows the system time, which the work runs at. */
+const atSystemTime = async <T>(
+  at: Date,
+  work: () => Promise<T>,
+): Promise<T> => {
+  setSystemTime(at);
+  try {
+    return await work();
+  } finally {
+    setSystemTime();
+  }
+};
+
+/** One unit with the database's clock and the worker's at the same time. */
+const runUnitAt = async (at: Date, options: Omit<RunUnitOptions, "now">) =>
+  await atSystemTime(
+    at,
+    async () => await runUnitWith({ ...options, now: () => at }),
+  );
 
 test("the maintenance sweep discards expired pages for a disabled source", async () => {
   const sourceId = await seedSource();
@@ -1112,32 +1133,86 @@ test("a bot challenge holds pl-sn for longer each time, across restarts, crawl a
   }
 });
 
-test("a listing the publisher refuses to reconciliation holds the crawl's source row", async () => {
+test.each([-1, 1])(
+  "a refused listing holds the source by the database's clock, with the worker's off by %i hours",
+  async (hoursOff) => {
+    const sourceId = await seedSource();
+    const runAt = async (at: Date) =>
+      await atSystemTime(
+        at,
+        async () =>
+          await runUnitWith({
+            sourceId,
+            reconciliation,
+            now: () => new Date(at.getTime() + hoursOff * 60 * MINUTE_IN_MS),
+          }),
+      );
+    const refusal = await publisherSourceRefusalError({
+      adapterKey: ADAPTER_KEYS.PL_SN,
+      message: "Publisher refused the listing",
+    });
+    let requests = 0;
+    const reconciliation: SourceReconciliation = {
+      ...stubReconciliation,
+      listSlicePage: async () => {
+        requests += 1;
+        return await Promise.reject(refusal);
+      },
+    };
+    const until = new Date(NOW.getTime() + 15 * MINUTE_IN_MS);
+    expect(await rejectionOf(runAt(NOW))).toBeInstanceOf(Error);
+    const [source] = await db
+      .select({ config: caseLawSources.config })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, sourceId));
+    expect(storedPublisherRefusalDeadline(source?.config)).toBe(
+      until.getTime(),
+    );
+    expect(await runAt(new Date(until.getTime() - 1))).toEqual({
+      type: "idle",
+    });
+    expect(requests).toBe(1);
+
+    await rejectionOf(runAt(until));
+    expect(requests).toBe(2);
+  },
+);
+
+test("a hold two loops meet at once is started once", async () => {
   const sourceId = await seedSource();
-  const refusal = await publisherSourceRefusalError({
-    adapterKey: ADAPTER_KEYS.PL_SN,
-    message: "Publisher refused the listing",
-  });
-  let requests = 0;
-  const reconciliation: SourceReconciliation = {
-    ...stubReconciliation,
-    listSlicePage: async () => {
-      requests += 1;
-      return await Promise.reject(refusal);
-    },
-  };
-  expect(await rejectionOf(runUnit(sourceId, reconciliation))).toBeInstanceOf(
-    Error,
-  );
-  const [source] = await db
-    .select({ config: caseLawSources.config })
-    .from(caseLawSources)
-    .where(eq(caseLawSources.id, sourceId));
-  expect(publisherRefusalHoldUntil(source?.config, NOW.getTime())).toBe(
-    NOW.getTime() + 15 * MINUTE_IN_MS,
-  );
-  expect(await runUnit(sourceId, reconciliation)).toEqual({ type: "idle" });
-  expect(requests).toBe(1);
+  const ingestionScopedDb = createIngestionRoleScopedDb(db);
+  const source = { id: sourceId, adapterKey: ADAPTER_KEYS.PL_SN };
+  const refuse = async (retryAfter?: string) =>
+    await extendPublisherRefusalHold({
+      error: await publisherSourceRefusalError({
+        adapterKey: ADAPTER_KEYS.PL_SN,
+        message: "Publisher refused the listing",
+        ...(retryAfter === undefined ? {} : { retryAfter }),
+      }),
+      minimumHoldMs: undefined,
+      scopedDb: ingestionScopedDb,
+      source,
+    });
+  try {
+    // A still clock: the second refusal finds the same hold and writes nothing.
+    setSystemTime(NOW);
+    const [first, second] = await Promise.all([refuse(), refuse()]);
+    expect(second?.untilMs).toBe(first?.untilMs);
+    // One that asks for longer moves the deadline of the hold already open.
+    const longer = await refuse("7200");
+    expect(longer?.untilMs).toBe(NOW.getTime() + 7_200_000);
+    expect(publisherHoldLogs()).toEqual([
+      {
+        event: "started",
+        adapterKey: ADAPTER_KEYS.PL_SN,
+        until: new Date(NOW.getTime() + 15 * MINUTE_IN_MS).toISOString(),
+        ending: undefined,
+        consecutiveRefusals: 1,
+      },
+    ]);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a document refused twice in a row is parked, and the rest of its source goes on", async () => {
@@ -1157,9 +1232,8 @@ test("a document refused twice in a row is parked, and the rest of its source go
         : { type: "unkeyable" };
     },
   };
-  let at = NOW.getTime();
-  const run = async () =>
-    await runUnitWith({ sourceId, reconciliation, now: () => new Date(at) });
+  let at = NOW;
+  const run = async () => await runUnitAt(at, { sourceId, reconciliation });
   /** Turns until `count` documents were asked; the last turn's outcome. */
   const runUntilAsked = async (count: number) => {
     for (let turn = 0; turn < 4; turn += 1) {
@@ -1183,7 +1257,7 @@ test("a document refused twice in a row is parked, and the rest of its source go
     summary: { unit: "parked-retries", failed: 0, parked: 1, deferred: 1 },
   });
   expect(await run()).toEqual({ type: "idle" });
-  at += 15 * MINUTE_IN_MS;
+  at = new Date(NOW.getTime() + 15 * MINUTE_IN_MS);
   expect(await runUntilAsked(2)).toMatchObject({
     type: "worked",
     summary: { unit: "parked-retries", deferred: 0 },
@@ -1202,7 +1276,7 @@ test("a document refused twice in a row is parked, and the rest of its source go
         ),
       )
   ).at(0)?.nextAttemptAt;
-  at = (retry ?? panic("Expected the refused document's retry")).getTime();
+  at = retry ?? panic("Expected the refused document's retry");
   expect(await runUntilAsked(3)).toMatchObject({
     type: "worked",
     summary: { unit: "parked-retries", failed: 1 },
@@ -1214,7 +1288,9 @@ test("a document refused twice in a row is parked, and the rest of its source go
       .from(caseLawSources)
       .where(eq(caseLawSources.id, sourceId))
   ).at(0)?.config;
-  expect(publisherRefusalHoldUntil(config, at)).toBeUndefined();
+  expect(storedPublisherRefusalDeadline(config) ?? 0).toBeLessThanOrEqual(
+    at.getTime(),
+  );
   expect(
     await db
       .select({ identityKey: caseLawReconciliationItems.identityKey })
@@ -1262,12 +1338,12 @@ test.each([
       },
     };
     // The walk lists and owes all three; it asks for no document.
-    expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    expect(await runUnitAt(NOW, { sourceId, reconciliation })).toMatchObject({
       type: "worked",
       summary: { slice: OWED_SLICE, scheduled: 3, written: 0, parked: 0 },
     });
     expect(attempted).toEqual([]);
-    const outcome = await runUnit(sourceId, reconciliation);
+    const outcome = await runUnitAt(NOW, { sourceId, reconciliation });
     expect(attempted).toEqual([first, refused]);
     // The refused document parks, so the next due-retry turn goes on past it;
     // the hold defers only the one after it: built, parked and deferred add
@@ -1295,10 +1371,9 @@ test.each([
       [deadlineKey]: expectedUntil.getTime(),
     });
     expect(
-      await runUnitWith({
+      await runUnitAt(new Date(expectedUntil.getTime() - 1), {
         sourceId,
         reconciliation,
-        now: () => new Date(expectedUntil.getTime() - 1),
       }),
     ).toEqual({ type: "idle" });
     expect(attempted).toEqual([first, refused]);
@@ -4070,18 +4145,20 @@ test("a real publisher session refusal never retires a listed document after rep
   );
   try {
     let now = NOW;
-    const clock = () => now;
     // A refusal holds the source; the next turn starts once the hold passed.
-    const storedHold = async () =>
-      publisherRefusalHoldUntil(
+    const storedHold = async () => {
+      const deadline = storedPublisherRefusalDeadline(
         (
           await db
             .select({ config: caseLawSources.config })
             .from(caseLawSources)
             .where(eq(caseLawSources.id, sourceId))
         ).at(0)?.config,
-        now.getTime(),
       );
+      return deadline !== undefined && deadline > now.getTime()
+        ? deadline
+        : undefined;
+    };
     let retry = 0;
     // The candidates that went before the due retry since its last turn.
     const passedOverBy = new Set<string>();
@@ -4091,10 +4168,9 @@ test("a real publisher session refusal never retires a listed document after rep
         due: [],
       };
       // db-await-in-loop: each turn plans from what the last one stored
-      const outcome = await runUnitWith({
+      const outcome = await runUnitAt(now, {
         sourceId,
         reconciliation: plTkAdapter.reconciliation,
-        now: clock,
         onPlan: (planned) => {
           plan = planned;
         },
@@ -4154,6 +4230,7 @@ test("a real publisher session refusal never retires a listed document after rep
       ),
     ).toEqual([]);
   } finally {
+    setSystemTime();
     testFetchState.restore();
   }
 });
@@ -6752,7 +6829,6 @@ test("a short refusal during the due-retry turn holds the source until the publi
   const sourceId = await seedSource();
   await settleAllButNewestTip(sourceId);
   const hold = 60_000;
-  let at = NOW;
   const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
     publisherRefusalHoldMs: hold,
@@ -6768,14 +6844,10 @@ test("a short refusal during the due-retry turn holds the source until the publi
       return { type: "unkeyable" };
     },
   };
-  const run = async () =>
-    await runUnitWith({
-      sourceId,
-      reconciliation,
-      now: () => at,
-    });
+  const runAt = async (at: Date) =>
+    await runUnitAt(at, { sourceId, reconciliation });
   // The walk owes both and settles; it asks for no document.
-  expect(await run()).toMatchObject({
+  expect(await runAt(NOW)).toMatchObject({
     type: "worked",
     summary: { slice: day(0), scheduled: 2, deferred: 0 },
   });
@@ -6783,15 +6855,16 @@ test("a short refusal during the due-retry turn holds the source until the publi
   expect(await activeWalk(sourceId)).toBeUndefined();
   // The first owed item resolves; the second is refused, which holds the
   // source and parks the refused item on the retry schedule, counted once.
-  expect(await run()).toMatchObject({
+  expect(await runAt(NOW)).toMatchObject({
     type: "worked",
     summary: { unit: "parked-retries", terminal: 1, parked: 1, deferred: 0 },
   });
-  expect(await run()).toEqual({ type: "idle" });
-  at = new Date(NOW.getTime() + hold + 1);
+  expect(await runAt(NOW)).toEqual({ type: "idle" });
   // The refused document waits on its own retry, not on the reopened
   // publisher, and the settled tip owes no listing.
-  expect(await run()).toEqual({ type: "idle" });
+  expect(await runAt(new Date(NOW.getTime() + hold + 1))).toEqual({
+    type: "idle",
+  });
   expect(builds).toEqual([LISTING_ITEMS[0], LISTING_ITEMS[1]]);
   expect(listed).toHaveLength(2);
   expect(
@@ -9687,13 +9760,17 @@ test(
           };
           let sliceRetries: SliceRetrySchedule = new Map();
           const run = async () =>
-            await runUnitWith({
-              sourceId,
-              reconciliation,
-              sliceRetries,
-              now: () => at,
-              sliceIngestBudget: budget,
-            });
+            await atSystemTime(
+              at,
+              async () =>
+                await runUnitWith({
+                  sourceId,
+                  reconciliation,
+                  sliceRetries,
+                  now: () => at,
+                  sliceIngestBudget: budget,
+                }),
+            );
           // The model behind the bound. Candidates take turns by last attempt,
           // so between two due-retry turns every other candidate takes at
           // most one: each tip (listed again once per hold window when the
@@ -9979,8 +10056,7 @@ test("a publisher declining both details and listings stays held after every ref
       throw refusal;
     },
   };
-  const run = async () =>
-    await runUnitWith({ sourceId, reconciliation, now: () => at });
+  const run = async () => await runUnitAt(at, { sourceId, reconciliation });
   // Today's walk lists, owes both details and settles without a refusal.
   // The due-retry turn parks the first refused detail, leaving the second
   // owed; yesterday's tip and the history sweep then list, and have their
@@ -10145,7 +10221,10 @@ test("weekly holds and due retries leave room for the rest of the listing", asyn
   for (let turn = 0; turn < 20 && !builds.includes("1104"); turn += 1) {
     const before = builds.length;
     // db-await-in-loop: advance only after a detail refusal, past both proof expiry and retry deadlines
-    await runUnitWith({ sourceId, reconciliation, now });
+    await atSystemTime(
+      at,
+      async () => await runUnitWith({ sourceId, reconciliation, now }),
+    );
     if (builds.length > before) {
       at = new Date(at.getTime() + hold);
     }
@@ -10666,15 +10745,19 @@ test(
               // slow listing can carry the clock past midnight meanwhile.
               const startedAt = at;
               const walk = await activeWalk(sourceId);
-              const result = await runUnitWith({
-                sourceId,
-                reconciliation,
-                sliceRetries,
-                now: () => at,
-                // Bounds each due-retry turn; a walk fetches nothing.
-                sliceIngestBudget: publisher.kind === "yielded" ? 1 : 50,
-                onPlan,
-              }).catch((error: unknown) => {
+              const result = await atSystemTime(
+                at,
+                async () =>
+                  await runUnitWith({
+                    sourceId,
+                    reconciliation,
+                    sliceRetries,
+                    now: () => at,
+                    // Bounds each due-retry turn; a walk fetches nothing.
+                    sliceIngestBudget: publisher.kind === "yielded" ? 1 : 50,
+                    onPlan,
+                  }),
+              ).catch((error: unknown) => {
                 if (
                   error === failure ||
                   [...refusals.values()].some((refusal) => refusal === error)

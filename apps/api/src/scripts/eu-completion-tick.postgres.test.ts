@@ -79,6 +79,10 @@ import {
 import { runEuCompletionTickFixture } from "@/api/tests/helpers/eu-completion-tick";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+} from "@/api/tests/helpers/publisher-hold";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -709,6 +713,7 @@ if (!databaseUrl || !enabled) {
             { receiptStage: "pending" },
           );
           let clock = Temporal.Now.instant().epochMilliseconds;
+          const refusedFrom = await readDatabaseNowMs({ db, sourceId });
           const now = () => clock;
           const gate = fixtureGate({
             clock: now,
@@ -755,9 +760,9 @@ if (!databaseUrl || !enabled) {
               expect(refused.refusalHoldUntil).toEqual(refused.retryAt);
 
               // The gate forgot its cooldown: the stored hold stops the turn.
-              const storedHold = await store.loadPublisherHold(sourceId, clock);
+              const storedHold = await store.loadPublisherHold(sourceId);
               expect(storedHold).toBeGreaterThanOrEqual(
-                clock + Number(retryAfter) * 1000,
+                refusedFrom + Number(retryAfter) * 1000,
               );
               const restarted = fixtureGate({ clock: now });
               const next = await withPublisherGateFixture(
@@ -852,7 +857,13 @@ if (!databaseUrl || !enabled) {
               });
               expect(sent).toHaveLength(4);
 
+              // The gate reopens by its clock, the stored hold by the database's.
               clock = deadline;
+              expect(await tick()).toMatchObject({
+                status: "publisher-refused",
+                requests: 0,
+              });
+              await elapsePublisherHold({ db, sourceId });
               const resumed = await tick();
               expect(resumed.attempted).toBe(1);
               expect(resumed.requests).toBeGreaterThan(0);

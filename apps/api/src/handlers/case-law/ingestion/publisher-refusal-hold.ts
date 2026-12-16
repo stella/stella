@@ -4,7 +4,8 @@
  * A refusal or a bot challenge stops every request to the source until the
  * deadline stored on its row, so a restarted worker waits out the same hold.
  * Every standing loop reads that deadline before it asks, and starts the hold
- * here when it is refused. Each hold logs its start and its end once.
+ * here when it is refused. The database's clock sets the deadline and decides
+ * whether it has passed. Each hold logs its start and its end once.
  */
 import { and, eq, sql } from "drizzle-orm";
 
@@ -23,6 +24,7 @@ import {
   PUBLISHER_REFUSAL_UNTIL,
   PUBLISHER_REFUSED_ITEM,
   publisherRefusalHoldUntil,
+  storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
@@ -37,10 +39,9 @@ import {
   lockCaseLawSourceIngestionLease,
 } from "@/api/lib/db/aggregate-lock";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { databaseNowMs } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
-
-export { publisherRefusalHoldUntil };
 
 /** A publisher that has refused for this long is reported as an error. */
 const PUBLISHER_REFUSAL_ERROR_AFTER_MS = DAY_IN_MS;
@@ -88,7 +89,6 @@ type PublisherHoldLease = Pick<
 
 type PublisherHoldWriteOptions = {
   lease: PublisherHoldLease;
-  nowMs: number;
   scopedDb: ScopedDb;
 };
 
@@ -106,7 +106,6 @@ type PublisherHoldTarget =
   | { lease?: never; source: PublisherHoldSource };
 
 type PublisherRefusalHoldOptions = PublisherHoldTarget & {
-  nowMs: number;
   scopedDb: ScopedDb;
   error: unknown;
   /** The listed item whose request was refused; absent for a listing. */
@@ -121,6 +120,9 @@ const leasedSource = (lease: PublisherHoldLease) =>
     eq(caseLawSources.ingestionLeaseToken, lease.leaseToken),
   );
 
+/** A source's config and the time, both as the database states them. */
+const CONFIG_NOW = { config: caseLawSources.config, nowMs: databaseNowMs };
+
 /** The config under the source lock; undefined once the lease is lost. */
 const lockLeasedConfig = async (tx: Transaction, lease: PublisherHoldLease) => {
   const owned = await lockCaseLawSourceIngestionLease({
@@ -131,7 +133,7 @@ const lockLeasedConfig = async (tx: Transaction, lease: PublisherHoldLease) => {
   return owned
     ? (
         await tx
-          .select({ config: caseLawSources.config })
+          .select(CONFIG_NOW)
           .from(caseLawSources)
           .where(leasedSource(lease))
           .limit(1)
@@ -153,7 +155,7 @@ const lockTargetConfig = async (
   await lockCaseLawRemovalSource({ tx, sourceId: target.source.id });
   return (
     await tx
-      .select({ config: caseLawSources.config })
+      .select(CONFIG_NOW)
       .from(caseLawSources)
       .where(targetRow(target))
       .limit(1)
@@ -191,7 +193,6 @@ export const extendPublisherRefusalHold = async ({
   error,
   item,
   minimumHoldMs,
-  nowMs,
   scopedDb,
   ...target
 }: PublisherRefusalHoldOptions): Promise<StoredPublisherHold | undefined> => {
@@ -209,6 +210,7 @@ export const extendPublisherRefusalHold = async ({
     if (row === undefined) {
       return undefined;
     }
+    const { nowMs } = row;
     const next = nextPublisherRefusalHold({
       config: row.config,
       nowMs,
@@ -241,7 +243,14 @@ export const extendPublisherRefusalHold = async ({
     });
     return {
       next,
+      nowMs,
       ended: endedPublisherRefusalHold(row.config, nowMs),
+      // Another loop may have opened this hold already, or the publisher's
+      // gate may have let go in the meantime: neither starts a hold here.
+      opened:
+        updated.length > 0 &&
+        next.untilMs > nowMs &&
+        publisherRefusalHoldUntil(row.config, nowMs) === undefined,
       // A hold that changed nothing updates no row.
       config: updated.at(0)?.config ?? row.config,
     };
@@ -249,7 +258,10 @@ export const extendPublisherRefusalHold = async ({
   if (held === undefined) {
     return undefined;
   }
-  const { config, ended, next } = held;
+  const { config, ended, next, nowMs, opened } = held;
+  if (!opened) {
+    return { untilMs: next.untilMs, config };
+  }
   if (ended !== undefined) {
     logHoldEnded(source, ended, "refused-again");
   }
@@ -275,16 +287,18 @@ export const extendPublisherRefusalHold = async ({
  */
 const settlePublisherRefusalHold = async ({
   lease,
-  nowMs,
   scopedDb,
 }: PublisherHoldWriteOptions): Promise<void> => {
-  if (endedPublisherRefusalHold(lease.source.config, nowMs) === undefined) {
+  if (storedPublisherRefusalDeadline(lease.source.config) === undefined) {
     return;
   }
   await lease.beforeDatabaseMark();
   const ended = await scopedDb(async (tx) => {
     const row = await lockLeasedConfig(tx, lease);
-    const stored = endedPublisherRefusalHold(row?.config, nowMs);
+    const stored =
+      row === undefined
+        ? undefined
+        : endedPublisherRefusalHold(row.config, row.nowMs);
     if (stored === undefined) {
       return undefined;
     }
@@ -313,18 +327,15 @@ const settlePublisherRefusalHold = async ({
  */
 export const createPublisherServedReporter = ({
   lease,
-  now,
   scopedDb,
-}: Omit<PublisherHoldWriteOptions, "nowMs"> & {
-  now: () => number;
-}): (() => Promise<void>) => {
+}: PublisherHoldWriteOptions): (() => Promise<void>) => {
   let reported = false;
   return async () => {
     if (reported) {
       return;
     }
     reported = true;
-    await settlePublisherRefusalHold({ lease, nowMs: now(), scopedDb });
+    await settlePublisherRefusalHold({ lease, scopedDb });
   };
 };
 

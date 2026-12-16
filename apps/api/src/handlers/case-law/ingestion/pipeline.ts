@@ -92,7 +92,6 @@ import {
 import {
   createPublisherServedReporter,
   extendPublisherRefusalHold,
-  publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
@@ -431,14 +430,11 @@ const PAGE_SLOT = {
 type PageSlot = (typeof PAGE_SLOT)[keyof typeof PAGE_SLOT];
 
 /** A source is not crawled while its publisher hold runs. */
-const publisherHeldResult = (
-  source: PipelineInput["source"],
-): IngestionPipelineResult | undefined => {
-  const heldUntilMs = publisherRefusalHoldUntil(
-    source.config,
-    Temporal.Now.instant().epochMilliseconds,
-  );
-  return heldUntilMs === undefined
+const publisherHeldResult = ({
+  source,
+  sourceLease: { publisherHeldUntilMs: heldUntilMs },
+}: PipelineInput): IngestionPipelineResult | undefined =>
+  heldUntilMs === undefined
     ? undefined
     : {
         outcome: PUBLISHER_HELD_OUTCOME,
@@ -451,7 +447,6 @@ const publisherHeldResult = (
         pagesProcessed: 0,
         nextCursor: source.syncCursor,
       };
-};
 
 /**
  * A source row that does not meet its adapter's declared controls is not
@@ -510,7 +505,6 @@ const runScopedIngestionPipeline = async ({
   }
   const publisherServed = createPublisherServedReporter({
     lease: sourceLease,
-    now: () => Temporal.Now.instant().epochMilliseconds,
     scopedDb,
   });
 
@@ -751,7 +745,6 @@ const runScopedIngestionPipeline = async ({
           error,
           lease: sourceLease,
           minimumHoldMs: adapter.reconciliation.publisherRefusalHoldMs,
-          nowMs: Temporal.Now.instant().epochMilliseconds,
           scopedDb,
         });
       }
@@ -1733,6 +1726,6 @@ export const runIngestionPipeline = async (
     { type: "ingestion", adapterKey: input.source.adapterKey },
     async () =>
       sourceControlsRefusedResult(input) ??
-      publisherHeldResult(input.source) ??
+      publisherHeldResult(input) ??
       (await runScopedIngestionPipeline(input)),
   );

@@ -32,7 +32,6 @@ import {
   type SourceTotalCount,
   sourceTotalProbeFailed,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import type {
@@ -96,7 +95,6 @@ export type RecordUnreadableTotalOptions = {
 type Probe = () => Promise<SourceTotalCount>;
 
 type HeldProbeOptions = {
-  now: () => number;
   probe: Probe;
   withLease: (
     work: (lease: SourceTotalProbeLease) => Promise<SourceTotalCount | null>,
@@ -104,12 +102,12 @@ type HeldProbeOptions = {
 };
 
 export const probeSourceTotalUnderPublisherHold = async ({
-  now,
   probe,
   withLease,
 }: HeldProbeOptions): Promise<SourceTotalCount | null> =>
-  await withLease(async ({ beforeRemoteEffect, config, extendHold }) => {
-    if (publisherRefusalHoldUntil(config, now()) !== undefined) {
+  await withLease(async (lease) => {
+    const { beforeRemoteEffect, extendHold, publisherHeldUntilMs } = lease;
+    if (publisherHeldUntilMs !== undefined) {
       return null;
     }
     return await beforeRemoteEffect(async () => {
@@ -119,7 +117,7 @@ export const probeSourceTotalUnderPublisherHold = async ({
         if (
           ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
         ) {
-          await extendHold(error, now());
+          await extendHold(error);
         }
         throw error;
       }
@@ -133,7 +131,6 @@ export type SourceTotalPollOptions = {
   holdRefusedSource: (options: {
     adapterKey: SourceAdapter["key"];
     error: Error;
-    nowMs: number;
   }) => Promise<void>;
   isDraining: () => boolean;
   now: () => number;
@@ -228,7 +225,7 @@ const probeSourceTotal = async ({
   ) {
     const error = count.refusal;
     try {
-      await holdRefusedSource({ adapterKey: adapter.key, error, nowMs: now() });
+      await holdRefusedSource({ adapterKey: adapter.key, error });
     } catch (holdError) {
       count = sourceTotalProbeFailed(errorTag(holdError), holdError);
     }

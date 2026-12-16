@@ -121,7 +121,6 @@ import {
   createPublisherServedReporter,
   extendPublisherRefusalHold,
   isRepeatedItemRefusal,
-  publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import {
   readReconciliationAttempts,
@@ -4692,10 +4691,7 @@ const executeLeasedReconciliationUnit = async ({
     publicationTurnStartedAt,
   } = options;
   turn.enter("applying", applyProgressWindowMs(options.fetchDelayMs));
-  if (
-    publisherRefusalHoldUntil(lease.source.config, now().getTime()) !==
-    undefined
-  ) {
+  if (lease.publisherHeldUntilMs !== undefined) {
     return Result.ok({ type: "idle" });
   }
   const staged = await readReconciliationWalk(lease.fencedDb, sourceId);
@@ -4766,7 +4762,6 @@ const executeLeasedReconciliationUnit = async ({
       item,
       lease,
       minimumHoldMs: reconciliation.publisherRefusalHoldMs,
-      nowMs: now().getTime(),
       scopedDb: lease.fencedDb,
     });
     observeFailure(error, {
@@ -4777,7 +4772,6 @@ const executeLeasedReconciliationUnit = async ({
   };
   const publisherServed = createPublisherServedReporter({
     lease,
-    now: () => now().getTime(),
     scopedDb: lease.fencedDb,
   });
   // The source's walk, closing an ended hold once a listing is served.
