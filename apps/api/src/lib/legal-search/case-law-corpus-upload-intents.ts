@@ -58,6 +58,7 @@ import {
   PACK_MEMBER_KINDS,
 } from "@/api/lib/legal-search/corpus-pack";
 import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import {
   selectCorpusTombstones,
@@ -1247,13 +1248,50 @@ export const giveUpWithdrawnCorpusCopyTx = async (
 const STANDALONE_DOCUMENT_ID =
   /^legal-corpus\/documents\/[^/]+\/(?<documentId>[^/]+)\//u;
 
+/** Publisher originals are not here: a pack holding one is never deleted. */
+type DocumentMemberKind = Exclude<PackMemberKind, "raw">;
+
 /**
- * The packs among these that anything still reaches into. Two indexed
- * equality lookups: the pointer columns hold addresses, so asking the
- * decisions table the same question would mean a pattern scan of it. They are
- * one statement, so one snapshot: a settle commits its pack reference and
- * drops its reservation together, and two statements could each miss the side
- * the other did not see yet. The caller holds the packs' address locks.
+ * Every column that keeps the corpus object it names in use, and the only
+ * list asked before one is deleted. A decision's pointers into packs are
+ * answered by its pack references. `corpus-address-holds.db.test.ts` holds the
+ * list against the live schema: a new column that can name an object fails
+ * there until it is here or has a reason not to be.
+ */
+export const CORPUS_OBJECT_USE_COLUMNS = {
+  statute: {
+    text: legislationDocuments.textS3Key,
+    sections: legislationDocuments.normalizedS3Key,
+    ast: legislationDocuments.astS3Key,
+  } satisfies Record<DocumentMemberKind, PgColumn>,
+  decision: {
+    text: caseLawDecisions.textS3Key,
+    sections: caseLawDecisions.normalizedS3Key,
+    ast: caseLawDecisions.astS3Key,
+  } satisfies Record<DocumentMemberKind, PgColumn>,
+  upload: {
+    text: caseLawCorpusUploadIntents.textS3Key,
+    sections: caseLawCorpusUploadIntents.normalizedS3Key,
+    ast: caseLawCorpusUploadIntents.astS3Key,
+  } satisfies Record<DocumentMemberKind, PgColumn>,
+  pack: {
+    reference: caseLawCorpusPackRefs.packKey,
+    upload: caseLawCorpusUploadIntents.packKey,
+  },
+};
+
+const namesAddress = (
+  columns: Record<DocumentMemberKind, PgColumn>,
+  address: string,
+) => or(...Object.values(columns).map((column) => eq(column, address)));
+
+/**
+ * The packs among these that anything still reaches into, by indexed equality
+ * lookups. A decision's pointers are asked through its pack references, a
+ * statute's through the indexes on the pack each pointer names. They are one
+ * statement, so one snapshot: a settle commits its pack reference and drops
+ * its reservation together, and two statements could each miss the side the
+ * other did not see yet. The caller holds the packs' address locks.
  */
 const referencedPackKeysTx = async (
   tx: Transaction,
@@ -1266,38 +1304,44 @@ const referencedPackKeysTx = async (
     tx
       .select({ packKey: caseLawCorpusPackRefs.packKey })
       .from(caseLawCorpusPackRefs)
-      .where(inArray(caseLawCorpusPackRefs.packKey, [...packKeys])),
+      .where(inArray(CORPUS_OBJECT_USE_COLUMNS.pack.reference, [...packKeys])),
     tx
       .select({
         // Never null here: the filter below names the pack.
-        packKey: sql<string>`${caseLawCorpusUploadIntents.packKey}`.as(
+        packKey: sql<string>`${CORPUS_OBJECT_USE_COLUMNS.pack.upload}`.as(
           "pack_key",
         ),
       })
       .from(caseLawCorpusUploadIntents)
       .where(
         and(
-          inArray(caseLawCorpusUploadIntents.packKey, [...packKeys]),
+          inArray(CORPUS_OBJECT_USE_COLUMNS.pack.upload, [...packKeys]),
           eq(
             caseLawCorpusUploadIntents.status,
             CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
           ),
         ),
       ),
+    ...Object.values(CORPUS_OBJECT_USE_COLUMNS.statute).map((pointer) =>
+      tx
+        .select({
+          // Never null here either.
+          packKey: sql<string>`${packKeyOfPointerSql(pointer)}`.as("pack_key"),
+        })
+        .from(legislationDocuments)
+        .where(inArray(packKeyOfPointerSql(pointer), [...packKeys])),
+    ),
   );
   return new Set(rows.map(({ packKey }) => packKey));
 };
 
 /**
- * Whether anything relies on this object: for a pack, a stored pointer into it
- * or an upload that may still settle; for a standalone object, the statute that
- * names it, the decision that names it and is not redacted, or such an upload.
- * The caller holds the address lock. A statute is only ever pointed at an
- * object under that lock; a decision's row lock keeps a settlement out until
- * it commits.
- *
- * Statutes are not asked about packs. One never takes up a held pack, and
- * whoever holds a pack has established that no statute points into it.
+ * Whether anything relies on this object: for a pack, a decision's or a
+ * statute's pointer into it or an upload that may still settle; for a
+ * standalone object, the statute that names it, the decision that names it and
+ * is not redacted, or such an upload. The caller holds the address lock. A
+ * statute is only ever pointed at an object under that lock; a decision's row
+ * lock keeps a settlement out until it commits.
  */
 export const isCorpusObjectInUseTx = async (
   tx: Transaction,
@@ -1317,11 +1361,7 @@ export const isCorpusObjectInUseTx = async (
     .where(
       and(
         eq(legislationDocuments.id, sql`${documentId}::uuid`),
-        or(
-          eq(legislationDocuments.textS3Key, address),
-          eq(legislationDocuments.normalizedS3Key, address),
-          eq(legislationDocuments.astS3Key, address),
-        ),
+        namesAddress(CORPUS_OBJECT_USE_COLUMNS.statute, address),
       ),
     );
   if (statutes.length > 0) {
@@ -1342,11 +1382,7 @@ export const isCorpusObjectInUseTx = async (
       and(
         decision,
         isNull(caseLawDecisions.redactedAt),
-        or(
-          eq(caseLawDecisions.textS3Key, address),
-          eq(caseLawDecisions.normalizedS3Key, address),
-          eq(caseLawDecisions.astS3Key, address),
-        ),
+        namesAddress(CORPUS_OBJECT_USE_COLUMNS.decision, address),
       ),
     );
   if (rows.length > 0) {
@@ -1362,11 +1398,7 @@ export const isCorpusObjectInUseTx = async (
           caseLawCorpusUploadIntents.status,
           CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
         ),
-        or(
-          eq(caseLawCorpusUploadIntents.textS3Key, address),
-          eq(caseLawCorpusUploadIntents.normalizedS3Key, address),
-          eq(caseLawCorpusUploadIntents.astS3Key, address),
-        ),
+        namesAddress(CORPUS_OBJECT_USE_COLUMNS.upload, address),
       ),
     )
     .limit(1);

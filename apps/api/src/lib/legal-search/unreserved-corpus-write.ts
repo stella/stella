@@ -6,6 +6,7 @@ import { prepareCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storag
 import type {
   CorpusWriteOutcome,
   WriteCorpusInput,
+  WriteCorpusResult,
 } from "@/api/lib/legal-search/corpus-storage";
 
 /**
@@ -41,6 +42,12 @@ type WriteUnreservedCorpusDocumentOptions = {
   ) => Promise<Result<CorpusWriteOutcome, StoredCorpusValidationError>>;
 };
 
+const addressesOf = ({
+  textKey,
+  sectionsKey,
+  astKey,
+}: WriteCorpusResult): readonly string[] => [textKey, sectionsKey, astKey];
+
 export const writeUnreservedCorpusDocument = async ({
   input: uncheckedInput,
   askForUnheld,
@@ -53,10 +60,7 @@ export const writeUnreservedCorpusDocument = async ({
     return Result.err(prepared.error);
   }
   const { input, plan } = prepared.value;
-  const planned =
-    plan.type === "put"
-      ? [plan.written.textKey, plan.written.sectionsKey, plan.written.astKey]
-      : [];
+  const planned = plan.type === "put" ? addressesOf(plan.written) : [];
   const unheld = planned.length === 0 ? null : await askForUnheld(planned);
   if (planned.length > 0 && unheld === null) {
     return Result.ok({ type: "address-held" });
@@ -70,7 +74,12 @@ export const writeUnreservedCorpusDocument = async ({
     return Result.ok({ type: "nothing-to-upload", outcome });
   }
   // Nobody asked about an address the plan did not name.
-  if (unheld === null || !unheld.addresses.includes(outcome.written.textKey)) {
+  if (
+    unheld === null ||
+    addressesOf(outcome.written).some(
+      (address) => !unheld.addresses.includes(address),
+    )
+  ) {
     return panic("A corpus write did not follow its own plan");
   }
   return Result.ok({ type: "uploaded", outcome, unheld });

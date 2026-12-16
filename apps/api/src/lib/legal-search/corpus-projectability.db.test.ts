@@ -238,9 +238,9 @@ test("the legislation storage backfill records a deferred document's first corpu
     .set({ title: "Zákon 2, změněný", updatedAt: new Date(Date.UTC(2030, 0)) })
     .where(eq(legislationDocuments.id, documentId(2)));
 
-  // One of document 1's objects is being removed: a failure, so a resumed run
-  // starts before it. First the removal begins during the upload, then it is
-  // there before it.
+  // One of document 1's objects is being removed: no failure, and a later run
+  // stores it. First the removal begins during the upload, then it is there
+  // before it.
   const holdObject = async () =>
     await inTx(async (tx) => {
       await lockCorpusAddressesTx(tx, [astKey]);
@@ -251,9 +251,9 @@ test("the legislation storage backfill records a deferred document's first corpu
     uploads += 1;
     await holdObject();
   };
-  expect(await store()).toEqual(["failed", "skipped"]);
+  expect(await store()).toEqual(["address-held", "skipped"]);
   expect(uploads).toBe(1);
-  expect(await store()).toEqual(["failed", "skipped"]);
+  expect(await store()).toEqual(["address-held", "skipped"]);
   expect(uploads).toBe(1);
   expect(await statesOf(documentId(1))).toEqual([]);
   await db.execute(sql`DELETE FROM corpus_address_holds`);

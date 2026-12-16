@@ -365,7 +365,6 @@ export const FAILURE_TAGS = [
   "LegalSearchUnavailableError",
   "LegalSourceCompileError",
   "LegislationAmendmentObservationError",
-  "LegislationCorpusAddressHeldError",
   "LegislationCorpusReadError",
   "LegislationCountryChangeRefused",
   "LegislationFacetsError",

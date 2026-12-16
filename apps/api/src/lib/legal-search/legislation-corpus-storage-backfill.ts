@@ -1,4 +1,4 @@
-import { panic, Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -77,26 +77,45 @@ export type LegislationCorpusStorageOutcome =
   | { type: "written" }
   /** Changed or recorded since the read, or no readable document to store. */
   | { type: "skipped" }
+  /** An object it belongs at is being removed. A later run stores it. */
+  | { type: "address-held" }
   | { type: "failed"; error: unknown };
 
-/** An object the document belongs at is being removed. A later run stores it. */
-class LegislationCorpusAddressHeldError extends TaggedError(
-  "LegislationCorpusAddressHeldError",
-)<{
-  message: string;
-  documentId: SafeId<"legislationDocument">;
-}> {}
+/** How many of the run's documents ended in each outcome. */
+export type LegislationCorpusStorageCounts = Record<
+  LegislationCorpusStorageOutcome["type"],
+  number
+>;
 
-/** A failure, so the resume cursor stays before the document. */
-const addressHeld = ({
-  id,
-}: LegislationCorpusStorageRow): LegislationCorpusStorageOutcome => ({
-  type: "failed",
-  error: new LegislationCorpusAddressHeldError({
-    message: "A corpus object of this document is being removed",
-    documentId: id,
-  }),
-});
+export const NO_LEGISLATION_CORPUS_STORAGE_OUTCOMES: LegislationCorpusStorageCounts =
+  { written: 0, skipped: 0, "address-held": 0, failed: 0 };
+
+export const countLegislationCorpusStorageOutcome = (
+  counts: LegislationCorpusStorageCounts,
+  { type }: LegislationCorpusStorageOutcome,
+): LegislationCorpusStorageCounts => ({ ...counts, [type]: counts[type] + 1 });
+
+/** A held address is expected and ends by itself, so it fails no run. */
+export const legislationCorpusStorageExitCode = ({
+  failed,
+}: LegislationCorpusStorageCounts): 0 | 1 => (failed === 0 ? 0 : 1);
+
+/** Whether the document still needs a run, so the resume cursor waits for it. */
+export const isLegislationCorpusStorageUnfinished = (
+  outcome: LegislationCorpusStorageOutcome,
+): boolean => {
+  switch (outcome.type) {
+    case "written":
+    case "skipped":
+      return false;
+    case "address-held":
+    case "failed":
+      return true;
+    default:
+      outcome satisfies never;
+      return panic(`Unhandled storage backfill outcome: ${String(outcome)}`);
+  }
+};
 
 /** One document's PUTs and recording; an error thrown here fails the row. */
 const storeAndRecord = async ({
@@ -150,7 +169,7 @@ const storeAndRecord = async ({
   const corpusWrite = written.value;
   switch (corpusWrite.type) {
     case "address-held":
-      return addressHeld(row);
+      return { type: "address-held" };
     case "nothing-to-upload":
       // Nothing readable to store; null pointers already represent it.
       return { type: "skipped" };
@@ -166,7 +185,7 @@ const storeAndRecord = async ({
     async (tx) => await lockCorpusAddressesTx(tx, unheld.addresses),
     async (tx): Promise<LegislationCorpusStorageOutcome> => {
       if (!(await areStillUnheldTx(tx, unheld))) {
-        return addressHeld(row);
+        return { type: "address-held" };
       }
       // A refused compare-and-set is not success: the objects exist but the
       // row still points nowhere, and only the recording makes the work durable.
@@ -201,28 +220,29 @@ export const backfillLegislationCorpusStorageRow = async ({
     : attempted.value;
 };
 
-/** Where a resumed run may safely start: after `after`, and never past a failed document. */
+/** Where a resumed run may safely start: after `after`, and never past an unfinished document. */
 export type LegislationCorpusStorageResume<Id> = {
   after: Id | null;
-  /** Set once a document failed: the cursor stays before it for the rest of the run. */
+  /** Set once a document is unfinished: the cursor stays before it for the rest of the run. */
   held: boolean;
 };
 
 /**
  * Moves the resume cursor over one page (ids ascending). It advances to the
- * last id before the run's first failed document and then stays there, so
- * `--after` from the printed cursor retries every document that failed.
+ * last id before the run's first unfinished document and then stays there, so
+ * `--after` from the printed cursor retries every document that failed or
+ * whose address was held.
  */
 export const advanceLegislationCorpusStorageResume = <Id>(
   resume: LegislationCorpusStorageResume<Id>,
-  page: readonly { id: Id; failed: boolean }[],
+  page: readonly { id: Id; unfinished: boolean }[],
 ): LegislationCorpusStorageResume<Id> => {
   if (resume.held) {
     return resume;
   }
   let after = resume.after;
   for (const row of page) {
-    if (row.failed) {
+    if (row.unfinished) {
       return { after, held: true };
     }
     after = row.id;

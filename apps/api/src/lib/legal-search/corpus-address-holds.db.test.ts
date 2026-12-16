@@ -10,8 +10,10 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, getColumnTable, getTableName, inArray, sql } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -22,13 +24,17 @@ import {
   caseLawDecisions,
   caseLawSources,
   corpusAddressHolds,
+  legislationDocuments,
+  legislationSources,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { eraseCorpusObjects } from "@/api/handlers/case-law/erasure";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
 import {
+  CORPUS_OBJECT_USE_COLUMNS,
   enqueueStoredCaseLawCorpusKeyCleanupsTx,
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
@@ -55,6 +61,7 @@ import {
 import { encodePack } from "@/api/lib/legal-search/corpus-pack";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatchEntry } from "@/api/lib/legal-search/corpus-pack-batch";
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
@@ -110,6 +117,8 @@ beforeEach(async () => {
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(caseLawSources).where(sql`true`);
+  await db.delete(legislationDocuments).where(sql`true`);
+  await db.delete(legislationSources).where(sql`true`);
   await db.insert(caseLawSources).values({
     id: SOURCE_ID,
     adapterKey: "address-holds",
@@ -712,6 +721,201 @@ test("an object a row names again is not deleted from its hold", async () => {
   await endSettleTime(sectionsKey);
   expect(await settle()).toEqual({ ...NOTHING_SETTLED, "sent-again": 1 });
   expect(storedKeys()).toEqual([]);
+});
+
+test.each([
+  { kind: "text", pointTo: (member: string) => ({ textS3Key: member }) },
+  {
+    kind: "sections",
+    pointTo: (member: string) => ({ normalizedS3Key: member }),
+  },
+  { kind: "ast", pointTo: (member: string) => ({ astS3Key: member }) },
+])(
+  "a pack a statute's $kind is stored in is not deleted from its hold",
+  async ({ pointTo }) => {
+    const packKey = await storePack("text");
+    const member = formatCorpusLocation({
+      type: "packed",
+      packKey,
+      offset: 0,
+      length: 1,
+      sha256: "d".repeat(64),
+    });
+    const sourceId = toSafeId<"legislationSource">(
+      "0198e331-e578-7000-8000-0000000004b0",
+    );
+    await db.insert(legislationSources).values({
+      id: sourceId,
+      adapterKey: "address-holds",
+      name: "Address holds",
+    });
+    await db.insert(legislationDocuments).values({
+      sourceId,
+      eli: "eli/cze/sb/2020/1",
+      title: "Zákon 1",
+      country: "CZE",
+      language: "cs",
+      ...pointTo(member),
+    });
+    await hold(packKey);
+    await endSettleTime(packKey);
+
+    expect(await settle()).toEqual({ ...NOTHING_SETTLED, "in-use": 1 });
+    expect(storedKeys()).toEqual([packKey]);
+    expect(deleteRequests()).toEqual([]);
+
+    // The statute moves on, and nothing else names the pack.
+    await db.delete(legislationDocuments).where(sql`true`);
+    await hold(packKey);
+    await endSettleTime(packKey);
+    expect(await settle()).toEqual({ ...NOTHING_SETTLED, "sent-again": 1 });
+    expect(storedKeys()).toEqual([]);
+  },
+);
+
+test("the pack a pointer names is read in SQL as it is in code, through an index", async () => {
+  const pointers = [
+    formatCorpusLocation({
+      type: "packed",
+      packKey: ADDRESS,
+      offset: 12,
+      length: 345,
+      sha256: "d".repeat(64),
+    }),
+    STANDALONE.textKey,
+    ADDRESS,
+  ];
+  for (const pointer of pointers) {
+    const location = parseCorpusLocation(pointer);
+    // db-await-in-loop: three literals
+    const [row] = executedRows(
+      await db.execute(
+        sql`SELECT ${packKeyOfPointerSql(sql`${pointer}::text`)} AS pack_key`,
+      ),
+    );
+    expect(row).toEqual({
+      pack_key: location.type === "packed" ? location.packKey : null,
+    });
+  }
+
+  const columns = Object.entries({
+    legislation_documents_text_pack_idx: legislationDocuments.textS3Key,
+    legislation_documents_normalized_pack_idx:
+      legislationDocuments.normalizedS3Key,
+    legislation_documents_ast_pack_idx: legislationDocuments.astS3Key,
+  });
+  for (const [index, column] of columns) {
+    // db-await-in-loop: three columns
+    const plan = await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+      return executedRows(
+        await tx.execute(
+          sql`EXPLAIN SELECT id FROM ${legislationDocuments} WHERE ${inArray(packKeyOfPointerSql(column), [ADDRESS])}`,
+        ),
+      );
+    });
+    expect(JSON.stringify(plan)).toContain(index);
+  }
+});
+
+/**
+ * Columns that can hold an object's address and keep no document object in
+ * use, each with the reason. A publisher original is never deleted through a
+ * hold: a pack that holds one is kept, and no other original can be held.
+ */
+const NOT_IN_USE_BY: Readonly<Record<string, readonly string[]>> = {
+  "publisher originals": [
+    "case_law_decision_source_identities.source_raw_s3_key",
+    "case_law_decision_supplements.source_raw_s3_key",
+    "case_law_decisions.parsed_source_raw_s3_key",
+    "case_law_decisions.source_raw_s3_key",
+    "case_law_held_decision_attachments.document_body_s3_key",
+    "case_law_held_decision_attachments.source_raw_s3_key",
+    "case_law_isir_attachment_raw.raw_key",
+    "case_law_isir_attachment_raw_scans.after_key",
+    "case_law_replay_batches.source_raw_s3_key",
+    "case_law_replay_blocked.source_raw_s3_key",
+    "legislation_documents.source_raw_s3_key",
+  ],
+  "an address that is refused, removed, or named by the pack key beside it": [
+    "case_law_corpus_pack_refs.location",
+    "case_law_corpus_tombstones.location",
+    "case_law_corpus_tombstones.pack_key",
+    "corpus_address_holds.address",
+  ],
+  "a picture, outside the corpus's keys": ["case_law_judges.portrait_s3_key"],
+  "no address: an identifier, a name or a text": [
+    "case_law_browse_facet_counts.value",
+    "case_law_calendar_counts.court",
+    "case_law_calendar_deltas.court",
+    "case_law_calendar_projections.court",
+    "case_law_citations.citation_text",
+    "case_law_court_weights.court_pattern",
+    "case_law_decision_reviews.reviewed_court",
+    "case_law_decision_supplements.court",
+    "case_law_decisions.court",
+    "case_law_decisions.language_group_key",
+    "case_law_isir_attachment_raw.source_document_id",
+    "case_law_judges.court",
+    "case_law_judges.portrait_attribution",
+    "case_law_polarity_rules.pattern",
+    "case_law_population_counts.value",
+    "case_law_population_deltas.value",
+    "case_law_population_projections.court",
+    "case_law_research_columns.question",
+    "case_law_statute_citation_counts.work_eli",
+    "case_law_statute_citation_memberships.work_eli",
+    "legislation_amendment_snapshots.target_eli",
+    "legislation_amendments.amending_eli",
+    "legislation_amendments.publisher_id",
+    "legislation_amendments.target_eli",
+    "legislation_documents.eli",
+    "legislation_matter_links.statute_id",
+    "legislation_work_changes.eli",
+    "legislation_work_identifiers.eli",
+    "legislation_work_identifiers.identifier",
+    "legislation_work_names.cited_key",
+    "legislation_work_names.match_key",
+  ],
+};
+
+test("every column that can name a corpus object is asked before a delete, or has a reason not to be", async () => {
+  // Object keys are varchar(512) in these tables; a column of another type
+  // counts when its name says it holds one.
+  const rows = executedRows(
+    await db.execute(sql`
+      SELECT c.table_name || '.' || c.column_name AS name
+        FROM information_schema.columns AS c
+        JOIN information_schema.tables AS t
+          USING (table_schema, table_name)
+       WHERE c.table_schema = current_schema()
+         AND t.table_type = 'BASE TABLE'
+         AND c.table_name ~ '^(case_law|corpus|legislation|soft_law|statute)_'
+         AND (
+           c.character_maximum_length = 512
+           OR c.column_name ~ '(^|_)(s3_keys?|raw_keys?|pack_keys?|object_keys?|locations?|address|addresses)$'
+         )
+    `),
+  );
+  const inSchema = v
+    .parse(v.array(v.object({ name: v.string() })), rows)
+    .map(({ name }) => name);
+  const groups: readonly Record<string, PgColumn>[] = Object.values(
+    CORPUS_OBJECT_USE_COLUMNS,
+  );
+  const asked = groups.flatMap((columns) =>
+    Object.values(columns).map(
+      (column) =>
+        `${getTableName(getColumnTable<PgTable>(column))}.${column.name}`,
+    ),
+  );
+
+  expect(asked.length).toBeGreaterThan(0);
+  // A new column belongs in CORPUS_OBJECT_USE_COLUMNS when a document's
+  // object stays in use through it, and here with its reason otherwise.
+  expect([...asked, ...Object.values(NOT_IN_USE_BY).flat()].toSorted()).toEqual(
+    inSchema.toSorted(),
+  );
 });
 
 test("an object an open reservation names is not deleted from its hold", async () => {
