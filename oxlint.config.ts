@@ -1789,10 +1789,7 @@ const config = defineConfig({
       },
     ],
     "typescript/no-unsafe-enum-assignment": "error",
-    // Test matchers compare structurally; nominal proof classes already rely on
-    // private members, which the compiler checks; other hits are generic
-    // library types.
-    "typescript/no-unsafe-class-instance-assignment": "off",
+    "typescript/no-unsafe-class-instance-assignment": "error",
     "typescript/strict-boolean-expressions": [
       "error",
       { allowNullableString: true, allowNullableBoolean: true },
@@ -2864,6 +2861,17 @@ const config = defineConfig({
         "gdp-ts/no-type-assertion": "error",
         "gdp-ts/no-any": "error",
       },
+    },
+    // Tests compare structurally and type tests check forgery on purpose.
+    {
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.type-test.ts",
+        "**/*.test-fixtures.ts",
+        ".oxlint-plugins/__fixtures__/**",
+        "apps/api/contracts/**",
+      ],
+      rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
     },
     {
       files: ["apps/api/src/**/*.{ts,tsx}"],
