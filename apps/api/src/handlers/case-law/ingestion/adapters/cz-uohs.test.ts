@@ -222,7 +222,7 @@ describe("ÚOHS JSON-LD", () => {
       );
       testFetchState.set(asFetchMock(async () => new Response(bytes)));
       const decision = await buildCzUohsDecision((await records())[0]!);
-      expect(decision.decisionType).toBe(type);
+      expect(String(decision.decisionType)).toBe(type);
     },
   );
 
