@@ -209,6 +209,23 @@ describe("ÚOHS JSON-LD", () => {
     },
   );
 
+  test.each([
+    ["cz-uohs-2026-R0137.pdf", "rozhodnutí"],
+    ["cz-uohs-2026-S0383.pdf", "rozhodnutí"],
+  ])(
+    "types the captured %s by its printed title, the chairman's included",
+    async (fixture, type) => {
+      const bytes = new Uint8Array(
+        await Bun.file(
+          new URL(`__fixtures__/${fixture}`, import.meta.url),
+        ).arrayBuffer(),
+      );
+      testFetchState.set(asFetchMock(async () => new Response(bytes)));
+      const decision = await buildCzUohsDecision((await records())[0]!);
+      expect(decision.decisionType).toBe(type);
+    },
+  );
+
   test("a document whose reader finds no letterhead date states the reader's miss, never the office's", async () => {
     testFetchState.set(
       asFetchMock(async () => new Response(czUohsSyntheticPdf())),
@@ -1301,6 +1318,30 @@ describe("ÚOHS JSON-LD", () => {
     expect(czUohsPrintedDecisionType(" Rozhodnutí \n")).toBe("rozhodnutí");
     expect(
       czUohsPrintedDecisionType("Úřad vydal rozhodnutí ve věci"),
+    ).toBeUndefined();
+  });
+
+  test("the title names its issuer after the type", () => {
+    expect(
+      czUohsPrintedDecisionType(
+        "Datum, místo 12. 10. 2026, Brno\nROZHODNUTÍ PŘEDSEDY\nÚŘADU PRO OCHRANU HOSPODÁŘSKÉ SOUTĚŽE\n",
+      ),
+    ).toBe("rozhodnutí");
+    expect(
+      czUohsPrintedDecisionType(
+        "ROZHODNUTÍ PŘEDSEDY ÚŘADU PRO OCHRANU HOSPODÁŘSKÉ SOUTĚŽE\n",
+      ),
+    ).toBe("rozhodnutí");
+    expect(czUohsPrintedDecisionType("USNESENÍ PŘEDSEDY ÚŘADU\n")).toBe(
+      "usnesení",
+    );
+    expect(
+      czUohsPrintedDecisionType(
+        "Rozhodnutí Úřadu pro ochranu hospodářské soutěže\n",
+      ),
+    ).toBeUndefined();
+    expect(
+      czUohsPrintedDecisionType("ROZHODNUTÍ PŘEDSEDY SENÁTU\n"),
     ).toBeUndefined();
   });
 

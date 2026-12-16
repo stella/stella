@@ -1007,14 +1007,39 @@ export const CZ_UOHS_PRINTED_DECISION_TYPES: ReadonlySet<string> = new Set([
   "PŘÍKAZ",
 ]);
 
+/**
+ * Who the title names as issuing the decision, printed after the type in
+ * capitals on the title line ("ROZHODNUTÍ PŘEDSEDY", "ROZHODNUTÍ ÚŘADU PRO
+ * OCHRANU HOSPODÁŘSKÉ SOUTĚŽE"); the rest of the issuer may wrap to the next
+ * line. The chairman decides on a rozklad, the Office in the first instance.
+ */
+const CZ_UOHS_TITLE_ISSUER_RE =
+  /^(?:PŘEDSEDY(?: ÚŘADU(?: PRO OCHRANU HOSPODÁŘSKÉ SOUTĚŽE)?)?|ÚŘADU(?: PRO OCHRANU HOSPODÁŘSKÉ SOUTĚŽE)?)$/u;
+
+/**
+ * The type a title line prints: the bare type word in any case, or the type
+ * word followed by its issuer, printed all in capitals so a sentence that
+ * opens with "Rozhodnutí Úřadu…" is never read as a title.
+ */
+const printedTitleTypeOf = (line: string): string | undefined => {
+  const upper = line.toLocaleUpperCase("cs");
+  if (CZ_UOHS_PRINTED_DECISION_TYPES.has(upper)) {
+    return upper;
+  }
+  const [type = "", ...issuer] = line.split(/\s+/u);
+  return line === upper &&
+    CZ_UOHS_PRINTED_DECISION_TYPES.has(type) &&
+    CZ_UOHS_TITLE_ISSUER_RE.test(issuer.join(" "))
+    ? type
+    : undefined;
+};
+
 export const czUohsPrintedDecisionType = (text: string): string | undefined =>
   text
     .slice(0, CZ_UOHS_LETTERHEAD_SPAN)
     .split("\n")
-    .map((line) => line.trim())
-    .find((line) =>
-      CZ_UOHS_PRINTED_DECISION_TYPES.has(line.toLocaleUpperCase("cs")),
-    )
+    .map((line) => printedTitleTypeOf(line.trim()))
+    .find((type) => type !== undefined)
     ?.toLocaleLowerCase("cs");
 
 /**
