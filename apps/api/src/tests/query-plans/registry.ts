@@ -1508,6 +1508,33 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.published-flag.decision-work"],
   },
   {
+    // The search's keyed read of its candidates, with the columns its own
+    // filters and court weights read.
+    id: "case-law.published-flag.search-servable-candidate-revisions",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        servableCandidateRevisionsStatement(tx, {
+          body: { country: sampleCountry },
+          courtWeights: courtWeightMapFromSeed(),
+          generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+          ids: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
+        }),
+      ),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "heapFetchBudget",
+      rows: LIMITS.corpusIndexSearchCandidateLimit,
+      reason:
+        "The decisions of one scan round, probed by the id array the round reached, and heap visits are only for pages not yet all-visible.",
+    },
+    contract:
+      planContracts[
+        "case-law.published-flag.search-servable-candidate-revisions"
+      ],
+  },
+  {
     id: "case-law.published-flag.docket-identity",
     class: "point",
     role: "root",
