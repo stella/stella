@@ -462,6 +462,7 @@ const EntryEditor = ({
   const t = useTranslations("activity");
   const tOnboarding = useTranslations("onboarding");
   const billed = useBilledLabel();
+  const minutesLabel = useMinutesLabel();
   const { editingDisabledReason, narratives, review } = session;
   const edit = narratives.editFor(suggestion);
   const assist = narratives.view(suggestion);
@@ -560,14 +561,20 @@ const EntryEditor = ({
             {t("review.duration")}
           </span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <WorkedMinutesField
-              disabled={editingDisabledReason !== undefined}
-              onChange={(workedMinutes) =>
-                narratives.update(suggestion, { workedMinutes })
-              }
-              recordedMinutes={suggestion.workedMinutes}
-              workedMinutes={edit.workedMinutes}
-            />
+            {/* A manual entry claims the length of its range; recorded work
+                claims what the member says was worked. */}
+            {suggestion.type === "matched" ? (
+              <WorkedMinutesField
+                disabled={editingDisabledReason !== undefined}
+                onChange={(workedMinutes) =>
+                  narratives.update(suggestion, { workedMinutes })
+                }
+                recordedMinutes={suggestion.workedMinutes}
+                workedMinutes={edit.workedMinutes}
+              />
+            ) : (
+              <span className="tabular-nums">{minutesLabel(worked)}</span>
+            )}
             {billedHint === null ? null : (
               <span className="text-muted-foreground text-xs tabular-nums">
                 {billedHint}
@@ -722,10 +729,15 @@ const ReviewRow = ({
   );
 };
 
+/** A section's row count, none when it lists no rows. */
+const rowCount = (count: number, format: ReturnType<typeof useFormatter>) =>
+  count > 0 ? format.number(count) : undefined;
+
 /**
  * Rows picked to become one entry: picked by their checkboxes, then opened
- * together as one entry that holds all their time. A row an entry took, or
- * the day no longer offers, is no longer picked.
+ * together as one entry that holds all their time. A row the day no longer
+ * offers counts as not picked; a row skipped or saved on its own is
+ * forgotten, so it never comes back picked.
  */
 const useRowCombining = (session: ActivityDaySession) => {
   const t = useTranslations("activity");
@@ -751,6 +763,8 @@ const useRowCombining = (session: ActivityDaySession) => {
   });
   return {
     open,
+    /** Whether rows are picked to combine or open as one entry. */
+    active: open !== null || picked.length >= 2,
     isSelected: ({ id }: ActivitySuggestion) => pickedIds.includes(id),
     select: ({ id }: ActivitySuggestion, selected: boolean) =>
       setPickedIds((current) =>
@@ -762,6 +776,15 @@ const useRowCombining = (session: ActivityDaySession) => {
       }
     },
     cancel: () => setOpenIds(null),
+    /** Drops a row skipped or saved on its own from the picks and from the
+     * open entry, which closes once it holds fewer than two rows. */
+    forget: ({ id }: ActivitySuggestion) => {
+      setPickedIds((current) => current.filter((other) => other !== id));
+      setOpenIds((current) => {
+        const rest = current?.filter((other) => other !== id) ?? null;
+        return rest === null || rest.length < 2 ? null : rest;
+      });
+    },
     /** The section's action while two rows or more are picked; `onStart`
      * closes whatever single row is open. */
     action: (onStart: () => void): RowAction | undefined =>
@@ -1028,14 +1051,16 @@ export const ActivityReview = ({
   // inside the closed short activities.
   const queue = showShort ? [...shown, ...review.shortItems] : shown;
   const openNext = (after: ActivitySuggestion) => {
+    combining.forget(after);
     const index = queue.findIndex(({ id }) => id === after.id);
     const next = queue.slice(index + 1).find(({ id }) => id !== after.id);
     setOpenId(next?.id ?? null);
   };
   const { accept } = session.acceptance(openNext);
   // Opening a row never asks stella AI for anything: a draft waits for the
-  // card's own Draft action.
+  // card's own Draft action. One editor at a time: it closes a combined one.
   const open = (suggestion: ActivitySuggestion) => {
+    combining.cancel();
     setOpenId(suggestion.id);
   };
   const row = (suggestion: ActivitySuggestion) => (
@@ -1138,11 +1163,11 @@ export const ActivityReview = ({
         </RowsSection>
       )}
       {/* With only short activities left, they wait below with nothing
-          above them to review. */}
-      {emptyMessage === null && items.length > 0 ? (
+          above them to review, unless some are picked to combine. */}
+      {emptyMessage === null && (items.length > 0 || combining.active) ? (
         <RowsSection
           action={sectionAction}
-          count={format.number(items.length)}
+          count={rowCount(items.length, format)}
           title={t("review.toReview")}
         >
           {combining.open === null ? null : (
@@ -1168,7 +1193,7 @@ export const ActivityReview = ({
             </RowsPanel>
           ) : null}
           {shown.map(row)}
-          {shown.length === 0 ? (
+          {items.length > 0 && shown.length === 0 ? (
             <RowsEmpty message={t("review.noMatches")} />
           ) : null}
         </RowsSection>

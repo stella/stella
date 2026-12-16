@@ -832,7 +832,7 @@ export const ActivityDayCalendar = ({
           new Promise<boolean>((resolve) => {
             const edit = narratives.editFor(openSuggestion);
             onCopy(
-              `${edit.matter?.name ?? t("newEntry")} · ${format.dateTime(calendarDate(snapshot.date), { dateStyle: "medium" })} · ${minutesLabel(openSuggestion.workedMinutes)}: ${edit.narrative}`,
+              `${edit.matter?.name ?? t("newEntry")} · ${format.dateTime(calendarDate(snapshot.date), { dateStyle: "medium" })} · ${minutesLabel(entryWorkedMinutes(openSuggestion, edit))}: ${edit.narrative}`,
               resolve,
             );
           })
