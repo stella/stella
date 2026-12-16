@@ -26,6 +26,7 @@ import {
   NOTIFICATION_KIND_LABELS,
   NOTIFICATION_KIND_ORDER,
 } from "@/lib/notifications/notification-kind-labels.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { NotificationsPageShell } from "@/routes/_protected.settings/-account.notifications.pending";
 import { ChatNotificationsRow } from "@/routes/_protected.settings/-components/account/chat-notifications-row";
 import {
@@ -52,8 +53,14 @@ const KindRow = ({
   const t = useTranslations();
   const queryClient = useQueryClient();
   const options = usePreferencesQuery();
-  const save = useMutation({
+  const savePreference = resourceMutation({
+    mutation: "saveNotificationPreference",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: saveNotificationPreference,
+  });
+  const save = useMutation({
+    mutationFn: savePreference,
     // Take only the saved box from the answer: boxes save independently,
     // and an answer that arrives late must not undo a newer change.
     onSuccess: ({ preferences }, { channel }) => {

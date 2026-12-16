@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -12,6 +12,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
@@ -48,6 +49,7 @@ export const OrganizationNotificationDetailsCard = () => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
+  const queryClient = useQueryClient();
   const view = queryView(
     useQuery(
       organizationSettingsOptions({
@@ -56,12 +58,10 @@ export const OrganizationNotificationDetailsCard = () => {
       }),
     ),
   );
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId:
-        "OrganizationNotificationDetailsCard.mutation.useSettingsMutation",
-    },
+  const saveSetting = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (notificationDetailsHidden: boolean) =>
       invokeCapability("organization-settings.update", async (request) =>
         unwrapApiResponse(
@@ -71,6 +71,14 @@ export const OrganizationNotificationDetailsCard = () => {
           ),
         ),
       ),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId:
+        "OrganizationNotificationDetailsCard.mutation.useSettingsMutation",
+    },
+    mutationFn: saveSetting,
     invalidate: organizationSettingsKeys.all,
     errorToast: { title: t("errors.actionFailed") },
   });

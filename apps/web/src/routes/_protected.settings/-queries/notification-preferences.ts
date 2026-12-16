@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type {
   NotificationPreferencesResponse,
   NotificationPreferenceUpdate,
@@ -10,6 +11,7 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notificationPreferencesKeys } from "@/lib/notifications/notification-preferences-keys";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 /**
  * How each kind of notification reaches the session user. Keyed by the
@@ -22,14 +24,21 @@ export const notificationPreferencesOptions = ({
   organizationId: string;
   userId: string;
 }) =>
-  queryOptions({
-    queryKey: notificationPreferencesKeys.detail(organizationId, userId),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    queryFn: async ({ signal }): Promise<NotificationPreferencesResponse> =>
-      unwrapApiResponse(
-        await api.me["notification-preferences"].get({ fetch: { signal } }),
-      ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: notificationPreferencesKeys.detail(organizationId, userId),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      queryFn: async ({ signal }): Promise<NotificationPreferencesResponse> =>
+        unwrapApiResponse(
+          await api.me["notification-preferences"].get({ fetch: { signal } }),
+        ),
+    }),
+    {
+      resources: [RESOURCE_TYPE.USER],
+      scope: { type: "user", userId },
+      keptCurrentBy: ["saveNotificationPreference"],
+    },
+  );
 
 // Not an agent capability: how a person is reached is theirs to set.
 export const saveNotificationPreference = async (

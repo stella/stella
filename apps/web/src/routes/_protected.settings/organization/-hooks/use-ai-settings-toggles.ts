@@ -9,6 +9,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   organizationSettingsKeys,
   organizationSettingsOptions,
@@ -30,6 +31,30 @@ type ToggleSection = keyof typeof TOGGLE_SECTION;
 const SEARCHABLE_TEXT = "searchable-text";
 const PROCESSING_OFF = "off";
 
+type OrganizationSettingsUpdate = Parameters<
+  (typeof api)["organization-settings"]["post"]
+>[0];
+
+/** The one setting a toggle section saves. */
+const toggleUpdate = (
+  section: ToggleSection,
+  next: boolean,
+): OrganizationSettingsUpdate => {
+  switch (section) {
+    case "promptCaching":
+      return { promptCachingEnabled: next };
+    case "documentProcessing":
+      return {
+        documentProcessingMode: next ? SEARCHABLE_TEXT : PROCESSING_OFF,
+      };
+    case "memoryExtraction":
+      return { memoryExtractionEnabled: next };
+    default:
+      section satisfies never;
+      return panic("Unhandled AI settings toggle section");
+  }
+};
+
 const useToggleSection = (section: ToggleSection) => {
   const t = useTranslations("common");
   const { activeOrganizationId, id } = useAuthenticatedUser();
@@ -48,37 +73,22 @@ const useToggleSection = (section: ToggleSection) => {
     section === "documentProcessing"
       ? settings?.documentProcessingMode === SEARCHABLE_TEXT
       : settings?.[TOGGLE_SECTION[section]];
+  const saveToggle = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (next: boolean) =>
+      unwrapApiResponse(
+        await api["organization-settings"].post(toggleUpdate(section, next)),
+      ),
+  });
   const mutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: `settings.toggle.${section}`,
     },
     invalidate: organizationSettingsKeys.all,
-    mutationFn: async (next: boolean) => {
-      switch (section) {
-        case "promptCaching":
-          return unwrapApiResponse(
-            await api["organization-settings"].post({
-              promptCachingEnabled: next,
-            }),
-          );
-        case "documentProcessing":
-          return unwrapApiResponse(
-            await api["organization-settings"].post({
-              documentProcessingMode: next ? SEARCHABLE_TEXT : PROCESSING_OFF,
-            }),
-          );
-        case "memoryExtraction":
-          return unwrapApiResponse(
-            await api["organization-settings"].post({
-              memoryExtractionEnabled: next,
-            }),
-          );
-        default:
-          section satisfies never;
-          return panic("Unhandled AI settings toggle section");
-      }
-    },
+    mutationFn: saveToggle,
     onSuccess: (_, next) => {
       queryClient.setQueryData(options.queryKey, (current) => {
         if (current === undefined) {
