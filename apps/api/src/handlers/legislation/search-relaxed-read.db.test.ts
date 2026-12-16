@@ -373,7 +373,7 @@ const pool = allActs.flatMap((act) => act.versions.map(String));
 const STALE_REVISION = String(createSafeId<"corpusIndexProjectionIntent">());
 
 type PropertyScenario = {
-  strict: number[];
+  strict: readonly number[];
   relaxed: { version: number; stale: boolean }[];
   limit: number;
 };
@@ -391,7 +391,7 @@ const scenarioArbitrary: fc.Arbitrary<PropertyScenario> = fc
     return fc.record({
       // Often empty, so the relaxed round makes the whole first page.
       strict: fc.oneof(
-        fc.constant<number[]>([]),
+        fc.constant([]),
         fc.array(versionArbitrary, { maxLength: 40 }),
       ),
       relaxed: fc.oneof(
