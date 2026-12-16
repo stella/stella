@@ -43,12 +43,16 @@ import {
   SchedulerTaskFailure,
 } from "@/api/lib/scheduler/types";
 
+/**
+ * Named apart from the task that stored a cursor alone, so a build that has
+ * only that one cannot run this job and drop what the progress now holds.
+ */
 export const BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK =
-  "caseLaw.backfillRedactionTombstones" as const;
+  "caseLaw.backfillRedactionTombstonePages" as const;
 
 export const REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS = 30_000;
 
-/** Runs in a row another transaction's lock may turn away before the job stops. */
+/** Runs a held lock may turn away, with no page repaired between, before the job stops. */
 const LOCK_TIMEOUTS_TO_STOP = 5;
 /** The wait after the first of them; each further one waits twice as long. */
 const LOCK_TIMEOUT_BACKOFF_MS = 2 * 60_000;
@@ -68,7 +72,7 @@ const lockTimeoutFailure = (cause: unknown) =>
   new SchedulerTaskFailure({
     message: "Redaction tombstone backfill stopped on lock timeouts",
     cause: new RedactionBackfillLockTimeout({
-      message: `${LOCK_TIMEOUTS_TO_STOP} runs in a row met a held lock; the job continues from its cursor once enabled again`,
+      message: `${LOCK_TIMEOUTS_TO_STOP} runs met a held lock with no page repaired between; the job continues from its cursor once enabled again`,
       cause,
     }),
   });
@@ -188,7 +192,7 @@ const saveJobTx = async (
  * After a page ran into the statement timeout and rolled back: the next run
  * takes the first half of its decisions, so one heavy decision cannot hold
  * the graph again and again. A decision that times out alone is parked and
- * passed over.
+ * passed over. Nothing was repaired, so the lock timeouts still count.
  */
 const shrinkPageTx = async (
   tx: Transaction,
@@ -203,7 +207,6 @@ const shrinkPageTx = async (
         ...progress,
         pageSize,
         carried: page.decisionIds.slice(0, pageSize),
-        lockTimeouts: 0,
       },
     });
     return { status: "halved" as const, pageSize };
@@ -212,11 +215,11 @@ const shrinkPageTx = async (
   const parked = { decisionId, reason: "statement-timeout" as const };
   await saveJobTx(tx, lease, {
     payload: {
+      ...progress,
       cursor: decisionId,
       pageSize: 1,
       carried: [],
       parked: [...progress.parked, parked],
-      lockTimeouts: 0,
     },
   });
   return { status: "parked" as const, ...parked };
@@ -529,9 +532,12 @@ export const createRedactionTombstoneBackfill =
       catch: (cause: unknown) => cause,
     });
     if (ran.isOk()) {
-      // Null: the graph stayed held past the wait; the next run takes this
-      // page.
-      if (ran.value !== null) {
+      if (ran.value === null) {
+        // The graph stayed held past the wait; the next run takes this page.
+        logger.warn("scheduler.case_law_redaction_tombstones_graph_held", {
+          "caseLawRedactionTombstones.decisions": decisionIds.length,
+        });
+      } else {
         logBackfilled(logger, ran.value);
       }
       return Result.ok();

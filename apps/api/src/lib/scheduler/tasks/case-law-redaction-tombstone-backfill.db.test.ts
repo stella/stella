@@ -5,7 +5,7 @@
  */
 
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -21,10 +21,12 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
+import { lockCitationGraphGate } from "@/api/lib/db/aggregate-lock";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 
 import {
@@ -50,7 +52,24 @@ if (!databaseUrl || !runPostgresTests) {
     const suffix = Bun.randomUUIDv7();
     const schedulerJobId = `test.case-law-redaction-backfill.${suffix}`;
     const leaseToken = `test-lease-${suffix}`;
-    let sourceId = createSafeId<"caseLawSource">();
+    const sourceId = createSafeId<"caseLawSource">();
+
+    beforeAll(async () => {
+      await db.insert(caseLawSources).values({
+        id: sourceId,
+        adapterKey: `redaction-backfill-${suffix}`,
+        enabled: false,
+        name: "Redaction backfill test",
+      });
+      await db.insert(schedulerJobs).values({
+        description: "redaction repair test",
+        id: schedulerJobId,
+        ...heldSchedulerLease(leaseToken),
+        nextRunAt: new Date("2026-08-01T00:00:00.000Z"),
+        schedule: { type: "interval", everyMs: 60_000 },
+        task: BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
+      });
+    });
 
     /**
      * One run: how long after its claim it asked for the next, if it did, and
@@ -98,19 +117,6 @@ if (!databaseUrl || !runPostgresTests) {
     });
 
     test("replays v1 rows, fences projection restoration, and reaches a fixed point", async () => {
-      const [source] = await db
-        .insert(caseLawSources)
-        .values({
-          adapterKey: `redaction-backfill-${suffix}`,
-          enabled: false,
-          name: "Redaction backfill test",
-        })
-        .returning({ id: caseLawSources.id });
-      if (!source) {
-        panic("expected source row");
-      }
-      sourceId = source.id;
-
       const [decision] = await db
         .insert(caseLawDecisions)
         .values({
@@ -198,14 +204,6 @@ if (!databaseUrl || !runPostgresTests) {
           ENABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
         `);
       }
-      await db.insert(schedulerJobs).values({
-        description: "redaction repair test",
-        id: schedulerJobId,
-        ...heldSchedulerLease(leaseToken),
-        nextRunAt: new Date("2026-08-01T00:00:00.000Z"),
-        schedule: { type: "interval", everyMs: 60_000 },
-        task: BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
-      });
 
       const revision = BigInt(await readCaseLawVisibilityRevisionTx(db));
       await runTask();
@@ -390,7 +388,7 @@ if (!databaseUrl || !runPostgresTests) {
       }
       await db
         .update(schedulerJobs)
-        .set({ enabled: true, payload: { cursor: start } })
+        .set({ enabled: true, lastError: null, payload: { cursor: start } })
         .where(eq(schedulerJobs.id, schedulerJobId));
       return { start, first, between, held, last };
     };
@@ -401,30 +399,43 @@ if (!databaseUrl || !runPostgresTests) {
         columns: { enabled: true, lastError: true, payload: true },
       })) ?? panic("expected scheduler job");
 
-    /** Run while another transaction holds the decision's row. */
-    const whileHeld = async (
-      decisionId: SafeId<"caseLawDecision">,
+    /** Run while another transaction holds what `lock` takes. */
+    const whileLocked = async (
+      lock: (
+        tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+      ) => Promise<unknown>,
       run: () => Promise<void>,
     ) => {
-      const rowHeld = Promise.withResolvers<undefined>();
+      const locked = Promise.withResolvers<undefined>();
       const release = Promise.withResolvers<undefined>();
       const holder = db.transaction(async (tx) => {
-        await tx
-          .select({ id: caseLawDecisions.id })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, decisionId))
-          .for("update");
-        rowHeld.resolve(undefined);
+        await lock(tx);
+        locked.resolve(undefined);
         await release.promise;
       });
       try {
-        await rowHeld.promise;
+        await Promise.race([locked.promise, holder]);
         await run();
       } finally {
         release.resolve(undefined);
         await holder;
       }
     };
+
+    /** Run while another transaction holds the decision's row. */
+    const whileHeld = async (
+      decisionId: SafeId<"caseLawDecision">,
+      run: () => Promise<void>,
+    ) =>
+      await whileLocked(
+        async (tx) =>
+          await tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, decisionId))
+            .for("update"),
+        run,
+      );
 
     const redactedAmong = async (ids: readonly SafeId<"caseLawDecision">[]) =>
       (
@@ -551,5 +562,95 @@ if (!databaseUrl || !runPostgresTests) {
         last,
       ]);
     }, 60_000); // timeout: six runs each wait out a lock timeout
+
+    test("only a repaired page forgets the lock timeouts before it, not another failure in between", async () => {
+      const { start, first, held, last } = await enableOverThree();
+      // Shorter than the page's lock timeout, so the held row times out.
+      const impatient = createRedactionTombstoneBackfill({
+        statementTimeoutMs: 700,
+      });
+      const payloads: unknown[] = [];
+      await whileHeld(first, async () => {
+        for (const task of [
+          backfillCaseLawRedactionTombstones,
+          impatient,
+          backfillCaseLawRedactionTombstones,
+          impatient,
+        ]) {
+          // db-await-in-loop: each run starts from the checkpoint the last one left
+          await runTask({ task });
+          payloads.push((await readJob()).payload);
+        }
+      });
+      await runTask();
+      payloads.push((await readJob()).payload);
+
+      const parked = [{ decisionId: first, reason: "statement-timeout" }];
+      expect(payloads).toEqual([
+        {
+          cursor: start,
+          pageSize: REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
+          carried: [first, held, last],
+          parked: [],
+          lockTimeouts: 1,
+        },
+        {
+          cursor: start,
+          pageSize: 1,
+          carried: [first],
+          parked: [],
+          lockTimeouts: 1,
+        },
+        {
+          cursor: start,
+          pageSize: 1,
+          carried: [first],
+          parked: [],
+          lockTimeouts: 2,
+        },
+        {
+          cursor: first,
+          pageSize: 1,
+          carried: [],
+          parked,
+          lockTimeouts: 2,
+        },
+        { cursor: held, pageSize: 2, carried: [], parked, lockTimeouts: 0 },
+      ]);
+    }, 60_000); // timeout: four runs each wait out a lock or statement timeout
+
+    test("a graph that stays held leaves the page to the next run and says so", async () => {
+      const { start, first, held, last } = await enableOverThree();
+      const recorded = installRecordingLogger();
+      try {
+        await whileLocked(
+          async (tx) => await lockCitationGraphGate({ tx, mode: "shared" }),
+          async () => {
+            expect(await runTask()).toEqual({ backoffMs: null, failure: null });
+          },
+        );
+      } finally {
+        recorded.restore();
+      }
+      expect(recorded.at("WARN")).toMatchObject([
+        {
+          message: "scheduler.case_law_redaction_tombstones_graph_held",
+          attributes: { "caseLawRedactionTombstones.decisions": 3 },
+        },
+      ]);
+      expect(await readJob()).toEqual({
+        enabled: true,
+        lastError: null,
+        payload: { cursor: start },
+      });
+      expect(await redactedAmong([first, held, last])).toEqual([]);
+
+      await runTask();
+      expect(await redactedAmong([first, held, last])).toEqual([
+        first,
+        held,
+        last,
+      ]);
+    }, 60_000); // timeout: a run waits for the graph as long as it may
   });
 }

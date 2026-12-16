@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
 
 import { STATUTE_SITEMAP_REFRESH_INTERVAL_MS } from "@stll/api-contract/public-sitemap-budget";
 import { DAY_IN_MS } from "@stll/time";
@@ -263,7 +263,13 @@ export const reconcileCommittedFlowSchedule = async (
     upsert: upsertSchedulerJob,
   });
 
-const ensureOneShotSchedulerJob = async ({
+/**
+ * Create a one-shot job once. An existing row keeps its progress and whether
+ * it is done; it only moves to the task declared now. So a task whose stored
+ * progress an earlier build cannot read takes a new name: that build has no
+ * handler for the name and leaves the row alone while both run.
+ */
+export const ensureOneShotSchedulerJob = async ({
   description,
   id,
   payload = null,
@@ -281,7 +287,11 @@ const ensureOneShotSchedulerJob = async ({
       schedule,
       task,
     })
-    .onConflictDoNothing({ target: schedulerJobs.id });
+    .onConflictDoUpdate({
+      target: schedulerJobs.id,
+      set: { task },
+      setWhere: ne(schedulerJobs.task, task),
+    });
 };
 
 const sameSchedule = (

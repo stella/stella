@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createSafeId } from "@/api/lib/branded-types";
+import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -58,11 +59,15 @@ const insertRedactedWithPayload = async (client: PgliteClient) => {
 const setJob = async (client: PgliteClient, enabled: boolean) => {
   await client.query(
     `INSERT INTO scheduler_jobs (id, task, schedule, enabled, next_run_at, payload)
-     VALUES ($1, 'caseLaw.backfillRedactionTombstones',
+     VALUES ($1, $3,
              '{"type":"interval","everyMs":60000}'::jsonb, $2, now(),
              '{"cursor":null}'::jsonb)
      ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled`,
-    [REDACTION_TOMBSTONE_BACKFILL_JOB_ID, enabled],
+    [
+      REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
+      enabled,
+      BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
+    ],
   );
 };
 

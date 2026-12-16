@@ -9,4 +9,7 @@
  * (`task-names.test.ts`), so a removal cannot skip this list.
  */
 export const RETIRED_SCHEDULER_TASK_NAMES: ReadonlySet<string> =
-  new Set<string>();
+  new Set<string>([
+    // Now `caseLaw.backfillRedactionTombstonePages`, over the same job row.
+    "caseLaw.backfillRedactionTombstones",
+  ]);

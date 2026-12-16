@@ -1555,7 +1555,13 @@ test.each([
     await db
       .update(caseLawCitations)
       .set({
-        ...(isKeyed ? {} : { citationKey: null }),
+        ...(isKeyed
+          ? {}
+          : {
+              citationKey: null,
+              identifierType: null,
+              normalizedIdentifierValue: null,
+            }),
         citedDecisionId: arriving.id,
         resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
       })

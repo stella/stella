@@ -39,9 +39,9 @@ export type RedactionTombstoneBackfillProgress = {
   carried: readonly string[];
   parked: readonly ParkedRedactionTombstone[];
   /**
-   * Runs in a row another transaction's lock turned away. The last one
-   * allowed disables the job, which then continues from its cursor once
-   * enabled again.
+   * Runs another transaction's lock turned away since a page was last
+   * repaired; no other failure forgets them. The last one allowed disables
+   * the job, which then continues from its cursor once enabled again.
    */
   lockTimeouts: number;
 };
