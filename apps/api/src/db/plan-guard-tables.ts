@@ -3,6 +3,9 @@ import { HIGH_VOLUME_TABLES } from "./high-volume-tables";
 /** Tables whose access paths are checked by the query-plan registry. */
 export const PLAN_GUARD_TABLES = [
   ...HIGH_VOLUME_TABLES,
+  // Empty but for removals in progress; a report reads it every minute, also
+  // when a backlog of them stands.
+  "corpus_address_holds",
   // Every corpus change appends a row; the prune deletes from its stored
   // position up, and a page that read from the index start would walk every
   // entry earlier pages deleted and vacuum had not yet reclaimed.

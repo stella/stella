@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Recording when overdue corpus address holds were last reported, and when that ended, is background storage bookkeeping under the ingestion role; no user acts and no organization data is written."
+}

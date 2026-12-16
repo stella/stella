@@ -77,6 +77,8 @@ export const SYNTHETIC_SCALE_PROFILE = {
       reltuples: 100_000_000,
       allVisibleFraction: 0.5,
     },
+    // A backlog: every object of a large removal whose deletes keep failing.
+    corpus_address_holds: { reltuples: 1_000_000, allVisibleFraction: 0.5 },
     // A row per corpus change a live route has not proved yet: a bulk load
     // adds millions before the prune can catch up.
     corpus_change_log: {

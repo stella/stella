@@ -168,6 +168,7 @@ export const FAILURE_TAGS = [
   "CorpusProjectionAppendError",
   "CorpusProjectionServedCopyHold",
   "CorpusProjectionUnservedReadError",
+  "CorpusRemovalUnfinishedError",
   "CorpusSchemaLaneUnavailableError",
   "CorpusSearchFacetsError",
   "CorpusServingGenerationAbsentError",

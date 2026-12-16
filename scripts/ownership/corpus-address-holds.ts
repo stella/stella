@@ -13,7 +13,7 @@ export default {
   enforcement: {
     kind: "import",
     specifiers: ["@/api/db/schema", "@/api/db/schema/corpus-address-holds"],
-    names: ["corpusAddressHolds"],
+    names: ["corpusAddressHolds", "corpusAddressHoldReports"],
     allowed: [
       {
         path: "apps/api/src/db/entity-feature-gate-repair.ts",
@@ -33,6 +33,10 @@ export default {
         path: "apps/api/src/lib/legal-search/corpus-pack-batch.db.test.ts",
         reason:
           "Ages a hold to prove a page retried after its cleanup waits for the removal to end.",
+      },
+      {
+        path: "apps/api/src/tests/query-plans/seed.ts",
+        reason: "Seeds a backlog of holds for the plan of the age report.",
       },
       {
         path: "apps/api/src/handlers/legislation/ingestion.test.ts",

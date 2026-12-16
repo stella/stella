@@ -62,6 +62,7 @@ import {
 } from "@/api/tests/query-plans/seed";
 
 import { HIGH_VOLUME_TABLES } from "../../db/high-volume-tables";
+import addressHoldIndexEntry from "../../db/online-migration-entries/indexes-corpus-address-holds-created-idx";
 import { ONLINE_MIGRATION_REPAIRS } from "../../db/online-migrations";
 import {
   isPendingRowRepair,
@@ -267,6 +268,22 @@ test("outstanding-document schema definitions match their online index repairs",
       panic("Outstanding-document index definition has no ON clause");
     }
     expect(definition.slice(bodyStart + 1)).toBe(index.definitionBody);
+  }
+});
+
+test("the address hold index is declared as its online entry builds it", async () => {
+  const declared = executedRows(
+    await db.execute(sql`
+      SELECT pg_get_indexdef(to_regclass('corpus_address_holds_created_idx')) AS definition
+    `),
+  );
+  expect(declared).toEqual(
+    addressHoldIndexEntry.values.map(({ name, definitionBody }) => ({
+      definition: `CREATE INDEX ${name} ${definitionBody}`,
+    })),
+  );
+  for (const { createSql } of addressHoldIndexEntry.values) {
+    expect(createSql).toStartWith("CREATE INDEX CONCURRENTLY ");
   }
 });
 

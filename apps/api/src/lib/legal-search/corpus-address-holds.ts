@@ -1,13 +1,27 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  not,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
 import { mapWithConcurrency } from "@stll/concurrency";
+import { declareFailureClass } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  CORPUS_ADDRESS_HOLD_REPORT_ID,
   CORPUS_PACK_KEY_PATTERN,
   CORPUS_STANDALONE_KEY_PATTERN,
+  corpusAddressHoldReports,
   corpusAddressHolds,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -105,6 +119,15 @@ const SETTLE_MARGIN_MS = 5 * MINUTE_MS;
 /** How long after its recorded start a delete request may still be applied. */
 export const CORPUS_ADDRESS_HOLD_SETTLE_MS =
   SEND_WITHIN_MS + 2 * SIGNATURE_SKEW_MS + SETTLE_MARGIN_MS;
+
+/**
+ * How long a hold may stand before it is reported. A removal that goes well
+ * takes one settle time, and each request sent again takes another.
+ */
+export const CORPUS_ADDRESS_HOLD_OVERDUE_MS = 4 * CORPUS_ADDRESS_HOLD_SETTLE_MS;
+
+/** How long after a report of overdue holds the next one is due. */
+export const CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS = 60 * MINUTE_MS;
 
 /** Background work: one object at a time. */
 const OBJECTS_AT_ONCE = 1;
@@ -704,6 +727,22 @@ const settleFailure = failureSink({
   expected: [],
 });
 
+/**
+ * One turn at a hold failed, whatever the cause. A warning: the hold stays
+ * and is tried again, and one that keeps failing becomes overdue, which
+ * {@link reportCorpusAddressHoldAges} reports as an error.
+ */
+class CorpusRemovalUnfinishedError extends TaggedError(
+  "CorpusRemovalUnfinishedError",
+)<{
+  message: string;
+  cause: unknown;
+}> {
+  static {
+    declareFailureClass(this, "corpus_removal_unfinished");
+  }
+}
+
 export type SettleCorpusAddressHoldsResult = Record<
   SettledHold | "failed",
   number
@@ -756,10 +795,16 @@ export const settleCorpusAddressHolds = async ({
       }
       // A run told to stop has not failed on this object.
       signal.throwIfAborted();
-      observeFailure(settled.error, {
-        sink: settleFailure,
-        ctx: { operation: "settleCorpusAddressHolds" },
-      });
+      observeFailure(
+        new CorpusRemovalUnfinishedError({
+          message: "A turn at finishing the removal of a corpus object failed",
+          cause: settled.error,
+        }),
+        {
+          sink: settleFailure,
+          ctx: { operation: "settleCorpusAddressHolds" },
+        },
+      );
       const postponed = await Result.tryPromise({
         try: async () =>
           await underAddressLock(
@@ -788,4 +833,157 @@ export const settleCorpusAddressHolds = async ({
     left: count("left"),
     failed: count("failed"),
   };
+};
+
+/** The most holds one report counts. */
+const COUNTED_HOLDS = 1000;
+
+const countedHolds = (count: number): string =>
+  count > COUNTED_HOLDS ? `${COUNTED_HOLDS}+` : String(count);
+
+/**
+ * By the clock as it stands: a transaction that began before a hold became
+ * overdue, and waited since, must not take it for one that is not.
+ */
+const overdueSql = (createdAt: SQLWrapper) =>
+  sql<boolean>`${createdAt} < clock_timestamp() - make_interval(secs => ${CORPUS_ADDRESS_HOLD_OVERDUE_MS / 1000})`;
+
+/**
+ * The longest-standing holds, one more than a report counts: however many
+ * there are, the index gives these without reading the others.
+ */
+export const oldestCorpusAddressHoldsQuery = (
+  tx: Pick<Transaction, "select">,
+) =>
+  tx
+    .select({
+      address: corpusAddressHolds.address,
+      ageMs:
+        sql`extract(epoch from clock_timestamp() - ${corpusAddressHolds.createdAt}) * 1000`.mapWith(
+          Number,
+        ),
+      overdue: overdueSql(corpusAddressHolds.createdAt),
+    })
+    .from(corpusAddressHolds)
+    .orderBy(asc(corpusAddressHolds.createdAt), asc(corpusAddressHolds.address))
+    .limit(COUNTED_HOLDS + 1);
+
+/**
+ * Take the report that holds are overdue, if it is due: the last one is long
+ * enough ago, also when no hold was overdue for a while since. One dated after
+ * the present was made before the clock was set back and says nothing about
+ * how long ago: it is due, or it would silence the report until the clock
+ * caught up. One statement compares and sets, so of runs side by side one
+ * takes it.
+ */
+const takeOverdueReportTx = async (tx: Transaction): Promise<boolean> => {
+  const reportedAt = sql`clock_timestamp()`;
+  const write = replayWrite(corpusAddressHoldReports, {
+    reportedAt,
+    endedAt: null,
+  });
+  // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
+  const taken = await tx
+    .insert(corpusAddressHoldReports)
+    .values({ id: CORPUS_ADDRESS_HOLD_REPORT_ID, reportedAt })
+    .onConflictDoUpdate({
+      target: corpusAddressHoldReports.id,
+      set: write.set,
+      setWhere:
+        and(
+          write.setWhere,
+          or(
+            sql`${corpusAddressHoldReports.reportedAt} <= clock_timestamp() - make_interval(secs => ${CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS / 1000})`,
+            sql`${corpusAddressHoldReports.reportedAt} > clock_timestamp()`,
+          ),
+        ) ?? panic("The overdue report requires its predicate"),
+    })
+    .returning({ id: corpusAddressHoldReports.id });
+  return taken.length > 0;
+};
+
+/** End the last report once no hold is overdue; whether this call ended it. */
+const endOverdueReportTx = async (tx: Transaction): Promise<boolean> => {
+  const write = replayWrite(corpusAddressHoldReports, {
+    endedAt: sql`clock_timestamp()`,
+  });
+  // No index serves a condition on the running clock, so it is asked of the
+  // oldest hold alone: if that one is not overdue, none is.
+  const oldest = tx
+    .select({ createdAt: corpusAddressHolds.createdAt })
+    .from(corpusAddressHolds)
+    .orderBy(asc(corpusAddressHolds.createdAt), asc(corpusAddressHolds.address))
+    .limit(1)
+    .as("oldest");
+  // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
+  const ended = await tx
+    .update(corpusAddressHoldReports)
+    .set(write.set)
+    .where(
+      and(
+        write.setWhere,
+        isNull(corpusAddressHoldReports.endedAt),
+        notExists(
+          tx
+            .select({ createdAt: oldest.createdAt })
+            .from(oldest)
+            .where(overdueSql(oldest.createdAt)),
+        ),
+      ),
+    )
+    .returning({ id: corpusAddressHoldReports.id });
+  return ended.length > 0;
+};
+
+/**
+ * Report how long holds have stood. Writers of a held address only wait, and
+ * every new attempt restarts the settle time, so a removal that starts over
+ * again and again shows in the age of its hold, which no attempt changes.
+ *
+ * While any hold is overdue the report is an error, at most once in each
+ * {@link CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS}, whichever replica runs it and
+ * however many holds there are. Between those, and when none is overdue any
+ * more, it is information, so whatever watches errors is free to see others.
+ */
+export const reportCorpusAddressHoldAges = async (
+  scopedDb: ScopedDb,
+): Promise<void> => {
+  const { holds, overdue, change } = await scopedDb(async (tx) => {
+    const oldest = await oldestCorpusAddressHoldsQuery(tx);
+    const overdueCount = oldest.filter((hold) => hold.overdue).length;
+    if (overdueCount > 0) {
+      const taken = await takeOverdueReportTx(tx);
+      return {
+        holds: oldest,
+        overdue: overdueCount,
+        change: taken ? "report-due" : "none",
+      } as const;
+    }
+    const ended = await endOverdueReportTx(tx);
+    return {
+      holds: oldest,
+      overdue: overdueCount,
+      change: ended ? "ended" : "none",
+    } as const;
+  });
+  if (change === "ended") {
+    logger.info("corpus_address_holds.overdue_ended", {
+      "corpusAddressHolds.held": countedHolds(holds.length),
+    });
+  }
+  const first = holds.at(0);
+  if (first === undefined) {
+    return;
+  }
+  const attributes = {
+    "corpusAddressHolds.held": countedHolds(holds.length),
+    "corpusAddressHolds.overdue": countedHolds(overdue),
+    "corpusAddressHolds.oldestAddress": first.address,
+    "corpusAddressHolds.oldestAgeMinutes": Math.floor(first.ageMs / MINUTE_MS),
+  };
+  if (change === "report-due") {
+    logger.error("corpus_address_holds.overdue", attributes);
+    return;
+  }
+  logger.info("corpus_address_holds.oldest", attributes);
 };

@@ -41,6 +41,30 @@ export const corpusAddressHolds = p.pgTable(
       sql`${t.address} ~ '${sql.raw(CORPUS_PACK_KEY_PATTERN)}' OR ${t.address} ~ '${sql.raw(CORPUS_STANDALONE_KEY_PATTERN)}'`,
     ),
     p.index("corpus_address_holds_attempted_idx").on(t.attemptedAt),
+    p.index("corpus_address_holds_created_idx").on(t.createdAt, t.address),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+export const CORPUS_ADDRESS_HOLD_REPORT_ID = 1;
+
+/**
+ * The last report that corpus address holds are overdue, in one row from the
+ * first report on. Whoever writes it makes the report.
+ */
+export const corpusAddressHoldReports = p.pgTable(
+  "corpus_address_hold_reports",
+  {
+    id: p.smallint().primaryKey(),
+    reportedAt: timestamptz("reported_at").notNull(),
+    /** When no hold was overdue any more; null until then. */
+    endedAt: timestamptz("ended_at"),
+  },
+  (t) => [
+    p.check(
+      "corpus_address_hold_reports_singleton",
+      sql`${t.id} = ${sql.raw(String(CORPUS_ADDRESS_HOLD_REPORT_ID))}`,
+    ),
     ...caseLawIngestionOnlyPolicies(),
   ],
 );
