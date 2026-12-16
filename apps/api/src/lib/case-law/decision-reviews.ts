@@ -91,8 +91,8 @@ const isReadDate = (date: SQL) =>
 const noticeDate = sql`(${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text)`;
 const noticeRead = isReadDate(noticeDate);
 /** The date of the notice the version's stored reviews were read from. */
-const sourceDate = sql`(CASE WHEN ${noticeRead} THEN ${noticeDate}
-  ELSE ${noticeDate}->${"lastRead" satisfies keyof Extract<NoticeDate, { type: "unread" }>}::text END)`;
+// Only a notice that was not read keeps an earlier date beside it.
+const sourceDate = sql`COALESCE(${noticeDate}->${"lastRead" satisfies keyof Extract<NoticeDate, { type: "unread" }>}::text, ${noticeDate})`;
 const sourceDateKept = isReadDate(sourceDate);
 const sourceInstant = sql`(CASE WHEN ${sourceDate}->>'type' = ${"dated" satisfies NoticeDate["type"]}
   THEN (${sourceDate}->>'at')::timestamptz END)`;
