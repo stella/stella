@@ -76,14 +76,18 @@ included and whether alone or in a sweep, follows these rules:
    and, from `packages/anonymize-chat`, `bun run test:property`. These run the
    native binding; the `anonymize-chat` property suite uses a stand-in runtime.
 
-3. **The WASM build is exercised for real.** When `@stll/anonymize-wasm` moves,
-   run `bun --filter @stll/landing test:e2e`: it drives the shipped WASM
-   bundle in a browser and fails when the engine does not boot or detect. No
-   automated test yet runs the chat worker's deny-list matching on the real
-   WASM build, so also check it by hand on a local stack (`bun run agent:up`):
-   add short, inflected, and diacritic names to a workspace deny list, send an
-   anonymized chat that uses them, confirm each is replaced in the request the
-   provider receives, and state the result in the pull request.
+3. **The WASM build and the deny-list path are exercised for real.** When
+   `@stll/anonymize-wasm` moves, `bun --filter @stll/landing test:e2e` drives
+   the shipped WASM bundle in a browser and fails when the engine does not
+   boot or detect; CI runs it in the `e2e-landing` job of
+   `.github/workflows/ci.yml`. Deny-list matching does not run in the browser:
+   the chat worker gets no deny-list entries, and the organization and
+   workspace deny lists are applied on the server by the native binding at the
+   chat's third-party boundary. Check that path end to end by hand on a local
+   stack (`bun run agent:up`): add short, inflected, and diacritic names to a
+   deny list, send an anonymized chat that uses them, confirm each is replaced
+   in the request the model adapter receives, and state the result in the pull
+   request.
 4. **Bounds only tighten.** Never lower a recall floor or raise a
    false-positive ceiling in `name-matching-corpus.test.ts` (or relax a property
    test) to make the update pass, unless the pull request states the reason,
