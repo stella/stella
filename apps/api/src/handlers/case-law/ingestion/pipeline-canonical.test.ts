@@ -315,7 +315,8 @@ const scopedDb: ScopedDb = async (callback) => {
             ];
           }
           if (table === caseLawCorpusUploadIntents) {
-            return [{ status: intentStatus }];
+            // Every read here asks for active reservations.
+            return intentStatus === "active" ? [{ id: "intent-id" }] : [];
           }
           if (table === caseLawDecisionIdentifiers) {
             return [];
@@ -334,6 +335,17 @@ const scopedDb: ScopedDb = async (callback) => {
             // The document-less payload guard: the row holds no document,
             // and this refresh's empty payload differs from what it holds.
             return [{ holdsDocument: false, differs: true }];
+          }
+          if ("id" in selection && "sections" in selection) {
+            // The reservation reads the pointers of the decision it locked.
+            return [
+              {
+                id: processedDecisionId(),
+                text: existingDecision?.["textS3Key"] ?? null,
+                sections: existingDecision?.["normalizedS3Key"] ?? null,
+                ast: existingDecision?.["astS3Key"] ?? null,
+              },
+            ];
           }
           if ("redactedAt" in selection) {
             return [{ redactedAt: null }];
@@ -363,6 +375,8 @@ const scopedDb: ScopedDb = async (callback) => {
               limit: rows,
               // The single-row fences chain `.limit(1)` onto the lock.
               for: (): unknown => Object.assign(rows(), { limit: rows }),
+              // Locks over several rows state their order first.
+              orderBy: () => ({ for: () => ({ limit: rows }) }),
             }),
         };
       },
