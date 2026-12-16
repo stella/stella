@@ -21,6 +21,24 @@ export const SITEMAP_MONTH_INDEX = {
   isUnique: false,
 } as const;
 
+/**
+ * The month's decisions for a count that reads the typed `published` column
+ * and dates a decision by its content. It holds `content_changed_at` itself:
+ * an index-only scan needs the column, so an index on an expression over it
+ * would send every row of the month to the heap. Unlike `updated_at`, the
+ * column is not stamped by every write, so a write that changes no indexed
+ * column stays heap-only.
+ */
+export const SITEMAP_CONTENT_MONTH_INDEX = {
+  name: "case_law_decisions_sitemap_content_month_published_flag_idx",
+  introducedBy: "20261216044550_case_law_sitemap_content_month_index",
+  tableName: "case_law_decisions",
+  createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_sitemap_content_month_published_flag_idx" ON public."case_law_decisions" USING btree ("country", "decision_date", "source_id", "content_changed_at", "id", "language_group_key", "language") WHERE "published"`,
+  definitionBody:
+    "ON public.case_law_decisions USING btree (country, decision_date, source_id, content_changed_at, id, language_group_key, language) WHERE published",
+  isUnique: false,
+} as const;
+
 export const SITEMAP_LANGUAGE_GROUP_INDEX = {
   name: "case_law_decisions_language_group_published_idx",
   introducedBy: "20261106040000_case_law_sitemap_covering_indexes",

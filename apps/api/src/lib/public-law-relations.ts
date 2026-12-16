@@ -604,6 +604,9 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     ...REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
     normalized_s3_key: "required",
     source_observed_at: "required",
+    // When a decision's content last changed, for the sitemap. Permitted one
+    // release before a migration grants it; this release does not read it.
+    content_changed_at: "permitted",
   },
   [CASE_LAW_DECISION_VIEWS[1]]: {
     ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
