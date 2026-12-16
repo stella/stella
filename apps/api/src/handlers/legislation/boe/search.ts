@@ -9,6 +9,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { searchQueryParamSchema } from "@/api/lib/custom-schema";
 import { boeClient } from "@/api/lib/legal-search/boe-client";
+import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
 /**
@@ -24,7 +25,7 @@ const boeCode = (description: string) =>
     v.pipe(
       v.string(),
       v.minLength(1),
-      v.maxLength(32),
+      v.maxLength(LIMITS.boeSearchCodeMaxChars),
       v.regex(/^\d+$/u),
       v.description(description),
     ),
@@ -35,7 +36,7 @@ const querySchema = v.object({
     v.pipe(
       searchQueryParamSchema,
       v.minLength(1),
-      v.maxLength(256),
+      v.maxLength(LIMITS.boeSearchTextMaxChars),
       v.description("Free-text search over consolidated legislation"),
     ),
   ),
@@ -43,7 +44,7 @@ const querySchema = v.object({
     v.pipe(
       v.string(),
       v.minLength(1),
-      v.maxLength(256),
+      v.maxLength(LIMITS.boeSearchTextMaxChars),
       v.maxBytes(TITLE_PHRASE_MAX_BYTES),
       v.description("Filter search results by title text"),
     ),
@@ -56,7 +57,7 @@ const querySchema = v.object({
   dateFrom: v.optional(
     v.pipe(
       v.string(),
-      v.length(8),
+      v.length(LIMITS.boeDateLength),
       v.regex(/^\d{8}$/u),
       v.description("Only laws published on or after this date (YYYYMMDD)"),
     ),
@@ -64,7 +65,7 @@ const querySchema = v.object({
   dateTo: v.optional(
     v.pipe(
       v.string(),
-      v.length(8),
+      v.length(LIMITS.boeDateLength),
       v.regex(/^\d{8}$/u),
       v.description("Only laws published on or before this date (YYYYMMDD)"),
     ),
@@ -81,7 +82,13 @@ const querySchema = v.object({
   ),
   limit: v.optional(
     v.pipe(
-      numberFromString(v.pipe(v.number(), v.minValue(1), v.maxValue(100))),
+      numberFromString(
+        v.pipe(
+          v.number(),
+          v.minValue(1),
+          v.maxValue(BOE_SEARCH_PAGE_LIMITS.maximum),
+        ),
+      ),
       v.description("Max search results to return"),
     ),
   ),

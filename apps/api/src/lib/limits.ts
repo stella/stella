@@ -299,6 +299,13 @@ export const LIMITS = {
   mcpPageSizeMin: 1,
   /** Shortest value a required MCP text or list input takes: not empty. */
   mcpNonEmptyMin: 1,
+  mcpAuditRangeBoundMaxChars: 40,
+  /** HTTP block ids are capped in bytes. MCP bounds the supplied string. */
+  mcpBoeBlockIdMaxChars: 128,
+  /** BOE search fields common to the HTTP and MCP request schemas. */
+  boeSearchTextMaxChars: 256,
+  boeSearchCodeMaxChars: 32,
+  boeDateLength: 8,
   softLawAuthorityMaxLength: 64,
   softLawJurisdictionMinLength: 2,
   softLawJurisdictionMaxLength: 3,

@@ -109,7 +109,7 @@ const isRangeBound = (value: string): boolean =>
 /** A range bound: an ISO date-time, or a date whose whole UTC day the bound covers. */
 const auditRangeBoundSchema = v.pipe(
   v.string(),
-  v.maxLength(40),
+  v.maxLength(LIMITS.mcpAuditRangeBoundMaxChars),
   v.check(isRangeBound, "Expected an ISO date-time or a YYYY-MM-DD date"),
 );
 
@@ -124,20 +124,32 @@ const listAuditLogArgsSchema = nullAsAbsent(
     v.strictObject({
       matter_id: v.optional(uuidInputSchema("Matter ID")),
       action: v.optional(
-        v.pipe(v.string(), v.minLength(1), v.description("Audit action")),
+        v.pipe(
+          v.string(),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.description("Audit action"),
+        ),
       ),
       resource_type: v.optional(
-        v.pipe(v.string(), v.minLength(1), v.description("Resource type")),
+        v.pipe(
+          v.string(),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.description("Resource type"),
+        ),
       ),
       resource_id: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
+          v.minLength(LIMITS.mcpNonEmptyMin),
           v.description("Resource id; requires resource_type"),
         ),
       ),
       user_id: v.optional(
-        v.pipe(v.string(), v.minLength(1), v.description("Actor user id")),
+        v.pipe(
+          v.string(),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.description("Actor user id"),
+        ),
       ),
       performer: v.optional(
         v.pipe(
@@ -165,7 +177,7 @@ const listAuditLogArgsSchema = nullAsAbsent(
         v.pipe(
           v.number(),
           v.integer(),
-          v.minValue(1),
+          v.minValue(LIMITS.mcpListPageSizeMin),
           v.maxValue(LIMITS.mcpListPageSizeMax),
           v.description("Max entries to return"),
         ),
@@ -255,40 +267,40 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
       query: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
-          v.maxLength(256),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.maxLength(LIMITS.boeSearchTextMaxChars),
           v.description("Consolidated legislation full-text query"),
         ),
       ),
       title: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
-          v.maxLength(256),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.maxLength(LIMITS.boeSearchTextMaxChars),
           v.description("Title text"),
         ),
       ),
       department_code: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
-          v.maxLength(32),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.maxLength(LIMITS.boeSearchCodeMaxChars),
           v.description("Department code"),
         ),
       ),
       legal_range_code: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
-          v.maxLength(32),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.maxLength(LIMITS.boeSearchCodeMaxChars),
           v.description("Legal-range code (law rank)"),
         ),
       ),
       matter_code: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
-          v.maxLength(32),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.maxLength(LIMITS.boeSearchCodeMaxChars),
           v.description("Subject-matter code"),
         ),
       ),
@@ -296,7 +308,7 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
         v.pipe(
           v.string(),
           v.regex(BOE_DATE),
-          v.maxLength(8),
+          v.maxLength(LIMITS.boeDateLength),
           v.description("Published on or after YYYYMMDD"),
         ),
       ),
@@ -304,7 +316,7 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
         v.pipe(
           v.string(),
           v.regex(BOE_DATE),
-          v.maxLength(8),
+          v.maxLength(LIMITS.boeDateLength),
           v.description("Published on or before YYYYMMDD"),
         ),
       ),
@@ -312,8 +324,8 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
         v.pipe(
           v.number(),
           v.integer(),
-          v.minValue(1),
-          v.maxValue(100),
+          v.minValue(LIMITS.mcpPageSizeMin),
+          v.maxValue(BOE_SEARCH_PAGE_LIMITS.maximum),
           v.description("Result limit"),
         ),
       ),
@@ -336,8 +348,8 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
       block_id: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
-          v.maxLength(128),
+          v.minLength(LIMITS.mcpNonEmptyMin),
+          v.maxLength(LIMITS.mcpBoeBlockIdMaxChars),
           v.description("With law_id: read this block instead of the law"),
         ),
       ),
