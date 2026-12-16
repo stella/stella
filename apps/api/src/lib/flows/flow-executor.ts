@@ -96,8 +96,8 @@ import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
-} from "@/api/lib/notifications";
-import type { NotificationPing } from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
+import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";

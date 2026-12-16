@@ -987,7 +987,7 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/lib/notifications.ts",
+    "file": "apps/api/src/lib/notifications/notifications.ts",
     "function": "module/resolveMentionTargets",
     "kind": "constant-limit",
     "count": 1,

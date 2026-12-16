@@ -12,7 +12,7 @@ import {
   readNotificationOverrides,
   writeNotificationOverrides,
 } from "@/api/lib/db/account-row";
-import { resolveNotificationPreferences } from "@/api/lib/notification-preferences";
+import { resolveNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";

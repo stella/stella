@@ -11,7 +11,7 @@ import {
 import { user } from "@/api/db/auth-schema";
 import { workspaceMembers } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import { resolveMentionTargets } from "@/api/lib/notifications";
+import { resolveMentionTargets } from "@/api/lib/notifications/notifications";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {

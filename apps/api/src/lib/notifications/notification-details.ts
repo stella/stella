@@ -51,7 +51,7 @@ export type NotificationDetailSource = {
  * characters: line breaks and control characters become spaces, so a title
  * cannot add lines to an alert, and a cut value ends in an ellipsis.
  */
-export const capNotificationDetail = (value: string): string => {
+const capNotificationDetail = (value: string): string => {
   const flat = value.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
   const characters = Array.from(flat);
   return characters.length <= NOTIFICATION_DETAIL_MAX_LENGTH
@@ -114,7 +114,7 @@ const reportName = async (tx: Transaction, exportId: string) => {
     .from(reportExports)
     .where(eq(reportExports.id, brandPersistedReportExportId(exportId)))
     .limit(1);
-  if (row === undefined || row.templateRef.type !== "stored") {
+  if (row?.templateRef.type !== "stored") {
     return undefined;
   }
   return await firstValue(

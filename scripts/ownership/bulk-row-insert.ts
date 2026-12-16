@@ -12,7 +12,7 @@ export default {
     "its own loop pays a round trip per row or re-derives the cap per table; " +
     "callers pass the writer, so `values()` stays where the table is known and " +
     "drizzle's row inference is untouched. Scoped to writes whose result is " +
-    "discarded: `lib/notifications.ts` chunks its own fan-out because it needs " +
+    "discarded: `lib/notifications/notifications.ts` chunks its own fan-out because it needs " +
     "the inserted rows back to decide which recipient streams to ping, and " +
     "sizes batches for a different reason (one announcement to a large firm). " +
     "Folding it in means teaching this owner to return rows; until then the " +

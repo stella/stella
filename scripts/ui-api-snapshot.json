@@ -1913,9 +1913,11 @@
     "./review-word-diff": ["diffWords"],
     "./rows": [
       "ActionRow",
+      "GridRow",
       "ItemRow",
       "LinkRow",
       "RowsEmpty",
+      "RowsGrid",
       "RowsPage",
       "RowsPanel",
       "RowsSection",

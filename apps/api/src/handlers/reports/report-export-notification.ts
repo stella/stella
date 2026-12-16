@@ -17,15 +17,15 @@ import {
   isTransactionalEmailConfigured,
   sendReportExportStatusEmail,
 } from "@/api/lib/email/email";
-import { readNotificationDetails } from "@/api/lib/notification-details";
+import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
 import {
   notificationChannelEnabled,
   parseNotificationOverrides,
-} from "@/api/lib/notification-preferences";
+} from "@/api/lib/notifications/notification-preferences";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
-} from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { MembershipScopedDb } from "@/api/lib/root-scoped-db";
 

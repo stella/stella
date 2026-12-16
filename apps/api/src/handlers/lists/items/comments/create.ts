@@ -17,8 +17,8 @@ import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import {
   fanOutCrossUserNotifications,
   resolveMentionTargets,
-} from "@/api/lib/notifications";
-import type { NewNotification } from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),

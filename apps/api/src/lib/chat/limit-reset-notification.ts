@@ -15,7 +15,7 @@ import {
   createNotificationsInTransaction,
   type NewNotification,
   type NotificationPing,
-} from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 /**

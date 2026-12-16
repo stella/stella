@@ -8,6 +8,7 @@ import type { RowState } from "@stll/ui/rows";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
@@ -62,8 +63,13 @@ export const OrganizationNotificationDetailsCard = () => {
         "OrganizationNotificationDetailsCard.mutation.useSettingsMutation",
     },
     mutationFn: async (notificationDetailsHidden: boolean) =>
-      unwrapApiResponse(
-        await api["organization-settings"].post({ notificationDetailsHidden }),
+      invokeCapability("organization-settings.update", async (request) =>
+        unwrapApiResponse(
+          await api["organization-settings"].post(
+            { notificationDetailsHidden },
+            request,
+          ),
+        ),
       ),
     invalidate: organizationSettingsKeys.all,
     errorToast: { title: t("errors.actionFailed") },
@@ -84,7 +90,7 @@ export const OrganizationNotificationDetailsCard = () => {
   const stored =
     view.type === "items" ? view.items.notificationDetailsHidden : false;
   // While a change saves, the switch shows the value asked for.
-  const hidden = mutation.isPending ? (mutation.variables ?? stored) : stored;
+  const hidden = mutation.isPending ? mutation.variables : stored;
   const state = rowState({
     canEdit,
     failed:

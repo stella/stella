@@ -26160,7 +26160,7 @@
         "job": "measure-3"
       }
     },
-    "src/lib/notifications.integration.test.ts": {
+    "src/lib/notifications/notifications.integration.test.ts": {
       "peakMb": 775,
       "baselineMb": 225,
       "source": {

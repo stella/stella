@@ -33,7 +33,7 @@ const OWNER = "afterCommit";
 // started after the commit.
 const DEFINITIONS = new Set([
   "src/lib/file-derivative-queue.ts",
-  "src/lib/notifications.ts",
+  "src/lib/notifications/notifications.ts",
   "src/lib/search/index-entity.ts",
   "src/lib/search/index-global.ts",
   "src/lib/search/pg-fts-provider.ts",

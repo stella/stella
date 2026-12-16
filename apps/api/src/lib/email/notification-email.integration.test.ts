@@ -36,17 +36,17 @@ import {
   EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
 } from "@/api/lib/email/unsubscribe-token";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
-import { NOTIFICATION_DETAIL_MAX_LENGTH } from "@/api/lib/notification-details";
+import { NOTIFICATION_DETAIL_MAX_LENGTH } from "@/api/lib/notifications/notification-details";
 import {
   resolveNotificationPreferences,
   withNotificationChannel,
-} from "@/api/lib/notification-preferences";
-import type { NotificationOverrides } from "@/api/lib/notification-preferences";
+} from "@/api/lib/notifications/notification-preferences";
+import type { NotificationOverrides } from "@/api/lib/notifications/notification-preferences";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
-} from "@/api/lib/notifications";
-import type { NotificationPing } from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
+import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
 import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";

@@ -98,6 +98,11 @@ const CROSS_TENANT_WAIVERS: Record<string, WaiverReason> = {
   // The Outlook add-in's email helpers answer from the email text in the
   // request body and read no stored record.
   ai: WAIVER_REASON.noTenantReadSurface,
+  // A signed link from an email turns off its recipient's own email
+  // notifications. It writes one account row the token names, belongs to no
+  // organization and reads no tenant record; the token checks are covered by
+  // `lib/email/notification-email.integration.test.ts`.
+  "email-unsubscribe": WAIVER_REASON.noTenantReadSurface,
   // The pack catalogue itself is deployment content, not tenant data; the
   // only tenant-scoped read is which of a pack's templates the organization
   // has already installed, and that is empty until the content submodule is

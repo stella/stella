@@ -16,7 +16,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { roleOptions } from "@/lib/auth-queries";
 import { stashDesktopAccountLink } from "@/lib/desktop-bridge";
 import { detached } from "@/lib/detached";
-import { notificationsOptions } from "@/lib/notification-queries";
+import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import {
   ensureRouteQueryData,

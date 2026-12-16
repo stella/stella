@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { notificationPreferenceUpdateSchema } from "@stll/api-contract/notification-preferences";
 import type { NotificationPreferenceMatrix } from "@stll/api-contract/notification-preferences";
+import { classifyFailure } from "@stll/errors";
 
 import {
   ACCOUNT_ACCESS,
@@ -13,7 +14,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   resolveNotificationPreferences,
   withNotificationChannel,
-} from "@/api/lib/notification-preferences";
+} from "@/api/lib/notifications/notification-preferences";
 
 const config = {
   effect: "write",
@@ -48,11 +49,16 @@ export const createUpdateNotificationPreferences = (
             ),
           ),
         catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Internal server error",
-            cause,
-          }),
+          classifyFailure(
+            new HandlerError({
+              status: 503,
+              code: "service_unavailable",
+              message:
+                "Your notification settings could not be saved. Try again.",
+              cause,
+            }),
+            "notification_preference_write_failed",
+          ),
       }),
     );
     if (stored === null) {

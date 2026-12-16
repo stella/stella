@@ -5,7 +5,7 @@ import type { NotificationPreferencesResponse } from "@stll/api-contract/notific
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readNotificationOverrides } from "@/api/lib/db/account-row";
-import { resolveNotificationPreferences } from "@/api/lib/notification-preferences";
+import { resolveNotificationPreferences } from "@/api/lib/notifications/notification-preferences";
 import { hasPushDevice } from "@/api/lib/push/push-devices";
 
 const config = {

@@ -15,8 +15,8 @@ import {
   serializeNotificationOverrides,
   withEveryEmailOff,
   withNotificationChannel,
-} from "@/api/lib/notification-preferences";
-import type { NotificationOverrides } from "@/api/lib/notification-preferences";
+} from "@/api/lib/notifications/notification-preferences";
+import type { NotificationOverrides } from "@/api/lib/notifications/notification-preferences";
 
 const kind = fc.constantFrom(...NOTIFICATION_KINDS);
 const channel = fc.constantFrom(...NOTIFICATION_CHANNELS);
@@ -109,8 +109,8 @@ describe("notification preferences", () => {
     expect(serializeNotificationOverrides({})).toBeNull();
   });
 
-  test("every cell resolves to the person's last choice for it, or its default", async () => {
-    await assertProperty(
+  test("every cell resolves to the person's last choice for it, or its default", () => {
+    assertProperty(
       "every cell resolves to the person's last choice for it, or its default",
       fc.property(changes, (history) => {
         const overrides = apply(history);
@@ -128,8 +128,8 @@ describe("notification preferences", () => {
     );
   });
 
-  test("only cells that differ from the defaults are stored, and the stored form reads back the same", async () => {
-    await assertProperty(
+  test("only cells that differ from the defaults are stored, and the stored form reads back the same", () => {
+    assertProperty(
       "only cells that differ from the defaults are stored, and the stored form reads back the same",
       fc.property(changes, (history) => {
         const overrides = apply(history);
@@ -139,8 +139,8 @@ describe("notification preferences", () => {
           if (known === undefined) {
             return;
           }
-          expect(Object.keys(cells ?? {}).length).toBeGreaterThan(0);
-          for (const [storedChannel, enabled] of Object.entries(cells ?? {})) {
+          expect(Object.keys(cells).length).toBeGreaterThan(0);
+          for (const [storedChannel, enabled] of Object.entries(cells)) {
             const knownChannel = NOTIFICATION_CHANNELS.find(
               (each) => each === storedChannel,
             );
@@ -159,8 +159,8 @@ describe("notification preferences", () => {
     );
   });
 
-  test("turning every email off leaves the app and push as they were", async () => {
-    await assertProperty(
+  test("turning every email off leaves the app and push as they were", () => {
+    assertProperty(
       "turning every email off leaves the app and push as they were",
       fc.property(changes, (history) => {
         const before = resolveNotificationPreferences(apply(history));

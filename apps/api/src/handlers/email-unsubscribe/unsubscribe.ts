@@ -20,8 +20,8 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   withEveryEmailOff,
   withNotificationChannel,
-} from "@/api/lib/notification-preferences";
-import type { NotificationOverrides } from "@/api/lib/notification-preferences";
+} from "@/api/lib/notifications/notification-preferences";
+import type { NotificationOverrides } from "@/api/lib/notifications/notification-preferences";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**

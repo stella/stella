@@ -34,8 +34,8 @@ import {
   fanOutNotifications,
   NOTIFICATION_INSERT_BATCH_SIZE,
   pingNotificationRecipients,
-} from "@/api/lib/notifications";
-import type { NewNotification } from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";

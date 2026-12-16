@@ -10,7 +10,7 @@ import {
 } from "@/api/db/schema";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import type { NewNotification } from "@/api/lib/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 

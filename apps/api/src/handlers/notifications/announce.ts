@@ -16,8 +16,8 @@ import { LIMITS } from "@/api/lib/limits";
 import {
   fanOutCrossUserNotifications,
   listAnnouncementRecipients,
-} from "@/api/lib/notifications";
-import type { NewNotification } from "@/api/lib/notifications";
+} from "@/api/lib/notifications/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 

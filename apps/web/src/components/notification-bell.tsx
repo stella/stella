@@ -50,8 +50,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   notificationsOptions,
   refetchFirstNotificationsPage,
-} from "@/lib/notification-queries";
-import type { Notification } from "@/lib/notification-queries";
+} from "@/lib/notifications/notification-queries";
+import type { Notification } from "@/lib/notifications/notification-queries";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { toSafeId } from "@/lib/safe-id";

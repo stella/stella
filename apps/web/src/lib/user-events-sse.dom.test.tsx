@@ -56,7 +56,8 @@ const { activeChatRunsOptions } = await import("@/features/chat/active-runs");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { groupedChatThreadsOptions } = await import("@/features/chat/queries");
 const { contactsKeys } = await import("@/lib/contacts/queries");
-const { notificationsOptions } = await import("@/lib/notification-queries");
+const { notificationsOptions } =
+  await import("@/lib/notifications/notification-queries");
 const { useUserEventRefreshes } = await import("./user-events-sse");
 const { taskDetailOptions, taskKeys } =
   await import("@/lib/workspaces/queries/tasks");

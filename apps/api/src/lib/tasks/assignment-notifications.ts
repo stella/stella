@@ -10,8 +10,8 @@ import { detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
-import { fanOutCrossUserNotifications } from "@/api/lib/notifications";
-import type { NewNotification } from "@/api/lib/notifications";
+import { fanOutCrossUserNotifications } from "@/api/lib/notifications/notifications";
+import type { NewNotification } from "@/api/lib/notifications/notifications";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { WrittenTaskAssignment } from "@/api/lib/tasks/assignment-membership";
 

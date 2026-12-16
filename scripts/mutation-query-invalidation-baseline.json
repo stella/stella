@@ -574,7 +574,7 @@
     "apps/web/src/lib/knowledge/queries.ts:templatesOptions:infiniteQueryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/knowledge/queries/binding-catalog.ts:bindingCatalogOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/knowledge/queries/catalogue.ts:catalogueOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/lib/notification-queries.ts:notificationsOptions:infiniteQueryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
+    "apps/web/src/lib/notifications/notification-queries.ts:notificationsOptions:infiniteQueryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/organization/audit-export-queries.ts:organizationAuditExportLatestOptions:queryOptions:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/organization/feature-access/capability-actions.tsx:CapabilityAction/resolved:useActionCapabilities:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/lib/organization/feature-access/capability-actions.tsx:CapabilityActionChrome:useActionCapabilities:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",

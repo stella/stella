@@ -67,6 +67,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/settings/account/memory", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),
+  staticRoute("/settings/account/notifications"),
   staticRoute("/settings/account/profile"),
   staticRoute("/settings/organization", {
     expectation: {

@@ -79,7 +79,7 @@ export const user = pgTable(
     // How each kind of notification reaches this person, as a JSON map of
     // kind -> channel -> on/off holding only what differs from the defaults.
     // Null until they change one. Written and read only by the notification
-    // preference owner (`lib/notification-preferences.ts`).
+    // preference owner (`lib/notifications/notification-preferences.ts`).
     notificationOverrides: text("notification_overrides"),
     // The mail provider refused this address: which address (so a changed
     // email is deliverable again), why, and since when. All null, or all set.

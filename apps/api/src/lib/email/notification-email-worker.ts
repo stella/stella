@@ -30,8 +30,8 @@ import {
   createEmailUnsubscribeToken,
   emailUnsubscribeLinks,
 } from "@/api/lib/email/unsubscribe-token";
-import { readNotificationDetails } from "@/api/lib/notification-details";
-import { notificationChannelEnabled } from "@/api/lib/notification-preferences";
+import { readNotificationDetails } from "@/api/lib/notifications/notification-details";
+import { notificationChannelEnabled } from "@/api/lib/notifications/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";

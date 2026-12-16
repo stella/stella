@@ -173,6 +173,8 @@ export const FAILURE_REASON_GRADE = {
   invoice_links_disabled: "anticipated",
   // parser-output-unchanged: the email unsubscribe write grade classifies telemetry only.
   email_unsubscribe_write_failed: "defect",
+  // parser-output-unchanged: the notification preference write grade classifies telemetry only.
+  notification_preference_write_failed: "defect",
   visual_preview_unavailable: "defect",
   visual_preview_timeout: "defect",
   visual_preview_response_invalid: "defect",
