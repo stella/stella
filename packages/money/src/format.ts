@@ -531,10 +531,10 @@ const decimalText = (amount: number | string): string | null => {
   return /[eE]/u.test(trimmed) ? expandExponent(trimmed) : trimmed;
 };
 
+type AmountDigits = { sign: string; whole: string; fraction: string };
+
 /** The digits of a decimal amount, or null when the text is not one. */
-const amountDigits = (
-  amount: number | string,
-): { sign: string; whole: string; fraction: string } | null => {
+const amountDigits = (amount: number | string): AmountDigits | null => {
   const text = decimalText(amount);
   const groups = text === null ? undefined : DECIMAL_AMOUNT.exec(text)?.groups;
   if (groups === undefined) {
@@ -581,6 +581,22 @@ export const toMinorUnits = (params: ToMinorUnitsParams): CentsAmount =>
     `toMinorUnits(${JSON.stringify(params.amount)}): not an amount ${params.currency} can store`,
   );
 
+/** Parsed digits scaled to `digits` minor-unit places, rounded half-up. */
+const scaledMinorUnits = (
+  parsed: AmountDigits,
+  digits: number,
+): CentsAmount | null => {
+  const kept = parsed.fraction.slice(0, digits).padEnd(digits, "0");
+  const dropped = parsed.fraction.charAt(digits);
+  // Half-up on the magnitude: the sign is reattached after, so -0.005 and
+  // 0.005 both move away from zero rather than both moving up.
+  const magnitude =
+    BigInt(`${parsed.whole || "0"}${kept}`) + (dropped >= "5" ? 1n : 0n);
+  const value = Number(parsed.sign === "-" ? -magnitude : magnitude);
+
+  return Number.isSafeInteger(value) ? cents(value) : null;
+};
+
 /**
  * The same conversion for text nobody has vouched for yet: null when the text
  * is not a decimal amount, and null when the scaled value would leave the safe
@@ -595,20 +611,34 @@ export const tryToMinorUnits = ({
   currency,
 }: ToMinorUnitsParams): CentsAmount | null => {
   const parsed = amountDigits(amount);
+  return parsed === null
+    ? null
+    : scaledMinorUnits(parsed, currencyMinorUnitDigits(currency));
+};
+
+/**
+ * The same conversion with no rounding: null when the amount carries a
+ * non-zero digit past the currency's exponent ("1.005" USD), where
+ * `tryToMinorUnits` would round it to the nearest minor unit. Trailing zeros
+ * are exact ("1.500" USD is 150). A number is judged by its `String()` text,
+ * so `0.1 + 0.2` ("0.30000000000000004") is declined.
+ *
+ * For amounts that must already be exact, such as values read back from a
+ * file or another system: a malformed value is declined so the caller can
+ * report it, instead of quietly becoming a neighbouring amount.
+ */
+export const tryToExactMinorUnits = ({
+  amount,
+  currency,
+}: ToMinorUnitsParams): CentsAmount | null => {
+  const parsed = amountDigits(amount);
   if (parsed === null) {
     return null;
   }
-
   const digits = currencyMinorUnitDigits(currency);
-  const kept = parsed.fraction.slice(0, digits).padEnd(digits, "0");
-  const dropped = parsed.fraction.charAt(digits);
-  // Half-up on the magnitude: the sign is reattached after, so -0.005 and
-  // 0.005 both move away from zero rather than both moving up.
-  const magnitude =
-    BigInt(`${parsed.whole || "0"}${kept}`) + (dropped >= "5" ? 1n : 0n);
-  const value = Number(parsed.sign === "-" ? -magnitude : magnitude);
-
-  return Number.isSafeInteger(value) ? cents(value) : null;
+  return /[1-9]/u.test(parsed.fraction.slice(digits))
+    ? null
+    : scaledMinorUnits(parsed, digits);
 };
 
 export type ToMajorUnitsParams = {

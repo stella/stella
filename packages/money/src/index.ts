@@ -125,6 +125,25 @@ export const currencyCents = <C extends string>(
     : panic("currencyCents(): currency must be a non-empty code");
 };
 
+// Arithmetic on amounts of one currency yields an amount of that currency:
+// the brand is type-level only, so `source` names the currency and
+// `amount`, a valid minor-unit amount, takes it.
+const sharesCurrency = <C extends string>(
+  amount: CentsAmount,
+  source: CurrencyCents<C>,
+): amount is CurrencyCents<C> =>
+  isMinorUnitAmount(amount) && isMinorUnitAmount(source);
+
+const inCurrencyOf = <C extends string>(
+  source: CurrencyCents<C>,
+  amount: number,
+): CurrencyCents<C> => {
+  const minorUnits = cents(amount);
+  return sharesCurrency(minorUnits, source)
+    ? minorUnits
+    : panic("money arithmetic produced an invalid minor-unit amount");
+};
+
 // Standard "distribute over the union, then intersect" trick: for a union
 // `U = "USD" | "EUR"`, this produces `(x: "USD") => void & (x: "EUR") =>
 // void`, and inferring a single parameter type `I` from that intersection
@@ -174,13 +193,26 @@ type IsSingletonCurrency<C extends string> = string extends C
 export const addCents = <A extends string, B extends A = A>(
   a: IsSingletonCurrency<A> extends never ? never : CurrencyCents<A>,
   b: IsSingletonCurrency<B> extends never ? never : CurrencyCents<B>,
-): CurrencyCents<A> =>
-  // SAFETY: the currency brand is phantom-only (never materialized at
-  // runtime, same as CentsAmount itself); the result is just a + b with
-  // A's brand reattached, which is sound because the parameter types
-  // already proved both operands share currency A.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  cents(a + b) as CurrencyCents<A>;
+): CurrencyCents<A> => inCurrencyOf(a, a + b);
+
+/**
+ * Subtract `b` from `a`, both of the SAME currency, with the same
+ * compile-time guarantees as `addCents`: a different currency literal, a
+ * wide `CurrencyCents<string>` or a currency union is a compile error.
+ */
+export const subtractCents = <A extends string, B extends A = A>(
+  a: IsSingletonCurrency<A> extends never ? never : CurrencyCents<A>,
+  b: IsSingletonCurrency<B> extends never ? never : CurrencyCents<B>,
+): CurrencyCents<A> => inCurrencyOf(a, a - b);
+
+/**
+ * The amount with its sign flipped, in the same currency. Zero stays
+ * positive zero (`0 - x`, not `-x`), so a negated zero never formats as
+ * "-0.00".
+ */
+export const negateCents = <C extends string>(
+  amount: IsSingletonCurrency<C> extends never ? never : CurrencyCents<C>,
+): CurrencyCents<C> => inCurrencyOf(amount, 0 - amount);
 
 /**
  * Per-currency accumulator for aggregating money across rows that may carry
@@ -255,5 +287,6 @@ export {
   toMajorUnitsText,
   toMinorUnits,
   type ToMinorUnitsParams,
+  tryToExactMinorUnits,
   tryToMinorUnits,
 } from "./format";
