@@ -197,6 +197,8 @@ type SearchLegislationDependencies = {
   servingGeneration?: Awaited<
     ReturnType<typeof readLegislationServingGeneration>
   >;
+  /** A shared search's own cancellation, for the engine reads it makes. */
+  signal?: AbortSignal;
   now?: () => number;
   emitStage?: typeof emitRequestStage;
   stageTool?: string;
@@ -1421,6 +1423,7 @@ type CorpusLegislationSearchOptions = {
     outcome: RequestStageOutcome,
   ) => void;
   reads: CorpusLegislationReadDependencies;
+  signal: AbortSignal | undefined;
 };
 
 type CorpusLegislationSearchResult = {
@@ -1561,6 +1564,7 @@ const corpusIndexSearch = async ({
   now,
   recordIndexScan,
   reads,
+  signal,
 }: CorpusLegislationSearchOptions): Promise<CorpusLegislationSearchResult> => {
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
@@ -1597,6 +1601,7 @@ const corpusIndexSearch = async ({
     const pending = reads.readPage({
       hitDispositions,
       observer,
+      signal,
       cluster,
       indexId,
       query,
@@ -2064,19 +2069,24 @@ const answerLegislationSearch = async (
     legislationDb,
     dependencies,
   );
-  const run = async () =>
-    await runSearchLegislation(body, legislationDb, observer, {
-      ...dependencies,
-      servingGeneration: servingRead,
-    });
+  const withServing = { ...dependencies, servingGeneration: servingRead };
   if (Result.isError(servingRead) || servingRead.value === null) {
-    return await run();
+    return await runSearchLegislation(
+      body,
+      legislationDb,
+      observer,
+      withServing,
+    );
   }
   return await legislationSearchCoalescer.search({
     key: legislationSearchCoalescingKey(body, servingRead.value),
     cacheable: (answer) =>
       "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
-    run,
+    run: async (signal) =>
+      await runSearchLegislation(body, legislationDb, observer, {
+        ...withServing,
+        signal,
+      }),
   });
 };
 
@@ -2250,6 +2260,7 @@ const runSearchLegislation = async (
             now,
             recordIndexScan,
             reads: corpusLegislationReadsOf(dependencies),
+            signal: dependencies.signal,
           },
           dependencies,
         )

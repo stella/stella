@@ -88,16 +88,51 @@ export const runWithPublicReadScope = async <T>(
             try: fn,
             catch: (error: unknown) => error,
           });
-          work.status = "settling";
-          while (work.pending.size > 0) {
-            await Promise.allSettled(work.pending);
-          }
-          work.status = "settled";
+          await settlePublicReadWork(work);
           return scopeSignal?.aborted
             ? Result.err(scopeSignal.reason)
             : outcome;
         },
       ),
+  );
+};
+
+/** Close a scope to new reads once every read already in it has ended. */
+const settlePublicReadWork = async (work: PublicReadWork): Promise<void> => {
+  work.status = "settling";
+  while (work.pending.size > 0) {
+    await Promise.allSettled(work.pending);
+  }
+  work.status = "settled";
+};
+
+/**
+ * Run `fn` as work several callers share, under a public-read scope of its
+ * own: `signal` is its only cancellation, and no caller's scope waits on its
+ * reads. The caller that started it can leave without cancelling it for the
+ * others, and its slot is not held until the shared work ends. The statement
+ * budget is the starting caller's. Outside a scope, `fn` runs outside one
+ * too, `signal` reaching it only as its argument. Settles once every read it
+ * started has.
+ */
+export const runSharedPublicRead = async <T>(
+  signal: AbortSignal,
+  fn: (signal: AbortSignal) => Promise<T>,
+): Promise<T> => {
+  const budgetMs = getPublicReadStatementTimeoutMs();
+  if (budgetMs === undefined) {
+    return await publicReadTimeout.exit(async () => await fn(signal));
+  }
+  const work: PublicReadWork = { pending: new Set(), status: "active" };
+  return await publicReadTimeout.exit(
+    async () =>
+      await publicReadTimeout.run({ budgetMs, signal, work }, async () => {
+        try {
+          return await fn(signal);
+        } finally {
+          await settlePublicReadWork(work);
+        }
+      }),
   );
 };
 

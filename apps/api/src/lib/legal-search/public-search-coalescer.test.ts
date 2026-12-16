@@ -1,8 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { Result } from "better-result";
+import { describe, expect, spyOn, test } from "bun:test";
+import fc from "fast-check";
 
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import {
+  getPublicReadSignal,
+  runWithPublicReadScope,
+  withPublicReadIo,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import {
+  findRequestBudgetExpiry,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
+import { createManualTiming } from "@/api/tests/helpers/fake-public-read-slots";
 
 type Answer = { value: number; complete: boolean };
 
@@ -238,4 +251,367 @@ describe("public search coalescer", () => {
     await search("b");
     expect(runs).toBe(4);
   });
+});
+
+/** What a caller's public-read scope answered, once it has. */
+type Waiting = {
+  outcome: Result<Answer, unknown> | undefined;
+  answered: Promise<Result<Answer, unknown> | undefined>;
+};
+
+/** One caller in a public-read scope of its own, as the MCP tools run it. */
+const searchAsCaller = (
+  search: () => Promise<Answer>,
+  signal: AbortSignal,
+): Waiting => {
+  const waiting: Waiting = {
+    outcome: undefined,
+    answered: Promise.resolve(undefined),
+  };
+  waiting.answered = runWithPublicReadScope(
+    { budgetMs: 1000, signal },
+    search,
+  ).then((outcome) => {
+    waiting.outcome = outcome;
+    return outcome;
+  });
+  return waiting;
+};
+
+/** Every reaction queued so far, and the ones they queue. */
+const turn = async () => {
+  for (let round = 0; round < 4; round += 1) {
+    const next = Promise.withResolvers<undefined>();
+    setImmediate(() => {
+      next.resolve(undefined);
+    });
+    await next.promise;
+  }
+};
+
+describe("a shared search runs as its own", () => {
+  test("the caller that started it leaving holds no slot and cancels nothing another waits on", async () => {
+    const coalescer = createCoalescer();
+    const gate = deferred<Answer>();
+    let readSignal: AbortSignal | undefined;
+    const run = async () =>
+      await withPublicReadIo("corpus-index", async (io) => {
+        readSignal = io.signal;
+        return await gate.promise;
+      });
+    const starter = new AbortController();
+    const follower = new AbortController();
+    const search = async () =>
+      await coalescer.search({ key: "k", cacheable, run });
+    const started = searchAsCaller(search, starter.signal);
+    const following = searchAsCaller(search, follower.signal);
+    await turn();
+    starter.abort(new Error("starter left"));
+    await turn();
+    // Answered at once: its scope does not wait on the shared read.
+    expect(started.outcome).toEqual(Result.err(new Error("starter left")));
+    expect(readSignal?.aborted).toBe(false);
+    gate.resolve({ value: 4, complete: false });
+    await turn();
+    expect(following.outcome).toEqual(Result.ok({ value: 4, complete: false }));
+  });
+
+  test("a caller leaves by its own scope's cancellation, without passing a signal", async () => {
+    const coalescer = createCoalescer();
+    const gate = deferred<Answer>();
+    let flightSignal: AbortSignal | undefined;
+    const run = async (signal: AbortSignal) => {
+      flightSignal = signal;
+      return await gate.promise;
+    };
+    const search = async () =>
+      await coalescer.search({ key: "k", cacheable, run });
+    const first = new AbortController();
+    const second = new AbortController();
+    const one = searchAsCaller(search, first.signal);
+    const two = searchAsCaller(search, second.signal);
+    await turn();
+    second.abort(new Error("second left"));
+    await turn();
+    expect(two.outcome).toEqual(Result.err(new Error("second left")));
+    expect(flightSignal?.aborted).toBe(false);
+    first.abort(new Error("first left"));
+    await turn();
+    expect(one.outcome).toEqual(Result.err(new Error("first left")));
+    // Nobody is left to answer.
+    expect(flightSignal?.aborted).toBe(true);
+  });
+
+  test("a caller with less time leaves the shared search at its own deadline", async () => {
+    const clock = createManualTiming();
+    const performanceNow = spyOn(performance, "now").mockImplementation(() =>
+      clock.timing.now(),
+    );
+    try {
+      const coalescer = createPublicSearchCoalescer<Answer>({
+        limits: { maxEntries: 16, maxBytes: 1024 * 1024, ttlMs: 1000 },
+        now: () => 0,
+        schedule: clock.timing.schedule,
+      });
+      const gate = deferred<Answer>();
+      const search = async () =>
+        await coalescer.search({
+          key: "k",
+          cacheable,
+          run: async () => await gate.promise,
+        });
+      const long = runWithinRequestLatencyBudget(
+        { label: "search_case_law", budgetMs: 20_000 },
+        () => searchAsCaller(search, new AbortController().signal),
+      );
+      await clock.advance(19_000);
+      const short = runWithinRequestLatencyBudget(
+        { label: "search_case_law", budgetMs: 500 },
+        () => searchAsCaller(search, new AbortController().signal),
+      );
+      await clock.advance(499);
+      expect(short.outcome).toBeUndefined();
+      await clock.advance(1);
+      const left = short.outcome;
+      expect(
+        left !== undefined && Result.isError(left)
+          ? findRequestBudgetExpiry(left.error)
+          : undefined,
+      ).toBeDefined();
+      expect(long.outcome).toBeUndefined();
+      gate.resolve({ value: 2, complete: false });
+      await clock.settle();
+      expect(long.outcome).toEqual(Result.ok({ value: 2, complete: false }));
+    } finally {
+      performanceNow.mockRestore();
+    }
+  });
+});
+
+const WAITERS = 4;
+const TICK_MS = 10;
+
+const flightStepArbitrary = fc.oneof(
+  fc.record({
+    type: fc.constantFrom("join", "abort"),
+    waiter: fc.integer({ min: 0, max: WAITERS - 1 }),
+  }),
+  fc.constant({ type: "tick" } as const),
+);
+
+type FlightStep =
+  typeof flightStepArbitrary extends fc.Arbitrary<infer S> ? S : never;
+
+type ModelWaiter =
+  | { state: "idle" }
+  | {
+      state: "waiting";
+      flight: number;
+      leavesAtMs: number;
+      waiting: Waiting;
+      controller: AbortController;
+    }
+  | {
+      state: "left";
+      flight: number;
+      reason: "aborted" | "deadline";
+      waiting: Waiting;
+    };
+
+type StartedFlight = {
+  signal: AbortSignal;
+  scopeSignal: AbortSignal | undefined;
+  answer: PromiseWithResolvers<Answer>;
+};
+
+const checkFlightOrder = async (
+  steps: readonly FlightStep[],
+  deadlines: readonly (number | undefined)[],
+) => {
+  const clock = createManualTiming();
+  const performanceNow = spyOn(performance, "now").mockImplementation(() =>
+    clock.timing.now(),
+  );
+  try {
+    const coalescer = createPublicSearchCoalescer<Answer>({
+      limits: { maxEntries: 16, maxBytes: 1024 * 1024, ttlMs: 1000 },
+      now: () => 0,
+      schedule: clock.timing.schedule,
+    });
+    const started: StartedFlight[] = [];
+    const run = async (signal: AbortSignal) => {
+      const flight: StartedFlight = {
+        signal,
+        scopeSignal: getPublicReadSignal(),
+        answer: deferred<Answer>(),
+      };
+      started.push(flight);
+      signal.addEventListener(
+        "abort",
+        () => {
+          flight.answer.reject(signal.reason);
+        },
+        { once: true },
+      );
+      return await withPublicReadIo(
+        "corpus-index",
+        async () => await flight.answer.promise,
+      );
+    };
+    const waiters: ModelWaiter[] = Array.from({ length: WAITERS }, () => ({
+      state: "idle",
+    }));
+    const membersOf = (flight: number) =>
+      waiters.filter(
+        (waiter) => waiter.state !== "idle" && waiter.flight === flight,
+      );
+    const isLive = (flight: number) =>
+      membersOf(flight).some(({ state }) => state === "waiting");
+    let flights = 0;
+
+    const join = (index: number) => {
+      const controller = new AbortController();
+      const search = () =>
+        searchAsCaller(
+          async () =>
+            await coalescer.search({
+              key: "k",
+              cacheable: () => false,
+              run,
+            }),
+          controller.signal,
+        );
+      const deadlineTicks = deadlines[index];
+      const waiting =
+        deadlineTicks === undefined
+          ? search()
+          : runWithinRequestLatencyBudget(
+              {
+                label: "search_case_law",
+                budgetMs: deadlineTicks * TICK_MS,
+              },
+              search,
+            );
+      // A flight whose callers all left is gone: the next caller starts one.
+      const flight =
+        flights > 0 && isLive(flights - 1) ? flights - 1 : flights++;
+      waiters[index] = {
+        state: "waiting",
+        flight,
+        leavesAtMs:
+          deadlineTicks === undefined
+            ? Number.POSITIVE_INFINITY
+            : clock.timing.now() + deadlineTicks * TICK_MS,
+        waiting,
+        controller,
+      };
+    };
+
+    const settleModel = () => {
+      for (const [index, waiter] of waiters.entries()) {
+        if (waiter.state !== "waiting") {
+          continue;
+        }
+        const aborted = waiter.controller.signal.aborted;
+        if (aborted || clock.timing.now() >= waiter.leavesAtMs) {
+          waiters[index] = {
+            state: "left",
+            flight: waiter.flight,
+            reason: aborted ? "aborted" : "deadline",
+            waiting: waiter.waiting,
+          };
+        }
+      }
+    };
+
+    const checkInvariants = () => {
+      expect(started).toHaveLength(flights);
+      for (const [index, flight] of started.entries()) {
+        // Cancelled once, and only once, every caller of it has left.
+        expect(flight.signal.aborted).toBe(!isLive(index));
+        // Its reads see its own cancellation, never a caller's.
+        expect(flight.scopeSignal).toBeDefined();
+        expect(flight.scopeSignal?.aborted).toBe(flight.signal.aborted);
+      }
+      for (const waiter of waiters) {
+        switch (waiter.state) {
+          case "idle":
+            break;
+          case "waiting":
+            expect(waiter.waiting.outcome).toBeUndefined();
+            break;
+          case "left": {
+            // Answered when it left, with its own reason.
+            const { outcome } = waiter.waiting;
+            expect(outcome !== undefined && Result.isError(outcome)).toBe(true);
+            if (outcome !== undefined && Result.isError(outcome)) {
+              expect(findRequestBudgetExpiry(outcome.error) !== undefined).toBe(
+                waiter.reason === "deadline",
+              );
+            }
+            break;
+          }
+          default:
+            waiter satisfies never;
+        }
+      }
+    };
+
+    for (const step of steps) {
+      switch (step.type) {
+        case "join":
+          if (waiters[step.waiter]?.state === "idle") {
+            join(step.waiter);
+          }
+          break;
+        case "abort": {
+          const waiter = waiters[step.waiter];
+          if (waiter?.state === "waiting") {
+            waiter.controller.abort(new Error(`caller ${step.waiter} left`));
+          }
+          break;
+        }
+        case "tick":
+          await clock.advance(TICK_MS);
+          break;
+        default:
+          step satisfies never;
+      }
+      await clock.settle();
+      await turn();
+      settleModel();
+      checkInvariants();
+    }
+
+    const answer = { value: 1, complete: false };
+    for (const [index, flight] of started.entries()) {
+      if (isLive(index)) {
+        flight.answer.resolve(answer);
+      }
+    }
+    await clock.settle();
+    await turn();
+    for (const waiter of waiters) {
+      if (waiter.state === "waiting") {
+        expect(waiter.waiting.outcome).toEqual(Result.ok(answer));
+      }
+    }
+  } finally {
+    performanceNow.mockRestore();
+  }
+};
+
+test("a shared search holds for every order of joins, departures and deadlines", async () => {
+  await assertProperty(
+    "public search flight: join, leave and deadline orders",
+    fc.asyncProperty(
+      fc.array(flightStepArbitrary, { maxLength: 24 }),
+      fc.array(fc.option(fc.integer({ min: 1, max: 4 }), { nil: undefined }), {
+        minLength: WAITERS,
+        maxLength: WAITERS,
+      }),
+      checkFlightOrder,
+    ),
+    { numRuns: 150 },
+  );
 });
