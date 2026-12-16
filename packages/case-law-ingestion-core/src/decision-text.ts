@@ -1,3 +1,4 @@
+// parser-output-unchanged: metadata carrying a text field key still panics; only the unused return is dropped.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: the decision-date availability marker is derived only from metadata a source sets; sources that never set it parse as before.
 // parser-output-unchanged: Text and publication absence sidecars change metadata only; canonical documents and replay comparison inputs are unchanged.
@@ -236,7 +237,7 @@ type StoreDecisionTextFieldsOptions = {
 const checkDecisionTextMetadata = (metadata: Record<string, unknown>): void => {
   for (const key of DECISION_TEXT_METADATA_KEYS) {
     if (Object.hasOwn(metadata, key)) {
-      return panic(`Decision text must use the textFields contract: ${key}`);
+      panic(`Decision text must use the textFields contract: ${key}`);
     }
   }
 };

@@ -1,3 +1,4 @@
+// parser-output-unchanged: an unhandled retention audit status still panics; only the unused return is dropped.
 import { panic, Result } from "better-result";
 
 import {
@@ -125,7 +126,7 @@ export const inspectPublisherFieldCoverage = async ({
       break;
     default:
       audit satisfies never;
-      return panic("Unhandled publisher field retention observation");
+      panic("Unhandled publisher field retention observation");
   }
   const emit = report ?? getIngestionDiagnosticsSink().error;
   recordPublisherFieldCoverage({
