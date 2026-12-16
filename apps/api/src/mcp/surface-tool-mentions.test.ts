@@ -27,6 +27,7 @@ import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -244,11 +245,9 @@ describe.each(MCP_MODES.map((mode) => ({ mode })))(
 describe("the dispatch boundary scopes the hints it emits", () => {
   // Every DB seam throws, so the handler fails on its first query and the
   // central pipeline answers with its internal-failure envelope.
-  const throwingScopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-    () => {
-      throw new Error("database unavailable");
-    },
-  );
+  const throwingScopedDb = scopedDbDouble(() => {
+    throw new Error("database unavailable");
+  });
   const failingContext = (): AuthorizedMcpRequestContext =>
     authorizedMcpContextForTest({
       accessibleWorkspaceIds: [],

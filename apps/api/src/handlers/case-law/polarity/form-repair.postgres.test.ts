@@ -17,7 +17,6 @@ import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { applyFormRepairs, previewFormRepairs } from "./form-repair";
 import { compileRules } from "./rule-engine";
@@ -136,10 +135,7 @@ describe.skipIf(!enabled)(
               }
             }
             const scopedDb: ScopedDb = async (run) => await run(tx);
-            const transaction = asTestRaw<CaseLawRootHandle["transaction"]>(
-              async (run: (handle: typeof tx) => Promise<unknown>) =>
-                await run(tx),
-            );
+            const transaction: CaseLawRootHandle["transaction"] = scopedDb;
             const plan = await previewFormRepairs({
               scopedDb,
               language: "en",

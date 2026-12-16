@@ -97,7 +97,7 @@ import {
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -392,10 +392,7 @@ const publishRoom = async (
   };
   return (
     await safeDb(async (scopedTx) => {
-      const tx =
-        asTestRaw<Parameters<typeof publishCheckpointInTransaction>[0]["tx"]>(
-          scopedTx,
-        );
+      const tx = testTransaction(scopedTx);
       const preliminary = await loadPublicationPreliminary({
         cut,
         tx,

@@ -19,6 +19,7 @@ import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { isRecord } from "@/api/lib/type-guards";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -43,7 +44,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   legislationDb = async (callback) => await callback(asTestRaw(db));
 });
 

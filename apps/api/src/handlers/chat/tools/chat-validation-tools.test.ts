@@ -66,6 +66,7 @@ import {
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 type RunToolsProps = Parameters<typeof getChatTools>[0];
 
@@ -589,7 +590,7 @@ test("revoked calendar reads leave persisted calls valid without advertising or 
   const safeDb: SafeDb = async (read) =>
     Result.ok(
       await read(
-        asTestRaw({
+        transactionDouble({
           query: {
             organizationSettings: {
               findFirst: async () => ({

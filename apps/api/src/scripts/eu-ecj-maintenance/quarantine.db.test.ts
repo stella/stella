@@ -58,6 +58,7 @@ import {
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -131,7 +132,7 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
       relations: { ...relations, ...authRelationsPart },
     });
     const scopedDb: ScopedDb = async (work) =>
-      await db.transaction(async (tx) => await work(asTestRaw(tx)));
+      await db.transaction(async (tx) => await work(testTransaction(tx)));
     const sourceId = createSafeId<"caseLawSource">();
     const decisionId = createSafeId<"caseLawDecision">();
     const excludedId = createSafeId<"caseLawDecision">();
@@ -282,7 +283,7 @@ const createReplayFixture = async (languages: ("en" | "fi" | "fr")[]) => {
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (work) =>
-    await db.transaction(async (tx) => await work(asTestRaw(tx)));
+    await db.transaction(async (tx) => await work(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const addVariant = async (language: "en" | "fi" | "fr") => {
     const id = createSafeId<"caseLawDecision">();

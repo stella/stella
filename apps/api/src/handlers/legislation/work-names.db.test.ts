@@ -17,7 +17,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -97,7 +97,7 @@ beforeAll(
     client = await createTestPglite();
     db = drizzle({ client });
     scopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
     await db
       .insert(legislationSources)
       .values({ id: SOURCE_ID, adapterKey: "statutes-open", name: "Open" });

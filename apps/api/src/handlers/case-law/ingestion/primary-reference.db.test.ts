@@ -1,14 +1,3 @@
-/**
- * A decision's primary reference, through every writer that persists it.
- *
- * `case_number` holds the primary citable reference and a persisted type
- * says what kind it is. The crawl, a refresh that changes the kind, a replay
- * of the stored payload and the identifier backfill must all leave the same
- * row: one id and slug, the typed identifiers, the docket kept beside a
- * reporter primary, and a legacy docket key and a case-file key only where
- * the primary is a docket. A docket-primary decision of an existing jurisdiction must come out
- * exactly as it did before the type existed.
- */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -65,7 +54,18 @@ import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-
 import { isRecord } from "@/api/lib/type-guards";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+/**
+ * A decision's primary reference, through every writer that persists it.
+ *
+ * `case_number` holds the primary citable reference and a persisted type
+ * says what kind it is. The crawl, a refresh that changes the kind, a replay
+ * of the stored payload and the identifier backfill must all leave the same
+ * row: one id and slug, the typed identifiers, the docket kept beside a
+ * reporter primary, and a legacy docket key and a case-file key only where
+ * the primary is a docket. A docket-primary decision of an existing jurisdiction must come out
+ * exactly as it did before the type existed.
+ */
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -351,7 +351,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
 }, 120_000);
 
 afterAll(async () => {

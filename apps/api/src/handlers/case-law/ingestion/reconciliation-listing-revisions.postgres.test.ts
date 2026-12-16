@@ -57,7 +57,7 @@ import {
 } from "@/api/lib/legal-search/reconciliation-store";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const LEGACY_TERMINAL_ATTEMPTS = 6;
 const PUBLICATION_TEST_NOW = new Date("2026-02-02T12:00:00Z");
@@ -158,7 +158,7 @@ const withFixture = async (
           CHECK (revival_count >= 0 AND revival_count <= 2)`);
       }
       const scopedDb: ScopedDb = async (callback) =>
-        await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+        await db.transaction(async (tx) => await callback(testTransaction(tx)));
       const sourceId = createSafeId<"caseLawSource">();
       const adapterKey = `listing-revision-${sourceId}`;
       const now = requestedNow ?? new Date();

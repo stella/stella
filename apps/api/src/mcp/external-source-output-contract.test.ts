@@ -30,7 +30,7 @@ import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { parseProvenance } from "@/api/tests/fixture-provenance";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const fixtureRoot = `${import.meta.dir}/__fixtures__/external-source/`;
@@ -48,7 +48,7 @@ const replayBoeSearch = async (body: string) => {
     contentType: "application/json",
     operation: async () => await searchConsolidatedLegislation({ limit: 5 }),
   });
-  const scopedDb = asTestRaw<Parameters<typeof toSafeDbMock>[0]>(() =>
+  const scopedDb = scopedDbDouble(() =>
     panic("BOE search must not reach the database"),
   );
   const context = authorizedMcpContextForTest({
@@ -89,7 +89,7 @@ type SourceFixture = {
 // The handler marker derives this union: a new external read cannot omit fixtures.
 // Registry captures use synthetic identities while retaining provider shapes.
 const infoSoudContext = () => {
-  const scopedDb = asTestRaw<Parameters<typeof toSafeDbMock>[0]>(() =>
+  const scopedDb = scopedDbDouble(() =>
     panic("InfoSoud lookup must not reach the database"),
   );
   return authorizedMcpContextForTest({

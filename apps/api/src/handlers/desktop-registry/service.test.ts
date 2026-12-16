@@ -6,14 +6,14 @@ import { readFailureBrand } from "@stll/errors";
 import { searchDesktopRegistry } from "@/api/handlers/desktop-registry/service";
 import { toSafeId } from "@/api/lib/branded-types";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 test("returns verified KRS candidates through desktop web name search", async () => {
   const result = await searchDesktopRegistry(
     {
       organizationId: toSafeId<"organization">("fixture-org"),
       userId: toSafeId<"user">("fixture-user"),
-      scopedDb: asTestRaw(() => {
+      scopedDb: scopedDbDouble(() => {
         throw new Error("format reads are injected in this test");
       }),
       testDependencies: {
@@ -74,7 +74,7 @@ test("classifies web search configuration failures", async () => {
     {
       organizationId: toSafeId<"organization">("fixture-org"),
       userId: toSafeId<"user">("fixture-user"),
-      scopedDb: asTestRaw(() => {
+      scopedDb: scopedDbDouble(() => {
         throw new Error("configuration read failed");
       }),
       testDependencies: {

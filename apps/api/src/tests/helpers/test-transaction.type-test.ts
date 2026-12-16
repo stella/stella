@@ -4,8 +4,11 @@ import type { BunSQLDatabase } from "drizzle-orm/bun-sql/postgres";
 import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
 
 import type { Transaction } from "@/api/db/root";
+import type { ScopedDb } from "@/api/db/safe-db";
 import { createScopedDb } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   savepointDouble,
@@ -39,6 +42,14 @@ const scriptedSavepoints = {
   transaction: async (run: (savepoint: Transaction) => Promise<unknown>) =>
     await run(transactionDouble({})),
 };
+
+const onTransaction = (tx: Transaction) => tx;
+const onTestTransaction = (tx: TestDatabaseTransaction) => tx;
+const onGraphTransaction = (tx: CitationGraphTransaction) => tx;
+const onScopedDb = (scopedDb: ScopedDb) => scopedDb;
+const onTestScopedDb = (scopedDb: ScopedDb<TestDatabaseTransaction>) =>
+  scopedDb;
+const onReads = (tx: Pick<Transaction, "select">) => tx;
 
 const organizationId = toSafeId<"organization">("organization");
 
@@ -100,4 +111,21 @@ export const transactionHelperMistakes = ({
   driverScopedDb(onBareDatabase),
   // @ts-expect-error A callback never gets a handle of unknown type.
   driverScopedDb(onUnknownHandle),
+
+  // @ts-expect-error The cast helper makes no transaction, read off a function.
+  asTestRaw<Parameters<typeof onTransaction>[0]>(database),
+  // @ts-expect-error Nor one taken from context.
+  onTransaction(asTestRaw(database)),
+  // @ts-expect-error Nor a scoped database, read off a function.
+  asTestRaw<Parameters<typeof onScopedDb>[0]>(onBareDatabase),
+  // @ts-expect-error Nor one taken from context.
+  onScopedDb(asTestRaw(onBareDatabase)),
+  // @ts-expect-error Nor a test driver's transaction.
+  onTestTransaction(asTestRaw(database)),
+  // @ts-expect-error Nor a scope on one.
+  onTestScopedDb(asTestRaw(onBareDatabase)),
+  // @ts-expect-error Nor a transaction that holds the citation graph.
+  onGraphTransaction(asTestRaw(database)),
+  // A role transaction's reads are no handle a write could leave.
+  onReads(asTestRaw(transaction)),
 ];

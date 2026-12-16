@@ -73,6 +73,7 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -413,7 +414,7 @@ describe("createSafeRootHandler usage preflight", () => {
     const safeDb = safeDbFromScoped(
       async (run) =>
         await run(
-          asTestRaw({
+          transactionDouble({
             select: (columns: object) => ({
               from: () =>
                 "allocated" in columns

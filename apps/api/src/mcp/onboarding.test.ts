@@ -33,7 +33,7 @@ import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 beforeEach(() => {
@@ -51,10 +51,6 @@ const APP_BASE_URL = env.FRONTEND_URL.replace(/\/$/u, "");
 
 const { getMcpToolDefinition, handleMcpToolCall, listMcpTools } =
   await import("@/api/mcp/tools");
-
-type PracticeJurisdictionRow = {
-  practiceJurisdictions: { countryCode: string; isPrimary: boolean }[];
-};
 
 type MattersRow = {
   createdAt: Date;
@@ -74,19 +70,6 @@ type SelectChain = {
   limit: () => Promise<MattersRow[]>;
 };
 
-type ScopedTx = SelectChain & {
-  update: ReturnType<typeof mock>;
-  insert: ReturnType<typeof mock>;
-  query: {
-    organizationSettings: {
-      findFirst: () => Promise<PracticeJurisdictionRow | null>;
-    };
-    workspaces: {
-      findMany: () => Promise<MattersRow[]>;
-    };
-  };
-};
-
 type ScopedDbOptions = {
   update?: ReturnType<typeof mock>;
   insert?: ReturnType<typeof mock>;
@@ -95,35 +78,34 @@ type ScopedDbOptions = {
 };
 
 const createRecordAuditEventMock = () =>
-  asTestRaw<AuditRecorder & ReturnType<typeof mock>>(
-    mock(async () => undefined),
-  );
+  mock<AuditRecorder>(async () => undefined);
 
-const createScopedDb = ({
-  update = mock(() => ({ set: () => ({ where: async () => undefined }) })),
-  insert = mock(() => ({
-    values: () => ({
-      onConflictDoUpdate: async () => undefined,
-    }),
-  })),
-  matters = [],
-  practiceJurisdictions = [],
-}: ScopedDbOptions = {}) =>
-  asTestRaw<AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>>(
-    mock(async (callback: (tx: ScopedTx) => Promise<unknown>) => {
-      // list_matters now uses the core query builder; the chain ignores its
-      // column/where/order arguments and resolves to the seeded matters.
-      const builder: SelectChain = {
-        select: () => builder,
-        from: () => builder,
-        // The gateway connector load joins two tables; model the step so its
-        // read resolves to the (empty by default) seed instead of erroring.
-        innerJoin: () => builder,
-        where: () => builder,
-        orderBy: () => builder,
-        limit: async () => matters,
-      };
-      return await callback({
+const createScopedDb =
+  ({
+    update = mock(() => ({ set: () => ({ where: async () => undefined }) })),
+    insert = mock(() => ({
+      values: () => ({
+        onConflictDoUpdate: async () => undefined,
+      }),
+    })),
+    matters = [],
+    practiceJurisdictions = [],
+  }: ScopedDbOptions = {}): AuthorizedMcpRequestContext["scopedDb"] =>
+  async (callback) => {
+    // list_matters now uses the core query builder; the chain ignores its
+    // column/where/order arguments and resolves to the seeded matters.
+    const builder: SelectChain = {
+      select: () => builder,
+      from: () => builder,
+      // The gateway connector load joins two tables; model the step so its
+      // read resolves to the (empty by default) seed instead of erroring.
+      innerJoin: () => builder,
+      where: () => builder,
+      orderBy: () => builder,
+      limit: async () => matters,
+    };
+    return await callback(
+      transactionDouble({
         ...builder,
         update,
         insert,
@@ -136,9 +118,9 @@ const createScopedDb = ({
             findMany: async () => matters,
           },
         },
-      });
-    }),
-  );
+      }),
+    );
+  };
 
 const createContext = ({
   memberRole = "owner",

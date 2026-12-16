@@ -12,7 +12,7 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readArtefactOrigin } from "@/api/lib/chat/artefact-provenance";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -94,7 +94,7 @@ const runGeneratorWrite = async (
   )(
     async (tx) =>
       await writeThreadArtefactTitle({
-        tx: asTestRaw(tx),
+        tx: testTransaction(tx),
         threadId,
         artefact,
         expected: { title: initialTitle, source: CHAT_TITLE_SOURCE.DEFAULT },

@@ -68,7 +68,7 @@ import {
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
@@ -565,7 +565,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   // The shipped rules where there are any, and one cue per other language so
   // every scenario publishes a polarity the review then overrides.
   await db.insert(caseLawPolarityRules).values([

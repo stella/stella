@@ -79,6 +79,10 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
+import {
   getRlsFixture,
   releaseRlsFixture,
 } from "@/api/tests/security/rls-fixture";
@@ -322,9 +326,7 @@ test("a dedicated principal joins only while its dedicated session is live", asy
       pdfFileId: null,
     },
   });
-  const scopedDb = asTestRaw<
-    Parameters<typeof loadFolioCollabSnapshot>[0]["scopedDb"]
-  >(
+  const scopedDb = driverScopedDb(
     async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
       await scopedQuery([workspaceId], organizationId, run, userId),
   );
@@ -619,9 +621,7 @@ describe("folio collaboration room seed generation CAS", () => {
 
   test("a heartbeat records only a participant who may edit as a contributor", async () => {
     const roomId = await insertRoom({ generation: 1, seedState: "seeded" });
-    const scopedDb = asTestRaw<
-      Parameters<typeof touchFolioCollabRoom>[0]["scopedDb"]
-    >(
+    const scopedDb = driverScopedDb(
       async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
         await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA1),
     );
@@ -762,9 +762,7 @@ describe("folio collaboration room seed generation CAS", () => {
       expect(before.snapshotUpdatedAt).toBeInstanceOf(Date);
 
       let readCount = 0;
-      const scopedDb = asTestRaw<
-        Parameters<typeof loadFolioCollabSnapshot>[0]["scopedDb"]
-      >(
+      const scopedDb = driverScopedDb(
         async <T>(fn: (tx: TestDatabaseTransaction) => Promise<T>) =>
           await scopedQuery([ids.wsA1], ids.orgA, fn, ids.userA1),
       );
@@ -1106,9 +1104,7 @@ test("a room's seed DOCX is read only at the generation its snapshot was loaded 
   const target = {
     organizationId: ids.orgA,
     roomId,
-    scopedDb: asTestRaw<
-      Parameters<typeof readFolioCollabSeedDocx>[0]["scopedDb"]
-    >(
+    scopedDb: driverScopedDb(
       async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
         await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA1),
     ),
@@ -1155,9 +1151,7 @@ test("edits in the first durable snapshot remain unsaved after the pristine seed
     seedClaimedBy: ids.userA1,
     seedClaimedAt: new Date(testClock.now()),
   });
-  const scopedDb = asTestRaw<
-    Parameters<typeof loadFolioCollabSnapshot>[0]["scopedDb"]
-  >(
+  const scopedDb = driverScopedDb(
     async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
       await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA1),
   );
@@ -1234,10 +1228,7 @@ test("publishing a checkpoint retains its snapshot cut when later edits already 
     [ids.wsA1],
     ids.orgA,
     async (tx) => {
-      const publicationTx =
-        asTestRaw<Parameters<typeof publishCheckpointInTransaction>[0]["tx"]>(
-          tx,
-        );
+      const publicationTx = testTransaction(tx);
       const checkpointHash = "c".repeat(64);
       const savedSnapshotHash = legacyHex(deployedSnapshot("clean"));
       const newerSnapshotHash = legacyHex(deployedSnapshot("dirty"));
@@ -1383,9 +1374,7 @@ describe("stale pending seed recovery notices", () => {
           })
           .where(eq(folioCollabRooms.id, roomId));
       }
-      const scopedDb = asTestRaw<
-        Parameters<typeof loadFolioCollabSnapshot>[0]["scopedDb"]
-      >(
+      const scopedDb = driverScopedDb(
         async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
           await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA1),
       );
@@ -1555,9 +1544,7 @@ test("deleting a claimant before seed acknowledgement warns the next member abou
     seedClaimedAt: new Date(testClock.now()),
     seedClaimedBy: ids.userA1,
   });
-  const scopedDb = asTestRaw<
-    Parameters<typeof loadFolioCollabSnapshot>[0]["scopedDb"]
-  >(
+  const scopedDb = driverScopedDb(
     async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
       await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA1),
   );
@@ -1608,16 +1595,12 @@ test("deleting a claimant before seed acknowledgement warns the next member abou
     await testDb.transaction(
       async (tx) =>
         await resetFolioCollabUserState({
-          tx: asTestRaw<Parameters<typeof resetFolioCollabUserState>[0]["tx"]>(
-            tx,
-          ),
+          tx: testTransaction(tx),
           currentUserId: ids.userA1,
           retainedWorkspaceIds: [],
         }),
     );
-    const nextMemberDb = asTestRaw<
-      Parameters<typeof loadFolioCollabSnapshot>[0]["scopedDb"]
-    >(
+    const nextMemberDb = driverScopedDb(
       async <T>(run: (tx: TestDatabaseTransaction) => Promise<T>) =>
         await scopedQuery([ids.wsA1], ids.orgA, run, ids.userA2),
     );
@@ -1691,9 +1674,7 @@ test("deleting a pending seed claimant retires its stored snapshot under the roo
   await testDb.transaction(
     async (tx) =>
       await resetFolioCollabUserState({
-        tx: asTestRaw<Parameters<typeof resetFolioCollabUserState>[0]["tx"]>(
-          tx,
-        ),
+        tx: testTransaction(tx),
         currentUserId: ids.userA1,
         retainedWorkspaceIds: [],
       }),

@@ -497,7 +497,7 @@ export const registerExpressionBackfillCases = ({
       await runPass();
 
       const scopedDb: ScopedDb = async (callback) =>
-        await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+        await db.transaction(async (tx) => await callback(testTransaction(tx)));
       const corpus = {
         mode: "off",
         write: async (input) => {

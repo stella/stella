@@ -27,7 +27,7 @@ import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 import { isRecord } from "@/api/lib/type-guards";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const corpus = {
@@ -48,7 +48,7 @@ test("expansion enrichment preserves its row before post-contract sibling storag
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const publication = (fulltext: string, sourceUrl?: string) =>
     plainTextIngestionResult({
@@ -166,7 +166,7 @@ test.each(["ecli", "sheet-number"] as const)(
       relations: { ...relations, ...authRelationsPart },
     });
     const scopedDb: ScopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
     const sourceId = createSafeId<"caseLawSource">();
     const publication = (member?: string) =>
       plainTextIngestionResult({
@@ -245,7 +245,7 @@ test.each(["ecli", "sheet-number"] as const)(
       relations: { ...relations, ...authRelationsPart },
     });
     const scopedDb: ScopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
     const sourceId = createSafeId<"caseLawSource">();
     const publication = (member?: string) =>
       plainTextIngestionResult({
@@ -327,7 +327,7 @@ test("sheet and normalized ECLI aliases enrich one row in both observation order
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const publication = (
     ecli: string | undefined,
@@ -405,7 +405,7 @@ test("legacy content proof adopts a corrected weak date on its original row", as
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();
   const input = plainTextIngestionResult({
@@ -467,7 +467,7 @@ test("legacy ECLI spelling changes adopt the original no-ID row", async () => {
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();
   const input = plainTextIngestionResult({
@@ -528,7 +528,7 @@ test("a pre-expansion textless publication receives its document on the original
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();
   const fields = {
@@ -608,7 +608,7 @@ test("post-contract overlapping full observations cannot overwrite one textless 
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const id = createSafeId<"caseLawDecision">();
   const fields = {
@@ -641,7 +641,7 @@ test("post-contract overlapping full observations cannot overwrite one textless 
       let phase: "identity" | "after-identity" = "identity";
       const actorDb: ScopedDb = async (callback) => {
         const value = await db.transaction(
-          async (tx) => await callback(asTestRaw(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         );
         if (phase === "identity") {
           phase = "after-identity";
@@ -714,7 +714,7 @@ test.each(["ecli", "sheet-number"] as const)(
       relations: { ...relations, ...authRelationsPart },
     });
     const scopedDb: ScopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
     const sourceId = createSafeId<"caseLawSource">();
     const observation = (member: string, text: string) =>
       plainTextIngestionResult({

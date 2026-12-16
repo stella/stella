@@ -34,6 +34,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -81,7 +82,7 @@ const safeDbForOwner =
       await scopedQuery(
         noWorkspaces,
         organizationId,
-        async (tx) => await run(asTestRaw(tx)),
+        async (tx) => await run(testTransaction(tx)),
         userId,
       ),
     );

@@ -9,7 +9,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  driverScopedDb,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -50,9 +53,9 @@ afterAll(async () => {
 const read = async () =>
   await readWorkspaceContactsHandler({
     workspaceId,
-    scopedDb: asTestRaw<
-      Parameters<typeof readWorkspaceContactsHandler>[0]["scopedDb"]
-    >(createScopedDb(db, [workspaceId], organizationId, null)),
+    scopedDb: driverScopedDb(
+      createScopedDb(db, [workspaceId], organizationId, null),
+    ),
   });
 
 test("contact links are returned in stable creation and identity order", async () => {
@@ -124,11 +127,11 @@ test("an overflowing matter returns visible contacts and an overflow flag", asyn
         Awaited<ReturnType<typeof readWorkspaceContactsHandler>>
       >["contacts"][number],
   );
-  const scopedDb = asTestRaw<
-    Parameters<typeof readWorkspaceContactsHandler>[0]["scopedDb"]
-  >(
-    async (readRows: (tx: unknown) => Promise<unknown>) =>
-      await readRows({
+  const scopedDb: Parameters<
+    typeof readWorkspaceContactsHandler
+  >[0]["scopedDb"] = async (readRows) =>
+    await readRows(
+      transactionDouble({
         query: {
           workspaceContacts: {
             findMany: async ({ limit }: { limit: number }) =>
@@ -136,7 +139,7 @@ test("an overflowing matter returns visible contacts and an overflow flag", asyn
           },
         },
       }),
-  );
+    );
   const result = await readWorkspaceContactsHandler({ workspaceId, scopedDb });
   expect(result.isOk()).toBe(true);
   expect(result.unwrap()).toEqual({

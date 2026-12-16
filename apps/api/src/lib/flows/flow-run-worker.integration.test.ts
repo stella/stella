@@ -88,7 +88,6 @@ import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { handleMcpToolCall } from "@/api/mcp/tools";
-import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -759,9 +758,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           organizationId,
           recordAuditEvent: context.recordAuditEvent,
           safeDb,
-          scopedDb: asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-            context.scopedDb,
-          ),
+          scopedDb: context.scopedDb,
           userId,
           userEmail: `${userId}@example.com`,
         });

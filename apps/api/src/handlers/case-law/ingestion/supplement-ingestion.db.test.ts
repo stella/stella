@@ -115,7 +115,10 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { interruptedScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  interruptedScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -2452,7 +2455,9 @@ test("a supplement and its standalone decision share one persisted source schema
     },
   });
   const countedScopedDb: ScopedDb = async (callback) =>
-    await countedDb.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await countedDb.transaction(
+      async (tx) => await callback(testTransaction(tx)),
+    );
   const placed = (
     await processSupplement({
       supplement: supplementOf(REASONS),

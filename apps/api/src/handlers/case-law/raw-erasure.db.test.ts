@@ -87,8 +87,10 @@ import {
 } from "@/api/scripts/link-republished-decisions-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -820,7 +822,7 @@ describe("a sweep", () => {
     expect(keys.length).toBeGreaterThan(0);
     // What an insert that looked lost, but committed, records.
     await db.transaction(async (tx) => {
-      await enqueueCaseLawRawSweepTx(asTestRaw(tx), {
+      await enqueueCaseLawRawSweepTx(testTransaction(tx), {
         decisionId: live,
         sourceId,
         firstAttemptAt: new Date(),

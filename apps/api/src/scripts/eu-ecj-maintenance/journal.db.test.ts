@@ -27,7 +27,7 @@ import {
 } from "@/api/scripts/eu-ecj-maintenance/journal";
 import { runTipWindow } from "@/api/scripts/eu-ecj-maintenance/tip";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const english = { celex: "62021CJ0128", language: "EN" } as const;
@@ -74,7 +74,7 @@ beforeEach(
     client = await createTestPglite();
     db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
     scopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
   },
   { timeout: 120_000 },
 );

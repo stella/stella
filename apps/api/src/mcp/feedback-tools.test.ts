@@ -15,12 +15,10 @@ import {
   mcpToolHandler,
   uncheckedMcpToolHandler,
 } from "@/api/tests/helpers/mcp-tool-args";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
-const scopedDb = asTestRaw<
-  AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>
->(mock(async () => []));
+const scopedDb = scopedDbDouble(mock(async () => []));
 
 const context: AuthorizedMcpRequestContext = authorizedMcpContextForTest({
   accessibleWorkspaceIds: [toSafeId<"workspace">("ws_1")],
@@ -30,9 +28,7 @@ const context: AuthorizedMcpRequestContext = authorizedMcpContextForTest({
   grantedScopes: [],
   memberRole: "owner",
   organizationId: toSafeId<"organization">("org_1"),
-  recordAuditEvent: asTestRaw<AuditRecorder & ReturnType<typeof mock>>(
-    mock(async () => undefined),
-  ),
+  recordAuditEvent: mock<AuditRecorder>(async () => undefined),
   safeDb: toSafeDbMock(scopedDb),
   scopedDb,
   userId: toSafeId<"user">("user_1"),

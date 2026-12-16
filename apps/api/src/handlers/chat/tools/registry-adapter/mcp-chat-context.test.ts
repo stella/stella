@@ -95,9 +95,7 @@ describe("buildMcpContextFromChat", () => {
   });
 
   test("threads a supplied audit recorder through, and no-ops when absent", async () => {
-    const recorder = asTestRaw<AuditRecorder & ReturnType<typeof mock>>(
-      mock(async () => undefined),
-    );
+    const recorder = mock<AuditRecorder>(async () => undefined);
     expect(
       buildMcpContextFromChat(buildDeps({ recordAuditEvent: recorder }))
         .recordAuditEvent,

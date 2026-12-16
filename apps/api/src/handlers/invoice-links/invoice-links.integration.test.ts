@@ -131,6 +131,7 @@ import {
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -177,12 +178,10 @@ const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 invoice");
 
 const tokenDb = (): TokenScopedDatabase => ({
   scoped: ({ organizationId, userId, workspaceIds }) =>
-    asTestRaw<ReturnType<TokenScopedDatabase["scoped"]>>(
+    driverScopedDb(
       createScopedDb(testDb, workspaceIds, organizationId, userId),
     ),
-  tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(
-    createTenantlessDb(testDb),
-  ),
+  tenantless: driverScopedDb(createTenantlessDb(testDb)),
 });
 
 type LinkRouteOptions = {

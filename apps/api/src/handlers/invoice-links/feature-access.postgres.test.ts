@@ -28,7 +28,7 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedInvoiceSendScaling } from "@/api/tests/read-scaling/invoice-sends";
 
 const state = createTestState({ file: import.meta.path, config: env });
@@ -69,11 +69,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             })
           ).unwrap();
           const tokenDb = {
-            tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(
-              createTenantlessDb(db),
-            ),
+            tenantless: driverScopedDb(createTenantlessDb(db)),
             scoped: ({ organizationId, userId, workspaceIds }) =>
-              asTestRaw<ReturnType<TokenScopedDatabase["scoped"]>>(
+              driverScopedDb(
                 createScopedDb(db, workspaceIds, organizationId, userId),
               ),
           } satisfies TokenScopedDatabase;

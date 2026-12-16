@@ -41,7 +41,10 @@ import {
   POLARITY_RULE_KIND,
   RULE_SOURCE,
 } from "@/api/lib/case-law/polarity/consts";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -56,7 +59,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   fixtureScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   await db.insert(caseLawSources).values({
     id: sourceId,
@@ -131,9 +134,9 @@ test("refreshing the same confidence keeps the citation row without a write", as
   } as const satisfies CitationPlan;
   const write = async (stored: boolean) =>
     await runCitationGraphTransaction(
-      db.transaction.bind(db),
+      transactionScopedDb(db),
       async (tx) =>
-        await writeDecisionCitations(asTestRaw(tx), {
+        await writeDecisionCitations(tx, {
           decisionId,
           citations,
           stored,
@@ -297,9 +300,9 @@ test("mixed cross-section treatment stores both exact classifier windows", async
   }
 
   await runCitationGraphTransaction(
-    db.transaction.bind(db),
+    transactionScopedDb(db),
     async (tx) =>
-      await writeDecisionCitations(asTestRaw(tx), {
+      await writeDecisionCitations(tx, {
         decisionId: citingDecisionId,
         citations: citationPlan,
         observedAt: new Date("2026-10-01T00:00:00Z"),
@@ -429,8 +432,8 @@ test("refreshing a repaired citation preserves its confidence and row identity",
       },
     ],
   } as const satisfies CitationPlan;
-  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
-    await writeDecisionCitations(asTestRaw(tx), {
+  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
+    await writeDecisionCitations(tx, {
       decisionId: repairedDecisionId,
       citations,
       stored: false,
@@ -450,11 +453,8 @@ test("refreshing a repaired citation preserves its confidence and row identity",
       },
     },
   });
-  const transaction = asTestRaw<CaseLawRootHandle["transaction"]>(
-    repairDb.transaction.bind(repairDb),
-  );
-  const scopedDb: ScopedDb = async (run) =>
-    await repairDb.transaction(async (tx) => await run(asTestRaw(tx)));
+  const scopedDb = transactionScopedDb(repairDb);
+  const transaction: CaseLawRootHandle["transaction"] = scopedDb;
   const staleDecisionId = createSafeId<"caseLawDecision">();
   const staleCitationId = createSafeId<"caseLawCitation">();
   await db.insert(caseLawDecisions).values({
@@ -565,8 +565,8 @@ test("refreshing a repaired citation preserves its confidence and row identity",
   expect(repaired).toHaveLength(1);
   expect(repaired.at(0)?.confidence).toBe(confidence);
   expect(repaired.at(0)?.polarity).toBe(POLARITY.NEUTRAL);
-  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
-    await writeDecisionCitations(asTestRaw(tx), {
+  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
+    await writeDecisionCitations(tx, {
       decisionId: repairedDecisionId,
       citations,
       stored: true,
@@ -631,7 +631,7 @@ test("a form repair skips a citation when its decision text changes before writi
     },
   ]);
   const scopedDb: ScopedDb = async (run) =>
-    await db.transaction(async (tx) => await run(asTestRaw(tx)));
+    await db.transaction(async (tx) => await run(testTransaction(tx)));
   const preview = await previewFormRepairs({
     scopedDb,
     language: "en",
@@ -681,7 +681,7 @@ test("a form repair skips a citation when its decision text changes before writi
           };
         },
       });
-      return await run(asTestRaw(changingTx));
+      return await run(testTransaction(changingTx));
     });
   expect(await applyFormRepairs({ transaction, plan, rules })).toEqual({
     applied: 0,
@@ -746,7 +746,7 @@ test("a form repair skips a citation when the selected rule confidence changes a
     },
   ]);
   const scopedDb: ScopedDb = async (run) =>
-    await db.transaction(async (tx) => await run(asTestRaw(tx)));
+    await db.transaction(async (tx) => await run(testTransaction(tx)));
   const preview = await previewFormRepairs({
     scopedDb,
     language: "en",
@@ -773,7 +773,7 @@ test("a form repair skips a citation when the selected rule confidence changes a
     .where(eq(caseLawPolarityRules.id, formRuleId));
 
   const transaction: CaseLawRootHandle["transaction"] = async (run) =>
-    await db.transaction(async (tx) => await run(asTestRaw(tx)));
+    await db.transaction(async (tx) => await run(testTransaction(tx)));
   expect(await applyFormRepairs({ transaction, plan, rules })).toEqual({
     applied: 0,
     skipped: 1,

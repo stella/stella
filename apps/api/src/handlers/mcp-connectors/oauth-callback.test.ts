@@ -23,6 +23,7 @@ import type {
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 describe("buildCallbackRedirectUrl", () => {
   test("encodes a connected slug onto the SPA terminal route", () => {
@@ -134,7 +135,7 @@ const callbackContext = (
         );
       },
     ),
-    scopedDb: asTestRaw<CallbackCtx["scopedDb"]>(async () => undefined),
+    scopedDb: scopedDbDouble(async () => undefined),
     session: { activeOrganizationId: orgA },
     user: { id: userA },
     memberRole: sessionMemberRole("owner"),
@@ -389,7 +390,7 @@ const failingLookupContext = (
     query: { code: "auth-code", state: "state-token" },
     request,
     safeDb: asTestRaw<CallbackCtx["safeDb"]>(async () => Result.err(error)),
-    scopedDb: asTestRaw<CallbackCtx["scopedDb"]>(async () => undefined),
+    scopedDb: scopedDbDouble(async () => undefined),
     session: { activeOrganizationId: orgA },
     user: { id: userA },
     memberRole: sessionMemberRole("owner"),

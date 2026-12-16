@@ -27,8 +27,10 @@ import {
   mcpToolHandler,
   type McpToolSetInput,
 } from "@/api/tests/helpers/mcp-tool-args";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  scopedDbDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 
 import { settingsSelectFixture } from "./settings-select.fixture";
 import updateOrganizationSettings, {
@@ -133,7 +135,7 @@ const mcpContext = (
       audits.push(event);
     },
     safeDb,
-    scopedDb: asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(() => {
+    scopedDb: scopedDbDouble(() => {
       throw new Error("update_organization_settings reads through safeDb");
     }),
     userId: toSafeId<"user">("user_1"),

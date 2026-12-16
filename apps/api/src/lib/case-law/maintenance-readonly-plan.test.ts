@@ -169,12 +169,8 @@ const transport = ({
       }
     },
   };
-  spyOn(rootDb, "transaction").mockImplementation(
-    asTestRaw<typeof rootDb.transaction>(pool.transaction),
-  );
-  spyOn(rlsDb, "transaction").mockImplementation(
-    asTestRaw<typeof rlsDb.transaction>(pool.transaction),
-  );
+  spyOn(rootDb, "transaction").mockImplementation(pool.transaction);
+  spyOn(rlsDb, "transaction").mockImplementation(pool.transaction);
   spyOn(rootDb, "execute").mockImplementation(
     asTestRaw<typeof rootDb.execute>(
       async (query: Parameters<Transaction["execute"]>[0]) =>

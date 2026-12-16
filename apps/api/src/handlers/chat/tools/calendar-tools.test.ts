@@ -6,7 +6,7 @@ import { BUILT_IN_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { loadCalendarTools } from "./calendar-tools";
 import { applyChatToolPolicies, getChatToolPolicy } from "./tool-policy";
@@ -33,7 +33,7 @@ test("calendar tools require the deployment, organization ceiling, and actual us
     const safeDb: SafeDb = async (run) =>
       Result.ok(
         await run(
-          asTestRaw({
+          transactionDouble({
             query: {
               organizationSettings: { findFirst: async () => settings },
               sharepointConnections: { findFirst: async () => grant },

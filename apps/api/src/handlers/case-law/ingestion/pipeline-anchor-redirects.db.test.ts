@@ -1,11 +1,3 @@
-/**
- * A write that replaces a decision's document records where every anchor the
- * old document held went: to the block that holds its words now, or nowhere.
- * Covered: a reworded and a split paragraph, a chain of rewrites (one hop),
- * a removed paragraph, a legacy row with positional anchors meeting stable
- * ones, the canonical store (old document read from object storage), and the
- * public read the redirect route answers from.
- */
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
@@ -42,6 +34,15 @@ import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+/**
+ * A write that replaces a decision's document records where every anchor the
+ * old document held went: to the block that holds its words now, or nowhere.
+ * Covered: a reworded and a split paragraph, a chain of rewrites (one hop),
+ * a removed paragraph, a legacy row with positional anchors meeting stable
+ * ones, the canonical store (old document read from object storage), and the
+ * public read the redirect route answers from.
+ */
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -266,7 +267,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: "anchor-redirects-test",

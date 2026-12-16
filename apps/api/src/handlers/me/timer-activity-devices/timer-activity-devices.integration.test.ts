@@ -40,6 +40,7 @@ import {
 } from "@/api/lib/push/timer-activity-devices";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -146,8 +147,7 @@ const unregister = async (actor: Actor, deviceId = PHONE) => {
 const ownerDb = () =>
   asTestRaw<
     Parameters<typeof listTimerActivityDevices>[0] &
-      Parameters<typeof claimTimerActivityStart>[0] &
-      Parameters<typeof deletePushDevices>[0]
+      Parameters<typeof claimTimerActivityStart>[0]
   >(testDb);
 
 const listed = async (actor: Actor) => {
@@ -497,7 +497,9 @@ describe("registering a phone for the Lock Screen timer", () => {
   test("deleting the account removes its phones", async () => {
     const actor = { userId: ids.userA1, organizationId: ids.orgA };
     await register(actor);
-    await deletePushDevices(ownerDb(), actor.userId);
+    await transactionScopedDb(testDb)(
+      async (tx) => await deletePushDevices(tx, actor.userId),
+    );
 
     expect(await listed(actor)).toEqual([]);
   });

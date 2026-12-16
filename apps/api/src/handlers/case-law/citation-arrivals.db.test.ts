@@ -88,8 +88,10 @@ import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observ
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { CITATION_MATCH_KEY_WALK } from "../../db/citation-identifier-match-key-backfill";
@@ -1141,7 +1143,7 @@ test("the standing walk takes arrivals a failed drain left behind, with no later
   expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.UNMATCHED);
 
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const batch = await tryResolveCitationBatch(scopedDb, { limit: 50 });
   expect(batch).not.toBeNull();
   expect(await queued()).toBe(0);
@@ -1162,7 +1164,7 @@ test("an arrival whose reopen keeps failing does not hold the arrivals behind it
   expect(await queued()).toBe(2);
 
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   expect(await tryResolveCitationBatch(scopedDb, { limit: 5 })).not.toBeNull();
   // The arrival behind it was drained and settled; the failing one waits.
   expect(await statusOf(waiting)).toBe(CITATION_RESOLUTION_STATUS.RESOLVED);

@@ -120,6 +120,7 @@ import {
   executeRowsScopedDb,
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -208,7 +209,7 @@ const operationDbsFor = (
         userId: actor.userId,
       },
     );
-  const scopedDb = executeRowsScopedDb(asTestRaw(rawScopedDb));
+  const scopedDb = executeRowsScopedDb(rawScopedDb);
   const baseSafeDb = executeRowsSafeDb(rawSafeDb);
   const safeDb: SafeDb = async (fn) =>
     await baseSafeDb(async (tx) => {
@@ -243,7 +244,7 @@ const operationDbsFor = (
             : value;
         },
       });
-      return await fn(asTestRaw(wrappedTx));
+      return await fn(testTransaction(wrappedTx));
     });
   return { safeDb, scopedDb };
 };

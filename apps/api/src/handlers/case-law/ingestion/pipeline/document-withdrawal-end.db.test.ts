@@ -47,8 +47,10 @@ import {
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { recordWithdrawalHoldTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { interruptedScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  interruptedScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { processDecision, processStoredDecision } from "./decision";
@@ -254,7 +256,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: "document-withdrawal-end-test",
