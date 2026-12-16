@@ -63,8 +63,8 @@ import type { PopulationFoldSummary } from "@/api/lib/case-law/population-fold";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/corpus-upload-lease";
 import {
   getPgErrorCode,
   isPgError,

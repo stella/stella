@@ -19,8 +19,8 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { BulkLoadRunOptions } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
-import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/corpus-upload-lease";
 import {
   childCounts,
   decisionChildren,

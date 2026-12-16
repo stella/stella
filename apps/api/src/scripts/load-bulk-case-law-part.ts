@@ -50,11 +50,9 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/db/case-law-bulk-load-run";
 import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
-import {
-  CORPUS_UPLOAD_INTENT_LEASE_MS,
-  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
-} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { CORPUS_UPLOAD_TRANSFER_MARGIN_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/corpus-upload-lease";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawSourceId } from "@/api/lib/safe-id-boundaries";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";

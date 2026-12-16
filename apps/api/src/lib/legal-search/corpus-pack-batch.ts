@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sha256Hex } from "@stll/sha256/bun";
-import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { corpusMemberLayout } from "@/api/env-base";
@@ -438,7 +437,7 @@ const reserveStagedRows = async (
                     ]),
                   ),
                   // One reservation call gives every decision the same lease.
-                  leaseExpiresAt: first.leaseExpiresAt,
+                  leaseEndsMs: first.leaseEndsMs,
                 },
         };
       });
@@ -669,9 +668,9 @@ const stagePack = async ({
     return Result.ok({ landed, refused, heldForMs });
   }
   const transferSignal = leaseTransferSignal({
-    leases: [reserved.leaseExpiresAt],
+    leases: [reserved.leaseEndsMs],
     signal,
-    nowMs: Temporal.Now.instant().epochMilliseconds,
+    nowMs: performance.now(),
   });
   const transferred = await transferReserved(putPacks, {
     packs: packed.value.packs,
@@ -729,11 +728,12 @@ export const reservedTransferSignal = ({
 }: {
   reserved: CaseLawCorpusUploadReservations;
   signal: AbortSignal | undefined;
+  /** On the monotonic clock the leases' ends are stated on. */
   nowMs: number;
 }): AbortSignal | undefined =>
   leaseTransferSignal({
     leases: [...reserved.values()].flatMap((reservation) =>
-      reservation.type === "reserved" ? [reservation.leaseExpiresAt] : [],
+      reservation.type === "reserved" ? [reservation.leaseEndsMs] : [],
     ),
     signal,
     nowMs,
@@ -749,7 +749,7 @@ const leaseTransferSignal = ({
   signal,
   nowMs,
 }: {
-  leases: readonly Date[];
+  leases: readonly number[];
   signal: AbortSignal | undefined;
   nowMs: number;
 }): AbortSignal | undefined => {
@@ -757,9 +757,7 @@ const leaseTransferSignal = ({
     return signal;
   }
   const remainingMs =
-    Math.min(...leases.map((lease) => lease.getTime())) -
-    CORPUS_UPLOAD_TRANSFER_MARGIN_MS -
-    nowMs;
+    Math.min(...leases) - CORPUS_UPLOAD_TRANSFER_MARGIN_MS - nowMs;
   const deadline =
     remainingMs > 0
       ? AbortSignal.timeout(remainingMs)
@@ -1089,7 +1087,7 @@ export const openCorpusPackBatch = ({
     const transferSignal = reservedTransferSignal({
       reserved: reserved.value,
       signal,
-      nowMs: Temporal.Now.instant().epochMilliseconds,
+      nowMs: performance.now(),
     });
     const transferred = await transferReserved(putPacks, {
       packs: packed.value.packs,
@@ -1141,7 +1139,7 @@ export const openCorpusPackBatch = ({
     const transferSignal = reservedTransferSignal({
       reserved: reserved.value,
       signal,
-      nowMs: Temporal.Now.instant().epochMilliseconds,
+      nowMs: performance.now(),
     });
     const written: PlannedEntry[] = [];
     const abandoned: SafeId<"caseLawCorpusUploadIntent">[] = [];

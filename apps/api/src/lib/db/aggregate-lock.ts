@@ -111,6 +111,10 @@ import {
 } from "@/api/lib/document-review/run-contract";
 import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import {
+  corpusUploadLeaseRemainingMs,
+  corpusUploadTimeHasCome,
+} from "@/api/lib/legal-search/corpus-upload-lease";
 import { LIMITS } from "@/api/lib/limits";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
@@ -4051,11 +4055,9 @@ export const lockCaseLawCorpusUploadReservationsOf = async ({
           sectionsKey: intents.normalizedS3Key,
           astKey: intents.astS3Key,
           reservedBy: intents.reservedBy,
-          // By the clock every writer shares, not this process's own.
-          leaseRemainingMs:
-            sql<number>`ceil(extract(epoch FROM (${intents.leaseExpiresAt} - clock_timestamp())) * 1000)`.mapWith(
-              Number,
-            ),
+          leaseRemainingMs: corpusUploadLeaseRemainingMs(
+            intents.leaseExpiresAt,
+          ),
         })
         .from(intents)
         .where(
@@ -4110,9 +4112,8 @@ export const claimCaseLawCorpusUploadIntentCleanups = async ({
   tx: Pick<Transaction, "select">;
   intents: typeof caseLawCorpusUploadIntents;
   limit: number;
-}) => {
-  const now = new Date();
-  return await tx
+}) =>
+  await tx
     .select({
       id: intents.id,
       decisionId: intents.decisionId,
@@ -4127,11 +4128,11 @@ export const claimCaseLawCorpusUploadIntentCleanups = async ({
       or(
         and(
           eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP),
-          lte(intents.nextCleanupAt, now),
+          corpusUploadTimeHasCome(intents.nextCleanupAt),
         ),
         and(
           eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
-          lte(intents.leaseExpiresAt, now),
+          corpusUploadTimeHasCome(intents.leaseExpiresAt),
         ),
       ),
     )
@@ -4141,7 +4142,6 @@ export const claimCaseLawCorpusUploadIntentCleanups = async ({
     )
     .limit(limit)
     .for("update", { skipLocked: true });
-};
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a

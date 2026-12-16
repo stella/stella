@@ -147,6 +147,12 @@ describe("case-law corpus upload intents", () => {
     expect(cleanupClaimSource).toContain("skipLocked: true");
   });
 
+  test("reads no clock of its own for a lease or a cleanup time", () => {
+    const workerClock = /new Date\(|Date\.now\(|Temporal\.Now/u;
+    expect(source).not.toMatch(workerClock);
+    expect(cleanupClaimSource).not.toMatch(workerClock);
+  });
+
   test("locks and preflights before the repoint, and records the pack with it", () => {
     const sharedLock = source.indexOf(
       "await shareUnredactedCaseLawDecisionRows(",

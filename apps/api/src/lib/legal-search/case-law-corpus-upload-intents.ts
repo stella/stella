@@ -5,7 +5,6 @@ import {
   getColumnTable,
   inArray,
   isNull,
-  lte,
   notExists,
   or,
   sql,
@@ -15,7 +14,7 @@ import { unionAll } from "drizzle-orm/pg-core";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
-import { DAY_IN_MS, Temporal } from "@stll/time";
+import { DAY_IN_MS } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -70,12 +69,17 @@ import {
   selectCorpusTombstones,
   writeCaseLawWithdrawalTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  corpusUploadLeaseEnd,
+  corpusUploadLeaseEndsMs,
+  corpusUploadNow,
+  corpusUploadTimeHasCome,
+} from "@/api/lib/legal-search/corpus-upload-lease";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
 const CLEANUP_RETRY_UNIT_MS = 60 * 1000;
-export const CORPUS_UPLOAD_INTENT_LEASE_MS = 5 * 60 * 1000;
 
 /**
  * How long before its reservations' lease a transfer stops. A request the
@@ -222,8 +226,11 @@ export type ReserveCaseLawCorpusUploadIntentResult =
       intentId: SafeId<"caseLawCorpusUploadIntent">;
       type: "reserved";
       written: WriteCorpusResult;
-      /** Its transfer must be over `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before this. */
-      leaseExpiresAt: Date;
+      /**
+       * Its transfer must be over `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before
+       * this (`corpusUploadLeaseEndsMs`).
+       */
+      leaseEndsMs: number;
     }
   /**
    * Another writer holds the decision's reservation, for what is left of its
@@ -255,18 +262,10 @@ type ReserveStoredCaseLawCorpusUploadIntentsOptions =
     reservedBy?: string;
   };
 
-const leaseExpiry = (): Date =>
-  new Date(
-    Temporal.Now.instant().epochMilliseconds + CORPUS_UPLOAD_INTENT_LEASE_MS,
-  );
-
 const intentValues = (
   reservation: CaseLawCorpusUploadReservationInput,
   intentId: SafeId<"caseLawCorpusUploadIntent">,
-  {
-    leaseExpiresAt,
-    reservedBy,
-  }: { leaseExpiresAt: Date; reservedBy: string | null },
+  reservedBy: string | null,
 ) => ({
   id: intentId,
   decisionId: reservation.decisionId,
@@ -275,7 +274,7 @@ const intentValues = (
   astS3Key: reservation.written.astKey,
   packKey: reservation.packKey,
   reservedBy,
-  leaseExpiresAt,
+  leaseExpiresAt: corpusUploadLeaseEnd(),
 });
 
 const reservationAddresses = ({
@@ -470,8 +469,8 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           byDecision,
           decisionIds,
         });
-        const leaseExpiresAt = leaseExpiry();
-        const held = { leaseExpiresAt, reservedBy: reservedBy ?? null };
+        const leaseEndsMs = corpusUploadLeaseEndsMs();
+        const holder = reservedBy ?? null;
         const pending = decisionIds.filter(
           (decisionId) => !outcomes.has(decisionId),
         );
@@ -491,7 +490,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               intentValues(
                 byDecision.get(decisionId) ?? panic("Reservation lost"),
                 freshIds.get(decisionId) ?? panic("Reserved intent id lost"),
-                held,
+                holder,
               ),
             ),
           )
@@ -506,7 +505,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
             type: "reserved",
             written: (byDecision.get(decisionId) ?? panic("Reservation lost"))
               .written,
-            leaseExpiresAt,
+            leaseEndsMs,
           });
         }
 
@@ -549,7 +548,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               intentId: row.id,
               type: "reserved",
               written: reservation.written,
-              leaseExpiresAt,
+              leaseEndsMs,
             });
             continue;
           }
@@ -566,8 +565,8 @@ export const reserveCaseLawCorpusUploadIntents = async ({
 
         if (renewed.length > 0) {
           const write = replayWrite(caseLawCorpusUploadIntents, {
-            leaseExpiresAt,
-            reservedBy: held.reservedBy,
+            leaseExpiresAt: corpusUploadLeaseEnd(),
+            reservedBy: holder,
           });
           await tx
             .update(caseLawCorpusUploadIntents)
@@ -603,7 +602,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
                 intentValues(
                   byDecision.get(decisionId) ?? panic("Reservation lost"),
                   freshIds.get(decisionId) ?? panic("Reserved intent id lost"),
-                  held,
+                  holder,
                 ),
               ),
             );
@@ -614,7 +613,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               type: "reserved",
               written: (byDecision.get(decisionId) ?? panic("Reservation lost"))
                 .written,
-              leaseExpiresAt,
+              leaseEndsMs,
             });
           }
         }
@@ -644,8 +643,8 @@ export type StagedCorpusReservations =
         SafeId<"caseLawDecision">,
         SafeId<"caseLawCorpusUploadIntent">
       >;
-      /** Every one of them lapses then; the transfer ends before (`CORPUS_UPLOAD_TRANSFER_MARGIN_MS`). */
-      leaseExpiresAt: Date;
+      /** None of them lapses sooner (`corpusUploadLeaseEndsMs`); the transfer ends before (`CORPUS_UPLOAD_TRANSFER_MARGIN_MS`). */
+      leaseEndsMs: number;
     };
 
 export const reserveNewCaseLawCorpusUploadIntents = async ({
@@ -693,7 +692,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
       if (fresh.length === 0) {
         return { type: "none" } as const;
       }
-      const leaseExpiresAt = leaseExpiry();
+      const leaseEndsMs = corpusUploadLeaseEndsMs();
       // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
       const inserted = await tx
         .insert(caseLawCorpusUploadIntents)
@@ -702,7 +701,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
             intentValues(
               byDecision.get(decisionId) ?? panic("Reservation lost"),
               createSafeId<"caseLawCorpusUploadIntent">(),
-              { leaseExpiresAt, reservedBy: null },
+              null,
             ),
           ),
         )
@@ -718,7 +717,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
             intents: new Map(
               inserted.map(({ id, decisionId }) => [decisionId, id] as const),
             ),
-            leaseExpiresAt,
+            leaseEndsMs,
           } as const);
     },
   );
@@ -1040,7 +1039,7 @@ const retireReservationTx = async (
 ): Promise<void> => {
   const write = replayWrite(caseLawCorpusUploadIntents, {
     status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-    nextCleanupAt: new Date(),
+    nextCleanupAt: corpusUploadNow(),
   });
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
   await tx
@@ -1098,7 +1097,7 @@ export const settleReservedCaseLawCorpusUpload = async <
     if (!decision || decision.redactedAt !== null) {
       const write = replayWrite(caseLawCorpusUploadIntents, {
         status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-        nextCleanupAt: new Date(),
+        nextCleanupAt: corpusUploadNow(),
       });
       await tx
         .update(caseLawCorpusUploadIntents)
@@ -1300,7 +1299,7 @@ export const completeCaseLawCorpusUploadIntentCleanups = async ({
           caseLawCorpusUploadIntents.status,
           CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
         ),
-        lte(caseLawCorpusUploadIntents.nextCleanupAt, new Date()),
+        corpusUploadTimeHasCome(caseLawCorpusUploadIntents.nextCleanupAt),
       ),
     });
     await tx
@@ -1325,7 +1324,6 @@ export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
   if (stored.length === 0) {
     return;
   }
-  const now = new Date();
   // audit: skip — storage bookkeeping inside the caller's audited redaction
   // repair: it records keys for cleanup to delete, nothing user-visible.
   await tx.insert(caseLawCorpusUploadIntents).values(
@@ -1335,8 +1333,8 @@ export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
       normalizedS3Key: sectionsKey,
       astS3Key: astKey,
       status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-      leaseExpiresAt: now,
-      nextCleanupAt: now,
+      leaseExpiresAt: corpusUploadNow(),
+      nextCleanupAt: corpusUploadNow(),
     })),
   );
 };
@@ -1632,7 +1630,7 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
       const write = replayWrite(caseLawCorpusUploadIntents, {
         status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
         cleanupAttemptCount: sql`${caseLawCorpusUploadIntents.cleanupAttemptCount} + 1`,
-        nextCleanupAt: sql`now() + (
+        nextCleanupAt: sql`${corpusUploadNow()} + (
             LEAST(
               ${CLEANUP_RETRY_MAX_DELAY_MS},
               ${CLEANUP_RETRY_UNIT_MS} * POWER(

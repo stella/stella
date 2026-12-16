@@ -616,7 +616,7 @@ if (!databaseUrl || !enabled) {
             clock: () => now,
             sleep: async (milliseconds) => {
               now += milliseconds;
-              return await Promise.resolve();
+              await Promise.resolve();
             },
             maxLockWaitMs: 5000,
             log: () => undefined,
