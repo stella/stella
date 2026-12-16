@@ -1,4 +1,5 @@
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { MINUTES_PER_HOUR } from "@stll/api-contract/billing";
 import { parseLocaleDecimal } from "@stll/money";
 
 export type DurationParts = {
@@ -7,14 +8,14 @@ export type DurationParts = {
 };
 
 export const splitDurationMinutes = (totalMinutes: number): DurationParts => ({
-  hours: Math.floor(totalMinutes / 60),
-  minutes: totalMinutes % 60,
+  hours: Math.floor(totalMinutes / MINUTES_PER_HOUR),
+  minutes: totalMinutes % MINUTES_PER_HOUR,
 });
 
 export const combineDurationParts = ({
   hours,
   minutes,
-}: DurationParts): number => hours * 60 + minutes;
+}: DurationParts): number => hours * MINUTES_PER_HOUR + minutes;
 
 export const parseDurationPart = (
   value: string,

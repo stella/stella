@@ -1,7 +1,10 @@
 import * as v from "valibot";
 
 import { apiDateSchema } from "./api-date";
-import { BILLING_CODE_MAX_LENGTH } from "./billing";
+import {
+  BILLING_CODE_MAX_LENGTH,
+  TIME_ENTRY_NARRATIVE_MAX_LENGTH,
+} from "./billing";
 import { ENTITY_NAME_MAX_LENGTH } from "./entity-options";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
 
@@ -111,7 +114,7 @@ export const ianaTimeZoneIdSchema = v.pipe(
 export const timeEntryNarrativeInputSchema = v.pipe(
   v.string(),
   v.minLength(0),
-  v.maxLength(10_000),
+  v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH),
 );
 
 /** Client-facing invoice narrative (up to 10_000 chars). */

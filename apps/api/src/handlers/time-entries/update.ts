@@ -5,6 +5,10 @@ import * as v from "valibot";
 import { BILLING_STATUS } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
+import {
+  timeEntryInvoiceNarrativeSchema,
+  timeEntryNarrativeInputSchema,
+} from "@stll/api-contract/domain-schemas";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -42,13 +46,9 @@ const updateTimeEntryBodySchema = v.object({
   dateWorked: v.optional(apiDateSchema),
   timezoneId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(64))),
   durationMinutes: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
-  narrative: v.optional(
-    v.pipe(v.string(), v.minLength(0), v.maxLength(10_000)),
-  ),
+  narrative: v.optional(timeEntryNarrativeInputSchema),
   narrativeLanguage: v.optional(narrativeLanguageSchema),
-  invoiceNarrative: v.optional(
-    v.nullable(v.pipe(v.string(), v.maxLength(10_000))),
-  ),
+  invoiceNarrative: v.optional(v.nullable(timeEntryInvoiceNarrativeSchema)),
   billable: v.optional(v.boolean()),
   noCharge: v.optional(v.boolean()),
   workItemId: v.optional(v.nullable(resourceIdSchema("entity"))),

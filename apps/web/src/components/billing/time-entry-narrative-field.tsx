@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
+import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 import {
   Combobox,
   ComboboxEmpty,
@@ -151,7 +152,7 @@ export const TimeEntryNarrativeField = ({
       </div>
       <Textarea
         id={id}
-        maxLength={10_000}
+        maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
         onChange={(event) => {
           setPolishedOn(null);
           onChange(event.currentTarget.value);

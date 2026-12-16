@@ -3,6 +3,7 @@ import { useId } from "react";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useTranslations } from "use-intl";
 
+import { VAT_RATE_LIMITS } from "@stll/api-contract/billing";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
 import {
@@ -89,7 +90,7 @@ export const VatRateForm = ({
                 <Input
                   id={`${id}-code`}
                   required
-                  maxLength={64}
+                  maxLength={VAT_RATE_LIMITS.codeMaxLength}
                   onBlur={field.handleBlur}
                   onChange={(event) =>
                     field.handleChange(event.currentTarget.value)
@@ -109,7 +110,7 @@ export const VatRateForm = ({
                 <Input
                   id={`${id}-name`}
                   required
-                  maxLength={128}
+                  maxLength={VAT_RATE_LIMITS.nameMaxLength}
                   onBlur={field.handleBlur}
                   onChange={(event) =>
                     field.handleChange(event.currentTarget.value)

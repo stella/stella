@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
+
 import { timeTimerConfirmations, timeTimers } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { timerNotFound, timerParams } from "@/api/lib/billing/time-timers";
@@ -30,7 +32,9 @@ const stopMemberTimer = createSafeRootHandler(
     },
     params: timerParams,
     body: v.object({
-      narrative: v.optional(v.pipe(v.string(), v.maxLength(10_000))),
+      narrative: v.optional(
+        v.pipe(v.string(), v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH)),
+      ),
     }),
   },
   async function* ({

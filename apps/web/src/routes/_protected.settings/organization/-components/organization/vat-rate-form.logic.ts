@@ -1,9 +1,11 @@
 import * as v from "valibot";
 
+import {
+  BPS_PER_PERCENTAGE_POINT,
+  VAT_RATE_LIMITS,
+} from "@stll/api-contract/billing";
 import { ARABIC_DIGIT_FOLDS, normalizeUnicode } from "@stll/text-normalize";
 import { parsePlainDate, Temporal } from "@stll/time";
-
-export const MAX_VAT_RATE_BPS = 2_147_483_647;
 
 // NFKC folds full-width digits and separators; Arabic-Indic digits fold to
 // ASCII. The Arabic decimal separator (U+066B) joins "." and ",".
@@ -27,16 +29,16 @@ export const parseVatRatePercent = (raw: string): number | null => {
   }
   const whole = Number(wholeText);
   const fraction = Number((fractionText ?? "").padEnd(2, "0"));
-  const rateBps = whole * 100 + fraction;
-  if (!Number.isSafeInteger(rateBps) || rateBps > MAX_VAT_RATE_BPS) {
+  const rateBps = whole * BPS_PER_PERCENTAGE_POINT + fraction;
+  if (!Number.isSafeInteger(rateBps) || rateBps > VAT_RATE_LIMITS.maxBps) {
     return null;
   }
   return rateBps;
 };
 
 export const vatRatePercentInput = (rateBps: number) => {
-  const whole = Math.floor(rateBps / 100);
-  const remainder = rateBps % 100;
+  const whole = Math.floor(rateBps / BPS_PER_PERCENTAGE_POINT);
+  const remainder = rateBps % BPS_PER_PERCENTAGE_POINT;
   if (remainder === 0) {
     return String(whole);
   }
@@ -78,13 +80,13 @@ export const vatRateFormSchema = (messages: VatRateValidationMessages) =>
         v.string(),
         v.trim(),
         v.nonEmpty(messages.required),
-        v.maxLength(64, messages.invalidField),
+        v.maxLength(VAT_RATE_LIMITS.codeMaxLength, messages.invalidField),
       ),
       name: v.pipe(
         v.string(),
         v.trim(),
         v.nonEmpty(messages.required),
-        v.maxLength(128, messages.invalidField),
+        v.maxLength(VAT_RATE_LIMITS.nameMaxLength, messages.invalidField),
       ),
       ratePercent: v.pipe(
         v.string(),

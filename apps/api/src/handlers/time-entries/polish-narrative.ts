@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
+import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -28,13 +29,12 @@ import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models"
 
 const POLISH_TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_TOKENS = 4096;
-const MAX_NARRATIVE_LENGTH = 10_000;
 
 const polishNarrativeBodySchema = v.object({
   narrative: v.pipe(
     v.string(),
     v.minLength(1),
-    v.maxLength(MAX_NARRATIVE_LENGTH),
+    v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH),
   ),
   instruction: v.pipe(v.string(), v.minLength(1), v.maxLength(2000)),
 });
@@ -201,7 +201,10 @@ export const createPolishTimeEntryNarrative = (
 
       const polished = generation.text.trim();
 
-      if (polished.length === 0 || polished.length > MAX_NARRATIVE_LENGTH) {
+      if (
+        polished.length === 0 ||
+        polished.length > TIME_ENTRY_NARRATIVE_MAX_LENGTH
+      ) {
         return Result.err(
           new HandlerError({
             status: 502,

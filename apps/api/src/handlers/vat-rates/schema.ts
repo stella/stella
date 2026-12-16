@@ -2,19 +2,24 @@ import * as v from "valibot";
 
 import { VAT_RATE_PRESET_COUNTRIES } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { VAT_RATE_LIMITS } from "@stll/api-contract/billing";
 
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 
 export const vatRateParams = v.object({
   vatRateId: resourceIdSchema("vatRate"),
 });
-const code = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
-const name = displayNameSchema({ maxLength: 128 });
+const code = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(VAT_RATE_LIMITS.codeMaxLength),
+);
+const name = displayNameSchema({ maxLength: VAT_RATE_LIMITS.nameMaxLength });
 const rateBps = v.pipe(
   v.number(),
   v.integer(),
   v.minValue(0),
-  v.maxValue(2_147_483_647),
+  v.maxValue(VAT_RATE_LIMITS.maxBps),
 );
 const date = apiDateSchema;
 export const createVatRateBody = v.object({

@@ -1,6 +1,9 @@
 /** Maximum stored task or activity code length. */
 export const BILLING_CODE_MAX_LENGTH = 20;
 
+/** A timer's description becomes the work narrative when the timer is confirmed. */
+export const TIME_ENTRY_NARRATIVE_MAX_LENGTH = 10_000;
+
 /** What a firm's billing code classifies: the task or the activity. */
 export const BILLING_CODE_TYPES = ["task", "activity"] as const;
 
@@ -70,6 +73,8 @@ type MissingBillingStatus = Exclude<
 >;
 
 true satisfies MissingBillingStatus extends never ? true : never;
+
+export const EXPENSE_MARKUP_PERCENT_MAX = 100;
 
 export const EXPENSE_CATEGORIES = [
   "filing_fee",
@@ -154,7 +159,7 @@ type MissingTimeEntrySuggestionStatus = Exclude<
 
 true satisfies MissingTimeEntrySuggestionStatus extends never ? true : never;
 
-const MINUTES_PER_HOUR = 60;
+export const MINUTES_PER_HOUR = 60;
 export const TIME_MINIMUM_UNIT_MINUTES = {
   min: 1,
   max: MINUTES_PER_HOUR,
@@ -164,6 +169,12 @@ export const isValidTimeMinimumUnit = (minutes: number) =>
   Number.isInteger(minutes) &&
   minutes >= TIME_MINIMUM_UNIT_MINUTES.min &&
   MINUTES_PER_HOUR % minutes === 0;
+
+export const VAT_RATE_LIMITS = {
+  codeMaxLength: 64,
+  nameMaxLength: 128,
+  maxBps: 2_147_483_647,
+} as const;
 
 export const NUMBER_SERIES_LIMITS = {
   nameMaxLength: 128,
