@@ -30,7 +30,7 @@ import {
   decisionRoleGrammarOf,
 } from "@stll/legal-ast/decision-role-grammar";
 // parser-output-unchanged: imports the document AST from its package owner
-import type { Block } from "@stll/legal-ast/document-ast";
+import type { Block, ParagraphBlock } from "@stll/legal-ast/document-ast";
 import {
   continuesAcrossPageBreak,
   isPageNumberLine,
@@ -213,6 +213,54 @@ const INTERPRETATION_FORMULA_RE =
 const breaksAtCourtLayout = (text: string, nextText: string): boolean =>
   (isPartyLine(text) && RECITAL_OPENING_RE.test(nextText)) ||
   INTERPRETATION_FORMULA_RE.test(nextText);
+
+/**
+ * A quotation closed on a finished sentence (`… thereof.’`, `… blocage […]”`,
+ * `… non-alpha).’`), whichever marks the language quotes with.
+ */
+const CLOSED_QUOTATION_RE =
+  /(?:[.!?…]|\[(?:…|\.{3})\])[\p{Pe}\p{Pf}“"']*[\p{Pf}“"']$/u;
+
+/** A contents line: a title, then the page the heading is printed on. */
+const CONTENTS_LINE_RE = /\S\s+\d{1,4}$/u;
+/** The lower-case roman point a contents line opens on: `ii) …`. */
+const ROMAN_POINT_RE = /^[ivxl]+\)\s/u;
+
+/** A printed paragraph number, then a sentence of its own: `321 Nevertheless`. */
+const PRINTED_NUMBER_RE = /^(?<number>\d{1,4})\s+[^\p{Ll}\d\s]/u;
+
+/** A paragraph's number: the one its source states, else the one it prints. */
+const paragraphNumber = (
+  { number }: ParagraphBlock,
+  text: string,
+): number | undefined => {
+  const printed = PRINTED_NUMBER_RE.exec(text)?.groups?.["number"];
+  return number ?? (printed === undefined ? undefined : Number(printed));
+};
+
+/**
+ * Whether a paragraph break is one the document's own structure states: a
+ * paragraph the court numbered, after a finished quotation or after the
+ * paragraph numbered before it (which the court may print with no full
+ * stop), or one line of the publisher's table of contents after another.
+ */
+const breaksAtStatedStructure = (
+  block: ParagraphBlock,
+  next: ParagraphBlock,
+  text: string,
+  nextText: string,
+): boolean => {
+  const nextNumber = paragraphNumber(next, nextText);
+  return (
+    (nextNumber !== undefined &&
+      (CLOSED_QUOTATION_RE.test(text) ||
+        paragraphNumber(block, text) === nextNumber - 1)) ||
+    (block.role === "publisher-note" &&
+      CONTENTS_LINE_RE.test(text) &&
+      CONTENTS_LINE_RE.test(nextText) &&
+      ROMAN_POINT_RE.test(nextText))
+  );
+};
 
 /**
  * A paragraph opening on a full date (`1 lipca 2024 r. …`, `22 March
@@ -443,6 +491,7 @@ export const structureFidelityIn = (
     if (
       next?.type === "paragraph" &&
       next.role === block.role &&
+      !breaksAtStatedStructure(block, next, text, nextText) &&
       cutsSentence({
         grammar: reading.grammar,
         role: block.role,
