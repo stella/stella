@@ -374,9 +374,7 @@ export const runCitationResolutionDrain = async ({
         }
         default: {
           step satisfies never;
-          return panic(
-            `Unhandled citation resolution step: ${JSON.stringify(step)}`,
-          );
+          panic(`Unhandled citation resolution step: ${JSON.stringify(step)}`);
         }
       }
     } catch (error) {

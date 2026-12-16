@@ -394,7 +394,8 @@ const createSemaphore = (label: string, capacity: number): Semaphore => {
     active--;
     const next = queue.shift();
     if (next) {
-      return next();
+      next();
+      return;
     }
   };
 
