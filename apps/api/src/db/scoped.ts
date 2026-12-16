@@ -259,6 +259,14 @@ export const runScopedWorkInTransaction = async <T>({
   if (previous === undefined) {
     return panic("Aggregate transaction has no role context");
   }
+  // Only the application role binds identity. An aggregate owner can have
+  // unrelated local settings that must survive the temporary role change.
+  if (
+    previous.role === stella.name &&
+    (previous.organizationId !== organizationId || previous.userId !== userId)
+  ) {
+    return panic("Nested work must preserve the active organization and user");
+  }
   // A failed statement rolls back the savepoint and its settings together;
   // restoring on an aborted connection would hide the original error.
   const value = await withAggregateSavepoint(tx, async (scopedTx) => {

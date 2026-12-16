@@ -1,7 +1,7 @@
 import { logger } from "../lib/observability/logger";
 import { sharedPoolTimeoutPolicy } from "./shared-pool-timeouts";
 
-type SharedPoolName = "root" | "raw_rls" | "public_law";
+type SharedPoolName = "auth" | "root" | "raw_rls" | "public_law";
 
 export const sharedPoolConnectionSettings = (pool: SharedPoolName) => {
   const policy = sharedPoolTimeoutPolicy;
