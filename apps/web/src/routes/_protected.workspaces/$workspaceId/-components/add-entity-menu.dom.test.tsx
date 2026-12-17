@@ -11,6 +11,7 @@ GlobalRegistrator.register({
   url: "http://localhost:3000/workspaces/matter-fixture",
 });
 const originalFetch = globalThis.fetch;
+const { Suspense } = await import("react");
 const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -24,8 +25,6 @@ const { AuthenticatedUserProvider } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { entitySummariesCountOptions } =
   await import("@/lib/workspaces/queries/entities");
-const { propertiesOptions } =
-  await import("@/lib/workspaces/queries/properties");
 const { AddEntityMenu } = await import("./add-entity-menu");
 
 afterEach(async () => {
@@ -54,10 +53,21 @@ const mount = async ({
           ? Response.json({
               connection: null,
               enabledCapabilities: ["files.read"],
-              sync: SHAREPOINT_SYNC_AVAILABILITY.enabled,
+              sync: SHAREPOINT_SYNC_AVAILABILITY.available,
               accessPolicy: SHAREPOINT_ACCESS_POLICY.off,
             })
           : new Response(null, { status: 404 });
+      }
+      if (pathname === `/v1/properties/${WORKSPACE_ID}`) {
+        return Response.json([
+          {
+            id: "prop-file",
+            workspaceId: WORKSPACE_ID,
+            name: "File",
+            content: { version: 1, type: "file" },
+            tool: { type: "manual-input" },
+          },
+        ]);
       }
       if (pathname.endsWith("/workflow")) {
         return Response.json({ status: "idle" });
@@ -77,14 +87,6 @@ const mount = async ({
     },
   });
   queryClient.setQueryData(roleOptions.queryKey, "member");
-  queryClient.setQueryData(propertiesOptions(WORKSPACE_ID).queryKey, [
-    {
-      id: "prop-file",
-      workspaceId: WORKSPACE_ID,
-      name: "File",
-      content: { type: "file" },
-    },
-  ]);
   queryClient.setQueryData(
     entitySummariesCountOptions(WORKSPACE_ID).queryKey,
     3,
@@ -115,16 +117,19 @@ const mount = async ({
           <TooltipProvider>
             <AuthenticatedUserProvider
               user={{
-                id: "member-fixture",
-                name: "Ada Member",
-                email: "ada@example.test",
-                image: null,
-                emailVerified: true,
                 activeOrganizationId: "org-fixture",
-                isActive: true,
+                email: "ada@example.test",
+                id: "member-fixture",
+                image: null,
+                name: "Ada Member",
+                preferredName: null,
+                timezoneId: "Europe/Rome",
+                wordEditShortcut: null,
               }}
             >
-              <router.RouterProvider router={appRouter} />
+              <Suspense fallback={null}>
+                <router.RouterProvider router={appRouter} />
+              </Suspense>
             </AuthenticatedUserProvider>
           </TooltipProvider>
         </QueryClientProvider>
