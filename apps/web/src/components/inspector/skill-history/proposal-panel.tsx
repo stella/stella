@@ -13,9 +13,12 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useFormatter } from "@/i18n/formatting-context";
+import { formatValidityDate } from "@/lib/statutes/statute-format";
 
 import type {
   MemberNameLookup,
+  SkillProposalDecision,
+  SkillProposalDetail,
   SkillProposalStatus,
   SkillProposalSummary,
 } from "./skill-history.logic";
@@ -85,7 +88,7 @@ export const ProposalMenu = ({
                   >
                     <span className="flex w-full flex-col gap-0.5 font-normal">
                       <span className="flex items-center gap-1.5">
-                        <ProposalStatusBadge status={proposal.status} />
+                        <ProposalStatusBadge proposal={proposal} />
                         <TruncatedText className="text-muted-foreground text-2xs">
                           {t("skillHistory.proposalMeta", {
                             author: authorName(proposal.authorId),
@@ -121,12 +124,22 @@ export const ProposalMenu = ({
   );
 };
 
-const ProposalStatusBadge = ({ status }: { status: SkillProposalStatus }) => {
+const ProposalStatusBadge = ({
+  proposal: { status, publishAt },
+}: {
+  proposal: Pick<SkillProposalSummary, "status" | "publishAt">;
+}) => {
   const t = useTranslations();
+  const format = useFormatter();
 
   return (
     <ReviewStatusBadge tone={STATUS_TONE[status]} variant="solid">
       {t(PROPOSAL_STATUS_LABEL_KEY[status])}
+      {status === "scheduled" && publishAt !== null && (
+        <time dateTime={publishAt}>
+          {formatValidityDate(publishAt, format)}
+        </time>
+      )}
     </ReviewStatusBadge>
   );
 };
@@ -136,23 +149,29 @@ const ProposalStatusBadge = ({ status }: { status: SkillProposalStatus }) => {
 const STATUS_TONE = {
   draft: "neutral",
   proposed: "warning",
+  scheduled: "highlight",
+  stale: "warning",
   accepted: "success",
   rejected: "neutral",
 } as const satisfies Record<SkillProposalStatus, ReviewStatusTone>;
 
 type ProposalActionBarProps = {
-  status: SkillProposalStatus;
-  /** Seeds the editable summary. The host remounts this bar per proposal. */
-  initialSummary: string;
+  proposal: Pick<
+    SkillProposalDetail,
+    | "status"
+    | "summary"
+    | "baseIsCurrent"
+    | "lawSignalId"
+    | "publishAt"
+    | "canSchedule"
+    | "canReview"
+  >;
   isAuthor: boolean;
-  canManage: boolean;
-  /** The skill moved on since the proposal's base; accepting overwrites it. */
-  isStale: boolean;
+  deciding: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
   onDelete: () => void;
-  onAccept: () => void;
-  onReject: () => void;
+  onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
 };
 
@@ -161,25 +180,45 @@ type ProposalActionBarProps = {
  * "back to current" disappears once the proposal has been decided.
  */
 export const ProposalActionBar = ({
-  status,
-  initialSummary,
+  proposal,
   isAuthor,
-  canManage,
-  isStale,
+  deciding,
   onSummaryChange,
   onSubmitForReview,
   onDelete,
-  onAccept,
-  onReject,
+  onDecide,
   onBack,
 }: ProposalActionBarProps) => {
   const t = useTranslations();
-  const [summary, setSummary] = useState(initialSummary);
+  const format = useFormatter();
+  const {
+    status,
+    baseIsCurrent,
+    canReview,
+    canSchedule,
+    lawSignalId,
+    publishAt,
+  } = proposal;
+  const [summary, setSummary] = useState(proposal.summary);
   const isOpen = isOpenProposalStatus(status);
+  const lawChange = lawSignalId !== null;
+  const blocked = lawChange && !baseIsCurrent;
+  const scheduleDate =
+    canSchedule && !blocked ? formatValidityDate(publishAt, format) : null;
+  const applyingReason = t("docxReview.applyingReviewDecision");
+  const acceptLabel = baseIsCurrent
+    ? t("common.accept")
+    : t("skillHistory.acceptStale");
+  const immediateLabel = lawChange ? t("skillHistory.publishNow") : acceptLabel;
 
   return (
     <div className="bg-muted/40 flex flex-wrap items-center gap-2 border-b px-3 py-2">
-      <ProposalStatusBadge status={status} />
+      <ProposalStatusBadge proposal={proposal} />
+      {blocked && isReviewableProposalStatus(status) && (
+        <span className="text-warning-foreground text-xs">
+          {t("common.outOfDate")}
+        </span>
+      )}
       {isAuthor && isOpen ? (
         <Input
           aria-label={t("skillHistory.summaryLabel")}
@@ -204,17 +243,38 @@ export const ProposalActionBar = ({
           {t("skillHistory.submitForReview")}
         </Button>
       ) : null}
-      {canManage && isReviewableProposalStatus(status) ? (
-        <ReviewDecisionActions
-          acceptLabel={
-            isStale ? t("skillHistory.acceptStale") : t("common.accept")
-          }
-          onAccept={onAccept}
-          onReject={onReject}
-          rejectLabel={t("skillHistory.reject")}
-          size="xs"
-          state="pending"
-        />
+      {canReview && isReviewableProposalStatus(status) ? (
+        <>
+          {scheduleDate !== null && (
+            <Button
+              disabled={deciding}
+              disabledReason={applyingReason}
+              onClick={() => onDecide("accepted")}
+              size="xs"
+              variant="outline"
+            >
+              {immediateLabel}
+            </Button>
+          )}
+          <ReviewDecisionActions
+            acceptLabel={
+              scheduleDate === null
+                ? immediateLabel
+                : t("skillHistory.publishOn", { date: scheduleDate })
+            }
+            applyingReason={applyingReason}
+            onAccept={
+              blocked
+                ? undefined
+                : () =>
+                    onDecide(scheduleDate === null ? "accepted" : "scheduled")
+            }
+            onReject={() => onDecide("rejected")}
+            rejectLabel={t("skillHistory.reject")}
+            size="xs"
+            state={deciding ? "applying" : "pending"}
+          />
+        </>
       ) : null}
       {isAuthor && isOpen ? (
         <Button onClick={onDelete} size="xs" variant="destructive-outline">

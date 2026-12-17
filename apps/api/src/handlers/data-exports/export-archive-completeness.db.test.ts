@@ -120,6 +120,7 @@ const TABLE_CLASSIFICATIONS = {
   actionCostRecords: FORMAT_SCOPE_EXCLUSION,
   agentSkillCitations: FORMAT_SCOPE_EXCLUSION,
   agentSkillComments: FORMAT_SCOPE_EXCLUSION,
+  agentSkillLawJobs: FORMAT_SCOPE_EXCLUSION,
   agentSkillOriginalCleanupRequests: FORMAT_SCOPE_EXCLUSION,
   agentSkillProposals: FORMAT_SCOPE_EXCLUSION,
   agentSkillResources: FORMAT_SCOPE_EXCLUSION,

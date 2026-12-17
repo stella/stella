@@ -3693,7 +3693,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-review"],
-    "description": "Accept or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; rejecting leaves the skill untouched. Either way the decision is final. Requires the rights to edit the skill itself.",
+    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself.",
     "name": "capability:skills.proposals.review",
     "title": "skills.proposals.review"
   },

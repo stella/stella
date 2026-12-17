@@ -572,6 +572,7 @@ export const FAILURE_TAGS = [
   "SkDocumentRawMissingError",
   "SkDocumentRawStorageError",
   "SkillFileError",
+  "SkillLawDraftError",
   "SkillPluginFailed",
   "SkillProvisionUnavailableError",
   "SkillRequiredToolsError",

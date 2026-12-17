@@ -21,9 +21,11 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import {
   agentSkillCitations as citations,
+  agentSkillLawJobs,
   legislationWorkChanges as changes,
 } from "@/api/db/schema";
 import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
+import { runSkillLawProposal } from "@/api/lib/agent-skills/law-proposals";
 import {
   lockSkillCitation,
   withAggregateTransaction,
@@ -169,14 +171,13 @@ export const processSkillLawChange = async (
     if (!claimed) {
       return { acknowledged: 0, inserted, deferred: 0 };
     }
+    const pending: (typeof agentSkillLawJobs.$inferInsert)[] = [];
+    let deferred = false;
     for (const { citation, changes: result } of observations.values()) {
       if (result.isErr()) {
         // Rotate a failed item behind other pending works, preserving its progress.
-        await requeue({
-          skillCursor: work.skillCursor,
-          skillVersion: work.skillVersion,
-        });
-        return { acknowledged: 0, inserted, deferred: 1 };
+        deferred = true;
+        break;
       }
       if (!result.value.items.length) {
         continue;
@@ -220,6 +221,7 @@ export const processSkillLawChange = async (
           kind: SIGNAL_KIND.LAW_CHANGE,
           skillId,
           skillName: skill.name,
+          proposalId: null,
           provision,
           passageCount: passages.total,
           ...change,
@@ -232,7 +234,25 @@ export const processSkillLawChange = async (
         organizationId,
         signals: proposed,
       });
-      inserted += emitted.insertedIds.length;
+      for (const signalId of emitted.insertedIds) {
+        pending.push({
+          signalId,
+          organizationId,
+          skillId,
+          citationId: citation.id,
+        });
+      }
+    }
+    if (pending.length) {
+      await tx.insert(agentSkillLawJobs).values(pending);
+      inserted = pending.length;
+    }
+    if (deferred) {
+      await requeue({
+        skillCursor: work.skillCursor,
+        skillVersion: work.skillVersion,
+      });
+      return { acknowledged: 0, inserted, deferred: 1 };
     }
     const last = batch.at(-1);
     if (!resume && truncated && last) {
@@ -247,6 +267,7 @@ export const processSkillLawChange = async (
 };
 
 export const runSkillLawWatch: SchedulerTask = async ({
+  dueAt,
   db,
   logger,
   signal,
@@ -268,4 +289,11 @@ export const runSkillLawWatch: SchedulerTask = async ({
   const result = await watchSkillLawChanges(db);
   // audit: skip — queue observations are recorded by the signal event owner
   logger.info("scheduler.skill_law_watch", result);
+  signal.throwIfAborted();
+  const outcome = await runSkillLawProposal({
+    db,
+    signal,
+    now: dueAt.claimedAtDate(),
+  });
+  logger.info("scheduler.skill_law_proposal", { outcome });
 };

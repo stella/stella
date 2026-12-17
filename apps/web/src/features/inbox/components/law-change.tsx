@@ -5,7 +5,7 @@ import type { SIGNAL_KIND, SignalEvidence } from "@stll/api-contract/signals";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { SkillIcon } from "@stll/ui/icons";
+import { GitPullRequestIcon, SkillIcon } from "@stll/ui/icons";
 
 import { useFormatter } from "@/i18n/formatting-context";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
@@ -34,19 +34,23 @@ export const LawChangeSummary = ({ evidence }: LawChangeProps) => {
 
 export const OpenAffectedSkill = ({ evidence }: LawChangeProps) => {
   const t = useTranslations();
+  const { proposalId } = evidence;
   return (
     <Button
       render={
         <Link
           params={{ skillId: evidence.skillId }}
+          search={proposalId === null ? {} : { proposalId }}
           to="/knowledge/tools/skills/$skillId"
         />
       }
       size="sm"
       variant="outline"
     >
-      <SkillIcon />
-      {t("inbox.lawChange.openSkill")}
+      {proposalId === null ? <SkillIcon /> : <GitPullRequestIcon />}
+      {proposalId === null
+        ? t("inbox.lawChange.openSkill")
+        : t("inbox.lawChange.openProposal")}
     </Button>
   );
 };

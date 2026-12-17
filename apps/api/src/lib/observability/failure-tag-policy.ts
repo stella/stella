@@ -593,6 +593,7 @@ export const TAGGED_FAILURE_REASON = {
   SkDocumentRawMissingError: "tagged_failure",
   SkDocumentRawStorageError: "tagged_failure",
   SkillFileError: "tagged_failure",
+  SkillLawDraftError: "tagged_failure",
   SkillPluginFailed: "tagged_failure",
   SkillProvisionUnavailableError: "tagged_failure",
   SkillRequiredToolsError: "tagged_failure",

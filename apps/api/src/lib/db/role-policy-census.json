@@ -291,6 +291,16 @@
   },
   {
     "schema": "public",
+    "table": "agent_skill_law_jobs",
+    "policy": "agent_skill_law_jobs_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_law_jobs'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_law_jobs'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
     "table": "agent_skill_original_cleanup_requests",
     "policy": "agent_skill_original_cleanup_owner_access",
     "command": "ALL",
