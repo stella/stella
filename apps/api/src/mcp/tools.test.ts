@@ -17,8 +17,13 @@ import {
   agentInputNormalizationGuidance,
   agentInputNormalizationMetadata,
   COUNTRY_INPUT_MAX_CHARS,
+  normalizeEnumValue,
 } from "@stll/agent-input";
-import { CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT } from "@stll/api-contract";
+import {
+  BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
+  BUSINESS_REGISTRY_SLUGS,
+  CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+} from "@stll/api-contract";
 import {
   DECISION_BODY_TEXT_SOURCE,
   type DecisionBodySource,
@@ -104,6 +109,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type { executeRegistryLookup } from "@/api/lib/business-registries/dispatch";
 import type {
   runSanctionsCheck as runSanctionsCheckForTest,
@@ -2151,6 +2157,87 @@ describe("OpenAI-compatible MCP tools", () => {
       ).toMatchObject({
         enum: expect.arrayContaining(["ares", "vies"]),
       });
+    });
+
+    // A register the tool's own text names is a value a model will send as
+    // `registry`. Its display name, and each acronym in it, is read off the
+    // handlers; a mention that begins one of the register's identifier kinds
+    // ("FDIC certificate") names an identifier, not the register.
+    test("every register its text names is a spelling the registry input reads", async () => {
+      const tool = await registryTool(createContext());
+      const texts: string[] = [tool?.description ?? ""];
+      const collect = (node: unknown): void => {
+        if (Array.isArray(node)) {
+          for (const item of node) {
+            collect(item);
+          }
+          return;
+        }
+        if (typeof node !== "object" || node === null) {
+          return;
+        }
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "description" && typeof value === "string") {
+            texts.push(value);
+          } else {
+            collect(value);
+          }
+        }
+      };
+      collect(structuredClone(tool?.inputSchema));
+      const text = texts.join("\n");
+
+      const named: { label: string; slug: string }[] = [];
+      for (const handler of Object.values(BUSINESS_REGISTRY_DISPATCH)) {
+        const { identifierKinds } =
+          BUSINESS_REGISTRY_SEARCH_CAPABILITIES[handler.slug];
+        const labels = new Set([
+          handler.displayName,
+          ...handler.displayName
+            .split(" ")
+            .filter((word) => /^\p{Lu}[\p{Lu}\p{N}]+$/u.test(word)),
+        ]);
+        for (const label of labels) {
+          const mentions = text.matchAll(
+            new RegExp(
+              `(?<![\\p{L}\\p{N}-])${label.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}\\p{N}-])`,
+              "gu",
+            ),
+          );
+          for (const mention of mentions) {
+            const phrase =
+              /^[\p{L}\p{N}-]+ [\p{L}\p{N}-]+/u.exec(
+                text.slice(mention.index),
+              )?.[0] ?? label;
+            if (!identifierKinds.some((kind) => kind.startsWith(phrase))) {
+              named.push({ label, slug: handler.slug });
+            }
+          }
+        }
+      }
+      expect(named.map(({ label }) => label)).toContain("GLEIF");
+
+      // Which register a spelling names is the enum reader's answer; that the
+      // call takes it rather than refusing it is the tool's.
+      const read: { label: string; slug: string }[] = [];
+      for (const { label } of named) {
+        const reading = normalizeEnumValue(label, BUSINESS_REGISTRY_SLUGS);
+        const result = await handleMcpToolCall({
+          args: { registry: label, query: "27074358" },
+          context: createContext(),
+          toolName: "lookup_business_registry",
+        });
+        const payload = parseToolPayload(result);
+        const refused =
+          isRecord(payload) &&
+          isRecord(payload["error"]) &&
+          payload["error"]["code"] === "validation_error";
+        read.push({
+          label,
+          slug: reading.ok && !refused ? reading.value : "refused",
+        });
+      }
+      expect(read).toEqual(named);
     });
 
     test("allows a manual lookup outside the advertised home jurisdictions", async () => {

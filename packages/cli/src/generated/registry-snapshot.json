@@ -10698,18 +10698,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
