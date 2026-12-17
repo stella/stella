@@ -47,7 +47,6 @@ export type MarkdownSelection = {
   start: number;
   end: number;
   anchorRect: DOMRect;
-  boundaryRect: DOMRect;
   doc: Document;
   host: HTMLElement;
   clear: () => void;
@@ -278,44 +277,27 @@ export const MarkdownHybridEditor = ({
     const publish = () => {
       const range = model.selection.get()?.range;
       const caret = view.caretRect.get();
-      const win = doc.defaultView;
       if (
         model.isSelecting.get() ||
         model.selectionSource.get() !== "user" ||
         !range ||
         range.isEmpty ||
-        !caret ||
-        !win
+        !caret
       ) {
         selectionHandler.current?.(null);
         return;
       }
       const origin = view.overlayContainer.getBoundingClientRect();
-      const bounds = host.getBoundingClientRect();
-      const left = Math.max(0, bounds.left);
-      const top = Math.max(0, bounds.top);
-      const right = Math.min(win.innerWidth, bounds.right);
-      const bottom = Math.min(win.innerHeight, bounds.bottom);
       const anchorRect = new DOMRect(
         origin.left + caret.x,
         origin.top + caret.y,
         caret.width,
         caret.height,
       );
-      if (
-        anchorRect.bottom < top ||
-        anchorRect.top > bottom ||
-        right <= left ||
-        bottom <= top
-      ) {
-        selectionHandler.current?.(null);
-        return;
-      }
       selectionHandler.current?.({
         doc,
         host,
         anchorRect,
-        boundaryRect: new DOMRect(left, top, right - left, bottom - top),
         start: range.start,
         end: range.endExclusive,
         clear,

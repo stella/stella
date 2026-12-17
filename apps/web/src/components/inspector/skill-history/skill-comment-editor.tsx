@@ -14,6 +14,7 @@ import {
   SelectionCommentComposer,
 } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
+import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 import { detached } from "@/lib/detached";
 
 import { canCommentOnSkill } from "./skill-history.logic";
@@ -45,7 +46,9 @@ export const SkillCommentEditor = ({
   onSave,
 }: Props) => {
   const t = useTranslations();
-  const [selection, setSelection] = useState<MarkdownSelection | null>(null);
+  const [selection, setSelection] = useState<
+    (MarkdownSelection & { boundaryRect: DOMRect }) | null
+  >(null);
   const [draft, setDraft] = useState<Range | null>(null);
   const writable = revisionId !== null && canCommentOnSkill(role);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -56,6 +59,21 @@ export const SkillCommentEditor = ({
     markdown: editor.markdown,
     draft,
   });
+  const select = (next: MarkdownSelection | null) => {
+    if (next === null) {
+      setSelection(null);
+      return;
+    }
+    const geometry = selectionToolbarAnchor({
+      root: next.host,
+      range: { caretRect: next.anchorRect },
+    });
+    setSelection(
+      geometry === null
+        ? null
+        : { ...next, anchorRect: geometry.rect, boundaryRect: geometry.bounds },
+    );
+  };
   const doc = selection?.doc;
   const host = selection?.host;
   const clear = selection?.clear;
@@ -118,7 +136,7 @@ export const SkillCommentEditor = ({
         {...editor}
         readOnly
         highlights={highlights}
-        onRangeSelection={writable && !draft ? setSelection : undefined}
+        onRangeSelection={writable && !draft ? select : undefined}
       />
       {writable && selection && !draft && (
         <SelectionToolbar

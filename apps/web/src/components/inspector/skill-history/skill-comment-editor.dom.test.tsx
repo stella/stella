@@ -30,7 +30,6 @@ const SelectionEditor = (props: MarkdownHybridEditorProps) => {
           doc: document,
           host: event.currentTarget,
           anchorRect: new DOMRect(100, 100, 1, 18),
-          boundaryRect: new DOMRect(0, 0, 500, 500),
           clear: () => props.onRangeSelection?.(null),
         })
       }
@@ -89,7 +88,21 @@ const setup = (role: string) => {
     </IntlProvider>
   );
   const { rerender } = render(view([]));
-  const select = () => fireEvent.click(screen.getByText(markdown));
+  const select = (height = 500) => {
+    const host = screen.getByText(markdown);
+    for (
+      let node = host.parentElement;
+      node !== null;
+      node = node.parentElement
+    ) {
+      node.style.overflowX = "visible";
+      node.style.overflowY = "visible";
+    }
+    host.style.overflowX = "auto";
+    host.style.overflowY = "auto";
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 500, height);
+    fireEvent.click(host);
+  };
   const compose = () => {
     select();
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -191,4 +204,10 @@ test("a mismatched quote stays readable without attaching to unrelated words", a
   });
   expect(screen.getByText("Note")).toBeTruthy();
   expect(screen.getByText(markdown).dataset["ranges"]).toBe("[]");
+});
+
+test("a caret outside the skill scroll pane offers no toolbar", () => {
+  const { select } = setup("member");
+  select(80);
+  expect(screen.queryByRole("toolbar")).toBeNull();
 });

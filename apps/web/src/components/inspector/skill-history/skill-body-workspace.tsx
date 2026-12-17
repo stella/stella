@@ -264,8 +264,8 @@ export const SkillBodyWorkspace = ({
       />
     ) : (
       <MarkdownHybridEditor
-        {...editor}
         key={editorGeneration}
+        {...editor}
         readOnly={!canManage || !isProposable}
       />
     );

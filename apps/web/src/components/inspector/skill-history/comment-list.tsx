@@ -98,11 +98,12 @@ const CommentRow = ({
   const createdAt = new Date(comment.createdAt);
 
   return (
-    <li className="px-3 py-2">
+    <li
+      className={cn("px-3 py-2", comment.resolvedAt !== null && "opacity-60")}
+    >
       <SelectionCommentNote
         author={{ name: authorName(comment.authorId), image: null }}
         text={comment.body}
-        className={cn(comment.resolvedAt !== null && "opacity-60")}
         metadata={
           <time
             className="text-muted-foreground text-2xs"
