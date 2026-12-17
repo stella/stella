@@ -515,10 +515,8 @@ test("a jurisdiction has a provision key source exactly where some generation ma
       ),
     ];
     return Object.entries(CASE_LAW_INDEX_GROUP_CONTRACT_CHANGES).some(
-      ([group, { contract, fromGeneration }]) =>
-        groups.some((own) => own === group) &&
-        contract === "provision_keys_v1" &&
-        fromGeneration > lastBuilt,
+      ([group, { fromGeneration }]) =>
+        groups.some((own) => own === group) && fromGeneration > lastBuilt,
     );
   };
   for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
