@@ -28,7 +28,9 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { backfillEntrypoints } from "@/api/scripts/backfill-entrypoint";
 
@@ -76,39 +78,40 @@ await runScriptWithErrorOutput(async () => {
         sleep: Bun.sleep,
         step: async () =>
           await runtime.step(async ({ tx, size, cursor }) => {
-            const result = await tx.execute(sql`
-          WITH batch AS (
-            SELECT d.id
-            FROM case_law_decisions d
-            JOIN case_law_sources s ON s.id = d.source_id
-            WHERE s.adapter_key = ${adapterKey}
-              AND d.source_document_id IS NULL
-              AND ${sql.raw(expression)} IS NOT NULL
-              AND ${sql.raw(expression)} <> ''
-              ${cursor === null ? sql`` : sql`AND d.id > ${cursor}::uuid`}
-            ORDER BY d.id
-            LIMIT ${size}
-            FOR UPDATE OF d
-          )
-          UPDATE case_law_decisions d
-          SET source_document_id = ${sql.raw(expression)}
-          FROM batch
-          WHERE d.id = batch.id AND d.source_document_id IS NULL
-          RETURNING d.id
-        `);
-            const rows = executedRows(result);
-            const ids = rows
-              .map((row) => {
-                if (!isRecord(row) || typeof row["id"] !== "string") {
-                  return panic("Source identity batch returned an invalid row");
-                }
-                return row["id"];
-              })
-              .toSorted();
+            const ids = executedRows(
+              await tx.execute(sql`
+                SELECT d.id
+                FROM case_law_decisions d
+                JOIN case_law_sources s ON s.id = d.source_id
+                WHERE s.adapter_key = ${adapterKey}
+                  AND d.source_document_id IS NULL
+                  AND ${sql.raw(expression)} IS NOT NULL
+                  AND ${sql.raw(expression)} <> ''
+                  ${cursor === null ? sql`` : sql`AND d.id > ${cursor}::uuid`}
+                ORDER BY d.id
+                LIMIT ${size}
+              `),
+            ).map((row) =>
+              isRecord(row) && typeof row["id"] === "string"
+                ? brandPersistedCaseLawDecisionId(row["id"])
+                : panic("Source identity batch returned an invalid row"),
+            );
+            await lockCaseLawDecisionRows({ tx, decisionIds: ids });
+            const written = executedRows(
+              await tx.execute(sql`
+                UPDATE case_law_decisions
+                SET source_document_id = ${sql.raw(expression)}
+                WHERE id = ANY(string_to_array(${ids.join(",")}, ',')::uuid[])
+                  AND source_document_id IS NULL
+                  AND ${sql.raw(expression)} IS NOT NULL
+                  AND ${sql.raw(expression)} <> ''
+                RETURNING id
+              `),
+            );
             return {
               cursor: ids.at(-1) ?? cursor,
-              done: rows.length < size,
-              value: rows.length,
+              done: ids.length < size,
+              value: written.length,
             };
           }),
         onBatch: ({ value }) => {

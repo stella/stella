@@ -6,7 +6,7 @@
  * to completion, and the held upload landing afterwards.
  */
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -21,7 +21,16 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { reconcileCaseLawCorpusUploadIntents } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  enqueueStoredCaseLawCorpusKeyCleanupsTx,
+  reconcileCaseLawCorpusUploadIntents,
+  reserveCaseLawCorpusUploadIntents,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
+import {
+  CORPUS_UPLOAD_INTENT_LEASE_MS,
+  corpusUploadLeaseEndsMs,
+} from "@/api/lib/legal-search/corpus-upload-lease";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { courtListenerIngestFixture } from "@/api/tests/helpers/case-law-ingest-fixture";
 import {
@@ -236,5 +245,130 @@ if (!databaseUrl || !enabled) {
         }
       });
     });
+
+    for (const [clock, skewMs] of [
+      ["behind", -2 * CORPUS_UPLOAD_INTENT_LEASE_MS],
+      ["ahead", 2 * CORPUS_UPLOAD_INTENT_LEASE_MS],
+    ] as const) {
+      test(`a lease lasts as long for a writer whose clock is ${clock}`, async () => {
+        const trueClock = () => setSystemTime();
+        const live = (remainingMs: number | null) => {
+          expect(remainingMs).toBeGreaterThan(
+            CORPUS_UPLOAD_INTENT_LEASE_MS / 2,
+          );
+          expect(remainingMs).toBeLessThanOrEqual(
+            CORPUS_UPLOAD_INTENT_LEASE_MS,
+          );
+        };
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const fakeS3 = startFakeS3();
+          try {
+            await withRun(openClient, async (run) => {
+              const decisionId = createSafeId<"caseLawDecision">();
+              await run.scopedDb(async (tx) => {
+                await tx.insert(caseLawDecisions).values({
+                  id: decisionId,
+                  sourceId: run.sourceId,
+                  caseNumber: "4 As 1/2008",
+                  court: "Nejvyšší správní soud",
+                  country: "CZE",
+                  language: "cs",
+                });
+              });
+              /** This process's clock, off by the skew from the database's. */
+              const skewClock = async () => {
+                const [row] = await run.observe(
+                  async (tx) =>
+                    await tx
+                      .select({
+                        now: sql`clock_timestamp()`.mapWith(
+                          caseLawDecisions.createdAt,
+                        ),
+                      })
+                      .from(caseLawDecisions)
+                      .limit(1),
+                );
+                const { now } = row ?? panic("The run stores a decision");
+                setSystemTime(new Date(now.getTime() + skewMs));
+              };
+              const addressesOf = (text: string) => {
+                const { written } = planCorpusDocumentWrite({
+                  documentId: decisionId,
+                  jurisdiction: "CZE",
+                  text,
+                  sections: null,
+                  ast: null,
+                  stored: null,
+                });
+                return written ?? panic("A text has addresses");
+              };
+              const reserve = async (text: string) => {
+                const written = addressesOf(text);
+                const reserved = await reserveCaseLawCorpusUploadIntents({
+                  scopedDb: run.scopedDb,
+                  reservations: [
+                    {
+                      contentHash: written.contentHash,
+                      decisionId,
+                      written,
+                      packKey: null,
+                      origin: "transfer",
+                    },
+                  ],
+                });
+                return (
+                  reserved.unwrap().get(decisionId) ??
+                  panic("The decision has no answer")
+                );
+              };
+              const expectHeld = async () => {
+                const other = await reserve("The other writer's text.");
+                expect(other.type).toBe("busy");
+                live(other.type === "busy" ? other.leaseRemainingMs : null);
+                expect((await cleanUp(run)).claimed).toBe(0);
+              };
+
+              // Taken on the wrong clock, met on the right one and back.
+              await skewClock();
+              const first = await reserve("The first writer's text.");
+              expect(first.type).toBe("reserved");
+              // A lease taken now ends later than the first by what is gone.
+              const laterEndMs = corpusUploadLeaseEndsMs();
+              live(
+                first.type === "reserved"
+                  ? CORPUS_UPLOAD_INTENT_LEASE_MS -
+                      (laterEndMs - first.leaseEndsMs)
+                  : null,
+              );
+              trueClock();
+              await expectHeld();
+              await skewClock();
+              await expectHeld();
+
+              // Over by the database's clock is over for the wrong one too:
+              // the writer takes it, and cleanup only what it left behind.
+              await endEveryLease(run);
+              expect((await reserve("The other writer's text.")).type).toBe(
+                "reserved",
+              );
+              expect((await cleanUp(run)).claimed).toBe(1);
+
+              // What the wrong clock gives up is due at once on the right one.
+              await run.scopedDb(async (tx) => {
+                await enqueueStoredCaseLawCorpusKeyCleanupsTx({
+                  tx,
+                  stored: [{ decisionId, ...addressesOf("A stored text.") }],
+                });
+              });
+              trueClock();
+              expect((await cleanUp(run)).claimed).toBe(1);
+            });
+          } finally {
+            trueClock();
+            fakeS3.stop();
+          }
+        });
+      });
+    }
   });
 }

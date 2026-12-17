@@ -13,6 +13,7 @@ import {
   caseLawWalkCountryCondition,
   lockCaseLawBootstrapCandidateSources,
   lockCaseLawProjectionRepairIdentifiers,
+  lockFreeCaseLawDecisionRows,
   lockLegislationBootstrapCandidateSources,
 } from "@/api/lib/db/aggregate-lock";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
@@ -645,8 +646,12 @@ const bootstrapCaseLaw = async ({
     // A route mode set after the candidates were read and before the page
     // joined the fence: seed nothing, the next page reads the new modes.
     routingChanged: async () => !sameWalkScope(scope, await readScope()),
-    lockUnseededRows: async (unseededIds) =>
-      await tx
+    lockUnseededRows: async (unseededIds) => {
+      const free = await lockFreeCaseLawDecisionRows({
+        tx,
+        decisionIds: unseededIds,
+      });
+      return await tx
         .select({
           documentId: caseLawDecisions.id,
           sourceId: caseLawDecisions.sourceId,
@@ -670,7 +675,10 @@ const bootstrapCaseLaw = async ({
         .where(
           and(
             isNull(corpusIndexProjectionStates.entityId),
-            inArray(caseLawDecisions.id, unseededIds),
+            inArray(
+              caseLawDecisions.id,
+              unseededIds.filter((id) => free.has(id)),
+            ),
             // Re-checked on the locked row: a decision whose country left
             // the walk after the candidates were read is not seeded.
             caseLawWalkCountryCondition(caseLawDecisions.country, {
@@ -680,8 +688,8 @@ const bootstrapCaseLaw = async ({
           ),
         )
         .orderBy(asc(caseLawDecisions.id))
-        .limit(seedLimit)
-        .for("update", { of: caseLawDecisions, skipLocked: true }),
+        .limit(seedLimit);
+    },
     claimProjectionEpochs: async (entityIds) =>
       await setZeroCaseLawProjectionEpochs(tx, entityIds),
     buildDesiredStateValues: async ({

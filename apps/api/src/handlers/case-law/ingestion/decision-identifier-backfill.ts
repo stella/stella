@@ -60,7 +60,10 @@ import {
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import {
@@ -489,7 +492,8 @@ const readStoredIdentifierRows = (result: unknown): StoredIdentifierRow[] =>
 type DecisionRowsSqlOptions = {
   cursorId: string | null;
   batchSize: number;
-  lock: boolean;
+  /** Read only these decisions of the page. */
+  among?: readonly SafeId<"caseLawDecision">[];
   version: BackfillVersion;
 };
 
@@ -500,7 +504,7 @@ const courtListenerUsDecisionSql = sql`decision.source_id = (
 const decisionRowsSql = ({
   cursorId,
   batchSize,
-  lock,
+  among,
   version,
 }: DecisionRowsSqlOptions) => sql`
   SELECT decision.id::text AS id, decision.case_number AS "caseNumber",
@@ -516,9 +520,9 @@ const decisionRowsSql = ({
       : sql`TRUE`
   }
   ${cursorId === null ? sql`` : sql`AND decision.id > ${cursorId}::uuid`}
+  ${among === undefined ? sql`` : sql`AND decision.id = ANY(string_to_array(${among.join(",")}, ',')::uuid[])`}
   ORDER BY decision.id
   LIMIT ${batchSize}
-  ${lock ? sql`FOR NO KEY UPDATE OF decision` : sql``}
 `;
 
 type CitationCursor = Pick<
@@ -1051,18 +1055,12 @@ const projectDecisionPage = async (
   { batchSize, now }: BackfillPageOptions,
 ): Promise<DecisionIdentifierBackfillPageProgress> => {
   const { version } = checkpoint;
-  const rows = readDecisionRows(
-    await tx.execute(
-      decisionRowsSql({
-        cursorId: checkpoint.cursorId,
-        batchSize,
-        lock: true,
-        version,
-      }),
-    ),
+  const page = { cursorId: checkpoint.cursorId, batchSize, version };
+  const pageIds = readDecisionRows(await tx.execute(decisionRowsSql(page))).map(
+    ({ id }) => id,
   );
-  const last = rows.at(-1);
-  if (last === undefined) {
+  const lastId = pageIds.at(-1);
+  if (lastId === undefined) {
     const nextPhase = phaseAfterDecisions(version);
     await advanceDecisionIdentifierCheckpoint(tx, {
       version,
@@ -1075,6 +1073,15 @@ const projectDecisionPage = async (
       citationsScanned: checkpoint.citationsScanned,
     };
   }
+  await lockCaseLawDecisionRows({
+    tx,
+    decisionIds: pageIds,
+    strength: "no key update",
+  });
+  // What a writer that held one of them committed meanwhile is read here.
+  const rows = readDecisionRows(
+    await tx.execute(decisionRowsSql({ ...page, among: pageIds })),
+  );
   const projections = rows.flatMap((row) => {
     const identifiers = identifiersForStoredDecision(row);
     return identifiers === null ? [] : [{ row, identifiers }];
@@ -1083,12 +1090,12 @@ const projectDecisionPage = async (
   if (projections.length > 0) {
     // Attachment claims are readable as the ingestion role only (the held
     // attachments force row security), so the page runs as that role.
-    const pageIds = projections.map(({ row }) =>
+    const projectedIds = projections.map(({ row }) =>
       brandPersistedCaseLawDecisionId(row.id),
     );
     const { value: rewritten } = await writeDecisionResolution(
       tx,
-      pageIds,
+      projectedIds,
       async (pageTx) => {
         const ids = await asIngestionRole(
           pageTx,
@@ -1097,7 +1104,7 @@ const projectDecisionPage = async (
         );
         return {
           value: ids,
-          written: writtenDecisions(pageIds.map((id) => ({ id }))),
+          written: writtenDecisions(projectedIds.map((id) => ({ id }))),
         };
       },
       { countedInputs: "kept", holderReopen: "keep-links" },
@@ -1135,7 +1142,7 @@ const projectDecisionPage = async (
   const decisionsScanned = checkpoint.decisionsScanned + rows.length;
   await advanceDecisionIdentifierCheckpoint(tx, {
     version,
-    cursorId: last.id,
+    cursorId: lastId,
     decisionsScanned,
     repairs: repairs?.count ?? 0,
   });
@@ -1491,7 +1498,6 @@ const verifyDecisionPage = async (
       decisionRowsSql({
         cursorId: checkpoint.cursorId,
         batchSize,
-        lock: false,
         version,
       }),
     ),
@@ -2012,7 +2018,6 @@ const countExactMismatches = async (
             decisionRowsSql({
               cursorId: cursor,
               batchSize,
-              lock: false,
               version,
             }),
           ),

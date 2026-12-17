@@ -2,6 +2,7 @@ import { asc, gt, sql } from "drizzle-orm";
 
 import { caseLawDecisions } from "@/api/db/schema";
 import { readParsedInputStateBackfillEnvironment } from "@/api/env-parsed-input-state-backfill";
+import { lockCaseLawDecisionWalkPage } from "@/api/lib/db/aggregate-lock";
 import { deriveCaseLawParsedInputStateBatch } from "@/api/lib/db/transitions";
 import { SCHEDULER_BACKFILL_IDS } from "@/api/lib/scheduler/backfill-config";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
@@ -35,7 +36,10 @@ export const createCaseLawParsedInputStateBackfill = ({
       },
       batch: async ({ tx, cursor, size, runId, signal }) => {
         const page = await tx
-          .select({ id: caseLawDecisions.id })
+          .select({
+            id: caseLawDecisions.id,
+            state: caseLawDecisions.parsedInputState,
+          })
           .from(caseLawDecisions)
           .where(
             cursor === null
@@ -44,15 +48,27 @@ export const createCaseLawParsedInputStateBackfill = ({
           )
           .orderBy(asc(caseLawDecisions.id))
           .limit(size);
-        const last = page.at(-1);
-        if (last === undefined) {
+        if (page.length === 0) {
           return { cursor: null, done: true, value: 0 };
         }
         // An abort during the page read must not derive one more batch.
         signal.throwIfAborted();
+        const underived = ({ state }: (typeof page)[number]) => state === null;
+        const locked = await lockCaseLawDecisionWalkPage({
+          tx,
+          page,
+          writes: underived,
+        });
+        const walked = locked.type === "held" ? [] : locked.rows;
+        const last = walked.at(-1);
+        // Another writer holds the first row to derive: the next run asks for
+        // the same page again.
+        if (last === undefined) {
+          return { cursor, done: false, value: 0 };
+        }
         const updated = await deriveCaseLawParsedInputStateBatch({
           tx,
-          ids: page.map(({ id }) => id),
+          ids: walked.filter(underived).map(({ id }) => id),
           recordTransitionAuditEvent: async (count) => {
             await recordSystemAudit(
               tx,

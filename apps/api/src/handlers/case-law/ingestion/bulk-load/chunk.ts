@@ -2,26 +2,22 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
-import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
-import type { DecisionJudgeInput } from "@stll/case-law-ingestion-core/ingestion-types";
-import { SHARED_TEXT_RULE_IDS } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  type CaseLawBulkLoadExceptionKind,
   caseLawDecisionIdentifiers,
   caseLawDecisionSourceIdentities,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { generationRefusalOf } from "@/api/handlers/case-law/ingestion/bulk-load/admission";
 import {
-  type BulkLoadDecisionException,
-  type BulkLoadShardKey,
-  type BulkLoadShardProgress,
-  claimBulkLoadChunkTx,
-  recordBulkLoadChunkTx,
+  commitBulkChunk,
+  type LoadedBulkChunk,
+} from "@/api/handlers/case-law/ingestion/bulk-load/chunk-gate";
+import type {
+  BulkLoadDecisionException,
+  BulkLoadShardKey,
 } from "@/api/handlers/case-law/ingestion/bulk-load/ledger";
 import {
   type BulkChunkRecord,
@@ -32,6 +28,10 @@ import {
   bulkRawPackMember,
   RAW_PACK_MEMBER_KIND,
 } from "@/api/handlers/case-law/ingestion/bulk-load/raw-member";
+import {
+  BULK_RECORD_WRITES,
+  type BulkRecordWrites,
+} from "@/api/handlers/case-law/ingestion/bulk-load/record-writes";
 import { BulkLoadRefusedError } from "@/api/handlers/case-law/ingestion/bulk-load/refusal";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { bulkPackMemberBytes } from "@/api/handlers/case-law/ingestion/bulk-transform/shard-reader";
@@ -46,12 +46,9 @@ import {
   allocateSourceObservationOrder,
   BULK_LOAD_OBSERVATION,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
+import { replaceJudgesOfDecisions } from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import {
-  type ExclusiveCitationGraphTransaction,
-  runExclusiveCitationGraphTransaction,
-} from "@/api/lib/case-law/citation-graph-transaction";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   CITATION_MODE,
   citationModeOf,
@@ -61,8 +58,6 @@ import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { storedCorpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
-import { refuseWholeCorpusGenerationUpsertsTx } from "@/api/lib/legal-search/corpus-index-projected-generations";
-import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   type FramedCorpusStageEntry,
@@ -80,53 +75,15 @@ import { LIMITS } from "@/api/lib/limits";
 /** Identifier rows inserted per statement: 5 columns, far under the parameter bound. */
 const IDENTIFIER_INSERT_BATCH = 2000;
 
-/** A judge as a decision record names one: the online observation's shape. */
-const DECISION_JUDGE = v.union([
-  v.strictObject({
-    role: v.picklist(DECISION_JUDGE_ROLES),
-    nameAsPrinted: v.string(),
-  }),
-  v.strictObject({
-    role: v.picklist(DECISION_JUDGE_ROLES),
-    czechDeclinedName: v.string(),
-  }),
-]) satisfies v.GenericSchema<unknown, DecisionJudgeInput>;
-
-/**
- * The fields the contract carries loosely, read as the columns and owners
- * the loader hands them to take them.
- */
-const RECORD_WRITES = v.looseObject({
-  identifierRows: v.array(
-    v.strictObject({
-      type: v.picklist(Object.values(DECISION_IDENTIFIER_TYPES)),
-      value: v.string(),
-      normalizedValue: v.string(),
-    }),
-  ),
-  extractionWarnings: v.optional(extractionWarningsSchema),
-  judges: v.optional(v.array(DECISION_JUDGE), []),
-  parseProof: v.looseObject({
-    sharedTextRuleEvidence: v.optional(
-      v.nullable(
-        v.record(
-          v.picklist(SHARED_TEXT_RULE_IDS),
-          v.picklist(["present", "absent", "unknown"]),
-        ),
-      ),
-    ),
-  }),
-});
-
 /** One decision of a chunk, ready for its pack and its row. */
-type PreparedBulkDecision = {
+export type PreparedBulkDecision = {
   line: number;
   record: BulkDecisionRecord;
   /** The row's id, which its upload reservation is taken under. */
   decisionId: SafeId<"caseLawDecision">;
   /** Its payload decoded, as the settled writer takes it beside the pack. */
   payload: CorpusPayloadColumns;
-  writes: v.InferOutput<typeof RECORD_WRITES>;
+  writes: BulkRecordWrites;
   /** Its pack's members: text, sections, ast and its raw envelope. */
   framed: FramedCorpusStageEntry;
 };
@@ -229,7 +186,7 @@ export const prepareBulkChunk = async ({
   const decisions: PreparedBulkDecision[] = [];
   for (const { line, record } of records) {
     const decisionId = createSafeId<"caseLawDecision">();
-    const writes = v.safeParse(RECORD_WRITES, record);
+    const writes = v.safeParse(BULK_RECORD_WRITES, record);
     if (!writes.success) {
       return Result.err(
         refused(
@@ -383,59 +340,46 @@ const writeDependentsTx = async (
   for (const batch of chunkItems(identifiers, IDENTIFIER_INSERT_BATCH)) {
     await tx.insert(caseLawDecisionIdentifiers).values(batch);
   }
-  for (const {
-    decisionId,
-    writes: { judges },
-  } of decisions) {
-    if (judges.length > 0) {
-      // db-await-in-loop: the judge owner keys each decision's judges against its court's roster.
-      await replaceDecisionJudges(tx, { decisionId, judges });
-    }
-  }
+  await replaceJudgesOfDecisions(
+    tx,
+    decisions.flatMap(({ decisionId, writes: { judges } }) =>
+      judges === undefined || judges.length === 0
+        ? []
+        : [{ decisionId, judges }],
+    ),
+  );
 };
 
-/** What a committed chunk wrote, and how long it held the graph. */
-export type LoadedBulkChunk = {
-  progress: BulkLoadShardProgress;
-  inserted: number;
-  /** In line order: the pre-check's and the writer's. */
-  exceptions: BulkLoadDecisionException[];
-  timings: {
-    stageMs: number;
-    gateWaitMs: number;
-    gateHoldMs: number;
-    phases: {
-      observationOrderMs: number;
-      claimMs: number;
-      projectionLockMs: number;
-      generationRefusalMs: number;
-      precheckMs: number;
-      writeMs: number;
-      /** Included in writeMs. */
-      dependentsMs: number;
-      recordMs: number;
-      commitMs: number;
-    };
-  };
+/** The observation a chunk writes its decisions under. */
+type BulkChunkObservation = {
+  sourceId: SafeId<"caseLawSource">;
+  order: bigint;
+  observedAt: Date;
 };
 
-const rowOf = (
-  decision: PreparedBulkDecision,
-  landed: LandedStage,
-  observation: {
-    sourceId: SafeId<"caseLawSource">;
-    order: bigint;
-    observedAt: Date;
-  },
-): SettledDecisionRow => {
+/** Where a staged decision's raw envelope landed. */
+export const stagedRawAddress = ({ locations }: LandedStage): string =>
+  formatCorpusLocation(
+    locations[RAW_PACK_MEMBER_KIND] ??
+      // A prepared chunk stages every decision's raw envelope with its pack.
+      panic("A decision was staged without its raw envelope"),
+  );
+
+/**
+ * A decision as the settled writers take it, under its decision id: all but
+ * where its document lives.
+ */
+export const settledRowOf = (
+  decision: Pick<
+    PreparedBulkDecision,
+    "record" | "decisionId" | "payload" | "writes"
+  >,
+  sourceRawS3Key: string,
+  observation: BulkChunkObservation,
+): Omit<SettledDecisionRow, "corpus"> => {
   const { record, decisionId, payload, writes } = decision;
   // Derived by the writer from the reference, never taken from the record.
   const { citationKey: _key, docketFamilyKey: _family, ...row } = record.row;
-  const sourceRawS3Key = formatCorpusLocation(
-    landed.locations[RAW_PACK_MEMBER_KIND] ??
-      // A prepared chunk stages every decision's raw envelope with its pack.
-      panic(`Decision ${decisionId} was staged without its raw envelope`),
-  );
   return {
     row: {
       ...row,
@@ -451,11 +395,11 @@ const rowOf = (
         : { extractionWarnings: writes.extractionWarnings }),
     },
     payload,
-    corpus: { type: "staged", staged: landed.write },
     proof: parseProofOf({
       sourceHash: record.row.sourceHash,
       sourceHashVersion: record.row.sourceHashVersion,
       sourceRawS3Key,
+      sharedTextRuleVersions: record.parseProof.sharedTextRuleVersions,
       sharedTextRuleEvidence: writes.parseProof.sharedTextRuleEvidence,
     }),
   };
@@ -508,10 +452,15 @@ export type BulkLoadLog = (
  * commits, so the ledger never holds such a record the log does not explain;
  * a chunk tried again names it again, under the same line.
  */
-const logOverlongRecords = (
+export const logOverlongRecords = (
   log: BulkLoadLog,
   shardId: string,
-  exceptions: BulkPrecheck["exceptions"],
+  exceptions: readonly (
+    | Extract<BulkPrecheck["exceptions"][number], { kind: "field-overlong" }>
+    | {
+        kind: Exclude<CaseLawBulkLoadExceptionKind, "field-overlong">;
+      }
+  )[],
 ): void => {
   for (const exception of exceptions) {
     if (exception.kind !== "field-overlong") {
@@ -527,7 +476,8 @@ const logOverlongRecords = (
   }
 };
 
-type LoadBulkChunkOptions = {
+/** What loading one chunk takes, whatever the load does with its decisions. */
+export type LoadBulkChunkOptions = {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   key: BulkLoadShardKey;
@@ -549,13 +499,10 @@ type LoadBulkChunkOptions = {
  * payload that did not land refuses the chunk (`payloads-unstaged`): its
  * reservations lapse to cleanup and the next attempt stages again.
  *
- * Then one exclusive graph transaction, in the gate's lock order: the
- * ledger claim (`ledger-moved` when another load moved the shard), the
- * source's projection lock, the whole-generation check, the pre-check again
- * (what it now holds off is an exception), the settled insert with its
- * dependents, and the ledger move with every exception. Any refusal aborts
- * the transaction whole: nothing of the chunk commits but all of it. A
- * reservation cleanup took before the write is `payloads-unstaged` too.
+ * Then one exclusive graph transaction (`commitBulkChunk`): the pre-check
+ * again (what it now holds off is an exception) and the settled insert with
+ * its dependents. A reservation cleanup took before the write is
+ * `payloads-unstaged` too.
  *
  * A refused chunk's reservations stay active until their lease ends, under
  * the decision ids its preparation drew: the next attempt prepares the
@@ -602,6 +549,7 @@ export const loadBulkChunk = async ({
   const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks,
+    rows: { type: "new" },
     entries,
     ...(signal === undefined ? {} : { signal }),
   });
@@ -614,7 +562,7 @@ export const loadBulkChunk = async ({
           decisions: entries.length - staged.size,
         },
         message: `${entries.length - staged.size} of the chunk's ${entries.length} payloads did not land in a pack`,
-        packFailures,
+        failures: packFailures,
       }),
     );
   }
@@ -629,137 +577,84 @@ export const loadBulkChunk = async ({
   const byLine = new Map(
     chunk.decisions.map((decision) => [decision.line, decision]),
   );
-  const gateAsked = clock();
-  const committed = await Result.tryPromise({
-    try: async () =>
-      await runExclusiveCitationGraphTransaction(
-        scopedDb,
-        async (tx: ExclusiveCitationGraphTransaction<Transaction>) => {
-          const gateHeld = clock();
-          await claimBulkLoadChunkTx(tx, { key, fromRecord: chunk.fromRecord });
-          const claimed = clock();
-          const projectionLock = await lockActiveCorpusProjectionSourceByIdTx(
-            tx,
-            { family: "case_law", sourceId },
+  return await commitBulkChunk({
+    scopedDb,
+    key,
+    jurisdiction,
+    fromRecord: chunk.fromRecord,
+    toRecord: chunk.toRecord,
+    outside: { stageMs, observationOrderMs },
+    clock,
+    work: async (tx, projectionLock, entered) => {
+      const inside = await precheckBulkChunkTx(tx, {
+        sourceId,
+        adapterKey,
+        jurisdiction,
+        records,
+      });
+      const prechecked = clock();
+      if (inside.isErr()) {
+        return abortTransaction(inside.error);
+      }
+      logOverlongRecords(log, key.shardId, inside.value.exceptions);
+      const writing = inside.value.loadable.map(({ line }) => {
+        const decision =
+          byLine.get(line) ?? panic("A loadable line is the chunk's");
+        const landed = staged.get(decision.decisionId);
+        if (landed === undefined) {
+          // Held off outside the gate, free inside it: staged next attempt.
+          return abortTransaction(
+            refused(
+              { type: "payloads-unstaged", decisions: 1 },
+              `Line ${line} became loadable after its chunk was staged`,
+            ),
           );
-          const projectionLocked = clock();
-          await refuseWholeCorpusGenerationUpsertsTx(
-            tx,
-            "case_law",
-            jurisdiction,
-          );
-          const generationChecked = clock();
-          const inside = await precheckBulkChunkTx(tx, {
+        }
+        return {
+          ...settledRowOf(decision, stagedRawAddress(landed), observation),
+          corpus: { type: "staged" as const, staged: landed.write },
+        };
+      });
+      const byId = new Map(
+        chunk.decisions.map((decision) => [decision.decisionId, decision]),
+      );
+      let dependentsMs = 0;
+      const writeStarted = clock();
+      const written = await writeSettledDecisions({
+        tx,
+        sourceId,
+        projectionLock,
+        rows: writing,
+        mode,
+        dependents: async (dependentsTx, inserted) => {
+          const dependentsStarted = clock();
+          await writeDependentsTx(
+            dependentsTx,
             sourceId,
-            adapterKey,
-            jurisdiction,
-            records,
-          });
-          const prechecked = clock();
-          if (inside.isErr()) {
-            return abortTransaction(inside.error);
-          }
-          logOverlongRecords(log, key.shardId, inside.value.exceptions);
-          const writing = inside.value.loadable.map(({ line }) => {
-            const decision =
-              byLine.get(line) ?? panic("A loadable line is the chunk's");
-            const landed = staged.get(decision.decisionId);
-            if (landed === undefined) {
-              // Held off outside the gate, free inside it: staged next attempt.
-              return abortTransaction(
-                refused(
-                  { type: "payloads-unstaged", decisions: 1 },
-                  `Line ${line} became loadable after its chunk was staged`,
-                ),
-              );
-            }
-            return rowOf(decision, landed, observation);
-          });
-          const byId = new Map(
-            chunk.decisions.map((decision) => [decision.decisionId, decision]),
+            inserted.map(
+              (id) => byId.get(id) ?? panic("An inserted row is the chunk's"),
+            ),
           );
-          let dependentsMs = 0;
-          const writeStarted = clock();
-          const written = await writeSettledDecisions({
-            tx,
-            sourceId,
-            projectionLock,
-            rows: writing,
-            mode,
-            dependents: async (dependentsTx, inserted) => {
-              const dependentsStarted = clock();
-              await writeDependentsTx(
-                dependentsTx,
-                sourceId,
-                inserted.map(
-                  (id) =>
-                    byId.get(id) ?? panic("An inserted row is the chunk's"),
-                ),
-              );
-              dependentsMs += clock() - dependentsStarted;
-            },
-            ...(signal === undefined ? {} : { signal }),
-          });
-          const writeMs = clock() - writeStarted;
-          const declined = declinedExceptions(byId, written.declined);
-          if (declined.isErr()) {
-            return abortTransaction(declined.error);
-          }
-          const exceptions = [
-            ...inside.value.exceptions,
-            ...declined.value,
-          ].toSorted((left, right) => left.line - right.line);
-          const recordStarted = clock();
-          const progress = await recordBulkLoadChunkTx(tx, {
-            key,
-            fromRecord: chunk.fromRecord,
-            toRecord: chunk.toRecord,
-            inserted: written.inserted.length,
-            exceptions,
-          });
-          const recorded = clock();
-          return {
-            progress,
-            inserted: written.inserted.length,
-            exceptions,
-            gateHeld,
-            phases: {
-              observationOrderMs,
-              claimMs: claimed - gateHeld,
-              projectionLockMs: projectionLocked - claimed,
-              generationRefusalMs: generationChecked - projectionLocked,
-              precheckMs: prechecked - generationChecked,
-              writeMs,
-              dependentsMs,
-              recordMs: recorded - recordStarted,
-            },
-            commitStarted: recorded,
-          };
+          dependentsMs += clock() - dependentsStarted;
         },
-      ),
-    catch: (cause: unknown) => cause,
-  });
-  if (committed.isErr()) {
-    const cause = committed.error;
-    if (BulkLoadRefusedError.is(cause)) {
-      return Result.err(cause);
-    }
-    const refusal = generationRefusalOf(cause);
-    if (refusal !== null) {
-      return Result.err(refusal);
-    }
-    // No refusal: the database or a store failed the chunk. Stop the load loudly.
-    return panic("A bulk load chunk failed to run", cause);
-  }
-  const committedAt = clock();
-  const { gateHeld, phases, commitStarted, ...loaded } = committed.value;
-  return Result.ok({
-    ...loaded,
-    timings: {
-      stageMs,
-      gateWaitMs: gateHeld - gateAsked,
-      gateHoldMs: committedAt - gateHeld,
-      phases: { ...phases, commitMs: committedAt - commitStarted },
+        ...(signal === undefined ? {} : { signal }),
+      });
+      const writeMs = clock() - writeStarted;
+      const declined = declinedExceptions(byId, written.declined);
+      if (declined.isErr()) {
+        return abortTransaction(declined.error);
+      }
+      return {
+        counts: {
+          inserted: written.inserted.length,
+          replaced: 0,
+          unchanged: 0,
+        },
+        exceptions: [...inside.value.exceptions, ...declined.value].toSorted(
+          (left, right) => left.line - right.line,
+        ),
+        phases: { precheckMs: prechecked - entered, writeMs, dependentsMs },
+      };
     },
   });
 };

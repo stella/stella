@@ -5,10 +5,19 @@
  *   --extract-prefix operator-output/<extract prefix>/
  *   --output-prefix operator-output/us-case-law/transform/
  *   --part <part> --source-id <uuid> [--dry-run|--apply]
+ *   [--writes insert|replace]
  *   [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]
  *
+ * `--writes insert` (the default) loads the part's new decisions and leaves
+ * every stored one alone. `--writes replace` writes over the stored decisions
+ * whose content differs from the part's or which an older parser read, under
+ * their own ids and slugs, and inserts nothing; it needs a transform run no
+ * load has opened.
+ *
  * A dry run (the default) checks the part is complete and admitted, and
- * surveys what a load would write; it writes nothing. `--apply` loads the
+ * surveys what a load would write; it writes nothing. For a replacement it
+ * counts the decisions by what would change: `textChanged`, `structureOnly`,
+ * `parserVersionOnly`, `unchanged` and `held`. `--apply` loads the
  * part chunk by chunk under the shared load governor, holding the case-law
  * maintenance lane for one chunk at a time; a stopped load names why, and
  * running it again resumes from the ledger. Every committed chunk logs
@@ -22,6 +31,7 @@ import { Temporal } from "@stll/time";
 
 import { resolveMaintenanceDatabase } from "@/api/db-url";
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import { CASE_LAW_BULK_LOAD_WRITES } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
@@ -40,17 +50,16 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { assertCaseLawBulkLoadRunHeld } from "@/api/lib/db/case-law-bulk-load-run";
 import { createRdsFreeStorageReader } from "@/api/lib/db/ebs-balance-reader";
-import {
-  CORPUS_UPLOAD_INTENT_LEASE_MS,
-  CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
-} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { CORPUS_UPLOAD_TRANSFER_MARGIN_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/corpus-upload-lease";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawSourceId } from "@/api/lib/safe-id-boundaries";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import {
   flagInteger,
   flagUuid,
+  optionalFlagValue,
   readApplyFlag,
   rejectUnknownFlags,
   requiredFlagValue,
@@ -59,7 +68,7 @@ import {
 import { openBoundedDatabaseObserver } from "../db/online-index-observer";
 
 const USAGE =
-  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
+  "load-bulk-case-law-part.js --bucket <bucket> --extract-prefix <prefix/> --output-prefix <prefix/> --part <part> --source-id <uuid> [--dry-run|--apply] [--writes insert|replace] [--chunk 500] [--chunk-floor 25] [--attempts 5] [--target-gate-hold-ms 1000]";
 rejectUnknownFlags({
   known: [
     "bucket",
@@ -67,6 +76,7 @@ rejectUnknownFlags({
     "output-prefix",
     "part",
     "source-id",
+    "writes",
     "chunk",
     "chunk-floor",
     "attempts",
@@ -87,6 +97,14 @@ const sourceId = brandPersistedCaseLawSourceId(
   flagUuid({ name: "source-id", usage: USAGE }) ??
     panic(`--source-id is required. ${USAGE}`),
 );
+const statedWrites = optionalFlagValue({
+  fallback: "insert",
+  name: "writes",
+  usage: USAGE,
+});
+const writes =
+  CASE_LAW_BULK_LOAD_WRITES.find((known) => known === statedWrites) ??
+  panic(`--writes is insert or replace, not ${statedWrites}. ${USAGE}`);
 const initial = flagInteger({ name: "chunk", fallback: 500, usage: USAGE });
 const floor = flagInteger({ name: "chunk-floor", fallback: 25, usage: USAGE });
 const attempts = flagInteger({ name: "attempts", fallback: 5, usage: USAGE });
@@ -169,6 +187,7 @@ await runScriptWithErrorOutput(async () => {
     adapterKey: courtListenerImport.key,
     jurisdiction: courtListenerImport.country,
     mode: corpusStorageMode(),
+    writes,
     read: reads.ingestionDb,
     write: async (work) => {
       const mark = runMark ?? panic("A dry run writes nothing");
@@ -239,6 +258,8 @@ await runScriptWithErrorOutput(async () => {
   } finally {
     await lane.close();
   }
-  console.info(JSON.stringify({ mode: apply ? "apply" : "dry-run", outcome }));
+  console.info(
+    JSON.stringify({ mode: apply ? "apply" : "dry-run", writes, outcome }),
+  );
   process.exit(outcome.type === "stopped" ? 2 : 0);
 });
