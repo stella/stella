@@ -817,7 +817,7 @@
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {
-      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Attraverso stella viene inviato al provider AI della tua organizzazione solo il testo, non l’audio; stella non lo conserva.",
+      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "title": "Pulisci con l’AI"
     },

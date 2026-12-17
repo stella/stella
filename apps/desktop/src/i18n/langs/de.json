@@ -817,7 +817,7 @@
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
-      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Nur der Text, nicht der Ton, wird über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert ihn nicht.",
+      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten"
     },

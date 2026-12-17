@@ -817,7 +817,7 @@
       "title": "Formátovať právne citácie"
     },
     "cleanup": {
-      "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu. Cez aplikáciu stella sa poskytovateľovi AI vašej organizácie odošle len text, nie zvuk; stella ho neukladá.",
+      "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu. Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
       "descriptionCloud": "stella AI navyše opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "title": "Upraviť pomocou AI"
     },

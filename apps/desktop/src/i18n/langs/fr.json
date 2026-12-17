@@ -817,7 +817,7 @@
       "title": "Mettre en forme les citations juridiques"
     },
     "cleanup": {
-      "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail. Seul le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
+      "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail. Le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous ; stella ne le conserve pas.",
       "descriptionCloud": "stella AI corrige aussi les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "title": "Corriger avec l’IA"
     },

@@ -817,7 +817,7 @@
       "title": "Formatuj odesłania do przepisów"
     },
     "cleanup": {
-      "description": "Poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail. Za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji trafia tylko tekst, nie dźwięk; stella go nie zapisuje.",
+      "description": "Poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail. Tekst, nie dźwięk, trafia za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji, razem z własnymi słowami, instrukcjami i tym, co udostępniasz poniżej; stella tego nie zapisuje.",
       "descriptionCloud": "stella AI dodatkowo poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail.",
       "title": "Popraw za pomocą AI"
     },
