@@ -88,7 +88,7 @@ test("the member directory renders while the group request is still pending", as
     const members = router.createRoute({
       getParentRoute: () => organization,
       path: "members",
-      loader: () => loadOrganizationMembers(client, user),
+      loader: async () => await loadOrganizationMembers(client, user),
       component: MembersPage,
     });
     const app = router.createRouter({

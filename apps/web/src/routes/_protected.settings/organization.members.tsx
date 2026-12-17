@@ -17,8 +17,8 @@ export const Route = createFileRoute(
       to: "/settings/organization/members",
     }),
   },
-  loader: ({ context }) =>
-    loadOrganizationMembers(context.queryClient, context.user),
+  loader: async ({ context }) =>
+    await loadOrganizationMembers(context.queryClient, context.user),
   component: MembersPage,
   pendingComponent: MembersPending,
   head: () => ({ meta: [{ title: pageTitle("common.members") }] }),
