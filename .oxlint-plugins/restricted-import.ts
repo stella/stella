@@ -96,7 +96,7 @@ type RestrictedImportEntry = {
 };
 
 const BARE_PACKAGE_NEEDLES = new WeakMap<
-  ModuleMatcher & ((id: string) => boolean),
+  Exclude<ModuleMatcher, string>,
   string
 >();
 
@@ -953,8 +953,12 @@ const exportOfJsxMember = (
 const MODULE_LOADING = { static: "static", dynamic: "dynamic" } as const;
 type ModuleLoading = (typeof MODULE_LOADING)[keyof typeof MODULE_LOADING];
 
-const moduleIn = (entry: RestrictedImportEntry, moduleId: string): boolean =>
-  entry.modules.some((matcher) => moduleMatches(matcher, moduleId));
+const moduleIn = (
+  entry: RestrictedImportEntry,
+  moduleId: string,
+  source: string | null,
+): boolean =>
+  entry.modules.some((matcher) => moduleMatches(matcher, moduleId, source));
 
 const isTypeOnlyDeclaration = (node: AstNode): boolean => {
   const kind = node.importKind ?? node.exportKind;
@@ -1080,7 +1084,7 @@ export const restrictedImportVisitors = (
         restriction.type === "exports" &&
         restriction.hit === hit &&
         restriction.names.has(resolved.imported) &&
-        moduleIn(entry, resolved.moduleId)
+        moduleIn(entry, resolved.moduleId, null)
       ) {
         report(node, entry, resolved.imported);
       }
@@ -1098,7 +1102,7 @@ export const restrictedImportVisitors = (
       const { restriction } = entry;
       if (
         restriction.type === "module" &&
-        moduleIn(entry, moduleId) &&
+        moduleIn(entry, moduleId, source) &&
         (loading === MODULE_LOADING.static ||
           restriction.dynamicImports !== DYNAMIC_IMPORTS.allowed)
       ) {
@@ -1111,7 +1115,8 @@ export const restrictedImportVisitors = (
     const moduleId = canonical(context, source);
     return active.filter(
       (entry) =>
-        entry.restriction.type === "exports" && moduleIn(entry, moduleId),
+        entry.restriction.type === "exports" &&
+        moduleIn(entry, moduleId, source),
     );
   };
 
@@ -1120,7 +1125,7 @@ export const restrictedImportVisitors = (
     return active.every(
       (entry) =>
         entry.restriction.type !== "module" ||
-        !moduleIn(entry, moduleId) ||
+        !moduleIn(entry, moduleId, source) ||
         entry.restriction.typeOnlyImports === TYPE_ONLY_IMPORTS.allowed,
     );
   };
