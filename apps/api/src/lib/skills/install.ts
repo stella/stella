@@ -512,7 +512,7 @@ export const installSkill = async (props: InstallSkillProps) => {
 
           await rewriteSkillCitations(innerTx, {
             organizationId: session.activeOrganizationId,
-            skillId: row.id,
+            skillId: id,
             prepared,
             operation: "create",
           });

@@ -16,7 +16,10 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
-import { visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
+import {
+  mayEditSkillQuery,
+  visibleSkillTier,
+} from "@/api/lib/agent-skills/skill-tier";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
@@ -243,6 +246,7 @@ test.each(SKILL_TIERS)(
       const match = eq(agentSkills.id, skillId);
       const [skill] = await tx
         .select({
+          canEdit: mayEditSkillQuery(reviewer.memberRole),
           databaseTier: visibleSkillTier,
           scope: agentSkills.scope,
           origin: agentSkills.origin,
@@ -256,6 +260,7 @@ test.each(SKILL_TIERS)(
         throw new TypeError("Expected the group to see the skill");
       }
       expect(skill.databaseTier).toBe(tier);
+      expect(skill.canEdit).toBe(tier !== "view");
       expect(
         canReadActiveSkillBody({ ...skill, ...reviewer, enabled: true }),
       ).toBe(true);

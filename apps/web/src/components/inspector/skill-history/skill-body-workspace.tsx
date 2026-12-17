@@ -10,6 +10,7 @@ import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.log
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
+import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import {
@@ -132,6 +133,9 @@ export const SkillBodyWorkspace = ({
   const detail = useQuery(skillDetailOptions(organizationId, user.id, skillId));
   const detailView = queryView(detail);
   useQueryViewError(detailView, "SkillBodyWorkspace:query");
+  const role = useQuery(roleOptions);
+  const roleView = queryView(role);
+  useQueryViewError(roleView, "SkillBodyWorkspace:query-2");
   const organization = useQuery(organizationOptions(organizationId));
   const organizationView = queryView(organization);
   useQueryViewError(organizationView, "SkillBodyWorkspace:query-3");
@@ -271,6 +275,7 @@ export const SkillBodyWorkspace = ({
   return (
     <>
       <QueryViewFeedback view={detailView} />
+      <QueryViewFeedback view={roleView} />
       <QueryViewFeedback view={organizationView} />
       <QueryViewFeedback view={revisionsView} />
       <QueryViewFeedback view={proposalsView} />

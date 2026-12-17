@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { SETTING_USER_ID } from "@/api/db/rls";
 import { agentSkills } from "@/api/db/schema";
 import type { agentSkillGrants, SkillTier } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -115,6 +116,17 @@ export const skillTier = (
     hasMemberPermission(memberRole, { agentSkill: ["delete"] })
     ? "admin"
     : "edit";
+};
+
+/** SQL equivalent of mayEditSkill for rows already visible through skill RLS. */
+export const mayEditSkillQuery = (memberRole: AuthorizedMemberRole) => {
+  if (!hasMemberPermission(memberRole, { agentSkill: ["update"] })) {
+    return sql<boolean>`false`;
+  }
+  return sql<boolean>`CASE WHEN ${agentSkills.scope} = 'private' THEN
+    ${agentSkills.userId} = (SELECT current_setting(${SETTING_USER_ID}, true))
+    AND (${agentSkills.boundClientId} IS NULL OR ${isManagementRole(roleForDisplay(memberRole))})
+    ELSE agent_skill_has_tier(${agentSkills.organizationId}, ${agentSkills.id}, 'edit') END`;
 };
 
 export const mayEditSkill = (options: Projected): boolean => {

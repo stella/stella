@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
+import { abortTransaction } from "@/api/db/safe-db";
 import {
   agentSkillGrants as grants,
   agentSkills,
@@ -75,7 +76,7 @@ const skillAdmin = async (
     )
     .limit(1);
   if (!skill) {
-    throw missing();
+    abortTransaction(missing());
   }
   return skillTier({ ...caller, skill }) === "admin";
 };
@@ -96,7 +97,7 @@ const requireGroup = async (
     )
     .limit(1);
   if (!group) {
-    throw missing();
+    abortTransaction(missing());
   }
 };
 
@@ -121,10 +122,10 @@ export const listSkillAccess = async (
     filter = or(eq(grants.skillId, skillId), isNull(grants.skillId));
   } else {
     if (!manager(caller)) {
-      throw forbidden();
+      abortTransaction(forbidden());
     }
     if (groupId === undefined) {
-      throw missing();
+      abortTransaction(missing());
     }
     await requireGroup(tx, caller, groupId);
     canAdmin = true;
@@ -153,11 +154,13 @@ export const listSkillAccess = async (
       !after ||
       after.includes("\0"))
   ) {
-    throw new HandlerError({
-      status: 400,
-      code: "invalid_cursor",
-      message: "Restart the grant list without a cursor.",
-    });
+    abortTransaction(
+      new HandlerError({
+        status: 400,
+        code: "invalid_cursor",
+        message: "Restart the grant list without a cursor.",
+      }),
+    );
   }
   // The target tuple is unique even for inherited grants with a null skill id.
   const key = sql<string>`json_build_array(${grants.skillId},${grants.granteeType},${grants.granteeGroupId},${grants.granteeUserId})::text COLLATE "C"`;
@@ -226,7 +229,7 @@ const authorize = async (tx: Transaction, caller: Caller, target: Target) => {
       ? manager(caller)
       : await skillAdmin(tx, caller, target.skillId);
   if (!allowed) {
-    throw forbidden();
+    abortTransaction(forbidden());
   }
   if (target.granteeGroupId !== null) {
     await requireGroup(tx, caller, target.granteeGroupId);
@@ -243,7 +246,7 @@ const authorize = async (tx: Transaction, caller: Caller, target: Target) => {
       )
       .limit(1);
     if (!recipient) {
-      throw missing();
+      abortTransaction(missing());
     }
   }
 };
