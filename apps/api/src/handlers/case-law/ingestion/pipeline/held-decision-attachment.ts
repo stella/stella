@@ -1,6 +1,6 @@
 // parser-output-unchanged: the held-decision identifier bound reads the stored cap; parsed output is unchanged.
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import * as v from "valibot";
 
 import { docketFamilyKeysToRead } from "@stll/api-contract/decision-docket-reference";
@@ -1716,14 +1716,61 @@ export const attachToHeldDecision = async (
 };
 
 export type HeldAttachmentRemoval =
-  { type: "absent" } | { type: "removed"; sourceRawS3Key: string | null };
+  | { type: "absent" }
+  | {
+      type: "removed";
+      /** The raw object no stored row references any more; null when none. */
+      releasedRawS3Key: string | null;
+    };
+
+/**
+ * Whether the host row or another of its attachments still names the key.
+ * Raw keys are content-addressed under the host's prefix, so a self-part
+ * (a collection post on its own row) stores the row's own raw key, and two
+ * posts with the same bytes share one key.
+ */
+const hostStillReferencesRawKeyTx = async (
+  tx: Transaction,
+  hostDecisionId: SafeId<"caseLawDecision">,
+  key: string,
+): Promise<boolean> => {
+  const row = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.id, hostDecisionId),
+        eq(caseLawDecisions.sourceRawS3Key, key),
+      ),
+    )
+    .limit(1);
+  if (row.length > 0) {
+    return true;
+  }
+  const attachment = await tx
+    .select({ sourceId: caseLawHeldDecisionAttachments.sourceId })
+    .from(caseLawHeldDecisionAttachments)
+    .where(
+      and(
+        eq(caseLawHeldDecisionAttachments.hostDecisionId, hostDecisionId),
+        or(
+          eq(caseLawHeldDecisionAttachments.sourceRawS3Key, key),
+          eq(caseLawHeldDecisionAttachments.documentBodyS3Key, key),
+        ),
+      ),
+    )
+    .limit(1);
+  return attachment.length > 0;
+};
 
 /**
  * Remove a record its publisher no longer serves from the decision it
  * enriches: the attachment row goes, its declared identifiers leave the host
  * unless another claim still holds them. The caller erases its listed
- * payloads and deletes the returned raw object once this has committed. A later
- * observation, should the publisher serve the record again, attaches it anew.
+ * payloads and deletes the released raw object once this has committed. A
+ * key the host row or another attachment still names is not released: the
+ * host's own erasure owns it. A later observation, should the publisher
+ * serve the record again, attaches it anew.
  */
 export const removeHeldAttachmentAtPublisher = async ({
   scopedDb,
@@ -1789,5 +1836,13 @@ export const removeHeldAttachmentAtPublisher = async ({
       }
     }
     await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
-    return { type: "removed", sourceRawS3Key: stored.sourceRawS3Key };
+    // Read under the host row lock taken above, after this row is gone.
+    const key = stored.sourceRawS3Key;
+    const released =
+      key !== null &&
+      (host === undefined ||
+        !(await hostStillReferencesRawKeyTx(tx, host.id, key)))
+        ? key
+        : null;
+    return { type: "removed", releasedRawS3Key: released };
   });

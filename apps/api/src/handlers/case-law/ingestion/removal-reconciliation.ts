@@ -696,9 +696,10 @@ const probeHeldAttachment = async ({
         ]),
     );
   }
-  if (removed.type === "removed" && removed.sourceRawS3Key !== null) {
+  if (removed.type === "removed" && removed.releasedRawS3Key !== null) {
+    const key = removed.releasedRawS3Key;
     const deleted = await Result.tryPromise(async () => {
-      await deleteRaw(removed.sourceRawS3Key ?? "", signal);
+      await deleteRaw(key, signal);
     });
     if (deleted.isErr()) {
       captureError(
