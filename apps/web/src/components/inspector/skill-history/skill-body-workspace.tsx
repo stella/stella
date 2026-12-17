@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
-import type { MarkdownEditorComment } from "@stll/markdown-editor";
 
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -29,6 +28,7 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
 import { SkillBodyToolbar } from "./skill-body-toolbar";
+import { SkillCommentEditor } from "./skill-comment-editor";
 import type {
   SkillCommentRow,
   SkillProposalNavigation,
@@ -58,8 +58,6 @@ const LIVE_MODE: BodyMode = {
 // Stable empty list while a query has no data yet: a fresh `[]` per render
 // would defeat memoized children.
 const NO_ROWS: readonly never[] = [];
-
-const NO_EDITOR_COMMENTS: readonly MarkdownEditorComment[] = [];
 
 type SkillBodyWorkspaceProps = {
   proposalNavigation?: SkillProposalNavigation | undefined;
@@ -199,28 +197,6 @@ export const SkillBodyWorkspace = ({
   const bodyComments = (comments.data?.items ?? NO_ROWS).filter(
     (comment) => comment.proposalId === null,
   );
-  // Only the open comments written against the revision the live text
-  // corresponds to can be placed: an older comment's offsets describe text that
-  // has since changed, and there is no re-anchoring yet. The comments query is
-  // disabled outside comment mode, but its cache survives, so the projection is
-  // gated on the mode rather than on the data being present.
-  const editorComments: readonly MarkdownEditorComment[] = commenting
-    ? bodyComments
-        .filter(
-          (comment) =>
-            comment.revisionId === latestRevisionId &&
-            comment.resolvedAt === null &&
-            comment.rangeStart >= frontmatterLength,
-        )
-        .map((comment) => ({
-          id: comment.id,
-          start: comment.rangeStart - frontmatterLength,
-          end: comment.rangeEnd - frontmatterLength,
-          body: comment.body,
-          author: authorName(comment.authorId),
-        }))
-    : NO_EDITOR_COMMENTS;
-
   const restoreRevision = (revisionId: string) => {
     const revision = comparedRevision.data;
     if (revision === undefined || revision.id !== revisionId) {
@@ -229,29 +205,6 @@ export const SkillBodyWorkspace = ({
     onRestoreBody(toEditorMarkdown(revision.body));
     setMode(LIVE_MODE);
     setEditorGeneration((generation) => generation + 1);
-  };
-
-  const addComment = ({
-    start,
-    end,
-    text,
-  }: {
-    start: number;
-    end: number;
-    text: string;
-  }) => {
-    if (latestRevisionId === null) {
-      return;
-    }
-    detached(
-      actions.addComment({
-        revisionId: latestRevisionId,
-        start: start + frontmatterLength,
-        end: end + frontmatterLength,
-        body: text,
-      }),
-      "skill-history.add-comment",
-    );
   };
 
   const toggleResolved = (comment: SkillCommentRow) => {
@@ -290,22 +243,33 @@ export const SkillBodyWorkspace = ({
     setMode(LIVE_MODE);
   };
 
-  const renderLiveEditor = (baseline: string | undefined) => (
-    <MarkdownHybridEditor
-      allowsImageSource={isSafeMarkdownPreviewImageSrc}
-      label={t("markdownEditor.rawLabel")}
-      onOpenLink={openIsolatedWindow}
-      baseline={baseline}
-      comments={editorComments}
-      key={`live:${String(editorGeneration)}:${String(commenting)}`}
-      markdown={liveMarkdown}
-      onMarkdownChange={onPersistBody}
-      readOnly={!canManage || !isProposable || commenting}
-      {...(commenting
-        ? { onAddComment: addComment, onDeleteComment: deleteComment }
-        : {})}
-    />
-  );
+  const renderLiveEditor = (baseline: string | undefined) => {
+    const editor = {
+      allowsImageSource: isSafeMarkdownPreviewImageSrc,
+      label: t("markdownEditor.rawLabel"),
+      onOpenLink: openIsolatedWindow,
+      baseline,
+      markdown: liveMarkdown,
+      onMarkdownChange: onPersistBody,
+    };
+    return commenting ? (
+      <SkillCommentEditor
+        key={latestRevisionId}
+        editor={editor}
+        role={role.data}
+        comments={bodyComments}
+        revisionId={latestRevisionId}
+        frontmatterLength={frontmatterLength}
+        onSave={actions.addComment}
+      />
+    ) : (
+      <MarkdownHybridEditor
+        {...editor}
+        key={editorGeneration}
+        readOnly={!canManage || !isProposable}
+      />
+    );
+  };
 
   const liveBody = (
     <SkillRevisionComparison
@@ -361,6 +325,7 @@ export const SkillBodyWorkspace = ({
       />
       {commenting ? (
         <CommentList
+          role={role.data}
           authorName={authorName}
           canManage={canManage}
           comments={bodyComments}

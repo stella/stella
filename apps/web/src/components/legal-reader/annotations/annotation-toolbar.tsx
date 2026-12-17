@@ -13,7 +13,7 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
-import { AddCommentIcon, SparklesIcon, Trash2Icon } from "@stll/ui/icons";
+import { SparklesIcon, Trash2Icon } from "@stll/ui/icons";
 
 import { useSelectionCopyControl } from "@/components/copy-control";
 import type {
@@ -42,6 +42,7 @@ import {
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import type { ReaderAnnotationController } from "@/components/legal-reader/annotations/use-reader-annotation-history";
 import { useReaderAnnotationShortcuts } from "@/components/legal-reader/annotations/use-reader-annotation-shortcuts";
+import { SelectionCommentAction } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import {
   SelectionAIActions,
@@ -642,7 +643,7 @@ export const AnnotationToolbar = ({
           )}
           {activeAnnotation.kind === "highlight" && onCompose !== undefined && (
             <>
-              <Button
+              <SelectionCommentAction
                 onClick={() => {
                   onCompose(
                     activeSpans.map((span) => ({
@@ -656,12 +657,7 @@ export const AnnotationToolbar = ({
                   );
                   onClearActive();
                 }}
-                size="sm"
-                variant="ghost"
-              >
-                <AddCommentIcon className="size-3.5" />
-                {t("folio.comment")}
-              </Button>
+              />
               <span className="bg-border mx-1 h-4 w-px" />
             </>
           )}
@@ -766,17 +762,12 @@ export const AnnotationToolbar = ({
             {onCompose !== undefined && (
               <>
                 <span className="bg-border mx-1 h-4 w-px" />
-                <Button
+                <SelectionCommentAction
                   onClick={() => {
                     onCompose(spans);
                     clearSelection();
                   }}
-                  size="sm"
-                  variant="ghost"
-                >
-                  <AddCommentIcon className="size-3.5" />
-                  {t("folio.comment")}
-                </Button>
+                />
               </>
             )}
           </>

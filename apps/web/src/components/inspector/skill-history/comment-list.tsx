@@ -1,13 +1,23 @@
+import type { CSSProperties } from "react";
+
 import { useTranslations } from "use-intl";
 
-import { ReviewCommentCard } from "@stll/ui/review-comment-card";
+import { ReviewCommentActions } from "@stll/ui/review-comment-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { cn } from "@stll/ui/utils";
 
+import { SelectionCommentNote } from "@/components/selection-comment";
 import { useFormatter } from "@/i18n/formatting-context";
 
+import { canCommentOnSkill } from "./skill-history.logic";
 import type { MemberNameLookup, SkillCommentRow } from "./skill-history.logic";
 
+const PANEL_TEXT_SCALE: CSSProperties & { "--reader-text-scale": number } = {
+  "--reader-text-scale": 1,
+};
+
 type CommentListProps = {
+  role: string | undefined;
   comments: readonly SkillCommentRow[];
   /** Comments anchored elsewhere are shown but not highlighted in the text. */
   currentRevisionId: string | null;
@@ -25,6 +35,7 @@ type CommentListProps = {
  * and there is no re-anchoring yet.
  */
 export const CommentList = ({
+  role,
   comments,
   currentRevisionId,
   canManage,
@@ -45,9 +56,10 @@ export const CommentList = ({
 
   return (
     <ScrollArea className="max-h-48 border-b">
-      <ul className="divide-y">
+      <ul className="divide-y" style={PANEL_TEXT_SCALE}>
         {comments.map((comment) => (
           <CommentRow
+            canComment={canCommentOnSkill(role)}
             authorName={authorName}
             canDelete={canManage || comment.authorId === userId}
             comment={comment}
@@ -63,6 +75,7 @@ export const CommentList = ({
 };
 
 type CommentRowProps = {
+  canComment: boolean;
   comment: SkillCommentRow;
   isStale: boolean;
   canDelete: boolean;
@@ -72,6 +85,7 @@ type CommentRowProps = {
 };
 
 const CommentRow = ({
+  canComment,
   comment,
   isStale,
   canDelete,
@@ -84,27 +98,44 @@ const CommentRow = ({
   const createdAt = new Date(comment.createdAt);
 
   return (
-    <li>
-      <ReviewCommentCard
-        anchorText={comment.anchorText}
-        author={{ name: authorName(comment.authorId) }}
-        body={comment.body}
-        canDelete={canDelete}
-        deleteLabel={t("common.delete")}
-        formattedTime={format.dateTime(createdAt, COMMENT_TIME_FORMAT)}
-        isStale={isStale}
-        onDelete={() => {
-          onDelete(comment.id);
-        }}
-        onToggleResolved={() => {
-          onToggleResolved(comment);
-        }}
-        reopenLabel={t("inspector.review.reopen")}
-        resolveLabel={t("skillHistory.resolveComment")}
-        resolved={comment.resolvedAt !== null}
-        staleLabel={t("skillHistory.commentFromEarlierRevision")}
-        timestamp={createdAt}
-      />
+    <li className="px-3 py-2">
+      <SelectionCommentNote
+        author={{ name: authorName(comment.authorId), image: null }}
+        text={comment.body}
+        className={cn(comment.resolvedAt !== null && "opacity-60")}
+        metadata={
+          <time
+            className="text-muted-foreground text-2xs"
+            dateTime={comment.createdAt}
+          >
+            {format.dateTime(createdAt, COMMENT_TIME_FORMAT)}
+          </time>
+        }
+      >
+        <p className="text-muted-foreground text-2xs italic">
+          {comment.anchorText}
+        </p>
+        {isStale && (
+          <p className="text-muted-foreground text-2xs">
+            {t("skillHistory.commentFromEarlierRevision")}
+          </p>
+        )}
+        {canComment && (
+          <ReviewCommentActions
+            canDelete={canDelete}
+            deleteLabel={t("common.delete")}
+            onDelete={() => {
+              onDelete(comment.id);
+            }}
+            onToggleResolved={() => {
+              onToggleResolved(comment);
+            }}
+            reopenLabel={t("inspector.review.reopen")}
+            resolveLabel={t("skillHistory.resolveComment")}
+            resolved={comment.resolvedAt !== null}
+          />
+        )}
+      </SelectionCommentNote>
     </li>
   );
 };
