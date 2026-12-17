@@ -32,20 +32,7 @@ type SkillMonitorContextFileStat = {
   reads: number;
 };
 
-type SkillMonitorActiveUser = {
-  id: string;
-  image: string | null;
-  name: string | null;
-  uses: number;
-};
-
-export type SkillMonitorUserProfile = {
-  image: string | null;
-  name: string | null;
-};
-
 export type SkillMonitorSummary = {
-  activeUsers: SkillMonitorActiveUser[];
   avgDailyActiveUsers: number;
   chatReads: number;
   contextFiles: SkillMonitorContextFileStat[];
@@ -62,8 +49,6 @@ export type SkillMonitorSummary = {
   windowEnd: string;
   windowStart: string;
 };
-
-const ACTIVE_USERS_MAX = 20;
 
 const toUtcPlainDate = (date: Date): Temporal.PlainDate =>
   Temporal.Instant.fromEpochMilliseconds(date.getTime())
@@ -89,14 +74,12 @@ export const aggregateSkillMonitor = ({
   resourcePaths,
   rows,
   truncated = false,
-  userProfiles,
   windowDays,
 }: {
   now: Date;
   resourcePaths: readonly string[];
   rows: readonly SkillMonitorAuditRow[];
   truncated?: boolean;
-  userProfiles?: ReadonlyMap<string, SkillMonitorUserProfile>;
   windowDays: SkillMonitorWindowDays;
 }): SkillMonitorSummary => {
   const endDay = toUtcPlainDate(now);
@@ -123,10 +106,6 @@ export const aggregateSkillMonitor = ({
   }
 
   const allUsers = new Set<string>();
-  const userUsage = new Map<
-    string,
-    { fallbackUses: number; runIds: Set<string> }
-  >();
   const allRunIds = new Set<string>();
   let fallbackUses = 0;
   let chatReads = 0;
@@ -169,20 +148,13 @@ export const aggregateSkillMonitor = ({
 
     allUsers.add(row.userId);
     bucket.users.add(row.userId);
-    let userEntry = userUsage.get(row.userId);
-    if (!userEntry) {
-      userEntry = { fallbackUses: 0, runIds: new Set() };
-      userUsage.set(row.userId, userEntry);
-    }
 
     if (row.runId !== null && row.runId.length > 0) {
       allRunIds.add(row.runId);
       bucket.runIds.add(row.runId);
-      userEntry.runIds.add(row.runId);
     } else if (path === null) {
       fallbackUses += 1;
       bucket.fallbackUses += 1;
-      userEntry.fallbackUses += 1;
     }
 
     switch (surface) {
@@ -237,26 +209,10 @@ export const aggregateSkillMonitor = ({
     }))
     .toSorted((a, b) => b.reads - a.reads || compareKeys(a.path, b.path));
 
-  const activeUsers: SkillMonitorActiveUser[] = [...userUsage.entries()]
-    .map(([id, entry]) => {
-      const profile = userProfiles?.get(id);
-      return {
-        id,
-        image: profile?.image ?? null,
-        name: profile?.name ?? null,
-        uses: Math.max(1, entry.runIds.size + entry.fallbackUses),
-      };
-    })
-    .toSorted(
-      (a, b) => b.uses - a.uses || compareKeys(a.name ?? a.id, b.name ?? b.id),
-    )
-    .slice(0, ACTIVE_USERS_MAX);
-
   const totalUses = allRunIds.size + fallbackUses;
   const totalReads = instructionsReads + contextReads;
 
   return {
-    activeUsers,
     avgDailyActiveUsers: Math.round((sumDailyUsers / windowDays) * 100) / 100,
     chatReads,
     contextFiles,
