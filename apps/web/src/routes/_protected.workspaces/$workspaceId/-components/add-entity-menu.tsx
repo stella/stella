@@ -88,10 +88,12 @@ const SharepointInlineImportButton = ({
   disabled,
   disabledReason,
   onSelect,
+  variant = "outline",
 }: {
   disabled: boolean;
   disabledReason: string;
   onSelect: () => void;
+  variant?: "outline" | "ghost";
 }) => {
   const t = useTranslations();
   const offered = useSharepointImportOffered();
@@ -104,7 +106,7 @@ const SharepointInlineImportButton = ({
       disabledReason={disabledReason}
       onClick={onSelect}
       size="xs"
-      variant="outline"
+      variant={variant}
     >
       <FolderInputIcon />
       {t("sharepoint.picker.menuItem")}
@@ -249,8 +251,26 @@ export const AddEntityMenu = ({
     return (
       <>
         <WorkflowQueryFeedback view={workflowView} />
-        {/* oxlint-disable-next-line react/no-clone-element -- cloneElement attaches the click handler onto the caller-supplied render trigger element. */}
-        {React.cloneElement(trigger, { onClick: handleUploadClick })}
+        <div className="flex size-full min-w-0 items-stretch">
+          <div className="min-w-0 flex-1">
+            {/* oxlint-disable-next-line react/no-clone-element -- cloneElement attaches the click handler onto the caller-supplied render trigger element. */}
+            {React.cloneElement(trigger, { onClick: handleUploadClick })}
+          </div>
+          <div className="flex shrink-0 items-center px-1">
+            <SharepointInlineImportButton
+              disabled={workflowDisabled}
+              disabledReason={t("workspaces.files.uploadBlockedByWorkflow")}
+              onSelect={() => setSharepointDialogOpen(true)}
+              variant="ghost"
+            />
+          </div>
+        </div>
+        <SharepointImportDialog
+          onOpenChange={setSharepointDialogOpen}
+          open={sharepointDialogOpen}
+          parentId={parentId ?? null}
+          workspaceId={workspaceId}
+        />
       </>
     );
   }
