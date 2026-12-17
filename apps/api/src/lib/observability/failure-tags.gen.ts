@@ -63,6 +63,7 @@ export const FAILURE_TAGS = [
   "CaseLawBatchApplyError",
   "CaseLawBatchBoundsError",
   "CaseLawPayloadDeniedError",
+  "CaseLawRouteChangedError",
   "CaseLawServingFlipClusterMismatchError",
   "CaseLawServingFlipIncompleteError",
   "CaseLawServingFlipNoServingGenerationError",
