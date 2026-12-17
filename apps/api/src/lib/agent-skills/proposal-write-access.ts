@@ -1,8 +1,9 @@
+import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import {
@@ -32,14 +33,17 @@ export const authorizeProposalWrite = async ({
   userId: SafeId<"user">;
   notFoundCode: "not_found" | typeof SKILL_PROPOSAL_NOT_FOUND_CODE;
 }) =>
-  await abortableTx(safeDb, async (tx) => {
+  await resultTx(safeDb, async (tx) => {
     const visible = await loadVisibleSkill(tx, {
       skillId: params.skillId,
       organizationId,
     });
+    if (visible.isErr()) {
+      return Result.err(visible.error);
+    }
     if (
       !canManageSkill({
-        skill: visible,
+        skill: visible.value,
         memberRole,
         userId,
         spends: "update",
@@ -57,7 +61,7 @@ export const authorizeProposalWrite = async ({
         )
         .limit(1);
       if (!proposal) {
-        abortTransaction(
+        return Result.err(
           new HandlerError({
             status: 404,
             code: notFoundCode,
@@ -66,10 +70,10 @@ export const authorizeProposalWrite = async ({
         );
       }
       if (proposal.authorId !== userId) {
-        abortTransaction(
+        return Result.err(
           new HandlerError({ status: 403, message: "Forbidden" }),
         );
       }
     }
-    return visible;
+    return Result.ok(visible.value);
   });

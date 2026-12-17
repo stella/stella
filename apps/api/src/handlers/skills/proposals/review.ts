@@ -72,6 +72,11 @@ type ReviewSkillProposalResult = {
   resultRevisionId: SafeId<"agentSkillRevision"> | null;
 };
 
+type ReviewSkillProposalOutcome = Result<
+  ReviewSkillProposalResult,
+  HandlerError
+>;
+
 /** Only a proposal its author submitted for review can be decided. */
 const requireReviewableStatus = (
   status: AgentSkillProposalStatus,
@@ -148,12 +153,16 @@ const reviewSkillProposal = createSafeRootHandler(
         : await prepareSkillCitations(candidate.body);
 
     const decided = yield* Result.await(
-      resultTx<ReviewSkillProposalResult>(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx): Promise<ReviewSkillProposalOutcome> => {
+        const loaded = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
           lock: "update",
         });
+        if (loaded.isErr()) {
+          return Result.err(loaded.error);
+        }
+        const skill = loaded.value;
         if (
           !canManageSkill({
             skill,

@@ -87,8 +87,11 @@ const createSkillProposal = createSafeRootHandler(
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
-        const editableOrigin = requireEditableSkillOrigin(skill.origin);
+        const editableOrigin = requireEditableSkillOrigin(skill.value.origin);
         if (Result.isError(editableOrigin)) {
           return Result.err(editableOrigin.error);
         }

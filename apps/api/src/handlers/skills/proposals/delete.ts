@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
@@ -50,11 +50,15 @@ const deleteSkillProposal = createSafeRootHandler(
     user,
   }) {
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const loaded = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (loaded.isErr()) {
+          return Result.err(loaded.error);
+        }
+        const skill = loaded.value;
 
         const rows = await tx
           .select({
@@ -81,10 +85,12 @@ const deleteSkillProposal = createSafeRootHandler(
 
         const existing = rows.at(0);
         if (!existing) {
-          throw new HandlerError({
-            status: 404,
-            message: "Proposal not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Proposal not found",
+            }),
+          );
         }
         if (
           existing.authorId !== user.id &&
@@ -95,7 +101,9 @@ const deleteSkillProposal = createSafeRootHandler(
             spends: "update",
           })
         ) {
-          throw new HandlerError({ status: 403, message: "Forbidden" });
+          return Result.err(
+            new HandlerError({ status: 403, message: "Forbidden" }),
+          );
         }
 
         await tx
@@ -109,6 +117,8 @@ const deleteSkillProposal = createSafeRootHandler(
           changes: { status: { old: existing.status, new: null } },
           metadata: { skillId: params.skillId },
         });
+
+        return Result.ok();
       }),
     );
 

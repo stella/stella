@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillComments } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
@@ -42,11 +42,14 @@ const updateSkillComment = createSafeRootHandler(
   config,
   async function* ({ body, params, recordAuditEvent, safeDb, session, user }) {
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
         const rows = await tx
           .select({
@@ -69,10 +72,12 @@ const updateSkillComment = createSafeRootHandler(
 
         const existing = rows.at(0);
         if (!existing) {
-          throw new HandlerError({
-            status: 404,
-            message: "Comment not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Comment not found",
+            }),
+          );
         }
 
         const resolution = body.resolved
@@ -100,6 +105,8 @@ const updateSkillComment = createSafeRootHandler(
           },
           metadata: { skillId: params.skillId },
         });
+
+        return Result.ok();
       }),
     );
 

@@ -1,0 +1,5 @@
+{
+  "metric": "duplicate-token-blocks",
+  "delta": 2,
+  "reason": "Skill proposal update and delete return their 404 and 403 refusals as typed Results, which lengthens the shared load-and-authorize block past the duplicate threshold; extracting it moves a proposal row lock and a codeless 404 into a new module, which needs a refusal code for that 404 first."
+}
