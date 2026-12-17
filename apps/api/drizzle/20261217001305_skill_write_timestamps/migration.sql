@@ -11,6 +11,7 @@ BEGIN
   RETURN NEW;
 END;
 $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.advance_skill_write_timestamp() FROM PUBLIC;--> statement-breakpoint
 CREATE TRIGGER agent_skills_advance_write_timestamp
   BEFORE UPDATE ON public.agent_skills
   FOR EACH ROW EXECUTE FUNCTION public.advance_skill_write_timestamp();--> statement-breakpoint
