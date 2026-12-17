@@ -126,6 +126,32 @@ describe("an approval card in a run paused by a snapshot", () => {
         // The model's matter ref reaches the page in neither the call nor
         // the text.
         expect(JSON.stringify(live)).not.toContain(MATTER_REF);
+
+        const reply = "Update checked.";
+        harness.script(threadId, [
+          { type: "text", text: reply, finishReason: "stop" },
+        ]);
+        await client.approve(UPDATE_CALL_ID, true);
+        await client.settle();
+        const resumed = client.messages().flatMap(({ parts }) => parts);
+        const persisted = (await harness.readThreadMessages(threadId)).flatMap(
+          ({ parts }) => parts,
+        );
+        const reloaded = (await harness.reloadView(threadId)).flatMap(
+          ({ parts }) => parts,
+        );
+        for (const parts of [resumed, persisted, reloaded]) {
+          const call = parts.find(
+            (part) => part.type === "tool-call" && part.id === UPDATE_CALL_ID,
+          );
+          expect(call).toMatchObject({
+            input: { ...UPDATE_INPUT, matterRef: ids.wsA1 },
+            approval: { approved: true },
+          });
+          expect(parts).toContainEqual(
+            expect.objectContaining({ type: "text", content: reply }),
+          );
+        }
       } finally {
         client.dispose();
         await harness.close();
