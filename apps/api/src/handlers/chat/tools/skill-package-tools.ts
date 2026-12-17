@@ -23,6 +23,7 @@ import {
   type SkillPackageChanges,
   writeSavedSkillPackage,
 } from "@/api/lib/agent-skills/skill-package-store";
+import type { ActiveEditableSkillContext } from "@/api/lib/agent-skills/skill-tools";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -305,6 +306,7 @@ type SkillPackageToolOffer =
   { type: "declared"; names: ReadonlySet<string> } | { type: "every" };
 
 type CreateSkillPackageToolsProps = {
+  editSnapshot?: ActiveEditableSkillContext | null;
   memberRole: AuthorizedMemberRole;
   offer: SkillPackageToolOffer;
   organizationId: SafeId<"organization">;
@@ -322,6 +324,7 @@ type CreateSkillPackageToolsProps = {
  * calls as it needs. Offered to members who may create skills.
  */
 export const createSkillPackageTools = ({
+  editSnapshot,
   memberRole,
   offer,
   organizationId,
@@ -443,6 +446,10 @@ export const createSkillPackageTools = ({
         const outcome = unwrap(
           unwrap(
             await writeSavedSkillPackage({
+              expectedUpdatedAt:
+                editSnapshot?.id === target.skillId
+                  ? editSnapshot.updatedAt
+                  : undefined,
               ...access,
               changes: target.changes,
               recordAuditEvent: auditRecorder,
@@ -451,9 +458,20 @@ export const createSkillPackageTools = ({
             }),
           ),
         );
-        return outcome.type === "rejected"
-          ? rejected(outcome.check, warnings)
-          : saved({ ...outcome, warnings });
+        if (outcome.type === "rejected") {
+          return rejected(outcome.check, warnings);
+        }
+        if (editSnapshot?.id === target.skillId) {
+          editSnapshot.updatedAt = outcome.updatedAt.toISOString();
+          editSnapshot.body = outcome.body ?? editSnapshot.body;
+          editSnapshot.resources = [
+            ...editSnapshot.resources.filter(
+              ({ path }) => !outcome.deleted.includes(path),
+            ),
+            ...outcome.created.map((path) => ({ path })),
+          ];
+        }
+        return saved({ ...outcome, warnings });
       }
       default:
         target satisfies never;

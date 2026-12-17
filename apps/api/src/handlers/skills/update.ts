@@ -336,29 +336,13 @@ const updateSkill = createSafeRootHandler(
           });
         }
 
-        const {
-          enabled: enabledSetting,
-          invocation: invocationSetting,
-          ...edits
-        } = updates;
         const written = await Result.tryPromise(async () =>
           withAggregateSavepoint(tx, async (innerTx) => {
-            const rows =
-              Object.keys(edits).length > 0
-                ? await innerTx
-                    .update(agentSkills)
-                    .set({ ...updates, updatedBy: user.id })
-                    .where(eq(agentSkills.id, params.skillId))
-                    .returning({ updatedAt: agentSkills.updatedAt })
-                : // last-editor: none - enabling, disabling or choosing how the skill runs is a setting, not an edit of it
-                  await innerTx
-                    .update(agentSkills)
-                    .set({
-                      enabled: enabledSetting,
-                      invocation: invocationSetting,
-                    })
-                    .where(eq(agentSkills.id, params.skillId))
-                    .returning({ updatedAt: agentSkills.updatedAt });
+            const rows = await innerTx
+              .update(agentSkills)
+              .set({ ...updates, updatedBy: user.id })
+              .where(eq(agentSkills.id, params.skillId))
+              .returning({ updatedAt: agentSkills.updatedAt });
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.UPDATE,
               resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,

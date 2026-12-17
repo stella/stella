@@ -90,8 +90,8 @@ const renameSkillResource = createSafeRootHandler(
       );
     }
 
-    const skill = yield* Result.await(
-      loadManagedSkill({
+    const read = async () =>
+      await loadManagedSkill({
         safeDb,
         skillId: params.skillId,
         expectedUpdatedAt: body.expectedUpdatedAt,
@@ -99,8 +99,8 @@ const renameSkillResource = createSafeRootHandler(
         memberRole,
         userId: user.id,
         action: "edit",
-      }),
-    );
+      });
+    const skill = yield* Result.await(read());
     yield* requireEditableSkillOrigin(skill.origin);
 
     const existingRows = yield* Result.await(
@@ -124,6 +124,8 @@ const renameSkillResource = createSafeRootHandler(
     );
     const existing = existingRows.at(0);
     if (!existing) {
+      // A concurrent edit can change the path or file count after the first read.
+      yield* Result.await(read());
       return Result.err(
         new HandlerError({ status: 404, message: "Resource not found" }),
       );
@@ -144,6 +146,8 @@ const renameSkillResource = createSafeRootHandler(
       ),
     );
     if (collisionRows.length > 0) {
+      // A concurrent edit can change the path or file count after the first read.
+      yield* Result.await(read());
       return Result.err(
         new HandlerError({ status: 409, message: "File already exists" }),
       );

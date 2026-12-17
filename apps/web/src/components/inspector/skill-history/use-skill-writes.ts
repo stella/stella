@@ -30,6 +30,16 @@ export const acknowledgeSkillFile = (write: FileWrite) => {
 const skillWrites = (id: string, initial: string | undefined) => {
   let base = initial;
   let tail = Promise.resolve();
+  // File responses can arrive out of order even between two editor saves.
+  // Limit unmatched successors when a different editor replaces the body.
+  const pending = new Map<string, string>();
+  const applyAcknowledgements = () => {
+    while (base && pending.has(base)) {
+      const previous: string = base;
+      base = pending.get(previous);
+      pending.delete(previous);
+    }
+  };
   const run = async <T extends { updatedAt: string } | null>(
     send: (expectedUpdatedAt: string) => Promise<T>,
   ) => {
@@ -43,6 +53,7 @@ const skillWrites = (id: string, initial: string | undefined) => {
       );
       if (result !== null) {
         base = result.updatedAt;
+        applyAcknowledgements();
       }
       return result;
     } finally {
@@ -50,8 +61,16 @@ const skillWrites = (id: string, initial: string | undefined) => {
     }
   };
   const advance = (write: FileWrite) => {
-    if (write.skillId === id && write.expectedUpdatedAt === base) {
-      base = write.updatedAt;
+    if (write.skillId !== id) {
+      return;
+    }
+    pending.set(write.expectedUpdatedAt, write.updatedAt);
+    applyAcknowledgements();
+    if (pending.size > 64) {
+      const oldest = pending.keys().next();
+      if (!oldest.done) {
+        pending.delete(oldest.value);
+      }
     }
   };
   return { run, advance };

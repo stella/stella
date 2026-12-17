@@ -630,11 +630,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       const openTab = tabs.find((tab) => tab.id === oldTabId);
       if (openTab?.type === "skill-resource") {
         closeTab(oldTabId);
-        openResourceInInspector({
-          path: data.path,
-          content: openTab.content,
-          updatedAt: data.updatedAt,
-        });
+        openResourceInInspector(data);
       }
     },
     onError: (error) => reportFailure(error),

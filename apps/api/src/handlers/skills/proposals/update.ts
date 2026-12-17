@@ -12,7 +12,6 @@ import {
 } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
-import { isDecidedProposalStatus } from "@/api/lib/agent-skills/proposal-status";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -179,6 +178,11 @@ const updateSkillProposal = createSafeRootHandler(
           expectedUpdatedAt: body.expectedUpdatedAt,
           resource: "Proposal",
           recovery: "editor",
+          terminal: {
+            finalizedAt: existing.decidedAt,
+            code: "skill_proposal_already_decided",
+            message: "Proposal has already been decided",
+          },
         });
         if (conflict) {
           return Result.err(conflict);
@@ -196,15 +200,6 @@ const updateSkillProposal = createSafeRootHandler(
             new HandlerError({ status: 403, message: "Forbidden" }),
           );
         }
-        if (isDecidedProposalStatus(existing.status)) {
-          return Result.err(
-            new HandlerError({
-              status: 409,
-              message: "Proposal has already been decided",
-            }),
-          );
-        }
-
         const updates: ProposalUpdateFields = {};
         const changes: ProposalUpdateChanges = {};
         if (body.body !== undefined && body.body !== existing.body) {

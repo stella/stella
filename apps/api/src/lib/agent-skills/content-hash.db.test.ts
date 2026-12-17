@@ -25,7 +25,10 @@ import {
 } from "@/api/lib/agent-skills/binding";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
-import { createSkillTools } from "@/api/lib/agent-skills/skill-tools";
+import {
+  type ActiveEditableSkillContext,
+  createSkillTools,
+} from "@/api/lib/agent-skills/skill-tools";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -166,32 +169,38 @@ const seedSkillWithResource = async () => {
   return skillId;
 };
 
-const skillEditTools = async (skillId: SafeId<"agentSkill">) =>
-  createSkillTools({
-    bindingScope: NO_SKILL_BINDING_SCOPE,
-    activeSkillContext: {
-      binding: UNBOUND,
-      body: "Follow the fixture instructions.",
-      description: "Agent skill test fixture",
-      displayName: "Fixture",
-      documentedChatReads: [],
-      editable: true,
-      updatedAt: await skillBase(testDb, skillId),
-      excludedChatTools: [],
-      id: skillId,
-      origin: "authored",
-      requiredTools: [],
-      resources: [{ path: "references/checklist.md" }],
-      source: "installed",
-      toolName: "fixture",
-      version: null,
-    },
-    organizationId: ids.orgA,
-    recordAuditEvent: async () => undefined,
-    safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, ids.userA1)),
-    skills: noModelOfferedSkills(),
-    userId: ids.userA1,
-  });
+const skillEditTools = async (skillId: SafeId<"agentSkill">) => {
+  const editSnapshot: ActiveEditableSkillContext = {
+    binding: UNBOUND,
+    body: "Follow the fixture instructions.",
+    description: "Agent skill test fixture",
+    displayName: "Fixture",
+    documentedChatReads: [],
+    editable: true,
+    updatedAt: await skillBase(testDb, skillId),
+    excludedChatTools: [],
+    id: skillId,
+    origin: "authored",
+    requiredTools: [],
+    resources: [{ path: "references/checklist.md" }],
+    source: "installed",
+    toolName: "fixture",
+    version: null,
+  };
+  return {
+    ...createSkillTools({
+      bindingScope: NO_SKILL_BINDING_SCOPE,
+      activeSkillContext: editSnapshot,
+      editSnapshot,
+      organizationId: ids.orgA,
+      recordAuditEvent: async () => undefined,
+      safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, ids.userA1)),
+      skills: noModelOfferedSkills(),
+      userId: ids.userA1,
+    }),
+    ...packageTools(editSnapshot),
+  };
+};
 
 const runSkillEditTool = async ({
   input,
@@ -212,8 +221,9 @@ const runSkillEditTool = async ({
   await tool.execute(input);
 };
 
-const savePackage = async (input: Record<string, unknown>) => {
-  const tools = createSkillPackageTools({
+const packageTools = (editSnapshot: ActiveEditableSkillContext | null) =>
+  createSkillPackageTools({
+    editSnapshot,
     offer: { type: "every" },
     memberRole: sessionMemberRole("member"),
     organizationId: ids.orgA,
@@ -222,6 +232,8 @@ const savePackage = async (input: Record<string, unknown>) => {
     scopedDb: driverScopedDb(createScopedDb(testDb, [], ids.orgA, ids.userA1)),
     userId: ids.userA1,
   });
+const savePackage = async (input: Record<string, unknown>) => {
+  const tools = packageTools(null);
   const tool = asTestExecutable<Record<string, unknown>, { skillId?: unknown }>(
     tools.save_skill_package,
   );
@@ -347,18 +359,22 @@ const MUTATION_PATHS = {
   },
   "skills.resources.rename": async () => {
     const skillId = await seedSkillWithResource();
-    expectOk(
-      await renameSkillResource.handler(
-        context(renameSkillResource.handler, {
-          body: {
-            expectedUpdatedAt: await skillBase(testDb, skillId),
-            oldPath: "references/checklist.md",
-            newPath: "references/renamed.md",
-          },
-          params: { skillId },
-        }),
-      ),
+    const renamed = await renameSkillResource.handler(
+      context(renameSkillResource.handler, {
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          oldPath: "references/checklist.md",
+          newPath: "references/renamed.md",
+        },
+        params: { skillId },
+      }),
     );
+    expectOk(renamed);
+    expect(renamed).toMatchObject({
+      path: "references/renamed.md",
+      content: "Check one.",
+      updatedAt: new Date(await skillBase(testDb, skillId)),
+    });
     return skillId;
   },
   "skills.resources.delete": async () => {
@@ -537,7 +553,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
         params,
         body: {
           expectedUpdatedAt,
-          path: "references/outline.md",
+          path,
           content: "Outline.",
         },
       }),
@@ -547,7 +563,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
         params,
         body: {
           expectedUpdatedAt,
-          oldPath: path,
+          oldPath: "references/gone.md",
           newPath: "references/terms.md",
         },
       }),
@@ -555,7 +571,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
     await deleteSkillResource.handler(
       context(deleteSkillResource.handler, {
         params,
-        body: { expectedUpdatedAt, path },
+        body: { expectedUpdatedAt, path: "references/gone.md" },
       }),
     ),
     await uploadSkillResource.handler(
@@ -563,7 +579,7 @@ test("a stale resource edit preserves the first writer's file", async () => {
         params,
         body: {
           expectedUpdatedAt,
-          path: "references/terms.md",
+          path,
           file: new File(["Terms."], "terms.md", { type: "text/markdown" }),
         },
       }),
@@ -594,6 +610,15 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
   const execute =
     tool?.execute ?? panic("Expected the current skill body tool");
   await execute({ content: "First draft." });
+  const save =
+    asTestExecutable<Record<string, unknown>, unknown>(
+      tools["save_skill_package"],
+    )?.execute ?? panic("Expected package tool");
+  const change = {
+    skillId,
+    resources: [{ path: "references/checklist.md", content: "From package." }],
+  };
+  await save(change);
   await execute({ content: "Second draft." });
   const expectedUpdatedAt = await skillBase(testDb, skillId);
   expectOk(
@@ -603,6 +628,9 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
         body: { body: "External edit.", expectedUpdatedAt },
       }),
     ),
+  );
+  expect((await Result.tryPromise(async () => save(change))).isErr()).toBe(
+    true,
   );
   const stale = await Result.tryPromise(async () =>
     execute({ content: "Third draft." }),

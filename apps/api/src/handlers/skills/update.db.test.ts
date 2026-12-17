@@ -79,6 +79,23 @@ const readSkill = async (skillId: SafeId<"agentSkill">) => {
   return row;
 };
 
+test("settings changes pair the new timestamp with the acting member", async () => {
+  const skillId = await seedSkill();
+  const before = await skillBase(testDb, skillId);
+  expect(
+    handlerFailure(await update(skillId, { enabled: false }, before)),
+  ).toBeNull();
+  const [row] = await testDb
+    .select({
+      updatedBy: agentSkills.updatedBy,
+      updatedAt: agentSkills.updatedAt,
+    })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  expect(row?.updatedBy).toBe(ids.userAdmin);
+  expect(row?.updatedAt.toISOString()).not.toBe(before);
+});
+
 describe("renaming a skill", () => {
   test("derives a valid slug from the new name", async () => {
     const skillId = await seedSkill();
@@ -165,7 +182,9 @@ describe("concurrent skill edits", () => {
     expect(handlerFailure(second)).toMatchObject({
       code: 409,
       refusal: "version_conflict",
-      message: expect.stringContaining("reload"),
+      message: expect.stringContaining(
+        "Keep a copy of your edits, reload the latest version",
+      ),
     });
     const [row] = await testDb
       .select({

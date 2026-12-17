@@ -53,6 +53,7 @@ import {
 import { skillConflict } from "./write-base";
 
 type CreateSkillToolsProps = {
+  editSnapshot?: ActiveEditableSkillContext | null;
   activeSkillContext?: ActiveSkillContext | null | undefined;
   /** Where the conversation may use a bound skill; reads resolve within it. */
   bindingScope: SkillBindingScope;
@@ -90,6 +91,7 @@ type CreateSkillToolsProps = {
 
 export const createSkillTools = ({
   activeSkillContext,
+  editSnapshot = toActiveEditableSkillContext(activeSkillContext),
   bindingScope,
   organizationId,
   purpose = CHAT_TOOL_SET_PURPOSE.run,
@@ -128,12 +130,10 @@ export const createSkillTools = ({
     skills === undefined ? undefined : skills.map((skill) => skill.name),
   );
   const activeSkillId = activeSkillContext?.id ?? undefined;
-  const activeEditableSkillContext =
-    toActiveEditableSkillContext(activeSkillContext);
   const currentSkillEditTools =
-    activeEditableSkillContext && recordAuditEvent !== undefined
+    editSnapshot && recordAuditEvent !== undefined
       ? createCurrentSkillEditTools({
-          activeSkillContext: activeEditableSkillContext,
+          activeSkillContext: editSnapshot,
           editorId: userId,
           organizationId,
           recordAuditEvent,
@@ -323,7 +323,7 @@ const staleResourceCursorError = () =>
       "resource again without cursor.",
   });
 
-type ActiveEditableSkillContext = ActiveSkillContext & {
+export type ActiveEditableSkillContext = ActiveSkillContext & {
   editable: true;
 };
 
@@ -343,7 +343,7 @@ const acknowledgeSkillWrite = (
   skill.updatedAt = result.toISOString();
 };
 
-const toActiveEditableSkillContext = (
+export const toActiveEditableSkillContext = (
   activeSkillContext: ActiveSkillContext | null | undefined,
 ): ActiveEditableSkillContext | null => {
   if (

@@ -124,7 +124,10 @@ import { createWorkspaceTools } from "@/api/handlers/chat/tools/workspace-tools"
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
-import { createSkillTools } from "@/api/lib/agent-skills/skill-tools";
+import {
+  createSkillTools,
+  toActiveEditableSkillContext,
+} from "@/api/lib/agent-skills/skill-tools";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -1361,7 +1364,9 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userEmail,
     workspaceStatusById,
   });
+  const editSnapshot = toActiveEditableSkillContext(activeSkillContext);
   const skillTools = createSkillTools({
+    editSnapshot,
     activeSkillContext,
     bindingScope: skillBindingScope,
     organizationId,
@@ -1374,6 +1379,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userId,
   });
   const skillPackageTools = createSkillPackageTools({
+    editSnapshot,
     memberRole,
     offer:
       forValidation || skillGatedTools === SKILL_GATED_TOOLS.every

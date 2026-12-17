@@ -62,7 +62,7 @@ export const assertUnchangedSince = ({
     status: 409,
     message:
       recovery === "editor"
-        ? `${resource} changed while you were editing. Your text is kept in the editor. Copy your edits, reload the latest version and reconcile the changes.`
+        ? `${resource} changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.`
         : `${resource} changed while it was being edited; reload and try again`,
   });
 };

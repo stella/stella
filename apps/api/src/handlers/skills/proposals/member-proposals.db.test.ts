@@ -161,6 +161,19 @@ describe("a member's own proposal on a team skill", () => {
     expect(await proposalRow(proposalId)).toEqual([
       { body: "Revised proposal", status: "proposed" },
     ]);
+    await testDb
+      .update(agentSkillProposals)
+      .set({
+        status: "rejected",
+        decidedAt: new Date("2026-01-03T00:00:00Z"),
+        reviewerId: ids.userAdmin,
+      })
+      .where(eq(agentSkillProposals.id, proposalId));
+    expect(handlerFailure(await save("Too late"))).toMatchObject({
+      code: 409,
+      refusal: "skill_proposal_already_decided",
+      message: "Proposal has already been decided",
+    });
   });
 
   test("can be withdrawn by its author", async () => {

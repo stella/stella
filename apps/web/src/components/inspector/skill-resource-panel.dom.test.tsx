@@ -12,7 +12,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: originalFetch.preconnect,
 });
 const { stellaToast } = await import("@stll/ui/toast");
-const { cleanup, render, fireEvent, waitFor, act } =
+const { cleanup, render, renderHook, fireEvent, waitFor, act } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -24,6 +24,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { skillDetailOptions } = await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { toAPIError } = await import("@/lib/errors/api");
+const { useSkillWrites } = await import("./skill-history/use-skill-writes");
 const { SkillResourcePanel } = await import("./skill-resource-panel");
 
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -58,7 +59,7 @@ const tab = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies InstalledSkillResourceTab;
 
-const mount = () => {
+const mount = (target: InstalledSkillResourceTab["target"] = "resource") => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -106,7 +107,10 @@ const mount = () => {
           }}
         >
           <FormattingProvider locale="en" timeZone="UTC">
-            <SkillResourcePanel tab={tab} onClose={() => undefined} />
+            <SkillResourcePanel
+              tab={{ ...tab, target }}
+              onClose={() => undefined}
+            />
           </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
@@ -187,3 +191,50 @@ test.each([403, 404, 409, 500])(
     }
   },
 );
+
+test("saving the body in the inspector leaves another editor on its own base", async () => {
+  const other = renderHook(() => useSkillWrites(tab.skillId, tab.updatedAt));
+  const next = "2026-01-01T00:00:00.001Z";
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          updatedAt: next,
+          body: "Inspector edit",
+          scope: "team",
+          origin: "authored",
+          userId: "user",
+          resources: [],
+        }),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const toast = spyOn(stellaToast, "add").mockReturnValue("saved");
+  try {
+    const view = mount("body");
+    await act(async () =>
+      fireEvent.click(view.getByRole("button", { name: messages.common.edit })),
+    );
+    await act(async () =>
+      fireEvent.change(
+        view.getByRole("textbox", { name: messages.common.edit }),
+        { target: { value: "Inspector edit" } },
+      ),
+    );
+    await act(async () =>
+      fireEvent.click(view.getByRole("button", { name: messages.common.save })),
+    );
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "success" }),
+      ),
+    );
+    await other.result.current(async (base) => {
+      expect(base).toBe(tab.updatedAt);
+      return null;
+    });
+  } finally {
+    toast.mockRestore();
+    fetch.mockRestore();
+  }
+});

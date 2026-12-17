@@ -301,7 +301,7 @@ describe("library timestamps and editor attribution", () => {
     );
   });
 
-  test("switching a skill off or choosing how it runs is no edit of it", async () => {
+  test("skill settings and content changes each record the acting member", async () => {
     const skillId = await seedSkill(ids.userA2, "private");
     const before = await editorOf(agentSkills, skillId);
     await updateSkill.handler(
@@ -322,8 +322,11 @@ describe("library timestamps and editor attribution", () => {
       .from(agentSkills)
       .where(eq(agentSkills.id, skillId));
     expect(setting).toEqual({ enabled: false, invocation: "manual" });
-    expect((await editorOf(agentSkills, skillId))?.updatedBy).toEqual(
-      before?.updatedBy,
+    const configured = await editorOf(agentSkills, skillId);
+    expect(before?.updatedBy).toBe(ids.userA2);
+    expect(configured?.updatedBy).toBe(ids.userA1);
+    expect(configured?.updatedAt.getTime()).toBeGreaterThan(
+      before?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
     );
 
     await updateSkill.handler(
@@ -339,7 +342,7 @@ describe("library timestamps and editor attribution", () => {
     const edited = await editorOf(agentSkills, skillId);
     expect(edited?.updatedBy).toBe(ids.userA1);
     expect(edited?.updatedAt.getTime()).toBeGreaterThan(
-      before?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
+      configured?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
     );
   });
 });

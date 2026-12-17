@@ -26,7 +26,7 @@ Object.defineProperties(document, {
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { contentDir } = await import("@stll/ui/use-content-dir");
 const { stellaToast } = await import("@stll/ui/toast");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -45,7 +45,7 @@ const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const markdown = await import("@stll/markdown-editor");
-const { acknowledgeSkillFile } =
+const { acknowledgeSkillFile, useSkillWrites } =
   await import("@/components/inspector/skill-history/use-skill-writes");
 const { SkillEditor } = await import("./skill-editor");
 
@@ -310,6 +310,45 @@ const choose = async (optionName: string) => {
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+test("file acknowledgements can precede the body response they follow", async () => {
+  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
+  await result.current(async (base) => {
+    expect(base).toBe("t0");
+    acknowledgeSkillFile({
+      skillId: SKILL_ID,
+      expectedUpdatedAt: "t1",
+      updatedAt: "t2",
+    });
+    return { updatedAt: "t1" };
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t2");
+    return null;
+  });
+});
+
+test("out-of-order file saves wait for their predecessor across editor saves", async () => {
+  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "t2",
+    updatedAt: "t3",
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t0");
+    return { updatedAt: "t1" };
+  });
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "t1",
+    updatedAt: "t2",
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t3");
+    return null;
+  });
+});
 
 test("only file saves based on this editor advance its write timestamp", async () => {
   const { patches } = mount();

@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  HandlerError,
+  type HandlerErrorCode,
+} from "@/api/lib/errors/tagged-errors";
 import {
   isValibotSchema,
   toRouteJsonSchema,
@@ -69,6 +72,12 @@ type WritePreconditionArgs =
       field: "expectedUpdatedAt";
       storedUpdatedAt: Date;
       recovery?: "editor";
+      /** A finalized row cannot be edited even after reloading. */
+      terminal?: {
+        finalizedAt: Date | null;
+        code: HandlerErrorCode;
+        message: string;
+      };
       expectedUpdatedAt: string;
       resource: string;
     }
@@ -86,6 +95,13 @@ export const enforceWritePrecondition = (
 ): HandlerError<409> | null => {
   switch (args.type) {
     case "updatedAt":
+      if (args.terminal?.finalizedAt) {
+        return new HandlerError({
+          status: 409,
+          code: args.terminal.code,
+          message: args.terminal.message,
+        });
+      }
       return assertUnchangedSince(args);
     case "revision":
       if (args.storedRevision === args.expectedRevision) {
