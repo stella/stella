@@ -822,6 +822,74 @@ describe("harness holder over its socket", () => {
     expect(existsSync(cwd)).toBe(false);
   });
 
+  test("cleans up a dictation in a warm Claude Code, which ends when the desktop goes", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const configDir = path.join(holder.root, "claude-code-home");
+    mkdirSync(configDir, { recursive: true });
+    const warm = () => {
+      client.send({
+        type: "dictation.warm",
+        harness: "claude-code",
+        executable: fakeClaude(holder.root, "dictation_cleanup"),
+        configDir,
+        launch: PLAIN_LAUNCH,
+        owner: "account-a",
+        idleMs: 60_000,
+      });
+    };
+    warm();
+    const transcript = "please send the lease to the tenant before friday";
+    // Each question is a new one, so the first a warm process takes is cleaned.
+    const cleaned = async () => {
+      const requestId = crypto.randomUUID();
+      client.send({
+        type: "dictation.clean_up",
+        requestId,
+        owner: "account-a",
+        request: { transcript },
+      });
+      const answer = await client.waitFor(
+        (
+          message,
+        ): message is Extract<SidecarMessage, { type: "dictation.cleaned" }> =>
+          message.type === "dictation.cleaned" &&
+          message.requestId === requestId,
+      );
+      return answer.outcome.type === "failed" &&
+        answer.outcome.reason === "not_ready"
+        ? undefined
+        : answer.outcome;
+    };
+    expect(
+      await waitFor(cleaned, {
+        description: "a warm process to clean the dictation up",
+        timeoutMs: 20_000,
+      }),
+    ).toEqual({
+      type: "cleaned",
+      segments: [{ type: "text", text: `${transcript}.`, bold: false }],
+    });
+    warm();
+    await waitFor(() => (holder.startups().length === 2 ? true : undefined), {
+      description: "the next waiting process",
+      intervalMs: 5,
+      timeoutMs: 20_000,
+    });
+    const folders = holder
+      .startups()
+      .map((startup) => v.parse(v.object({ cwd: v.string() }), startup).cwd);
+    client.close();
+    await waitFor(
+      () => (folders.some((folder) => existsSync(folder)) ? undefined : true),
+      {
+        description: "every process's folder to be removed",
+        intervalMs: 5,
+        timeoutMs: 20_000,
+      },
+    );
+  });
+
   test("fails a completion whose file it cannot get, before its harness starts", async () => {
     const holder = await spawnHolder();
     const { client } = await desktop(holder);

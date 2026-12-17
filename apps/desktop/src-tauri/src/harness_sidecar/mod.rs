@@ -59,15 +59,17 @@ use tokio::sync::{mpsc, oneshot};
 pub(crate) use endpoint::EndpointError;
 use endpoint::Endpoints;
 pub(crate) use protocol::{
-  BackgroundTasks, CHECKPOINT_STORE_SUFFIX, DiffOutcome,
+  BackgroundTasks, CHECKPOINT_STORE_SUFFIX, DictatedJson, DictationCleanUp,
+  DictationFailure, DictationOutcome, DictationWarm, DiffOutcome,
   FolderDiff as SidecarFolderDiff, FolderDiffed as SidecarFolderDiffed,
   FolderRestore as SidecarFolderRestore, HarnessLaunchSettings, HarnessProbe,
   HarnessProcess, HeldRun, ProbeOutcome, RestoreOutcome, SidecarCompletionStart,
   SidecarRunSession, SidecarRunStart, SkillFolderRef,
 };
 use protocol::{
-  HolderSecret, HostHello, HostMessage, MAX_HELD_RUNS, MAX_LINE_BYTES, ProbeFailure,
-  ProcessRef, Rejection, ResumePoint, SIDECAR_PROTOCOL, SidecarHello, SidecarMessage,
+  DictationRef, HolderSecret, HostHello, HostMessage, MAX_HELD_RUNS, MAX_LINE_BYTES,
+  ProbeFailure, ProcessRef, Rejection, ResumePoint, SIDECAR_PROTOCOL, SidecarHello,
+  SidecarMessage,
 };
 
 use crate::runner_protocol::{
@@ -283,6 +285,9 @@ pub(crate) enum ResumeError {
 type ProbeReply = oneshot::Sender<Result<ProbeOutcome, ProbeError>>;
 type RestoreReply = oneshot::Sender<Result<RestoreOutcome, ProbeError>>;
 type DiffReply = oneshot::Sender<Result<SidecarFolderDiffed, ProbeError>>;
+type DictationReply = oneshot::Sender<Result<DictationOutcome, ProbeError>>;
+/// Dropped without a word when no holder is left to say so.
+type DictationEnded = oneshot::Sender<()>;
 
 /// One host message, serialized within the line limit, newline included.
 /// Commands are encoded before they are queued, so the supervisor only ever
@@ -333,6 +338,26 @@ enum Control {
     line: HostLine,
     reply: DiffReply,
   },
+  /// Starts the holder when none runs.
+  WarmDictation(HostLine),
+  /// Nothing to a holder that is not connected, which ended its waiting
+  /// process with the connection.
+  CoolDictation {
+    request_id: String,
+    line: HostLine,
+    /// `None` when nobody waits for it.
+    ended: Option<DictationEnded>,
+  },
+  /// Goes to the holder that has the dictation, unless it answered already.
+  CancelDictation {
+    request_id: String,
+    line: HostLine,
+  },
+  CleanUpDictation {
+    request_id: String,
+    line: HostLine,
+    reply: DictationReply,
+  },
   Forward {
     run_id: String,
     line: HostLine,
@@ -374,33 +399,7 @@ impl HarnessSidecar {
   /// by [`Self::held_runs`] before any other command is handled.
   pub(crate) fn spawn(settings: SidecarSettings) -> Self {
     let (controls, receiver) = mpsc::channel(COMMAND_QUEUE);
-    let (link_events, events) = mpsc::channel(LINK_EVENT_QUEUE);
-    let endpoints =
-      Endpoints::resolve(&settings.holder_root, settings.socket_dir.as_deref());
-    if let Err(error) = &endpoints {
-      tracing::error!(target: LOG_TARGET, ?error, "no usable harness holder endpoint");
-    }
-    tokio::spawn(
-      Supervisor {
-        settings,
-        endpoints,
-        controls: receiver,
-        link_events,
-        events,
-        links: HashMap::new(),
-        next_link: 0,
-        runs: HashMap::new(),
-        probes: HashMap::new(),
-        restores: HashMap::new(),
-        diffs: HashMap::new(),
-        site_grants: HashMap::new(),
-        processes: None,
-        background: None,
-        background_counts: HashMap::new(),
-        session_losses: Vec::new(),
-      }
-      .run(),
-    );
+    tokio::spawn(Supervisor::new(settings, receiver).run());
     Self { controls }
   }
 
@@ -649,6 +648,66 @@ impl HarnessSidecar {
     })?
   }
 
+  /// Have Claude Code waiting for the next dictation's cleanup.
+  pub(crate) fn warm_dictation(
+    &self,
+    warm: DictationWarm,
+  ) -> Result<(), SidecarUnavailable> {
+    let line = HostLine::encode(&HostMessage::DictationWarm(warm))?;
+    self.control(Control::WarmDictation(line))
+  }
+
+  /// End the Claude Code that waits for a dictation. `ended` hears once it has
+  /// exited, and is dropped when no holder is left to say so.
+  pub(crate) fn cool_dictation(
+    &self,
+    ended: Option<oneshot::Sender<()>>,
+  ) -> Result<(), SidecarUnavailable> {
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let line = HostLine::encode(&HostMessage::DictationCool(DictationRef {
+      request_id: request_id.clone(),
+    }))?;
+    self.control(Control::CoolDictation {
+      request_id,
+      line,
+      ended,
+    })
+  }
+
+  /// Clean up one dictation of `owner` in the Claude Code that waits for
+  /// them. Dropping the future ends that process: its answer is not wanted
+  /// any more.
+  pub(crate) async fn clean_up_dictation(
+    &self,
+    owner: String,
+    request: DictatedJson,
+  ) -> Result<DictationOutcome, ProbeError> {
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let line = HostLine::encode(&HostMessage::DictationCleanUp(DictationCleanUp {
+      request_id: request_id.clone(),
+      owner,
+      request,
+    }))
+    .map_err(ProbeError::Unavailable)?;
+    let (reply, answer) = oneshot::channel();
+    self
+      .control(Control::CleanUpDictation {
+        request_id: request_id.clone(),
+        line,
+        reply,
+      })
+      .map_err(ProbeError::Unavailable)?;
+    let mut cancel = CancelDictation {
+      sidecar: self,
+      request_id: Some(request_id),
+    };
+    let answered = answer.await;
+    cancel.request_id = None;
+    answered.map_err(|_supervisor_gone| {
+      ProbeError::Unavailable(SidecarUnavailable::Stopped)
+    })?
+  }
+
   /// The harness's version, account state and models, without a prompt.
   pub(crate) async fn probe(
     &self,
@@ -684,6 +743,32 @@ impl HarnessSidecar {
     if self.controls.send(Control::Shutdown(done)).await.is_ok() {
       // An error means the supervisor already stopped.
       let _stopped = stopped.await;
+    }
+  }
+}
+
+/// Ends a dictation's cleanup nobody waits for any more.
+struct CancelDictation<'a> {
+  sidecar: &'a HarnessSidecar,
+  request_id: Option<String>,
+}
+
+impl Drop for CancelDictation<'_> {
+  fn drop(&mut self) {
+    let Some(request_id) = self.request_id.take() else {
+      return;
+    };
+    let sent = HostLine::encode(&HostMessage::DictationCancel(DictationRef {
+      request_id: request_id.clone(),
+    }))
+    .and_then(|line| {
+      self
+        .sidecar
+        .control(Control::CancelDictation { request_id, line })
+    });
+    if let Err(error) = sent {
+      // The holder ends it at its own time limit.
+      tracing::warn!(target: LOG_TARGET, ?error, "a dictation's cleanup was not cancelled");
     }
   }
 }
@@ -1181,6 +1266,11 @@ struct Supervisor {
   restores: HashMap<String, PendingRestore>,
   /// Count-only folder diffs waiting for their holder's answer.
   diffs: HashMap<String, (PathBuf, DiffReply)>,
+  /// Dictations being cleaned up, with the holder each was sent to.
+  dictations: HashMap<String, (PathBuf, DictationReply)>,
+  /// Who waits for the waiting Claude Code to have exited, with the holder
+  /// that ends it.
+  dictations_ending: HashMap<String, (PathBuf, DictationEnded)>,
   /// The newest website approval set of each run, by run id: a write to its
   /// holder may be lost with the connection, and a run that goes on after a
   /// reconnect must still have it.
@@ -1199,6 +1289,35 @@ struct Supervisor {
 }
 
 impl Supervisor {
+  fn new(settings: SidecarSettings, controls: mpsc::Receiver<Control>) -> Self {
+    let (link_events, events) = mpsc::channel(LINK_EVENT_QUEUE);
+    let endpoints =
+      Endpoints::resolve(&settings.holder_root, settings.socket_dir.as_deref());
+    if let Err(error) = &endpoints {
+      tracing::error!(target: LOG_TARGET, ?error, "no usable harness holder endpoint");
+    }
+    Self {
+      settings,
+      endpoints,
+      controls,
+      link_events,
+      events,
+      links: HashMap::new(),
+      next_link: 0,
+      runs: HashMap::new(),
+      probes: HashMap::new(),
+      restores: HashMap::new(),
+      diffs: HashMap::new(),
+      dictations: HashMap::new(),
+      dictations_ending: HashMap::new(),
+      site_grants: HashMap::new(),
+      processes: None,
+      background: None,
+      background_counts: HashMap::new(),
+      session_losses: Vec::new(),
+    }
+  }
+
   async fn run(mut self) {
     self.discover().await;
     loop {
@@ -1232,6 +1351,20 @@ impl Supervisor {
           }
           Some(Control::Diff { request_id, line, reply }) => {
             self.diff(request_id, &line, reply).await;
+          }
+          Some(Control::WarmDictation(line)) => {
+            if let Some(dir) = self.current().await {
+              self.write_line(&dir, &line).await;
+            }
+          }
+          Some(Control::CoolDictation { request_id, line, ended }) => {
+            self.cool_dictation(request_id, &line, ended).await;
+          }
+          Some(Control::CancelDictation { request_id, line }) => {
+            self.cancel_dictation(&request_id, &line).await;
+          }
+          Some(Control::CleanUpDictation { request_id, line, reply }) => {
+            self.clean_up_dictation(request_id, &line, reply).await;
           }
           Some(Control::Forward { run_id, line }) => {
             self.forward(&run_id, &line).await;
@@ -1610,6 +1743,52 @@ impl Supervisor {
     self.write_line(&dir, line).await;
   }
 
+  /// Nothing is started for it: a holder that is not connected has no Claude
+  /// Code waiting, and the dictation cannot wait for one.
+  async fn clean_up_dictation(
+    &mut self,
+    request_id: String,
+    line: &HostLine,
+    reply: DictationReply,
+  ) {
+    let dir = self.current_dir();
+    if !self.links.contains_key(&dir) {
+      let _delivered = reply.send(Err(ProbeError::SidecarDown));
+      return;
+    }
+    self.dictations.insert(request_id, (dir.clone(), reply));
+    self.write_line(&dir, line).await;
+  }
+
+  async fn cool_dictation(
+    &mut self,
+    request_id: String,
+    line: &HostLine,
+    ended: Option<DictationEnded>,
+  ) {
+    let dir = self.current_dir();
+    if !self.links.contains_key(&dir) {
+      return;
+    }
+    // Whoever waited may have given up since.
+    self
+      .dictations_ending
+      .retain(|_request_id, (_dir, ended)| !ended.is_closed());
+    if let Some(ended) = ended {
+      self
+        .dictations_ending
+        .insert(request_id, (dir.clone(), ended));
+    }
+    self.write_line(&dir, line).await;
+  }
+
+  /// Tells the holder that has the dictation, whichever is current.
+  async fn cancel_dictation(&mut self, request_id: &str, line: &HostLine) {
+    if let Some((dir, _reply)) = self.dictations.remove(request_id) {
+      self.write_line(&dir, line).await;
+    }
+  }
+
   async fn diff(&mut self, request_id: String, line: &HostLine, reply: DiffReply) {
     let Some(dir) = self.current().await else {
       let _delivered = reply.send(Err(ProbeError::SidecarDown));
@@ -1900,6 +2079,18 @@ impl Supervisor {
           let _delivered = reply.send(Ok(diffed));
         }
       }
+      SidecarMessage::DictationCooled(cooled) => {
+        // Most ends are not waited for.
+        if let Some((_dir, ended)) = self.dictations_ending.remove(&cooled.request_id) {
+          let _delivered = ended.send(());
+        }
+      }
+      SidecarMessage::DictationCleaned(cleaned) => {
+        // A cancelled one may have been answered already: nobody waits.
+        if let Some((_dir, reply)) = self.dictations.remove(&cleaned.request_id) {
+          let _delivered = reply.send(Ok(cleaned.outcome));
+        }
+      }
       SidecarMessage::BackgroundTasks(tasks) => {
         if tasks.count == 0 {
           self.background_counts.remove(&tasks.run_id);
@@ -1932,6 +2123,17 @@ impl Supervisor {
                 | Rejection::DuplicateRun
                 | Rejection::UnknownRun
             );
+        if rejected.message_type.as_deref() == Some("dictation.cool") {
+          // Nothing says when it exits: whoever waits goes on without it.
+          self.dictations_ending.clear();
+        }
+        if rejected.message_type.as_deref() == Some("dictation.clean_up") {
+          // The rejection names no request; one dictation is cleaned up at a
+          // time, so every one still waiting is the refused one.
+          for (_request_id, (_dir, reply)) in self.dictations.drain() {
+            let _delivered = reply.send(Err(ProbeError::SidecarDown));
+          }
+        }
         match rejected.run_id {
           Some(run_id) if refused_run => self.fail_run(&run_id),
           None if refused_start => self.fail_silent_runs(),
@@ -2111,6 +2313,20 @@ impl Supervisor {
       .collect();
     for request_id in waiting_diffs {
       if let Some((_dir, reply)) = self.diffs.remove(&request_id) {
+        let _delivered = reply.send(Err(ProbeError::SidecarDown));
+      }
+    }
+    self
+      .dictations_ending
+      .retain(|_request_id, (holder, _ended)| holder != dir);
+    let waiting_dictations: Vec<String> = self
+      .dictations
+      .iter()
+      .filter(|(_request_id, (holder, _reply))| holder == dir)
+      .map(|(request_id, _dictation)| request_id.clone())
+      .collect();
+    for request_id in waiting_dictations {
+      if let Some((_dir, reply)) = self.dictations.remove(&request_id) {
         let _delivered = reply.send(Err(ProbeError::SidecarDown));
       }
     }

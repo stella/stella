@@ -1002,6 +1002,252 @@ fn a_session_a_kept_process_lost_after_its_run_finished_reaches_a_later_watcher(
   });
 }
 
+/// Whose dictations these are.
+const OWNER: &str = "account-a";
+
+fn dictation_warm() -> DictationWarm {
+  DictationWarm {
+    harness: Harness::ClaudeCode,
+    executable: "/data/harness/claude/2.1.300/claude".to_owned(),
+    config_dir: "/data/harness-home/claude".to_owned(),
+    launch: HarnessLaunchSettings::default(),
+    owner: OWNER.to_owned(),
+    idle_ms: 300_000,
+  }
+}
+
+/// Beside the log, has a stand-in say nothing once a process should have ended.
+pub(crate) const NEVER_COOLED: &str = "never-cooled";
+/// Beside the log, has a stand-in refuse to end a process.
+const COOL_REFUSED: &str = "cool-refused";
+
+fn dictated(transcript: &str) -> DictatedJson {
+  DictatedJson(json!({ "transcript": transcript }))
+}
+
+#[test]
+fn a_dictation_is_answered_by_the_holder_that_was_warmed_for_it() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    // Nothing was warmed, so no holder is started for a dictation that waits.
+    assert_eq!(
+      sidecar
+        .clean_up_dictation(OWNER.to_owned(), dictated("před schůzkou"))
+        .await,
+      Err(ProbeError::SidecarDown)
+    );
+    assert_eq!(fixture.starts(), 0);
+
+    sidecar.warm_dictation(dictation_warm()).unwrap();
+    assert_eq!(
+      sidecar
+        .clean_up_dictation(OWNER.to_owned(), dictated("po schůzce"))
+        .await,
+      Ok(DictationOutcome::Cleaned {
+        segments: DictatedJson(json!([
+          { "type": "text", "text": "po schůzce", "bold": false }
+        ])),
+      })
+    );
+    sidecar.shutdown().await;
+  });
+}
+
+#[test]
+fn a_dictation_the_holder_refuses_or_dies_under_is_not_waited_for() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    for transcript in ["stand-in: refuse", "stand-in: exit"] {
+      sidecar.warm_dictation(dictation_warm()).unwrap();
+      assert_eq!(
+        tokio::time::timeout(
+          WAIT,
+          sidecar.clean_up_dictation(OWNER.to_owned(), dictated(transcript)),
+        )
+        .await,
+        Ok(Err(ProbeError::SidecarDown)),
+        "{transcript}"
+      );
+    }
+    sidecar.shutdown().await;
+  });
+}
+
+#[test]
+fn a_dictation_nobody_waits_for_any_more_is_cancelled_in_the_holder() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    sidecar.warm_dictation(dictation_warm()).unwrap();
+    let sent = |kind: &str| {
+      fixture
+        .received()
+        .into_iter()
+        .find(|message| message["type"] == kind)
+        .map(|message| message["requestId"].clone())
+    };
+    tokio::select! {
+      answered = sidecar.clean_up_dictation(
+        OWNER.to_owned(),
+        dictated("stand-in: hold"),
+      ) => {
+        panic!("a held dictation was answered: {answered:?}");
+      }
+      () = until("the holder took the dictation", || {
+        sent("dictation.clean_up").is_some()
+      }) => {}
+    }
+    until("the holder was told to cancel it", || {
+      sent("dictation.cancel").is_some()
+    })
+    .await;
+    assert_eq!(sent("dictation.cancel"), sent("dictation.clean_up"));
+    sidecar.shutdown().await;
+  });
+}
+
+#[test]
+fn a_cancelled_dictation_goes_to_the_holder_that_has_it_not_to_the_current_one() {
+  const OLDER: &str = "1.3.0";
+  let fixture = Fixture::new();
+  with_children(async {
+    let older_log = fixture.root.join("older.log");
+    let mut settings = fixture.settings_for(OLDER, fixture.stand_in());
+    settings.launch = fixture.stand_in().env("FAKE_SIDECAR_LOG", &older_log);
+    let older = HarnessSidecar::spawn(settings);
+    // A run keeps the older holder there while it drains.
+    let mut outputs = older.start_run(run_start("wait")).unwrap();
+    next(&mut outputs).await;
+    drop(older);
+
+    let (_controls, receiver) = mpsc::channel(1);
+    let mut supervisor =
+      Supervisor::new(fixture.settings_for(VERSION, fixture.stand_in()), receiver);
+    supervisor.discover().await;
+    let current = supervisor.current().await.unwrap();
+    let holder = fixture.holders().join(OLDER);
+    assert_ne!(current, holder);
+    assert_eq!(supervisor.links.len(), 2);
+
+    let line = |message: &HostMessage| {
+      HostLine::encode(message).unwrap_or_else(|error| panic!("{error:?}"))
+    };
+    let dictation = DictationRef {
+      request_id: REQUEST_ID.to_owned(),
+    };
+    let (reply, _answer) = oneshot::channel();
+    supervisor
+      .dictations
+      .insert(REQUEST_ID.to_owned(), (holder, reply));
+    supervisor
+      .cancel_dictation(
+        REQUEST_ID,
+        &line(&HostMessage::DictationCancel(dictation.clone())),
+      )
+      .await;
+    // Sent after it to the current holder, so that one has read all it got.
+    supervisor
+      .write(&current, &HostMessage::DictationCool(dictation))
+      .await;
+
+    let cancels = |log: &Path| {
+      fs::read_to_string(log)
+        .unwrap_or_default()
+        .matches("\"dictation.cancel\"")
+        .count()
+    };
+    until("the older holder was told to cancel it", || {
+      cancels(&older_log) == 1
+    })
+    .await;
+    until("the current holder read what it was sent", || {
+      fixture
+        .received()
+        .iter()
+        .any(|message| message["type"] == "dictation.cool")
+    })
+    .await;
+    assert_eq!(cancels(&fixture.log()), 0);
+  });
+}
+
+#[test]
+fn only_an_end_somebody_waits_for_is_remembered() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let (_controls, receiver) = mpsc::channel(1);
+    let mut supervisor =
+      Supervisor::new(fixture.settings_for(VERSION, fixture.stand_in()), receiver);
+    supervisor.current().await.unwrap();
+    let line = HostLine::encode(&HostMessage::DictationCool(DictationRef {
+      request_id: REQUEST_ID.to_owned(),
+    }))
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    let remembered = |supervisor: &Supervisor| {
+      let mut ids: Vec<_> = supervisor.dictations_ending.keys().cloned().collect();
+      ids.sort();
+      ids
+    };
+
+    supervisor
+      .cool_dictation("nobody".to_owned(), &line, None)
+      .await;
+    assert_eq!(remembered(&supervisor), [""; 0]);
+
+    let (ended, gave_up) = oneshot::channel();
+    supervisor
+      .cool_dictation("gave-up".to_owned(), &line, Some(ended))
+      .await;
+    drop(gave_up);
+    let (ended, _waits) = oneshot::channel();
+    supervisor
+      .cool_dictation("waits".to_owned(), &line, Some(ended))
+      .await;
+    assert_eq!(remembered(&supervisor), ["waits"]);
+  });
+}
+
+#[test]
+fn ending_the_waiting_claude_code_is_answered_or_given_up_with_its_holder() {
+  let fixture = Fixture::new();
+  with_children(async {
+    let sidecar = fixture.sidecar();
+    let cool = || {
+      let (ended, exited) = oneshot::channel();
+      sidecar.cool_dictation(Some(ended)).unwrap();
+      exited
+    };
+    let exited = async || tokio::time::timeout(WAIT, cool()).await;
+    // Without a holder there is no process to wait for.
+    assert!(matches!(exited().await, Ok(Err(_))));
+    assert_eq!(fixture.starts(), 0);
+
+    sidecar.warm_dictation(dictation_warm()).unwrap();
+    assert!(matches!(exited().await, Ok(Ok(()))));
+
+    let refused = fixture.root.join(COOL_REFUSED);
+    fs::write(&refused, "").unwrap();
+    assert!(matches!(exited().await, Ok(Err(_))));
+    fs::remove_file(refused).unwrap();
+
+    fs::write(fixture.root.join(NEVER_COOLED), "").unwrap();
+    let waiting = cool();
+    assert_eq!(
+      sidecar
+        .clean_up_dictation(OWNER.to_owned(), dictated("stand-in: exit"))
+        .await,
+      Err(ProbeError::SidecarDown)
+    );
+    assert!(matches!(
+      tokio::time::timeout(WAIT, waiting).await,
+      Ok(Err(_))
+    ));
+    sidecar.shutdown().await;
+  });
+}
+
 #[test]
 fn a_run_start_the_holder_finds_invalid_fails_that_run_and_no_other() {
   let fixture = Fixture::new();
@@ -2004,6 +2250,50 @@ mod stand_in {
             "outcome": "restored",
           });
           write(held, &format!("{restored}\n")).await;
+        }
+      }
+      "dictation.cool" => {
+        if held.log.with_file_name(COOL_REFUSED).exists() {
+          let rejected = json!({
+            "type": "rejected",
+            "reason": "invalid",
+            "messageType": "dictation.cool",
+            "runId": null,
+          });
+          write(held, &rejected.to_string()).await;
+        } else if !held.log.with_file_name(NEVER_COOLED).exists() {
+          let cooled = json!({
+            "type": "dictation.cooled",
+            "requestId": message["requestId"],
+          });
+          write(held, &cooled.to_string()).await;
+        }
+      }
+      "dictation.clean_up" => {
+        let transcript = &message["request"]["transcript"];
+        match transcript.as_str().unwrap_or_default() {
+          "stand-in: hold" => {}
+          "stand-in: exit" => exit(held),
+          "stand-in: refuse" => {
+            let rejected = json!({
+              "type": "rejected",
+              "reason": "invalid",
+              "messageType": "dictation.clean_up",
+              "runId": null,
+            });
+            write(held, &rejected.to_string()).await;
+          }
+          _ => {
+            let cleaned = json!({
+              "type": "dictation.cleaned",
+              "requestId": message["requestId"],
+              "outcome": {
+                "type": "cleaned",
+                "segments": [{ "type": "text", "text": transcript, "bold": false }],
+              },
+            });
+            write(held, &cleaned.to_string()).await;
+          }
         }
       }
       "harness.probe" => {
