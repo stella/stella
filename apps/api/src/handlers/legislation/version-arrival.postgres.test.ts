@@ -56,7 +56,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "versions of one Work written at once (postgres)",
   () => {
     // Give each history its own Bun deadline. Use offsets into the same
-    // fast-check stream so we keep all 25 draws, shrinking and seed replay.
+    // seeded stream so we keep all 25 draws, shrinking and seed replay.
     // Nightly scales the number of draws per offset.
     const { path: replay, numRuns = 1 } = propertyConfig({ numRuns: 1 });
     const paths =
@@ -73,7 +73,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           ];
           let act = 0;
           await assertProperty(
-            "concurrent legislation versions settle as sequential ones",
+            "concurrent legislation versions settle as sequential ones [path %s]",
             fc.asyncProperty(
               arrivals,
               fc.scheduler(),
