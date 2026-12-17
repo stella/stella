@@ -220,6 +220,7 @@ describe("one page across countries", () => {
       const carried =
         decodeCaseLawCountriesCursor(
           encodeCaseLawCountriesCursor(page.cursors),
+          ["CZE", "SVK"],
         ) ?? {};
 
       const later = searchMock(({ body }) => pageFor(body.country, null));
@@ -347,21 +348,46 @@ describe("the cursor between pages", () => {
       EU: { stop: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason },
     };
     expect(
-      decodeCaseLawCountriesCursor(encodeCaseLawCountriesCursor(cursors)),
+      decodeCaseLawCountriesCursor(encodeCaseLawCountriesCursor(cursors), [
+        "CZE",
+        "SVK",
+        "POL",
+        "EU",
+      ]),
     ).toEqual(cursors);
   });
 
   test("a cursor this module did not mint decodes to null", () => {
-    expect(decodeCaseLawCountriesCursor("not-a-cursor")).toBeNull();
+    expect(decodeCaseLawCountriesCursor("not-a-cursor", ["CZE"])).toBeNull();
     expect(
       decodeCaseLawCountriesCursor(
         Buffer.from(JSON.stringify([{ CZE: 1 }])).toBase64({
           alphabet: "base64url",
           omitPadding: true,
         }),
+        ["CZE"],
       ),
     ).toBeNull();
   });
+
+  test.each([
+    { change: "a country added", countries: ["CZE", "SVK", "POL"] },
+    { change: "a country removed", countries: ["CZE"] },
+    { change: "the countries reordered", countries: ["SVK", "CZE"] },
+    { change: "another country", countries: ["CZE", "POL"] },
+  ])(
+    "a cursor continues only the countries it was minted for: $change decodes to null",
+    ({ countries }) => {
+      const minted = encodeCaseLawCountriesCursor({
+        CZE: { stop: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason },
+        SVK: "svk-next",
+      });
+      expect(
+        decodeCaseLawCountriesCursor(minted, ["CZE", "SVK"]),
+      ).not.toBeNull();
+      expect(decodeCaseLawCountriesCursor(minted, countries)).toBeNull();
+    },
+  );
 
   test("the declared maximum covers every admitted country's position", () => {
     expect(

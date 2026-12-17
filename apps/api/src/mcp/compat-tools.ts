@@ -436,17 +436,19 @@ const handleCompatSearchTool: McpToolHandler<
   }
   const { cursor, query } = parsed.output;
   const corpusEnabled = isMcpToolFeatureEnabled(PUBLIC_LAW_FEATURE);
+  // A cursor continues the countries it was minted for, or none.
+  const scope = corpusEnabled ? await resolveCompatCorpusScope(context) : null;
 
-  const position = corpusEnabled
-    ? decodeCompatSearchCursor(cursor)
-    : matterOnlyPosition(cursor);
+  const position =
+    scope === null
+      ? matterOnlyPosition(cursor)
+      : decodeCompatSearchCursor(cursor, scope.countries);
   if (position === null) {
     return compatSearchCursorError(cursor ?? "");
   }
 
-  const pageLimitResult = corpusEnabled
-    ? compatSearchPageLimitResult("tenant")
-    : null;
+  const pageLimitResult =
+    scope === null ? null : compatSearchPageLimitResult("tenant");
   if (pageLimitResult !== null) {
     return pageLimitResult;
   }
@@ -468,7 +470,7 @@ const handleCompatSearchTool: McpToolHandler<
   }
   const matter = matterResult.value;
 
-  if (!corpusEnabled) {
+  if (scope === null) {
     return {
       egress: "compatSearch",
       nextCursor: matter.nextCursor,
@@ -481,7 +483,7 @@ const handleCompatSearchTool: McpToolHandler<
     async () =>
       await readCompatCorpus({
         context,
-        ...(await resolveCompatCorpusScope(context)),
+        ...scope,
         cursors: position.corpus,
         query,
       }),

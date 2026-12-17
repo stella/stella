@@ -14,6 +14,9 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
   caseLawCitations,
@@ -27,7 +30,7 @@ import {
   listTopCitingDecisionsHandler,
   summarizeDecisionCitationsHandler,
 } from "@/api/handlers/case-law/decisions/citation-graph";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -39,8 +42,14 @@ import {
   listIncomingDecisionCitations,
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
-import { readDecisionWork } from "@/api/lib/case-law/decision-work";
-import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
+import {
+  DECISION_WORK_MANIFESTATIONS_MAX,
+  readDecisionWork,
+} from "@/api/lib/case-law/decision-work";
+import {
+  listPublicDecisionLanguageAlternates,
+  readPublicDecisionLanguageAlternatesByGroup,
+} from "@/api/lib/case-law/language-alternates";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -676,5 +685,127 @@ describe("the language versions a page offers", () => {
           : [...work.manifestationIds].toSorted(),
       ]);
     }
+  });
+});
+
+/**
+ * One group of decisions in the given languages, read three ways: the work
+ * the citation reads anchor on, the versions a page of hits offers, and the
+ * versions the decision page lists. Each must be the group's work by the
+ * rule `decision-work.ts` states, worked out here independently: at most the
+ * ceiling of public rows, each language spelled once once lower-cased, and
+ * at least two such versions to choose from.
+ */
+const expectOneWorkRule = async (languages: readonly string[]) => {
+  const languageGroupKey = `work-rule-${createSafeId<"caseLawDecision">()}`;
+  const rows = languages.map((language, index) => {
+    const id = createSafeId<"caseLawDecision">();
+    return {
+      ...decisionRow({
+        id,
+        caseNumber: `work-rule-${String(index)}`,
+        language,
+        languageGroupKey,
+      }),
+      slug: `work-rule-${id}`,
+    };
+  });
+  const ids = rows.map(({ id }) => id ?? panic("A fixture row has an id"));
+  await db.insert(caseLawDecisions).values(rows);
+  try {
+    const spelled = languages.map((language) => language.toLowerCase());
+    const versions =
+      languages.length > DECISION_WORK_MANIFESTATIONS_MAX
+        ? []
+        : ids.filter(
+            (_, index) =>
+              spelled.filter((language) => language === spelled[index])
+                .length === 1,
+          );
+    const expectedFor = (id: string) =>
+      versions.length >= 2 && versions.includes(toSafeId(id))
+        ? versions.toSorted()
+        : [];
+    const page = await readPublicDecisionLanguageAlternatesByGroup({
+      caseLawDb,
+      languageGroupKeys: [languageGroupKey],
+    });
+    for (const id of ids) {
+      const [work, detail] = await withSubject(id, async (subject) => [
+        await readDecisionWork(subject.tx, id),
+        await listPublicDecisionLanguageAlternates({
+          tx: subject.tx,
+          decisionId: id,
+          languageGroupKey,
+          countries: subject.countries,
+        }),
+      ]);
+      const sorted = (offered: readonly { id: string }[]) =>
+        offered.map((version) => version.id).toSorted();
+      expect({
+        id,
+        work:
+          work.manifestationIds.length < 2
+            ? []
+            : [...work.manifestationIds].toSorted(),
+        page: sorted(page.alternatesFor({ id, languageGroupKey })),
+        detail: sorted(detail),
+      }).toEqual({
+        id,
+        work: expectedFor(id),
+        page: expectedFor(id),
+        detail: expectedFor(id),
+      });
+    }
+  } finally {
+    await db.delete(caseLawDecisions).where(inArray(caseLawDecisions.id, ids));
+  }
+};
+
+describe("one rule says which rows of a group are one work", () => {
+  test("a group past the ceiling offers no versions, though only two of its languages occur once", async () => {
+    await expectOneWorkRule([
+      ...Array.from(
+        { length: DECISION_WORK_MANIFESTATIONS_MAX - 1 },
+        () => "cs",
+      ),
+      "en",
+      "de",
+    ]);
+  });
+
+  test("the citation reads, a page's versions and a decision's versions agree on every group", async () => {
+    await assertProperty(
+      "decision work, page alternates and detail alternates read one work rule",
+      fc.asyncProperty(
+        // One language repeated up to past the ceiling, in two spellings of
+        // one language, beside others that may occur once or twice.
+        // The size is drawn on its own, small or around the ceiling: an
+        // array's default size would never reach it.
+        fc
+          .oneof(
+            fc.nat({ max: 4 }),
+            fc.integer({
+              min: DECISION_WORK_MANIFESTATIONS_MAX - 3,
+              max: DECISION_WORK_MANIFESTATIONS_MAX + 2,
+            }),
+          )
+          .chain((size) =>
+            fc.array(fc.constantFrom("cs", "CS"), {
+              minLength: size,
+              maxLength: size,
+            }),
+          ),
+        fc.subarray(["sk", "en", "EN", "de"]),
+        async (repeated, others) => {
+          const languages = [...repeated, ...others];
+          if (languages.length === 0) {
+            return;
+          }
+          await expectOneWorkRule(languages);
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 });

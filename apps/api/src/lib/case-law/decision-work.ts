@@ -20,11 +20,14 @@
  * decisions. Two rows of one language in one group are therefore distinct
  * decisions, never one work. A row is a version of a multilingual work only
  * when its own language, and every other member's, occurs exactly once among
- * the group's public rows; any other row is a work of its own. The relation is
- * an equivalence, so every member computes the same member set and every
+ * the group's public rows, languages compared as the public routes spell them
+ * (lower case, hyphenated); any other row is a work of its own. The relation
+ * is an equivalence, so every member computes the same member set and every
  * member reads the same citations. A group holding more public rows than
  * `DECISION_WORK_MANIFESTATIONS_MAX` is treated as malformed: each of its rows
  * stands alone, which keeps the read bounded without picking a subset.
+ * `groupWorkVersionsSql` is the rule; the citation reads here and the language
+ * versions a page offers (`language-alternates.ts`) both read it.
  *
  * **Which citation rows are one citation.** Each version of the citing
  * judgment carries its own rows for the same references. An edge's identity is
@@ -97,54 +100,69 @@ export const languageGroupWorkKeySql = ({
 export const DECISION_WORK_MANIFESTATIONS_MAX =
   LIMITS.caseLawLanguageAlternatesPerGroupMax;
 
+/** A decision language as the public routes spell it: lower case, hyphenated. */
+export const normalizedDecisionLanguageSql = (language: SQLWrapper): SQL =>
+  sql`replace(lower(${language}), '_', '-')`;
+
 /**
- * The ids of every version of the work `decisionId` belongs to, the decision
- * itself included, as a subquery with one `id` column. Correlated use is the
- * point: the expression may name a column of the enclosing statement.
+ * The public rows of the group `languageGroupKey` names (an expression, which
+ * may name a column of the enclosing statement), each with `is_version`:
+ * whether it is a version of the group's multilingual work. It is when the
+ * group holds at most `DECISION_WORK_MANIFESTATIONS_MAX` public rows and no
+ * other of them holds its language. Every language of a work occurring once
+ * is what makes the members one equivalence class, so a row reading its own
+ * group and a page reading many groups agree on every member.
  *
  * The group read is bounded without an order: it fetches one row past the
  * ceiling, and a group that fills it is treated as malformed whichever rows
  * came back, so the answer never depends on which subset the scan returned.
+ * Rows a reader may not show (another country, a language no route spells)
+ * still count here: they are members of the group whether or not a page
+ * shows them.
+ */
+export const groupWorkVersionsSql = (languageGroupKey: SQLWrapper): SQL => sql`
+  SELECT bounded_group.id,
+         count(*) OVER () <= ${DECISION_WORK_MANIFESTATIONS_MAX}
+           AND count(*) OVER (PARTITION BY bounded_group.language) = 1
+           AS is_version
+    FROM (
+      SELECT group_row.id,
+             ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS language
+        FROM ${publishedCaseLawDecisions} group_row
+        JOIN ${caseLawSources} group_row_source
+          ON group_row_source.id = group_row.source_id
+         AND ${redistributableCaseLawSourceFor(sql`group_row_source.descriptor`)}
+       WHERE group_row.language_group_key = ${languageGroupKey}
+       LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
+    ) bounded_group`;
+
+/**
+ * The ids of every version of the work `decisionId` belongs to, the decision
+ * itself included, as a subquery with one `id` column. Correlated use is the
+ * point: the expression may name a column of the enclosing statement. A
+ * decision that is not a version of its group's work is its work alone.
  */
 const decisionWorkMembersSql = (decisionId: SQLWrapper): SQL => sql`
   SELECT ${decisionId}::uuid AS id
   UNION
   SELECT work_member.id
     FROM (
-      SELECT work_group.id,
-             count(*) OVER () AS group_size,
-             count(*) OVER (PARTITION BY work_group.language) AS language_size,
-             count(*) FILTER (WHERE work_group.language = work_group.subject_language) OVER ()
-               AS subject_language_size,
-             bool_or(work_group.id = work_group.subject_id) OVER () AS holds_subject
+      SELECT work_version.id,
+             work_version.is_version,
+             bool_or(work_version.is_version AND work_version.id = work_subject.id)
+               OVER () AS subject_is_version
         FROM (
-          SELECT work_version.id,
-                 work_version.language,
-                 work_subject.id AS subject_id,
-                 work_subject.language AS subject_language
-            FROM (
-              SELECT subject_row.id,
-                     subject_row.language,
-                     subject_row.language_group_key
-                FROM ${publishedCaseLawDecisions} subject_row
-               WHERE subject_row.id = ${decisionId}
-               LIMIT 1
-            ) work_subject
-            CROSS JOIN LATERAL (
-              SELECT group_row.id, group_row.language
-                FROM ${publishedCaseLawDecisions} group_row
-                JOIN ${caseLawSources} group_row_source
-                  ON group_row_source.id = group_row.source_id
-                 AND ${redistributableCaseLawSourceFor(sql`group_row_source.descriptor`)}
-               WHERE group_row.language_group_key = work_subject.language_group_key
-               LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
-            ) work_version
-        ) work_group
+          SELECT subject_row.id, subject_row.language_group_key
+            FROM ${publishedCaseLawDecisions} subject_row
+           WHERE subject_row.id = ${decisionId}
+           LIMIT 1
+        ) work_subject
+        CROSS JOIN LATERAL (
+          ${groupWorkVersionsSql(sql`work_subject.language_group_key`)}
+        ) work_version
     ) work_member
-   WHERE work_member.group_size <= ${DECISION_WORK_MANIFESTATIONS_MAX}
-     AND work_member.language_size = 1
-     AND work_member.subject_language_size = 1
-     AND work_member.holds_subject`;
+   WHERE work_member.is_version
+     AND work_member.subject_is_version`;
 
 /** The versions of one decision's work, read once for a request. */
 export type DecisionWork = {

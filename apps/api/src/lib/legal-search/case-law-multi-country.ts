@@ -46,12 +46,11 @@ import {
  * pages ended on an earlier call and it is not asked again, and one holding
  * a stop means they ended on that stop, which every later page still reports.
  *
- * Keyed by country rather than by position in a list, so neither the order
- * the countries are asked in nor a change to the practice jurisdictions
- * between pages moves any country's place. A cursor minted before a country
- * was asked resumes each country it names where it stopped and starts the
- * others at their first page: nothing already returned repeats and nothing is
- * skipped.
+ * A first page asks every country, so a cursor names exactly the countries it
+ * was minted for, in their order. It continues only that list
+ * (`readCorpusSubCursors`): a country added since would start over beside
+ * countries that did not, one dropped would lose the stop it ended on, and a
+ * new order moves the page cap's remainder and the hit order mid-walk.
  */
 export type CorpusSubCursors = Readonly<
   Record<string, string | CorpusSubCursorEnd>
@@ -218,14 +217,25 @@ const readSubCursor = (
   return stop === undefined ? null : { read: { stop: stop.reason } };
 };
 
-/** A sub-cursor record read back from untrusted JSON, or null. */
+/**
+ * A sub-cursor record read back from untrusted JSON for the countries a page
+ * asks, or null: not one this module issued, or issued for another list of
+ * countries (`CorpusSubCursors`).
+ */
 export const readCorpusSubCursors = (
   value: unknown,
+  countries: readonly string[],
 ): CorpusSubCursors | null => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
   const entries: [string, unknown][] = Object.entries(value);
+  if (
+    entries.length !== countries.length ||
+    entries.some(([country], index) => country !== countries[index])
+  ) {
+    return null;
+  }
   const cursors: [string, string | CorpusSubCursorEnd][] = [];
   for (const [country, cursor] of entries) {
     const sub = readSubCursor(cursor);
@@ -245,15 +255,19 @@ export const encodeCaseLawCountriesCursor = (
   cursors: CorpusSubCursors,
 ): string => encodePaginationCursor([cursors]);
 
-/** The record a cursor names, or null when it is not one this module issued. */
+/**
+ * The record a cursor names for these countries, or null when it is not one
+ * this module issued for them.
+ */
 export const decodeCaseLawCountriesCursor = (
   cursor: string,
+  countries: readonly string[],
 ): CorpusSubCursors | null => {
   const parts = decodePaginationCursor(cursor);
   if (!parts || parts.length !== 1) {
     return null;
   }
-  return readCorpusSubCursors(parts[0]);
+  return readCorpusSubCursors(parts[0], countries);
 };
 
 /**

@@ -14,6 +14,8 @@ import {
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
+import { DECISION_WORK_MANIFESTATIONS_MAX } from "@/api/lib/case-law/decision-work";
+
 import { hitInReadingLanguage } from "./case-law-reading-languages";
 import {
   type CaseLawPhrasingCursor,
@@ -29,10 +31,14 @@ type Version = { id: string; language: string };
 /**
  * The versions of one work under a language-group key, as `decision-work.ts`
  * defines it: the rows whose language no other row of the key holds, when
- * there are two or more. Two decisions in one language under one key are two
- * judgments, each a work of its own.
+ * there are two or more and the key is within the work ceiling. Two
+ * decisions in one language under one key are two judgments, each a work of
+ * its own.
  */
 const workOf = (group: readonly Version[]): readonly Version[] => {
+  if (group.length > DECISION_WORK_MANIFESTATIONS_MAX) {
+    return [];
+  }
   const versions = [...Map.groupBy(group, ({ language }) => language)].flatMap(
     ([, same]) => (same.length === 1 ? same : []),
   );
@@ -122,18 +128,29 @@ const hitOf = ({
 };
 
 /**
- * Decisions under a few language-group keys. A key may hold two decisions in
- * one language beside another language's, as one docket key can: those are
- * distinct judgments, not versions of one.
+ * Decisions under a few language-group keys. A key may hold several decisions
+ * in one language beside other languages', as one docket key can: those are
+ * distinct judgments, not versions of one. Its size is drawn small or around
+ * the work ceiling, past which no row of it is a version.
  */
 const corpus = fc
   .array(
-    // Up to four rows over three languages: one language twice beside a work
-    // in the other two is reachable.
-    fc.array(fc.constantFrom("cs", "sk", "en"), {
-      minLength: 1,
-      maxLength: 4,
-    }),
+    fc
+      .tuple(
+        fc.oneof(
+          fc.nat({ max: 3 }),
+          fc.integer({
+            min: DECISION_WORK_MANIFESTATIONS_MAX - 2,
+            max: DECISION_WORK_MANIFESTATIONS_MAX + 2,
+          }),
+        ),
+        fc.subarray(["sk", "en", "de"]),
+      )
+      .map(([czech, others]) => [
+        ...Array.from({ length: czech }, () => "cs"),
+        ...others,
+      ])
+      .filter((languages) => languages.length > 0),
     { minLength: 1, maxLength: 4 },
   )
   .map((groups) =>

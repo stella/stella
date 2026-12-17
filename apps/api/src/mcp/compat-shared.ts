@@ -20,6 +20,7 @@ import {
 } from "@/api/lib/rate-limit/action-size-limits";
 import { encodeCursor } from "@/api/lib/search/cursor";
 import {
+  type CompatCorpusCountries,
   type CompatCorpusCursors,
   EMPTY_CORPUS_CURSORS,
   readCompatDecision,
@@ -107,9 +108,13 @@ export const COMPAT_SEARCH_CURSOR_MAX_LENGTH = encodeCompatSearchCursor({
   corpus: maximumCorpusCursors,
 }).length;
 
-/** The position a cursor names, or null when it is not one this pair issued. */
+/**
+ * The position a cursor names for the countries this page asks, or null when
+ * it is not one this pair issued for them.
+ */
 export const decodeCompatSearchCursor = (
   cursor: string | undefined,
+  countries: CompatCorpusCountries,
 ): CompatSearchPosition | null => {
   if (cursor === undefined) {
     return { matter: undefined, corpus: EMPTY_CORPUS_CURSORS };
@@ -122,8 +127,8 @@ export const decodeCompatSearchCursor = (
   if (matter !== null && typeof matter !== "string") {
     return null;
   }
-  const decisionCursors = readCorpusSubCursors(decisions);
-  const statuteCursors = readCorpusSubCursors(statutes);
+  const decisionCursors = readCorpusSubCursors(decisions, countries.caseLaw);
+  const statuteCursors = readCorpusSubCursors(statutes, countries.legislation);
   if (decisionCursors === null || statuteCursors === null) {
     return null;
   }
