@@ -73,7 +73,6 @@ test.each([403, 404, 409, 500])(
         await result.current.createProposal();
         await result.current.reviewProposal({
           proposalId: "proposal",
-          baseIsCurrent: true,
           lawSignalId: null,
           decision: "accepted",
         });
@@ -167,7 +166,6 @@ test.each([
       await act(async () => {
         decided = await result.current.reviewProposal({
           proposalId: "proposal",
-          baseIsCurrent: true,
           lawSignalId,
           decision: lawSignalId === null ? "accepted" : "scheduled",
         });

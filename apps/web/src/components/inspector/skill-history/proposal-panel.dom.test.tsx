@@ -11,7 +11,8 @@ import { toSafeId } from "@/lib/safe-id";
 import type { SkillProposalDecision } from "./skill-history.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, within } =
+  await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ProposalActionBar } = await import("./proposal-panel");
@@ -60,7 +61,7 @@ const showReview = (proposal: Proposal, isAuthor = false) => {
       </FormattingProvider>
     </IntlProvider>,
   );
-  const decisions = ui
+  const decisions = within(ui.container)
     .getAllByRole("button")
     .map((button) => button.getAttribute("aria-label") ?? button.textContent)
     .filter((name) => name !== messages.skillHistory.backToCurrent);
@@ -135,12 +136,18 @@ test.each([
 );
 
 test("a manager who wrote the proposal may reject it but cannot accept it", () => {
-  const {ui} = showReview(ordinary,true);
-  expect(ui.queryByRole("button",{name:"Accept"})).toBeNull();
-  expect(ui.getByRole("button",{name:"Reject"})).toBeDefined();
+  const { ui } = showReview(ordinary, true);
+  expect(ui.queryByRole("button", { name: "Accept" })).toBeNull();
+  expect(ui.getByRole("button", { name: "Reject" })).toBeDefined();
 });
 
 test("an ordinary stale proposal offers a base update before acceptance", () => {
-  expect(showReview({...ordinary,baseIsCurrent:false}).decisions).toEqual(["Update to current version","Reject"]);
-  expect(showReview({...ordinary,status:"draft",baseIsCurrent:false}).decisions).toEqual(["Update to current version"]);
+  expect(showReview({ ...ordinary, baseIsCurrent: false }).decisions).toEqual([
+    "Update to current version",
+    "Reject",
+  ]);
+  expect(
+    showReview({ ...ordinary, status: "draft", baseIsCurrent: false })
+      .decisions,
+  ).toEqual(["Update to current version"]);
 });

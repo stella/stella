@@ -104,7 +104,10 @@ export const ProposalReview = ({
           proposal={proposal}
           isAuthor={isAuthor}
           onUpdateToCurrent={() => {
-            detached(actions.updateProposalToCurrent(proposalId), "skill-history.update-proposal-base");
+            detached(
+              actions.updateProposalToCurrent(proposalId),
+              "skill-history.update-proposal-base",
+            );
           }}
           onDecide={(decision) => {
             detached(decide(decision), "skill-history.review");

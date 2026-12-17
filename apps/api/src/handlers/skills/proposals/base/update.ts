@@ -2,7 +2,10 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
+import {
+  SKILL_PROPOSAL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+} from "@stll/api-contract";
 
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -31,7 +34,7 @@ const config = {
   description:
     "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
     "Move an open change proposal for an agent skill onto the skill's newest " +
-    "revision. The proposed body is untouched; its diff is then taken against " +
+    "revision. Law change proposals stay on their original revision. The proposed body is untouched; its diff is then taken against " +
     "the current skill, so an edit made to the skill after the proposal was " +
     "written that the proposal would undo shows as a deletion. A proposal " +
     "branched from an older revision cannot be accepted until this is done. " +
@@ -140,6 +143,17 @@ const updateSkillProposalBase = createSafeRootHandler(
             updatedAt: proposal.updatedAt,
             baseRevisionId: currentRevision.id,
           });
+        }
+
+        // A law proposal is tied to evidence for its original revision.
+        if (proposal.lawSignalId !== null) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+              message: "A law change proposal cannot move to another revision.",
+            }),
+          );
         }
 
         const [written] = await tx

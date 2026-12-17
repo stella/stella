@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { desc, eq } from "drizzle-orm";
 
+import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+
 import {
   agentSkillProposals,
   agentSkills,
@@ -12,6 +14,7 @@ import {
   loadSkillLawNotices,
   refreshSkillLawNotices,
 } from "@/api/handlers/chat/skill-law-notices";
+import updateBase from "@/api/handlers/skills/proposals/base/update";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
 import {
   prepareSkillCitations,
@@ -21,6 +24,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { handlerFailure } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
@@ -32,8 +36,8 @@ import { runSkillLawProposal } from "./law-proposals";
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "skill law publication",
   () => {
-    test.each(["published", "stale"] as const)(
-      "scheduled proposal becomes %s",
+    test.each(["published", "stale", "superseded before scheduling"] as const)(
+      "law proposal publication handles %s",
       async (expected) => {
         await withGatedTestClients(
           process.env["DATABASE_URL"] ?? panic("DATABASE_URL required"),
@@ -127,21 +131,62 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               expect(updated?.evidence).toMatchObject({
                 proposalId: proposal.id,
               });
+              const context = {
+                memberRole: sessionMemberRole("owner"),
+                user: { id: userId },
+                session: { activeOrganizationId: organizationId },
+                scopedDb: owner.scopedDb,
+                safeDb: owner.safeDb,
+                audit: auditRecorderDouble(),
+                params: { skillId, proposalId: proposal.id },
+              };
+              const edit = async () => {
+                await owner.scopedDb((tx) =>
+                  tx
+                    .update(agentSkills)
+                    .set({ body: "Edited", contentHash: "2".repeat(64) })
+                    .where(eq(agentSkills.id, skillId)),
+                );
+              };
+              const tryRebase = async (version: Date) =>
+                handlerFailure(
+                  await updateBase.handler(
+                    createTestHandlerContext<
+                      Parameters<typeof updateBase.handler>[0]
+                    >({
+                      ...context,
+                      body: { expectedUpdatedAt: version.toISOString() },
+                    }),
+                  ),
+                );
+              if (expected === "superseded before scheduling") {
+                await edit();
+                expect(await tryRebase(proposal.updatedAt)).toMatchObject({
+                  code: 409,
+                  refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+                });
+                expect((await read()).at(0)?.baseRevisionId).toBe(
+                  proposal.baseRevisionId,
+                );
+                return;
+              }
               await reviewSkillProposal.handler(
                 createTestHandlerContext<
                   Parameters<typeof reviewSkillProposal.handler>[0]
                 >({
-                  memberRole: sessionMemberRole("owner"),
-                  user: { id: userId },
-                  session: { activeOrganizationId: organizationId },
-                  scopedDb: owner.scopedDb,
-                  safeDb: owner.safeDb,
-                  audit: auditRecorderDouble(),
-                  params: { skillId, proposalId: proposal.id },
+                  ...context,
                   body: { decision: "scheduled" },
                 }),
               );
-              expect((await read()).at(0)?.status).toBe("scheduled");
+              const scheduledProposal =
+                (await read()).at(0) ?? panic("Missing scheduled proposal");
+              expect(scheduledProposal.status).toBe("scheduled");
+              expect(
+                await tryRebase(scheduledProposal.updatedAt),
+              ).toMatchObject({
+                code: 409,
+                refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+              });
               const scheduled = await notices();
               expect(scheduled).toEqual([
                 {
@@ -168,12 +213,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 pending,
               );
               if (expected === "stale") {
-                await owner.scopedDb((tx) =>
-                  tx
-                    .update(agentSkills)
-                    .set({ body: "Edited", contentHash: "2".repeat(64) })
-                    .where(eq(agentSkills.id, skillId)),
-                );
+                await edit();
               }
               expect(await run("2098-12-31T22:59:59.999Z")).toBe("idle");
               const currentBody = async () =>
