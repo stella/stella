@@ -4,7 +4,10 @@ import { isDeepStrictEqual } from "node:util";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
-import { taskNameSchema } from "@stll/api-contract/domain-schemas";
+import {
+  taskNameSchema,
+  workflowReasonInputSchema,
+} from "@stll/api-contract/domain-schemas";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import { abortableTx } from "@/api/db/safe-db";
@@ -82,9 +85,7 @@ export const updateTaskBodySchema = v.object({
   listItemType: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
   ...agendaFieldsBodySchema.entries,
   sortOrder: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(64)))),
-  workflowReason: v.optional(
-    v.pipe(v.string(), v.minLength(1), v.maxLength(1000)),
-  ),
+  workflowReason: v.optional(workflowReasonInputSchema),
 });
 type UpdateTaskBody = v.InferOutput<typeof updateTaskBodySchema>;
 

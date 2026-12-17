@@ -2194,7 +2194,11 @@ describe("MCP anonymization canary corpus", () => {
         code: "validation_error",
         message: "Clause body has an unrecognized format",
         issues: [
-          { path: "body", message: "Clause body has an unrecognized format" },
+          {
+            path: "body",
+            message: "Clause body has an unrecognized format",
+            reason: "unrecognized",
+          },
         ],
       },
     });

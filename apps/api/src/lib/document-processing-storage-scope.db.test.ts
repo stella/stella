@@ -670,7 +670,9 @@ describe("a searchable PDF the store does not take or give", () => {
     "an earlier derivative $answer during recovery keeps the code and the retries",
     async ({ code, status }) => {
       const { derivativeKey, runId } = await seedRecognizedRun();
-      workerConfig.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
+      workerConfig
+        .forConfig(envBase)
+        .setConfig("FEATURE_FILE_USAGE_LIMITS", true);
       const reservedAt = new Date(createTestClock().now());
       store.put(
         envBase.S3_BUCKET,

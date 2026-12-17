@@ -76,7 +76,8 @@ import {
   FILTER_CHIP_SUMMARY_CLASS,
 } from "@/components/workspaces/view-toolbar-filters.pending";
 import type { TranslationKey } from "@/i18n/types";
-import type { WorkspaceProperty } from "@/lib/types";
+import { keysOf } from "@/lib/arrays";
+import type { EntityKind, WorkspaceProperty } from "@/lib/types";
 
 import { AdvancedFilterEditor } from "./advanced-filter-editor";
 
@@ -703,12 +704,13 @@ const fieldKey = (field: FieldOption): string => {
   return field.operand.type;
 };
 
-const ENTITY_KINDS = ["document", "task"] as const;
-
 const KIND_LABEL_KEYS = {
   document: "common.document",
   task: "workspaces.overview.activity.filters.tasks",
-} as const satisfies Record<(typeof ENTITY_KINDS)[number], TranslationKey>;
+  folder: null,
+  message: null,
+  link: null,
+} as const satisfies Record<EntityKind, TranslationKey | null>;
 
 const STATUS_VALUE_LABEL_KEYS = {
   open: "tasks.statusValues.open",
@@ -736,10 +738,10 @@ const useFilterFields = (properties: WorkspaceProperty[]): FieldOption[] => {
       label: t("common.kind"),
       valueType: "kind",
       type: "text",
-      options: ENTITY_KINDS.map((kind) => ({
-        value: kind,
-        label: t(KIND_LABEL_KEYS[kind]),
-      })),
+      options: keysOf(KIND_LABEL_KEYS).flatMap((value) => {
+        const key = KIND_LABEL_KEYS[value];
+        return key === null ? [] : [{ value, label: t(key) }];
+      }),
     },
     {
       operand: { type: "builtin", field: "agendaKind" },

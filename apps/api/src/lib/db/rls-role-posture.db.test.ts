@@ -222,7 +222,17 @@ if (!runPostgresTests) {
             CREATE FUNCTION drizzle.fixture_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';
             ALTER FUNCTION drizzle.fixture_fn() OWNER TO fixture_worker`);
           await expectRefusal();
-          await admin.unsafe("DROP FUNCTION drizzle.fixture_fn()");
+          await admin.unsafe(`
+            DROP FUNCTION drizzle.fixture_fn();
+            CREATE SCHEMA auxiliary;
+            GRANT CREATE ON SCHEMA auxiliary TO fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe(`
+            REVOKE CREATE ON SCHEMA auxiliary FROM fixture_worker;
+            CREATE TABLE auxiliary.items(id integer);
+            ALTER TABLE auxiliary.items OWNER TO fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe("DROP TABLE auxiliary.items");
           await assertDatabaseLoginPosture(db);
           await admin.unsafe(`
             CREATE TABLE public.fixture_owned(id integer);

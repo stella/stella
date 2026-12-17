@@ -27,6 +27,8 @@ type EmptyScreenProps = {
   title: string;
   description: string;
   primaryAction: EmptyScreenAction;
+  /** A further way to start, after the primary action. */
+  secondaryAction?: ReactNode;
   docsHref?: string;
   supportEmail?: string;
   preview?: ReactNode;
@@ -40,6 +42,7 @@ export const EmptyScreen = ({
   title,
   description,
   primaryAction,
+  secondaryAction,
   docsHref,
   supportEmail = DEFAULT_SUPPORT_EMAIL,
   preview,
@@ -70,6 +73,7 @@ export const EmptyScreen = ({
         description={description}
         docsHref={docsHref}
         primaryAction={primaryAction}
+        secondaryAction={secondaryAction}
         title={title}
         variant="center"
       />
@@ -81,6 +85,7 @@ export const EmptyScreen = ({
           description={description}
           docsHref={docsHref}
           primaryAction={primaryAction}
+          secondaryAction={secondaryAction}
           title={title}
           variant="center"
         />
@@ -102,6 +107,7 @@ export const EmptyScreen = ({
           description={description}
           docsHref={docsHref}
           primaryAction={primaryAction}
+          secondaryAction={secondaryAction}
           title={title}
           variant="start"
         />
@@ -131,6 +137,7 @@ type EmptyScreenContentProps = {
   title: string;
   description: string;
   primaryAction: EmptyScreenAction;
+  secondaryAction: ReactNode;
   docsHref: string | undefined;
   variant: "start" | "center";
 };
@@ -139,6 +146,7 @@ const EmptyScreenContent = ({
   title,
   description,
   primaryAction,
+  secondaryAction,
   docsHref,
   variant,
 }: EmptyScreenContentProps) => {
@@ -165,6 +173,7 @@ const EmptyScreenContent = ({
         )}
       >
         <EmptyScreenActionButton action={primaryAction} />
+        {secondaryAction}
         {docsHref && (
           <a
             className={cn(buttonVariants({ variant: "outline" }))}

@@ -337,6 +337,10 @@
       "disableTitle": "¿Desactivar SharePoint y OneDrive?",
       "disabledToast": "SharePoint y OneDrive se desactivaron para tu organización.",
       "enabledToast": "SharePoint y OneDrive se activaron para tu organización.",
+      "fileWrite": {
+        "description": "Los miembros pueden guardar documentos en SharePoint y OneDrive, y los cambios en los archivos que se mantienen actualizados también se guardan allí. Después, cada miembro vuelve a conectar su cuenta de Microsoft una vez.",
+        "title": "Permitir guardar en SharePoint y OneDrive"
+      },
       "toggleLabel": "Permitir SharePoint y OneDrive"
     },
     "askAdmin": "Desactivada para tu organización. Pide a un administrador que la active.",
@@ -406,10 +410,13 @@
       },
       "open": "Abrir en SharePoint u OneDrive",
       "pulled": "Versión {versionNumber, number} añadida desde SharePoint u OneDrive.",
+      "send": "Enviar a SharePoint u OneDrive",
+      "sent": "Versión actual guardada en SharePoint u OneDrive.",
       "status": {
         "accessLost": "La cuenta de Microsoft que mantiene este documento actualizado ya no puede abrir el archivo.",
         "inSync": "Sincronizado",
         "nobody": "Sin comprobar",
+        "notInSharepoint": "La versión actual aún no está en SharePoint ni en OneDrive.",
         "paused": "En pausa hasta que vuelvas a conectar tu cuenta de Microsoft.",
         "pushBlocked": "La versión más reciente no se guardó en SharePoint porque el archivo estaba bloqueado o SharePoint estaba ocupado. Hay que volver a guardarla allí.",
         "pushRefused": "El archivo cambió en SharePoint, y es posible que la versión más reciente de aquí no se haya guardado en él. Al buscar cambios, el archivo de SharePoint se añade como la versión más reciente.",
@@ -470,7 +477,11 @@
       "consent": "stella lee en segundo plano, con tu cuenta de Microsoft, los archivos que se mantienen actualizados, también cuando no estás.",
       "keepUpToDate": "Mantener actualizado"
     },
-    "title": "SharePoint y OneDrive"
+    "title": "SharePoint y OneDrive",
+    "write": {
+      "allow": "Permitir guardar",
+      "notGranted": "Tus cambios no se guardan en SharePoint ni en OneDrive hasta que lo permitas."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Su contenido no coincide con el hash indicado en la firma.",

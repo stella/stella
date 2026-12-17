@@ -50,6 +50,9 @@ export const FLOW_RUN_INPUT_ENTITIES_MAX = 50;
  */
 export const CLAUSE_NUMBERING_LEVEL_LIMITS = { min: 0, max: 8 } as const;
 
+export const CLAUSE_LANGUAGE_MAX_LENGTH = 10;
+export const TEMPLATE_GUIDANCE_MAX_LENGTH = 10_000;
+
 /** Font sizes use OOXML half-points. Margins, indents and spacing share a point range. */
 export const STYLE_SET_EDITOR_LIMITS = {
   fontFamilyMaxLength: 128,

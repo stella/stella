@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Zaproponuje opisy wpisów czasu, gdy na to zezwolisz.",
     "billingDraftsTitle": "Propozycje stella AI",
     "billingDraftsUnavailable": "Nie można teraz wczytać ustawień propozycji stella AI.",
-    "billingDraftsWithdraw": "Wycofaj zgodę",
     "billingDraftsWithdrawPending": "stella AI jest wyłączona na tym komputerze. Wycofanie zgody zostanie wysłane do aplikacji stella, gdy tylko będzie dostępna.",
     "briefTouches": "Sprawy otwarte na krótko",
     "briefTouchesHint": "Sprawy zapisane krócej niż {duration} nie są proponowane. Dodaj sprawę tylko wtedy, gdy w tym czasie nad nią pracowano.",
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatycznie",
       "automaticDescription": "Używa szybkiego modelu Twojej organizacji.",
-      "chosenDescription": "Jeśli ten model potrzebuje więcej niż kilku sekund, tekst zostanie wpisany bez poprawiania.",
+      "chosenDescription": "Jeśli ten model potrzebuje zbyt dużo czasu, tekst zostanie wpisany bez poprawiania.",
       "title": "Model AI",
       "withdrawn": "Wybrany model nie jest już dostępny, więc poprawianie działa automatycznie."
     },

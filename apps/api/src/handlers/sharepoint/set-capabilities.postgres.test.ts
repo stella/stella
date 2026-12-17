@@ -46,9 +46,32 @@ test("selective file opt-out retains calendar policy only for the authorized org
     events.push(...(Array.isArray(event) ? event : [event]));
   };
   const handler = createSetSharepointCapabilities(() => true);
+  const stale = await handler.handler(
+    asTestRaw({
+      body: {
+        expectedCapabilities: ["files.read", "calendar.read"],
+        capabilities: ["files.read", "calendar.read", "files.readwrite"],
+      },
+      safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      memberRole: sessionMemberRole("owner"),
+      recordAuditEvent,
+      request: new Request(
+        "https://api.example.test/v1/sharepoint/capabilities",
+      ),
+      route: "/v1/sharepoint/capabilities",
+    }),
+  );
+  expect(stale).toMatchObject({ code: 409 });
+  expect(events).toHaveLength(0);
+
   const result = await handler.handler(
     asTestRaw({
-      body: { capabilities: ["calendar.read"] },
+      body: {
+        expectedCapabilities: ["files.read"],
+        capabilities: ["calendar.read"],
+      },
       safeDb: createSafeDb(testDb, [], ids.orgA, ids.userA1),
       session: { activeOrganizationId: ids.orgA },
       user: { id: ids.userA1 },

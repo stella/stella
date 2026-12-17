@@ -337,6 +337,10 @@
       "disableTitle": "هل تريد إيقاف SharePoint وOneDrive؟",
       "disabledToast": "تم إيقاف SharePoint وOneDrive لمؤسستك.",
       "enabledToast": "تم تفعيل SharePoint وOneDrive لمؤسستك.",
+      "fileWrite": {
+        "description": "يمكن للأعضاء حفظ المستندات في SharePoint وOneDrive، وتُحفظ فيها أيضًا التعديلات على الملفات التي تُبقى محدّثة. ثم يعيد كل عضو ربط حساب Microsoft الخاص به مرة واحدة.",
+        "title": "السماح بالحفظ في SharePoint وOneDrive"
+      },
       "toggleLabel": "السماح باستخدام SharePoint وOneDrive"
     },
     "askAdmin": "متوقف لمؤسستك. اطلب من أحد المسؤولين تشغيله.",
@@ -406,10 +410,13 @@
       },
       "open": "فتح في SharePoint أو OneDrive",
       "pulled": "أُضيف الإصدار {versionNumber, number} من SharePoint أو OneDrive.",
+      "send": "إرسال إلى SharePoint أو OneDrive",
+      "sent": "حُفظ الإصدار الحالي في SharePoint أو OneDrive.",
       "status": {
         "accessLost": "لم يعد بإمكان حساب Microsoft الذي يُبقي هذا المستند محدّثًا فتح الملف.",
         "inSync": "متزامن",
         "nobody": "لا يُتحقَّق منه",
+        "notInSharepoint": "الإصدار الحالي غير موجود في SharePoint أو OneDrive بعد.",
         "paused": "متوقف مؤقتًا حتى تعيد ربط حساب Microsoft الخاص بك.",
         "pushBlocked": "لم يُحفظ الإصدار الأحدث في SharePoint لأن الملف كان مقفلًا أو لأن SharePoint كان مشغولًا. يجب حفظه هناك مرة أخرى.",
         "pushRefused": "تغيّر الملف في SharePoint، وربما لم يُحفظ فيه الإصدار الأحدث الموجود هنا. يضيف التحقق من التغييرات ملف SharePoint كأحدث إصدار.",
@@ -470,7 +477,11 @@
       "consent": "تقرأ stella في الخلفية الملفات التي تُبقى محدّثة باستخدام حساب Microsoft الخاص بك، حتى أثناء غيابك.",
       "keepUpToDate": "إبقاء محدّثًا"
     },
-    "title": "SharePoint وOneDrive"
+    "title": "SharePoint وOneDrive",
+    "write": {
+      "allow": "السماح بالحفظ",
+      "notGranted": "لا تُحفظ تعديلاتك في SharePoint أو OneDrive حتى تسمح بذلك."
+    }
   },
   "signedFile": {
     "bindingDiffers": "لا يطابق محتواه البصمة المذكورة في التوقيع.",

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { REVIEW_EXPORT_FORMATS } from "@stll/api-contract/document-review";
 import { fetchWithTimeout } from "@stll/fetch";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon, SendIcon } from "@stll/ui/icons";
@@ -42,7 +43,6 @@ const EXPORT_AUDIENCE = {
 } as const;
 type ExportAudience = (typeof EXPORT_AUDIENCE)[keyof typeof EXPORT_AUDIENCE];
 
-const REVIEW_EXPORT_FORMATS = ["xlsx", "docx", "csv"] as const;
 type ReviewExportFormat = (typeof REVIEW_EXPORT_FORMATS)[number];
 
 /** What is being prepared, or `null` when nothing is. A discriminated union

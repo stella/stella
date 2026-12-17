@@ -65,6 +65,7 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { keysOf } from "@/lib/arrays";
 import { minimumVersions } from "@/lib/browser-support/browser-update";
 import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { detached } from "@/lib/detached";
@@ -104,42 +105,7 @@ const readManualRedaction = async (fieldId: string) => {
 // workspace editor cannot mask data firm-wide.
 type AllowlistScope = "document" | "workspace";
 
-/**
- * Labels users can pick from when tagging a new term. Mirrors
- * the chat anonymizer's default entity labels (`misc` is now
- * supported end-to-end in `@stll/anonymize-wasm`).
- */
 const EMPTY_ANONYMIZATION_ENTRIES = Object.freeze([]);
-
-const LABEL_OPTIONS = [
-  "misc",
-  "organization",
-  "person",
-  "address",
-  "country",
-  "phone number",
-  "email address",
-  "date",
-  "date of birth",
-  "bank account number",
-  "iban",
-  "tax identification number",
-  "identity card number",
-  "registration number",
-  "case number",
-  "credit card number",
-  "passport number",
-  "monetary amount",
-  "land parcel",
-] as const;
-
-type LabelOption = (typeof LABEL_OPTIONS)[number];
-
-// Misc is the safest default — most user-added terms don't
-// fit the structured categories cleanly, and it forces the
-// person to consciously upgrade the label when one of the
-// PII-specific buckets really does apply.
-const DEFAULT_LABEL: LabelOption = "misc";
 
 // Map the anonymizer's English label strings (the pipeline
 // emits canonicals like "organization", "phone number") onto
@@ -148,6 +114,7 @@ const DEFAULT_LABEL: LabelOption = "misc";
 // string so unfamiliar categories still render something
 // readable.
 const LABEL_TRANSLATION_KEYS = {
+  misc: "common.anonymizationLabels.miscellaneous",
   organization: "common.anonymizationLabels.organization",
   person: "common.anonymizationLabels.person",
   address: "common.anonymizationLabels.address",
@@ -167,18 +134,13 @@ const LABEL_TRANSLATION_KEYS = {
   "passport number": "common.anonymizationLabels.passportNumber",
   "monetary amount": "common.anonymizationLabels.monetaryAmount",
   "land parcel": "common.anonymizationLabels.landParcel",
-  misc: "common.anonymizationLabels.miscellaneous",
-  // Back-compat alias: legacy server entries still labelled
-  // "other" before the wasm runtime adopted the canonical
-  // "misc" key. Kept so old workspace catalogs render with a
-  // proper translated label instead of falling back to the
-  // raw string.
-  other: "common.anonymizationLabels.miscellaneous",
 } as const satisfies Record<string, TranslationKey>;
 
-type LabelTranslationKey = keyof typeof LABEL_TRANSLATION_KEYS;
+type LabelOption = keyof typeof LABEL_TRANSLATION_KEYS;
+const LABEL_OPTIONS = keysOf(LABEL_TRANSLATION_KEYS);
+const DEFAULT_LABEL: LabelOption = "misc";
 
-const isLabelTranslationKey = (label: string): label is LabelTranslationKey =>
+const isLabelOption = (label: string): label is LabelOption =>
   Object.hasOwn(LABEL_TRANSLATION_KEYS, label);
 
 type AnonymizationFacetProps = {
@@ -376,8 +338,11 @@ export const AnonymizationFacet = ({
   const format = useFormatter();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
-  const formatLabel = (label: string): string =>
-    isLabelTranslationKey(label) ? t(LABEL_TRANSLATION_KEYS[label]) : label;
+  const formatLabel = (label: string): string => {
+    // Older catalogs stored "other" before the runtime adopted "misc".
+    const key = label === "other" ? "misc" : label;
+    return isLabelOption(key) ? t(LABEL_TRANSLATION_KEYS[key]) : label;
+  };
   const termsQuery = useQuery(anonymizationTermsOptions(workspaceId));
   const termsQueryView = queryView(termsQuery);
   useQueryViewError(termsQueryView, "AnonymizationFacet:query");

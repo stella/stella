@@ -608,7 +608,7 @@ export type AiDraftsChoice = "offered" | "notOffered";
 
 /** Whether consent exists, or is still being withdrawn, so withdrawing it
  * stays possible. */
-const hasConsentToWithdraw = (consent: DraftConsentStatus) => {
+export const hasConsentToWithdraw = (consent: DraftConsentStatus) => {
   switch (consent) {
     case "granted":
     case "pending-withdrawal":
@@ -619,6 +619,32 @@ const hasConsentToWithdraw = (consent: DraftConsentStatus) => {
     case "pending-grant":
     case "grant-refused":
       return false;
+    default:
+      consent satisfies never;
+      return panic("Unknown stella AI draft consent.");
+  }
+};
+
+/**
+ * The drafts switch, wherever it is shown: the choice in force, and whether
+ * it can be changed. A grant on its way shows as on; a withdrawal shows as
+ * off, since it applies at once. Until the server confirms a withdrawal the
+ * switch is locked: it can be sent again, but consent cannot be given over
+ * it, which a firm that turned drafts off would not allow either.
+ */
+export const draftConsentSwitch = (consent: DraftConsentStatus) => {
+  switch (consent) {
+    case "granted":
+      return { checked: true, disabled: false };
+    case "pending-grant":
+      return { checked: true, disabled: true };
+    case "unavailable":
+    case "revoked":
+    case "grant-refused":
+      return { checked: false, disabled: false };
+    case "pending-withdrawal":
+    case "withdrawal-unconfirmed":
+      return { checked: false, disabled: true };
     default:
       consent satisfies never;
       return panic("Unknown stella AI draft consent.");

@@ -38,6 +38,7 @@ test("an unconfigured register is classified as unavailable, not as a server fai
         code: "registry_configuration_required",
         message:
           "Configure credentials for the 'edgar' registry before using it",
+        reason: "not_admitted",
       },
     ],
     hint: "Add the credential in organization settings.",

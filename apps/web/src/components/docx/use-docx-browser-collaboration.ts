@@ -7,6 +7,7 @@ import type { DocxEditorCollaboration } from "@stll/folio-react";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
+import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { getDisplayName } from "@/lib/get-display-name";
 
@@ -116,17 +117,15 @@ export const useDocxBrowserCollaboration = ({
         : { status: "requested", targetKey },
     );
   };
-  const {
-    canPublishCollaborationVersion,
-    discardPendingPublication,
-    publishCollaborationVersion,
-  } = useCollaborationVersionPublisher({
-    collaborationSession,
-    collaborationStatus: collaborationState.status,
-    hasSessionChangesRef,
-    onPublished: () => onVersionPublished(cancelCollaboration),
-    workspaceId,
-  });
+  const { canPublishCollaborationVersion, publishCollaborationVersion } =
+    useCollaborationVersionPublisher({
+      userId: currentUser?.id ?? null,
+      collaborationSession,
+      collaborationStatus: collaborationState.status,
+      hasSessionChangesRef,
+      onPublished: () => onVersionPublished(cancelCollaboration),
+      workspaceId,
+    });
 
   useExternalSyncEffect(() => {
     onPublishableChange?.(canPublishCollaborationVersion);
@@ -143,9 +142,12 @@ export const useDocxBrowserCollaboration = ({
     collaborationState,
     canEditCollaboratively:
       collaborationSession !== null && collaborationState.status !== "readOnly",
-    discardPendingPublication,
     isCollaborativeEditing: collaborationSession !== null,
-    publishCollaborationVersion,
+    // The published version shows before its push starts.
+    publishCollaborationVersion: holdingSharepointSave(
+      entityId,
+      publishCollaborationVersion,
+    ),
     requestCollaboration,
   };
 };

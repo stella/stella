@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Entwirft Beschreibungen Ihrer Zeiteinträge, sobald Sie es erlauben.",
     "billingDraftsTitle": "Entwürfe mit stella KI",
     "billingDraftsUnavailable": "Die Einstellungen für Entwürfe mit stella KI können gerade nicht geladen werden.",
-    "billingDraftsWithdraw": "Einwilligung widerrufen",
     "billingDraftsWithdrawPending": "stella KI ist auf diesem Computer aus. Ihr Widerruf wird an stella gesendet, sobald es erreichbar ist.",
     "briefTouches": "Kurz geöffnete Akten",
     "briefTouchesHint": "Akten, die kürzer als {duration} aufgezeichnet wurden, werden nicht vorgeschlagen. Fügen Sie eine nur hinzu, wenn Sie in dieser Zeit daran gearbeitet haben.",
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatisch",
       "automaticDescription": "Verwendet das schnelle Modell Ihrer Organisation.",
-      "chosenDescription": "Braucht dieses Modell länger als ein paar Sekunden, wird der Text ohne Überarbeitung eingegeben.",
+      "chosenDescription": "Braucht dieses Modell zu lange, wird der Text ohne Überarbeitung eingegeben.",
       "title": "KI-Modell",
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },

@@ -337,6 +337,10 @@
       "disableTitle": "Kikapcsolja a SharePointot és a OneDrive-ot?",
       "disabledToast": "A SharePoint és a OneDrive kikapcsolva a szervezet számára.",
       "enabledToast": "A SharePoint és a OneDrive bekapcsolva a szervezet számára.",
+      "fileWrite": {
+        "description": "A tagok dokumentumokat menthetnek a SharePointba és a OneDrive-ra, a naprakészen tartott fájlok módosításai pedig oda is mentésre kerülnek. Ezután minden tag egyszer újra csatlakoztatja Microsoft-fiókját.",
+        "title": "Mentés engedélyezése a SharePointba és a OneDrive-ra"
+      },
       "toggleLabel": "A SharePoint és a OneDrive engedélyezése"
     },
     "askAdmin": "A szervezete számára kikapcsolva. Kérje meg egy adminisztrátort, hogy kapcsolja be.",
@@ -406,10 +410,13 @@
       },
       "open": "Megnyitás a SharePointban vagy a OneDrive-on",
       "pulled": "Új verzió hozzáadva a SharePointból vagy a OneDrive-ról ({versionNumber, number}. verzió).",
+      "send": "Küldés a SharePointba vagy a OneDrive-ra",
+      "sent": "Az aktuális verzió mentve a SharePointba vagy a OneDrive-ra.",
       "status": {
         "accessLost": "A dokumentumot naprakészen tartó Microsoft-fiók már nem tudja megnyitni a fájlt.",
         "inSync": "Szinkronban",
         "nobody": "Nincs ellenőrizve",
+        "notInSharepoint": "Az aktuális verzió még nincs a SharePointban vagy a OneDrive-on.",
         "paused": "Szüneteltetve, amíg újra nem csatlakoztatja Microsoft-fiókját.",
         "pushBlocked": "Az újabb verzió nem lett a SharePointba mentve, mert a fájl zárolva volt, vagy a SharePoint foglalt volt. Újra oda kell menteni.",
         "pushRefused": "A fájl megváltozott a SharePointban, és lehet, hogy az itteni újabb verzió nem lett oda mentve. A változások keresése a SharePointban lévő fájlt adja hozzá legújabb verzióként.",
@@ -470,7 +477,11 @@
       "consent": "A stella a háttérben, az Ön Microsoft-fiókjával olvassa a naprakészen tartott fájlokat, akkor is, amikor Ön nincs jelen.",
       "keepUpToDate": "Naprakészen tartás"
     },
-    "title": "SharePoint és OneDrive"
+    "title": "SharePoint és OneDrive",
+    "write": {
+      "allow": "Mentés engedélyezése",
+      "notGranted": "A módosításai addig nem kerülnek mentésre a SharePointba vagy a OneDrive-ra, amíg ezt nem engedélyezi."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Tartalma nem egyezik az aláírásban megadott lenyomattal.",

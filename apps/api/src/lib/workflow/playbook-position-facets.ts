@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { POSITION_SEVERITIES } from "@stll/api-contract/document-review";
+
 import { tConditionNode } from "@/api/lib/conditions/contract";
 
 // Leaf module: the run-time grading facets of a Position (the `rule`
@@ -9,15 +11,6 @@ import { tConditionNode } from "@/api/lib/conditions/contract";
 // embeds the rule/severity/tiers in the playbook-verdict property tool) import
 // these without an import cycle.
 
-// ── Severity ──────────────────────────────────────────
-// `blocker` is the walk-away / non-negotiable tier; the rest are the
-// conventional 3-tier review scale.
-export const POSITION_SEVERITIES = [
-  "blocker",
-  "high",
-  "medium",
-  "low",
-] as const;
 export const positionSeveritySchema = v.picklist([...POSITION_SEVERITIES]);
 export type PositionSeverity = v.InferOutput<typeof positionSeveritySchema>;
 

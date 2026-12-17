@@ -7,21 +7,15 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { DocxEditModeBlockReason } from "@/components/docx/docx-browser-editor.logic";
 import {
   COUNTERPARTY_NOTE_BLOCKED_MESSAGES,
   reportCounterpartyNote,
 } from "@/components/inspector/counterparty-note.logic";
 import messages from "@/i18n/langs/en.json";
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 
-const EVERY_BLOCK_REASON = [
-  "pendingCompatibility",
-  "unsafe",
-  "collaboration",
-  "collaborationReadOnly",
-  "opening",
-] as const satisfies readonly DocxEditModeBlockReason[];
+const EVERY_BLOCK_REASON = keysOf(COUNTERPARTY_NOTE_BLOCKED_MESSAGES);
 
 const catalogEntry = (key: TranslationKey): unknown => {
   let node: unknown = messages;
@@ -35,12 +29,6 @@ const catalogEntry = (key: TranslationKey): unknown => {
 };
 
 describe("counterparty note outcomes", () => {
-  test("the reason list covers every blocked reason the map declares", () => {
-    expect(new Set<string>(EVERY_BLOCK_REASON)).toEqual(
-      new Set(Object.keys(COUNTERPARTY_NOTE_BLOCKED_MESSAGES)),
-    );
-  });
-
   test("a blocked edit-mode request never counts the note as written", () => {
     for (const reason of EVERY_BLOCK_REASON) {
       const report = reportCounterpartyNote({ type: "blocked", reason });

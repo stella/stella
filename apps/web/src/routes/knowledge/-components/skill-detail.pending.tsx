@@ -1,4 +1,9 @@
-import { FaceLabelPending } from "@stll/ui/control-face";
+import {
+  ButtonFace,
+  FaceLabelPending,
+  SelectTriggerFace,
+} from "@stll/ui/control-face";
+import { PlayIcon } from "@stll/ui/icons";
 
 import { FileTreeRowPending } from "@/components/file-tree/file-tree.pending";
 import { PendingText } from "@/components/pending-text";
@@ -17,9 +22,19 @@ export const SkillDetailPending = () => (
           <p className="text-foreground-placeholder text-xl font-semibold tracking-tight">
             <PendingText barClassName="w-28" id="common.name" />
           </p>
-          <p className="text-foreground-placeholder text-sm leading-relaxed">
-            <PendingText barClassName="w-48" id="common.description" />
-          </p>
+        </div>
+        {/* The header's controls set its height, as they do once loaded. */}
+        <div className="flex shrink-0 items-center gap-2 pt-0.5">
+          <SelectTriggerFace className="h-8 w-fit min-w-28 sm:h-7">
+            <PendingText
+              barClassName="w-16"
+              id="organization.aiConfig.configure"
+            />
+          </SelectTriggerFace>
+          <ButtonFace size="sm" variant="outline">
+            <PlayIcon className="size-3.5" />
+            <PendingText barClassName="w-12" id="common.preview" />
+          </ButtonFace>
         </div>
       </div>
     </div>
@@ -30,6 +45,9 @@ export const SkillDetailPending = () => (
             <div className="flex items-center border-b px-3 py-2">
               <FaceLabelPending className="w-20" />
             </div>
+            <p className="text-foreground-placeholder border-b px-6 py-3 text-sm leading-relaxed">
+              <PendingText barClassName="w-48" id="common.description" />
+            </p>
             <div className="p-4">
               <SkillFilesPending />
             </div>

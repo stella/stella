@@ -48,6 +48,7 @@ import {
   type TemplateDateFormat,
 } from "@/components/templates/template-date-format";
 import {
+  INPUT_TYPES,
   type InputType,
   isInputType,
   type LookupRegistry,
@@ -83,10 +84,7 @@ import type {
 // "textarea" is intentionally absent: authors pick a single "text" type that
 // fills as an auto-growing input handling short and long values alike.
 const FIELD_TYPE_CHOICES = [
-  "text",
-  "number",
-  "date",
-  "select",
+  ...INPUT_TYPES.filter((type) => type !== "boolean"),
   "company",
 ] as const;
 

@@ -20,6 +20,8 @@ import {
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
 import { nextAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
+import { nextAssignedSource } from "@/api/lib/document-understanding/assigned-source";
+import { prepareAssignedSource } from "@/api/lib/document-understanding/prepare-source";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
@@ -78,6 +80,17 @@ const idleExitFields = (reason: IdleExitReason): LoggerAttributes => {
 };
 
 await assertDatabaseLoginPosture(rootDb);
+if (process.argv.includes("--prepare-assigned")) {
+  if (
+    envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct" ||
+    process.argv.includes("--publish-assigned")
+  ) {
+    panic("Source preparation requires a separate dispatcher");
+  }
+  await prepareAssignedSource(rootDb);
+  await rootDb.$client.close();
+  process.exit(0);
+}
 // A separate dispatcher invocation consumes one reading without starting
 // queue consumers or the reconciliation loop.
 if (process.argv.includes("--publish-assigned")) {
@@ -94,6 +107,25 @@ if (process.argv.includes("--publish-assigned")) {
     );
   }
   await rootDb.$client.close();
+  process.exit(0);
+}
+// An assigned reader never consumes the shared queue or runs reconciliation.
+if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased") {
+  try {
+    const next = await nextAssignedSource(rootDb);
+    if (next) {
+      await processDocumentProcessingRun(
+        rootDb,
+        next.runId,
+        AbortSignal.timeout(15 * 60_000),
+        {
+          assignedGeneration: next.generation,
+        },
+      );
+    }
+  } finally {
+    await rootDb.$client.close();
+  }
   process.exit(0);
 }
 // The host owns the root connection and hands it to its worker.

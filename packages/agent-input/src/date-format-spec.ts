@@ -16,7 +16,11 @@ import type { DateFormatStyle } from "@stll/template-conditions";
 import { normalizeEnumValue } from "./enum-value";
 import { normalizeLocale } from "./locale";
 import type { Normalized, NormalizedAsk } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 export type DateFormatSpec = {
   locale: string;
@@ -67,6 +71,7 @@ const specAsk = (input: unknown): NormalizedAsk =>
     input,
     expected: DATE_FORMAT_SPEC_EXPECTED,
     hint: DATE_FORMAT_SPEC_HINT,
+    reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
   });
 
 /** Split a spec into the locale text and the style it names, if any. Only a
@@ -147,6 +152,7 @@ const readObjectSpec = (
       input,
       expected: DATE_FORMAT_SPEC_EXPECTED,
       hint: `A date format carries ${quoted([...SPEC_KEYS])} and nothing else. ${DATE_FORMAT_SPEC_HINT}`,
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
     });
   }
   const rawLocale = entryFor(entries, "locale");

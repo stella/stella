@@ -33,7 +33,6 @@ import { authenticateMcpRequest } from "@/api/mcp/auth";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
-import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import {
@@ -137,8 +136,9 @@ const BASE = "http://localhost";
 let transactions = 0;
 let signingKeyFetches = 0;
 
-// The verifier loads the signing keys over HTTP; serve that one address from
-// the real auth handler so the token path runs unchanged, and count it.
+// The verifier reads this server's signing keys in process. A fetch of its own
+// key set would hold the request on a round trip to itself, so it is counted
+// and refused.
 const passThroughFetch = globalThis.fetch;
 let fetchSpy: Mock<typeof globalThis.fetch>;
 let serveJwks: typeof fetch;
@@ -171,7 +171,7 @@ beforeAll(async () => {
           : new Request(String(input), init);
       if (request.url === jwksUrl) {
         signingKeyFetches += 1;
-        return await sendAuthRequest(getAuth(), request);
+        return new Response(null, { status: 503 });
       }
       return await passThroughFetch(input, init);
     },
@@ -364,9 +364,10 @@ describe("MCP request authentication and session context run a fixed query plan"
       // below would be measured against the wrong path.
       expect(await credentialTypeOf(credential)).toBe(type);
 
-      // The first request may load the signing keys; every later one is the
-      // steady state, and two of them must agree.
-      await measure(credential);
+      // The first request may read the signing keys, in process and never
+      // over the network; every later one is the steady state, and two of
+      // them must agree.
+      expect((await measure(credential)).signingKeyFetches).toBe(0);
       const steady = await measure(credential);
       expect({ type, ...steady }).toEqual({
         type,

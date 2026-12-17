@@ -17,6 +17,12 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
  * `v.maxValue` literals.
  */
 
+export const CONFIRMATION_OTP_LENGTH = 6;
+export const confirmationOtpSchema = v.pipe(
+  v.string(),
+  v.length(CONFIRMATION_OTP_LENGTH),
+);
+
 /** Calendar date (`YYYY-MM-DD`) with explicit 10-character wire cap. */
 export const boundedApiDateSchema = v.pipe(apiDateSchema, v.maxLength(10));
 
@@ -51,6 +57,14 @@ export const matterBillingReferenceSchema = v.pipe(
 
 /** Contact display-name search query (up to 512 chars). */
 export const contactSearchQuerySchema = v.pipe(v.string(), v.maxLength(512));
+
+export const BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH = 512;
+
+export const businessRegistryCredentialSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH),
+);
 
 /** Business registry lookup identifier or company name (1..256 chars). */
 export const businessRegistryQuerySchema = v.pipe(
@@ -93,12 +107,21 @@ export const taskNameSchema = v.pipe(
   v.maxLength(ENTITY_NAME_MAX_LENGTH),
 );
 
-/** Reason for a governed task workflow change (trimmed, 1..1000 chars). */
+export const WORKFLOW_REASON_MAX_LENGTH = 1000;
+
+/** HTTP validates the submitted text before the handler normalizes it. */
+export const workflowReasonInputSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(WORKFLOW_REASON_MAX_LENGTH),
+);
+
+/** Tool callers normalize surrounding whitespace before validation. */
 export const workflowReasonSchema = v.pipe(
   v.string(),
   v.trim(),
   v.minLength(1),
-  v.maxLength(1000),
+  v.maxLength(WORKFLOW_REASON_MAX_LENGTH),
 );
 
 // --- Billing & time-entry domains ------------------------------------------

@@ -35,7 +35,7 @@ import {
   markRlsDatabase,
 } from "@/api/db/scoped";
 import { env } from "@/api/env";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { createSafeId } from "@/api/lib/branded-types";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
@@ -69,7 +69,7 @@ const runPostgresTests =
   process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" &&
   databaseUrl !== undefined;
 const state = createTestState({ file: import.meta.path, config: env });
-const workerState = state.forConfig(envDocumentProcessingWorker);
+const workerState = state.forConfig(envBase);
 const keyPool = createTestRsaKeyPool();
 const BUCKET = process.env["S3_BUCKET"] ?? "stella";
 const MINUTE_MS = 60_000;

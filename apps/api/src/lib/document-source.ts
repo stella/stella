@@ -32,6 +32,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { browserDownloadOriginSchema } from "@stll/api-contract/browser-downloads";
+import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 
 import {
   EXTERNAL_ID_MAX_LENGTH,
@@ -51,8 +52,8 @@ export const documentSourceSchema = v.variant("kind", [
     targetVersionId: v.pipe(v.string(), v.uuid()),
     mode: v.picklist(["strict", "best-effort"]),
     granularity: v.picklist(["word", "character"]),
-    baseTrackedChanges: v.picklist(["keep", "accept", "reject"]),
-    targetTrackedChanges: v.picklist(["keep", "accept", "reject"]),
+    baseTrackedChanges: v.picklist(TRACKED_CHANGE_DISPOSITIONS),
+    targetTrackedChanges: v.picklist(TRACKED_CHANGE_DISPOSITIONS),
   }),
   v.strictObject({
     kind: v.literal("signature"),

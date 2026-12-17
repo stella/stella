@@ -18,6 +18,7 @@ export const documentLinkView = ({
   seenAt,
   observedAt,
   failureCode,
+  syncedVersionId,
 }: DocumentLink) => ({
   entityId,
   driveId,
@@ -30,6 +31,12 @@ export const documentLinkView = ({
   seenAt,
   observedAt,
   failureCode,
+  /**
+   * The document version SharePoint's file holds, as far as this side knows;
+   * null when none does. A current version other than this one is not in
+   * SharePoint yet.
+   */
+  syncedVersionId,
 });
 
 export const notLinkedError = () =>

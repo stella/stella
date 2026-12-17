@@ -15,6 +15,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { updateMemory } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
+  INITIAL_MEMORY_STATUSES,
   invalidateMemories,
   memoriesOptions,
 } from "@/routes/_protected.settings/-queries/memories";
@@ -50,7 +51,7 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
     memoriesOptions({
       activeOrganizationId,
       scope,
-      status: "suggested",
+      status: INITIAL_MEMORY_STATUSES.suggestions,
       userId,
       ...(workspaceId !== undefined && { workspaceId }),
     }),

@@ -6,7 +6,7 @@ import { declareFingerprintFields } from "@stll/errors";
 
 import { organization } from "@/api/db/auth-schema";
 import { chatThreads, userFiles } from "@/api/db/schema";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { openOrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
 import type { OrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
@@ -110,7 +110,7 @@ export const deleteOrganizationFileWithSignal = async (
       }),
     );
   }
-  if (!envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS) {
+  if (!envBase.FEATURE_FILE_USAGE_LIMITS) {
     return Result.ok(undefined);
   }
   const { removeOrganizationFileBytes } =

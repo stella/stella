@@ -337,6 +337,10 @@
       "disableTitle": "SharePoint und OneDrive ausschalten?",
       "disabledToast": "SharePoint und OneDrive wurden für Ihre Organisation ausgeschaltet.",
       "enabledToast": "SharePoint und OneDrive wurden für Ihre Organisation eingeschaltet.",
+      "fileWrite": {
+        "description": "Mitglieder können Dokumente in SharePoint und OneDrive speichern, und Änderungen an aktuell gehaltenen Dateien werden dorthin zurückgespeichert. Jedes Mitglied verbindet danach sein Microsoft-Konto einmal erneut.",
+        "title": "Speichern in SharePoint und OneDrive zulassen"
+      },
       "toggleLabel": "SharePoint und OneDrive zulassen"
     },
     "askAdmin": "Für Ihre Organisation ausgeschaltet. Bitten Sie eine Organisationsadministration, die Funktion einzuschalten.",
@@ -406,10 +410,13 @@
       },
       "open": "In SharePoint oder OneDrive öffnen",
       "pulled": "Version {versionNumber, number} aus SharePoint oder OneDrive hinzugefügt.",
+      "send": "An SharePoint oder OneDrive senden",
+      "sent": "Aktuelle Version in SharePoint oder OneDrive gespeichert.",
       "status": {
         "accessLost": "Das Microsoft-Konto, das dieses Dokument aktuell hält, kann die Datei nicht mehr öffnen.",
         "inSync": "Synchron",
         "nobody": "Wird nicht geprüft",
+        "notInSharepoint": "Die aktuelle Version ist noch nicht in SharePoint oder OneDrive.",
         "paused": "Pausiert, bis Sie Ihr Microsoft-Konto erneut verbinden.",
         "pushBlocked": "Die neuere Version wurde nicht in SharePoint gespeichert, weil die Datei gesperrt oder SharePoint ausgelastet war. Sie muss dort erneut gespeichert werden.",
         "pushRefused": "Die Datei wurde in SharePoint geändert, und die neuere Version von hier wurde dort möglicherweise nicht gespeichert. Eine Prüfung auf Änderungen fügt die Datei aus SharePoint als neueste Version hinzu.",
@@ -470,7 +477,11 @@
       "consent": "stella liest aktuell gehaltene Dateien im Hintergrund mit Ihrem Microsoft-Konto, auch wenn Sie nicht da sind.",
       "keepUpToDate": "Aktuell halten"
     },
-    "title": "SharePoint und OneDrive"
+    "title": "SharePoint und OneDrive",
+    "write": {
+      "allow": "Speichern erlauben",
+      "notGranted": "Ihre Änderungen werden erst in SharePoint oder OneDrive gespeichert, wenn Sie es erlauben."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Ihr Inhalt entspricht nicht dem in der Signatur angegebenen Hashwert.",

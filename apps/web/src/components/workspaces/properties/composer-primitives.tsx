@@ -21,15 +21,11 @@ import { cn } from "@stll/ui/utils";
 
 import type { Capability } from "@/lib/organization/feature-access/action-capabilities.logic";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
-import { contentTypeValueKind, VALUE_TYPE_META } from "@/lib/value-types";
-
-const CREATABLE_CONTENT_TYPES = [
-  "text",
-  "int",
-  "date",
-  "single-select",
-  "multi-select",
-] as const;
+import {
+  contentTypeValueKind,
+  CREATABLE_CONTENT_TYPES,
+  VALUE_TYPE_META,
+} from "@/lib/value-types";
 
 export type CreatableContentType = (typeof CREATABLE_CONTENT_TYPES)[number];
 

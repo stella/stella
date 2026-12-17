@@ -24,6 +24,7 @@ import {
   SHAREPOINT_FILE_GRANT,
   type SharepointAccess,
   sharepointConnectionState,
+  sharepointWriteGrantMissing,
 } from "@/features/sharepoint/sharepoint-access.logic";
 import {
   type SharepointAccessView,
@@ -31,7 +32,6 @@ import {
   useSharepointConnect,
   useSharepointDisconnect,
 } from "@/features/sharepoint/sharepoint-hooks";
-import type { SharepointConnection } from "@/features/sharepoint/sharepoint-queries";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
 import { detached } from "@/lib/detached";
@@ -43,6 +43,11 @@ type FailedSharepointRead = Extract<SharepointAccessView, { type: "error" }>;
 type SharepointRowState =
   | Exclude<SharepointAccess, { type: typeof SHAREPOINT_ACCESS.unavailable }>
   | { type: "failed"; read: FailedSharepointRead };
+
+type EnabledRowState = Extract<
+  SharepointRowState,
+  { type: typeof SHAREPOINT_ACCESS.enabled }
+>;
 
 export type SharepointConnectionRow =
   | { visible: false }
@@ -145,7 +150,7 @@ const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
         />
       );
     case SHAREPOINT_ACCESS.enabled:
-      return <SharepointConnectionRowContent connection={state.connection} />;
+      return <SharepointConnectionRowContent access={state} />;
     default:
       state satisfies never;
       return panic("Unknown SharePoint row state");
@@ -153,9 +158,9 @@ const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
 };
 
 const SharepointConnectionRowContent = ({
-  connection,
+  access,
 }: {
-  connection: SharepointConnection | null;
+  access: EnabledRowState;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -163,6 +168,7 @@ const SharepointConnectionRowContent = ({
   const connect = useSharepointConnect();
   const [open, setOpen] = useState(false);
   const disconnect = useSharepointDisconnect();
+  const { connection } = access;
   const reconnect =
     sharepointConnectionState(connection) ===
     SHAREPOINT_CONNECTION_STATE.reconnectRequired;
@@ -171,6 +177,17 @@ const SharepointConnectionRowContent = ({
     label: reconnect ? t("common.reconnect") : t("common.connect"),
     pending: connect.isPending,
     onPress: () => connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read }),
+  } as const satisfies RowAction;
+  // A member who connected before the organization allowed saving reads
+  // only, until they give Microsoft the grant to save files too. Only a
+  // working connection is asked, so this never meets a reconnect.
+  const writeGrantMissing = sharepointWriteGrantMissing(access);
+  const allowSavingAction = {
+    kind: "button",
+    label: t("sharepoint.write.allow"),
+    pending: connect.isPending,
+    onPress: () =>
+      connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.write }),
   } as const satisfies RowAction;
   const disconnectAction = {
     kind: "button",
@@ -188,17 +205,24 @@ const SharepointConnectionRowContent = ({
       />
     );
   }
+  let leadAction: RowAction | null = null;
+  if (reconnect) {
+    leadAction = connectAction;
+  } else if (writeGrantMissing) {
+    leadAction = allowSavingAction;
+  }
+  const account = connection.accountLabel
+    ? stripDirectionalControls(connection.accountLabel)
+    : t("settings.connections.connectedAgo", {
+        time: `${relativeTime(connection.createdAt)} · ${format.dateTime(new Date(connection.createdAt), FULL_DATE_MEDIUM_TIME_FORMAT)}`,
+      });
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <ItemRow
         media={SHAREPOINT_MEDIA}
         title={title}
         description={
-          connection.accountLabel
-            ? stripDirectionalControls(connection.accountLabel)
-            : t("settings.connections.connectedAgo", {
-                time: `${relativeTime(connection.createdAt)} · ${format.dateTime(new Date(connection.createdAt), FULL_DATE_MEDIUM_TIME_FORMAT)}`,
-              })
+          writeGrantMissing ? t("sharepoint.write.notGranted") : account
         }
         status={
           reconnect
@@ -206,7 +230,9 @@ const SharepointConnectionRowContent = ({
             : { tone: "ok", label: t("common.connected") }
         }
         actions={
-          reconnect ? [connectAction, disconnectAction] : [disconnectAction]
+          leadAction === null
+            ? [disconnectAction]
+            : [leadAction, disconnectAction]
         }
       />
       <DialogPopup>

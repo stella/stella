@@ -4,6 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
+import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVersions } from "@/api/db/schema";
@@ -38,7 +39,9 @@ import { updateSearchVector } from "./search-vector";
 const updateClauseBodySchema = v.object({
   title: v.exactOptional(defaultVarcharSchema),
   categoryId: v.exactOptional(v.nullable(resourceIdSchema("clauseCategory"))),
-  language: v.exactOptional(v.nullable(v.pipe(v.string(), v.maxLength(10)))),
+  language: v.exactOptional(
+    v.nullable(v.pipe(v.string(), v.maxLength(CLAUSE_LANGUAGE_MAX_LENGTH))),
+  ),
   body: v.exactOptional(clauseBodySchema),
   expectedBody: v.exactOptional(clauseExpectedBodySchema),
   snapshotVersion: v.exactOptional(v.boolean()),

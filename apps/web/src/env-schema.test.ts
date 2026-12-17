@@ -68,3 +68,13 @@ describe("browser API URL boundary", () => {
     ).toBeNull();
   });
 });
+
+test("desktop bridge defaults to the local port and accepts only decimal destination ports", () => {
+  const schema = envWebClientSchema.VITE_DESKTOP_BRIDGE_PORT;
+  expect(v.parse(schema, undefined)).toBe(45_901);
+  expect(v.parse(schema, "0001")).toBe(1);
+  expect(v.parse(schema, "65535")).toBe(65_535);
+  for (const value of ["", "0", "65536", "-1", "1.5", "1e2", " 80", 80]) {
+    expect(v.is(schema, value)).toBe(false);
+  }
+});

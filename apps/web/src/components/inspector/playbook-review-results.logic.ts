@@ -8,6 +8,7 @@
  */
 
 import type { ReviewFlag } from "@stll/api-contract";
+import { POSITION_SEVERITIES } from "@stll/api-contract/document-review";
 
 import type { ReferenceFile } from "@/components/ai-suggestions/document-review-basis.logic";
 import type {
@@ -19,10 +20,7 @@ import type {
   PinnedPosition,
   RestoredReviewFinding,
 } from "@/components/ai-suggestions/document-review-run.logic";
-import {
-  isFlaggedVerdict,
-  SEVERITY_ORDER,
-} from "@/components/ai-suggestions/review-verdict";
+import { isFlaggedVerdict } from "@/components/ai-suggestions/review-verdict";
 import type { TranslationKey } from "@/i18n/types";
 
 export type ReviewResultItem = RestoredReviewFinding & {
@@ -88,11 +86,6 @@ export const isReviewDeviation = ({ finding }: ReviewResultItem): boolean => {
 /** What the "Deviations" filter shows: a deviation nobody has disposed of. */
 export const isUndecidedDeviation = (item: ReviewResultItem): boolean =>
   !isDecisionSettled(item.decision) && isReviewDeviation(item);
-
-/** The two lists the results offer: every position the run covered, or only
- *  the ones that still need an answer. */
-const REVIEW_RESULT_FILTERS = ["coverage", "deviations"] as const;
-export type ReviewResultFilter = (typeof REVIEW_RESULT_FILTERS)[number];
 
 export type ReviewFlagTally = Record<ReviewFlag, number>;
 
@@ -165,7 +158,7 @@ export const firstSentence = (text: string): string => {
 };
 
 const severityRank = (severity: ReviewFinding["severity"]): number =>
-  SEVERITY_ORDER.indexOf(severity);
+  POSITION_SEVERITIES.indexOf(severity);
 
 /**
  * The list a reviewer reads top to bottom: the most severe positions first,

@@ -13,6 +13,8 @@ import { panic, Result } from "better-result";
 import { and, arrayContains, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { templates } from "@/api/db/schema";
@@ -76,7 +78,6 @@ import {
   HOUSE_STYLE_TEMPLATE_TAG,
   REFORMAT_NUMBERING_MODES,
   REFORMAT_PARAGRAPH_ROLES,
-  REFORMAT_TRACKED_CHANGES,
 } from "@/api/lib/templates/reformat-into-template-contract";
 import { loadStoredTemplateSource } from "@/api/lib/templates/template-fill-service";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -139,17 +140,19 @@ const reformatIntoTemplateInput = {
     v.pipe(
       v.picklist(REFORMAT_NUMBERING_MODES),
       v.description(
-        "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme",
+        "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
       ),
     ),
+    "keep_source",
   ),
   accept_suggested_decisions: v.optional(
     v.pipe(
       v.boolean(),
       v.description(
-        "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text",
+        "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
       ),
     ),
+    false,
   ),
   ask_role_questions: v.optional(
     v.pipe(
@@ -182,9 +185,9 @@ const reformatIntoTemplateInput = {
   ),
   tracked_changes: v.optional(
     v.pipe(
-      v.picklist(REFORMAT_TRACKED_CHANGES),
+      v.picklist(TRACKED_CHANGE_DISPOSITIONS),
       v.description(
-        "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
+        "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
       ),
     ),
   ),
@@ -406,6 +409,7 @@ const loadSourceDocument = async ({
             path: versionId === undefined ? "document_id" : "version_id",
             message:
               "Reformat a document version that holds exactly one unencrypted .docx file",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
           },
         ],
       }),
@@ -525,6 +529,7 @@ const templateChoiceResult = (
         issues: selection.candidates.map(({ id, name }) => ({
           path: "template_id",
           message: `${id} is the "${name}" template`,
+          reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
         })),
       });
     default: {
@@ -717,7 +722,7 @@ const renderReformat = async ({
     );
   }
 
-  const numbering = input.numbering ?? "keep_source";
+  const { numbering } = input;
   const reformatted = await Result.tryPromise({
     try: async () =>
       await withTimeout(
@@ -727,7 +732,7 @@ const renderReformat = async ({
             source: source.bytes,
             template: new Uint8Array(template.value.file.bytes),
             numbering,
-            acceptSuggestedDecisions: input.accept_suggested_decisions ?? false,
+            acceptSuggestedDecisions: input.accept_suggested_decisions,
             askRoleQuestions: input.ask_role_questions ?? false,
             ...(input.role_decisions === undefined
               ? {}
@@ -761,7 +766,12 @@ const renderReformat = async ({
       message,
       hint: refusalHint(code, details),
       issues: [
-        { path: "", code, message },
+        {
+          path: "",
+          code,
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
         ...details.map(({ blockId, text, reason }) => ({
           path: "",
           code: reason,
@@ -769,6 +779,7 @@ const renderReformat = async ({
             [blockId, text === undefined ? undefined : `"${text}"`]
               .filter((part) => part !== undefined)
               .join(" ") || reason,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         })),
       ],
     });

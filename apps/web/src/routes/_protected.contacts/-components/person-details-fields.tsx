@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import {
+  CONTACT_BIRTH_DATE_DIGITS,
   CONTACT_BIRTH_YEAR_MIN,
   isValidContactBirthDate,
 } from "@stll/api-contract/contact-date";
@@ -130,7 +131,7 @@ export const PersonDetailsFields = ({
                   dir="ltr"
                   inputMode="numeric"
                   nativeInput
-                  maxLength={2}
+                  maxLength={CONTACT_BIRTH_DATE_DIGITS.month}
                   onChange={(event) =>
                     onBirthDateChange({
                       ...birthDate,
@@ -147,7 +148,7 @@ export const PersonDetailsFields = ({
                 dir="ltr"
                 inputMode="numeric"
                 nativeInput
-                maxLength={4}
+                maxLength={CONTACT_BIRTH_DATE_DIGITS.year}
                 onChange={(event) =>
                   onBirthDateChange({
                     ...birthDate,

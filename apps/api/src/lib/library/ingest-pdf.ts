@@ -1,7 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
 import type { Block, HeadingLevel } from "@stll/legal-ast/document-ast";
-import { slugify } from "@stll/text-normalize";
 
 import type {
   LibraryCompletenessManifest,
@@ -20,6 +19,7 @@ import {
   type IngestedLibraryBook,
   type IngestedLibrarySection,
 } from "./ingest-docx";
+import { claimSectionSlug } from "./section-slug";
 
 export const LIBRARY_PDF_PROCESSOR_VERSION = 1;
 
@@ -125,26 +125,6 @@ const buildPageProvenance = (
   return entries;
 };
 
-const uniqueSlug = (base: string, seen: Set<string>): string => {
-  const clean = slugify(base, {
-    charset: "ascii",
-    separator: "-",
-    maxLength: 120,
-    fallback: "section",
-  });
-  if (!seen.has(clean)) {
-    seen.add(clean);
-    return clean;
-  }
-  let suffix = 2;
-  while (seen.has(`${clean}-${suffix}`)) {
-    suffix += 1;
-  }
-  const candidate = `${clean}-${suffix}`;
-  seen.add(candidate);
-  return candidate;
-};
-
 export type IngestPdfOptions = {
   maxBlocksPerShard?: number;
   maxBytesPerShard?: number;
@@ -190,7 +170,7 @@ export const ingestPdfPages = (
 
   const sections: IngestedLibrarySection[] = [];
   const toc: LibraryTocNode[] = [];
-  const seenSlugs = new Set<string>();
+  const nextSuffix = new Map<string, number>();
 
   let currentTitle = fallbackTitle;
   let currentLevel: HeadingLevel = 1;
@@ -202,7 +182,11 @@ export const ingestPdfPages = (
       return;
     }
     const sectionIndex = sections.length;
-    const slug = uniqueSlug(currentTitle, seenSlugs);
+    const slug = claimSectionSlug(nextSuffix, {
+      title: currentTitle,
+      fallback: "section",
+      maxLength: 120,
+    });
     const plainText = currentItems.map((i) => i.plainText).join("\n\n");
     sections.push({
       sectionIndex,

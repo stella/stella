@@ -10,6 +10,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
+import { REPORT_FORMATS } from "./export-report-dialog.logic";
 import type { ReportExportRequest } from "./export-report-dialog.logic";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
@@ -34,7 +35,7 @@ test.each(["download", "workspace"])(
     for (const [code, refusal] of Object.entries(ACTION_ADMISSION_REFUSALS)) {
       for (const aiNarrative of [true, false, undefined]) {
         for (const templateRef of templateRefs) {
-          for (const format of ["docx", "pdf"] as const) {
+          for (const { format } of REPORT_FORMATS) {
             const request = {
               templateRef,
               viewId: toSafeId<"workspaceView">("view-example"),

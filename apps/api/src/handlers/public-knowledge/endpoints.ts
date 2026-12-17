@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import {
+  POSITION_ISSUE_MAX_LENGTH,
+  POSITION_SEVERITIES,
+} from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CLAUSE_RESOLUTIONS } from "@stll/docx-engine/types";
 import { BLOCK_DIRECTIVE_KINDS } from "@stll/template-conditions";
@@ -268,7 +272,7 @@ const starterDeterministicCheckResponseSchema = v.object({
 const starterExtractPositionResponseSchema = v.object({
   mode: v.literal("extract"),
   sourceId: v.pipe(v.string(), v.maxLength(64)),
-  issue: v.pipe(v.string(), v.maxLength(256)),
+  issue: v.pipe(v.string(), v.maxLength(POSITION_ISSUE_MAX_LENGTH)),
   ask: v.object({
     question: v.pipe(v.string(), v.maxLength(1000)),
     content: starterAskContentResponseSchema,
@@ -280,8 +284,8 @@ const starterExtractPositionResponseSchema = v.object({
 const starterGradedPositionResponseSchema = v.object({
   mode: v.literal("graded"),
   sourceId: v.pipe(v.string(), v.maxLength(64)),
-  issue: v.pipe(v.string(), v.maxLength(256)),
-  severity: v.picklist(["blocker", "high", "medium", "low"]),
+  issue: v.pipe(v.string(), v.maxLength(POSITION_ISSUE_MAX_LENGTH)),
+  severity: v.picklist(POSITION_SEVERITIES),
   enabled: v.boolean(),
   ask: v.object({
     mode: v.literal("manual"),

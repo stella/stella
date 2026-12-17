@@ -21,7 +21,7 @@ import {
   usagePolicies,
   usageSeatAssignments,
 } from "@/api/db/schema";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   reconcileOrganizationFileObject,
@@ -39,7 +39,7 @@ import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const workerState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests =

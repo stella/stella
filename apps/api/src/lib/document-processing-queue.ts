@@ -49,6 +49,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -126,6 +127,7 @@ import {
   stageAssignedReading,
   takeAssignedReading,
 } from "@/api/lib/document-understanding/assigned-reading";
+import { loadAssignedSource } from "@/api/lib/document-understanding/assigned-source";
 import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
@@ -454,8 +456,7 @@ const writeOcrSearchablePdfDerivative = async ({
         objectKey,
         organizationId: run.organizationId,
         pdfBytes: searchablePdf.value,
-        usageLimitsEnabled:
-          envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS,
+        usageLimitsEnabled: envBase.FEATURE_FILE_USAGE_LIMITS,
         workspaceId: run.workspaceId,
         writePdf,
         ...(writeMetered === undefined ? {} : { writeMetered }),
@@ -1259,7 +1260,11 @@ const runNativeExtractionAttempt = async ({
   run,
   source,
 }: {
-  assignment: Awaited<ReturnType<typeof lockLeasedDispatchSource>>;
+  assignment:
+    | (NonNullable<Awaited<ReturnType<typeof lockLeasedDispatchSource>>> & {
+        read: Awaited<ReturnType<typeof loadAssignedSource>>;
+      })
+    | undefined;
   attemptSignal: AbortSignal;
   claimToken: string;
   database: typeof rootDb;
@@ -1276,6 +1281,7 @@ const runNativeExtractionAttempt = async ({
       fileField: source.content,
       lifecycleSignal: attemptSignal,
       run,
+      assignedRead: assignment.read,
       codePage: async () => await Promise.resolve(assignment.zipPage),
     });
     await stageAssignedReading({
@@ -1388,6 +1394,7 @@ export const processDocumentProcessingRun = async (
     recognizePdfText?: typeof recognizePdfTextLocally;
     writeMeteredDerivative?: OcrDerivativeStore;
     /** A trusted dispatcher resumes a staged reading with its issued generation. */
+    assignedGeneration?: string;
     publishGeneration?: string;
   } = {},
 ): Promise<void> => {
@@ -1437,6 +1444,12 @@ export const processDocumentProcessingRun = async (
     const assignment = leased
       ? await lockLeasedDispatchSource(tx, runId, runContext)
       : undefined;
+    if (
+      dependencies.assignedGeneration !== undefined &&
+      assignment?.generation !== dependencies.assignedGeneration
+    ) {
+      return null;
+    }
     const workspace = leased
       ? assignment
       : await lockDirectDispatchSource(tx, runContext);
@@ -1537,7 +1550,16 @@ export const processDocumentProcessingRun = async (
       now: new Date(),
       kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
     });
-    return claimed ? { run: claimed, assignment, reading: undefined } : null;
+    if (!claimed) {
+      return null;
+    }
+    const prepared = assignment
+      ? {
+          ...assignment,
+          read: await loadAssignedSource(tx, claimed, assignment.generation),
+        }
+      : undefined;
+    return { run: claimed, assignment: prepared, reading: undefined };
   });
   if (!dispatch) {
     return;
@@ -1635,6 +1657,7 @@ export const processDocumentProcessingRun = async (
           ? Result.ok(reading.result)
           : await (dependencies.recognizePdfText ?? recognizePdfTextLocally)({
               scope: {
+                ...(assignment ? { assignedRead: assignment.read } : {}),
                 organizationId: run.organizationId,
                 workspaceId: run.workspaceId,
               },

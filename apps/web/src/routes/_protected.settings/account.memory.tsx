@@ -8,7 +8,10 @@ import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { pageTitle } from "@/lib/page-title";
 import { ensureRouteInfiniteQueryData } from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
-import { memoriesOptions } from "@/routes/_protected.settings/-queries/memories";
+import {
+  INITIAL_MEMORY_STATUSES,
+  memoriesOptions,
+} from "@/routes/_protected.settings/-queries/memories";
 
 import { MemoryPage } from "./-account.memory.page";
 import { MemoryPending } from "./-account.memory.pending";
@@ -43,7 +46,7 @@ export const Route = createFileRoute("/_protected/settings/account/memory")({
       feature: CALLER_FEATURE.aiMemory,
       load: async () => {
         await Promise.all(
-          MEMORY_TAB_PRIMED_STATUSES.map(async (status) => {
+          Object.values(INITIAL_MEMORY_STATUSES).map(async (status) => {
             // Priming is best-effort: the panel renders its own retry state.
             try {
               await ensureRouteInfiniteQueryData(
@@ -77,7 +80,3 @@ export const Route = createFileRoute("/_protected/settings/account/memory")({
   component: MemoryPage,
   pendingComponent: MemoryPending,
 });
-
-// Must match the default tab/view in MemoryPanel; the two statuses are
-// independent cursors, so both must be warm for the first paint.
-const MEMORY_TAB_PRIMED_STATUSES = ["suggested", "active"] as const;

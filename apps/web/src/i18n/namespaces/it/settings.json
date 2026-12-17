@@ -822,6 +822,9 @@
         "ledes": "Fatturazione elettronica (LEDES)",
         "title": "Bozze di fatturazione AI"
       },
+      "connections": {
+        "noneOffered": "SharePoint e OneDrive non sono configurati per questa installazione. Chiedi a chi la gestisce di configurarli."
+      },
       "dataBoxes": {
         "description": "I messaggi inviati da queste caselle vengono archiviati come in uscita, quelli inviati a queste caselle come in entrata. Le modifiche si applicano anche ai messaggi già archiviati.",
         "invalid": "Un ID data box è composto da sette lettere o cifre.",

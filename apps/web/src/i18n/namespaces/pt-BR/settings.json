@@ -822,6 +822,9 @@
         "ledes": "Faturamento eletrônico (LEDES)",
         "title": "Rascunhos de faturamento com IA"
       },
+      "connections": {
+        "noneOffered": "SharePoint e OneDrive não estão configurados nesta instalação. Peça a quem a administra para configurá-los."
+      },
       "dataBoxes": {
         "description": "As mensagens enviadas destas caixas são arquivadas como enviadas; as enviadas para elas, como recebidas. As alterações também valem para mensagens já arquivadas.",
         "invalid": "Um ID de caixa de dados tem sete letras ou dígitos.",

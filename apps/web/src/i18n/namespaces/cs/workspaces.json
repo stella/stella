@@ -337,6 +337,10 @@
       "disableTitle": "Vypnout SharePoint a OneDrive?",
       "disabledToast": "SharePoint a OneDrive byly pro vaši organizaci vypnuty.",
       "enabledToast": "SharePoint a OneDrive byly pro vaši organizaci zapnuty.",
+      "fileWrite": {
+        "description": "Členové mohou ukládat dokumenty do SharePointu a OneDrivu a úpravy souborů udržovaných aktuální se ukládají zpět. Každý člen pak jednou znovu připojí svůj účet Microsoft.",
+        "title": "Povolit ukládání do SharePointu a OneDrivu"
+      },
       "toggleLabel": "Povolit SharePoint a OneDrive"
     },
     "askAdmin": "Pro vaši organizaci vypnuto. Požádejte správce, aby funkci zapnul.",
@@ -406,10 +410,13 @@
       },
       "open": "Otevřít v SharePointu nebo OneDrivu",
       "pulled": "Verze {versionNumber, number} přidána ze SharePointu nebo OneDrivu.",
+      "send": "Odeslat do SharePointu nebo OneDrivu",
+      "sent": "Aktuální verze uložena do SharePointu nebo OneDrivu.",
       "status": {
         "accessLost": "Účet Microsoft, který tento dokument udržuje aktuální, už soubor nemůže otevřít.",
         "inSync": "Synchronizováno",
         "nobody": "Nekontroluje se",
+        "notInSharepoint": "Aktuální verze zatím není v SharePointu ani OneDrivu.",
         "paused": "Pozastaveno, dokud znovu nepřipojíte svůj účet Microsoft.",
         "pushBlocked": "Novější verze nebyla do SharePointu uložena, protože soubor byl zamčený nebo byl SharePoint zaneprázdněný. Je potřeba ji tam uložit znovu.",
         "pushRefused": "Soubor se v SharePointu změnil a novější verze odsud do něj možná nebyla uložena. Kontrola změn přidá soubor ze SharePointu jako nejnovější verzi.",
@@ -470,7 +477,11 @@
       "consent": "Aplikace stella čte soubory udržované aktuální na pozadí pomocí vašeho účtu Microsoft, i když jste pryč.",
       "keepUpToDate": "Udržovat aktuální"
     },
-    "title": "SharePoint a OneDrive"
+    "title": "SharePoint a OneDrive",
+    "write": {
+      "allow": "Povolit ukládání",
+      "notGranted": "Vaše úpravy se do SharePointu ani OneDrivu neukládají, dokud to nepovolíte."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Jeho obsah neodpovídá otisku uvedenému v podpisu.",

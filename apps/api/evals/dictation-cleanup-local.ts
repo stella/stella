@@ -8,7 +8,8 @@ import {
   buildDictationCleanupPrompt,
   DICTATION_CLEANUP_SYSTEM_PROMPT,
   dictationCleanupModelOutputSchema,
-} from "../src/handlers/dictation/cleanup-model";
+} from "@stll/api-contract/dictation-cleanup-model";
+
 import { dictationCleanupCases } from "./lib/dictation-cleanup-cases";
 import {
   dictationCleanupLocalResultSchema,

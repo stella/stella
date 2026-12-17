@@ -361,6 +361,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   // An administrator chooses whether members confirm who will read files
   // they bring in from SharePoint; the SharePoint settings read shows it.
+  setSharepointCapabilities: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   setSharepointAccessPolicy: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },

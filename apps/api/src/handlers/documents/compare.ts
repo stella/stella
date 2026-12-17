@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type {
   CompareChange,
@@ -65,7 +66,6 @@ export const DOCUMENT_COMPARE_TIMEOUT_MS = 60_000;
 export const DOCUMENT_COMPARE_REQUEST_TIMEOUT_MS = 600_000;
 const DOCUMENT_COMPARE_DEADLINE_MS = 550_000;
 
-const TRACKED_CHANGE_DISPOSITIONS = ["keep", "accept", "reject"] as const;
 export type TrackedChangeDisposition =
   (typeof TRACKED_CHANGE_DISPOSITIONS)[number];
 
@@ -89,7 +89,7 @@ const compareSelectionSchema = v.union([
   }),
 ]);
 
-const trackedChangeDispositionSchema = v.picklist(["keep", "accept", "reject"]);
+const trackedChangeDispositionSchema = v.picklist(TRACKED_CHANGE_DISPOSITIONS);
 
 const compareOutputSchema = v.union([
   v.strictObject({ type: v.literal("preview") }),

@@ -60,6 +60,7 @@ import {
   storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
 import {
+  SITEMAP_CONTENT_MONTH_INDEX,
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
 } from "@/api/db/case-law-sitemap-indexes";
@@ -853,11 +854,27 @@ const sitemapPublishedIndexes = (
   t: PublishedCourtDateColumns & {
     id: PgColumn;
     language: PgColumn;
+    contentChangedAt: PgColumn;
     languageGroupKey: PgColumn;
+    published: PgColumn;
     sourceId: PgColumn;
     updatedAt: PgColumn;
   },
 ) => [
+  // The same month for a count on `published` that dates a decision by its
+  // content; see the index's declaration.
+  p
+    .index(SITEMAP_CONTENT_MONTH_INDEX.name)
+    .on(
+      t.country,
+      t.decisionDate,
+      t.sourceId,
+      t.contentChangedAt,
+      t.id,
+      t.languageGroupKey,
+      t.language,
+    )
+    .where(sql`${t.published}`),
   // What the sitemap read before it carried the language group. Kept until the
   // promoted release no longer requires it, then retired for the one below.
   p

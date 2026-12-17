@@ -32,11 +32,6 @@ export const REFORMAT_NUMBERING_MODES = [
   "house_scheme",
 ] as const;
 
-/** What a caller may ask for a document's tracked changes: keep them as
- *  the changes they are, or format the text with all of them accepted or
- *  all of them rejected. */
-export const REFORMAT_TRACKED_CHANGES = ["keep", "accept", "reject"] as const;
-
 export const REFORMAT_REFUSAL_CODES = [
   "tracked_changes",
   "unsupported_content",

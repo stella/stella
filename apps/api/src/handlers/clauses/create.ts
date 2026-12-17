@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVersions } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -32,7 +34,9 @@ const createClauseBodySchema = v.object({
     "Clause title; required when creating",
   ),
   categoryId: v.exactOptional(resourceIdSchema("clauseCategory")),
-  language: v.exactOptional(v.pipe(v.string(), v.maxLength(10))),
+  language: v.exactOptional(
+    v.pipe(v.string(), v.maxLength(CLAUSE_LANGUAGE_MAX_LENGTH)),
+  ),
   body: withDescription(
     clauseBodySchema,
     "Ordered clause body paragraphs; required when creating. Each paragraph " +

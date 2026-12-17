@@ -15,9 +15,57 @@
  * answering the same way on every surface.
  */
 
+/**
+ * Why a value was asked about, as one closed word per refusal. The `hint`
+ * is for the model; this is for the operator: it carries no part of the
+ * input, so a surface can log it beside the field name, and every surface
+ * names the same refusal the same way.
+ */
+export const AGENT_INPUT_REFUSAL_REASON = {
+  /** No reading: the spelling names nothing of this kind. */
+  unrecognized: "unrecognized",
+  /** Two or more readings, and the input does not say which. */
+  ambiguous: "ambiguous",
+  /** A reading, outside the bounds the field allows. */
+  outOfRange: "out_of_range",
+  /** A reading the surface does not hold or accept. */
+  notAdmitted: "not_admitted",
+  /** A required value that was not sent, or sent as a placeholder. */
+  missing: "missing",
+  /** A JSON type the field cannot hold in any spelling. */
+  wrongType: "wrong_type",
+  /** Longer than the field holds. */
+  tooLong: "too_long",
+  /** A property the input does not declare. */
+  unknownParameter: "unknown_parameter",
+  /** Readable on its own, refused together with another input. */
+  conflict: "conflict",
+  /** A cursor that does not decode: invented, or cut short. */
+  malformedCursor: "malformed_cursor",
+  /** A cursor that decodes but was issued for another call. */
+  foreignCursor: "foreign_cursor",
+  /** A cursor ours, for a state that no longer exists. */
+  expiredCursor: "expired_cursor",
+} as const;
+
+export type AgentInputRefusalReason =
+  (typeof AGENT_INPUT_REFUSAL_REASON)[keyof typeof AGENT_INPUT_REFUSAL_REASON];
+
+const REFUSAL_REASONS: ReadonlySet<string> = new Set(
+  Object.values(AGENT_INPUT_REFUSAL_REASON),
+);
+
+/** Whether a string read off the wire is one of the closed reasons. */
+export const isAgentInputRefusalReason = (
+  value: unknown,
+): value is AgentInputRefusalReason =>
+  typeof value === "string" && REFUSAL_REASONS.has(value);
+
 /** The one ask-for-a-fix shape. */
 export type NormalizedAsk = {
   ok: false;
+  /** Why, as a closed word an operator can count. */
+  reason: AgentInputRefusalReason;
   /** The input as the agent sent it, quoted and bounded. */
   received: string;
   /** The canonical form as a noun phrase: "a calendar date". */
@@ -76,12 +124,15 @@ export const askForFix = ({
   input,
   expected,
   hint,
+  reason,
 }: {
   input: unknown;
   expected: string;
   hint: string;
+  reason: AgentInputRefusalReason;
 }): NormalizedAsk => ({
   ok: false,
+  reason,
   received: describeInput(input),
   expected,
   hint,

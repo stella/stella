@@ -5,7 +5,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
-import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import {
+  DEFAULT_VARCHAR_MAX_LENGTH,
+  TEMPLATE_GUIDANCE_MAX_LENGTH,
+} from "@stll/api-contract/limits";
 import type {
   DirectiveRange,
   TemplatePreviewSpan,
@@ -70,7 +73,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { api } from "@/lib/api";
-import { optionalArray, optionalReadonlyArray } from "@/lib/arrays";
+import { keysOf, optionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { BoundedMap } from "@/lib/bounded-set";
 import { SIDE_RAIL_TAB_ICON_SIZE_PX, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
@@ -124,9 +127,6 @@ import {
 import { TemplateVersionsTab } from "@/routes/knowledge/-components/template-versions-tab";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
-const STUDIO_FACETS = ["fields", "guidance", "history", "fill"] as const;
-
-type StudioFacet = (typeof STUDIO_FACETS)[number];
 export type TemplateStudioPayload = { templateId: string };
 
 function TemplateStudioInspectorView({
@@ -139,11 +139,19 @@ function TemplateStudioInspectorView({
   // gates on template:use; without it the tab would be a form that can only
   // fail at the last click.
   const canUseTemplate = usePermissions({ template: ["use"] });
+  const facetLabels = {
+    fields: t("templates.fields"),
+    guidance: t("common.whenToUse"),
+    history: t("common.history"),
+    fill: t("templates.fill"),
+  };
+  type StudioFacet = keyof typeof facetLabels;
+  const facets = keysOf(facetLabels);
   const [rawFacet, setFacet] = useState<StudioFacet>("fields");
   const facet = !canUseTemplate && rawFacet === "fill" ? "fields" : rawFacet;
   const visibleFacets = canUseTemplate
-    ? STUDIO_FACETS
-    : STUDIO_FACETS.filter((f) => f !== "fill");
+    ? facets
+    : facets.filter((f) => f !== "fill");
   const [editReturnFacet, setEditReturnFacet] = useState<StudioFacet | null>(
     null,
   );
@@ -208,13 +216,6 @@ function TemplateStudioInspectorView({
       "template-studio-inspector.invalidate",
     );
     stellaToast.add({ type: "success", title: t("templates.templateRenamed") });
-  };
-
-  const facetLabels: Record<StudioFacet, string> = {
-    fields: t("templates.fields"),
-    guidance: t("common.whenToUse"),
-    history: t("common.history"),
-    fill: t("templates.fill"),
   };
 
   // Leaving the field-settings face returns to wherever the edit was launched
@@ -1555,11 +1556,7 @@ const GuidanceFields = ({
   );
 };
 
-// The hard cap (matching templates/update.ts) is a generous safety net, not a
-// content limit; the soft recommended length is what actually nudges — past it
-// the live counter turns amber so notes stay concise for the agents reading
-// them.
-const GUIDANCE_MAX_LENGTH = 10_000;
+// The live counter nudges authors well before the shared input limit.
 const GUIDANCE_RECOMMENDED_LENGTH = 500;
 
 /** One guidance note: label, a height-capped textarea that scrolls internally
@@ -1585,7 +1582,7 @@ const GuidanceNote = ({
       <Textarea
         aria-label={label}
         className="text-sm"
-        maxLength={GUIDANCE_MAX_LENGTH}
+        maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
         onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}
         maxRows={8}

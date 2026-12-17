@@ -822,6 +822,9 @@
         "ledes": "Facturación electrónica (LEDES)",
         "title": "Borradores de facturación con IA"
       },
+      "connections": {
+        "noneOffered": "SharePoint y OneDrive no están configurados en esta instalación. Pide a quien la gestiona que los configure."
+      },
       "dataBoxes": {
         "description": "Los mensajes enviados desde estos buzones se archivan como salientes; los enviados a ellos, como entrantes. Los cambios también se aplican a los mensajes ya archivados.",
         "invalid": "Un ID de buzón de datos tiene siete letras o dígitos.",

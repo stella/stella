@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { WORKFLOW_REASON_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
@@ -754,7 +755,7 @@ const TaskDetailPanelContent = ({
                 <Input
                   aria-label={t("delegationReason")}
                   className="min-h-11"
-                  maxLength={1000}
+                  maxLength={WORKFLOW_REASON_MAX_LENGTH}
                   onChange={(event) => setWorkflowReason(event.target.value)}
                   placeholder={t("delegationReason")}
                   value={workflowReason}

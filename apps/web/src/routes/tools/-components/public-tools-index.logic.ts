@@ -1,23 +1,16 @@
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import type { ToolFilterEntry, ToolFilters } from "@/lib/tools-catalogue";
 
-export const PUBLIC_TOOL_TASKS = [
-  "review-agreements",
-  "research-precedents",
-  "verify-organizations",
-  "protect-client-data",
-  "prepare-documents",
-] as const;
-
-export type PublicToolTask = (typeof PUBLIC_TOOL_TASKS)[number];
-
 export const PUBLIC_TOOL_TASK_LABEL_KEY = {
-  "prepare-documents": "publicTools.discovery.tasks.prepareDocuments",
-  "protect-client-data": "publicTools.discovery.tasks.protectClientData",
-  "research-precedents": "publicTools.discovery.tasks.researchPrecedents",
   "review-agreements": "publicTools.discovery.tasks.reviewAgreements",
+  "research-precedents": "publicTools.discovery.tasks.researchPrecedents",
   "verify-organizations": "publicTools.discovery.tasks.verifyOrganizations",
-} as const satisfies Record<PublicToolTask, TranslationKey>;
+  "protect-client-data": "publicTools.discovery.tasks.protectClientData",
+  "prepare-documents": "publicTools.discovery.tasks.prepareDocuments",
+} as const satisfies Record<string, TranslationKey>;
+export type PublicToolTask = keyof typeof PUBLIC_TOOL_TASK_LABEL_KEY;
+export const PUBLIC_TOOL_TASKS = keysOf(PUBLIC_TOOL_TASK_LABEL_KEY);
 
 export type PublicToolBrowseEntry = ToolFilterEntry & {
   /** The manifest's own wording, searched beside the reader's language. */
@@ -32,13 +25,13 @@ export type PublicToolBrowseFilters = ToolFilters & {
   task: PublicToolTask | null;
 };
 
-export const PUBLIC_TOOL_GROUPS = [
-  "skills",
-  "data-sources",
-  "included",
-] as const;
-
-export type PublicToolGroup = (typeof PUBLIC_TOOL_GROUPS)[number];
+export const PUBLIC_TOOL_GROUP_LABEL_KEY = {
+  skills: "catalogue.filter.skills",
+  "data-sources": "publicTools.discovery.groups.dataSources",
+  included: "publicTools.discovery.groups.included",
+} as const satisfies Record<string, TranslationKey>;
+export type PublicToolGroup = keyof typeof PUBLIC_TOOL_GROUP_LABEL_KEY;
+export const PUBLIC_TOOL_GROUPS = keysOf(PUBLIC_TOOL_GROUP_LABEL_KEY);
 
 const publicToolGroup = (entry: PublicToolBrowseEntry): PublicToolGroup => {
   if (entry.kind === "skill") {
