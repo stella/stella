@@ -2,7 +2,8 @@
 //!
 //! A listen-only event tap at the session level receives modifier changes
 //! (`flagsChanged`) and nothing else: it never sees what is typed, password
-//! fields included, and it returns every event unchanged. It is created only
+//! fields included, and it returns every event unchanged. (fn has a second
+//! tap, below, on only around its own presses.) It is created only
 //! once stella has Accessibility access, which dictation already asks for to
 //! type its text, so macOS never asks for Input Monitoring; until then the
 //! listener waits.
@@ -24,6 +25,14 @@
 //! through its own shortcuts while the key is down (Escape, Space) are in
 //! that count too, so the caller counts them ([`ClaimedPresses`]) and they
 //! are taken off it.
+//!
+//! After fn is released on its own, macOS sends one more key, Globe
+//! ([`GLOBE_KEYCODE`]), and acts on it as the system's globe key setting
+//! says: by default it opens the emoji picker, which takes the focus from
+//! the field being dictated into. So for fn a second tap drops that key and
+//! returns every other event unchanged. It must receive key presses to do
+//! so; it is on only while fn is down and for [`GLOBE_WAIT`] after
+//! ([`GlobeWatch`]), and reads nothing of them but whether they are Globe.
 //!
 //! macOS disables a tap that is slow to answer or that user input disables.
 //! The listener re-enables it at once and checks it every second in case a
@@ -75,6 +84,47 @@ const REBUILD_AFTER: [Duration; 5] = [
 ];
 /// A tap that stays on this long starts the replacements over.
 const HEALTHY: Duration = Duration::from_secs(60);
+
+/// The key macOS sends after fn is released on its own. Carbon's list of key
+/// codes does not name it.
+const GLOBE_KEYCODE: i64 = 179;
+/// How long after fn is released the Globe key may still come.
+const GLOBE_WAIT: Duration = Duration::from_millis(250);
+
+/// Whether the tap that drops the Globe key is on. Pure: `now` is any
+/// monotonic time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GlobeWatch {
+  Off,
+  /// fn is down.
+  Held,
+  /// fn went up: the Globe key may come until then.
+  Released {
+    until: Duration,
+  },
+}
+
+impl GlobeWatch {
+  fn next(self, held: bool, now: Duration) -> Self {
+    if held {
+      return Self::Held;
+    }
+    match self {
+      Self::Held => Self::Released {
+        until: now.saturating_add(GLOBE_WAIT),
+      },
+      Self::Released { until } if now < until => self,
+      Self::Off | Self::Released { .. } => Self::Off,
+    }
+  }
+
+  const fn on(self) -> bool {
+    match self {
+      Self::Held | Self::Released { .. } => true,
+      Self::Off => false,
+    }
+  }
+}
 
 /// What to do with the tap after a check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -406,6 +456,9 @@ pub fn listen_for_hold_key(
       let context = Context {
         matcher: Cell::new(Matcher::new(key, keycode)),
         tap: Cell::new(None),
+        globe_tap: Cell::new(None),
+        globe_watch: Cell::new(GlobeWatch::Off),
+        started: Instant::now(),
         stop: thread_stop,
         claimed: thread_claimed,
         on_edge: Box::new(on_edge),
@@ -418,8 +471,8 @@ pub fn listen_for_hold_key(
 
 /// The system's own setting for the globe (fn) key, `AppleFnUsageType` in
 /// `com.apple.HIToolbox`, as stored: `None` while it was never changed. The
-/// tap only listens, so the system still acts on the key as this setting
-/// says when it is released.
+/// system acts on it when fn is pressed on its own, except while a listener
+/// for fn drops the Globe key.
 pub fn globe_key_usage() -> Option<i64> {
   let value = CFPreferencesCopyAppValue(
     &CFString::from_static_str("AppleFnUsageType"),
@@ -434,6 +487,10 @@ struct Context {
   matcher: Cell<Matcher>,
   /// The tap while it exists, for the callback to re-enable it.
   tap: Cell<Option<NonNull<CFMachPort>>>,
+  /// The tap that drops the Globe key while it exists; only for fn.
+  globe_tap: Cell<Option<NonNull<CFMachPort>>>,
+  globe_watch: Cell<GlobeWatch>,
+  started: Instant,
   stop: Arc<AtomicBool>,
   claimed: ClaimedPresses,
   on_edge: Box<dyn Fn(HoldEdge)>,
@@ -457,7 +514,29 @@ impl Context {
     let mut matcher = self.matcher.get();
     let edges = matcher.feed(keycode, flags, self.typed_presses());
     self.matcher.set(matcher);
+    // Before the caller hears of the press: a tap of fn can be short.
+    self.watch_globe();
     self.emit(edges);
+  }
+
+  /// Turns the tap that drops the Globe key on or off as fn's state asks,
+  /// and back on if macOS turned it off. Whether it is as asked.
+  fn watch_globe(&self) -> bool {
+    let Some(tap) = self.globe_tap.get() else {
+      return true;
+    };
+    // SAFETY: the pointer is set only while `serve` holds the tap alive.
+    let tap = unsafe { tap.as_ref() };
+    let watch = self
+      .globe_watch
+      .get()
+      .next(self.held(), self.started.elapsed());
+    self.globe_watch.set(watch);
+    if CGEvent::tap_is_enabled(tap) == watch.on() {
+      return true;
+    }
+    CGEvent::tap_enable(tap, watch.on());
+    CGEvent::tap_is_enabled(tap) == watch.on()
   }
 
   /// Reads the count of key presses while the key is held.
@@ -535,12 +614,11 @@ enum Served {
 }
 
 fn run(context: &Context, on_listening: &dyn Fn(bool)) {
-  let started = Instant::now();
   let mut health = TapHealth::default();
   let mut listening = None;
   let mut replacing = false;
   while !context.stopped() {
-    let Some(tap) = create_tap(context) else {
+    let Some(taps) = Taps::create(context) else {
       if listening != Some(false) {
         listening = Some(false);
         on_listening(false);
@@ -548,7 +626,7 @@ fn run(context: &Context, on_listening: &dyn Fn(bool)) {
       thread::sleep(RETRY);
       continue;
     };
-    health.created(started.elapsed());
+    health.created(context.started.elapsed());
     if listening != Some(true) {
       listening = Some(true);
       on_listening(true);
@@ -557,7 +635,7 @@ fn run(context: &Context, on_listening: &dyn Fn(bool)) {
       // The old tap was off: a key or a release may have gone unseen.
       context.resync();
     }
-    let served = serve(context, &tap, &mut health, started);
+    let served = serve(context, &taps, &mut health);
     replacing = served == Served::Replace;
     // Leaving with the key still down: the caller hears no release, but it
     // drops a stopped listener's edges anyway.
@@ -568,12 +646,67 @@ fn run(context: &Context, on_listening: &dyn Fn(bool)) {
   }
 }
 
-fn create_tap(context: &Context) -> Option<CFRetained<CFMachPort>> {
-  // Without Accessibility access, creating a keyboard tap would make macOS
-  // ask for Input Monitoring, which stella never asks for: wait instead.
-  if !crate::accessibility_trusted() {
-    return None;
+/// The taps a listener needs, created and replaced together.
+struct Taps {
+  modifiers: CFRetained<CFMachPort>,
+  /// Drops the Globe key; only for fn.
+  globe: Option<CFRetained<CFMachPort>>,
+}
+
+impl Taps {
+  /// None unless every tap the key needs was created.
+  fn create(context: &Context) -> Option<Self> {
+    // Without Accessibility access, creating a keyboard tap would make macOS
+    // ask for Input Monitoring, which stella never asks for: wait instead.
+    if !crate::accessibility_trusted() {
+      return None;
+    }
+    let modifiers = create_modifier_tap(context)?;
+    let globe = match context.matcher.get().key {
+      HoldKey::Fn => {
+        let Some(globe) = create_globe_tap() else {
+          modifiers.invalidate();
+          return None;
+        };
+        Some(globe)
+      }
+      HoldKey::RightOption
+      | HoldKey::RightCommand
+      | HoldKey::RightControl
+      | HoldKey::ControlWindows => None,
+    };
+    Some(Self { modifiers, globe })
   }
+
+  fn invalidate(&self) {
+    self.modifiers.invalidate();
+    if let Some(globe) = &self.globe {
+      globe.invalidate();
+    }
+  }
+}
+
+/// The tap that drops the Globe key. macOS creates a tap on; it is turned
+/// off at once, until fn goes down.
+fn create_globe_tap() -> Option<CFRetained<CFMachPort>> {
+  let mask: CGEventMask = (1 << CGEventType::KeyDown.0) | (1 << CGEventType::KeyUp.0);
+  // SAFETY: `on_key_event` matches the callback signature and reads no user
+  // info.
+  let tap = unsafe {
+    CGEvent::tap_create(
+      CGEventTapLocation::SessionEventTap,
+      CGEventTapPlacement::HeadInsertEventTap,
+      CGEventTapOptions::Default,
+      mask,
+      Some(on_key_event),
+      std::ptr::null_mut(),
+    )
+  }?;
+  CGEvent::tap_enable(&tap, false);
+  Some(tap)
+}
+
+fn create_modifier_tap(context: &Context) -> Option<CFRetained<CFMachPort>> {
   let mask: CGEventMask = 1 << CGEventType::FlagsChanged.0;
   // SAFETY: `on_event` matches the callback signature, and `context` outlives
   // the tap: `serve` invalidates it before returning, and the context lives
@@ -590,30 +723,31 @@ fn create_tap(context: &Context) -> Option<CFRetained<CFMachPort>> {
   }
 }
 
-/// Runs the tap until the listener stops or the tap stays off too long,
-/// and invalidates it either way.
-fn serve(
-  context: &Context,
-  tap: &CFMachPort,
-  health: &mut TapHealth,
-  started: Instant,
-) -> Served {
-  let (Some(source), Some(run_loop)) = (
-    CFMachPort::new_run_loop_source(None, Some(tap), 0),
-    CFRunLoop::current(),
-  ) else {
-    tap.invalidate();
+/// Runs the taps until the listener stops or one stays off too long, and
+/// invalidates them either way.
+fn serve(context: &Context, taps: &Taps, health: &mut TapHealth) -> Served {
+  let tap: &CFMachPort = &taps.modifiers;
+  let globe_tap = taps.globe.as_deref();
+  let sources: Option<Vec<_>> = std::iter::once(tap)
+    .chain(globe_tap)
+    .map(|port| CFMachPort::new_run_loop_source(None, Some(port), 0))
+    .collect();
+  let (Some(sources), Some(run_loop)) = (sources, CFRunLoop::current()) else {
+    taps.invalidate();
     return Served::Ended;
   };
   // SAFETY: the run loop mode constants are immutable statics of
   // CoreFoundation, valid for the life of the process.
   let (common, default) = unsafe { (kCFRunLoopCommonModes, kCFRunLoopDefaultMode) };
   context.tap.set(Some(NonNull::from(tap)));
-  run_loop.add_source(Some(&source), common);
+  context.globe_tap.set(globe_tap.map(NonNull::from));
+  for source in &sources {
+    run_loop.add_source(Some(source), common);
+  }
   CGEvent::tap_enable(tap, true);
   let mut served = Served::Ended;
   while !context.stopped() {
-    let tick = if context.held() {
+    let tick = if context.globe_watch.get().on() || context.held() {
       POLL_SECONDS
     } else {
       TICK_SECONDS
@@ -621,17 +755,46 @@ fn serve(
     // Back after each event too, so a press starts the polling at once.
     CFRunLoop::run_in_mode(default, tick, true);
     context.poll();
-    let on = context.ensure_enabled(tap);
-    if health.check(on, started.elapsed()) == Verdict::Rebuild {
+    let modifiers_on = context.ensure_enabled(tap);
+    // After the check above, which may find that fn went up.
+    let globe_as_asked = context.watch_globe();
+    let on = modifiers_on && globe_as_asked;
+    if health.check(on, context.started.elapsed()) == Verdict::Rebuild {
       served = Served::Replace;
       break;
     }
   }
   CGEvent::tap_enable(tap, false);
-  run_loop.remove_source(Some(&source), common);
-  tap.invalidate();
+  if let Some(globe_tap) = globe_tap {
+    CGEvent::tap_enable(globe_tap, false);
+  }
+  for source in &sources {
+    run_loop.remove_source(Some(source), common);
+  }
+  taps.invalidate();
   context.tap.set(None);
+  context.globe_tap.set(None);
   served
+}
+
+/// Drops the Globe key and returns every other event unchanged.
+unsafe extern "C-unwind" fn on_key_event(
+  _proxy: CGEventTapProxy,
+  kind: CGEventType,
+  event: NonNull<CGEvent>,
+  _user_info: *mut c_void,
+) -> *mut CGEvent {
+  // macOS also reports here that it turned the tap off: not a key.
+  if kind == CGEventType::KeyDown || kind == CGEventType::KeyUp {
+    // SAFETY: the event is valid for the duration of the callback.
+    let event_ref = unsafe { event.as_ref() };
+    let keycode =
+      CGEvent::integer_value_field(Some(event_ref), CGEventField::KeyboardEventKeycode);
+    if keycode == GLOBE_KEYCODE {
+      return std::ptr::null_mut();
+    }
+  }
+  event.as_ptr()
 }
 
 /// Returns every event unchanged: the tap only listens.
@@ -684,6 +847,33 @@ mod tests {
 
   fn with_sides(flags: CGEventFlags, sides: u64) -> CGEventFlags {
     CGEventFlags(flags.0 | sides)
+  }
+
+  #[test]
+  fn the_globe_key_is_watched_for_from_the_press_until_it_can_no_longer_come() {
+    let released = Duration::from_millis(80);
+    let held = GlobeWatch::Off.next(true, Duration::ZERO);
+    assert!(held.on());
+
+    let after = held.next(false, released);
+    assert!(after.on(), "it comes after the release");
+    let last = released + GLOBE_WAIT;
+    assert!(after.next(false, last - Duration::from_millis(1)).on());
+    assert_eq!(after.next(false, last), GlobeWatch::Off);
+
+    // The second press of a double tap keeps it on, and its release waits
+    // anew.
+    let second = after.next(true, released + Duration::from_millis(100));
+    assert_eq!(second, GlobeWatch::Held);
+    assert!(second.next(false, last).next(false, last).on());
+  }
+
+  #[test]
+  fn no_key_is_watched_while_fn_stays_up() {
+    for millis in 0..1_000 {
+      let now = Duration::from_millis(millis);
+      assert_eq!(GlobeWatch::Off.next(false, now), GlobeWatch::Off);
+    }
   }
 
   #[test]
