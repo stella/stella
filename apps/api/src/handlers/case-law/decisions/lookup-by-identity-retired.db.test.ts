@@ -103,6 +103,16 @@ beforeAll(async () => {
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ adapterKey: "cz-ns", id: sourceId }));
+  // A redaction fences each decision's projection in the serving generation.
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: SERVING_GENERATION,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(
+      CORPUS_INDEX_MANIFESTS[SERVING_GENERATION],
+    ),
+    status: "serving",
+  });
 }, PGLITE_BOOT_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -125,25 +135,32 @@ const storeDecision = async (
 ): Promise<SafeId<"caseLawDecision">> => {
   stored += 1;
   const id = createSafeId<"caseLawDecision">();
-  await db.insert(caseLawDecisions).values({
-    id,
-    sourceId,
-    caseNumber,
-    citationKey: citationKeyOf(caseNumber),
-    court: COURT,
-    country: "CZE",
-    decisionDate: "2004-09-29",
-    language: "cs",
-    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    languageGroupKey: `retired-${String(stored)}`,
-    slug: `retired-${String(stored)}`,
-    metadata: {},
-  });
-  await db.insert(caseLawDecisionIdentifiers).values({
-    decisionId: id,
-    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    value: caseNumber,
-    normalizedValue: keyOf(caseNumber),
+  await db.transaction(async (tx) => {
+    await tx.insert(caseLawDecisions).values({
+      id,
+      sourceId,
+      caseNumber,
+      citationKey: citationKeyOf(caseNumber),
+      court: COURT,
+      country: "CZE",
+      decisionDate: "2004-09-29",
+      language: "cs",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      languageGroupKey: `retired-${String(stored)}`,
+      slug: `retired-${String(stored)}`,
+      metadata: {},
+    });
+    await tx.insert(caseLawDecisionIdentifiers).values({
+      decisionId: id,
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: caseNumber,
+      normalizedValue: keyOf(caseNumber),
+    });
+    await ensureCorpusProjectionDesiredStateTx(
+      testTransaction(tx),
+      { family: "case_law", entityId: id },
+      SERVING_GENERATION,
+    );
   });
   return id;
 };
@@ -447,6 +464,24 @@ test("an ECLI row of a listing-only copy names its published canonical decision 
   });
 });
 
+/** Which of the decisions are redacted, as sorted ids. */
+const redactedAmong = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) =>
+  sorted(
+    (
+      await db
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            sql`${caseLawDecisions.redactedAt} IS NOT NULL`,
+            inArray(caseLawDecisions.id, [...decisionIds]),
+          ),
+        )
+    ).map(({ id }) => id),
+  );
+
 test("a copy redacted through erasure takes its canonical decision with it, and an unrelated holder answers alone", async () => {
   // Redaction keeps a decision's identifier rows (only removing the row
   // deletes them, and removal refuses a decision in an alias), so a redacted
@@ -457,25 +492,6 @@ test("a copy redacted through erasure takes its canonical decision with it, and 
   const copy = await storeDecision(caseNumber);
   const unrelated = await storeDecision(caseNumber);
   await retire(copy, canonical);
-  await db.insert(corpusIndexGenerations).values({
-    family: "case_law",
-    generation: SERVING_GENERATION,
-    cluster: "q09",
-    manifestDigest: corpusIndexManifestDigest(
-      CORPUS_INDEX_MANIFESTS[SERVING_GENERATION],
-    ),
-    status: "serving",
-  });
-  await db.transaction(async (tx) => {
-    for (const entityId of [canonical, copy, unrelated]) {
-      // db-await-in-loop: three fixture decisions, one projection state each
-      await ensureCorpusProjectionDesiredStateTx(
-        testTransaction(tx),
-        { family: "case_law", entityId },
-        SERVING_GENERATION,
-      );
-    }
-  });
   expect(await namedIds(caseNumber)).toEqual(
     answers([canonical, unrelated], []),
   );
@@ -487,21 +503,9 @@ test("a copy redacted through erasure takes its canonical decision with it, and 
   });
 
   expect(Result.isOk(outcome) && outcome.value.type).toBe("redacted");
-  expect(
-    (
-      await db
-        .select({ id: caseLawDecisions.id })
-        .from(caseLawDecisions)
-        .where(
-          and(
-            sql`${caseLawDecisions.redactedAt} IS NOT NULL`,
-            inArray(caseLawDecisions.id, [canonical, copy, unrelated]),
-          ),
-        )
-    )
-      .map(({ id }) => String(id))
-      .toSorted(),
-  ).toEqual(sorted([canonical, copy]));
+  expect(await redactedAmong([canonical, copy, unrelated])).toEqual(
+    sorted([canonical, copy]),
+  );
   expect(
     await db
       .select({ value: caseLawDecisionIdentifiers.value })

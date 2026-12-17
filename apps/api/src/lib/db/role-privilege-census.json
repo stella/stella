@@ -274,8 +274,6 @@
     "function:public.sync_case_law_statute_citation_membership_source():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.sync_time_entry_timer_state():EXECUTE:EFFECTIVE",
     "function:public.sync_time_entry_timer_state():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
-    "function:public.tombstone_legacy_case_law_redaction_audit():EXECUTE:EFFECTIVE",
-    "function:public.tombstone_legacy_case_law_redaction_audit():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.unaccent(regdictionary, text):EXECUTE:EFFECTIVE",
     "function:public.unaccent(regdictionary, text):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
     "function:public.unaccent(text):EXECUTE:EFFECTIVE",
