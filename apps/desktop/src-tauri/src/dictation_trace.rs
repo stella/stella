@@ -226,11 +226,8 @@ fn write_sides(f: &mut fmt::Formatter<'_>, sides: &CleanupSides) -> fmt::Result 
         millis(*took)
       )?;
     }
-    End::Stopped => write!(
-      f,
-      " computer=Stopped computer_warm=true computer_ms={}",
-      millis(*took)
-    )?,
+    // Whether a warm process had taken it is not known by then.
+    End::Stopped => write!(f, " computer=Stopped computer_ms={}", millis(*took))?,
   }
   match sides.cloud {
     Some(CloudRun { took, end }) => {
@@ -517,6 +514,18 @@ mod tests {
       "answered_by=Cloud computer=NotReady computer_warm=false \
        computer_ms=1 cloud=Answered cloud_ms=2399"
     ));
+    let skipped = line(CleanupSides {
+      answered: None,
+      computer: Run {
+        took: ms(0),
+        end: End::Stopped,
+      },
+      cloud: None,
+    });
+    assert!(
+      skipped
+        .ends_with("answered_by=None computer=Stopped computer_ms=0 cloud=NotAsked")
+    );
     let cloud_chosen = line(CleanupSides {
       answered: None,
       computer: Run {

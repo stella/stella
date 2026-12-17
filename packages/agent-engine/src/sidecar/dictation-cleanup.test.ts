@@ -23,6 +23,7 @@ import { claudeArgValue, hasClaudeFlag } from "../harness/claude-code/argv";
 import { PROTOCOL_LOG_OFF } from "../protocol-log";
 import {
   DICTATION_WARM_UP_PROMPT,
+  DICTATION_WARMING_LIMIT_MS,
   DictationCleanup,
 } from "./dictation-cleanup";
 import type {
@@ -339,6 +340,36 @@ describe("a dictation cleaned up in the member's Claude Code", () => {
     await untilIdleTimer();
     ask("warm", SECOND);
     expect(await answer("warm")).toEqual(cleaned("warm", `${SECOND}.`));
+  });
+
+  test("a process that never gets warm ends by itself, and the next one can start", async () => {
+    const {
+      cleanup,
+      warm,
+      warmMessage,
+      untilStarted,
+      ask,
+      answer,
+      fire,
+      startup,
+      timers,
+    } = desk(["dictation_slow_warm_up", "dictation_cleanup"]);
+    cleanup.warm(warmMessage());
+    await untilStarted();
+    // Asked for again meanwhile, it gets no more time.
+    cleanup.warm(warmMessage());
+    expect(timers.size).toBe(1);
+    fire(DICTATION_WARMING_LIMIT_MS);
+    // Nothing else ends it here: its folder goes once it has exited.
+    await waitFor(() => (existsSync(startup(0).cwd) ? undefined : true), {
+      description: "the process to end",
+      intervalMs: 5,
+      timeoutMs: 20_000,
+    });
+    expect(timers.size).toBe(0);
+    await warm();
+    ask("next", FIRST);
+    expect(await answer("next")).toEqual(cleaned("next", `${FIRST}.`));
   });
 
   test("keeps one waiting process, however often it is asked to warm up", async () => {

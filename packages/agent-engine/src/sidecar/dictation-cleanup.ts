@@ -45,6 +45,12 @@ export const DICTATION_WARM_UP_PROMPT = buildDictationCleanupPrompt({
   languages: ["en"],
 });
 
+/**
+ * How long a process may take to become warm; one takes seconds. It ends
+ * here even when no desktop waits for it any more, as after a skipped cleanup.
+ */
+export const DICTATION_WARMING_LIMIT_MS = 2 * 60_000;
+
 type WarmProcess = Pick<
   ClaudeWarmCompletion,
   "ready" | "ask" | "dispose" | "over"
@@ -69,6 +75,7 @@ type Waiting =
       owner: string;
       launch: string;
       abort: AbortController;
+      cancelLimit: () => void;
     }
   | {
       status: "warm";
@@ -137,7 +144,13 @@ export class DictationCleanup {
     }
     this.cool();
     const abort = new AbortController();
-    const started: Waiting = { status: "warming", owner, launch, abort };
+    const started: Waiting = {
+      status: "warming",
+      owner,
+      launch,
+      abort,
+      cancelLimit: this.coolLater(DICTATION_WARMING_LIMIT_MS),
+    };
     this.waiting = started;
     this.track(
       (async () => {
@@ -148,6 +161,7 @@ export class DictationCleanup {
           }
           return;
         }
+        started.cancelLimit();
         if (Result.isError(opened)) {
           this.waiting = { status: "failed", owner, reason: opened.error };
           return;
@@ -174,6 +188,7 @@ export class DictationCleanup {
     this.waiting = null;
     switch (waiting?.status) {
       case "warming":
+        waiting.cancelLimit();
         waiting.abort.abort();
         return;
       case "warm":

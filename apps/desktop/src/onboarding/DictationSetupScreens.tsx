@@ -7,6 +7,7 @@ import { DESKTOP_DICTATION_CLEANUP_LIMITS } from "@stll/api-contract/desktop-dic
 import { Button } from "@stll/ui/button";
 import { CheckCircle2Icon } from "@stll/ui/icons";
 
+import { usesComputer } from "../mainview/DictationCleanupPlace";
 import { DictationCustomWords } from "../mainview/DictationCustomWords";
 import {
   ChosenModelNote,
@@ -426,6 +427,14 @@ const AppScreen = ({ controls, snapshot }: ScreenProps) => {
   const t = useTranslations("onboarding.dictationSetup.app");
   const dictationT = useTranslations("dictation");
   const instructionPhrase = listenedPhrases(snapshot.instructionPhrases).at(0);
+  const description = () => {
+    if (usesComputer(snapshot)) {
+      return `${dictationT("cleanup.description")} ${dictationT("cleanupPlace.computerDescription")}`;
+    }
+    return snapshot.destination === "cloud"
+      ? dictationT("cleanup.descriptionCloud")
+      : `${dictationT("cleanup.description")} ${dictationT("cleanupPlace.cloudDescription")}`;
+  };
   const facts = snapshot.cleanup
     ? [t("sentAppKind"), t("notStored")]
     : [t("off")];
@@ -435,11 +444,7 @@ const AppScreen = ({ controls, snapshot }: ScreenProps) => {
       <ScreenContent>
         <SwitchCard
           checked={snapshot.cleanup}
-          description={
-            snapshot.destination === "cloud"
-              ? dictationT("cleanup.descriptionCloud")
-              : `${dictationT("cleanup.description")} ${dictationT("cleanupPlace.cloudDescription")}`
-          }
+          description={description()}
           onChange={(enabled) => {
             void controls.setCleanup(enabled);
           }}

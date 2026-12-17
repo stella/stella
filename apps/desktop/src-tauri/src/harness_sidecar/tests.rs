@@ -1070,7 +1070,25 @@ fn a_dictation_the_holder_refuses_or_dies_under_is_not_waited_for() {
         Ok(Err(ProbeError::SidecarDown)),
         "{transcript}"
       );
+      // The holder read it: an answer without one would look the same.
+      assert!(
+        fixture.received().iter().any(|message| {
+          message["type"] == "dictation.clean_up"
+            && message["request"]["transcript"] == transcript
+        }),
+        "{transcript}"
+      );
     }
+    assert_eq!(fixture.starts(), 1);
+    // That holder is gone, so the next dictation starts another one.
+    sidecar.warm_dictation(dictation_warm()).unwrap();
+    assert!(matches!(
+      sidecar
+        .clean_up_dictation(OWNER.to_owned(), dictated("po schůzce"))
+        .await,
+      Ok(DictationOutcome::Cleaned { .. })
+    ));
+    assert_eq!(fixture.starts(), 2);
     sidecar.shutdown().await;
   });
 }

@@ -440,6 +440,23 @@ struct Inner {
 }
 
 impl Inner {
+  /// Whether the note changed. A cleanup that began under another choice says
+  /// nothing about this one, which cleared the note when it was made.
+  fn note_cleanup(
+    &mut self,
+    place: CleanupPlace,
+    answered: Option<Side>,
+    computer: &End<LocalSkip>,
+  ) -> bool {
+    if self.cleanup_place != place {
+      return false;
+    }
+    let fallback = dictation_local_cleanup::fallback(place, answered, computer);
+    let changed = self.cleanup_fallback != fallback;
+    self.cleanup_fallback = fallback;
+    changed
+  }
+
   fn local_cleanup(&self) -> dictation_local_cleanup::Settings {
     dictation_local_cleanup::Settings {
       running: self.commands.is_some(),
@@ -1118,19 +1135,16 @@ pub fn local_cleanup_settings(app: &AppHandle) -> dictation_local_cleanup::Setti
 }
 
 /// Keeps, for Settings, why the cloud wrote the last cleanup although the
-/// speaker chose this computer.
+/// speaker chose this computer. `place` is the choice the cleanup began with.
 pub fn note_cleanup(
   app: &AppHandle,
+  place: CleanupPlace,
   answered: Option<Side>,
   computer: &End<LocalSkip>,
 ) {
-  let changed = app.state::<DictationState>().update(|inner| {
-    let fallback =
-      dictation_local_cleanup::fallback(inner.cleanup_place, answered, computer);
-    let changed = inner.cleanup_fallback != fallback;
-    inner.cleanup_fallback = fallback;
-    changed
-  });
+  let changed = app
+    .state::<DictationState>()
+    .update(|inner| inner.note_cleanup(place, answered, computer));
   if changed {
     publish(app);
   }
@@ -3052,6 +3066,22 @@ mod tests {
       None
     );
     std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn only_a_cleanup_that_began_under_the_choice_explains_its_fallback() {
+    let state = state(true);
+    let not_ready = End::Failed(LocalSkip::Missed(
+      dictation_local_cleanup::Missed::cold(LocalMiss::NotReady),
+    ));
+    state.update(|inner| {
+      inner.cleanup_place = CleanupPlace::Computer;
+      let cloud = Some(Side::Cloud);
+      assert!(!inner.note_cleanup(CleanupPlace::Automatic, cloud, &not_ready));
+      assert_eq!(inner.cleanup_fallback, None);
+      assert!(inner.note_cleanup(CleanupPlace::Computer, cloud, &not_ready));
+      assert_eq!(inner.cleanup_fallback, Some(LocalMiss::NotReady));
+    });
   }
 
   #[test]

@@ -108,6 +108,27 @@ for (const scheme of ["light", "dark"] as const) {
     });
   }
 
+  test(`dictation setup names the speaker's own Claude account (${scheme})`, async ({
+    page,
+  }) => {
+    await openOnboardingWindow(page, STEP, {
+      dictation: {
+        ...DICTATION,
+        cleanupComputerMiss: null,
+        destination: "cloud",
+      },
+      language: "en",
+      platform: "mac",
+      scheme,
+    });
+    await continueTo(page, setup.app.title);
+
+    await expect(
+      page.getByText(en.dictation.cleanupPlace.computerDescription),
+    ).toBeVisible();
+    await expectFits(page);
+  });
+
   test(`dictation setup with stella AI chosen shows the model and its warning (${scheme})`, async ({
     page,
   }) => {

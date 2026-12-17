@@ -283,6 +283,12 @@ impl SidecarHarnessHost {
     self.shared.observed.subscribe()
   }
 
+  /// Hands every later command to `sidecar`.
+  #[cfg(all(test, unix))]
+  pub(crate) fn connect_to(&self, sidecar: HarnessSidecar) {
+    *locked(&self.shared.sidecar) = Some((String::new(), sidecar));
+  }
+
   /// How many restore requests the host was handed, repeats included.
   #[cfg(all(test, unix))]
   pub(crate) fn restores_asked(&self) -> usize {
@@ -444,16 +450,19 @@ impl Shared {
   /// Always tells the holder, which does nothing without a process: the
   /// lease can be gone while one still warms up, as after a cleanup that was
   /// skipped meanwhile. `ended` hears once the process has exited, or is
-  /// dropped when nobody can say.
+  /// dropped when nobody can say. A process that could not be told goes on
+  /// waiting, so its release stays held until its idle wait is over.
   fn end_waiting(&self, slot: &mut DictationSlot, ended: Option<oneshot::Sender<()>>) {
     slot.ends = slot.ends.wrapping_add(1);
-    slot.lease = None;
     if let Some(sidecar) = self.sidecar()
       && let Err(error) = sidecar.cool_dictation(ended)
     {
-      // It ends after its idle wait.
       tracing::warn!(target: LOG_TARGET, ?error, "the waiting Claude Code was not ended");
+      if error == harness_sidecar::SidecarUnavailable::Busy {
+        return;
+      }
     }
+    slot.lease = None;
   }
 
   /// Let go of the release, unless a later dictation holds it again.
@@ -473,6 +482,8 @@ impl Shared {
       .is_some_and(|held| Weak::ptr_eq(&Arc::downgrade(held), lease))
     {
       self.end_waiting(&mut slot, None);
+      // The holder's own idle wait is over too, whether or not it was told.
+      slot.lease = None;
     }
   }
 

@@ -1354,6 +1354,7 @@ pub fn clean_up(
     custom_instructions: preferences.custom_instructions.as_deref(),
     model: preferences.model.as_deref(),
   };
+  let place = dictation::local_cleanup_settings(app).place;
   let (_waiting, skipped) = Waiting::begin(app);
   let mut race = Race::start();
   let waited = tauri::async_runtime::block_on(wait_for(
@@ -1375,7 +1376,7 @@ pub fn clean_up(
     Waited::Skipped => (None, None, Cleanup::SkippedBySpeaker),
     Waited::TimedOut => (None, None, Cleanup::TimedOut),
   };
-  dictation::note_cleanup(app, answered, &computer.end);
+  dictation::note_cleanup(app, place, answered, &computer.end);
   CleanedUp {
     segments,
     cleanup,

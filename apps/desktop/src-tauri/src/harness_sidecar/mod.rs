@@ -403,6 +403,14 @@ impl HarnessSidecar {
     Self { controls }
   }
 
+  /// One whose supervisor has room for `commands` and takes none of them;
+  /// dropping the second value stops it.
+  #[cfg(all(test, unix))]
+  pub(crate) fn stalled(commands: usize) -> (Self, impl Sized) {
+    let (controls, receiver) = mpsc::channel(commands);
+    (Self { controls }, receiver)
+  }
+
   /// Every harness process a holder reports for a grant from now on; a
   /// later call replaces the earlier watcher.
   pub(crate) fn watch_processes(

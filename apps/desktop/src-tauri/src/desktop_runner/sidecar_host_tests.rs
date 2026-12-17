@@ -1180,6 +1180,31 @@ fn a_claude_code_ended_while_one_starts_does_not_wait() {
   stop_holders(&place);
 }
 
+/// A process that could not be told to end still runs from its release.
+#[test]
+fn a_claude_code_that_could_not_be_told_to_end_keeps_its_release() {
+  let place = Place::new();
+  run(async {
+    let host = place.host(None, Duration::from_secs(3600));
+    let held = Arc::new(tokio::sync::watch::channel(0).0);
+    *place.claude_code.lock().unwrap() = Some(ClaudeRelease {
+      held: Arc::clone(&held),
+      looked_for: Arc::new(|| {}),
+    });
+    let (sidecar, supervisor) = HarnessSidecar::stalled(1);
+    host.connect_to(sidecar);
+    host.warm_dictation(Duration::from_secs(300), || Some("account-a".to_owned()));
+    assert_eq!(*held.borrow(), 1);
+
+    host.cool_dictation_and_wait(WAIT).await;
+    assert_eq!(*held.borrow(), 1, "the start still fills the queue");
+
+    drop(supervisor);
+    host.cool_dictation();
+    assert_eq!(*held.borrow(), 0, "nothing runs without a supervisor");
+  });
+}
+
 /// A removal goes on without an answer, and not before it was given time.
 #[test]
 fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
@@ -1191,6 +1216,15 @@ fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
     std::fs::write(place.fixture.root.join(NEVER_COOLED), "").unwrap();
+    tokio::select! {
+      biased;
+      () = host.cool_dictation_and_wait(WAIT) => {
+        panic!("the wait ended without an answer");
+      }
+      () = until("the holder is told to end it", || {
+        !place.received("dictation.cool").is_empty()
+      }) => {}
+    }
     let waited = host.cool_dictation_and_wait(Duration::from_millis(50));
     tokio::time::timeout(WAIT, waited)
       .await

@@ -45,6 +45,9 @@ export const SETUP_PERMISSIONS = {
 export const DICTATION_READY = {
   access: "available",
   cleanup: true,
+  cleanupComputerMiss: "notOffered",
+  cleanupModel: null,
+  cleanupPlace: "automatic",
   cloudAccess: "available",
   cloudModel: null,
   customWords: [],

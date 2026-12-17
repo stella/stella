@@ -52,6 +52,24 @@ export type DictationCleanupPlaceState = {
   cleanupModel: string | null;
 };
 
+/** What decides where the text of the next cleanup goes. */
+export type DictationCleanupRoute = Omit<
+  DictationCleanupPlaceState,
+  "cleanupFallback"
+>;
+
+/** Whether a native snapshot says where the next cleanup goes. */
+export const hasCleanupRoute = ({
+  cleanupComputerMiss,
+  cleanupModel,
+  cleanupPlace,
+}: Record<string, unknown>): boolean =>
+  (cleanupComputerMiss === null ||
+    (typeof cleanupComputerMiss === "string" &&
+      Object.hasOwn(REASONS, cleanupComputerMiss))) &&
+  (cleanupModel === null || typeof cleanupModel === "string") &&
+  isPlace(cleanupPlace);
+
 /** Offered to an account with local agents, and to anyone who chose this
  *  computer before, who must see that it no longer applies. */
 export const offersCleanupPlace = ({
@@ -64,11 +82,11 @@ export const offersCleanupPlace = ({
 
 /** Whether the text may go to the speaker's own Claude account: the choice as
  *  the native side follows it. */
-const usesComputer = ({
+export const usesComputer = ({
   cleanupComputerMiss,
   cleanupModel,
   cleanupPlace,
-}: DictationCleanupPlaceState): boolean => {
+}: DictationCleanupRoute): boolean => {
   switch (cleanupPlace) {
     case "automatic":
       return cleanupModel === null && cleanupComputerMiss === null;

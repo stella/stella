@@ -15,7 +15,7 @@
   allow(dead_code, reason = "only builds with the speech engine clean up text")
 )]
 
-use std::{future::Future, pin::pin, time::Duration};
+use std::{cell::Cell, future::Future, pin::pin, time::Duration};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -232,8 +232,10 @@ pub fn miss(app: &AppHandle) -> Option<LocalMiss> {
 pub fn watch_report(app: &AppHandle, host: SidecarHarnessHost) {
   let app = app.clone();
   let mut changes = host.report_changes();
+  // Read before the caller shares `host`, so no window has shown a report
+  // that this one does not know of.
+  let mut known = report_miss(host.claude_code_report().as_ref());
   tauri::async_runtime::spawn(async move {
-    let mut known = report_miss(host.claude_code_report().as_ref());
     while changes.changed().await.is_ok() {
       let now = report_miss(host.claude_code_report().as_ref());
       if now != known {
@@ -404,7 +406,8 @@ impl<E> Run<E> {
 pub struct Race<L, C> {
   began: Instant,
   computer: Option<Run<L>>,
-  cloud_asked: Option<Instant>,
+  /// When the request to the cloud began, not when it was due.
+  cloud_asked: Cell<Option<Instant>>,
   cloud: Option<Run<C>>,
 }
 
@@ -413,7 +416,7 @@ impl<L, C> Race<L, C> {
     Self {
       began: Instant::now(),
       computer: None,
-      cloud_asked: None,
+      cloud_asked: Cell::new(None),
       cloud: None,
     }
   }
@@ -429,9 +432,15 @@ impl<L, C> Race<L, C> {
     computer: impl Future<Output = Result<T, L>>,
     cloud: impl Future<Output = Result<T, C>>,
   ) -> Option<(Side, T)> {
+    let cloud_asked = &self.cloud_asked;
     let mut computer = pin!(computer);
-    let mut cloud = pin!(cloud);
+    let mut cloud = pin!(async {
+      let asked = Instant::now();
+      cloud_asked.set(Some(asked));
+      Run::of(asked, cloud.await)
+    });
     let mut head_start = pin!(sleep(head_start));
+    let mut cloud_due = false;
     loop {
       if self.computer.is_some() && self.cloud.is_some() {
         return None;
@@ -444,18 +453,15 @@ impl<L, C> Race<L, C> {
           if let Some(answer) = answer {
             return Some((Side::Computer, answer));
           }
-          self.cloud_asked.get_or_insert_with(Instant::now);
+          cloud_due = true;
         }
-        answer = &mut cloud, if self.cloud_asked.is_some() && self.cloud.is_none() => {
-          let (run, answer) = Run::of(self.cloud_asked.unwrap_or(self.began), answer);
+        (run, answer) = &mut cloud, if cloud_due && self.cloud.is_none() => {
           self.cloud = Some(run);
           if let Some(answer) = answer {
             return Some((Side::Cloud, answer));
           }
         }
-        () = &mut head_start, if self.cloud_asked.is_none() => {
-          self.cloud_asked = Some(Instant::now());
-        }
+        () = &mut head_start, if !cloud_due => cloud_due = true,
       }
     }
   }
@@ -465,7 +471,9 @@ impl<L, C> Race<L, C> {
   pub fn over(self) -> (Run<L>, Option<Run<C>>) {
     (
       self.computer.unwrap_or_else(|| Run::stopped(self.began)),
-      self.cloud.or_else(|| self.cloud_asked.map(Run::stopped)),
+      self
+        .cloud
+        .or_else(|| self.cloud_asked.get().map(Run::stopped)),
     )
   }
 }
@@ -492,7 +500,11 @@ pub const fn fallback(
 
 #[cfg(test)]
 mod tests {
-  use std::{cell::Cell, collections::HashSet, future::pending};
+  use std::{
+    collections::HashSet,
+    future::{pending, poll_fn},
+    task::Poll,
+  };
 
   use tokio::sync::oneshot;
 
@@ -666,6 +678,32 @@ mod tests {
     assert_eq!(here_first.ran_here.took, ms(2_500));
     assert!(here_first.cloud.stopped.get());
     assert_eq!(here_first.ran_cloud.unwrap().end, End::Stopped);
+  }
+
+  /// Asked once at the start, once when the head start is over and once more
+  /// before the cloud would be: an answer at that last look still comes first.
+  #[tokio::test(start_paused = true)]
+  async fn a_cloud_that_was_due_but_never_asked_is_not_one_that_was_stopped() {
+    let cloud = Seen::default();
+    let (_unanswered, cloud_answered) = oneshot::channel();
+    let mut looks = 0;
+    let computer = poll_fn(|_context| {
+      looks += 1;
+      if looks < 3 {
+        Poll::Pending
+      } else {
+        Poll::Ready(Answer::Ok("here"))
+      }
+    });
+    let mut race = Race::start();
+    let answered = race
+      .run(HEAD_START, computer, side(cloud_answered, &cloud))
+      .await;
+    assert_eq!(answered, Some((Side::Computer, "here")));
+    let (here, asked) = race.over();
+    assert_eq!(here.took, HEAD_START, "the cloud was due");
+    assert!(!cloud.asked.get());
+    assert_eq!(asked, None);
   }
 
   #[tokio::test(start_paused = true)]
