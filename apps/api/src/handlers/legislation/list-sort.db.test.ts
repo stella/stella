@@ -354,6 +354,17 @@ describe("ordering the statute list by a column", () => {
           unionAct,
         ]),
       );
+    // The value the list orders by: a stored count of an act no read decision
+    // may cite never ranks it.
+    expect(
+      new Map(read.map((row) => [row.eli, row.citationCaseCount])),
+    ).toEqual(
+      new Map([
+        [polishAct(1), null],
+        [polishAct(2), null],
+        [unionAct, 0],
+      ]),
+    );
     expect(
       new Map(
         read.map((row) => [

@@ -16,6 +16,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { LegislationListValidity } from "@stll/api-contract/legislation-status";
+import { shownStatuteCitationCount } from "@stll/api-contract/provision-link-capability";
 import { STATUTE_COLUMN_IDS } from "@stll/api-contract/public-law-table";
 import type { StatuteColumnId } from "@stll/api-contract/public-law-table";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
@@ -311,14 +312,14 @@ const StatuteCell = ({
       );
     case "lastAmended":
       return formatValidityDate(statute.lastAmendedOn, format) ?? EM_DASH;
-    case "citedBy":
+    case "citedBy": {
+      const shown = shownStatuteCitationCount(statute.citedBy);
       return (
         <span className="tabular-nums">
-          {statute.citedBy.status === "counted"
-            ? format.number(statute.citedBy.count)
-            : EM_DASH}
+          {shown === null ? EM_DASH : format.number(shown)}
         </span>
       );
+    }
     default: {
       column satisfies never;
       return panic(`Unhandled statute column: ${String(column)}`);

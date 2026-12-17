@@ -116,6 +116,19 @@ export const statuteCitedBySchema = v.variant("status", [
 ]);
 export type StatuteCitedBy = v.InferOutput<typeof statuteCitedBySchema>;
 
+/**
+ * The number a reader may be shown: a count above zero is a floor however far
+ * the citing decisions are read, a zero is a count of none only where every
+ * one is read.
+ */
+export const shownStatuteCitationCount = (
+  citedBy: StatuteCitedBy,
+): number | null =>
+  citedBy.status === "counted" &&
+  (citedBy.count > 0 || citedBy.tracking === "tracked")
+    ? citedBy.count
+    : null;
+
 /** `count` is null while the counts are still being built. */
 export const statuteCitedBy = (
   jurisdiction: string,

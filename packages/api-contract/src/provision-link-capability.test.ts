@@ -6,6 +6,7 @@ import {
   PROVISION_LINK_COUNTRIES,
   provisionLinkCapability,
   provisionLinkTracking,
+  shownStatuteCitationCount,
   STATUTE_CITATION_COUNTED_JURISDICTIONS,
   statuteCitationTracking,
   statuteCitedBy,
@@ -72,4 +73,14 @@ test("a statute's citation count stands only where decisions that may cite it ar
   expect(statuteCitationTracking("CZE")).toBe("tracked");
   expect(statuteCitationTracking("POL")).toBe("not_tracked");
   expect(statuteCitationTracking("EU")).toBe("partly_tracked");
+});
+
+test("a zero is shown as no citation only where every citing decision is read", () => {
+  expect(shownStatuteCitationCount(statuteCitedBy("CZE", 0))).toBe(0);
+  expect(shownStatuteCitationCount(statuteCitedBy("CZE", 4))).toBe(4);
+  // Some citing countries are not read: a zero says nothing, a count is a floor.
+  expect(shownStatuteCitationCount(statuteCitedBy("EU", 0))).toBeNull();
+  expect(shownStatuteCitationCount(statuteCitedBy("EU", 4))).toBe(4);
+  expect(shownStatuteCitationCount(statuteCitedBy("CZE", null))).toBeNull();
+  expect(shownStatuteCitationCount(statuteCitedBy("POL", 4))).toBeNull();
 });
