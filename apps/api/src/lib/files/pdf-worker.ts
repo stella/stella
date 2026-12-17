@@ -2,15 +2,16 @@
  * Sandboxed PDF worker.
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
- * every text line of a PDF in reading order, renders a PDF's first page as a
- * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
- * a PDF.
+ * every text line of a PDF in reading order or each page as printed, renders a
+ * PDF's first page as a PNG, or renders a file stella lays out itself (an
+ * image, plain text, CSV) as a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-lines|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-lines|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
  *   stdout → "true"/"false" for encryption, a JSON string array for text,
+ *            of `PdfPage` for pages,
  *            PNG bytes for thumbnail, the PDF bytes for render
  *   stderr → error messages (captured by parent)
  *   exit 0 = success, exit 65 (EX_DATAERR) = the parser or decoder refused
@@ -32,6 +33,7 @@ import {
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
+import { readPdfPages } from "@/api/lib/files/pdf-pages";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -64,7 +66,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-lines, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-lines, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -145,6 +147,9 @@ try {
             ),
         ),
       );
+      break;
+    case PDF_WORKER_OPERATION.pages:
+      await writeWorkerStdout(JSON.stringify(readPdfPages(pdf)));
       break;
     default:
       operationName satisfies never;
