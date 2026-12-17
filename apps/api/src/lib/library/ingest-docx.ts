@@ -23,7 +23,6 @@ import {
   type HeadingLevel,
   plainTextOf,
 } from "@stll/legal-ast/document-ast";
-import { slugify } from "@stll/text-normalize";
 
 import type {
   LibraryCompletenessManifest,
@@ -33,6 +32,8 @@ import type {
 } from "@/api/db/schema";
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
+
+import { claimSectionSlug } from "./section-slug";
 
 export const DEFAULT_MAX_BLOCKS_PER_SHARD = 200;
 export const DEFAULT_MAX_BYTES_PER_SHARD = 256 * 1024;
@@ -89,14 +90,6 @@ type RawSectionBuilder = {
   byteSize: number;
   noteIds: Set<string>;
 };
-
-const slugifyHeading = (title: string, fallbackIndex: number): string =>
-  slugify(title, {
-    charset: "ascii",
-    separator: "-",
-    fallback: `section-${String(fallbackIndex + 1)}`,
-    maxLength: 80,
-  });
 
 const estimateBlockBytes = (block: Block): number =>
   Buffer.byteLength(JSON.stringify(block), "utf-8");
@@ -209,7 +202,7 @@ const finalizeRawSections = ({
     );
   }
 
-  const usedSlugs = new Set<string>();
+  const nextSuffix = new Map<string, number>();
   const sections: IngestedLibrarySection[] = [];
   let totalBlocks = 0;
 
@@ -219,14 +212,11 @@ const finalizeRawSections = ({
       partCount > 1 && raw.partNumber > 1
         ? `${raw.baseTitle} (${String(raw.partNumber)}/${String(partCount)})`
         : raw.baseTitle;
-    const baseSlug = slugifyHeading(displayTitle, sectionIndex);
-    let slug = baseSlug;
-    let suffix = 2;
-    while (usedSlugs.has(slug)) {
-      slug = `${baseSlug}-${String(suffix)}`;
-      suffix += 1;
-    }
-    usedSlugs.add(slug);
+    const slug = claimSectionSlug(nextSuffix, {
+      title: displayTitle,
+      fallback: `section-${String(sectionIndex + 1)}`,
+      maxLength: 80,
+    });
 
     const shardNotes: LibraryShardNote[] = [];
     for (const noteId of raw.noteIds) {
