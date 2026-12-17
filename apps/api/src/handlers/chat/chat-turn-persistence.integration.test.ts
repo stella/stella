@@ -18,6 +18,7 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import {
   finalizeAssistantTurn,
+  persistClaimedReplayMessage,
   persistFailedChatTurn,
 } from "@/api/handlers/chat/chat-message-persistence";
 import {
@@ -1836,6 +1837,63 @@ describe("durable chat turn persistence", () => {
         data: [{ content: "Winner response", type: "text" }],
       }),
     );
+  });
+
+  test("a refused write on the claim's transaction answers its 409 and rolls back", async () => {
+    const { assistantMessageId, threadId } = await seedAwaitingTurn();
+    const storedContent = async () =>
+      (
+        await testDb.query.chatMessages.findFirst({
+          where: { id: { eq: assistantMessageId } },
+          columns: { content: true },
+        })
+      )?.content;
+    const before = await storedContent();
+
+    // The claimed turn runs on the claim's own transaction, so a second
+    // acceptance on the thread cannot be reserved there.
+    const replay = await persistClaimedReplayMessage({
+      answeredInterrupts: { interruptIds: ["ask-1"] },
+      claim: {
+        acceptedTurnId: null,
+        continuationInteraction: { toolCallId: "ask-1", type: "ask-user" },
+        incomingMessageId: assistantMessageId,
+        incomingMessageRole: "assistant",
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        workspaceId: ids.wsA1,
+      },
+      indexThread: async () => await Promise.resolve(),
+      persistencePlan: {
+        message: toPersistableChatMessage({
+          id: assistantMessageId,
+          parts: [{ content: "Refused answer", type: "text" }],
+          role: "assistant",
+        }),
+        messageId: assistantMessageId,
+        type: "update",
+      },
+      recordAuditEvent: async () => {},
+      safeDb,
+      threadId,
+      turnAcceptance: createChatTurnAcceptance({
+        source: { type: "member" },
+        organizationId: ids.orgA,
+        threadId,
+        userId: ids.userA1,
+        userMessageId: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+        workspaceId: ids.wsA1,
+      }),
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+    });
+
+    expect(replay.isErr() && replay.error).toMatchObject({
+      _tag: "HandlerError",
+      status: 409,
+    });
+    expect(await storedContent()).toEqual(before);
   });
 
   test("renews a claimed execution by the run's heartbeat lease", async () => {

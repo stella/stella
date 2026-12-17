@@ -12,6 +12,7 @@ import type {
 import type { Transaction } from "@/api/db/types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import type { RefusalBox } from "@/api/lib/db/transaction-abort";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
 
@@ -88,7 +89,7 @@ export async function withResultSavepoint(
   tx: Transaction,
   run: (savepoint: Transaction) => Promise<Result<unknown, unknown>>,
 ): Promise<Result<unknown, unknown>> {
-  let refusal: { error: unknown } | undefined;
+  let refusal: RefusalBox | undefined;
   const result = await Result.tryPromise(
     async () =>
       await withAggregateSavepoint(tx, async (savepoint) => {
@@ -124,21 +125,35 @@ export async function resultTx(
   safeDb: SafeDb,
   run: (tx: Transaction) => Promise<Result<unknown, unknown>>,
 ): Promise<Result<unknown, unknown>> {
-  let refusal: { error: unknown } | undefined;
+  let refusal: RefusalBox | undefined;
   const result = await abortableTx(safeDb, async (tx) => {
     // A retried callback answers afresh.
     refusal = undefined;
     const outcome = await run(tx);
     if (outcome.isErr()) {
       refusal = { error: outcome.error };
-      abortTransaction(outcome.error);
+      abortTransaction(refusal);
     }
     return outcome.value;
   });
+  // The scoped factory wraps the thrown box as the failure's cause.
   return result.mapError((error) =>
-    refusal !== undefined &&
-    (error === refusal.error || error.cause === refusal.error)
-      ? refusal.error
-      : error,
+    refusal !== undefined && error.cause === refusal ? refusal.error : error,
   );
+}
+
+/**
+ * `resultTx` on a handle that may already hold the caller's transaction, as
+ * `withScopedTx`. There the callback's Result comes back as it is and nothing
+ * is thrown: the transaction's owner decides what a refusal rolls back.
+ */
+export function withScopedResultTx<R extends Result<unknown, unknown>>(
+  handle: SafeDbOrTx,
+  run: (tx: Transaction) => Promise<R>,
+): Promise<Result<InferOk<R>, InferErr<R> | HandlerError | SafeDbError>>;
+export async function withScopedResultTx(
+  handle: SafeDbOrTx,
+  run: (tx: Transaction) => Promise<Result<unknown, unknown>>,
+): Promise<Result<unknown, unknown>> {
+  return handle.tx ? await run(handle.tx) : await resultTx(handle.safeDb, run);
 }

@@ -17,10 +17,11 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 
 import {
-  resultTx,
   type SafeDb,
   type SafeDbError,
+  type SafeDbOrTx,
   transactionAbortError,
+  withScopedResultTx,
 } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -132,7 +133,7 @@ type InsertMessagesProps = {
   messages: PersistableChatMessage[];
   pings: ChatRunPings;
   recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
+  database: SafeDbOrTx;
   threadId: SafeId<"chatThread">;
   turnAcceptance?: ChatTurnAcceptance | undefined;
   turnSettlement?: ChatTurnSettlement | undefined;
@@ -387,7 +388,7 @@ const insertMessages = async ({
   messages,
   pings,
   recordAuditEvent,
-  safeDb,
+  database,
   threadId,
   turnAcceptance,
   turnSettlement,
@@ -403,7 +404,7 @@ const insertMessages = async ({
     sendMode: acceptedSendMode,
   });
 
-  return await resultTx(safeDb, async (tx) => {
+  return await withScopedResultTx(database, async (tx) => {
     if (marksUsedAnonymization) {
       await lockThreadStoredContentTransitionOnTx(tx, threadId);
     }
@@ -489,7 +490,12 @@ export type PersistMessageProps = {
 
 export const persistMessage = async (props: PersistMessageProps) => {
   const result = await withChatRunPings(
-    async (pings) => await runPersistMessage({ ...props, pings }),
+    async (pings) =>
+      await runPersistMessage({
+        ...props,
+        database: { safeDb: props.safeDb },
+        pings,
+      }),
   );
   // Refresh the thread's global-search document whenever its messages
   // actually changed. Fire-and-forget: indexing must never block or
@@ -1178,7 +1184,7 @@ const runPersistMessage = async ({
   threadNames,
   pings,
   recordAuditEvent,
-  safeDb,
+  database,
   threadId,
   turnAcceptance,
   turnSettlement,
@@ -1188,7 +1194,12 @@ const runPersistMessage = async ({
   deleteMessageIds = [],
   dataScopeReplacement,
   keptRewrite,
-}: PersistMessageProps & {
+}: Omit<PersistMessageProps, "safeDb"> & {
+  /**
+   * Its own transaction, or the caller's: there a refusal comes back as the
+   * Result and the caller's transaction decides what it rolls back.
+   */
+  database: SafeDbOrTx;
   pings: ChatRunPings;
   /** A rewrite that keeps what it replaces and removes. */
   keptRewrite?: { kind: ChatMessageRewriteKind } | undefined;
@@ -1201,7 +1212,7 @@ const runPersistMessage = async ({
       messages: [persistencePlan.message],
       pings,
       recordAuditEvent,
-      safeDb,
+      database,
       threadId,
       turnAcceptance,
       turnSettlement,
@@ -1215,7 +1226,7 @@ const runPersistMessage = async ({
       messages: [persistencePlan.message],
       sendMode: acceptedSendMode,
     });
-    return await resultTx(safeDb, async (tx) => {
+    return await withScopedResultTx(database, async (tx) => {
       if (marksUsedAnonymization) {
         await lockThreadStoredContentTransitionOnTx(tx, threadId);
       }
@@ -1344,7 +1355,7 @@ const runPersistMessage = async ({
     ) {
       return Result.ok(NO_TURN_WRITES);
     }
-    return await resultTx(safeDb, async (tx) => {
+    return await withScopedResultTx(database, async (tx) => {
       if (marksUsedAnonymization) {
         await lockThreadStoredContentTransitionOnTx(tx, threadId);
       }
@@ -1391,7 +1402,7 @@ const runPersistMessage = async ({
     messages: [persistencePlan.insertMessage],
     sendMode: acceptedSendMode,
   });
-  return await resultTx(safeDb, async (tx) => {
+  return await withScopedResultTx(database, async (tx) => {
     if (marksUsedAnonymization) {
       await lockThreadStoredContentTransitionOnTx(tx, threadId);
     }
@@ -1528,11 +1539,6 @@ type ClaimedReplay =
   | { answers: undefined; execution: null };
 
 const NOT_CLAIMED = { answers: undefined, execution: null } as const;
-
-const safeDbOnTransaction = (tx: Transaction): SafeDb =>
-  async function transactionSafeDb(operation) {
-    return Result.ok(await operation(tx));
-  };
 
 /**
  * What a member's message does to the thread's history: `append` a new
@@ -1812,7 +1818,7 @@ export const persistAcceptedMessageWithClaim = async ({
         const persistenceResult = await runPersistMessage({
           ...persistenceProps,
           pings,
-          safeDb: safeDbOnTransaction(tx),
+          database: { tx },
           keptRewrite,
           turnAcceptance,
         });
@@ -1903,7 +1909,7 @@ export const persistClaimedReplayMessage = async ({
       const persistenceResult = await runPersistMessage({
         ...persistenceProps,
         pings,
-        safeDb: safeDbOnTransaction(tx),
+        database: { tx },
       });
       if (Result.isError(persistenceResult)) {
         return Result.err(withoutSettlementRefusal(persistenceResult.error));
