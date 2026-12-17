@@ -60,6 +60,8 @@ const filing = fc.record({
   replacedTitles: fc.array(fc.constantFrom("Sdělení", "Žaloba"), {
     maxLength: 2,
   }),
+  /** Whether the register shows those earlier rows only. */
+  isWithdrawn: fc.boolean(),
 });
 type GeneratedFiling = Parameters<Parameters<typeof filing.map<unknown>>[0]>[0];
 
@@ -78,6 +80,9 @@ const printedRow = (value: GeneratedFiling, number: string) => ({
 const earlierHour = (value: GeneratedFiling, index: number) =>
   `${two(value.moment.hour - index - 1)}:${two(value.moment.minute)}`;
 
+const isWithdrawn = (value: GeneratedFiling) =>
+  value.isWithdrawn && value.replacedTitles.length > 0;
+
 /** A filing's rows as the page prints them: the replaced ones, then its own. */
 const printed = (value: GeneratedFiling, number: string) => [
   ...value.replacedTitles
@@ -89,7 +94,7 @@ const printed = (value: GeneratedFiling, number: string) => [
       isReplaced: true,
     }))
     .toReversed(),
-  printedRow(value, number),
+  ...(isWithdrawn(value) ? [] : [printedRow(value, number)]),
 ];
 
 const documentUrl = (id: string | undefined) =>
@@ -101,22 +106,39 @@ const expected = (
   value: GeneratedFiling,
   number: string,
   disputeFileNumber: string | null,
-) => ({
-  number,
+) => {
   // The offset is the register's; the wall time is what the page printed.
-  wallTime: `${String(value.moment.year)}-${two(value.moment.month)}-${two(value.moment.day)}T${two(value.moment.hour)}:${two(value.moment.minute)}:00`,
-  title: value.titles.join("; "),
-  earlierEntries: value.replacedTitles.map((title, index) => ({
-    wallTime: `${String(value.moment.year)}-${two(value.moment.month)}-${two(value.moment.day)}T${earlierHour(value, index)}:00`,
+  const day = `${String(value.moment.year)}-${two(value.moment.month)}-${two(value.moment.day)}`;
+  const earlier = value.replacedTitles.map((title, index) => ({
+    wallTime: `${day}T${earlierHour(value, index)}:00`,
     title,
-  })),
-  documentUrl: documentUrl(value.documentId),
-  attachmentUrl: documentUrl(value.attachmentId),
-  finalOn: value.finalOn.map((day) => `2025-03-${two(day)}`),
-  disputeFileNumber,
-  appealFileNumber:
-    value.appeal === undefined ? null : `3 ${value.appeal} 22/2026`,
-});
+  }));
+  const [latest, ...older] = earlier;
+  if (latest !== undefined && isWithdrawn(value)) {
+    return {
+      number,
+      ...latest,
+      earlierEntries: older,
+      documentUrl: null,
+      attachmentUrl: null,
+      finalOn: [],
+      disputeFileNumber,
+      appealFileNumber: null,
+    };
+  }
+  return {
+    number,
+    wallTime: `${day}T${two(value.moment.hour)}:${two(value.moment.minute)}:00`,
+    title: value.titles.join("; "),
+    earlierEntries: earlier,
+    documentUrl: documentUrl(value.documentId),
+    attachmentUrl: documentUrl(value.attachmentId),
+    finalOn: value.finalOn.map((final) => `2025-03-${two(final)}`),
+    disputeFileNumber,
+    appealFileNumber:
+      value.appeal === undefined ? null : `3 ${value.appeal} 22/2026`,
+  };
+};
 
 const byNumber = <T extends { number: string }>(filings: readonly T[]) =>
   filings.toSorted((left, right) => (left.number < right.number ? -1 : 1));
@@ -298,11 +320,6 @@ describe("a page that is not the known layout", () => {
       part: "row",
     },
     {
-      name: "a replaced filing without its current one",
-      html: page({ A: [first, { ...first, number: "2", isReplaced: true }] }),
-      part: "row",
-    },
-    {
       name: "a docket without filings",
       html: page({}),
       part: "count",
@@ -347,6 +364,21 @@ describe("a page that is not the known layout", () => {
           "https://isir.justice.cz/isir/doc/dokument.PDF?id=63000001",
         earlierEntries: [],
       },
+    ]);
+  });
+
+  test("a withdrawn filing is listed without its document", async () => {
+    const docket = await read(
+      page({
+        A: [
+          { ...first, documentId: undefined, isReplaced: true },
+          { ...first, number: "2" },
+        ],
+      }),
+    );
+    expect(byNumber(docket.unwrap().filings)).toMatchObject([
+      { number: "A-1", title: "Nový nápad", documentUrl: null },
+      { number: "A-2" },
     ]);
   });
 

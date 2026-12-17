@@ -438,32 +438,23 @@ type CurrentRow = { row: FilingRow; replaced: FilingRow[] };
 
 /**
  * The rows of each filing under its current one. The register keeps a row it
- * replaced, with its time and title but without its documents.
+ * replaced, with its time and title but without its documents. A filing it
+ * withdrew has such rows only, so its newest one stands for it.
  */
 const currentRows = (
   rows: readonly FilingRow[],
 ): Result<CurrentRow[], IsirDocketPageError> => {
-  const current = new Map<string, CurrentRow>();
-  for (const row of rows) {
-    if (row.isReplaced) {
-      continue;
-    }
-    if (current.has(row.number)) {
+  const current: CurrentRow[] = [];
+  for (const listed of Map.groupBy(rows, ({ number }) => number).values()) {
+    const [row, ...replaced] = byNewest(listed, (entry) => entry).toSorted(
+      (left, right) => Number(left.isReplaced) - Number(right.isReplaced),
+    );
+    if (row === undefined || replaced.some(({ isReplaced }) => !isReplaced)) {
       return unreadable("row", "Two filings have one number");
     }
-    current.set(row.number, { row, replaced: [] });
+    current.push({ row, replaced });
   }
-  for (const row of rows) {
-    if (!row.isReplaced) {
-      continue;
-    }
-    const filing = current.get(row.number);
-    if (filing === undefined) {
-      return unreadable("row", "A replaced filing has no current one");
-    }
-    filing.replaced.push(row);
-  }
-  return Result.ok([...current.values()]);
+  return Result.ok(current);
 };
 
 const entryOf = ({ published, title }: FilingRow): IsirEntry => ({
