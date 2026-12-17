@@ -3263,18 +3263,25 @@ const chosenReasoningEffort = ({
   reasoningEffort,
   reasoningEffortDefault,
   task,
+  useTaskReasoningDefault = true,
 }: ReasoningEffortChoice & {
   provider: Exclude<TanStackTextProvider, "azure_foundry">;
   task: ModelTask;
+  useTaskReasoningDefault?: boolean | undefined;
 }): ReasoningEffort | undefined => {
   if (reasoningEffort !== undefined) {
     return reasoningEffort;
   }
   const entry = MODEL_DEFAULTS_LEDGER[task][provider];
-  return entry.kind === "candidate" &&
-    entry.candidate.mode.type === "provider-default"
-    ? reasoningEffortDefault
-    : undefined;
+  if (entry.kind !== "candidate") {
+    return undefined;
+  }
+  // A Google model someone chose does not take the task's thinking level.
+  const { type } = entry.candidate.mode;
+  const leftToProvider =
+    type === "provider-default" ||
+    (type === "google-thinking" && !useTaskReasoningDefault);
+  return leftToProvider ? reasoningEffortDefault : undefined;
 };
 
 const buildResolvedTextModel = ({
@@ -3303,7 +3310,12 @@ const buildResolvedTextModel = ({
     // `buildResolvedAzureFoundryTextModel`.
     return panic("A deployment resolves with its validated deployment");
   }
-  const reasoningEffort = chosenReasoningEffort({ ...effort, provider, task });
+  const reasoningEffort = chosenReasoningEffort({
+    ...effort,
+    provider,
+    task,
+    useTaskReasoningDefault,
+  });
   switch (provider) {
     case "google":
       return buildResolvedTextModelWithOptions({

@@ -1108,10 +1108,11 @@ async fn send<'a>(
   }
   let status = response.status();
   if !status.is_success() {
-    let body = read_body(response, MAX_REFUSAL_BYTES)
-      .await
-      .unwrap_or_default();
-    return Err(refusal(status, &body));
+    return Err(match read_body(response, MAX_REFUSAL_BYTES).await {
+      Ok(body) => refusal(status, &body),
+      Err(Failure::TimedOut) => Failure::TimedOut,
+      Err(Failure::Failed(_)) => refusal(status, &[]),
+    });
   }
   let body = read_body(response, max_response_bytes()).await?;
   Ok((parse_segments(&body)?, asked))
@@ -1504,12 +1505,14 @@ mod tests {
   async fn a_request_that_runs_out_of_time_is_told_apart_from_one_that_fails() {
     // Accepts the connection and never answers.
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let client = DesktopHttpClient::new_direct(HttpClientOptions {
-      redirect: reqwest::redirect::Policy::none(),
-      timeout: Some(Duration::from_millis(50)),
-    })
-    .unwrap();
-    let waited = client
+    let client = |timeout| {
+      DesktopHttpClient::new_direct(HttpClientOptions {
+        redirect: reqwest::redirect::Policy::none(),
+        timeout: Some(timeout),
+      })
+      .unwrap()
+    };
+    let waited = client(Duration::from_millis(50))
       .get(format!("http://{}", silent.local_addr().unwrap()))
       .send()
       .await
@@ -1517,7 +1520,8 @@ mod tests {
     assert_eq!(request_failure(waited), Failure::TimedOut);
     let gone = silent.local_addr().unwrap();
     drop(silent);
-    let refused = client
+    // Windows takes a second or two to refuse a closed port.
+    let refused = client(Duration::from_secs(30))
       .get(format!("http://{gone}"))
       .send()
       .await
