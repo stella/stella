@@ -12,12 +12,12 @@ import {
 } from "@/api/db/schema";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import type { SkillLawNotice } from "@/api/handlers/chat/persisted-chat-types";
-import { normalizeProvisionWording } from "@/api/handlers/legislation/provision-wording-change";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import {
   lawChangeDedupeKey,
   provisionKey,
 } from "@/api/lib/agent-skills/law-change-key";
+import { sameProvisionWording } from "@/api/lib/agent-skills/law-history";
 import type { SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -122,8 +122,7 @@ export const loadSkillLawNotices = async (
         ? row.appliedVersion === null || row.appliedVersion >= evidence.inForce
         : row.snapshotText === null ||
           row.snapshotHash === evidence.versionKey ||
-          normalizeProvisionWording(row.snapshotText) !==
-            normalizeProvisionWording(evidence.previously)
+          !sameProvisionWording(row.snapshotText, evidence.previously)
     ) {
       continue;
     }
