@@ -2,11 +2,19 @@ import type { DateFormatStyle } from "@stll/template-conditions";
 
 import type { BusinessRegistrySlug } from "./business-registries";
 
+export const TEMPLATE_INPUT_TYPES = [
+  "text",
+  "number",
+  "boolean",
+  "date",
+  "select",
+] as const;
+
 export type TemplateRecipeDefinition = {
   fields: {
     path: string;
     label?: string | undefined;
-    inputType?: "text" | "number" | "boolean" | "date" | "select" | undefined;
+    inputType?: (typeof TEMPLATE_INPUT_TYPES)[number] | undefined;
     options?: string[] | undefined;
     required?: boolean | undefined;
     aiPrompt?: string | undefined;

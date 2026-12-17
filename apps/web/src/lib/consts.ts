@@ -3,7 +3,9 @@ import { panic } from "better-result";
 import { desktopEditFileTypeForMimeType } from "@stll/api-contract/desktop-edit-file-types";
 import {
   DOCX_MIME_TYPE,
+  MARKDOWN_EXTENSIONS,
   MARKDOWN_MIME_TYPE,
+  PLAIN_TEXT_EXTENSIONS,
   PLAIN_TEXT_MIME_TYPE,
   resolveEmailMimeType,
 } from "@stll/api-contract/mime-types";
@@ -30,9 +32,6 @@ export const getNativeOfficeViewerFormat = (
 
 export const isDocxFile = (file: Pick<File, "name" | "type">): boolean =>
   file.type === DOCX_MIME_TYPE || file.name.toLowerCase().endsWith(".docx");
-
-const MARKDOWN_EXTENSIONS = [".md", ".markdown"] as const;
-const PLAIN_TEXT_EXTENSIONS = [".txt"] as const;
 
 export const isEmailFile = ({
   fileName,

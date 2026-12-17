@@ -5,10 +5,9 @@ import {
   truncateReadableValue,
 } from "@stll/api-contract/chat-tool-input-rows";
 import type { ReadableInputRow } from "@stll/api-contract/chat-tool-input-rows";
+import type { ApprovalRequiredBuiltInChatToolName } from "@stll/api-contract/chat-tool-policy";
 import { READER_ANNOTATION_KINDS } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderAnnotationKind } from "@stll/api-contract/legal-reader-annotations";
-
-import type { ApprovalToolName } from "@/components/chat/chat-ui-tools-types";
 
 /**
  * Pure (no-React) helpers that turn a chat tool's approval input into readable
@@ -310,7 +309,7 @@ const buildFillTemplateRows = ({
 const READER_ANNOTATION_EDIT_TOOL_NAMES: ReadonlySet<string> = new Set([
   "delete_reader_annotation",
   "update_reader_annotation",
-] as const satisfies readonly ApprovalToolName[]);
+] as const satisfies readonly ApprovalRequiredBuiltInChatToolName[]);
 
 const isReaderAnnotationEditToolName = (toolName: string): boolean =>
   READER_ANNOTATION_EDIT_TOOL_NAMES.has(toolName);
