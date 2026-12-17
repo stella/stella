@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   billingCodeInputSchema,
   boundedApiDateSchema,
+  businessRegistryCredentialSchema,
   businessRegistryQuerySchema,
   clauseLanguageTagSchema,
   clauseTitleSchema,
@@ -66,6 +67,12 @@ describe("domain-schemas", () => {
       ["matterReferenceInputSchema", matterReferenceInputSchema, 1, 64],
       ["matterBillingReferenceSchema", matterBillingReferenceSchema, 0, 128],
       ["contactSearchQuerySchema", contactSearchQuerySchema, 0, 512],
+      [
+        "businessRegistryCredentialSchema",
+        businessRegistryCredentialSchema,
+        1,
+        512,
+      ],
       ["businessRegistryQuerySchema", businessRegistryQuerySchema, 1, 256],
       ["counterpartyIdentifierSchema", counterpartyIdentifierSchema, 1, 32],
       ["personNamePartSchema", personNamePartSchema, 2, 100],
