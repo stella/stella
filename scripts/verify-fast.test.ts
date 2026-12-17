@@ -37,13 +37,9 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed existing .ts
   expect(ids(steps)).toEqual(["oxlint-type-aware"]);
   expect(steps[0]?.command).toEqual([
     "bun",
-    "--bun",
-    "oxlint",
-    "-c",
-    "oxlint.config.ts",
+    "scripts/lint.ts",
+    "--files",
     "--no-error-on-unmatched-pattern",
-    "--type-aware",
-    "--type-check",
     "apps/web/src/App.tsx",
     "scripts/foo.ts",
   ]);
@@ -334,7 +330,7 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "lint-ws",
     ]);
     expect(formatFastPreflightPlan(steps)).toEqual([
-      "fast: oxlint --type-aware --type-check (1 file) — bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --type-check new-file.ts",
+      "fast: oxlint --type-aware --type-check (1 file) — bun scripts/lint.ts --files --no-error-on-unmatched-pattern new-file.ts",
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
     ]);
