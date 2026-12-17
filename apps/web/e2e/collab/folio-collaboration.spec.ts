@@ -17,8 +17,9 @@ import {
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
+import { readOrganizationSession, test } from "../helpers/member-test";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
-import { expect, test } from "../helpers/test";
+import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 import {
   createTestWorkspace,
@@ -27,8 +28,6 @@ import {
 } from "../helpers/workspace";
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
-const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
-const STORAGE_STATE = path.resolve(REPO_ROOT, ".playwright/storage-state.json");
 const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
 
 const readDocumentText = async (page: Page) =>
@@ -123,13 +122,16 @@ test.describe("lockless DOCX collaboration", () => {
     }
   });
 
-  test("two browser contexts converge across rejoin and a second publication", async ({
+  test("two organization members converge across rejoin and a second publication", async ({
     browser,
     browserErrors,
+    member,
     page,
     request,
   }) => {
-    workspace = await createTestWorkspace(request, "folio-collaboration");
+    workspace = await createTestWorkspace(request, "folio-collaboration", {
+      memberUserIds: [member.userId],
+    });
     const testWorkspace = workspace;
     const docxBuffer = await readFile(DOCX_PATH);
     const uploaded = await apiUploadDocx(
@@ -161,8 +163,11 @@ test.describe("lockless DOCX collaboration", () => {
 
     collaboratorContext = await newWatchedContext(browser, {
       baseURL: WEB_BASE_URL,
-      storageState: STORAGE_STATE,
+      storageState: await member.api.storageState(),
     });
+    expect(
+      (await readOrganizationSession(collaboratorContext.request)).user.id,
+    ).toBe(member.userId);
     const collaboratorPage = await collaboratorContext.newPage();
     let stopTrackingCollaborator = browserErrors.trackPage(collaboratorPage);
 
@@ -282,8 +287,11 @@ test.describe("lockless DOCX collaboration", () => {
       );
       collaboratorContext = await newWatchedContext(browser, {
         baseURL: WEB_BASE_URL,
-        storageState: STORAGE_STATE,
+        storageState: await member.api.storageState(),
       });
+      expect(
+        (await readOrganizationSession(collaboratorContext.request)).user.id,
+      ).toBe(member.userId);
       const rejoinedPage = await collaboratorContext.newPage();
       stopTrackingCollaborator = browserErrors.trackPage(rejoinedPage);
       const transport = await controlRoomTransport(rejoinedPage);
@@ -361,6 +369,7 @@ test.describe("lockless DOCX collaboration", () => {
           .toBe(true);
       });
 
+      const convergedText = await readDocumentText(page);
       const secondPublishResponse = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -378,6 +387,7 @@ test.describe("lockless DOCX collaboration", () => {
       const secondFileField = await currentFile();
       expect(secondFileField.id).not.toBe(publishedFileField.id);
       const secondPublication = await publishedText(secondFileField.id);
+      expect(secondPublication).toBe(convergedText);
       expect(secondPublication.split(onlineToken)).toHaveLength(2);
       expect(secondPublication.split(secondToken)).toHaveLength(2);
       // A caret can land inside an earlier edit. Undo only the two insertions
