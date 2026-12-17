@@ -1,15 +1,20 @@
-import type enMessages from "../../public/_locales/en/messages.json";
-import { hasDesktopLinkAccess } from "./access";
-import { readBrowserController } from "./controller";
-import {
-  DESKTOP_LINK_STATE,
-  type DesktopLinkState,
-  readDesktopLinkState,
-} from "./desktop-link";
-import { desktopLineStatus, type PopupLineStatus } from "./popup-view";
-import { BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY } from "./storage-keys";
+import { Result } from "better-result";
 
-type MessageKey = keyof typeof enMessages;
+import { hasAllSiteAccess, hasDesktopLinkAccess } from "./access";
+import { readBrowserController } from "./controller";
+import { type DesktopLinkState, readDesktopLinkState } from "./desktop-link";
+import { downloadNoticeMessage, readDownloadNotices } from "./download-guard";
+import {
+  activeTabKind,
+  desktopLineStatus,
+  type PopupActiveTab,
+  type PopupController,
+  type PopupLineStatus,
+  type PopupMessageKey,
+  popupView,
+  websiteLineStatus,
+} from "./popup-view";
+import { STELLA_ORIGIN_QUERY } from "./trusted-origin";
 
 const DEFAULT_ACTION_ICONS = {
   16: "icon/16.png",
@@ -32,88 +37,109 @@ const WARNING_ACTION_ICONS = {
   128: "icon/128-warning.png",
 } as const;
 
-type ActionIconInput = {
-  hasController: boolean;
-  desktopAllowed: boolean;
-  desktopState: DesktopLinkState;
-};
-
-/** Active whenever a stella web tab or stella desktop is connected. */
-export const isExtensionActive = ({
-  hasController,
-  desktopState,
-}: Pick<ActionIconInput, "desktopState" | "hasController">): boolean =>
-  hasController || desktopState === DESKTOP_LINK_STATE.connected;
-
-/**
- * The toolbar dot: green while either line works, even if the other was
- * never connected; amber only when nothing works and the desktop app
- * answered with another protocol, which an update fixes; none otherwise.
- */
-export const actionIconTone = (
-  input: ActionIconInput,
-): "active" | "idle" | "warning" => {
-  if (isExtensionActive(input)) {
-    return "active";
-  }
-  return input.desktopAllowed &&
-    input.desktopState === DESKTOP_LINK_STATE.incompatible
-    ? "warning"
-    : "idle";
-};
-
 const ICONS_BY_TONE = {
   active: ACTIVE_ACTION_ICONS,
   idle: DEFAULT_ACTION_ICONS,
   warning: WARNING_ACTION_ICONS,
 } as const;
 
-const lineWord = (status: PopupLineStatus): MessageKey =>
+const lineWord = (status: PopupLineStatus): PopupMessageKey =>
   status.type === "connect" ? "lineConnect" : status.messageKey;
 
-/**
- * The toolbar tooltip: each line with the word the popup shows for it, so
- * hovering tells which of the two is connected.
- */
-export const actionTitleParts = ({
-  hasController,
-  desktopAllowed,
-  desktopState,
-}: ActionIconInput): readonly (readonly [MessageKey, MessageKey])[] => [
-  ["lineWebsite", hasController ? "statusConnected" : "lineConnect"],
-  [
-    "lineDesktop",
-    lineWord(
-      desktopLineStatus({ allowed: desktopAllowed, state: desktopState }),
-    ),
-  ],
-];
+type ActionIconInput = {
+  activeTab: PopupActiveTab;
+  controller: PopupController | null;
+  granted: boolean;
+  desktopAllowed: boolean;
+  desktopState: DesktopLinkState;
+};
 
-/** Updates the toolbar icon's dot and tooltip to the current connections. */
+/** In stella the dot answers whether this website can use the extension.
+ * Elsewhere either connection can control the browser. */
+export const actionIndicator = (input: ActionIconInput) => {
+  const view = popupView(input);
+  const desktop = desktopLineStatus({
+    allowed: input.desktopAllowed,
+    state: input.desktopState,
+  });
+  const lines = [
+    ["lineWebsite", lineWord(websiteLineStatus(view))],
+    ["lineDesktop", lineWord(desktop)],
+  ] as const;
+  if (view.website.type === "connected") {
+    return { lines, tone: "active" } as const;
+  }
+  if (input.activeTab.kind === "stella" || desktop.type === "connect") {
+    return { lines, tone: "idle" } as const;
+  }
+  return {
+    lines,
+    tone: desktop.tone === "connected" ? "active" : desktop.tone,
+  } as const;
+};
+
+// Without host permission Chrome hides tab.url. Only the extension's own
+// content script can answer, and it runs only on trusted stella pages.
+const tabKind = async (id: number, url: string | undefined) => {
+  if (url !== undefined) {
+    return activeTabKind({ id, url });
+  }
+  const reply = await Result.tryPromise(
+    async (): Promise<unknown> =>
+      await chrome.tabs.sendMessage(id, STELLA_ORIGIN_QUERY, { frameId: 0 }),
+  );
+  return reply.isOk() && typeof reply.value === "string"
+    ? activeTabKind({ id, url: reply.value })
+    : activeTabKind(null);
+};
+
+let revision = 0;
+
+/** Each visible window has its own toolbar. A newer sync supersedes any
+ * outstanding reads when a tab navigates or permissions change. */
 export const syncActionIcon = async (): Promise<void> => {
-  const [controller, desktopState, desktopAllowed, notices] = await Promise.all(
-    [
+  const current = ++revision;
+  const [tabs, controller, desktopState, desktopAllowed, granted, notices] =
+    await Promise.all([
+      chrome.tabs.query({ active: true }),
       readBrowserController(),
       readDesktopLinkState(),
       hasDesktopLinkAccess(),
-      chrome.storage.session.get(BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY),
-    ],
+      hasAllSiteAccess(),
+      readDownloadNotices(),
+    ]);
+  const notice = downloadNoticeMessage(notices);
+  await Promise.all(
+    tabs.map(async (tab) => {
+      const tabId = tab.id;
+      if (tabId === undefined || current !== revision) {
+        return;
+      }
+      const activeTab = await tabKind(tabId, tab.url);
+      if (current !== revision) {
+        return;
+      }
+      const { lines, tone } = actionIndicator({
+        activeTab,
+        controller,
+        desktopAllowed,
+        desktopState,
+        granted,
+      });
+      const title =
+        notice === null
+          ? [
+              chrome.i18n.getMessage("extensionName"),
+              ...lines.map(
+                ([line, word]) =>
+                  `${chrome.i18n.getMessage(line)} · ${chrome.i18n.getMessage(word)}`,
+              ),
+            ].join("\n")
+          : chrome.i18n.getMessage(notice.name, notice.substitutions);
+      await Promise.all([
+        chrome.action.setIcon({ path: ICONS_BY_TONE[tone], tabId }),
+        chrome.action.setTitle({ tabId, title }),
+      ]);
+    }),
   );
-  const input = {
-    desktopAllowed,
-    desktopState,
-    hasController: controller !== null,
-  };
-  await chrome.action.setIcon({ path: ICONS_BY_TONE[actionIconTone(input)] });
-  // A pending download notice owns the tooltip until the popup shows it.
-  if (BROWSER_DOWNLOAD_NOTICES_STORAGE_KEY in notices) {
-    return;
-  }
-  const lines = actionTitleParts(input).map(
-    ([line, word]) =>
-      `${chrome.i18n.getMessage(line)} · ${chrome.i18n.getMessage(word)}`,
-  );
-  await chrome.action.setTitle({
-    title: [chrome.i18n.getMessage("extensionName"), ...lines].join("\n"),
-  });
 };
