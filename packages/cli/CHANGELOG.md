@@ -1,5 +1,13 @@
 # @stll/cli
 
+## 9.7.1
+
+### Patch Changes
+
+- [#11348](https://github.com/stella/stella/pull/11348) [`ad3d098`](https://github.com/stella/stella/commit/ad3d0989ab73364dcef92a6c1b0ef60dabb11c8a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tool inputs whose omission narrows the result declare that value as their schema `default` (list `detail` is `summary`, `list_tasks` `assignee` is `any`, `search_case_law` `sort` is `relevance`, page sizes state theirs, and the registry lookup, citation, comparison and reformat options likewise), and a refused field names its reason. A cursor the server did not issue is refused with the way to start again, instead of returning the first page.
+- Updated dependencies [[`ad3d098`](https://github.com/stella/stella/commit/ad3d0989ab73364dcef92a6c1b0ef60dabb11c8a)]:
+  - @stll/agent-input@0.7.0
+
 ## 9.7.0
 
 ### Minor Changes

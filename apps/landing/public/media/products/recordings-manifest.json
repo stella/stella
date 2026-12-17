@@ -533,8 +533,8 @@
       ],
       "manualVerification": {
         "artifactsHash": "be40a6f150f73073a901f4bec07d90138daf79af87ec9624ed9c966d0e1656ca",
-        "reason": "Reviewed light and dark samples and the chat changes. The seeded thread has no skill references, so the new skill action stays hidden. The citation scene shows table and preview interactions.",
-        "watchedPathsHash": "15ceaf3d3254441db95ba218400b276c23f2ec6a42b1054ee07575feba15e806"
+        "reason": "Reviewed both citation clips. The inspector changes affect group name and playbook inputs. Neither appears during the table to passage interaction.",
+        "watchedPathsHash": "4ed553d4fc57b1e2d4ad36c44b278c0b1f2c335b38d71428f3493446d9dd7fa5"
       }
     },
     {
@@ -566,8 +566,8 @@
       ],
       "manualVerification": {
         "artifactsHash": "8d5224dfcd00e767390ebe643d2b6aedcd8803994be03dc351d58a6a3faf569f",
-        "reason": "Reviewed light and dark samples and the chat changes. The seeded thread has no skill references, so the new skill action stays hidden. The citation scene shows table and preview interactions.",
-        "watchedPathsHash": "15ceaf3d3254441db95ba218400b276c23f2ec6a42b1054ee07575feba15e806"
+        "reason": "Reviewed both citation clips. The inspector changes affect group name and playbook inputs. Neither appears during the table to passage interaction.",
+        "watchedPathsHash": "4ed553d4fc57b1e2d4ad36c44b278c0b1f2c335b38d71428f3493446d9dd7fa5"
       }
     },
     {
