@@ -44,6 +44,7 @@ import {
   parseDockerComposePsJson,
   parseForeignPortOwners,
   parseStellaDockerProject,
+  pendingDockerServices,
   portsForOffset,
   projectsForDeletedWorktrees,
   reportGroupStopFailure,
@@ -651,6 +652,45 @@ describe("shared Docker service readiness", () => {
         service: "rustfs-setup",
         state: "exited",
       },
+    ]);
+  });
+
+  test("setup waits for RustFS to recover before its stall window starts", () => {
+    const statuses = readyStatuses
+      .slice(0, -1)
+      .map((status) =>
+        status.service === "rustfs"
+          ? { ...status, health: "unhealthy" }
+          : status,
+      );
+    expect(pendingDockerServices(statuses)).toEqual([
+      { service: "rustfs", detail: "is health=unhealthy", failed: false },
+    ]);
+    expect(pendingDockerServices(readyStatuses.slice(0, -1))).toEqual([
+      { service: "rustfs-setup", detail: "status is missing", failed: false },
+    ]);
+  });
+
+  test("a pending service cannot hide a failed sibling", () => {
+    expect(
+      pendingDockerServices([
+        {
+          service: "postgres",
+          state: "running",
+          health: "starting",
+          exitCode: undefined,
+        },
+        ...readyStatuses.slice(1, -1),
+        {
+          service: "rustfs-setup",
+          state: "exited",
+          exitCode: 2,
+          health: undefined,
+        },
+      ]),
+    ).toEqual([
+      { service: "postgres", detail: "is health=starting", failed: false },
+      { service: "rustfs-setup", detail: "exited with code 2", failed: true },
     ]);
   });
 
