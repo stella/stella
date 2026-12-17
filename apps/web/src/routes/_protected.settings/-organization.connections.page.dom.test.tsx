@@ -13,7 +13,8 @@ GlobalRegistrator.register({
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
 const originalFetch = globalThis.fetch;
-const { act, cleanup, render, screen } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, screen } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -42,8 +43,8 @@ const USER = {
   wordEditShortcut: null,
 };
 
-/** The page, against a deployment that offers SharePoint or answers 404. */
-const mount = (deployment: "offers" | "withholds") => {
+const mount = (deployment: "offers" | "withholds" | "recovers") => {
+  let requests = 0;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(
@@ -54,7 +55,11 @@ const mount = (deployment: "offers" | "withholds") => {
       );
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/sharepoint/connection")) {
-        return deployment === "offers"
+        requests += 1;
+        if (deployment === "recovers" && requests === 1) {
+          return Response.json({ message: "Unavailable" }, { status: 500 });
+        }
+        return deployment !== "withholds"
           ? Response.json({
               connection: null,
               enabledCapabilities: ["files.read"],
@@ -83,6 +88,7 @@ const mount = (deployment: "offers" | "withholds") => {
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
   );
+  return () => requests;
 };
 
 test("the organization's Connections page holds the SharePoint switch", async () => {
@@ -111,4 +117,19 @@ test("the organization's Connections page says so where the deployment offers no
       name: messages.sharepoint.admin.toggleLabel,
     }),
   ).toBeNull();
+});
+
+test("a failed connection read waits for a retry before reading again", async () => {
+  const requests = mount("recovers");
+  const retry = await screen.findByRole("button", {
+    name: messages.common.retry,
+  });
+  expect(requests()).toBe(1);
+  fireEvent.click(retry);
+  expect(
+    await screen.findByRole("switch", {
+      name: messages.sharepoint.admin.toggleLabel,
+    }),
+  ).toBeDefined();
+  expect(requests()).toBe(2);
 });
