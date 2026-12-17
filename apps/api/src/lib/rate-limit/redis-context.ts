@@ -291,6 +291,25 @@ class RateLimitStore {
   }
 }
 
+type RedisFailureFields = {
+  failurePolicy?: RedisRateLimitFailurePolicy;
+  operation: RedisRateLimitOperation;
+};
+
+/**
+ * The limiter's store failure log. It only ever sees connection, timeout and
+ * reply-shape errors, so the message is safe to surface (see
+ * connectionErrorFields); the key is `error.msg` to survive the logger's
+ * attribute sanitizer.
+ */
+const reportRedisFailure = (error: unknown, fields: RedisFailureFields) => {
+  logger.warn("api.rate_limit.redis_failed", {
+    ...connectionErrorFields(error),
+    "error.type": errorTag(error),
+    ...fields,
+  });
+};
+
 let processStore: RateLimitStore | undefined;
 const getProcessStore = (): RateLimitStore =>
   (processStore ??= new RateLimitStore({
@@ -304,11 +323,7 @@ const getProcessStore = (): RateLimitStore =>
         },
       }),
     onConnectError: (error) => {
-      logger.warn("api.rate_limit.redis_failed", {
-        ...connectionErrorFields(error),
-        "error.type": errorTag(error),
-        operation: "connect",
-      });
+      reportRedisFailure(error, { operation: "connect" });
     },
     replaceClosedAfterMs: REDIS_REPLACE_CLOSED_AFTER_MS,
     scheduleTimeout: defaultScheduleTimeout,
@@ -394,16 +409,7 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     this.onRedisError =
       onRedisError ??
       ((error, operation) => {
-        // This sink only ever sees connection, timeout, and reply-shape
-        // errors, so the message is safe to surface (see
-        // connectionErrorFields); the key is `error.msg` to survive the
-        // logger's attribute sanitizer.
-        logger.warn("api.rate_limit.redis_failed", {
-          ...connectionErrorFields(error),
-          "error.type": errorTag(error),
-          failurePolicy,
-          operation,
-        });
+        reportRedisFailure(error, { failurePolicy, operation });
       });
     this.scheduleTimeout = scheduleTimeout;
     this.ownStore =
