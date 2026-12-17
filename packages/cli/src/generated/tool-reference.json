@@ -3767,14 +3767,14 @@
   {
     "access": "destructive",
     "command": ["capability", "skills", "resources-delete"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Delete one resource file from an agent skill, addressed by its path; the skill and its other resources are untouched. Bundled skills are read-only and are refused.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Delete one resource by path or a batch by paths in one save. The skill and its other resources are untouched. Bundled skills are read-only and are refused.",
     "name": "capability:skills.resources.delete",
     "title": "skills.resources.delete"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rename"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move one file of an agent skill to a new path, leaving its content untouched. A path identical to the old one, a path already used by another file in the same skill, and a bundled skill are all refused.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move one resource from oldPath to newPath or supply moves for an atomic batch. Updates Markdown references in the skill. Destinations must be unused. Bundled skills are read-only.",
     "name": "capability:skills.resources.rename",
     "title": "skills.resources.rename"
   },

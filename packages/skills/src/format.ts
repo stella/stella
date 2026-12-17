@@ -217,7 +217,7 @@ export const isOsMetadataPath = (path: string): boolean => {
  * Key two paths collide under: case-insensitive file systems (macOS, Windows)
  * and Unicode normalization would unpack them onto the same file.
  */
-const resourcePathCollisionKey = (path: string): string =>
+export const resourcePathCollisionKey = (path: string): string =>
   normalizeUnicode(path, "NFC").toLowerCase();
 
 export const SKILL_METADATA_REGISTRY = {

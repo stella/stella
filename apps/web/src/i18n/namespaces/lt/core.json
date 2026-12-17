@@ -319,6 +319,7 @@
     "metadata": "Metaduomenys",
     "minZoomReached": "Jau pasiektas mažiausias mastelis.",
     "moveDown": "Perkelti žemyn",
+    "moveTo": "Perkelti į…",
     "moveUp": "Perkelti aukštyn",
     "name": "Pavadinimas",
     "networkError": "Tinklo klaida. Patikrinkite interneto ryšį ir bandykite dar kartą.",

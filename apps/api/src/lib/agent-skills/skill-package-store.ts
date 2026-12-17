@@ -5,7 +5,7 @@ import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { parseSkillFile } from "@stll/skills/frontmatter";
 
-import { abortTransaction } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
@@ -83,34 +83,10 @@ type SkillAccess = {
   userId: SafeId<"user">;
 };
 
-/**
- * A saved skill the caller may edit, as SKILL.md and its resource list. With
- * `lock` the row is locked for the resource writes that follow. Content is
- * left in the database: each resource was checked when it was written.
- */
-const loadSavedSkillPackage = async (
+const loadEditableSkill = async (
   tx: Transaction,
-  {
-    lock,
-    memberRole,
-    organizationId,
-    skillId,
-    userId,
-  }: SkillAccess & {
-    lock: boolean;
-  },
-): Promise<Result<SavedSkillPackage, HandlerError>> => {
-  if (lock) {
-    const locked = await Result.tryPromise(async () =>
-      lockSkillForResourceWrite(tx, skillId),
-    );
-    if (locked.isErr()) {
-      if (HandlerError.is(locked.error.cause)) {
-        return Result.err(locked.error.cause);
-      }
-      abortTransaction(locked.error.cause);
-    }
-  }
+  { memberRole, organizationId, skillId, userId }: SkillAccess,
+) => {
   const rows = await tx
     .select({
       updatedAt: agentSkills.updatedAt,
@@ -161,8 +137,49 @@ const loadSavedSkillPackage = async (
   }
   const editable = requireEditableSkillOrigin(skill.origin);
   if (Result.isError(editable)) {
-    return editable;
+    return Result.err(editable.error);
   }
+  return Result.ok(skill);
+};
+
+/**
+ * A saved skill the caller may edit, as SKILL.md and its resource list. With
+ * `lock` the row is locked for the resource writes that follow. Content is
+ * left in the database: each resource was checked when it was written.
+ */
+const loadSavedSkillPackage = async (
+  tx: Transaction,
+  {
+    lock,
+    memberRole,
+    organizationId,
+    skillId,
+    userId,
+  }: SkillAccess & {
+    lock: boolean;
+  },
+): Promise<Result<SavedSkillPackage, HandlerError>> => {
+  if (lock) {
+    const locked = await Result.tryPromise(async () =>
+      lockSkillForResourceWrite(tx, skillId),
+    );
+    if (locked.isErr()) {
+      if (HandlerError.is(locked.error.cause)) {
+        return Result.err(locked.error.cause);
+      }
+      abortTransaction(locked.error.cause);
+    }
+  }
+  const editable = await loadEditableSkill(tx, {
+    memberRole,
+    organizationId,
+    skillId,
+    userId,
+  });
+  if (editable.isErr()) {
+    return Result.err(editable.error);
+  }
+  const skill = editable.value;
   const resources = await tx
     .select({
       chars: sql<number>`char_length(${agentSkillResources.content})`,
@@ -189,6 +206,59 @@ type ChangedPackage = {
   check: SkillPackageCheck;
   deleted: string[];
 };
+
+/** Read one version before parsing links outside the write transaction.
+ * A concurrent path change must report a stale base even if a source disappeared. */
+export const readSkillMoveSource = async ({
+  firstPath,
+  expectedUpdatedAt,
+  safeDb,
+  ...access
+}: SkillAccess & {
+  firstPath: string;
+  expectedUpdatedAt: string;
+  safeDb: SafeDb;
+}) =>
+  await safeDb(async (tx) => {
+    const saved = await loadEditableSkill(tx, access);
+    if (saved.isErr()) {
+      return Result.err(saved.error);
+    }
+    const conflict = skillConflict(saved.value.updatedAt, expectedUpdatedAt);
+    if (conflict) {
+      return Result.err(conflict);
+    }
+    // Never edit a stored original through its derived display text.
+    const resources = await tx
+      .select({
+        id: agentSkillResources.id,
+        path: agentSkillResources.path,
+        hasOriginal: sql<boolean>`${agentSkillResources.originalS3Key} IS NOT NULL`,
+        content: sql<string>`CASE WHEN ${agentSkillResources.path} = ${firstPath}
+        OR (${agentSkillResources.originalS3Key} IS NULL AND ${agentSkillResources.path} ~* '[.](md|markdown|txt)$')
+        THEN ${agentSkillResources.content} ELSE '' END`,
+      })
+      .from(agentSkillResources)
+      .where(eq(agentSkillResources.skillId, access.skillId));
+    const [current] = await tx
+      .select({ updatedAt: agentSkills.updatedAt })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, access.skillId));
+    if (!current) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          message: "Skill not found",
+          code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+        }),
+      );
+    }
+    const stale = skillConflict(current.updatedAt, expectedUpdatedAt);
+    if (stale) {
+      return Result.err(stale);
+    }
+    return Result.ok({ resources, skill: saved.value });
+  });
 
 /** The package a saved one becomes once `changes` apply, checked whole. */
 const applyChanges = (
@@ -269,6 +339,20 @@ export type SkillPackageWriteOutcome =
       updated: string[];
     };
 
+const projectResourcePaths = (
+  saved: SavedSkillPackage,
+  moves: ReadonlyMap<string, string> | undefined,
+): SavedSkillPackage =>
+  moves === undefined
+    ? saved
+    : {
+        skill: saved.skill,
+        resources: saved.resources.map((resource) => ({
+          ...resource,
+          path: moves.get(resource.path) ?? resource.path,
+        })),
+      };
+
 /**
  * Apply `changes` to a saved skill in one transaction: resources upserted by
  * path, `deletePaths` removed, SKILL.md's fields stored when it is replaced.
@@ -278,21 +362,36 @@ export type SkillPackageWriteOutcome =
 export const writeSavedSkillPackage = async ({
   expectedUpdatedAt,
   changes,
+  moves,
+  rewrittenBody,
   recordAuditEvent,
   safeDb,
   ...access
-}: SkillAccess & {
-  expectedUpdatedAt: string | undefined;
-  changes: SkillPackageChanges;
-  recordAuditEvent: AuditRecorder;
-  safeDb: SafeDb;
-}) => {
+}: SkillAccess &
+  (
+    | {
+        expectedUpdatedAt: string | undefined;
+        moves?: never;
+        rewrittenBody?: never;
+      }
+    | {
+        expectedUpdatedAt: string;
+        moves: ReadonlyMap<string, string>;
+        rewrittenBody: string | undefined;
+      }
+  ) & {
+    changes: SkillPackageChanges;
+    recordAuditEvent: AuditRecorder;
+    safeDb: SafeDb;
+  }) => {
   const parsed =
     changes.skillMd === undefined ? undefined : parseSkillFile(changes.skillMd);
-  const prepared = parsed?.isOk()
-    ? await prepareSkillCitations(parsed.value.body)
-    : undefined;
-  return await safeDb(
+  const body =
+    rewrittenBody ?? (parsed?.isOk() ? parsed.value.body : undefined);
+  const prepared =
+    body === undefined ? undefined : await prepareSkillCitations(body);
+  return await abortableTx(
+    safeDb,
     async (tx) =>
       await withAggregateSavepoint(
         tx,
@@ -316,12 +415,41 @@ export const writeSavedSkillPackage = async ({
               return Result.err(conflict);
             }
           }
-          const { check, deleted } = applyChanges(saved, changes);
+          // Validate the final tree before touching a row. The same parent
+          // version covers every source, destination and rewritten link.
+          const projected = projectResourcePaths(saved, moves);
+          const { check, deleted } = applyChanges(projected, changes);
           if (blockingSkillPackageDiagnostics(check).length > 0) {
             return Result.ok({ type: "rejected", check });
           }
 
-          const storedPaths = new Set(saved.resources.map(({ path }) => path));
+          if (moves !== undefined) {
+            // Updating paths in place keeps resource ids, originals and linked records.
+            const moved = await innerTx
+              .update(agentSkillResources)
+              .set({
+                path: sql`${JSON.stringify(Object.fromEntries(moves))}::text::jsonb ->> ${agentSkillResources.path}`,
+              })
+              .where(
+                and(
+                  eq(agentSkillResources.skillId, saved.skill.id),
+                  inArray(agentSkillResources.path, [...moves.keys()]),
+                ),
+              )
+              .returning({ id: agentSkillResources.id });
+            if (moved.length !== moves.size) {
+              abortTransaction(
+                new HandlerError({
+                  status: 404,
+                  code: "not_found",
+                  message: "Resource not found",
+                }),
+              );
+            }
+          }
+          const storedPaths = new Set(
+            projected.resources.map(({ path }) => path),
+          );
           const created = changes.resources
             .filter(({ path }) => !storedPaths.has(path))
             .map(({ path }) => path);
@@ -361,7 +489,12 @@ export const writeSavedSkillPackage = async ({
               );
           }
 
-          const fields = skillFieldsOf(parsed, saved.skill);
+          // A path rewrite preserves whitespace and every frontmatter field,
+          // including display names that differ from the exported slug.
+          const fields =
+            rewrittenBody === undefined
+              ? skillFieldsOf(parsed, saved.skill)
+              : { columns: { body: rewrittenBody, name: saved.skill.name } };
           // The hash covers the row and its resources and goes out in the
           // same row write: the revision trigger snapshots the row's hash.
           const contentHash = await skillContentHashAfter(innerTx, {
@@ -394,6 +527,14 @@ export const writeSavedSkillPackage = async ({
                 old: null,
                 new: {
                   bodyReplaced: fields !== null,
+                  ...(moves === undefined
+                    ? {}
+                    : {
+                        moved: Array.from(moves, ([oldPath, newPath]) => ({
+                          oldPath,
+                          newPath,
+                        })),
+                      }),
                   created,
                   deleted,
                   updated,

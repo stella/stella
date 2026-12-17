@@ -319,6 +319,7 @@
     "metadata": "Metadaten",
     "minZoomReached": "Die minimale Vergrößerung ist erreicht.",
     "moveDown": "Nach unten",
+    "moveTo": "Verschieben nach…",
     "moveUp": "Nach oben",
     "name": "Name",
     "networkError": "Netzwerkfehler. Bitte überprüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",

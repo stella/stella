@@ -319,6 +319,7 @@
     "metadata": "Metaandmed",
     "minZoomReached": "Väikseim suurendus on saavutatud.",
     "moveDown": "Liiguta alla",
+    "moveTo": "Teisalda asukohta…",
     "moveUp": "Liiguta üles",
     "name": "Nimi",
     "networkError": "Võrguviga. Kontrolli internetiühendust ja proovi uuesti.",

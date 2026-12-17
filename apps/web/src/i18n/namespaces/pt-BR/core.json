@@ -319,6 +319,7 @@
     "metadata": "Metadados",
     "minZoomReached": "O zoom mínimo já foi atingido.",
     "moveDown": "Mover para baixo",
+    "moveTo": "Mover para…",
     "moveUp": "Mover para cima",
     "name": "Nome",
     "networkError": "Erro de rede. Verifique sua conexão com a Internet e tente novamente.",
