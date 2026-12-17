@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Le citazioni dettate in ceco o slovacco vengono scritte come nella legislazione: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
+      "description": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {

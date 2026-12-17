@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citations dictated in Czech or Slovak are written as in legislation: “paragraf dva odstavec jedna písmeno a” becomes “§ 2 odst. 1 písm. a)”.",
+      "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
     },
     "cleanup": {

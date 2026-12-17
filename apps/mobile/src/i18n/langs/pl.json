@@ -1020,7 +1020,7 @@
     "dictationBuiltInMicrophone": "Zawsze używaj mikrofonu iPhone’a",
     "dictationBuiltInMicrophoneHint": "Nagrywa mikrofonem iPhone’a, nawet gdy podłączone są AirPods lub samochód, dzięki czemu grają dalej w pełnej jakości zamiast przełączać się w tryb rozmowy.",
     "dictationCitations": "Formatuj odesłania do przepisów",
-    "dictationCitationsHint": "Odesłania podyktowane po czesku lub słowacku są zapisywane jak w aktach prawnych: „paragraf dva odstavec jedna písmeno a” zmienia się w „§ 2 odst. 1 písm. a)”.",
+    "dictationCitationsHint": "Podyktowane odesłania są zapisywane jak w aktach prawnych: „artykuł piąty ustęp drugi punkt trzeci litera a” zmienia się w „art. 5 ust. 2 pkt 3 lit. a”.",
     "dictationCleanup": "Popraw za pomocą AI",
     "dictationCleanupHint": "Poprawia błędy rozpoznawania i wypowiedziane formatowanie, takie jak „nowa linia”. Tylko tekst, nie dźwięk, trafia przez stella do dostawcy AI Twojej organizacji; stella go nie przechowuje.",
     "dictationEnabled": "Dyktowanie na tym urządzeniu",

@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citácie nadiktované po česky alebo po slovensky sa zapíšu ako v predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
+      "description": "Nadiktované citácie sa zapíšu ako v právnych predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
       "title": "Formátovať právne citácie"
     },
     "cleanup": {

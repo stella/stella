@@ -1020,7 +1020,7 @@
     "dictationBuiltInMicrophone": "Visada naudoti iPhone mikrofoną",
     "dictationBuiltInMicrophoneHint": "Įrašo iPhone mikrofonu, net kai prijungtos AirPods ausinės ar automobilis, todėl jie toliau groja visa kokybe ir neperjungia į skambučio režimą.",
     "dictationCitations": "Formatuoti teisės aktų nuorodas",
-    "dictationCitationsHint": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+    "dictationCitationsHint": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
     "dictationCleanup": "Taisyti su DI",
     "dictationCleanupHint": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“. Tik tekstas, ne garsas, per stella siunčiamas jūsų organizacijos DI paslaugų teikėjui; stella jo nesaugo.",
     "dictationEnabled": "Diktavimas šiame įrenginyje",
