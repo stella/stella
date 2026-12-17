@@ -1,8 +1,8 @@
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "./ai-errors";
+import { STELLA_API_VERSION_PREFIX } from "./api-version";
 import contract from "./desktop-dictation-cleanup.json";
-import { STELLA_API_VERSION_PREFIX } from "./index";
 import {
   MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
   MAX_TRANSCRIPTION_VOCABULARY_TERMS,
