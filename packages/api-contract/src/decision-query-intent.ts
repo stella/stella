@@ -664,6 +664,7 @@ export type DecisionCopyIdentity =
       "identifiers"
     >);
 
+// parser-output-unchanged: [case-law-citations] Citation extraction reads only this module's sheet constants; retired-copy identities change hit matching, which it never calls.
 /** A retired copy seen as the decision it was retired into. */
 const asDecision = (
   hit: DecisionHitIdentity,
