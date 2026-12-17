@@ -1,5 +1,11 @@
 # @stll/money
 
+## 0.5.0
+
+### Minor Changes
+
+- [#11395](https://github.com/stella/stella/pull/11395) [`8a07d4d`](https://github.com/stella/stella/commit/8a07d4dc48ae4dac5bf0836a8a6685c7921f376f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `tryToExactMinorUnits`, which declines an amount with a non-zero digit past the currency's exponent instead of rounding it, and `subtractCents` and `negateCents`, which keep the same single-currency compile-time guarantee as `addCents`. A negated zero stays positive zero.
+
 ## 0.4.1
 
 ### Patch Changes
