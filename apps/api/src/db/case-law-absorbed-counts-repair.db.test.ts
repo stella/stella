@@ -1,6 +1,6 @@
 /**
  * The absorbed-counts repair projects again every row absorbed before
- * `20261216130213_case_law_absorbed_counts`, so a row that kept the earlier
+ * `20261217003102_case_law_absorbed_counts`, so a row that kept the earlier
  * projection's pending-text bucket leaves it. It owes nothing for a row
  * absorbed since, changes no stored decision value, resumes a stopped walk
  * from its cursor, and reads complete only once nothing is owed.
