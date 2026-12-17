@@ -20,6 +20,7 @@ import {
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
 import { nextAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
+import { prepareAssignedSource } from "@/api/lib/document-understanding/prepare-source";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
@@ -78,6 +79,17 @@ const idleExitFields = (reason: IdleExitReason): LoggerAttributes => {
 };
 
 await assertDatabaseLoginPosture(rootDb);
+if (process.argv.includes("--prepare-assigned")) {
+  if (
+    envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct" ||
+    process.argv.includes("--publish-assigned")
+  ) {
+    panic("Source preparation requires a separate dispatcher");
+  }
+  await prepareAssignedSource(rootDb);
+  await rootDb.$client.close();
+  process.exit(0);
+}
 // A separate dispatcher invocation consumes one reading without starting
 // queue consumers or the reconciliation loop.
 if (process.argv.includes("--publish-assigned")) {

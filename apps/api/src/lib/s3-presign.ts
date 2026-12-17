@@ -36,6 +36,7 @@ import { TransformStream } from "node:stream/web";
 import {
   isAwsS3Endpoint,
   s3ForcePathStyle,
+  signedObjectOrigin,
 } from "@stll/api-contract/s3-addressing";
 import { fetchWithTimeout } from "@stll/fetch";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -46,6 +47,7 @@ import { envBase } from "@/api/env-base";
 import { PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
 import { detached } from "@/api/lib/analytics/capture";
 import { contentDisposition } from "@/api/lib/content-disposition";
+import type { FileKey } from "@/api/lib/file-key";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
@@ -153,7 +155,16 @@ type ScopedClientCacheEntry = {
 const S3_SIGNING_KEYSPACES = ["tenant", "exports"] as const;
 export type S3SigningKeyspace = (typeof S3_SIGNING_KEYSPACES)[number];
 
+type AssignedRead = (
+  key: string,
+  signal: AbortSignal,
+) => Promise<{
+  body: ReadableStream<Uint8Array>;
+  sizeBytes: number;
+}>;
+
 export type S3SigningScope = {
+  assignedRead?: AssignedRead;
   keyspace?: S3SigningKeyspace;
   organizationId: string;
   workspaceId?: string | null;
@@ -845,6 +856,11 @@ const runTenantS3Operation = async <T>({
   scope: S3SigningScope;
 }): Promise<T> => {
   assertKeyInSigningScope(key, scope);
+  if (scope.assignedRead) {
+    throw new S3PresignError({
+      message: "Assigned sources support only document reads",
+    });
+  }
   let client: AwsS3Client | null = null;
   const credentials = createS3CredentialGuard({
     // Both client caches age out their own entries on resolution.
@@ -948,8 +964,13 @@ export const openTenantS3ObjectStream = async ({
   key: string;
   scope: S3SigningScope;
   signal: AbortSignal;
-}): Promise<S3ObjectStream> =>
-  await runTenantS3Operation({
+}): Promise<S3ObjectStream> => {
+  if (scope.assignedRead) {
+    assertKeyInSigningScope(key, scope);
+    const { sizeBytes, body } = await scope.assignedRead(key, signal);
+    return { sizeBytes, chunks: readableChunks(meterStorageReadStream(body)) };
+  }
+  return await runTenantS3Operation({
     actions: ["s3:GetObject"],
     key,
     operation: async (client) =>
@@ -960,6 +981,7 @@ export const openTenantS3ObjectStream = async ({
       ),
     scope,
   });
+};
 
 /**
  * Read an object of at most `maxBytes` (a document, unless given) after
@@ -976,17 +998,22 @@ export const readTenantS3ArrayBuffer = async ({
   scope: S3SigningScope;
   signal: AbortSignal;
 }): Promise<ArrayBuffer> => {
-  const bytes = await runTenantS3Operation({
-    actions: ["s3:GetObject"],
-    key,
-    operation: async (client) =>
-      await tenantS3OperationHooks.readObject(
-        client,
-        new GetObjectCommand({ Bucket: envBase.S3_BUCKET, Key: key }),
-        { maxBytes, signal },
-      ),
-    scope,
-  });
+  const bytes = scope.assignedRead
+    ? await readAssignedBytes(scope.assignedRead, scope, key, {
+        signal,
+        maxBytes,
+      })
+    : await runTenantS3Operation({
+        actions: ["s3:GetObject"],
+        key,
+        operation: async (client) =>
+          await tenantS3OperationHooks.readObject(
+            client,
+            new GetObjectCommand({ Bucket: envBase.S3_BUCKET, Key: key }),
+            { maxBytes, signal },
+          ),
+        scope,
+      });
   recordReadWork("storageReadBytes", bytes.byteLength);
   if (bytes.buffer instanceof ArrayBuffer) {
     return bytes.buffer.slice(
@@ -1142,6 +1169,13 @@ export const resetAwsS3ClientForTesting = (): void => {
   tenantS3OperationHooks = DEFAULT_TENANT_S3_OPERATION_HOOKS;
 };
 
+const transferSignedObject = async (
+  url: string,
+  init: Parameters<typeof fetchWithTimeout>[1],
+) =>
+  // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- internal upload reservations and reads on the configured S3 origin
+  await fetchWithTimeout(url, init);
+
 /**
  * PUT bytes to a presigned upload URL that Stella's own upload
  * reservation issued, with the headers it signed. Rejects on a
@@ -1158,8 +1192,7 @@ export const putPresignedUpload = async ({
   timeoutMs: number;
   url: string;
 }): Promise<Response> =>
-  // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- presigned upload URL issued by Stella's own upload reservation
-  await fetchWithTimeout(url, {
+  await transferSignedObject(url, {
     method: "PUT",
     headers,
     // Copy into an ArrayBuffer-backed view. `safeOutboundFetchBytes` may
@@ -1500,3 +1533,108 @@ export const copyObject = async (
         cause,
       }),
   });
+
+const assignedObjectUrl = (key: string) => {
+  const endpoint = s3Endpoint();
+  const bucket = envBase.S3_BUCKET;
+  const origin = signedObjectOrigin({ endpoint, bucket });
+  const url = new URL(origin);
+  url.pathname =
+    origin === new URL(endpoint).origin ? `/${bucket}/${key}` : `/${key}`;
+  return url;
+};
+
+const unavailable = () =>
+  new S3PresignError({ message: "Assigned document unavailable" });
+
+export const presignAssignedSource = async (
+  key: FileKey,
+  scope: S3SigningScope,
+) => {
+  if (!isScopedSigningEnabled() || !scope.workspaceId || scope.assignedRead) {
+    throw unavailable();
+  }
+  assertKeyInSigningScope(key, scope);
+  const expiresAt = Temporal.Now.instant().epochMilliseconds + 120_000;
+  const signed = URL.parse(
+    await presignInternalDownloadUrl(key, { scope, expiresIn: 120 }),
+  );
+  const expected = assignedObjectUrl(key);
+  if (
+    !signed ||
+    signed.origin !== expected.origin ||
+    signed.pathname !== expected.pathname ||
+    !signed.searchParams.has("X-Amz-Signature")
+  ) {
+    throw unavailable();
+  }
+  return { key, query: signed.search, expiresAt };
+};
+
+// The caller receives a function. Signed parameters stay out of logged scopes.
+// Derive both authority and path locally, even for an authenticated envelope.
+export const assignedSourceReader =
+  (input: { key: string; query: string; expiresAt: number }): AssignedRead =>
+  async (key, signal) => {
+    if (
+      input.key !== key ||
+      Temporal.Now.instant().epochMilliseconds >= input.expiresAt
+    ) {
+      throw unavailable();
+    }
+    const url = assignedObjectUrl(key);
+    url.search = input.query;
+    if (!url.searchParams.has("X-Amz-Signature")) {
+      throw unavailable();
+    }
+    const result = await Result.tryPromise({
+      try: async () =>
+        await transferSignedObject(url.href, {
+          method: "GET",
+          redirect: "error",
+          credentials: "omit",
+          signal,
+          timeout: { type: "headers", ms: AWS_SDK_REQUEST_TIMEOUT_MS },
+        }),
+      catch: unavailable,
+    });
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    const response = result.value;
+    const length = response.headers.get("content-length");
+    const sizeBytes = Number(length);
+    if (
+      response.status !== 200 ||
+      !response.body ||
+      !length ||
+      !Number.isSafeInteger(sizeBytes) ||
+      sizeBytes < 0
+    ) {
+      await response.body?.cancel();
+      throw unavailable();
+    }
+    return { body: response.body, sizeBytes };
+  };
+
+const readAssignedBytes = async (
+  read: AssignedRead,
+  scope: S3SigningScope,
+  key: string,
+  { signal, maxBytes }: TenantReadBounds,
+) => {
+  assertKeyInSigningScope(key, scope);
+  const { body, sizeBytes } = await read(key, signal);
+  if (sizeBytes > maxBytes) {
+    await body.cancel();
+    throw new S3ObjectTooLargeError({
+      message: "Document exceeds read limit",
+      maxBytes,
+    });
+  }
+  const bytes = await readCappedBytes(body, maxBytes);
+  if (!bytes || bytes.byteLength !== sizeBytes) {
+    throw unavailable();
+  }
+  return bytes;
+};
