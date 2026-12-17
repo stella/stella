@@ -1455,6 +1455,7 @@ test("an empty list and summary say when the country's citations are not tracked
     caseNumber: "untracked-citation-graph",
     country: "USA",
     court: "Court",
+    courtId: "scotus",
     id: untrackedId,
     language: "en",
     sourceId: openSourceId,
