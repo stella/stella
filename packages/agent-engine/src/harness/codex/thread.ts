@@ -3,6 +3,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS } from "@stll/api-contract/chat-run-target";
+import { isPathInside } from "@stll/portable-path";
 
 import {
   type HarnessCompletionInput,
@@ -15,6 +16,7 @@ import {
   BROWSER_TOOLS_THAT_MAY_ASK,
   MEMBER_WAIT_CALL_TIMEOUT_SECONDS,
 } from "../member-wait";
+import { sandboxReads } from "../sandbox-reads";
 import {
   loadableSkillFolders,
   realPathOf,
@@ -237,10 +239,84 @@ const browserServers = (browser: NonNullable<HarnessTurnInput["browser"]>) => {
   };
 };
 
+// Profile keys support globs. Never interpret a literal folder as a pattern.
+export const unsupportedProfilePath = (entry: string) =>
+  !path.isAbsolute(entry) || /[*?{}[\]]/u.test(entry);
+
+const profileUnavailable = () =>
+  new HarnessStartError({
+    reason: "sandbox_unavailable",
+    message: "Codex could not confirm the file permissions for this run.",
+  });
+
+// A unique name keeps home and project settings out of this profile. Only
+// the run's workspace and package cache reopen for writes under desktop data.
+const filePermissions = (input: HarnessTurnInput, network: boolean) => {
+  const workspace = path.resolve(input.workspaceDir);
+  const cache = path.resolve(input.cacheDir);
+  const needed = [
+    // Native document tools load fonts and appearance resources even in
+    // headless conversions. Keep these system resources read-only.
+    ...(process.platform === "darwin"
+      ? [
+          "/System/Library/Fonts",
+          "/System/Library/CoreServices/SystemAppearance.bundle",
+        ]
+      : []),
+    ...input.toolPath,
+    ...input.skillFolders.map((skill) => skill.path),
+  ];
+  const { deny, allow } = sandboxReads({
+    unreadable: input.unreadablePaths,
+    workspace,
+    cache,
+    needed,
+  });
+  const writable = [workspace, cache];
+  if (
+    [...writable, ...needed, ...input.unreadablePaths].some(
+      unsupportedProfilePath,
+    ) ||
+    writable.some((root) => deny.some((entry) => isPathInside(root, entry)))
+  ) {
+    return Result.err(profileUnavailable());
+  }
+  const readable = needed
+    .map((entry) => path.resolve(entry))
+    .filter(
+      (folder) =>
+        allow.includes(folder) ||
+        !deny.some(
+          (root) => isPathInside(root, folder) || isPathInside(folder, root),
+        ),
+    );
+  const filesystem = Object.fromEntries([
+    [":minimal", "read"] as const,
+    ...deny.map((entry) => [entry, "deny"] as const),
+    ...readable.map((entry) => [entry, "read"] as const),
+    ...writable.map((entry) => [entry, "write"] as const),
+  ]);
+  const permissions = `stella-${crypto.randomUUID()}`;
+  return Result.ok({
+    permissions,
+    config: {
+      // Scratch files belong to this chat. Leave the host's shared temp
+      // directories outside the profile and the app server's own env intact.
+      "shell_environment_policy.set.TMPDIR": cache,
+      "shell_environment_policy.set.TMP": cache,
+      "shell_environment_policy.set.TEMP": cache,
+      [`permissions.${permissions}`]: {
+        filesystem,
+        network: { enabled: network },
+      },
+    },
+  });
+};
+
 const threadParams = (
   input: HarnessTurnInput,
   disabledSkills: readonly string[],
-): CodexThreadSettings => {
+): Result<CodexThreadSettings, HarnessStartError> => {
   if (
     !MCP_SERVER_NAME.test(input.mcp.serverName) ||
     (input.browser !== null && !MCP_SERVER_NAME.test(input.browser.serverName))
@@ -255,12 +331,20 @@ const threadParams = (
   const level = isCodexApprovalMode(approvals)
     ? CODEX_LEVEL[approvals]
     : panic("Codex adapter: the turn's approval mode is not a Codex one");
-  return {
+  const network = NETWORK_ACCESS[input.policy.network] && level.networkAccess;
+  const profile =
+    input.unreadablePaths.length > 0 ? filePermissions(input, network) : null;
+  if (profile && Result.isError(profile)) {
+    return profile;
+  }
+  return Result.ok({
     model: input.model,
     cwd: input.workspaceDir,
     approvalPolicy: level.approvalPolicy,
     approvalsReviewer: CODEX_APPROVALS_REVIEWER,
-    sandbox: SANDBOX_MODE[input.policy.fs],
+    ...(profile
+      ? { permissions: profile.value.permissions }
+      : { sandbox: SANDBOX_MODE[input.policy.fs] }),
     developerInstructions: input.instructions,
     config: {
       // Codex's own web search follows the permission level: live rather
@@ -270,16 +354,14 @@ const threadParams = (
         WEB_SEARCH_MODE[
           CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS.codex[input.policy.approvals]
         ],
-      "sandbox_workspace_write.network_access":
-        NETWORK_ACCESS[input.policy.network] && level.networkAccess,
-      // Package caches live outside the workspace; the temp directory and
-      // `/tmp` stay writable, as tools that make scratch files expect.
-      // The turn's `unreadablePaths` are not applied: this sandbox mode
-      // lets commands read the whole disk, and Codex's permission profiles,
-      // which can deny reads, replace the mode instead of adding to it.
-      "sandbox_workspace_write.writable_roots": [input.cacheDir],
-      "sandbox_workspace_write.exclude_tmpdir_env_var": false,
-      "sandbox_workspace_write.exclude_slash_tmp": false,
+      ...(profile
+        ? profile.value.config
+        : {
+            "sandbox_workspace_write.network_access": network,
+            "sandbox_workspace_write.writable_roots": [input.cacheDir],
+            "sandbox_workspace_write.exclude_tmpdir_env_var": false,
+            "sandbox_workspace_write.exclude_slash_tmp": false,
+          }),
       ...(disabledSkills.length > 0
         ? {
             "skills.config": disabledSkills.map((skillPath) => ({
@@ -300,12 +382,23 @@ const threadParams = (
       // policy, containment, budgets and the sign-in handoff.
       ...(input.browser === null ? {} : browserServers(input.browser)),
     },
-  };
+  });
 };
 
-const threadIdOf = (raw: unknown) => {
+const threadIdOf = (raw: unknown, params: CodexThreadSettings) => {
   const parsed = v.safeParse(ThreadResponseSchema, raw);
-  return parsed.success ? parsed.output.thread.id : null;
+  if (!parsed.success) {
+    return null;
+  }
+  const active = parsed.output.activePermissionProfile;
+  if (
+    params.permissions !== undefined &&
+    (active?.id !== params.permissions ||
+      (active.extends !== null && active.extends !== undefined))
+  ) {
+    return null;
+  }
+  return parsed.output.thread.id;
 };
 
 type OpenedThread = {
@@ -319,8 +412,13 @@ const startThread = async (
   continuation: HarnessContinuation,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
   const started = await client.request("thread/start", params);
-  const threadId = Result.isOk(started) ? threadIdOf(started.value) : null;
+  const threadId = Result.isOk(started)
+    ? threadIdOf(started.value, params)
+    : null;
   if (threadId === null) {
+    if (params.permissions !== undefined) {
+      return Result.err(profileUnavailable());
+    }
     return Result.err(
       new HarnessStartError({
         reason: "start_rejected",
@@ -395,8 +493,11 @@ const reopenThread = async (
     }
   }
   if (Result.isOk(reopened)) {
-    const reopenedId = threadIdOf(reopened.value);
+    const reopenedId = threadIdOf(reopened.value, params);
     if (reopenedId === null) {
+      if (params.permissions !== undefined) {
+        return Result.err(profileUnavailable());
+      }
       return Result.err(
         new HarnessStartError({
           reason: "protocol_violation",
@@ -444,7 +545,11 @@ export const openThread = async (
   if (Result.isError(disabledSkills)) {
     return disabledSkills;
   }
-  const params = threadParams(input, disabledSkills.value);
+  const settings = threadParams(input, disabledSkills.value);
+  if (Result.isError(settings)) {
+    return Result.err(settings.error);
+  }
+  const params = settings.value;
   const { continuation } = input;
   switch (continuation.type) {
     case "fresh":

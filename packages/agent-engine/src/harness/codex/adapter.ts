@@ -56,6 +56,7 @@ import {
   isCodexApprovalMode,
   openCompletionThread,
   openThread,
+  unsupportedProfilePath,
 } from "./thread";
 import { type CodexCapacityRetry, CodexTurnSession } from "./turn";
 
@@ -160,6 +161,8 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
  * completions off.
  */
 const CODEX_COMPLETION_RANGE = ">=0.172.0";
+// Named thread permissions and activePermissionProfile require this protocol.
+const CODEX_PROFILE_RANGE = ">=0.177.0";
 
 /** Codex takes images as input; a PDF stays a path the agent opens. */
 const CODEX_INPUT_FILE_TYPES = [
@@ -606,6 +609,17 @@ const continueTurn = async (
   // The approval mode is fixed with the thread, and an effort left unset
   // would keep the last turn's: either needs a new process.
   const ran = appServer.settings;
+  if (ran && ran.fileScope !== fileScope(input)) {
+    await settlesWithin(appServer.stop(client), options.gracePeriodMs);
+    await client.kill();
+    return Result.err(
+      new HarnessStartError({
+        reason: "sandbox_unavailable",
+        message:
+          "The local session's file access changed. Start a new session.",
+      }),
+    );
+  }
   if (
     ran === null ||
     ran.approvals !== input.policy.approvals ||
@@ -649,7 +663,20 @@ const continueTurn = async (
   return begun;
 };
 
+// The holder checks native session identity. Desktop's threadId changes
+// from the first run id to the native session id on the next turn.
+const fileScope = (input: HarnessTurnInput) =>
+  JSON.stringify([
+    input.workspaceDir,
+    input.cacheDir,
+    input.unreadablePaths,
+    input.toolPath,
+    input.skillFolders,
+    input.policy.network,
+  ]);
+
 const settingsOf = (input: HarnessTurnInput): CodexProcessSettings => ({
+  fileScope: fileScope(input),
   model: input.model,
   effort: input.reasoningEffort,
   approvals: input.policy.approvals,
@@ -672,6 +699,16 @@ const startTurn = async (
   // (`network_policy`), so a limited turn fails before Codex starts.
   if (limitsNetwork(input.policy)) {
     return Result.err(networkPolicyRefusal("Codex"));
+  }
+  // Reject unrepresentable read limits before starting or reusing a process.
+  if (input.unreadablePaths.some(unsupportedProfilePath)) {
+    return Result.err(
+      new HarnessStartError({
+        reason: "sandbox_unavailable",
+        message:
+          "Codex cannot keep this run's commands out of other chats' folders, the app's data and your credential stores, so it cannot run here.",
+      }),
+    );
   }
   if (input.continuation.type === "live") {
     return continueTurn(options, input, input.continuation.session);
@@ -763,6 +800,18 @@ const startProcessTurn = async (
               message: "The harness is not signed in.",
             },
       ),
+    );
+  }
+  const { version } = connected.value;
+  if (
+    input.unreadablePaths.length > 0 &&
+    (!version || !Bun.semver.satisfies(version, CODEX_PROFILE_RANGE))
+  ) {
+    return fail(
+      new HarnessStartError({
+        reason: "sandbox_unavailable",
+        message: "Update Codex to use file permissions for local runs.",
+      }),
     );
   }
   const opened = await openThread(client, input);

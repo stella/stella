@@ -3169,7 +3169,28 @@ jobs:
       - name: Install pinned harness CLIs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest' && (steps.affected.outputs.flag == '' || contains(needs.ci-plan.outputs.test_scope, '@stll/agent-engine')) }}
         timeout-minutes: 5
-        run: bash scripts/ci-harness-clis.sh "$RUNNER_TEMP/harness-clis"
+        run: |
+          # The standalone Linux binary uses the system sandbox helper.
+          if ! command -v bwrap >/dev/null; then
+            bash scripts/retry.sh sudo apt-get update
+            bash scripts/retry.sh sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          bwrap --version
+          # Ubuntu 24.04 restricts user namespaces. Allow just the packaged
+          # helper on this ephemeral runner to create its isolated network.
+          check_sandbox() {
+            /usr/bin/bwrap --unshare-user --unshare-net --ro-bind / / -- /usr/bin/true
+          }
+          if ! check_sandbox; then
+            sudo apparmor_parser --add <<'PROFILE'
+          abi <abi/4.0>,
+          profile stella-ci-bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            check_sandbox
+          fi
+          bash scripts/ci-harness-clis.sh "$RUNNER_TEMP/harness-clis"
 
       # The API test runner sizes its parallel lanes from the runner's cores
       # and memory (apps/api/scripts/test-lanes.ts); print what it sees.
