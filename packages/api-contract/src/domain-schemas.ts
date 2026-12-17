@@ -17,16 +17,6 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
  * `v.maxValue` literals.
  */
 
-/** A decimal destination port. Zero is reserved for dynamic binding. */
-export const destinationPortSchema = v.pipe(
-  v.string(),
-  v.digits(),
-  v.toNumber(),
-  v.integer(),
-  v.minValue(1),
-  v.maxValue(65_535),
-);
-
 export const CONFIRMATION_OTP_LENGTH = 6;
 export const confirmationOtpSchema = v.pipe(
   v.string(),

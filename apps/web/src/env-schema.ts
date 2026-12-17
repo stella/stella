@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-import { destinationPortSchema } from "@stll/api-contract/domain-schemas";
+import { destinationPortSchema } from "@stll/api-contract/destination-port";
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 
 const featureFlagSchema = v.optional(

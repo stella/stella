@@ -2,7 +2,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
-import { destinationPortSchema } from "@stll/api-contract/domain-schemas";
+import { destinationPortSchema } from "@stll/api-contract/destination-port";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
