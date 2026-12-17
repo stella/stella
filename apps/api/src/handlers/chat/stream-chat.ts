@@ -5991,24 +5991,22 @@ const restoreSnapshotToolArguments = ({
   restoreString: (text: string) => string;
   toolName: string;
 }): string => {
-  const visibleArguments = restoreString(argumentsText);
-  if (options.resolveAssistantToolInputRefs === undefined) {
-    return visibleArguments;
-  }
-
-  const parsed = Result.try((): unknown => JSON.parse(visibleArguments));
+  // Restore decoded strings so quotes and backslashes in a name stay data.
+  const parsed = Result.try((): unknown => JSON.parse(argumentsText));
   if (Result.isError(parsed)) {
-    return visibleArguments;
+    return restoreString(argumentsText);
   }
-  const declared = options.resolveAssistantToolInputRefs({
+  const resolved = transformToolCallInput({
+    boundary: options.boundary,
     input: parsed.value,
+    resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
+    resolveAssistantValueRefs: options.resolveAssistantValueRefs,
     toolName,
   });
-  const resolved = options.resolveAssistantValueRefs?.(declared) ?? declared;
   const serialized = Result.try(() => JSON.stringify(resolved));
   return Result.isOk(serialized) && typeof serialized.value === "string"
     ? serialized.value
-    : visibleArguments;
+    : restoreString(argumentsText);
 };
 
 /**
@@ -6039,19 +6037,12 @@ const restoreSnapshotMessages = <T extends object>(
     }
     const role = message["role"];
     const content = message["content"];
-    const toolCalls = message["toolCalls"];
-    if (Array.isArray(toolCalls)) {
-      for (const toolCall of toolCalls) {
-        if (!isRecord(toolCall) || !isRecord(toolCall["function"])) {
-          continue;
-        }
-        const toolCallId = toolCall["id"];
-        const toolName = toolCall["function"]["name"];
-        if (typeof toolCallId === "string" && typeof toolName === "string") {
-          options.toolNamesByCallId.set(toolCallId, toolName);
-        }
-      }
-    }
+    restoreSnapshotToolCalls({
+      toolCalls: message["toolCalls"],
+      options,
+      restoreString,
+      restoreValue,
+    });
     if (role === "activity") {
       message["content"] = restoreValue(content);
     } else if (role === "user" && Array.isArray(content)) {
@@ -6090,27 +6081,6 @@ const restoreSnapshotMessages = <T extends object>(
       restoreRecordProperty(message, "error", restoreValue);
     }
 
-    if (Array.isArray(toolCalls)) {
-      for (const toolCall of toolCalls) {
-        if (!isRecord(toolCall) || !isRecord(toolCall["function"])) {
-          continue;
-        }
-        const toolFunction = toolCall["function"];
-        const argumentsText = toolFunction["arguments"];
-        const toolName = toolFunction["name"];
-        if (typeof argumentsText === "string" && typeof toolName === "string") {
-          toolFunction["arguments"] = restoreSnapshotToolArguments({
-            argumentsText,
-            options,
-            restoreString,
-            toolName,
-          });
-        } else {
-          restoreRecordProperty(toolFunction, "arguments", restoreValue);
-        }
-      }
-    }
-
     // The response's UI parts (`processPersistenceSnapshot`), which the client
     // takes in place of `content` and `toolCalls`.
     const parts = message["parts"];
@@ -6130,6 +6100,38 @@ type RestoreSnapshotPartContext = {
   part: Record<string, unknown>;
   restoreString: (text: string) => string;
   restoreValue: (value: unknown) => unknown;
+};
+
+const restoreSnapshotToolCalls = ({
+  toolCalls,
+  options,
+  restoreString,
+  restoreValue,
+}: Omit<RestoreSnapshotPartContext, "part"> & { toolCalls: unknown }): void => {
+  if (!Array.isArray(toolCalls)) {
+    return;
+  }
+  for (const call of toolCalls) {
+    if (!isRecord(call) || !isRecord(call["function"])) {
+      continue;
+    }
+    const fn = call["function"];
+    const toolName = fn["name"];
+    if (typeof call["id"] === "string" && typeof toolName === "string") {
+      options.toolNamesByCallId.set(call["id"], toolName);
+    }
+    const argumentsText = fn["arguments"];
+    if (typeof argumentsText === "string" && typeof toolName === "string") {
+      fn["arguments"] = restoreSnapshotToolArguments({
+        argumentsText,
+        options,
+        restoreString,
+        toolName,
+      });
+    } else {
+      restoreRecordProperty(fn, "arguments", restoreValue);
+    }
+  }
 };
 
 const keepSnapshotPart = (): void => undefined;
@@ -6228,10 +6230,11 @@ const restoreSnapshotPart = ({
     return;
   }
   const type = part["type"];
-  if (!isSnapshotPartType(type)) {
-    return panic(`A snapshot carries an unknown part kind: ${String(type)}`);
+  if (isSnapshotPartType(type)) {
+    SNAPSHOT_PART_RESTORERS[type]({ ...context, part });
+    return;
   }
-  SNAPSHOT_PART_RESTORERS[type]({ ...context, part });
+  panic(`A snapshot carries an unknown part kind: ${String(type)}`);
 };
 
 /** Restore interrupt display/application payloads without touching correlation
