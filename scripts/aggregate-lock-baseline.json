@@ -3027,6 +3027,12 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
+    "fingerprint": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
+    "count": 1,
+    "reason": "The backfill opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
     "fingerprint": "5a6ad1d58dfdccc3d88746cb556d1e0ce2061ead2958a1437a128ced6c871a2a",
     "count": 1,
     "reason": "lock table in apps/api/src/scripts/better-auth-17-backfill.logic.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -3054,12 +3060,6 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
-    "fingerprint": "bdf6f156988cf8e719636d86ee56d8f3ddf50eaba446301b8ca8eff1b13a32ef",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/scripts/better-auth-17-backfill.logic.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
     "fingerprint": "d6189172e7084d0c9694a986710fbb8b76456df2c68e062f5a27f1022b940293",
     "count": 1,
     "reason": "for update in apps/api/src/scripts/better-auth-17-backfill.logic.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -3074,9 +3074,9 @@
   },
   {
     "file": "apps/api/src/scripts/better-auth-17-backfill.ts",
-    "fingerprint": "7796b4fb382f2e8e4130dc97867162fe71f2aef5060d23da16651bb1bae65a91",
+    "fingerprint": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/scripts/better-auth-17-backfill.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
+    "reason": "The backfill command opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
   },
   {
     "file": "apps/api/src/scripts/better-auth-microsoft-identity-map.ts",

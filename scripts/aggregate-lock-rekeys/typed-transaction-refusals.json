@@ -1,0 +1,14 @@
+[
+  {
+    "file": "apps/api/src/scripts/better-auth-17-backfill.logic.ts",
+    "from": "bdf6f156988cf8e719636d86ee56d8f3ddf50eaba446301b8ca8eff1b13a32ef",
+    "to": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
+    "reason": "The backfill opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/scripts/better-auth-17-backfill.ts",
+    "from": "7796b4fb382f2e8e4130dc97867162fe71f2aef5060d23da16651bb1bae65a91",
+    "to": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
+    "reason": "The backfill command opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
+  }
+]
