@@ -355,6 +355,7 @@ test("a writer called by a quoted or qualified name is a write, and an unknown v
     placeCalledFunctions(
       "SELECT nextval('fixture_seq'), lower($1), count(*) FROM fixture",
       catalog,
+      "shared",
     ),
   ).not.toThrow();
   // Keywords, a column list and VALUES are no functions.
@@ -362,37 +363,67 @@ test("a writer called by a quoted or qualified name is a write, and an unknown v
     placeCalledFunctions(
       "INSERT INTO fixture (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
       catalog,
+      "shared",
     ),
   ).not.toThrow();
-  expect(() => placeCalledFunctions(quoted, catalog)).not.toThrow();
-  // Shared advisory locks change no row: the coverage refresh and the
-  // projection fence take them inside measured reads.
-  // So do the maintenance lane's session locks the provision-state backfill
-  // takes, and the coverage refresh's pending-count read.
+  expect(() => placeCalledFunctions(quoted, catalog, "shared")).not.toThrow();
+  // Transaction advisory locks change no row and end with the measuring
+  // transaction: the coverage refresh and the projection fence take them
+  // inside measured reads. So does the coverage refresh's pending-count read,
+  // and a notification only a commit would send.
   const locks: FunctionCatalog = new Map([
     ["pg_try_advisory_xact_lock_shared", { volatile: true }],
     ["lock_corpus_projection_mutations_shared", { volatile: true }],
-    ["pg_try_advisory_lock_shared", { volatile: true }],
-    ["pg_advisory_unlock_shared", { volatile: true }],
+    ["pg_notify", { volatile: true }],
     ["read_case_law_provision_pending", { volatile: true }],
+    ["pg_try_advisory_lock_shared", { volatile: true }],
+    ["pg_advisory_unlock", { volatile: true }],
+    ["pg_advisory_unlock_shared", { volatile: true }],
   ]);
   for (const statement of [
     "SELECT pg_try_advisory_xact_lock_shared($1, $2)",
     "SELECT public.lock_corpus_projection_mutations_shared()",
-    "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
-    "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+    "SELECT count(pg_notify($1, ''))",
     "SELECT availability FROM read_case_law_provision_pending($1, $2, $3)",
   ]) {
-    expect(() => placeCalledFunctions(statement, locks)).not.toThrow();
+    expect(() =>
+      placeCalledFunctions(statement, locks, "shared"),
+    ).not.toThrow();
+  }
+  // A session lock outlives the sample that took it, so only a session ended
+  // after the run may take or leave one: the maintenance lane's locks the
+  // provision-state backfill takes.
+  for (const [statement, functions] of [
+    [
+      "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+      "pg_try_advisory_lock_shared",
+    ],
+    [
+      "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+      "pg_advisory_unlock_shared",
+    ],
+    [
+      "SELECT pg_advisory_unlock($1, $2) AS released, (SELECT count(pg_notify($3, '')))",
+      "pg_advisory_unlock",
+    ],
+  ] as const) {
+    expect(() => placeCalledFunctions(statement, locks, "shared")).toThrow(
+      `session advisory locks on a session that outlives the measurement: ${functions}`,
+    );
+    expect(() =>
+      placeCalledFunctions(statement, locks, "dedicated"),
+    ).not.toThrow();
   }
   for (const statement of [
     "SELECT refresh_counts($1)",
     `SELECT "refresh_counts"($1)`,
     "SELECT public.refresh_counts($1)",
   ]) {
-    expect(() => placeCalledFunctions(statement, catalog)).toThrow(
-      "volatile functions the measurement cannot place: refresh_counts",
-    );
+    for (const session of ["shared", "dedicated"] as const) {
+      expect(() => placeCalledFunctions(statement, catalog, session)).toThrow(
+        "volatile functions the measurement cannot place: refresh_counts",
+      );
+    }
   }
 });
 

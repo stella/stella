@@ -5,6 +5,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import type { TransactionOf } from "@/api/db/scoped";
+import { forceClosePool } from "@/api/db/sql-close";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   QUERY_PERF_WRITING_FUNCTIONS,
@@ -18,7 +19,10 @@ import {
   explainAsStella,
   type ExplainPlanDocument,
 } from "@/api/tests/explain-as-stella";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import type {
+  GatedTestClientScope,
+  GatedTestDb,
+} from "@/api/tests/gated-test-database";
 import {
   scanOccurrences,
   withoutAuthorizationSubplans,
@@ -32,6 +36,7 @@ import type { seedQueryPerf } from "./seed";
 import {
   applyPlannerSettings,
   assertPlannerSettings,
+  QUERY_PERF_CONNECTION_SETTINGS,
   QUERY_PERF_JIT,
 } from "./settings";
 import { transactionRowsTouched } from "./work-meter";
@@ -527,16 +532,11 @@ const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set([
   // 20260901060000_concurrent_corpus_projection_revision_fence).
   "lock_corpus_projection_mutations_shared",
   "nextval",
-  // The case-law maintenance lane (lib/db/aggregate-lock.ts) takes, leaves
-  // and announces session advisory locks; none of them changes a row.
-  "pg_advisory_unlock",
-  "pg_advisory_unlock_all",
-  "pg_advisory_unlock_shared",
   "pg_advisory_xact_lock",
   "pg_advisory_xact_lock_shared",
+  // Queues a notification that only a commit sends; the case-law maintenance
+  // lane (lib/db/aggregate-lock.ts) announces a release with it.
   "pg_notify",
-  "pg_try_advisory_lock",
-  "pg_try_advisory_lock_shared",
   "pg_try_advisory_xact_lock",
   "pg_try_advisory_xact_lock_shared",
   "random",
@@ -551,9 +551,62 @@ const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Session advisory lock functions. What they take outlives a savepoint or
+ * transaction rollback and stacks with each call, so every rolled-back sample
+ * leaves one more hold on its session. A measured statement may call them
+ * only on a session opened for its run and ended after it
+ * (`withDedicatedMeasurementSession`).
+ */
+const QUERY_PERF_SESSION_LOCK_FUNCTIONS: ReadonlySet<string> = new Set([
+  "pg_advisory_lock",
+  "pg_advisory_lock_shared",
+  "pg_advisory_unlock",
+  "pg_advisory_unlock_all",
+  "pg_advisory_unlock_shared",
+  "pg_try_advisory_lock",
+  "pg_try_advisory_lock_shared",
+]);
+
+/**
+ * The session a measured statement runs on: `shared` outlives the
+ * measurement, `dedicated` is ended after the run with every lock it holds.
+ */
+export type MeasurementSessionKind = "shared" | "dedicated";
+
+/** A session opened for one measured run and ended after it. */
+export type DedicatedMeasurementSession = {
+  readonly database: GatedTestDb;
+  readonly kind: "dedicated";
+};
+
+/**
+ * Run `run` on a session of its own and end that session after it: the
+ * session locks its samples took are left and the session closed, so the
+ * next run's session never meets them.
+ */
+export const withDedicatedMeasurementSession = async <T>(
+  openClient: GatedTestClientScope["openClient"],
+  run: (session: DedicatedMeasurementSession) => Promise<T>,
+) => {
+  const { db, sql: client } = openClient({
+    connection: QUERY_PERF_CONNECTION_SETTINGS,
+  });
+  try {
+    const value = await run({ database: db, kind: "dedicated" });
+    // A closed session's locks end only once its backend exits; leave them
+    // here so the next session cannot race that exit.
+    await db.execute(sql`SELECT pg_catalog.pg_advisory_unlock_all()`);
+    return value;
+  } finally {
+    await forceClosePool(client);
+  }
+};
+
+/**
  * Place every function a statement calls: a registered writer may write; a
  * stable or immutable one cannot (PostgreSQL runs SQL and PL/pgSQL functions
- * so labeled read-only); a listed volatile one changes no row; a name no
+ * so labeled read-only); a listed volatile one changes no row; a session lock
+ * function changes no row but only a dedicated session may run it; a name no
  * function has is not a call. Anything else is refused, so a writer the
  * measurement does not know cannot pass as a read and escape the write
  * checks.
@@ -561,12 +614,25 @@ const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set([
 export const placeCalledFunctions = (
   statement: string,
   catalog: FunctionCatalog,
+  session: MeasurementSessionKind,
 ) => {
-  const unplaced = [...new Set(calledFunctions(statement))].filter(
+  const volatile = [...new Set(calledFunctions(statement))].filter(
     (name) =>
       !QUERY_PERF_WRITING_FUNCTIONS.has(name) &&
       catalog.get(name)?.volatile === true &&
       !QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS.has(name),
+  );
+  const sessionLocks = volatile.filter((name) =>
+    QUERY_PERF_SESSION_LOCK_FUNCTIONS.has(name),
+  );
+  if (session === "shared" && sessionLocks.length > 0) {
+    panic(
+      `A measured statement takes or leaves session advisory locks on a session that outlives the measurement: ${sessionLocks.join(", ")}. A rolled-back sample keeps such a lock; measure the run through withDedicatedMeasurementSession`,
+      statement.slice(0, 160),
+    );
+  }
+  const unplaced = volatile.filter(
+    (name) => !QUERY_PERF_SESSION_LOCK_FUNCTIONS.has(name),
   );
   if (unplaced.length > 0) {
     panic(
@@ -634,8 +700,9 @@ export const explainOwnerStatementWork = async (
   tx: TransactionOf<GatedTestDb>,
   query: SQLWrapper,
   text: string,
+  session: MeasurementSessionKind = "shared",
 ) => {
-  placeCalledFunctions(text, await loadFunctionCatalog(tx));
+  placeCalledFunctions(text, await loadFunctionCatalog(tx), session);
   if (!mayWriteStatement(text)) {
     return { plan: await explainOwnerStatement(tx, query), rowsTouched: 0 };
   }

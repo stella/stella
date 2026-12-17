@@ -31,9 +31,11 @@ import { createQueryPerfDeadline } from "./deadline";
 import { dropRetainedQueryPerfFixture, withQueryPerfFixture } from "./fixture";
 import {
   explainOwnerStatementWork,
+  type MeasurementSessionKind,
   metricsFromPlan,
   scaleViolations,
   scheduledJobBudgetProblems,
+  withDedicatedMeasurementSession,
 } from "./measurement";
 import { migratedTemplateOf, queryPerfDatabaseName } from "./profiles";
 import { withQueryPerfRollback } from "./rollback";
@@ -477,4 +479,68 @@ describe.skipIf(!enabled)("scheduled job clones (postgres)", () => {
       });
     }
   }, 270_000); // timeout: the seeded template and three clones of it run inside the test's own 240-second deadline.
+});
+
+describe.skipIf(!enabled)("measurement session locks (postgres)", () => {
+  const takeText =
+    "SELECT pg_try_advisory_lock(hashtext('query-perf sampled session lock'), 1) AS granted";
+  const take = sql.raw(takeText);
+  const leave = sql`SELECT pg_advisory_unlock(hashtext('query-perf sampled session lock'), 1)`;
+  const leaveAll = sql`SELECT pg_catalog.pg_advisory_unlock_all()`;
+
+  test("a session lock rolled-back samples took ends only with their session", async () => {
+    await withGatedTestClients(
+      process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
+      async ({ openClient }) => {
+        const { db: other } = openClient();
+        const { db: pooled } = openClient();
+        const grantedToOther = async () =>
+          executedRows(await other.execute(take)).at(0);
+        const sample = async (
+          database: Pick<GatedTestDb, "transaction">,
+          session: MeasurementSessionKind,
+        ) =>
+          await withQueryPerfRollback(
+            database,
+            async (tx) =>
+              await explainOwnerStatementWork(tx, take, takeText, session),
+          );
+
+        // The defect: two samples roll back and the run leaves its lock once,
+        // yet the session still holds it, so the next run's session cannot
+        // take it.
+        for (let index = 0; index < 2; index += 1) {
+          // db-await-in-loop: the samples run one after another on one session.
+          await withQueryPerfRollback(
+            pooled,
+            async (tx) => await tx.execute(sql`EXPLAIN (ANALYZE) ${take}`),
+          );
+        }
+        await pooled.execute(leave);
+        expect(await grantedToOther()).toEqual({ granted: false });
+        await pooled.execute(leaveAll);
+        expect(await grantedToOther()).toEqual({ granted: true });
+        await other.execute(leaveAll);
+
+        // A session that outlives the measurement may not take one.
+        expect(await rejectionOf(sample(pooled, "shared"))).toMatchObject({
+          message: expect.stringContaining(
+            "session advisory locks on a session that outlives the measurement: pg_try_advisory_lock",
+          ),
+        });
+
+        // A dedicated session may: it holds what its samples took until it
+        // ends, and ending it leaves every lock.
+        await withDedicatedMeasurementSession(openClient, async (session) => {
+          for (let index = 0; index < 2; index += 1) {
+            // db-await-in-loop: the samples run one after another on one session.
+            await sample(session.database, session.kind);
+          }
+          expect(await grantedToOther()).toEqual({ granted: false });
+        });
+        expect(await grantedToOther()).toEqual({ granted: true });
+        await other.execute(leaveAll);
+      },
+    );
+  });
 });
