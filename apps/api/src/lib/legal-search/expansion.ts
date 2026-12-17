@@ -48,9 +48,7 @@ import {
   corpusFreeTextClause,
   type CorpusTermExpander,
 } from "@/api/lib/legal-search/corpus-query";
-import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import type { QueryExpansionMode } from "@/api/lib/legal-search/query-expansion-mode";
-import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
 import { logger } from "@/api/lib/observability/logger";
 import { readCorpusS3BytesBounded } from "@/api/lib/s3";
@@ -134,9 +132,9 @@ const MIN_FORM_COMMON_PREFIX = 3;
 /**
  * Wall-clock bound on resolving a dictionary, pointer read and payload read
  * together. One deadline for the whole operation, not one per object: two
- * sequential 30s bounds would let a stalled payload read keep the first search
- * after startup waiting for a minute, including a `shadow` request that goes
- * on to execute the unexpanded query anyway.
+ * sequential 30s bounds would hold a fresh replica's `/started` for a minute
+ * behind one stalled payload read. Every read is the process's own (the
+ * startup warm-up and the background recheck); no search waits on one.
  */
 const DICTIONARY_RESOLVE_TIMEOUT_MS = 30_000;
 
@@ -363,6 +361,30 @@ const settleDictionaryLoad = (
 };
 
 /**
+ * Read a language's pointer as the process, under the resolve bound, and keep
+ * what it settled on. The caller marks the language in `rechecking` before
+ * it hands this to `detached`, which may start it later, so a due recheck in
+ * between does not start a second read beside it.
+ */
+const readDictionaryAsProcess = async (
+  language: MorphologyLanguage,
+): Promise<void> => {
+  try {
+    settleDictionaryLoad(
+      language,
+      await loadDictionary(
+        language,
+        AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
+      ),
+    );
+  } finally {
+    // `finally`, not a trailing statement: a leaked marker would pin the
+    // language to its stale payload for the life of the process.
+    rechecking.delete(language);
+  }
+};
+
+/**
  * Read a language's pointer in the background when it is due: a loaded
  * dictionary on the slow cycle, one with nothing to serve on the fast one, so
  * neither a rebuild, a rollback, an outage nor a recovery needs a deploy. The
@@ -375,58 +397,54 @@ const recheckWhenDue = (language: MorphologyLanguage): void => {
   }
   rechecking.add(language);
   detached(async () => {
-    try {
-      settleDictionaryLoad(
-        language,
-        await loadDictionary(
-          language,
-          AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
-        ),
-      );
-    } finally {
-      // `finally`, not a trailing statement: a leaked marker would pin the
-      // language to its stale payload for the life of the process.
-      rechecking.delete(language);
-    }
+    await readDictionaryAsProcess(language);
   }, "legal-search.expansion-dictionary-refresh");
-};
-
-/**
- * A cold load's deadline: the resolve bound, cut to what the caller's
- * request has left and ended with its signal.
- */
-const callerDictionaryDeadline = (): AbortSignal => {
-  const bound = AbortSignal.timeout(
-    requestBoundedTimeoutMs(DICTIONARY_RESOLVE_TIMEOUT_MS),
-  );
-  const request = getPublicReadSignal();
-  return request === undefined ? bound : AbortSignal.any([bound, request]);
-};
-
-/**
- * A language's dictionary for one caller. A resident payload answers at once
- * and is rechecked behind the request. With nothing resident the caller
- * loads it itself under its own deadline: it never waits on another caller's
- * read, and a load that fails is not kept, so the next caller reads again.
- */
-const dictionaryFor = async (
-  language: MorphologyLanguage,
-): Promise<DictionaryLoad> => {
-  const resident = lastLoaded.get(language);
-  if (resident !== undefined) {
-    recheckWhenDue(language);
-    return { ...resident, status: "loaded" };
-  }
-  return settleDictionaryLoad(
-    language,
-    await loadDictionary(language, callerDictionaryDeadline()),
-  );
 };
 
 /** The languages a deployment can expand, for the shadow-mode invariant. */
 export const PUBLISHED_EXPANSION_LANGUAGES = MORPHOLOGY_LANGUAGES.filter(
   (language) => EXPANSION_DICTIONARY[language] === "published",
 );
+
+/**
+ * Where the process's startup read of the published dictionaries stands.
+ * `not_started` is a process that never starts it: a worker, a test, or a
+ * deployment with expansion `off`.
+ */
+export type ExpansionWarmupState = "not_started" | "warming" | "settled";
+
+let warmupState: ExpansionWarmupState = "not_started";
+
+export const expansionWarmupState = (): ExpansionWarmupState => warmupState;
+
+/**
+ * Read every published dictionary once, as the process, when the API starts.
+ *
+ * A search never loads a dictionary: on a fresh replica every concurrent
+ * search would otherwise start or await the same multi-megabyte read. `/started`
+ * holds traffic while this runs; each read is under the resolve bound, so it
+ * settles loaded or unavailable within that bound, and an unavailable one is
+ * retried by the background recheck on its fast cycle. A search that still
+ * comes first answers unexpanded and says so (`dictionary_warming`).
+ */
+export const startExpansionWarmup = (mode: QueryExpansionMode): void => {
+  if (mode === "off" || warmupState !== "not_started") {
+    return;
+  }
+  warmupState = "warming";
+  for (const language of PUBLISHED_EXPANSION_LANGUAGES) {
+    rechecking.add(language);
+  }
+  detached(async () => {
+    try {
+      await Promise.all(
+        PUBLISHED_EXPANSION_LANGUAGES.map(readDictionaryAsProcess),
+      );
+    } finally {
+      warmupState = "settled";
+    }
+  }, "legal-search.expansion-dictionary-warmup");
+};
 
 /**
  * What resolving one language's dictionary answered. `stale` is a payload
@@ -438,15 +456,26 @@ export type ExpansionDictionaryProbe =
   | { status: "unavailable" };
 
 /**
- * Resolve a language's dictionary as a cold request would, and say what came
- * back. Shadow mode never waits for a cold load, so a dictionary that cannot
- * be read turns every shadow record into `no_dictionary` and the rollout
- * measures nothing while looking healthy; this lets an invariant ask directly.
+ * Resolve a language's dictionary and say what came back: the resident one,
+ * or a read under the resolve bound when nothing is resident. No search loads
+ * a dictionary, so one that cannot be read turns every search record into
+ * `no_dictionary` and the rollout measures nothing while looking healthy;
+ * this lets an invariant ask directly.
  */
 export const probeExpansionDictionary = async (
   language: MorphologyLanguage,
 ): Promise<ExpansionDictionaryProbe> => {
-  const dictionary = await dictionaryFor(language);
+  const resident = lastLoaded.get(language);
+  const dictionary =
+    resident === undefined
+      ? settleDictionaryLoad(
+          language,
+          await loadDictionary(
+            language,
+            AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
+          ),
+        )
+      : ({ ...resident, status: "loaded" } as const);
   switch (dictionary.status) {
     case "unavailable":
       return { status: "unavailable" };
@@ -480,7 +509,7 @@ const commonPrefixLength = (left: string, right: string): number => {
  * The extra forms one typed term contributes, given a dictionary.
  *
  * Exported for tests and for the offline coherence report; the request path
- * reaches it through `corpusTermExpander`. Rejects, in order: anything that is
+ * reaches it through `residentExpander`. Rejects, in order: anything that is
  * not a bare word (digits, identifiers, and every citation fragment the
  * tokenizer can produce fail this), anything shorter than the floor, a term
  * with no bucket, and any form that does not share a prefix with what the
@@ -521,60 +550,52 @@ export const expandTermWith = (
   return extras;
 };
 
-type ResolvedExpander = {
-  /** Which payload answered, so telemetry can show replicas converging. */
-  contentHash: string;
-  expand: CorpusTermExpander;
-};
+/** Why a request found no dictionary to expand with. */
+type ExpanderMiss =
+  "dictionary_warming" | "no_dictionary" | "unsupported_jurisdiction";
+
+type ResidentExpander =
+  | {
+      status: "resident";
+      /** Which payload answered, so telemetry can show replicas converging. */
+      contentHash: string;
+      expand: CorpusTermExpander;
+    }
+  | { status: "missing"; reach: ExpanderMiss };
 
 /**
- * Whether a caller may wait for a cold dictionary.
+ * The resident expander for a request's language, never a read: a request
+ * answers with what the process holds. A resident payload due for its
+ * recheck is read again behind the request. With nothing resident the miss
+ * says why: the startup read or its retry has not landed yet
+ * (`dictionary_warming`), the latest read found nothing (`no_dictionary`), or
+ * the jurisdiction has no dictionary at all.
  *
- * `on` must: the query it returns depends on the dictionary, so there is
- * nothing to serve until the read finishes. `shadow` must not: it executes the
- * unexpanded query whatever happens, so waiting on object storage would add
- * that latency to a search purely to observe it — and on a cold replica with a
- * slow store that is the full resolve deadline, paid by every request that
- * loads it. An observational mode that can slow the request path is not one
- * anybody can safely leave on.
+ * Distinguishing "not loaded yet" from "would not load" matters to the rollout:
+ * the first is a cold replica that will be answering normally in a moment, the
+ * second is an operational problem.
  */
-type ExpanderAvailability = "await_cold_load" | "resident_only";
-
-/**
- * The expander for a request, or null when this request expands nothing.
- * Null covers an unscoped or unsupported jurisdiction, an unavailable
- * dictionary, and (under `resident_only`) one not yet in memory, so the caller
- * has one branch rather than a mode matrix.
- */
-const corpusTermExpander = async (
-  country: string | undefined,
-  availability: ExpanderAvailability,
-): Promise<ResolvedExpander | null> => {
-  const language = expansionLanguageForJurisdiction(country);
+const residentExpander = (
+  language: MorphologyLanguage | null,
+): ResidentExpander => {
   if (language === null) {
-    return null;
+    return { status: "missing", reach: "unsupported_jurisdiction" };
   }
-  if (availability === "resident_only" && !lastLoaded.has(language)) {
-    // Warm it for the requests after this one, off the request path.
-    recheckWhenDue(language);
-    return null;
+  recheckWhenDue(language);
+  const resident = lastLoaded.get(language);
+  if (resident === undefined) {
+    return {
+      status: "missing",
+      reach: resolvedUnavailable.has(language)
+        ? "no_dictionary"
+        : "dictionary_warming",
+    };
   }
-  const dictionary = await dictionaryFor(language);
-  switch (dictionary.status) {
-    case "unavailable": {
-      return null;
-    }
-    case "loaded": {
-      return {
-        contentHash: dictionary.contentHash,
-        expand: (term) => expandTermWith(dictionary.entries, term),
-      };
-    }
-    default: {
-      dictionary satisfies never;
-      return panic(`Unhandled dictionary: ${String(dictionary)}`);
-    }
-  }
+  return {
+    status: "resident",
+    contentHash: resident.contentHash,
+    expand: (term) => expandTermWith(resident.entries, term),
+  };
 };
 
 type ShadowExpansionLog = {
@@ -695,23 +716,6 @@ const freeTextLeaves = (text: string, expand?: CorpusTermExpander): number => {
   return clause === null ? 0 : countLeaves(clause);
 };
 
-/**
- * Why a request that routed to a supported language still got no expander.
- * Distinguishing "not loaded yet" from "would not load" matters to the rollout:
- * the first is a cold replica that will be answering normally in a moment, the
- * second is an operational problem.
- */
-const expanderMissReach = (
-  language: MorphologyLanguage | null,
-): "dictionary_warming" | "no_dictionary" | "unsupported_jurisdiction" => {
-  if (language === null) {
-    return "unsupported_jurisdiction";
-  }
-  return resolvedUnavailable.has(language)
-    ? "no_dictionary"
-    : "dictionary_warming";
-};
-
 type ResolveExpandedQueryOptions = {
   /** Assemble the clause, with the expander when one is supplied. */
   build: (expand?: CorpusTermExpander) => string | null;
@@ -731,15 +735,54 @@ type ResolveExpandedQueryOptions = {
  * an empty page without querying the engine.
  */
 export type ExpandedCorpusQuery =
-  | { dictionary: ExpansionDictionaryIdentity; query: string; type: "query" }
+  | {
+      dictionary: ExpansionDictionaryIdentity;
+      expansion: CorpusQueryExpansion;
+      query: string;
+      type: "query";
+    }
   | { type: "empty" };
 
+/**
+ * Whether the query is the one the deployment's mode builds for it
+ * (`as_configured`), or an `on` query that ran unexpanded because its
+ * language's dictionary is not resident: still loading on a fresh replica, or
+ * not readable at its latest read. A search never waits for the load, so this
+ * is how its answer says it ran without expansion.
+ */
+export type CorpusQueryExpansion =
+  | { status: "as_configured" }
+  | {
+      status: "unexpanded";
+      reason: Exclude<ExpanderMiss, "unsupported_jurisdiction">;
+    };
+
+const AS_CONFIGURED = { status: "as_configured" } as const;
+
 /** The pre-expansion query, which no dictionary was applied to. */
-const unexpandedCorpusQuery = (query: string): ExpandedCorpusQuery => ({
+const unexpandedCorpusQuery = (
+  query: string,
+  expansion: CorpusQueryExpansion,
+): ExpandedCorpusQuery => ({
   dictionary: NO_EXPANSION_DICTIONARY_IDENTITY,
+  expansion,
   query,
   type: "query",
 });
+
+/** What an `on` query that found no dictionary reports. */
+const missedExpansion = (reach: ExpanderMiss): CorpusQueryExpansion => {
+  switch (reach) {
+    case "unsupported_jurisdiction":
+      return AS_CONFIGURED;
+    case "dictionary_warming":
+    case "no_dictionary":
+      return { status: "unexpanded", reason: reach };
+    default:
+      reach satisfies never;
+      return panic(`Unhandled expander miss: ${String(reach)}`);
+  }
+};
 
 type RewrittenCorpusQueryOptions = {
   baseQuery: string;
@@ -771,9 +814,10 @@ export const rewrittenCorpusQuery = ({
   expandedQuery,
 }: RewrittenCorpusQueryOptions): ExpandedCorpusQuery =>
   expandedQuery === baseQuery
-    ? unexpandedCorpusQuery(baseQuery)
+    ? unexpandedCorpusQuery(baseQuery, AS_CONFIGURED)
     : {
         dictionary: { contentHash, type: "dictionary" },
+        expansion: AS_CONFIGURED,
         query: expandedQuery,
         type: "query",
       };
@@ -790,9 +834,11 @@ export const rewrittenCorpusQuery = ({
  *
  * `off` never resolves a dictionary and returns the byte-identical
  * pre-expansion query. `shadow` builds both, records the comparison, and
- * executes the unexpanded one. `on` executes the expanded one. Every failure
- * inside resolves to the unexpanded query, so a search never depends on the
- * dictionary being reachable.
+ * executes the unexpanded one. `on` executes the expanded one. Only a resident
+ * dictionary is used, so this never waits: a dictionary not resident yet, and
+ * every failure to read one, resolve to the unexpanded query, and an `on`
+ * query says so in its `expansion`. A search never depends on the dictionary
+ * being reachable.
  *
  * A query's ranking is only comparable with another built the same way, which
  * is why every branch reports the dictionary it applied — the payload's hash
@@ -806,33 +852,27 @@ export const rewrittenCorpusQuery = ({
  * phrase keeps matching the exact surface forms the reader typed under every
  * mode.
  */
-export const resolveExpandedCorpusQuery = async ({
+export const resolveExpandedCorpusQuery = ({
   build,
   jurisdiction,
   mode,
   text,
-}: ResolveExpandedQueryOptions): Promise<ExpandedCorpusQuery> => {
+}: ResolveExpandedQueryOptions): ExpandedCorpusQuery => {
   const baseQuery = build();
   if (baseQuery === null) {
     return { type: "empty" };
   }
   if (mode === "off") {
-    return unexpandedCorpusQuery(baseQuery);
+    return unexpandedCorpusQuery(baseQuery, AS_CONFIGURED);
   }
 
   const countryScoped = jurisdiction !== undefined;
   const language = expansionLanguageForJurisdiction(jurisdiction);
-  const expand =
-    language === null
-      ? null
-      : await corpusTermExpander(
-          jurisdiction,
-          mode === "shadow" ? "resident_only" : "await_cold_load",
-        );
+  const expand = residentExpander(language);
 
   // A request that reaches no dictionary still reports, or the reach metrics
   // would only ever describe the traffic expansion already covers.
-  if (expand === null) {
+  if (expand.status === "missing") {
     if (mode === "shadow") {
       const baseLeaves = freeTextLeaves(text);
       logShadowExpansion({
@@ -841,17 +881,18 @@ export const resolveExpandedCorpusQuery = async ({
         dictionaryHash: "none",
         expandedLeaves: baseLeaves,
         language,
-        reach: expanderMissReach(language),
+        reach: expand.reach,
       });
+      return unexpandedCorpusQuery(baseQuery, AS_CONFIGURED);
     }
-    return unexpandedCorpusQuery(baseQuery);
+    return unexpandedCorpusQuery(baseQuery, missedExpansion(expand.reach));
   }
 
   // Both builds tokenize the same text, so this is null only when `baseQuery`
   // already was; returning the base query keeps the branch total anyway.
   const expandedQuery = build(expand.expand);
   if (expandedQuery === null) {
-    return unexpandedCorpusQuery(baseQuery);
+    return unexpandedCorpusQuery(baseQuery, AS_CONFIGURED);
   }
 
   switch (mode) {
@@ -877,7 +918,7 @@ export const resolveExpandedCorpusQuery = async ({
         // guards, or ran out of budget did not expand this query.
         reach: expandedLeaves > baseLeaves ? "expanded" : "dictionary_inert",
       });
-      return unexpandedCorpusQuery(baseQuery);
+      return unexpandedCorpusQuery(baseQuery, AS_CONFIGURED);
     }
     default: {
       mode satisfies never;

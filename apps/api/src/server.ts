@@ -46,6 +46,7 @@ import {
   startDatabaseLoginProbe,
 } from "@/api/lib/health/database-login-probe";
 import { markScheduledJobsReady } from "@/api/lib/health/readiness";
+import { startExpansionWarmup } from "@/api/lib/legal-search/expansion";
 import { sanctionsStartupWarmup } from "@/api/lib/lists/sanctions/public-read-owner";
 import { readWorkPoolMetrics } from "@/api/lib/load/work-admission";
 import { createMemoryPressureHandler } from "@/api/lib/memory-pressure";
@@ -290,6 +291,7 @@ const startServer = async (): Promise<void> => {
 
   // The listener stays available for liveness while /started holds traffic.
   sanctionsStartupWarmup.start();
+  startExpansionWarmup(envBase.QUERY_EXPANSION_MODE);
 
   // From here the loop serves requests; boot work before this point delays
   // none, so it stays out of the stall signal.

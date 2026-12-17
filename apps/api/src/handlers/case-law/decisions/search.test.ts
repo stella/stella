@@ -545,6 +545,7 @@ test("a description whose court-by-year matrix was unread is answered and not co
     {
       termDecisionCounts: { state: "not_due" },
       facets: { state: "not_counted", reason: "failed" },
+      queryExpansion: { state: "complete" },
     },
   ]);
   expect(reported.every(everyAnswerPartRead)).toBe(false);

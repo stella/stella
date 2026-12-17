@@ -332,6 +332,7 @@ import {
 import { decisionTextWithheldReason } from "@/api/lib/legal-search/corpus-source";
 import { primaryReferenceTypeFromStored } from "@/api/lib/legal-search/decision-primary-reference";
 import {
+  type CorpusQueryExpansion,
   type ExpandedCorpusQuery,
   resolveExpandedCorpusQuery,
 } from "@/api/lib/legal-search/expansion";
@@ -612,6 +613,8 @@ const ANSWER_PART_GAP = {
   failed: "failed",
   /** Its read, or the source policy it depends on, could not be read. */
   unavailable: "unavailable",
+  /** Its query ran before the expansion dictionary loaded. */
+  warming: "dictionary_warming",
 } as const;
 
 const ANSWER_PART_NOT_DUE = { state: "not_due" } as const;
@@ -637,17 +640,45 @@ type SettledTermDecisionCounts =
 
 /**
  * The parts besides its page a search's answer was asked for. Only the
- * passage path reads them; any other answer has neither due.
+ * passage path reads the counts; only a corpus query has an expansion; any
+ * other answer has none of them due.
  */
 export type CaseLawAnswerParts = {
   readonly termDecisionCounts: CaseLawAnswerPart;
   readonly facets: CaseLawAnswerPart;
+  readonly queryExpansion: CaseLawAnswerPart;
 };
 
 export const CASE_LAW_ANSWER_PARTS_NOT_DUE = {
   termDecisionCounts: ANSWER_PART_NOT_DUE,
   facets: ANSWER_PART_NOT_DUE,
+  queryExpansion: ANSWER_PART_NOT_DUE,
 } as const satisfies CaseLawAnswerParts;
+
+/**
+ * The expansion part of an answer: the query its mode builds, or one that ran
+ * unexpanded because its dictionary was not resident. The same search expands
+ * once the dictionary loads, so that answer is not kept for the next caller.
+ */
+const queryExpansionPart = (
+  expansion: CorpusQueryExpansion,
+): CaseLawAnswerPart => {
+  switch (expansion.status) {
+    case "as_configured":
+      return { state: "complete" };
+    case "unexpanded":
+      return {
+        state: "not_counted",
+        reason:
+          expansion.reason === "dictionary_warming"
+            ? ANSWER_PART_GAP.warming
+            : ANSWER_PART_GAP.unavailable,
+      };
+    default:
+      expansion satisfies never;
+      return panic("Unhandled query expansion");
+  }
+};
 
 /** Whether every part the request asked for besides its page was read. */
 export const everyAnswerPartRead = (parts: CaseLawAnswerParts): boolean =>
@@ -1998,7 +2029,7 @@ type ResolvedCorpusIndexQuery = {
 };
 
 /** Mode, dictionary, and shadow accounting are the shared resolver's. */
-const resolveCorpusIndexQuery = async ({
+const resolveCorpusIndexQuery = ({
   body,
   generation,
   jurisdictionClause,
@@ -2007,7 +2038,7 @@ const resolveCorpusIndexQuery = async ({
   legalAlternatives: alternatives,
   queryVariant,
   match,
-}: ResolveCorpusIndexQueryOptions): Promise<ResolvedCorpusIndexQuery> => {
+}: ResolveCorpusIndexQueryOptions): ResolvedCorpusIndexQuery => {
   const legalAlternatives = legalAlternativesExpander(alternatives);
   const fields = caseLawCorpusQueryFields({
     generation,
@@ -2019,7 +2050,7 @@ const resolveCorpusIndexQuery = async ({
   // count a different result set. Recording it per built query and looking the
   // executed one up answers it exactly.
   const expanderByQuery = new Map<string, CorpusTermExpander | undefined>();
-  const resolved = await resolveExpandedCorpusQuery({
+  const resolved = resolveExpandedCorpusQuery({
     build: (expand) => {
       const query = buildCorpusIndexQuery({
         body,
@@ -2085,6 +2116,7 @@ const resolveCorpusIndexQuery = async ({
               resolved.dictionary,
               alternatives,
             ),
+            expansion: resolved.expansion,
             query: resolved.query,
             type: resolved.type,
           },
@@ -3672,6 +3704,7 @@ const facetsRead = (
 type SettleAnswerPartsOptions = {
   counts: SettledTermDecisionCounts;
   facets: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null;
+  expansion: CorpusQueryExpansion;
 };
 
 /**
@@ -3681,6 +3714,7 @@ type SettleAnswerPartsOptions = {
 const settleAnswerParts = ({
   counts,
   facets,
+  expansion,
 }: SettleAnswerPartsOptions): {
   counts: TermDecisionCounts | null;
   parts: CaseLawAnswerParts;
@@ -3690,6 +3724,7 @@ const settleAnswerParts = ({
     termDecisionCounts:
       counts.state === "complete" ? { state: "complete" } : counts,
     facets: facetsPart(facets),
+    queryExpansion: queryExpansionPart(expansion),
   },
 });
 
@@ -4707,19 +4742,17 @@ const answerCorpusIndexSearch = async (
   const { indexId, jurisdictionClause } = route;
 
   trace.phase = "query_resolve";
-  const { facetQueries, resolved, termQueries } = await stages.time(
-    CASE_LAW_SEARCH_STAGE.resolve,
-    async () =>
-      await resolveCorpusIndexQuery({
-        body,
-        generation,
-        jurisdictionClause,
-        contract,
-        functionWords: interpretation.functionWords,
-        legalAlternatives: interpretation.legalAlternatives,
-        queryVariant: interpretation.queryVariant,
-      }),
-  );
+  const endResolve = stages.begin(CASE_LAW_SEARCH_STAGE.resolve);
+  const { facetQueries, resolved, termQueries } = resolveCorpusIndexQuery({
+    body,
+    generation,
+    jurisdictionClause,
+    contract,
+    functionWords: interpretation.functionWords,
+    legalAlternatives: interpretation.legalAlternatives,
+    queryVariant: interpretation.queryVariant,
+  });
+  endResolve();
   if (resolved.type === "empty") {
     report(0, emptyCorpusIndexScan());
     return {
@@ -4788,7 +4821,7 @@ const answerCorpusIndexSearch = async (
   // The decision-level search's requests, built in one place so the
   // passage path reads every branch below as "no ranking". Its own function:
   // each choice here is the ranked path's alone.
-  const reads = await stages.time(CASE_LAW_SEARCH_STAGE.resolve, async () => {
+  const readsOfShape = () => {
     if (rankedShape.type !== "ranked") {
       return {
         plan: null,
@@ -4811,7 +4844,7 @@ const answerCorpusIndexSearch = async (
     // The excerpt is cut from the decision's passage that best matches any
     // of the words: the strict passage query would find none in a decision
     // that holds them only across passages.
-    const anyWord = await resolveCorpusIndexQuery({
+    const anyWord = resolveCorpusIndexQuery({
       body,
       generation,
       jurisdictionClause,
@@ -4834,7 +4867,10 @@ const answerCorpusIndexSearch = async (
         plan.allWordsQuery(scopeOf(bodyWithoutFacetFilter(body, facet))),
       totalQuery: plan.allWordsQuery(plan.scope),
     };
-  });
+  };
+  const endReads = stages.begin(CASE_LAW_SEARCH_STAGE.resolve);
+  const reads = readsOfShape();
+  endReads();
 
   const countsPlan = rankedCountsPlanOf(reads.plan, body, isFirstPage);
   const readRankedCounts =
@@ -5038,6 +5074,7 @@ const answerCorpusIndexSearch = async (
     const answerParts: CaseLawAnswerParts = {
       termDecisionCounts: ANSWER_PART_NOT_DUE,
       facets: facetsPart(outcome),
+      queryExpansion: queryExpansionPart(resolved.expansion),
     };
     const read = facetsRead(outcome);
     return {
@@ -5277,7 +5314,7 @@ const answerCorpusIndexSearch = async (
   const strictEnd = searchPageEnd(searchPage);
   // The strict hits stay first and untouched; partial matches only follow.
   const readRelaxedHits = async (stepSignal: AbortSignal) => {
-    const relaxedQuery = await resolveCorpusIndexQuery({
+    const relaxedQuery = resolveCorpusIndexQuery({
       body,
       generation,
       jurisdictionClause,
@@ -5548,6 +5585,7 @@ const answerCorpusIndexSearch = async (
   const { counts: termDecisionCounts, parts: answerParts } = settleAnswerParts({
     counts: countsOutcome,
     facets: facetsOutcome,
+    expansion: resolved.expansion,
   });
   const relaxedHits = relaxed.hits;
   const servedIds = new Set(page.hits.map((hit) => String(hit.decisionId)));

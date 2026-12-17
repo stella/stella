@@ -101,6 +101,7 @@ test.each([
     parts: {
       termDecisionCounts: { state: "complete" },
       facets: { state: "not_due" },
+      queryExpansion: { state: "complete" },
     },
     kept: true,
   },
@@ -109,6 +110,7 @@ test.each([
     parts: {
       termDecisionCounts: { state: "not_counted", reason: "budget_exhausted" },
       facets: { state: "complete" },
+      queryExpansion: { state: "complete" },
     },
     kept: false,
   },
@@ -117,6 +119,16 @@ test.each([
     parts: {
       termDecisionCounts: { state: "not_due" },
       facets: { state: "not_counted", reason: "unavailable" },
+      queryExpansion: { state: "complete" },
+    },
+    kept: false,
+  },
+  {
+    name: "a query run before its expansion dictionary loaded",
+    parts: {
+      termDecisionCounts: { state: "complete" },
+      facets: { state: "complete" },
+      queryExpansion: { state: "not_counted", reason: "dictionary_warming" },
     },
     kept: false,
   },
@@ -195,10 +207,12 @@ describe("a search answer kept for the next caller", () => {
   const countsNotCounted = {
     termDecisionCounts: { state: "not_counted", reason: "budget_exhausted" },
     facets: { state: "not_due" },
+    queryExpansion: { state: "complete" },
   } as const satisfies CaseLawAnswerParts;
   const everyPartRead = {
     termDecisionCounts: { state: "complete" },
     facets: { state: "not_due" },
+    queryExpansion: { state: "complete" },
   } as const satisfies CaseLawAnswerParts;
 
   test.each([
