@@ -114,10 +114,11 @@ const REPO_ROOT = path.resolve(SCRIPTS_DIR, "..");
 const INSTRUCTION_ENFORCEMENT_LEDGER_REL =
   "scripts/instruction-enforcement-ledger.json";
 
-// The single owners of a transport: callers reach fetch, Bun SQL, SQS and
-// APNs HTTP/2 clients through them, so their own acquisition is the
-// capability, not a legacy site.
+// The single owners of a transport: callers reach fetch, Bun SQL, SQS, APNs
+// HTTP/2 and OAuth resource clients through them, so their own acquisition is
+// the capability, not a legacy site.
 const TRANSPORT_OWNER_MODULES: ReadonlySet<string> = new Set([
+  "apps/api/src/lib/auth/oauth-token-verification.ts",
   "apps/api/src/lib/safe-outbound-fetch.ts",
   "apps/api/src/lib/observability/operator-endpoint-fetch.ts",
   "apps/api/src/db/sql-client.ts",

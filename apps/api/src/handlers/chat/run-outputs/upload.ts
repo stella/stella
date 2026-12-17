@@ -20,12 +20,12 @@ import {
   type VerifyCaller,
 } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { VerifyBearerToken } from "@/api/lib/auth/oauth-token-verification";
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandActorSessionIdentity } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
-import type { VerifyBearerToken } from "@/api/mcp/auth";
 import { verifyMcpAccessToken } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";

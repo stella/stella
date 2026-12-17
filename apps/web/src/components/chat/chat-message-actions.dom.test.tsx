@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { plugin } from "bun";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -9,6 +10,16 @@ import messages from "@/i18n/langs/en.json";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
+plugin({
+  name: "worker-url",
+  setup(build) {
+    build.onLoad({ filter: /\?worker&url$/u }, () => ({
+      contents: 'export default "/worker.js";',
+      loader: "js",
+    }));
+  },
+});
+const scanner = await import("@/lib/anonymize/anonymize-chat-worker-client");
 const { act } = await import("react");
 const { cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
@@ -21,9 +32,15 @@ const { ChatEditorProvider } =
   await import("@/components/chat-editor-provider");
 const { ChatMattersContext } =
   await import("@/components/chat/chat-matters-context");
+// Resolve the lazy Markdown renderer before timing the first answer interaction.
+await import("@/components/ai-elements/message-response");
 const { ChatThreadMessages } =
   await import("@/components/chat/chat-thread-messages");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { skillsOptions } = await import("@/lib/knowledge/queries");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 
 const queryClients: InstanceType<typeof QueryClient>[] = [];
@@ -50,7 +67,7 @@ const answerMessage = {
 
 const threadWith = (
   queryClient: InstanceType<typeof QueryClient>,
-  message: ChatUIMessage,
+  message: ChatUIMessage | ChatUIMessage[],
   isGenerating = false,
 ) => (
   <ChatThreadTestRouter>
@@ -67,7 +84,7 @@ const threadWith = (
                     reportedUnknownActivityTypes: new Set<string>(),
                   }}
                   isGenerating={isGenerating}
-                  messages={[message]}
+                  messages={Array.isArray(message) ? message : [message]}
                   onAskUserSubmit={() => {}}
                   onCreateDocumentResolve={() => {}}
                   onOpenCreatedDocument={() => {}}
@@ -274,4 +291,182 @@ test("a generating answer leaves right-click to the browser", async () => {
   });
 
   expect(event.defaultPrevented).toBe(false);
+});
+
+const renderSkillTurns = (role: "member" | "intern" = "member") => {
+  const client = newQueryClient();
+  const user = {
+    activeOrganizationId: testChatApprovalContextValue.activeOrganizationId,
+    email: "member@example.test",
+    id: "member",
+    image: null,
+    name: "Member",
+    preferredName: null,
+    timezoneId: "UTC",
+    wordEditShortcut: null,
+  };
+  const skill = {
+    id: "018f0000-0000-7000-8000-0000000000b1",
+    name: "Lease review",
+    slug: "lease-review",
+    enabled: true,
+    origin: "authored",
+  };
+  client.setQueryData(roleOptions.queryKey, role);
+  client.setQueryData(
+    [...skillsOptions(user.activeOrganizationId, user.id).queryKey],
+    {
+      pages: [{ builtIn: [], installed: [skill], nextCursor: null }],
+      pageParams: [""],
+    },
+  );
+  const view = render(
+    <AuthenticatedUserProvider user={user}>
+      {threadWith(client, [
+        {
+          id: "first",
+          role: "user",
+          parts: [
+            {
+              type: "text",
+              content:
+                "[Lease review](#stella-skill-ref=lease-review) When does it end?",
+            },
+          ],
+        },
+        answerMessage,
+        {
+          id: "next",
+          role: "user",
+          parts: [{ type: "text", content: "Who signed it?" }],
+        },
+        {
+          ...answerMessage,
+          id: "second",
+          parts: [{ type: "text", content: "The tenant signed it." }],
+        },
+        {
+          id: "last",
+          role: "user",
+          parts: [
+            {
+              type: "text",
+              content:
+                "[Checklist](#stella-skill-ref=unavailable) Check the dates.",
+            },
+          ],
+        },
+        {
+          ...answerMessage,
+          id: "third",
+          parts: [{ type: "text", content: "The dates agree." }],
+        },
+      ])}
+    </AuthenticatedUserProvider>,
+  );
+  return view;
+};
+
+test("only the answer in the turn with a visible skill chip offers a proposal", async () => {
+  const view = renderSkillTurns();
+  const action = await view.findByRole("button", {
+    name: "Propose a change to Lease review",
+  });
+  const rows = view.container.querySelectorAll("[data-chat-answer-actions]");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]?.contains(action)).toBe(true);
+  expect(
+    view.getAllByRole("button", { name: /Propose a change/u }),
+  ).toHaveLength(1);
+});
+
+test("a viewer without proposal permission sees no skill action", async () => {
+  const view = renderSkillTurns("intern");
+  await view.findByText(ANSWER);
+  expect(view.queryByRole("button", { name: /Propose a change/u })).toBeNull();
+});
+
+test("sending the checked wording makes one proposal request and no draft edits", async () => {
+  const view = renderSkillTurns();
+  const action = await view.findByRole("button", {
+    name: "Propose a change to Lease review",
+  });
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  const note = await view.findByRole("textbox", {
+    name: messages.skillHistory.summaryLabel,
+  });
+  const rule = view.getByRole("textbox", {
+    name: messages.skillHistory.ruleToAppend,
+  });
+  const submit = view.getByRole("button", {
+    name: messages.skillHistory.sendForReview,
+  });
+  const scan = spyOn(scanner, "anonymizeChatTextInWorker").mockImplementation(
+    async ({ text }) => {
+      const pairs = text.includes("Eva Nováková")
+        ? [
+            {
+              original: "Eva Nováková",
+              label: "person",
+              placeholder: "[PERSON_1]",
+            },
+          ]
+        : [];
+      return {
+        pairs,
+        redactedText: "",
+        entityCount: pairs.length,
+        redactionMap: new Map(),
+      };
+    },
+  );
+  const requests: unknown[] = [];
+  const boundary = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (path.includes("/proposals")) {
+          requests.push({
+            method: request.method,
+            path,
+            body: request.body ? await request.json() : null,
+          });
+        }
+        return Response.json({ id: "018f0000-0000-7000-8000-0000000000c1" });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    fireEvent.change(note, { target: { value: "Clarify the notice period" } });
+    expect(rule).toHaveProperty("value", "Clarify the notice period");
+    fireEvent.change(rule, { target: { value: "Notify Eva Nováková." } });
+    await view.findByText(/Names found: Eva Nováková/u);
+    fireEvent.change(rule, {
+      target: { value: "Count from receipt of notice." },
+    });
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await view.findByText(messages.skillHistory.noNames);
+    expect(requests).toEqual([]);
+    await act(async () => {
+      fireEvent.click(submit);
+    });
+    await waitFor(() => expect(note.isConnected).toBe(false));
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        path: "/v1/skills/018f0000-0000-7000-8000-0000000000b1/proposals",
+        body: {
+          summary: "Clarify the notice period",
+          submitRule: "Count from receipt of notice.",
+        },
+      },
+    ]);
+  } finally {
+    boundary.mockRestore();
+    scan.mockRestore();
+  }
 });

@@ -394,7 +394,8 @@ mod tests {
     let at = Duration::from_secs(1);
     gesture.handle(ALONE, at);
     assert!(shortcuts(HoldChoice::RightOption, &gesture).is_empty());
-    gesture.elapse(at + MINIMUM_HOLD);
+    // Recording starts after the key's delay, then the hold is confirmed.
+    while gesture.elapse(at + MINIMUM_HOLD).is_some() {}
     assert_eq!(
       shortcuts(HoldChoice::RightOption, &gesture),
       [(Some(Modifiers::ALT), Code::Escape)]

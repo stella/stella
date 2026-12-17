@@ -23,11 +23,13 @@ import * as v from "valibot";
 import type { ApiOAuthResourceScope } from "@stll/api-contract/api-oauth-resource";
 import { declareFingerprintFields } from "@stll/errors";
 
-import {
-  getAuthEndpointUrl,
-  getAuthIssuerUrl,
-} from "@/api/lib/auth/auth-paths";
+import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import type { AdmittedOAuthCredential } from "@/api/lib/auth/oauth-grant-admission";
+import { verifyOAuthToken } from "@/api/lib/auth/oauth-token-verification";
+import type {
+  TokenIssuer,
+  VerifyBearerToken,
+} from "@/api/lib/auth/oauth-token-verification";
 import { narrowReviewOrganizationScopes } from "@/api/lib/auth/review-account-policy";
 import type { ReviewAccountConfig } from "@/api/lib/auth/review-account-policy";
 import {
@@ -35,8 +37,6 @@ import {
   SERVICE_CLIENT_PRINCIPAL_CLAIM,
 } from "@/api/lib/db/service-client-contract";
 import { getApiOAuthResourceIdentifier } from "@/api/lib/oauth-resource-policy";
-import { verifyOAuthToken } from "@/api/mcp/auth";
-import type { VerifyBearerToken } from "@/api/mcp/auth";
 import { McpAuthenticationError } from "@/api/mcp/errors";
 
 /**
@@ -686,10 +686,13 @@ export const authenticateApiAccessToken = async (
   token: string,
   {
     reviewAccount,
+    authServer,
     verifyToken,
     admissionOptions,
   }: {
     readonly reviewAccount: Pick<ReviewAccountConfig, "organizationId">;
+    /** The auth module calls this one, so it supplies itself. */
+    readonly authServer: () => TokenIssuer;
     readonly verifyToken?: VerifyBearerToken | undefined;
     readonly admissionOptions?: Parameters<
       typeof verifyOAuthToken
@@ -697,13 +700,11 @@ export const authenticateApiAccessToken = async (
   },
 ): Promise<Result<ApiAccessTokenSession, ApiAccessTokenError>> => {
   const verified = await verifyOAuthToken(token, {
-    verificationOptions: {
-      jwksUrl: getAuthEndpointUrl("jwks"),
-      verifyOptions: {
-        audience: getApiOAuthResourceIdentifier(),
-        issuer: getAuthIssuerUrl(),
-      },
+    verifyOptions: {
+      audience: getApiOAuthResourceIdentifier(),
+      issuer: getAuthIssuerUrl(),
     },
+    authServer,
     verifyToken,
     admissionOptions,
   });

@@ -33,6 +33,8 @@ type SkillHistoryActionsOptions = {
   userId: string;
 };
 
+type RuleSubmission = { summary: string; submitRule: string };
+
 type AddCommentInput = {
   revisionId: string;
   start: number;
@@ -146,11 +148,10 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
       submitIntent,
     });
 
-  /** Opens a draft branched from the current revision. Returns its id. */
-  const createProposal = async (): Promise<string | null> => {
+  const createProposal = async (change?: RuleSubmission) => {
     const response = await submitIntent.run({
       operation: `skills.proposals:${skillId}`,
-      body: {},
+      body: change ?? {},
       send: async (creationPayload) => skill.proposals.post(creationPayload),
     });
     if (response.error) {
