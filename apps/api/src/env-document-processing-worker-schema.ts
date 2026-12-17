@@ -33,7 +33,6 @@ export const contentEncryptionKeySchema = v.optional(
 export const envDocumentProcessingWorkerServerSchema = {
   SCHEDULED_JOBS_MODE: scheduledJobsModeSchema,
   FEATURE_INBOX_DOCUMENT_SCOUTS: featureFlagSchema,
-  FEATURE_FILE_USAGE_LIMITS: featureFlagSchema,
   DOCUMENT_OCR_MODEL_DIR: v.optional(v.string()),
   DOCUMENT_PROCESSING_CLAIM_MODE: v.optional(
     v.picklist(["direct", "leased"]),

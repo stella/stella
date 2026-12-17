@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { createTestState } from "@stll/test-state";
 
 import { organizationFileObjects } from "@/api/db/schema";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import {
   authorizeOrganizationFileWrite,
   runCheckedOrganizationFileCopy,
@@ -22,7 +22,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const workerState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 let testDb: TestDatabase;
 let ids: TestIds;

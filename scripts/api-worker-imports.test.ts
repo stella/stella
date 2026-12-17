@@ -621,12 +621,8 @@ const review = (reason: string, env: string[], ...files: string[]) => {
 };
 const database = ["env-base", "env-db-timeouts", "env-telemetry"];
 const gated = [...database, "env-db-load-gate"];
-const account = [
-  ...database,
-  "env",
-  "env-converter",
-  "env-document-processing-worker",
-];
+const account = [...database, "env", "env-converter"];
+const processing = [...account, "env-document-processing-worker"];
 const configuredTests = [
   {
     module: "tests/sharepoint/push-settlement-model.ts",
@@ -654,7 +650,7 @@ const configuredTests = [
   },
   {
     module: "tests/helpers/body-resolution-oracle-worker.ts",
-    env: [...account, "env-public-corpus"],
+    env: [...processing, "env-public-corpus"],
     site: "tests/helpers/body-resolution-oracle-run.ts:42",
     configuration: "preload",
   },
@@ -705,7 +701,7 @@ test("API test batches preload the local development environment", async () => {
 
 review(
   "Capability generation enumerates handlers with the API test setup",
-  [...account, "env-public-corpus", "env-db-load-gate"],
+  [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
@@ -748,12 +744,7 @@ review(
 );
 review(
   "Development stack starts the file derivative service",
-  [
-    ...database,
-    "env-document-processing-worker",
-    "env-converter",
-    "env-file-derivative-worker",
-  ],
+  [...database, "env-converter", "env-file-derivative-worker"],
   `${api}scripts/file-derivative-worker.ts`,
 );
 const smoke =
@@ -802,7 +793,7 @@ review(
 );
 review(
   "Image smoke supplies a minimal environment to trigger startup validation before serving requests",
-  [...account, "env-public-corpus", "env-db-load-gate"],
+  [...processing, "env-public-corpus", "env-db-load-gate"],
   `${api}server.ts`,
 );
 review(

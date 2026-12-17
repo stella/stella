@@ -49,6 +49,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -455,8 +456,7 @@ const writeOcrSearchablePdfDerivative = async ({
         objectKey,
         organizationId: run.organizationId,
         pdfBytes: searchablePdf.value,
-        usageLimitsEnabled:
-          envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS,
+        usageLimitsEnabled: envBase.FEATURE_FILE_USAGE_LIMITS,
         workspaceId: run.workspaceId,
         writePdf,
         ...(writeMetered === undefined ? {} : { writeMetered }),

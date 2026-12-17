@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -16,7 +16,7 @@ import {
 } from "./checkpoint-folio-collab-room";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 
 describe("folio collaboration checkpoint snapshot cut", () => {
   const materialized = {

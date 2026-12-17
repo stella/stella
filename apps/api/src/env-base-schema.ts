@@ -126,6 +126,8 @@ const isSecureOrPrivateQ09MutationEndpoint = (value: string) => {
 };
 
 export const envBaseServerSchema = {
+  // File accounting is shared by the API, extraction and preview processes.
+  FEATURE_FILE_USAGE_LIMITS: featureFlagSchema,
   DEPLOY_ENVIRONMENT: v.optional(v.picklist(DEPLOY_ENVIRONMENTS)),
   API_FEATURE_ACCESS_GRANTS: featureAccessGrantsEnvSchema,
   KILL_SWITCHES: killSwitchesEnvSchema,

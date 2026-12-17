@@ -12,7 +12,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -318,7 +318,7 @@ export const reserveOrganizationFileBytes = async (
   db?: FileUsageDb,
   evidence: ReservedObjectEvidence = ownerObjectEvidence,
 ): Promise<Result<FileUsageReservation, OrganizationFileUsageError>> => {
-  if (!envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS) {
+  if (!envBase.FEATURE_FILE_USAGE_LIMITS) {
     return Result.ok({ status: "disabled" } as const);
   }
   if (
@@ -1146,10 +1146,7 @@ const reserveOrganizationFilesBytesOnce = async (
   if (inputs.length === 0) {
     return Result.ok([]);
   }
-  if (
-    !envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS &&
-    prepublicationPlans.length === 0
-  ) {
+  if (!envBase.FEATURE_FILE_USAGE_LIMITS && prepublicationPlans.length === 0) {
     return Result.ok(inputs.map(() => ({ status: "disabled" as const })));
   }
   const keys = new Set<string>();
@@ -1186,7 +1183,7 @@ const reserveOrganizationFilesBytesOnce = async (
           await lockAssignmentCapacities(tx, organizationIds);
           // No plan locks no writer fence.
           await lockPrepublicationCopyIntentWriters(tx, prepublicationPlans);
-          const limited = envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
+          const limited = envBase.FEATURE_FILE_USAGE_LIMITS;
           let counters: Awaited<
             ReturnType<typeof lockOrganizationFileCounters>
           > = [];
@@ -1742,7 +1739,7 @@ export const removeOrganizationFilesBytes = async (
   objectKeys: readonly string[],
   db?: FileUsageDb,
 ) =>
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS
+  envBase.FEATURE_FILE_USAGE_LIMITS
     ? (
         await transitionOrganizationFilesBytes({
           transition: "remove",
