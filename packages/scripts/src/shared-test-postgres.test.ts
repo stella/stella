@@ -225,6 +225,20 @@ test("concurrent cold provisioning callers create exactly one container", async 
   }
 });
 
+test("Postgres startup logs include container stderr and mask credentials", () => {
+  const result = readDockerResult({
+    action: "logs",
+    result: {
+      success: true,
+      exitCode: 0,
+      stdout: Buffer.from(""),
+      stderr: Buffer.from("starting fixture-password\n"),
+    },
+    secretValues: ["fixture-password"],
+  });
+  expect(result.unwrap()).toBe("starting [redacted]");
+});
+
 test("Docker diagnostics retain the failure reason while masking passwords and env-file payloads", () => {
   const password = "a".repeat(64);
   const environment = `POSTGRES_USER=fixture\nPOSTGRES_DB=postgres\nPOSTGRES_PASSWORD=${password}\n`;

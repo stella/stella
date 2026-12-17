@@ -278,7 +278,7 @@ const packageLaunches = [
   "packages/scripts/src/prepared-generated-sources.test.ts:636",
   "packages/scripts/src/require-billing-cap-crossings.test.ts:41",
   "packages/scripts/src/require-running-entry-guard.test.ts:41",
-  "packages/scripts/src/shared-test-postgres.test.ts:281",
+  "packages/scripts/src/shared-test-postgres.test.ts:295",
   "packages/scripts/src/test-event-loop-watchdog.test.ts:124",
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:57",
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:96",
