@@ -901,6 +901,13 @@ export const flowDetailOptions = (organizationId: string, flowId: string) =>
 
 // ── Skills queries ───────────────────────────────────
 
+type SkillListResponse = Awaited<ReturnType<typeof api.skills.get>>;
+
+export type InstalledSkillListRow = Exclude<
+  NonNullable<Extract<SkillListResponse, { data: unknown }>["data"]>,
+  Response
+>["installed"][number];
+
 export const skillsOptions = (organizationId: string, userId: string) =>
   resourceQueryOptions(
     infiniteQueryOptions({

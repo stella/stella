@@ -6,12 +6,10 @@ import { unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 
-/**
- * One side of a decision's citation graph: the decisions it relies on
- * (`outgoing`) or the decisions that rely on it (`incoming`).
- */
-export const CITATION_DIRECTIONS = ["incoming", "outgoing"] as const;
-export type CitationDirection = (typeof CITATION_DIRECTIONS)[number];
+/** The graph direction accepted by the decision citations endpoint. */
+export type CitationDirection = NonNullable<
+  Parameters<ReturnType<typeof api.case.decisions>["citations"]["get"]>[0]
+>["query"]["direction"];
 
 const decisionCitationKeys = {
   all: ["case-law-decisions", "citations"],
