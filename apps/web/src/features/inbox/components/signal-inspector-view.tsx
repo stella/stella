@@ -20,6 +20,10 @@ import { InspectorTitle } from "@/components/inspector/inspector-title";
 import type { InspectorViewRenderProps } from "@/components/inspector/view-registry";
 import { MatterRef } from "@/components/matter-ref";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
+import {
+  LawChangeEvidence,
+  LawChangeSummary,
+} from "@/features/inbox/components/law-change";
 import type { InboxSignalViewPayload } from "@/features/inbox/signal-inspector.logic";
 import {
   OPEN_WORK_STATUS_LABEL_KEY,
@@ -132,7 +136,11 @@ const SignalHeader = ({ signal }: { signal: InboxSignal }) => {
         <UserText>{signal.title}</UserText>
       </InspectorTitle>
       <UserText as="p" className="text-muted-foreground text-sm text-pretty">
-        {signal.summary}
+        {signal.evidence.kind === SIGNAL_KIND.LAW_CHANGE ? (
+          <LawChangeSummary evidence={signal.evidence} />
+        ) : (
+          signal.summary
+        )}
       </UserText>
       {signal.workspaceId !== null && signal.workspaceName !== null && (
         <MatterRef
@@ -189,6 +197,8 @@ const EvidenceBody = ({ evidence, signal }: EvidenceBodyProps) => {
           </DetailsGrid>
         </div>
       );
+    case SIGNAL_KIND.LAW_CHANGE:
+      return <LawChangeEvidence evidence={evidence} />;
     case SIGNAL_KIND.HEARING_CHANGED:
       return (
         <DetailsGrid>

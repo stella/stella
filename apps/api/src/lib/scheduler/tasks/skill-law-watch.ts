@@ -1,0 +1,261 @@
+import {
+  and,
+  asc,
+  countDistinct,
+  eq,
+  exists,
+  gt,
+  gte,
+  inArray,
+  isNull,
+} from "drizzle-orm";
+
+import {
+  SCOUT_KEY,
+  SIGNAL_KIND,
+  SIGNAL_SEVERITY,
+} from "@stll/api-contract/signals";
+import { decideStart } from "@stll/db-load-gate/health";
+import { sha256Hex } from "@stll/sha256/bun";
+
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import {
+  agentSkillCitations as citations,
+  legislationWorkChanges as changes,
+} from "@/api/db/schema";
+import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
+import {
+  lockSkillCitation,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
+import {
+  legislationPublicReadDb,
+  type LegislationReadDb,
+} from "@/api/lib/legislation-public-read-db";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
+import { emitSignals, type NewSignal } from "@/api/lib/signals/emit";
+
+export const SKILL_LAW_WATCH_TASK = "agentSkills.watchLawChanges";
+export const WORK_PAGE = 256;
+const CITATION_PAGE = 8;
+type Work = typeof changes.$inferSelect;
+type Citation = typeof citations.$inferSelect;
+
+const workMatch = (work: Work) =>
+  and(
+    eq(citations.country, work.country),
+    eq(citations.eli, work.eli),
+    work.skillCursor === null
+      ? undefined
+      : (work.skillVersion === null ? gt : gte)(citations.id, work.skillCursor),
+  );
+
+const unchangedCursor = (work: Work) =>
+  and(
+    eq(changes.id, work.id),
+    work.skillVersion === null
+      ? isNull(changes.skillVersion)
+      : eq(changes.skillVersion, work.skillVersion),
+    work.skillCursor === null
+      ? isNull(changes.skillCursor)
+      : eq(changes.skillCursor, work.skillCursor),
+  );
+
+const provisionKey = (row: Citation) =>
+  JSON.stringify([row.skillId, row.country, row.eli, row.anchor]);
+
+/** Queue ids are allocated before commit. A watermark could skip a late commit,
+ * so only acknowledge the exact rows observed, with a cursor inside large works. */
+export const watchSkillLawChanges = async (db: SchedulerDb) => {
+  // audit: skip - acknowledging uncited public work notifications is queue bookkeeping.
+  const page = await db
+    .select({
+      work: changes,
+      cited: exists(
+        db
+          .select({ id: citations.id })
+          .from(citations)
+          .where(
+            and(
+              eq(citations.country, changes.country),
+              eq(citations.eli, changes.eli),
+            ),
+          ),
+      ).mapWith(Boolean),
+    })
+    .from(changes)
+    .orderBy(asc(changes.id))
+    .limit(WORK_PAGE);
+  const empty = page.filter((row) => !row.cited).map((row) => row.work.id);
+  if (empty.length) {
+    await db.delete(changes).where(inArray(changes.id, empty));
+  }
+  const work = page.find((row) => row.cited)?.work;
+  if (!work) {
+    return { acknowledged: empty.length, inserted: 0, deferred: 0 };
+  }
+  const result = await processSkillLawChange(db, work, legislationPublicReadDb);
+  return { ...result, acknowledged: empty.length + result.acknowledged };
+};
+
+export const processSkillLawChange = async (
+  db: SchedulerDb,
+  work: Work,
+  legislationDb: LegislationReadDb,
+) => {
+  const rows = await db
+    .select()
+    .from(citations)
+    .where(workMatch(work))
+    .orderBy(asc(citations.id))
+    .limit(CITATION_PAGE + 1);
+  const batch = rows.slice(0, CITATION_PAGE);
+  const observations = new Map<
+    string,
+    {
+      citation: Citation;
+      changes: Awaited<ReturnType<typeof readSkillLawChanges>>;
+    }
+  >();
+  let resume: Pick<Work, "skillCursor" | "skillVersion"> | undefined;
+  for (const citation of batch) {
+    const key = provisionKey(citation);
+    if (!observations.has(key)) {
+      // db-await-in-loop: one bounded corpus read at a time outside the queue transaction
+      const result = await readSkillLawChanges(
+        citation,
+        legislationDb,
+        citation.id === work.skillCursor ? work.skillVersion : null,
+      );
+      observations.set(key, { citation, changes: result });
+      if (result.isErr()) {
+        break;
+      }
+      if (result.value.next) {
+        resume = { skillCursor: citation.id, skillVersion: result.value.next };
+        break;
+      }
+    }
+  }
+  return await withAggregateTransaction(db, async (tx) => {
+    // audit: skip - the queue checkpoint is ephemeral. emitSignals records the durable events in this transaction.
+    const [claimed] = await tx
+      .delete(changes)
+      .where(unchangedCursor(work))
+      .returning({ id: changes.id });
+    const requeue = async (
+      position: Pick<Work, "skillCursor" | "skillVersion">,
+    ) => {
+      // audit: skip - preserve the cursor on interrupted queue work.
+      await tx.insert(changes).values({
+        country: work.country,
+        eli: work.eli,
+        changedAt: work.changedAt,
+        ...position,
+      });
+    };
+    let inserted = 0;
+    if (!claimed) {
+      return { acknowledged: 0, inserted, deferred: 0 };
+    }
+    for (const { citation, changes: result } of observations.values()) {
+      if (result.isErr()) {
+        // Rotate a failed item behind other pending works, preserving its progress.
+        await requeue({
+          skillCursor: work.skillCursor,
+          skillVersion: work.skillVersion,
+        });
+        return { acknowledged: 0, inserted, deferred: 1 };
+      }
+      if (!result.value.items.length) {
+        continue;
+      }
+      const { organizationId, skillId, provision, anchor, country, eli } =
+        citation;
+      // Coalescing an edit can keep the revision id. Only the exact citation
+      // row survives if the body stayed current during the corpus reads.
+      // db-await-in-loop: lock each observed parent before publishing its evidence
+      const [skill] = await lockSkillCitation(tx, organizationId, citation.id);
+      if (!skill) {
+        continue;
+      }
+      // db-await-in-loop: count all passages even when this work crosses a page
+      const [passages] = await tx
+        .select({ total: countDistinct(citations.passage) })
+        .from(citations)
+        .where(
+          and(
+            eq(citations.organizationId, organizationId),
+            eq(citations.skillId, skillId),
+            eq(citations.country, country),
+            eq(citations.eli, eli),
+            eq(citations.anchor, anchor),
+          ),
+        );
+      if (passages === undefined || passages.total === 0) {
+        continue;
+      }
+      const proposed = result.value.items.map((change): NewSignal => ({
+        kind: SIGNAL_KIND.LAW_CHANGE,
+        scoutKey: SCOUT_KEY.LAW_CHANGE,
+        workspaceId: null,
+        severity: SIGNAL_SEVERITY.NOTICE,
+        confidence: null,
+        title: provision.slice(0, 512),
+        summary: skill.name,
+        subject: { type: "none" },
+        suggestions: [],
+        evidence: {
+          kind: SIGNAL_KIND.LAW_CHANGE,
+          skillId,
+          skillName: skill.name,
+          provision,
+          passageCount: passages.total,
+          ...change,
+        },
+        dedupeKey: `${SCOUT_KEY.LAW_CHANGE}:${sha256Hex(JSON.stringify([provisionKey(citation), change.versionKey]))}`,
+      }));
+      // db-await-in-loop: each emission belongs to one organization
+      const emitted = await emitSignals({
+        tx,
+        organizationId,
+        signals: proposed,
+      });
+      inserted += emitted.insertedIds.length;
+    }
+    const last = batch.at(-1);
+    if (!resume && rows.length > CITATION_PAGE && last) {
+      resume = { skillCursor: last.id, skillVersion: null };
+    }
+    if (resume) {
+      await requeue(resume);
+      return { acknowledged: 0, inserted, deferred: 0 };
+    }
+    return { acknowledged: 1, inserted, deferred: 0 };
+  });
+};
+
+export const runSkillLawWatch: SchedulerTask = async ({
+  db,
+  logger,
+  signal,
+}) => {
+  const config = schedulerBackfillConfig();
+  const verdict = await createDatabaseLoadVerdictReader({
+    db: {
+      transaction: async (work) => await withAggregateTransaction(db, work),
+    },
+    warn: logger.warn,
+    tableName: "legislation_work_changes",
+    config,
+  })();
+  if (decideStart(verdict, "backfill_batch", config).decision === "wait") {
+    logger.info("scheduler.skill_law_watch_held", { verdict: verdict.kind });
+    return;
+  }
+  signal.throwIfAborted();
+  const result = await watchSkillLawChanges(db);
+  // audit: skip — queue observations are recorded by the signal event owner
+  logger.info("scheduler.skill_law_watch", result);
+};

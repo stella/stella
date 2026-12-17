@@ -55,6 +55,8 @@ import type {
   legislationSources,
 } from "@/api/db/schema";
 import {
+  agentSkillCitations as citations,
+  agentSkills,
   billingArrangements,
   billingCodes,
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
@@ -6799,3 +6801,28 @@ export const lockChatRunLogForAppend = async (
     .limit(1);
   return log;
 };
+
+/** Hold the citing skill and exact passage through publication. A coalesced
+ * save can replace the passages without changing the revision identity. */
+export const lockSkillCitation = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  citationId: string,
+) =>
+  await tx
+    .select({ name: agentSkills.name })
+    .from(agentSkills)
+    .innerJoin(
+      citations,
+      and(
+        eq(citations.skillId, agentSkills.id),
+        eq(citations.organizationId, agentSkills.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(citations.organizationId, organizationId),
+        eq(citations.id, citationId),
+      ),
+    )
+    .for("share");

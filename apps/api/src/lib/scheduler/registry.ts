@@ -308,6 +308,10 @@ import {
   pollSharepointLinks,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import {
+  runSkillLawWatch,
+  SKILL_LAW_WATCH_TASK,
+} from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import {
   REFRESH_STATUTE_SITEMAP_SHARDS_TASK,
@@ -426,6 +430,7 @@ const SCHEDULER_TASKS = {
       clock: () => Temporal.Now.instant().epochMilliseconds,
     }),
   [BACKFILL_LEGISLATION_EXPRESSION_IDS_TASK]: backfillLegislationExpressionIds,
+  [SKILL_LAW_WATCH_TASK]: runSkillLawWatch,
   [WORK_ATTENTION_SCOUT_TASK]: runWorkAttentionScoutTask,
   [REPAIR_SEARCH_SEMANTIC_TIMESTAMPS_TASK]: repairSearchSemanticTimestampsTask,
   [MEMORY_CURATOR_TASK]: curateAiMemories,

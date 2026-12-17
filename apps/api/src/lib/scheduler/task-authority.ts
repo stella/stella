@@ -412,6 +412,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "style-set-package-cleanup-reconcile.ts",
     "Hands pending replacement cleanups to their queue and consumes deletion tombstones.",
   ),
+  "agentSkills.watchLawChanges": platform(
+    "skill-law-watch.ts",
+    "Consumes global legislation changes and records signals scoped to the citing skill's organization.",
+  ),
   "agentSkills.cleanOriginalObjects": platform(
     "agent-skill-original-cleanup.ts",
     "Erases stored originals of deleted or replaced skill files.",

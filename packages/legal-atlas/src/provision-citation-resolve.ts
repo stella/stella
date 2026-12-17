@@ -25,6 +25,7 @@ import {
   renderSubdivisionCitation as renderSubdivisionCitationWithProfile,
   resolveActCitation as resolveActCitationWithProfile,
   resolveProvisionCitationWithProfile,
+  sectionOffsetsWithProfile,
   type SubdivisionPath,
 } from "./provision-citation-resolve-core";
 
@@ -54,6 +55,12 @@ type ReadOptions = {
   /** Where the text comes from; prose unless stated. */
   context?: "typed-citation" | "prose";
 };
+
+/** A prose reader must split on the same designators the resolver recognizes. */
+export const provisionSectionOffsets = (
+  text: string,
+  profile: AdmittedProfile,
+) => sectionOffsetsWithProfile(text, admitted(profile));
 
 /** One provision citation, read with an admitted profile. */
 export const resolveProvisionCitation = (options: ReadOptions) =>

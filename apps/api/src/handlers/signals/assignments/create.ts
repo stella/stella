@@ -15,11 +15,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
-import {
-  canTriageSignals,
-  loadVisibleSignal,
-  serializeSignal,
-} from "@/api/lib/signals/read";
+import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 import { lockOrgUserIdsForAssignment } from "@/api/lib/validated-org-user-id";
 
 const config = {
@@ -52,7 +48,6 @@ const assignSignal = createSafeRootHandler(
     recordAuditEvent,
   }) {
     const organizationId = session.activeOrganizationId;
-    const canTriage = canTriageSignals(memberRole);
     const assigneeUserId = body.assigneeUserId;
 
     yield* Result.await(
@@ -113,7 +108,7 @@ const assignSignal = createSafeRootHandler(
     const row = yield* yield* loadVisibleSignal({
       safeDb,
       organizationId,
-      canTriage,
+      memberRole,
       signalId: params.signalId,
     });
     return Result.ok(serializeSignal(row));

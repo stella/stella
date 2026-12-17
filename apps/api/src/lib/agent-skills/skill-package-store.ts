@@ -14,6 +14,10 @@ import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
+import {
   lockSkillForResourceWrite,
   skillContentHashAfter,
 } from "@/api/lib/agent-skills/content-hash";
@@ -59,6 +63,7 @@ type StoredResource = {
 
 type SavedSkill = {
   updatedAt: Date;
+  body: string;
   id: SafeId<"agentSkill">;
   name: string;
   scope: AgentSkillScope;
@@ -174,6 +179,7 @@ const loadSavedSkillPackage = async (
       scope: skill.scope,
       updatedAt: skill.updatedAt,
       skillMd: renderSkillFile(skill),
+      body: skill.body,
       slug: skill.slug,
     },
   });
@@ -280,8 +286,13 @@ export const writeSavedSkillPackage = async ({
   changes: SkillPackageChanges;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
-}) =>
-  await safeDb(
+}) => {
+  const parsed =
+    changes.skillMd === undefined ? undefined : parseSkillFile(changes.skillMd);
+  const prepared = parsed?.isOk()
+    ? await prepareSkillCitations(parsed.value.body)
+    : undefined;
+  return await safeDb(
     async (tx) =>
       await withAggregateSavepoint(
         tx,
@@ -350,7 +361,7 @@ export const writeSavedSkillPackage = async ({
               );
           }
 
-          const fields = skillFieldsOf(changes.skillMd, saved.skill);
+          const fields = skillFieldsOf(parsed, saved.skill);
           // The hash covers the row and its resources and goes out in the
           // same row write: the revision trigger snapshots the row's hash.
           const contentHash = await skillContentHashAfter(innerTx, {
@@ -367,6 +378,13 @@ export const writeSavedSkillPackage = async ({
             .where(eq(agentSkills.id, saved.skill.id))
             .returning({ updatedAt: agentSkills.updatedAt });
 
+          if (prepared !== undefined && prepared.body !== saved.skill.body) {
+            await rewriteSkillCitations(innerTx, {
+              organizationId: access.organizationId,
+              skillId: saved.skill.id,
+              prepared,
+            });
+          }
           await recordAuditEvent(innerTx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
@@ -404,17 +422,20 @@ export const writeSavedSkillPackage = async ({
         },
       ),
   );
+};
 
 /**
  * The stored columns a replacement SKILL.md sets. A name the stored one
  * already writes as (a display name and its slugified form) is no rename.
  * The slug stays: it is the skill's tool name, and references use it.
  */
-const skillFieldsOf = (skillMd: string | undefined, saved: SavedSkill) => {
-  if (skillMd === undefined) {
+const skillFieldsOf = (
+  parsed: ReturnType<typeof parseSkillFile> | undefined,
+  saved: SavedSkill,
+) => {
+  if (parsed === undefined) {
     return null;
   }
-  const parsed = parseSkillFile(skillMd);
   if (parsed.isErr()) {
     return panic("The package check refuses an unreadable SKILL.md first");
   }
