@@ -262,7 +262,9 @@ const withFixture = async (
       await waitForExternalState({
         description: "space reclaim fixture sessions released their locks",
         read: async () => {
-          const sessions = await admin`SELECT pid FROM pg_stat_activity
+          const sessions = await admin<
+            { pid: number }[]
+          >`SELECT pid FROM pg_stat_activity
             WHERE datname = current_database() AND application_name = ${name}
               AND usename = current_user AND pid <> pg_backend_pid()`;
           return sessions.length === 0 || undefined;
@@ -401,9 +403,9 @@ describe.skipIf(!runPostgresMaintenanceTests)(
     afterEach(closeActiveFixtures);
 
     test("every declared index exists in the migrated schema exactly as declared", async () => {
-      expect(indexGroups.flatMap(({ targets }) => targets)).toEqual(
-        SPACE_RECLAIM_INDEXES,
-      );
+      expect(indexGroups.flatMap(({ targets }) => targets)).toEqual([
+        ...SPACE_RECLAIM_INDEXES,
+      ]);
       await withFixture(async ({ owner }) => {
         const rows = await owner<
           { name: string; table: string; unique: boolean; body: string }[]
