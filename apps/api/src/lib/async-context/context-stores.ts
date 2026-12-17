@@ -1,12 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { withoutExceptionScopes } from "@stll/errors/exception-scope-context";
+
 /**
  * Every `AsyncLocalStorage` the API runs, in its own code and in the
  * workspace packages it runs in-process, by what its value belongs to. The
  * API makes a store only here (`contextStore`), under an id listed below; a
- * package marks its store's declaration with `// context-store: <id>`. The
- * check in `packages/scripts/src/context-stores.test.ts` fails on a store
- * made any other way, unmarked or unlisted.
+ * package marks its store's declaration with `// context-store: <id>` and,
+ * for a request store, exports how to leave it for
+ * `PACKAGE_REQUEST_STORE_EXITS`. The check in
+ * `packages/scripts/src/context-stores.test.ts` fails on a store made any
+ * other way, unmarked, unlisted, or a package request store left out there.
  *
  * - `request`: one request's own: who it is for, its budget, cancellation,
  *   admission, transaction, policy, and what its work records. Work that
@@ -76,8 +80,22 @@ type ContextStoreId = keyof typeof CONTEXT_STORES;
 
 type ScopeExit = <R>(fn: () => R) => R;
 
-/** How to leave each request store made so far, in creation order. */
-const requestStoreExits: ScopeExit[] = [];
+type RequestStoreId = {
+  [Id in ContextStoreId]: (typeof CONTEXT_STORES)[Id] extends typeof REQUEST
+    ? Id
+    : never;
+}[ContextStoreId];
+
+/** How to leave each request store a package makes, which `contextStore` never sees. */
+// oxlint-disable-next-line no-partial-record-satisfies/no-partial-record-satisfies -- keyed by the request stores packages make; the API's own are absent because contextStore() records their exits, and the context-stores guard binds the key set
+const PACKAGE_REQUEST_STORE_EXITS = {
+  "errors.capture-scope": withoutExceptionScopes,
+} as const satisfies Partial<Record<RequestStoreId, ScopeExit>>;
+
+/** How to leave each request store made so far: the packages', then the API's in creation order. */
+const requestStoreExits: ScopeExit[] = Object.values(
+  PACKAGE_REQUEST_STORE_EXITS,
+);
 
 /** A new store under its listed id; the one way the API makes one. */
 export const contextStore = <T>(id: ContextStoreId): AsyncLocalStorage<T> => {
@@ -89,7 +107,7 @@ export const contextStore = <T>(id: ContextStoreId): AsyncLocalStorage<T> => {
 };
 
 /**
- * Run `fn` in the process scope: outside every request store the API made,
+ * Run `fn` in the process scope: outside every request store the API runs,
  * so work the process owns (a refresh a request happened to make due) reads
  * no request's budget, cancellation or admission, and no request's scope
  * waits for it.

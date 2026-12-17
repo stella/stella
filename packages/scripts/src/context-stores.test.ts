@@ -13,6 +13,9 @@ const API_MANIFEST = path.join(REPO_ROOT, "apps/api/package.json");
 /** The module that lists every store and is the only one to make one. */
 const REGISTRY = "lib/async-context/context-stores.ts";
 const REGISTRY_LIST = "CONTEXT_STORES";
+/** The registry's list of how to leave each package request store. */
+const PACKAGE_EXITS_LIST = "PACKAGE_REQUEST_STORE_EXITS";
+const REQUEST_SCOPE = "REQUEST";
 const FACTORY = "contextStore";
 const STORE_CLASS = "AsyncLocalStorage";
 const HOOKS_MODULES = new Set(["node:async_hooks", "async_hooks"]);
@@ -169,10 +172,16 @@ export const storeFindings = (
   return { strays: [...new Set(strays)], computedLoads, ids };
 };
 
-/** The ids `CONTEXT_STORES` lists, from the registry's source. */
-const listedIds = (source: string): readonly string[] => {
+/**
+ * The keys a registry object literal lists, from the registry's source, each
+ * with the name its value spells when that is an identifier.
+ */
+const listedEntries = (
+  source: string,
+  list: string,
+): readonly { id: string; value: string | null }[] => {
   const parsed = parseSource(REGISTRY, source);
-  const ids: string[] = [];
+  const entries: { id: string; value: string | null }[] = [];
   walk(parsed.program, (node, ancestors) => {
     const declarator = ancestors.findLast(
       (ancestor) => ancestor.type === "VariableDeclarator",
@@ -181,14 +190,17 @@ const listedIds = (source: string): readonly string[] => {
       node.type === "Property" &&
       declarator?.type === "VariableDeclarator" &&
       declarator.id.type === "Identifier" &&
-      declarator.id.name === REGISTRY_LIST &&
+      declarator.id.name === list &&
       node.key.type === "Literal" &&
       typeof node.key.value === "string"
     ) {
-      ids.push(node.key.value);
+      entries.push({
+        id: node.key.value,
+        value: node.value.type === "Identifier" ? node.value.name : null,
+      });
     }
   });
-  return ids;
+  return entries;
 };
 
 /** The source directories of the workspace packages the API runs in-process. */
@@ -267,6 +279,7 @@ test("every store the API runs is made from the list, once under each id", () =>
   const strays = new Map<string, readonly number[]>();
   const computedLoads = new Map<string, readonly number[]>();
   const made: (string | null)[] = [];
+  const madeInPackages = new Set<string | null>();
   const registry = path.join("apps/api/src", REGISTRY);
   for (const { file, origin } of runSources()) {
     const source = readFileSync(path.join(REPO_ROOT, file), "utf-8");
@@ -283,18 +296,36 @@ test("every store the API runs is made from the list, once under each id", () =>
       computedLoads.set(file, findings.computedLoads);
     }
     made.push(...findings.ids);
+    if (origin === STORE_ORIGINS.package) {
+      for (const id of findings.ids) {
+        madeInPackages.add(id);
+      }
+    }
   }
   expect(Object.fromEntries(strays)).toEqual({});
   expect([...computedLoads.keys()].toSorted()).toEqual(
     Object.keys(COMPUTED_LOADS).toSorted(),
   );
-  const listed = listedIds(
-    readFileSync(path.join(REPO_ROOT, registry), "utf-8"),
-  );
+  const registrySource = readFileSync(path.join(REPO_ROOT, registry), "utf-8");
+  const listedStores = listedEntries(registrySource, REGISTRY_LIST);
+  const listed = listedStores.map(({ id }) => id);
   expect(listed.length).toBeGreaterThan(0);
   const byId = (left: string | null, right: string | null) =>
     String(left).localeCompare(String(right));
   expect(made.toSorted(byId)).toEqual(listed.toSorted(byId));
+  // The process scope leaves a package's request store only through its
+  // listed exit: one missing there would keep a request's value.
+  const packageRequestStores = listedStores
+    .filter(
+      ({ id, value }) => value === REQUEST_SCOPE && madeInPackages.has(id),
+    )
+    .map(({ id }) => id);
+  expect(packageRequestStores.length).toBeGreaterThan(0);
+  expect(
+    listedEntries(registrySource, PACKAGE_EXITS_LIST)
+      .map(({ id }) => id)
+      .toSorted(),
+  ).toEqual(packageRequestStores.toSorted());
 });
 
 test.each([
