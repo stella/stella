@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { queryOptions, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -14,10 +14,10 @@ import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
-import { createUuid } from "@/lib/uuid";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 import { shouldReuseCollaborationPublication } from "./docx-browser-editor.logic";
+import { publicationAttempt } from "./folio-publication-attempt";
 import type {
   FolioCollaborationRoom,
   FolioCollaborationRoomState,
@@ -31,34 +31,6 @@ type PendingCollaborationPublication = {
   roomId: string;
   sha256Hex: string;
 };
-
-type PublicationIdentity = {
-  userId: string;
-  workspaceId: string;
-  publication: Pick<
-    PendingCollaborationPublication,
-    "roomId" | "generation" | "sha256Hex"
-  >;
-};
-
-const publicationKeys = {
-  pending: ({ userId, workspaceId, publication }: PublicationIdentity) =>
-    [
-      "pending-folio-publication",
-      userId,
-      workspaceId,
-      publication.roomId,
-      publication.generation,
-      publication.sha256Hex,
-    ] as const,
-};
-
-const pendingPublicationOptions = (identity: PublicationIdentity) =>
-  queryOptions({
-    queryKey: publicationKeys.pending(identity),
-    queryFn: createUuid,
-    staleTime: "static",
-  });
 
 type PrepareCollaborationPublicationOptions = {
   room: FolioCollaborationRoom;
@@ -213,19 +185,17 @@ export const useCollaborationVersionPublisher = ({
       }
       pendingCollaborationPublicationRef.current = pendingPublication;
     }
-    // A committed publication can remount the field before the browser
-    // receives its receipt. Keep only the retry key across editor instances.
-    const options = pendingPublicationOptions({
+    const attempt = publicationAttempt({
+      queryClient,
       userId,
       workspaceId,
-      publication: pendingPublication,
+      roomId: pendingPublication.roomId,
+      generation: pendingPublication.generation,
+      sha256Hex: pendingPublication.sha256Hex,
     });
-    const idempotencyKey = await queryClient.query(options);
     const clearPublication = () => {
       pendingCollaborationPublicationRef.current = null;
-      if (queryClient.getQueryData(options.queryKey) === idempotencyKey) {
-        queryClient.removeQueries({ queryKey: options.queryKey, exact: true });
-      }
+      attempt.settle();
     };
     const publishResult = await Result.tryPromise(async () => {
       const entitiesApi = api.entities({
@@ -234,7 +204,7 @@ export const useCollaborationVersionPublisher = ({
       return entitiesApi["folio-collab-rooms"]["publish-version"].post({
         expectedGeneration: pendingPublication.generation,
         expectedSha256Hex: pendingPublication.sha256Hex,
-        idempotencyKey,
+        idempotencyKey: attempt.key,
         roomId: toSafeId<"folioCollabRoom">(pendingPublication.roomId),
       });
     });
