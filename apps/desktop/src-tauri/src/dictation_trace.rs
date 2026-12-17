@@ -28,6 +28,7 @@ use crate::{
   dictation::Failed,
   dictation_cloud::Destination,
   dictation_focus::Moved,
+  dictation_hold_key::GlobeKey,
   dictation_live::Tally,
   dictation_local_cleanup::{End, LocalSkip, Missed, Run, Side},
   dictation_models::ListRead,
@@ -140,18 +141,6 @@ pub enum Line {
     /// What differed between the focus at the press and before typing.
     moved: Option<Moved>,
   },
-}
-
-/// The globe key's system setting (`AppleFnUsageType`), as stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GlobeKey {
-  /// Never changed: the system default applies.
-  Unset,
-  #[cfg_attr(
-    not(target_os = "macos"),
-    allow(dead_code, reason = "only a Mac reads the globe key setting")
-  )]
-  Value(i64),
 }
 
 impl Line {

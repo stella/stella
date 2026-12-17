@@ -251,6 +251,7 @@ const openWindow = async (
       dictation_test_microphone_stop: () => null,
       dictation_notice_get_state: () => data.dictationNotice,
       dictation_notice_respond: () => null,
+      dictation_open_keyboard_settings: () => null,
       dictation_get_cloud_models: () => data.cloudModels,
       dictation_get_cleanup_models: () => data.cleanupModels,
       // Nothing learned yet; Settings lists no fixes.

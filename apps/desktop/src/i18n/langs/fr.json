@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Maintenez-la seule pour dicter. Un appui bref ou un raccourci qui l'utilise ne fait rien.",
+      "openKeyboardSettings": "Ouvrir les réglages Clavier",
       "right": "{key} droite",
+      "systemResponds": "macOS réagit aussi à {shortcut}, par exemple en ouvrant le sélecteur d'emojis. Dans les réglages Clavier, choisissez « Ne rien faire » pour cette touche.",
       "title": "Touche à maintenir",
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."

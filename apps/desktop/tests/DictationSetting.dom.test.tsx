@@ -69,6 +69,7 @@ const ENABLED_SNAPSHOT = {
   holdKey: "combination",
   holdKeys: ["combination"],
   holdKeyWaiting: false,
+  systemRespondsToHoldKey: false,
   instructionPhrases: {
     builtIn: ["pokyn k úpravě", "cleanup instruction"],
     mode: "builtIn",
@@ -1485,6 +1486,69 @@ test("the speaker picks another key from what this computer offers", async () =>
   await waitFor(() => {
     expect(picked).toEqual([{ holdKey: "rightOption" }]);
   });
+});
+
+test("a key the system also acts on offers its Keyboard settings until that is changed there", async () => {
+  const opened: string[] = [];
+  let responds = true;
+  const view = await renderSetting(
+    { ...HOLD_KEY_SNAPSHOT, systemRespondsToHoldKey: true },
+    (command) => {
+      if (command === "dictation_get_snapshot") {
+        return { ...HOLD_KEY_SNAPSHOT, systemRespondsToHoldKey: responds };
+      }
+      if (command === "dictation_open_keyboard_settings") {
+        opened.push(command);
+        return null;
+      }
+      return undefined;
+    },
+  );
+  const note = defaultMessages.dictation.holdKey.systemResponds.replace(
+    "{shortcut}",
+    "fn",
+  );
+  expect(view.getByText(note)).toBeTruthy();
+
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("button", {
+        name: defaultMessages.dictation.holdKey.openKeyboardSettings,
+      }),
+    );
+  });
+  await waitFor(() => {
+    expect(opened).toHaveLength(1);
+  });
+
+  // The speaker chose "Do Nothing" there and comes back to the window.
+  responds = false;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => {
+    expect(view.queryByText(note)).toBeNull();
+  });
+});
+
+test("a page that cannot hear of changes stays failed when the window gets the focus back", async () => {
+  const view = await renderSetting(HOLD_KEY_SNAPSHOT, (command) => {
+    if (command === "plugin:event|listen") {
+      throw new TypeError("the event could not be subscribed to");
+    }
+    return undefined;
+  });
+  const failed = defaultMessages.settings.errorReadState;
+  await waitFor(() => {
+    expect(view.getByText(failed)).toBeTruthy();
+  });
+
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+  });
+
+  expect(view.getByText(failed)).toBeTruthy();
 });
 
 test("hands-free is explained for the chosen key and can be turned off", async () => {

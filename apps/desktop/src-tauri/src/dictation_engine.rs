@@ -39,7 +39,7 @@ use crate::{
   dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
   dictation_gpu::{self, Attempt as GpuAttempt, Backend as GpuBackend, Settled},
-  dictation_hold_key::{Action, HoldChoice},
+  dictation_hold_key::{Action, GlobeKey, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
   dictation_local_cleanup,
@@ -54,7 +54,7 @@ use crate::{
   dictation_stream_format::{
     self, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
   },
-  dictation_trace::{self, Cleanup, GlobeKey, Line, Outcome, Trace},
+  dictation_trace::{self, Cleanup, Line, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, Response},
   permissions::PermissionStatus,
@@ -597,7 +597,7 @@ fn log_hold(
   rate: u32,
   stretches: usize,
 ) {
-  let globe_key = (dictation::hold_key(app) == HoldChoice::Fn).then(globe_key);
+  let globe_key = (dictation::hold_key(app) == HoldChoice::Fn).then(GlobeKey::read);
   Line::Hold {
     duration: held,
     audio: Duration::from_secs_f64(frames as f64 / f64::from(rate.max(1))),
@@ -797,16 +797,6 @@ fn begin(
     account,
     custom_words,
   })
-}
-
-#[cfg(target_os = "macos")]
-fn globe_key() -> GlobeKey {
-  stella_desktop_macos::globe_key_usage().map_or(GlobeKey::Unset, GlobeKey::Value)
-}
-
-#[cfg(not(target_os = "macos"))]
-const fn globe_key() -> GlobeKey {
-  GlobeKey::Unset
 }
 
 /// Where a dictation goes and why recording stopped.

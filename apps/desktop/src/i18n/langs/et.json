@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Hoidke ainult seda all, et dikteerida. Lühike vajutus või seda kasutav otsetee ei tee midagi.",
+      "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
+      "systemResponds": "Ka macOS reageerib klahvile {shortcut}, näiteks avab emotikonide valija. Valige klaviatuuriseadetes (Keyboard) selle klahvi jaoks „Do Nothing“.",
       "title": "Allhoitav klahv",
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."

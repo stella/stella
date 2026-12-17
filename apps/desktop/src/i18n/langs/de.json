@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Halten Sie sie allein gedrückt, um zu diktieren. Kurzes Antippen oder ein Kurzbefehl mit dieser Taste bewirkt nichts.",
+      "openKeyboardSettings": "Tastatur-Einstellungen öffnen",
       "right": "{key} rechts",
+      "systemResponds": "macOS reagiert ebenfalls auf {shortcut} und öffnet zum Beispiel die Emoji-Auswahl. Wählen Sie in den Tastatur-Einstellungen für diese Taste „Keine Aktion“.",
       "title": "Taste zum Halten",
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."

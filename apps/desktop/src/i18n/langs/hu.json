@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Tartsa lenyomva önmagában a diktáláshoz. Egy rövid koppintás vagy egy ezt használó billentyűparancs nem indít semmit.",
+      "openKeyboardSettings": "Billentyűzetbeállítások megnyitása",
       "right": "Jobb oldali {key}",
+      "systemResponds": "A macOS is reagál erre: {shortcut}, például megnyitja az emojiválasztót. A Billentyűzet beállításaiban válassza a „Nincs művelet” lehetőséget ehhez a billentyűhöz.",
       "title": "Lenyomva tartandó billentyű",
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
