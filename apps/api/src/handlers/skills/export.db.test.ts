@@ -14,6 +14,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { createSkillExport } from "@/api/handlers/skills/export";
+import { createResourceArchive } from "@/api/handlers/skills/resources/archive";
 import { createResourceDownload } from "@/api/handlers/skills/resources/download";
 import { createUploadSkill } from "@/api/handlers/skills/upload";
 import {
@@ -239,6 +240,103 @@ const colleague: () => Caller = () => ({
   organizationId: ids.orgA,
   userId: ids.userA2,
   workspaceIds: [ids.wsA2],
+});
+
+const archiveAs = async (
+  caller: Caller,
+  skillId: SafeId<"agentSkill">,
+  body: { folder: string } | { resourceIds: SafeId<"agentSkillResource">[] },
+) => {
+  const handler = createResourceArchive(readObject);
+  const events: AuditEvent[] = [];
+  const response = await handler.handler(
+    createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+      audit: auditRecorderDouble((recorded) => {
+        events.push(...recorded);
+      }),
+      memberRole: sessionMemberRole("member"),
+      params: { skillId },
+      body,
+      safeDb: callerDb(caller),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: caller.organizationId },
+      user: { id: caller.userId },
+    }),
+  );
+  return { response, events };
+};
+
+test("a reader archives one folder or selected files with UTF-8 paths and one audit event", async () => {
+  const folder = "references/lhůty";
+  const resources = [
+    { path: `${folder}/řízení.md`, content: "Lhůta" },
+    { path: `${folder}/soud/dny.md`, content: "Dny" },
+    { path: `${folder}-jiné/popis.md`, content: "Popis" },
+  ];
+  const { id } = await seedSkill({
+    scope: "team",
+    userId: ids.userA1,
+    resources,
+  });
+  const files = await testDb
+    .select({ id: agentSkillResources.id, path: agentSkillResources.path })
+    .from(agentSkillResources)
+    .where(eq(agentSkillResources.skillId, id));
+  const selected = files.filter(({ path }) => !path.endsWith("dny.md"));
+  for (const body of [
+    { folder },
+    { resourceIds: selected.map((file) => file.id) },
+  ]) {
+    const { response, events } = await archiveAs(colleague(), id, body);
+    if (!(response instanceof Response)) {
+      throw new TypeError("Expected ZIP");
+    }
+    if ("folder" in body) {
+      expect(response.headers.get("content-disposition")).toContain(
+        "filename*=UTF-8''lh%C5%AFty.zip",
+      );
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const flags = new DataView(bytes.buffer).getUint16(6, true);
+    expect(Math.floor(flags / 2048) % 2).toBe(1);
+    const entries = (await ZipArchive.read(bytes)).entries();
+    const paths = "folder" in body ? resources.slice(0, 2) : selected;
+    expect(entries.map((entry) => entry.path).toSorted()).toEqual(
+      paths.map((file) => file.path).toSorted(),
+    );
+    expect(
+      await entries.find((entry) => entry.path.endsWith("řízení.md"))?.text(),
+    ).toBe("Lhůta");
+    expect(events).toMatchObject([
+      {
+        action: AUDIT_ACTION.DOWNLOAD,
+        resourceId: id,
+        metadata: { fileCount: 2 },
+      },
+    ]);
+  }
+  const stale = await archiveAs(owner(), id, {
+    resourceIds: [
+      ...selected.map((file) => file.id),
+      testId<"agentSkillResource">(),
+    ],
+  });
+  expect(stale.response).toMatchObject({ code: 404 });
+  expect(stale.events).toEqual([]);
+});
+
+test("a private skill archive is hidden from another member and organization", async () => {
+  const { id } = await seedSkill({ scope: "private", userId: ids.userA1 });
+  for (const caller of [
+    colleague(),
+    { organizationId: ids.orgB, userId: ids.userB1, workspaceIds: [] },
+  ]) {
+    const { response, events } = await archiveAs(caller, id, {
+      folder: "references",
+    });
+    expect(response).toMatchObject({ code: 404 });
+    expect(events).toEqual([]);
+  }
 });
 
 const downloadAs = async (

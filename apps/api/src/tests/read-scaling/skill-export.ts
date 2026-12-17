@@ -5,6 +5,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import exportSkill from "@/api/handlers/skills/export";
+import archiveResources from "@/api/handlers/skills/resources/archive";
 import downloadResource from "@/api/handlers/skills/resources/download";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
@@ -108,6 +109,43 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
 type SkillExportFixture = Awaited<ReturnType<typeof seedSkillExportScaling>>;
 
 export const skillExportScalingScenarios = [
+  {
+    name: "selected skill files",
+    definition: archiveResources,
+    expectedRows: 1,
+    // Reading one file by ID should cost the same as the skill grows.
+    measure: async (fixture: SkillExportFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await archiveResources.handler(
+          createTestHandlerContext<
+            Parameters<typeof archiveResources.handler>[0]
+          >({
+            audit: fixture.recordAuditEvent,
+            params: { skillId: fixture.skillId },
+            body: { resourceIds: [fixture.resourceId] },
+            request: new Request(
+              `https://example.test/v1/skills/${fixture.skillId}/resources/archive`,
+              { method: "POST" },
+            ),
+            route: "/v1/skills/:skillId/resources/archive",
+            safeDb: fixture.safeDb,
+            scopedDb: fixture.scopedDb,
+            session: { activeOrganizationId: fixture.organizationId },
+            user: { email: fixture.email, id: fixture.userId },
+          }),
+        );
+        if (!(response instanceof Response) || !response.ok) {
+          panic("Skill file scaling requires a successful download");
+        }
+        const archive = await response.arrayBuffer();
+        return {
+          rows: 1,
+          responseBytes: archive.byteLength,
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+        };
+      }),
+  },
   {
     name: "skill file download",
     definition: downloadResource,

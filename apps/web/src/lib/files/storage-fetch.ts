@@ -237,6 +237,7 @@ export const fetchDeliveredFile = async (
 };
 
 type FetchAuthenticatedDownloadOptions = {
+  jsonBody?: object;
   url: string;
 };
 
@@ -251,12 +252,20 @@ export type AuthenticatedDownloadResult = {
  */
 export const fetchAuthenticatedDownload = async ({
   url,
+  jsonBody,
 }: FetchAuthenticatedDownloadOptions): Promise<
   Result<AuthenticatedDownloadResult, unknown>
 > => {
   const responseResult = await Result.tryPromise(
     async () =>
       await fetchWithTimeout(url, {
+        ...(jsonBody
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(jsonBody),
+            }
+          : {}),
         credentials: "include",
         timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
       }),
