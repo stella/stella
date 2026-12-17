@@ -313,6 +313,14 @@ test.describe("lockless DOCX collaboration", () => {
         const beforeRevocation = await readDocumentText(page);
         expect(await readDocumentText(collaboratorPage)).toBe(beforeRevocation);
         expect(await apiStatus(member.api, entity)).toBe(200);
+        // The matter event stream normally navigates away on its own 404.
+        // Delay only its reconnect so the room socket has to enforce access.
+        const closed = Promise.withResolvers<undefined>();
+        collaboratorPage.once("close", () => closed.resolve(undefined));
+        await collaboratorPage.route(
+          (url) => url.pathname.endsWith(`${matter}/events`),
+          async () => await closed.promise,
+        );
         const [denial, removed] = await Promise.all([
           collaboratorPage.waitForResponse(
             (response) =>
