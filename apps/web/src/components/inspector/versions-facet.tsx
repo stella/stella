@@ -290,6 +290,7 @@ export const VersionsFacet = ({
           accumulated.find((version) => version.id === data.currentVersionId)
             ?.file?.fileName ?? null
         }
+        currentVersionId={data.currentVersionId}
         entityId={entityId}
         workspaceId={workspaceId}
       />
