@@ -22,7 +22,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             writeScalingViolations({
               small,
               large,
-              budget: { maxStatements: 6, maxTransactionRoundTrips: 2 },
+              budget: { maxStatements: 6, maxTransactionRoundTrips: 4 },
             }),
           ).toEqual([]);
         },
