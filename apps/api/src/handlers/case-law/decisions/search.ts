@@ -1,7 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, desc, eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, unionAll } from "drizzle-orm/pg-core";
 import type * as v from "valibot";
 
 import {
@@ -48,6 +48,11 @@ import {
   readDecisionHeadnote,
   readDecisionKeywords,
 } from "@stll/case-law-ingestion-core/decision-text";
+import {
+  createTurnBatchedRead,
+  readUnbatched,
+  type TurnBatchedRead,
+} from "@stll/concurrency/turn-batched-read";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
@@ -59,6 +64,7 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import {
+  type DecisionIdentityHit,
   decisionIdentityLocatorOf,
   docketFamilyKeyToRead,
   namedPublishedDecisionsCondition,
@@ -2495,9 +2501,11 @@ export const candidateDecisionRowsQuery = async (
     await unresolvedCandidateDecisionRowsStatement(tx, options),
   );
 
-type CandidateDecisionRow = Awaited<
+type CandidateDecisionRowsRead = Awaited<
   ReturnType<typeof candidateDecisionRowsQuery>
->["rows"][number];
+>;
+
+type CandidateDecisionRow = CandidateDecisionRowsRead["rows"][number];
 
 type ServableCandidateRevisionsOptions = {
   body: CaseLawSearchRowFilterBody;
@@ -2627,14 +2635,30 @@ export type ReadServableCaseLawCopies =
   CaseLawSearchCallScope["servableCopies"];
 
 /**
- * Every row filter the servable read applies, so two phrasings share a copy
- * only when the read would admit it for both. Total over the filter body: a
- * filter added there does not compile until it is named here.
+ * Every row filter a keyed decision read applies, so two phrasings share an
+ * answer only when the read would give it to both. Total over the filter
+ * body: a filter added there does not compile until it is named here.
  */
-type ServableCopyScopeFilters = {
+type RowFilterScope = {
   [Field in keyof CaseLawSearchRowFilterBody]-?:
     CaseLawSearchRowFilterBody[Field] | undefined;
 };
+
+const rowFilterScope = (body: CaseLawSearchRowFilterBody): RowFilterScope => ({
+  country: body.country,
+  court: body.court,
+  courts: body.courts,
+  category: body.category,
+  hasLegalSentence: body.hasLegalSentence,
+  docketRegisters: body.docketRegisters,
+  senate: body.senate,
+  provision: body.provision,
+  dateFrom: body.dateFrom,
+  dateTo: body.dateTo,
+  decisionType: body.decisionType,
+  sourceId: body.sourceId,
+  language: body.language,
+});
 
 /**
  * The scope two phrasings share servable copies under: the generation, every
@@ -2646,29 +2670,56 @@ const servableCopyScope = (
   body: CaseLawSearchRowFilterBody,
   generation: string,
   courtWeights: CourtWeightMap,
-): string => {
-  const filters: ServableCopyScopeFilters = {
-    provision: body.provision,
-    country: body.country,
-    court: body.court,
-    courts: body.courts,
-    category: body.category,
-    hasLegalSentence: body.hasLegalSentence,
-    docketRegisters: body.docketRegisters,
-    senate: body.senate,
-    dateFrom: body.dateFrom,
-    dateTo: body.dateTo,
-    decisionType: body.decisionType,
-    sourceId: body.sourceId,
-    language: body.language,
-  };
-  return canonicalCorpusJson({
+): string =>
+  canonicalCorpusJson({
     generation,
-    filters,
+    filters: rowFilterScope(body),
     instanceScopedCourts: scopedDecisionInstancePatterns(
       flattenCourtWeightEntries(courtWeights),
     ),
   });
+
+/**
+ * The scope phrasings join one decision rows read under: what the read
+ * admits, the generation, every row filter and, for a read that projects a
+ * stated instance, the courts it projects one for.
+ */
+const decisionRowsScope = ({
+  admission,
+  body,
+  generation,
+  courtWeights,
+}: {
+  admission: CaseLawRowAdmission;
+  body: CaseLawSearchRowFilterBody;
+  generation: string;
+  courtWeights: CourtWeightMap | null;
+}): string =>
+  canonicalCorpusJson({
+    admission,
+    generation,
+    filters: rowFilterScope(body),
+    instanceScopedCourts:
+      courtWeights === null
+        ? null
+        : scopedDecisionInstancePatterns(
+            flattenCourtWeightEntries(courtWeights),
+          ),
+  });
+
+/** The part of a batch's rows read that answers `ids`. */
+const rowsReadFor = <
+  Row extends { id: string },
+  Disposition extends { id: string },
+>(
+  { rows, dispositions }: { rows: Row[]; dispositions: Disposition[] },
+  ids: readonly string[],
+) => {
+  const own = new Set(ids);
+  return {
+    rows: rows.filter((row) => own.has(row.id)),
+    dispositions: dispositions.filter((disposition) => own.has(disposition.id)),
+  };
 };
 
 /** The scan's accessor for the hits of the applied copies, and nothing else. */
@@ -2909,6 +2960,8 @@ type TimeDbRead = <TRead>(run: () => Promise<TRead>) => Promise<TRead>;
 
 const untimedDbRead: TimeDbRead = async (run) => await run();
 
+type PageDecisionRowsRead = Awaited<ReturnType<typeof pageDecisionRowsQuery>>;
+
 type ReadCaseLawPageDecisionRowsOptions = {
   body: SearchDecisionsBody;
   caseLawDb: CaseLawPublicReadDb;
@@ -2917,6 +2970,13 @@ type ReadCaseLawPageDecisionRowsOptions = {
   ids: readonly string[];
   timeDbRead?: TimeDbRead | undefined;
   hitDispositions?: CorpusHitDispositionCounter | undefined;
+  /**
+   * Joins the page reads other phrasings of one call make in the same turn.
+   * Absent: the page is read alone.
+   */
+  readTogether?:
+    | TurnBatchedRead<SafeId<"caseLawDecision">, PageDecisionRowsRead>
+    | undefined;
 };
 
 const readPageDecisionRowsAdmitting = async (
@@ -2928,23 +2988,35 @@ const readPageDecisionRowsAdmitting = async (
     ids,
     timeDbRead = untimedDbRead,
     hitDispositions = createCorpusHitDispositionCounter(),
+    readTogether = readUnbatched,
   }: ReadCaseLawPageDecisionRowsOptions,
 ): Promise<Map<string, PageDecisionRow>> => {
   if (ids.length === 0) {
     return new Map();
   }
-  const read = await timeDbRead(
-    async () =>
-      await caseLawDb(
-        async (tx) =>
-          await pageDecisionRowsQuery(tx, {
-            admission,
-            body,
-            generation,
-            ids: ids.map((id) => toSafeId<"caseLawDecision">(id)),
-          }),
+  const batch = await readTogether({
+    scope: decisionRowsScope({
+      admission,
+      body,
+      generation,
+      courtWeights: null,
+    }),
+    items: new Map(ids.map((id) => [id, toSafeId<"caseLawDecision">(id)])),
+    read: async (batchIds) =>
+      await timeDbRead(
+        async () =>
+          await caseLawDb(
+            async (tx) =>
+              await pageDecisionRowsQuery(tx, {
+                admission,
+                body,
+                generation,
+                ids: [...batchIds.values()],
+              }),
+          ),
       ),
-  );
+  });
+  const read = rowsReadFor(batch, ids);
   recordCorpusRehydrationDispositions(read.dispositions, hitDispositions);
   return new Map(read.rows.map((row) => [String(row.id), row]));
 };
@@ -3009,6 +3081,13 @@ type RehydrateCaseLawCandidatesOptions = CorpusCandidateRankingInput & {
   timeDbRead?: TimeDbRead | undefined;
   hitDispositions?: CorpusHitDispositionCounter | undefined;
   excludedGroups?: ReadonlySet<string> | undefined;
+  /**
+   * Joins the database candidate reads other phrasings of one call make in
+   * the same turn. Absent: the candidates are read alone.
+   */
+  readTogether?:
+    | TurnBatchedRead<SafeId<"caseLawDecision">, CandidateDecisionRowsRead>
+    | undefined;
 };
 
 /**
@@ -3163,6 +3242,7 @@ const rehydrateAdmitting = async (
     timeDbRead = untimedDbRead,
     hitDispositions = createCorpusHitDispositionCounter(),
     excludedGroups = new Set(),
+    readTogether = readUnbatched,
   }: RehydrateCaseLawCandidatesOptions,
 ) => {
   /** The ranking of every candidate whose row is known. */
@@ -3252,18 +3332,31 @@ const rehydrateAdmitting = async (
     const read =
       ids.length === 0
         ? { rows: [], dispositions: [] }
-        : await timeDbRead(
-            async () =>
-              await caseLawDb(
-                async (tx) =>
-                  await candidateDecisionRowsQuery(tx, {
-                    admission,
-                    body,
-                    courtWeights,
-                    generation,
-                    ids,
-                  }),
-              ),
+        : rowsReadFor(
+            await readTogether({
+              scope: decisionRowsScope({
+                admission,
+                body,
+                generation,
+                courtWeights,
+              }),
+              items: new Map(ids.map((id) => [String(id), id])),
+              read: async (batchIds) =>
+                await timeDbRead(
+                  async () =>
+                    await caseLawDb(
+                      async (tx) =>
+                        await candidateDecisionRowsQuery(tx, {
+                          admission,
+                          body,
+                          courtWeights,
+                          generation,
+                          ids: [...batchIds.values()],
+                        }),
+                    ),
+                ),
+            }),
+            ids,
           );
     recordCorpusRehydrationDispositions(read.dispositions, hitDispositions);
     for (const id of ids) {
@@ -3352,44 +3445,116 @@ type DecisionIdentity = Extract<DecisionQueryIntent, { type: "identifier" }>;
  * its whole case file. Bounded by the page size: past that the entry names a
  * list, not a decision.
  */
-type DecisionIdsByIdentityQueryOptions = {
-  country: string | undefined;
+type DecisionIdentityRead = {
   /** The case-file key a bare docket also reads by (`docketFamilyKeyToRead`). */
   familyKey: string | null;
   identity: DecisionIdentity;
+};
+
+type DecisionIdsByIdentitiesQueryOptions = {
+  country: string | undefined;
+  /** Each entry's read; a row's `read` is its position here. */
+  reads: readonly [DecisionIdentityRead, ...DecisionIdentityRead[]];
   tx: CaseLawPublicReadTransaction;
 };
 
-/** The identity read itself, exported so a plan test can EXPLAIN it. */
-export const decisionIdsByIdentityQuery = ({
+/**
+ * The identity reads of several entries as one statement: one bounded arm
+ * per entry, each row tagged with the entry it answers. Exported so a plan
+ * test can EXPLAIN it.
+ */
+export const decisionIdsByIdentitiesQuery = ({
   country,
-  familyKey,
-  identity,
+  reads: [first, ...rest],
   tx,
-}: DecisionIdsByIdentityQueryOptions) =>
-  tx
-    .select({ id: publishedCaseLawDecisions.id })
-    .from(publishedCaseLawDecisions)
-    .where(
-      and(
-        namedPublishedDecisionsCondition({
-          country,
-          familyKey,
-          locator: decisionIdentityLocatorOf(identity),
-          tx,
-        }),
-        country === undefined
-          ? undefined
-          : eq(publishedCaseLawDecisions.country, country),
-      ),
-    )
-    .limit(LIMITS.caseLawSearchPageSizeMax);
+}: DecisionIdsByIdentitiesQueryOptions) => {
+  const armOf = ({ familyKey, identity }: DecisionIdentityRead, read: number) =>
+    tx
+      .select({
+        read: sql<number>`${read}::int`.as("identity_read"),
+        id: publishedCaseLawDecisions.id,
+      })
+      .from(publishedCaseLawDecisions)
+      .where(
+        and(
+          namedPublishedDecisionsCondition({
+            country,
+            familyKey,
+            locator: decisionIdentityLocatorOf(identity),
+            tx,
+          }),
+          country === undefined
+            ? undefined
+            : eq(publishedCaseLawDecisions.country, country),
+        ),
+      )
+      .limit(LIMITS.caseLawSearchPageSizeMax);
+  const [second, ...others] = rest.map((read, index) => armOf(read, index + 1));
+  return second === undefined
+    ? armOf(first, 0)
+    : unionAll(armOf(first, 0), second, ...others);
+};
+
+/**
+ * What every entry of a batch names: its identity rows, in the read's own
+ * order, under the entry's key. Two statements beside the id read, however
+ * many entries: the identity columns are read for all of them at once.
+ */
+const readIdentityHitsByEntry = async (
+  tx: CaseLawPublicReadTransaction,
+  country: string | undefined,
+  entries: ReadonlyMap<string, DecisionIdentity>,
+): Promise<ReadonlyMap<string, readonly DecisionIdentityHit[]>> => {
+  const keys = [...entries.keys()];
+  const [first, ...rest] = [...entries.values()].map((identity) => ({
+    familyKey: docketFamilyKeyToRead({
+      country,
+      locator: decisionIdentityLocatorOf(identity),
+    }),
+    identity,
+  }));
+  if (first === undefined) {
+    return panic("An identity read names no entry");
+  }
+  const rows = await decisionIdsByIdentitiesQuery({
+    country,
+    reads: [first, ...rest],
+    tx,
+  });
+  const hitById = new Map(
+    (
+      await readDecisionIdentityHits(tx, [
+        ...new Set(rows.map((row) => row.id)),
+      ])
+    ).map((hit) => [String(hit.id), hit]),
+  );
+  return new Map(
+    keys.map((key, read) => [
+      key,
+      rows.flatMap((row) => {
+        const hit = row.read === read ? hitById.get(String(row.id)) : undefined;
+        return hit === undefined ? [] : [hit];
+      }),
+    ]),
+  );
+};
+
+/** Reads several entries' identities together (`readIdentityHitsByEntry`). */
+type ReadIdentityHitsTogether = TurnBatchedRead<
+  DecisionIdentity,
+  ReadonlyMap<string, readonly DecisionIdentityHit[]>
+>;
 
 type FindDecisionIdsByIdentityOptions = {
   caseLawDb: CaseLawPublicReadDb;
   country: string | undefined;
   identity: DecisionIdentity;
   timeDbRead?: TimeDbRead | undefined;
+  /**
+   * Joins the identity reads other phrasings of one call make in the same
+   * turn. Absent: the entry is read alone.
+   */
+  readTogether?: ReadIdentityHitsTogether | undefined;
 };
 
 /**
@@ -3403,25 +3568,22 @@ export const findDecisionIdsByIdentity = async ({
   country,
   identity,
   timeDbRead = untimedDbRead,
+  readTogether = readUnbatched,
 }: FindDecisionIdsByIdentityOptions): Promise<SafeId<"caseLawDecision">[]> => {
-  const hits = await timeDbRead(
-    async () =>
-      await caseLawDb(async (tx) => {
-        const rows = await decisionIdsByIdentityQuery({
-          country,
-          familyKey: docketFamilyKeyToRead({
-            country,
-            locator: decisionIdentityLocatorOf(identity),
-          }),
-          identity,
-          tx,
-        });
-        return await readDecisionIdentityHits(
-          tx,
-          rows.map((row) => row.id),
-        );
-      }),
-  );
+  const key = canonicalCorpusJson(identity);
+  const hitsByEntry = await readTogether({
+    scope: canonicalCorpusJson({ country: country ?? null }),
+    items: new Map([[key, identity]]),
+    read: async (entries) =>
+      await timeDbRead(
+        async () =>
+          await caseLawDb(
+            async (tx) => await readIdentityHitsByEntry(tx, country, entries),
+          ),
+      ),
+  });
+  const hits =
+    hitsByEntry.get(key) ?? panic("The identity read left out an entry");
   const resolution = resolveDecisionIdentity(identity, hits, {
     reporters: decisionReporterGrammarForJurisdiction(country),
   });
@@ -4380,6 +4542,48 @@ export const searchCorpusIndexDecisions = async (
 /** The court registry's key in a call's reads: one registry serves every country. */
 const COURT_REGISTRY_CALL_KEY = "court-registry";
 
+/**
+ * What the phrasings of one call read together for the decisions their
+ * identifiers name: the identity read, the candidate rows, the page rows and
+ * the language versions, each one statement for every phrasing that reaches
+ * it in the same turn. Kept beside the call's scope rather than in it, since
+ * the answers are this module's row types.
+ */
+type NamedDecisionReads = {
+  identityHits: ReadIdentityHitsTogether;
+  candidateRows: TurnBatchedRead<
+    SafeId<"caseLawDecision">,
+    CandidateDecisionRowsRead
+  >;
+  pageRows: TurnBatchedRead<SafeId<"caseLawDecision">, PageDecisionRowsRead>;
+  alternates: TurnBatchedRead<
+    string,
+    Awaited<ReturnType<typeof readPublicDecisionLanguageAlternatesByGroup>>
+  >;
+};
+
+const namedDecisionReadsByCall = new WeakMap<
+  CaseLawSearchCallScope,
+  NamedDecisionReads
+>();
+
+const namedDecisionReadsOf = (
+  callScope: CaseLawSearchCallScope,
+): NamedDecisionReads => {
+  const known = namedDecisionReadsByCall.get(callScope);
+  if (known !== undefined) {
+    return known;
+  }
+  const created: NamedDecisionReads = {
+    identityHits: createTurnBatchedRead(),
+    candidateRows: createTurnBatchedRead(),
+    pageRows: createTurnBatchedRead(),
+    alternates: createTurnBatchedRead(),
+  };
+  namedDecisionReadsByCall.set(callScope, created);
+  return created;
+};
+
 const answerCorpusIndexSearch = async (
   {
     signal,
@@ -4583,6 +4787,7 @@ const answerCorpusIndexSearch = async (
   const readPageRows = async (
     read: typeof readCaseLawPageDecisionRows,
     pageRanked: readonly RankedHit[],
+    readTogether?: NamedDecisionReads["pageRows"],
   ): Promise<Map<string, PageDecisionRow>> => {
     const rows = await read({
       hitDispositions,
@@ -4592,6 +4797,7 @@ const answerCorpusIndexSearch = async (
       ids: pageRanked.map((hit) => hit.id),
       timeDbRead: async (run) =>
         await dbTimer.time(CASE_LAW_SEARCH_DB_READ.page, run),
+      readTogether,
     });
     pageRowsRead += rows.size;
     return rows;
@@ -4610,6 +4816,10 @@ const answerCorpusIndexSearch = async (
   let pinnedIds: ReadonlySet<string> = new Set();
   if (intent.type === "identifier" && identityRole !== "none") {
     trace.phase = "identity";
+    // A call naming several decisions reads them together: every phrasing
+    // resumes from the same shared reads, so each step below is one
+    // statement for all of them.
+    const namedReads = namedDecisionReadsOf(callScope);
     const ids = await stages.time(
       CASE_LAW_SEARCH_STAGE.identity,
       async () =>
@@ -4619,6 +4829,7 @@ const answerCorpusIndexSearch = async (
           identity: intent,
           timeDbRead: async (run) =>
             await dbTimer.time(CASE_LAW_SEARCH_DB_READ.identity, run),
+          readTogether: namedReads.identityHits,
         }),
     );
     if (identityRole === "pin") {
@@ -4644,6 +4855,7 @@ const answerCorpusIndexSearch = async (
             excludedGroups: new Set(parsedCursor?.excludedGroups),
             timeDbRead: async (run) =>
               await dbTimer.time(CASE_LAW_SEARCH_DB_READ.candidates, run),
+            readTogether: namedReads.candidateRows,
           }),
       );
       // A docket can name decisions at several courts; the page still honours
@@ -4670,7 +4882,11 @@ const answerCorpusIndexSearch = async (
         const byId = await stages.time(
           CASE_LAW_SEARCH_STAGE.pageRows,
           async () =>
-            await readPageRows(readNamedCaseLawPageDecisionRows, identityPage),
+            await readPageRows(
+              readNamedCaseLawPageDecisionRows,
+              identityPage,
+              namedReads.pageRows,
+            ),
         );
         // Timed around the call rather than through the timer's thunk: the
         // alternates read must stay a direct call in this function, which a
@@ -4683,6 +4899,7 @@ const answerCorpusIndexSearch = async (
           await readPublicDecisionLanguageAlternatesByGroup({
             caseLawDb,
             languageGroupKeys: languageGroupKeysOf(identityPage, byId),
+            readTogether: namedReads.alternates,
           });
         endIdentityAlternates();
         trace.arms.alternatesMs =
