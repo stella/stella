@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_ITEM_KIND,
@@ -91,15 +92,19 @@ const mount = ({
   connection,
   importRounds = "single",
   sync = SHAREPOINT_SYNC_AVAILABILITY.unavailable,
+  enabledCapabilities = ["files.read"],
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
 }: {
   connection: Connection;
   importRounds?: "single" | "defer-then-fail";
   sync?: SharepointSyncAvailability;
+  /** What the organization lets members grant; saving is `files.readwrite`. */
+  enabledCapabilities?: Microsoft365Capability[];
   /** Under warn, an import without the confirmation is refused. */
   accessPolicy?: SharepointAccessPolicy;
 }) => {
   const imports: unknown[] = [];
+  const closes: boolean[] = [];
   const childrenRequests: string[] = [];
   let connectionReads = 0;
   globalThis.fetch = Object.assign(
@@ -127,6 +132,7 @@ const mount = ({
                   lastUsedAt: null,
                   createdAt: "2026-10-01T09:00:00Z",
                 },
+          enabledCapabilities,
           sync,
           accessPolicy,
         });
@@ -242,7 +248,9 @@ const mount = ({
               }}
             >
               <SharepointImportDialog
-                onOpenChange={() => undefined}
+                onOpenChange={(next) => {
+                  closes.push(next);
+                }}
                 open
                 parentId={PARENT_ID}
                 workspaceId="matter-fixture"
@@ -255,6 +263,7 @@ const mount = ({
   );
   return {
     imports,
+    closes,
     childrenRequests,
     connectionReads: () => connectionReads,
     queryClient,
@@ -404,6 +413,50 @@ test("picked files can be kept up to date, beside what that lets stella read", a
     parentId: PARENT_ID,
     mode: SHAREPOINT_FILE_LINK_MODE.synced,
   });
+});
+
+test("where the organization allows saving, picked files are kept up to date unless the member unticks it", async () => {
+  const server = mount({
+    connection: { status: "connected" },
+    sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+    enabledCapabilities: ["files.read", "files.readwrite"],
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: picker.myOneDrive }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: DRIVE.name }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Statement of claim.pdf" }),
+  );
+  const keep = screen.getByRole("checkbox", {
+    name: messages.sharepoint.sync.keepUpToDate,
+  });
+  expect(keep.getAttribute("aria-checked")).toBe("true");
+  await act(async () => {
+    fireEvent.click(keep.closest("label") ?? keep);
+    await Promise.resolve();
+  });
+  expect(keep.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(screen.getByRole("button", { name: messages.common.import }));
+
+  await waitFor(() => expect(server.imports).toHaveLength(1));
+  expect(server.imports.at(0)).toMatchObject({
+    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+  });
+});
+
+test("the ticked default is no change: an untouched dialog closes at once", async () => {
+  const server = mount({
+    connection: { status: "connected" },
+    sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+    enabledCapabilities: ["files.read", "files.readwrite"],
+  });
+
+  await screen.findByRole("button", { name: picker.myOneDrive });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
+
+  await waitFor(() => expect(server.closes).toEqual([false]));
 });
 
 test("the breadcrumb returns from a folder to its drive's top level", async () => {
