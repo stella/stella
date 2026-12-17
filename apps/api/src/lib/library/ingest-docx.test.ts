@@ -472,5 +472,174 @@ describe("ingestDocxDocument", () => {
       "§ 655",
       "§ 656",
     ]);
+    expect(book.sections.at(1)?.headingLevel).toBe(3);
+    expect(book.sections.at(1)?.blocks.at(0)).toMatchObject({
+      type: "heading",
+      level: 3,
+      plainText: "§ 655",
+    });
+  });
+
+  test("keeps internal subheadings visually subordinate to the provision section title", () => {
+    const doc = {
+      package: {
+        styles: {
+          styles: [
+            {
+              styleId: "H5-center",
+              type: "paragraph" as const,
+              name: "H5-center",
+            },
+            {
+              styleId: "H4-vlevo",
+              type: "paragraph" as const,
+              name: "H4-vlevo",
+            },
+            {
+              styleId: "H3-vlevo",
+              type: "paragraph" as const,
+              name: "H3-vlevo",
+            },
+          ],
+        },
+        document: {
+          content: [
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "H5-center" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "§ 655" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "H4-vlevo" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "Overview:" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "H3-vlevo" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "Case Law:" }],
+                },
+              ],
+            },
+          ],
+        },
+        footnotes: [],
+        endnotes: [],
+      },
+    };
+
+    const book = ingestDocxDocument(doc);
+    expect(book.sections).toHaveLength(1);
+    const headings = book.sections
+      .at(0)
+      ?.blocks.filter((b) => b.type === "heading")
+      .map((b) => ({ level: b.level, text: b.plainText }));
+    expect(headings).toEqual([
+      { level: 3, text: "§ 655" },
+      { level: 4, text: "Overview:" },
+      { level: 4, text: "Case Law:" },
+    ]);
+  });
+
+  test("splits H3 chapters into sections when a monograph skips H2 headings", () => {
+    const doc = {
+      package: {
+        styles: {
+          styles: [
+            {
+              styleId: "Heading1",
+              type: "paragraph" as const,
+              name: "heading 1",
+            },
+            {
+              styleId: "Heading3",
+              type: "paragraph" as const,
+              name: "heading 3",
+            },
+          ],
+        },
+        document: {
+          content: [
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "Heading1" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Methods of Legal Interpretation",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "Heading3" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "Introduction" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "Opening text." }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "Heading3" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "Chapter One" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    { type: "text" as const, text: "First chapter text." },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        footnotes: [],
+        endnotes: [],
+      },
+    };
+
+    const book = ingestDocxDocument(doc);
+    expect(book.sections.map((s) => s.title)).toEqual([
+      "Methods of Legal Interpretation",
+      "Introduction",
+      "Chapter One",
+    ]);
   });
 });

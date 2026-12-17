@@ -28,12 +28,18 @@ export class IngestPdfError extends TaggedError("IngestPdfError")<{
   cause?: unknown;
 }> {}
 
-const HEADING_PATTERN =
-  /^(?:§\s*\d+[a-z]?|čl\.\s*\d+|kapitola\s+\w+|část\s+\w+|hlava\s+\w+|díl\s+\w+|oddíl\s+\w+|chapter\s+\w+|part\s+\w+|section\s+\d+|article\s+\d+|\d+(?:\.\d+){0,2}\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ])/u;
+const NUMBERED_HEADING_PATTERN = /^\d+(?:\.\d+){0,2}\.\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/u;
+const RUNNING_HEADER_PROSE_PATTERN =
+  /^(?:article|section|čl\.|§)\s*\d+[a-z]?\s+\d+\s+[a-záčďéěíňóřšťúůýž]/u;
 
 const detectHeadingLevel = (line: string): HeadingLevel | null => {
   const trimmed = line.trim();
-  if (trimmed.length === 0 || trimmed.length > 140) {
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 140 ||
+    /[.;,]\s*$/u.test(trimmed) ||
+    RUNNING_HEADER_PROSE_PATTERN.test(trimmed)
+  ) {
     return null;
   }
   if (/^(?:část|part|kapitola|chapter|hlava)\s+/iu.test(trimmed)) {
@@ -42,7 +48,7 @@ const detectHeadingLevel = (line: string): HeadingLevel | null => {
   if (/^(?:§\s*\d+|čl\.\s*\d+|díl|oddíl|section|article)\b/iu.test(trimmed)) {
     return 2;
   }
-  if (HEADING_PATTERN.test(trimmed) && !/[.;,]\s*$/u.test(trimmed)) {
+  if (NUMBERED_HEADING_PATTERN.test(trimmed)) {
     return 2;
   }
   return null;
@@ -62,14 +68,15 @@ const splitPageIntoBlocks = (
   nextBlockNumber: () => number,
 ): PageBlock[] => {
   const rawParagraphs = page.text
-    .replace(/\r\n/gu, "\n")
-    .split(/\n{2,}/u)
+    .replaceAll("\r\n", "\n")
+    .split(/\n[ \t]*\n/u)
     .map((chunk) =>
       chunk
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line.length > 0)
-        .join(" "),
+        .join(" ")
+        .replaceAll(/-\s+/gu, ""),
     )
     .filter((chunk) => chunk.length > 0);
 
