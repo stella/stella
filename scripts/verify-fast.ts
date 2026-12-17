@@ -4,6 +4,7 @@ import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
   id: string;
+  lintFiles?: readonly string[];
   name: string;
   command: readonly string[];
   env?: Record<string, string>;
@@ -74,6 +75,7 @@ export const planFastPreflightSteps = (
   if (tsFiles.length > 0) {
     steps.push({
       id: "oxlint-type-aware",
+      lintFiles: tsFiles,
       name: `oxlint --type-aware --type-check (${tsFiles.length} ${tsFiles.length === 1 ? "file" : "files"})`,
       command: [
         "bun",
@@ -390,24 +392,32 @@ export const createFastPreflightRunner =
   ): FastPreflightRunner =>
   async (step) => {
     const startedAt = performance.now();
-    const proc = Bun.spawn([...step.command], {
-      cwd: path.resolve(repo),
-      env: { ...baseEnv, ...step.env },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    return {
-      step,
-      exitCode,
-      elapsedMs: performance.now() - startedAt,
-      stdout,
-      stderr,
+    const run = async (env: NodeJS.ProcessEnv) => {
+      const proc = Bun.spawn([...step.command], {
+        cwd: path.resolve(repo),
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, exitCode] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      return {
+        step,
+        exitCode,
+        elapsedMs: performance.now() - startedAt,
+        stdout,
+        stderr,
+      };
     };
+    const env = { ...baseEnv, ...step.env };
+    if (!step.lintFiles) {
+      return run(env);
+    }
+    const { withFileLintCache } = await import("./generate-tailwind-classes");
+    return withFileLintCache(step.lintFiles, env, run);
   };
 
 type FastPreflightIO = {
