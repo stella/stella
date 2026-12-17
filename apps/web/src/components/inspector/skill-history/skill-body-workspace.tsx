@@ -62,8 +62,8 @@ type SkillBodyWorkspaceProps = {
   title?: string | undefined;
   /**
    * The skill's description. It is stored in the frontmatter the editor
-   * hides, but readers meet it as the opening of the instructions, so the
-   * live view shows it above the body.
+   * hides, but readers meet it as the opening of the instructions, so it
+   * sits above the body, and above a proposal under review.
    */
   description?: ReactNode;
   /**
@@ -348,6 +348,9 @@ export const SkillBodyWorkspace = ({
           userId={user.id}
         />
       ) : null}
+      {/* Mounted in both modes: the description saves on blur, so a proposal
+          opening must not unmount it mid-edit. */}
+      {description}
       {mode.type === "proposal" ? (
         <ProposalReview
           canManage={canManage}
@@ -359,10 +362,7 @@ export const SkillBodyWorkspace = ({
           userId={user.id}
         />
       ) : (
-        <>
-          {description}
-          {liveBody}
-        </>
+        liveBody
       )}
     </>
   );
