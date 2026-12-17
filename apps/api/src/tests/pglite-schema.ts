@@ -88,7 +88,7 @@ const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
 );
 const AGENT_SKILL_CITATIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261217082507_agent_skill_citations",
+  "20261217121621_agent_skill_citations",
   "migration.sql",
 );
 const AGENT_SKILL_ANCHOR_LOCK_MIGRATION_PATH = nodePath.join(
