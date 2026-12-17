@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Přijmout a přepsat novější úpravy",
     "backToCurrent": "Zpět na aktuální znění",
     "basedOnCurrent": "Vychází z aktuální revize",
     "clearComparison": "Zrušit porovnání",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "O tomto návrhu změny už rozhodl někdo jiný",
     "reviewAlreadyDecidedDescription": "Nyní se zobrazuje jeho aktuální stav.",
     "reviewBaseChanged": "Dovednost se změnila, zatímco jste tento návrh změny posuzovali",
-    "reviewBaseChangedDescription": "Zkontrolujte novější úpravy a pak návrh přijměte znovu, abyste je přepsali.",
+    "reviewBaseChangedDescription": "Aktualizujte návrh na aktuální znění a před přijetím zkontrolujte novější úpravy.",
     "reviewNotSubmitted": "Autor si tento návrh změny vzal zpět k úpravám",
     "reviewNotSubmittedDescription": "Posoudit ho budete moci, až ho znovu odešle.",
+    "reviewResubmit": "Skill se změnil. Znovu ho otevřete a odešlete změny jako nový návrh.",
     "revisionLabel": "Revize {number} · {author} · {date}",
     "rulePlacement": "Pravidlo se přidá na konec pokynů. Při kontrole ho lze přesunout.",
     "ruleToAppend": "Navržené znění",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "Navrhnout vylepšení",
     "suggestingImprovements": "Navrhuji…",
     "summaryLabel": "Shrnutí",
-    "summaryPlaceholder": "Co se mění?"
+    "summaryPlaceholder": "Co se mění?",
+    "updateToCurrent": "Aktualizovat na aktuální znění"
   },
   "webSearch": {
     "settings": {

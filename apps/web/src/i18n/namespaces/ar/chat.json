@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "قبول واستبدال التعديلات الأحدث",
     "backToCurrent": "العودة إلى النسخة الحالية",
     "basedOnCurrent": "مبني على المراجعة الحالية",
     "clearComparison": "إلغاء المقارنة",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "اتخذ شخص آخر قرارًا بشأن هذا الاقتراح بالفعل",
     "reviewAlreadyDecidedDescription": "تُعرض الآن حالته الحالية.",
     "reviewBaseChanged": "تغيّرت المهارة أثناء مراجعتك لهذا الاقتراح",
-    "reviewBaseChangedDescription": "راجع التعديلات الأحدث، ثم اقبل مرة أخرى لاستبدالها.",
+    "reviewBaseChangedDescription": "حدّث الاقتراح إلى النسخة الحالية وراجع التعديلات الأحدث قبل قبوله.",
     "reviewNotSubmitted": "استعاد المؤلف هذا الاقتراح لتعديله",
     "reviewNotSubmittedDescription": "يمكنك مراجعته بعد إرساله مرة أخرى.",
+    "reviewResubmit": "تغيّرت المهارة. افتحها من جديد وأرسل التغييرات كمقترح جديد.",
     "revisionLabel": "المراجعة {number} · {author} · {date}",
     "rulePlacement": "تُضاف القاعدة في نهاية التعليمات ويمكن للمراجعين نقلها.",
     "ruleToAppend": "الصياغة المقترحة",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "اقتراح تحسينات",
     "suggestingImprovements": "جارٍ الاقتراح…",
     "summaryLabel": "الملخص",
-    "summaryPlaceholder": "ما الذي يتغيّر؟"
+    "summaryPlaceholder": "ما الذي يتغيّر؟",
+    "updateToCurrent": "التحديث إلى النسخة الحالية"
   },
   "webSearch": {
     "settings": {

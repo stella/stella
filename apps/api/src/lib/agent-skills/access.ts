@@ -5,6 +5,7 @@ import { agentSkills } from "@/api/db/schema";
 import type {
   AgentSkillOrigin,
   AgentSkillScope,
+  SkillReviewPolicy,
   SkillTier,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -36,6 +37,8 @@ type VisibleSkill = {
   version: string | null;
   body: string;
   contentHash: string;
+  reviewPolicy: SkillReviewPolicy;
+  updatedAt: Date;
 };
 
 /**
@@ -65,6 +68,8 @@ export const loadVisibleSkill = async (
       version: agentSkills.version,
       body: agentSkills.body,
       contentHash: agentSkills.contentHash,
+      reviewPolicy: agentSkills.reviewPolicy,
+      updatedAt: agentSkills.updatedAt,
     })
     .from(agentSkills)
     .where(

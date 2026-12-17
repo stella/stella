@@ -65,6 +65,7 @@ import type { Identity as SearchProjectionRepairIdentity } from "./searchProject
 import type { Identity as SharepointConnectionIdentity } from "./sharepointConnection";
 import type { Identity as SignalIdentity } from "./signal";
 import type { Identity as SigningSessionIdentity } from "./signingSession";
+import type { Identity as SkillReviewPolicyCapacityIdentity } from "./skillReviewPolicyCapacity";
 import type { Identity as WorkspaceIdentity } from "./workspace";
 
 export type AggregateIdentities = {
@@ -135,5 +136,6 @@ export type AggregateIdentities = {
   "sharepointConnection": SharepointConnectionIdentity;
   "signal": SignalIdentity;
   "signingSession": SigningSessionIdentity;
+  "skillReviewPolicyCapacity": SkillReviewPolicyCapacityIdentity;
   "workspace": WorkspaceIdentity;
 };

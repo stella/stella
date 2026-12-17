@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Võta vastu ja kirjuta uuemad muudatused üle",
     "backToCurrent": "Tagasi praeguse versiooni juurde",
     "basedOnCurrent": "Põhineb praegusel versioonil",
     "clearComparison": "Tühista võrdlus",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "Selle muudatusettepaneku kohta on keegi teine juba otsuse teinud",
     "reviewAlreadyDecidedDescription": "Nüüd kuvatakse selle praegune olek.",
     "reviewBaseChanged": "Oskus muutus sel ajal, kui Te seda muudatusettepanekut läbi vaatasite",
-    "reviewBaseChangedDescription": "Vaadake uuemad muudatused üle ja võtke ettepanek siis uuesti vastu, et need üle kirjutada.",
+    "reviewBaseChangedDescription": "Uuendage ettepanek praegusele versioonile ja vaadake enne vastuvõtmist uuemad muudatused üle.",
     "reviewNotSubmitted": "Autor võttis selle muudatusettepaneku muutmiseks tagasi",
     "reviewNotSubmittedDescription": "Saate selle läbi vaadata, kui see uuesti esitatakse.",
+    "reviewResubmit": "Oskus on muutunud. Avage see uuesti ja esitage muudatused uue ettepanekuna.",
     "revisionLabel": "Versioon {number} · {author} · {date}",
     "rulePlacement": "Reegel lisatakse juhiste lõppu. Ülevaatajad saavad selle mujale tõsta.",
     "ruleToAppend": "Soovitatud sõnastus",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "Soovita parandusi",
     "suggestingImprovements": "Soovitan…",
     "summaryLabel": "Kokkuvõte",
-    "summaryPlaceholder": "Mis muutub?"
+    "summaryPlaceholder": "Mis muutub?",
+    "updateToCurrent": "Uuenda praegusele versioonile"
   },
   "webSearch": {
     "settings": {

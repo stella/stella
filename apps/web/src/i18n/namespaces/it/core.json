@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "Questa conversazione viene eseguita sul tuo computer, quindi una skill non viene redatta a partire da essa nel cloud.",
       "skillFromChatThreadNotFound": "Questa conversazione non è stata trovata.",
       "skillFromChatWithdrawn": "Il contenuto di questa conversazione è stato ritirato, quindi non è possibile creare una skill a partire da essa.",
+      "skillReviewKeepAdmins": "Mantieni almeno due amministratori per ogni skill interessata o passa prima all’approvazione diretta.",
+      "skillReviewNeedsAdmins": "Aggiungi prima un altro amministratore a questa skill.",
       "skillSourceUnreachable": "Non è stato possibile caricare la fonte della skill. Verifica che il link punti a un repository GitHub pubblico, oppure riprova più tardi.",
       "ssoAlreadyReviewed": "Questa richiesta è già stata approvata o rifiutata.",
       "ssoDomainAlreadyExists": "Questo dominio è già stato aggiunto.",

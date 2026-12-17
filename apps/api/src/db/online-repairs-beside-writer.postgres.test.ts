@@ -1710,6 +1710,9 @@ const SEEDS = {
       );
     },
   },
+  agent_skills_review_policy_check: skillBindingNoRowSeed(
+    "agent_skills_review_policy_check",
+  ),
   agent_skills_single_binding_check: skillBindingNoRowSeed(
     "agent_skills_single_binding_check",
   ),

@@ -40,7 +40,7 @@ const listSkillProposals = createSafeRootHandler(
   async function* ({ params, safeDb, session }) {
     const items = yield* Result.await(
       abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
@@ -57,6 +57,7 @@ const listSkillProposals = createSafeRootHandler(
           .select({
             id: agentSkillProposals.id,
             baseRevisionId: agentSkillProposals.baseRevisionId,
+            baseSkillUpdatedAt: agentSkillProposals.baseSkillUpdatedAt,
             publishAt: agentSkillProposals.publishAt,
             lawSignalId: agentSkillProposals.lawSignalId,
             summary: agentSkillProposals.summary,
@@ -89,7 +90,10 @@ const listSkillProposals = createSafeRootHandler(
           baseRevisionId: row.baseRevisionId,
           lawSignalId: row.lawSignalId,
           publishAt: row.publishAt,
-          baseIsCurrent: row.baseRevisionId === latestRevision.id,
+          baseIsCurrent:
+            row.baseRevisionId === latestRevision.id &&
+            (row.baseSkillUpdatedAt === null ||
+              row.baseSkillUpdatedAt.getTime() === skill.updatedAt.getTime()),
           summary: row.summary,
           status: row.status,
           authorId: row.authorId,

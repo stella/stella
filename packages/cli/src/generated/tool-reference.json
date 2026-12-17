@@ -3588,7 +3588,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "access-list"],
-    "description": "Pass skillId to list a team skill's direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Use granteeName and skillName for display only. Send the target IDs, granteeType and tier to skills.access.update, or omit tier for skills.access.remove.",
+    "description": "Pass skillId to list a team skill's review policy and direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Use granteeName and skillName for display only. Send the target IDs, granteeType and tier to skills.access.update, or omit tier for skills.access.remove.",
     "name": "capability:skills.access.list",
     "title": "skills.access.list"
   },
@@ -3602,7 +3602,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "access-update"],
-    "description": "Set a grant on a team skill you administer. Organization owners and admins can pass null for skillId to cover all team skills. Set the ID matching granteeType and use null for unused IDs. For organization, both IDs must be null. Use skills.access.list to see existing grants.",
+    "description": "For a team skill you administer, send only skillId and reviewPolicy (direct or second_admin) to set review rules, or send a grant. A second decision requires two eligible skill admins. Organization owners and admins can pass null for skillId to cover all team skills. Set the ID matching granteeType and use null for unused IDs. For organization, both IDs must be null. Use skills.access.list to see existing grants.",
     "name": "capability:skills.access.update",
     "title": "skills.access.update"
   },
@@ -3720,6 +3720,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "proposals-base-update"],
+    "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move an open change proposal for an agent skill onto the skill's newest revision. Law change proposals stay on their original revision. The proposed body is untouched; its diff is then taken against the current skill, so an edit made to the skill after the proposal was written that the proposal would undo shows as a deletion. A proposal branched from an older revision cannot be accepted until this is done. Only the author or someone who may edit the skill can, and only until the proposal is decided. Already current is a no-op.",
+    "name": "capability:skills.proposals.base.update",
+    "title": "skills.proposals.base.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "proposals-create"],
     "description": "Create a proposal against the newest skill revision. For a draft, supply body or omit it to copy that revision. To send a rule for review immediately, supply submitRule and a nonempty summary without body. The rule is appended to the revision in the proposal only. Bundled skills are read-only.",
     "name": "capability:skills.proposals.create",
@@ -3756,7 +3763,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-review"],
-    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself.",
+    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires edit access for direct saves or an administrator for second_admin. Authors cannot approve their own proposals. For an outdated ordinary proposal, call skills.proposals.base.update and review the new diff before accepting.",
     "name": "capability:skills.proposals.review",
     "title": "skills.proposals.review"
   },
@@ -3781,21 +3788,21 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-create"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require Edit or Admin access, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. If the result includes proposalId, another skill admin must approve the change before it takes effect. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require Edit or Admin access, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
     "name": "capability:skills.resources.create",
     "title": "skills.resources.create"
   },
   {
     "access": "destructive",
     "command": ["capability", "skills", "resources-delete"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Delete one resource file from an agent skill, addressed by its path; the skill and its other resources are untouched. Bundled skills are read-only and are refused.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. If the result includes proposalId, another skill admin must approve the change before it takes effect. Delete one resource file from an agent skill, addressed by its path; the skill and its other resources are untouched. Bundled skills are read-only and are refused.",
     "name": "capability:skills.resources.delete",
     "title": "skills.resources.delete"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rename"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move one file of an agent skill to a new path, leaving its content untouched. A path identical to the old one, a path already used by another file in the same skill, and a bundled skill are all refused.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. If the result includes proposalId, another skill admin must approve the change before it takes effect. Move one file of an agent skill to a new path, leaving its content untouched. A path identical to the old one, a path already used by another file in the same skill, and a bundled skill are all refused.",
     "name": "capability:skills.resources.rename",
     "title": "skills.resources.rename"
   },
@@ -3809,7 +3816,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-update"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require Edit or Admin access, and private ones their author.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. If the result includes proposalId, another skill admin must approve the change before it takes effect. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require Edit or Admin access, and private ones their author.",
     "name": "capability:skills.resources.update",
     "title": "skills.resources.update"
   },
@@ -3830,7 +3837,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "update"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, but editing the content of a bundled skill is refused. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, but editing the content of a bundled skill is refused. A proposalId means content edits await approval by another skill admin. Changes to enabled and invocation take effect immediately. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
     "name": "capability:skills.update",
     "title": "skills.update"
   },

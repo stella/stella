@@ -21,12 +21,11 @@ const updateAccess = createSafeRootHandler(
       consumesServices: false,
     },
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "A grant is upserted by the unique organization, scope and grantee key in the same transaction as authorization.",
+      type: "aggregate",
+      aggregates: ["skillReviewPolicyCapacity", "agentSkill"],
     },
     description:
-      "Set a grant on a team skill you administer. Organization owners and admins can pass null for skillId to cover all team skills. Set the ID matching granteeType and use null for unused IDs. For organization, both IDs must be null. Use skills.access.list to see existing grants.",
+      "For a team skill you administer, send only skillId and reviewPolicy (direct or second_admin) to set review rules, or send a grant. A second decision requires two eligible skill admins. Organization owners and admins can pass null for skillId to cover all team skills. Set the ID matching granteeType and use null for unused IDs. For organization, both IDs must be null. Use skills.access.list to see existing grants.",
     body: setAccessBody,
   },
   async function* ({

@@ -5,6 +5,7 @@ import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups
 
 import { member } from "@/api/db/auth-schema";
 import { organizationGroupMembers, organizationGroups } from "@/api/db/schema";
+import { lockSkillAccess } from "@/api/lib/agent-skills/grant-store";
 import { createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -27,9 +28,8 @@ const addGroupMember = createSafeRootHandler(
     realtime: groupWrite.realtime,
     accountAccess: groupWrite.accountAccess,
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "The group and member keys constrain a single membership insert and the primary key prevents duplicates.",
+      type: "aggregate",
+      aggregates: ["skillReviewPolicyCapacity"],
     },
     contract: "patch",
     mcp: {
@@ -50,6 +50,7 @@ const addGroupMember = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const result = await safeDb(async (tx) => {
+      await lockSkillAccess(tx, organizationId);
       const [group] = await tx
         .select({ id: organizationGroups.id })
         .from(organizationGroups)

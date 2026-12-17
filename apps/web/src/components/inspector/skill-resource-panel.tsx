@@ -28,7 +28,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useSkillLabel } from "@/lib/knowledge/built-in-skills";
-import { skillDetailOptions } from "@/lib/knowledge/queries";
+import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -197,7 +197,33 @@ const InstalledSkillResourcePanel = ({
   // Markdown edits in the shared hybrid editor (auto-saving), so the ICP
   // never leaves the formatted view; syntax only shows on the block being edited.
   // Other text files keep the raw editor below.
-  const useHybridEditor = renderMode === "markdown" && isEditable;
+  const protectedContent =
+    access === "content" && data?.reviewPolicy === "second_admin";
+  const useHybridEditor =
+    renderMode === "markdown" &&
+    isEditable &&
+    (!protectedContent || tab.target === "body");
+  const [submitted, setSubmitted] = useState(0);
+  const proposed = (skillId: string, proposalId: string | undefined) => {
+    if (!proposalId) {
+      return false;
+    }
+    detached(
+      queryClient.invalidateQueries({
+        queryKey: knowledgeKeys.skills.proposals(
+          user.activeOrganizationId,
+          user.id,
+          skillId,
+        ),
+      }),
+      "skill-resource.proposal",
+    );
+    stellaToast.add({
+      type: "success",
+      title: t("knowledge.agentSkills.reviewSaved"),
+    });
+    return true;
+  };
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(tab.content);
@@ -241,6 +267,12 @@ const InstalledSkillResourcePanel = ({
       notifyUserError(error, t("common.unexpectedError"), {
         description: error.message,
       });
+      return;
+    }
+    if (proposed(tab.skillId, response.data.proposalId)) {
+      setEditing(false);
+      setDraft((current) => (current === nextContent ? tab.content : current));
+      setSubmitted((generation) => generation + 1);
       return;
     }
     saved(tab.skillId, tab.target, expectedUpdatedAt, response.data.updatedAt);
@@ -290,6 +322,9 @@ const InstalledSkillResourcePanel = ({
         });
         return;
       }
+      if (proposed(skillId, response.data.proposalId)) {
+        return;
+      }
       saved(skillId, target, base, response.data.updatedAt);
       acknowledged.set(initialValue, response.data.updatedAt);
       updateSkillResourceTabContent(tabId, stored, response.data.updatedAt);
@@ -306,6 +341,10 @@ const InstalledSkillResourcePanel = ({
       current?.type === "skill-resource" &&
       current.editorGeneration !== tab.editorGeneration
     ) {
+      return;
+    }
+    if (protectedContent) {
+      setDraft(toStoredMarkdown(markdown, tab.content));
       return;
     }
     saveMarkdown(tab.id, {
@@ -332,6 +371,9 @@ const InstalledSkillResourcePanel = ({
 
   const restoreBody = (editorMarkdown: string) => {
     persistMarkdown(editorMarkdown);
+    if (protectedContent) {
+      return;
+    }
     updateSkillResourceTabContent(
       tab.id,
       toStoredMarkdown(editorMarkdown, tab.content),
@@ -358,8 +400,10 @@ const InstalledSkillResourcePanel = ({
       return (
         <SkillBodyWorkspace
           frontmatterLength={splitFrontmatter(tab.content).frontmatter.length}
-          key={tab.id}
-          liveMarkdown={toEditorMarkdown(tab.content)}
+          key={`${tab.id}:${submitted}`}
+          liveMarkdown={toEditorMarkdown(
+            protectedContent ? draft : tab.content,
+          )}
           onAdoptBody={adoptBody}
           onPersistBody={persistMarkdown}
           onRestoreBody={restoreBody}
@@ -381,6 +425,56 @@ const InstalledSkillResourcePanel = ({
 
   return (
     <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <SkillResourceHeader
+        tab={tab}
+        onClose={onClose}
+        isEditable={isEditable}
+        useHybridEditor={useHybridEditor}
+        editing={editing}
+        saving={saving}
+        dirty={draft !== tab.content}
+        protectedContent={protectedContent}
+        cancelEdit={cancelEdit}
+        startEdit={() => {
+          setDraft(tab.content);
+          setEditing(true);
+        }}
+        save={save}
+      />
+      {renderContentPane()}
+    </div>
+  );
+};
+
+const SkillResourceHeader = ({
+  tab,
+  onClose,
+  isEditable,
+  useHybridEditor,
+  editing,
+  saving,
+  dirty,
+  protectedContent,
+  cancelEdit,
+  startEdit,
+  save,
+}: InstalledSkillResourcePanelProps & {
+  isEditable: boolean;
+  useHybridEditor: boolean;
+  editing: boolean;
+  saving: boolean;
+  dirty: boolean;
+  protectedContent: boolean;
+  cancelEdit: () => void;
+  startEdit: () => void;
+  save: () => Promise<void>;
+}) => {
+  const t = useTranslations();
+  const saveLabel = protectedContent
+    ? t("knowledge.agentSkills.reviewSave")
+    : t("common.save");
+  return (
+    <>
       <InspectorTabHeader
         actions={
           isEditable && !useHybridEditor
@@ -404,8 +498,8 @@ const InstalledSkillResourcePanel = ({
                             {t("common.cancel")}
                           </Button>
                           <Button
-                            aria-label={t("common.save")}
-                            disabled={saving || draft === tab.content}
+                            aria-label={saveLabel}
+                            disabled={saving || !dirty}
                             disabledReason={
                               saving
                                 ? t("common.saving")
@@ -417,16 +511,13 @@ const InstalledSkillResourcePanel = ({
                             size="xs"
                           >
                             <SaveIcon className="size-3.5" />
-                            {t("common.save")}
+                            {saveLabel}
                           </Button>
                         </>
                       ) : (
                         <Button
                           aria-label={t("common.edit")}
-                          onClick={() => {
-                            setDraft(tab.content);
-                            setEditing(true);
-                          }}
+                          onClick={startEdit}
                           size="xs"
                           variant="ghost"
                         >
@@ -444,8 +535,26 @@ const InstalledSkillResourcePanel = ({
         matter={<SkillResourceTabMatter tab={tab} />}
         onClose={onClose}
       />
-      {renderContentPane()}
-    </div>
+      {protectedContent && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+          <p className="text-muted-foreground min-w-0 flex-1 text-xs">
+            {t("knowledge.agentSkills.reviewNotice")}
+          </p>
+          {useHybridEditor && (
+            <Button
+              size="xs"
+              disabled={saving || !dirty}
+              disabledReason={
+                saving ? t("common.saving") : t("common.noChangesToSave")
+              }
+              onClick={() => detached(save(), "skill-resource-panel.propose")}
+            >
+              {saveLabel}
+            </Button>
+          )}
+        </div>
+      )}
+    </>
   );
 };
 

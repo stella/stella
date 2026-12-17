@@ -59,7 +59,10 @@ const tab = {
   updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies InstalledSkillResourceTab;
 
-const mount = (target: InstalledSkillResourceTab["target"] = "resource") => {
+const mount = (
+  target: InstalledSkillResourceTab["target"] = "resource",
+  reviewPolicy: "direct" | "second_admin" = "direct",
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -71,6 +74,7 @@ const mount = (target: InstalledSkillResourceTab["target"] = "resource") => {
       id: toSafeId<"agentSkill">("skill"),
       scope: "team",
       tier: "edit",
+      reviewPolicy,
       origin: "authored",
       userId: "user",
       slug: "test-skill",
@@ -234,6 +238,44 @@ test("saving the body in the inspector leaves another editor on its own base", a
       expect(base).toBe(tab.updatedAt);
       return null;
     });
+  } finally {
+    toast.mockRestore();
+    fetch.mockRestore();
+  }
+});
+
+test("saving a protected file creates a proposal without replacing the open file", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("proposed");
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          proposalId: "019a0000-0000-7000-8000-000000000205",
+          updatedAt: tab.updatedAt,
+        }),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    const view = mount("resource", "second_admin");
+    const labels = messages.knowledge.agentSkills;
+    expect(view.getByText(labels.reviewNotice)).toBeDefined();
+    fireEvent.click(view.getByRole("button", { name: messages.common.edit }));
+    fireEvent.change(
+      view.getByRole("textbox", { name: messages.common.edit }),
+      {
+        target: { value: "Proposed notes" },
+      },
+    );
+    fireEvent.click(view.getByRole("button", { name: labels.reviewSave }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        type: "success",
+        title: labels.reviewSaved,
+      }),
+    );
+    expect(view.getByText(tab.content)).toBeDefined();
+    expect(view.queryByText("Proposed notes")).toBeNull();
   } finally {
     toast.mockRestore();
     fetch.mockRestore();

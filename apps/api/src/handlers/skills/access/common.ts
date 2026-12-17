@@ -1,6 +1,10 @@
 import * as v from "valibot";
 
-import { SKILL_GRANTEE_TYPES, SKILL_TIERS } from "@/api/db/schema";
+import {
+  SKILL_GRANTEE_TYPES,
+  SKILL_REVIEW_POLICIES,
+  SKILL_TIERS,
+} from "@/api/db/schema";
 import {
   authProviderIdSchema,
   resourceIdSchema,
@@ -29,7 +33,15 @@ export const removeAccessBody = v.pipe(
   grantTarget,
   v.check(matchesGrantee, granteeHint),
 );
-export const setAccessBody = v.pipe(
+const setGrantBody = v.pipe(
   v.strictObject({ ...grantTarget.entries, tier: v.picklist(SKILL_TIERS) }),
   v.check((grant) => matchesGrantee(grant), granteeHint),
 );
+
+export const setAccessBody = v.union([
+  setGrantBody,
+  v.strictObject({
+    skillId: resourceIdSchema("agentSkill"),
+    reviewPolicy: v.picklist(SKILL_REVIEW_POLICIES),
+  }),
+]);

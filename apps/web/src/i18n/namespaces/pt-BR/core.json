@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "Esta conversa é executada no seu computador, então não é criada uma habilidade a partir dela na nuvem.",
       "skillFromChatThreadNotFound": "Não foi possível encontrar esta conversa.",
       "skillFromChatWithdrawn": "O conteúdo desta conversa foi retirado, então não é possível criar uma habilidade a partir dela.",
+      "skillReviewKeepAdmins": "Mantenha pelo menos dois administradores por habilidade afetada ou mude antes para aprovação direta.",
+      "skillReviewNeedsAdmins": "Primeiro, adicione outro administrador a esta habilidade.",
       "skillSourceUnreachable": "Não foi possível carregar a origem da habilidade. Verifique se o link aponta para um repositório público do GitHub ou tente novamente mais tarde.",
       "ssoAlreadyReviewed": "Esta solicitação já foi aprovada ou recusada.",
       "ssoDomainAlreadyExists": "Este domínio já foi adicionado.",

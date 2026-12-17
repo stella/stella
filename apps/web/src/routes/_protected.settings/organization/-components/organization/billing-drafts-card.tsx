@@ -17,6 +17,7 @@ import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SearchField } from "@stll/ui/search-field";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
+import { stellaToast } from "@stll/ui/toast";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
@@ -29,6 +30,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import type { SkillReviewPolicy } from "@/lib/knowledge/skill-access";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -251,7 +253,15 @@ export const BillingDraftsCard = () => {
       ),
     invalidate: billingDraftKeys.all(),
     errorToast: { title: t("errors.actionFailed") },
-    onSuccess: () => setEditing(null),
+    onSuccess: (data) => {
+      if (data.proposalId) {
+        stellaToast.add({
+          type: "success",
+          title: t("knowledge.agentSkills.reviewSaved"),
+        });
+      }
+      setEditing(null);
+    },
     onError: () => setEditorRevision((revision) => revision + 1),
   });
   if (config.isError) {
@@ -504,7 +514,12 @@ const BillingKnowledgeFileRow = ({
 
 type BillingKnowledgeEditorProps = {
   canEdit: boolean;
-  initial: { path: string; content: string; updatedAt: string };
+  initial: {
+    path: string;
+    content: string;
+    updatedAt: string;
+    reviewPolicy: SkillReviewPolicy;
+  };
   content: string | undefined;
   editorHandle: RefObject<MarkdownHybridEditorHandle | null>;
   editorRevision: number;
@@ -542,6 +557,11 @@ const BillingKnowledgeEditor = ({
           {t("common.close")}
         </Button>
       </div>
+      {snapshot.reviewPolicy === "second_admin" && (
+        <p className="text-muted-foreground text-sm">
+          {t("knowledge.agentSkills.reviewNotice")}
+        </p>
+      )}
       <MarkdownHybridEditor
         ref={editorHandle}
         key={`${file.id}:${editorRevision}`}
@@ -568,7 +588,9 @@ const BillingKnowledgeEditor = ({
             onSave(editorHandle.current.captureForSave(), snapshot);
           }}
         >
-          {t("common.save")}
+          {snapshot.reviewPolicy === "second_admin"
+            ? t("knowledge.agentSkills.reviewSave")
+            : t("common.save")}
         </Button>
       </div>
     </div>

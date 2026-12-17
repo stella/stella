@@ -6,6 +6,8 @@ import type {
   SKILL_FROM_CHAT_REFUSAL_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_SELF_REVIEW_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
   SkillProposalReviewRefusal,
@@ -259,6 +261,8 @@ export type DomainApiRefusalCode =
   | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
+  | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
+  | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
@@ -554,6 +558,8 @@ export type StructuralApiRefusalCode =
   | "skill_name_conflict"
   | "skill_proposal_comments_required"
   | "skill_proposal_comments_too_many"
+  | "skill_review_keep_admins"
+  | "skill_review_needs_admins"
   | "skill_team_limit_reached"
   | "skill_user_limit_reached"
   | "source_changed"

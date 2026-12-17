@@ -1564,6 +1564,12 @@ export const bufferObjectCleanupIntents = p.pgTable(
       // transaction. The original scoped writer may remove it only after its
       // PUT settles and exact-key cleanup succeeds. Scoped reads expose only the
       // opaque id and state needed for that lock; recovery reads stay root-only.
+      p.pgPolicy("skill_proposal_original_reserved", {
+        as: "restrictive",
+        for: "insert",
+        to: stella,
+        withCheck: sql`NOT EXISTS (SELECT 1 FROM agent_skill_proposals p WHERE p.original_s3_key = ${table.objectKey})`,
+      }),
       p.pgPolicy("buffer_object_cleanup_insert", {
         for: "insert",
         to: stella,

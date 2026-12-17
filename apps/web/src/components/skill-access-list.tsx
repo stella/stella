@@ -36,6 +36,8 @@ import type {
   GrantTarget,
   ListedGrant,
   SkillGrant,
+  SkillReviewPolicy,
+  SkillReviewSuggestion,
 } from "@/lib/knowledge/skill-access";
 
 type Tier = SkillGrant["tier"];
@@ -99,6 +101,63 @@ const TierSelect = ({
         ))}
       </SelectPopup>
     </Select>
+  );
+};
+
+const POLICY_LABELS = {
+  direct: "knowledge.agentSkills.reviewDirect",
+  second_admin: "knowledge.agentSkills.reviewSecondAdmin",
+} as const satisfies Record<SkillReviewPolicy, TranslationKey>;
+
+export const SkillReviewPolicyRow = ({
+  value,
+  suggestion,
+  pending,
+  onChange,
+}: {
+  value: SkillReviewPolicy;
+  suggestion: SkillReviewSuggestion;
+  pending: boolean;
+  onChange: ((next: SkillReviewPolicy) => void) | undefined;
+}) => {
+  const t = useTranslations();
+  const label = t("knowledge.agentSkills.reviewPolicy");
+  return (
+    <SettingsRow
+      title={label}
+      description={
+        onChange && suggestion === "deadline" && value === "direct"
+          ? t("knowledge.agentSkills.reviewSuggested")
+          : undefined
+      }
+    >
+      {onChange ? (
+        <Select
+          disabled={pending}
+          value={value}
+          onValueChange={(next) => {
+            if (next !== null && next !== value) {
+              onChange(next);
+            }
+          }}
+        >
+          <SelectTrigger aria-label={label} className="w-fit">
+            <SelectValue>{t(POLICY_LABELS[value])}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {Object.entries(POLICY_LABELS).map(([policy, key]) => (
+              <SelectItem key={policy} value={policy}>
+                {t(key)}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      ) : (
+        <span className="text-muted-foreground text-sm">
+          {t(POLICY_LABELS[value])}
+        </span>
+      )}
+    </SettingsRow>
   );
 };
 
@@ -260,12 +319,14 @@ const AddAccess = ({
 };
 
 export const SkillAccessList = ({
+  reviewPolicy,
   mode,
   grants,
   options,
   management,
 }: {
   mode: Mode;
+  reviewPolicy?: SkillReviewPolicy | null | undefined;
   grants: readonly ListedGrant[];
   options: AccessOption[];
   management: Management | null;
@@ -351,7 +412,9 @@ export const SkillAccessList = ({
         <AddAccess mode={mode} options={available} management={management} />
       )}
       <p className="text-muted-foreground text-xs text-pretty">
-        {t("knowledge.agentSkills.accessHelp")}
+        {reviewPolicy === "second_admin"
+          ? t("knowledge.agentSkills.reviewNotice")
+          : t("knowledge.agentSkills.accessHelp")}
       </p>
     </div>
   );

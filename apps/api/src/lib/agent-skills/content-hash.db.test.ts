@@ -29,10 +29,12 @@ import {
 } from "@/api/lib/agent-skills/binding";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
+import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
 import {
   type ActiveEditableSkillContext,
   createSkillTools,
 } from "@/api/lib/agent-skills/skill-tools";
+import { AUDIT_ACTION, type AuditEvent } from "@/api/lib/audit-log";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -51,6 +53,12 @@ import {
   skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  decideFileProposal,
+  proposedSkillSaveId,
+  seedSkillForFileReview,
+} from "@/api/tests/helpers/skill-file-proposal";
 import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -250,13 +258,18 @@ const runSkillEditTool = async ({
   await tool.execute(input);
 };
 
-const packageTools = (editSnapshot: ActiveEditableSkillContext | null) =>
+const packageTools = (
+  editSnapshot: ActiveEditableSkillContext | null,
+  auditEvents: AuditEvent[] = [],
+) =>
   createSkillPackageTools({
     editSnapshot,
     offer: { type: "every" },
     memberRole: sessionMemberRole("member"),
     organizationId: ids.orgA,
-    recordAuditEvent: async () => undefined,
+    recordAuditEvent: auditRecorderDouble((events) => {
+      auditEvents.push(...events);
+    }),
     safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, ids.userA1)),
     scopedDb: driverScopedDb(createScopedDb(testDb, [], ids.orgA, ids.userA1)),
     userId: ids.userA1,
@@ -357,7 +370,7 @@ const MUTATION_PATHS = {
       baseRevisionId: await latestTestSkillRevisionId(testDb, skillId),
       body: REPLACEMENT,
       status: "proposed",
-      authorId: ids.userA1,
+      authorId: ids.userA2,
     });
     expectOk(
       await reviewSkillProposal.handler(
@@ -708,4 +721,246 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
     .from(agentSkills)
     .where(eq(agentSkills.id, skillId));
   expect(skill?.body).toBe("External edit.");
+});
+
+test("file edits wait for another admin, and a competing file proposal cannot overwrite a reviewed change", async () => {
+  const skillId = await seedSkillForFileReview(testDb, ids);
+  const params = { skillId };
+  const files = async () =>
+    await testDb
+      .select({
+        id: agentSkillResources.id,
+        path: agentSkillResources.path,
+        content: agentSkillResources.content,
+      })
+      .from(agentSkillResources)
+      .where(eq(agentSkillResources.skillId, skillId));
+  const accept = async (result: unknown) => {
+    expectOk(
+      await decideFileProposal(
+        testDb,
+        ids,
+        skillId,
+        proposedSkillSaveId(result),
+        "accepted",
+      ),
+    );
+    await expectFreshHash(skillId);
+  };
+  const path = "references/draft.md";
+  const created = await createSkillResource.handler(
+    context(createSkillResource.handler, {
+      params,
+      body: {
+        path,
+        content: "First",
+        expectedUpdatedAt: await skillBase(testDb, skillId),
+      },
+    }),
+  );
+  expect(await files()).toEqual([]);
+  await accept(created);
+  const file = (await files()).at(0) ?? panic("Expected the accepted file");
+  expect(created).toMatchObject({ id: file.id });
+  expect(file).toMatchObject({ path, content: "First" });
+
+  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const update = async (content: string) =>
+    await updateSkillResource.handler(
+      context(updateSkillResource.handler, {
+        params,
+        body: { path, content, expectedUpdatedAt },
+      }),
+    );
+  const edited = await update("Second");
+  const sibling = await update("Competing change");
+  expect(await skillBase(testDb, skillId)).toBe(expectedUpdatedAt);
+  expect(await files()).toEqual([file]);
+  await accept(edited);
+  const stale = await decideFileProposal(
+    testDb,
+    ids,
+    skillId,
+    proposedSkillSaveId(sibling),
+    "accepted",
+  );
+  expect(handlerFailure(stale)?.code).toBe(409);
+
+  const newPath = "references/approved.md";
+  const renamed = await renameSkillResource.handler(
+    context(renameSkillResource.handler, {
+      params,
+      body: {
+        oldPath: path,
+        newPath,
+        expectedUpdatedAt: await skillBase(testDb, skillId),
+      },
+    }),
+  );
+  expect(await files()).toEqual([{ ...file, content: "Second" }]);
+  await accept(renamed);
+  const removed = await deleteSkillResource.handler(
+    context(deleteSkillResource.handler, {
+      params,
+      body: {
+        path: newPath,
+        expectedUpdatedAt: await skillBase(testDb, skillId),
+      },
+    }),
+  );
+  expect(await files()).toEqual([
+    { ...file, path: newPath, content: "Second" },
+  ]);
+  await accept(removed);
+  expect(await files()).toEqual([]);
+});
+
+test("chat proposes instructions and files while applying the package invocation immediately", async () => {
+  const skillId = await seedSkillForFileReview(testDb, ids);
+  const path = "references/checklist.md";
+  const initial = await createSkillResource.handler(
+    context(createSkillResource.handler, {
+      params: { skillId },
+      body: {
+        path,
+        content: "Initial",
+        expectedUpdatedAt: await skillBase(testDb, skillId),
+      },
+    }),
+  );
+  expectOk(
+    await decideFileProposal(
+      testDb,
+      ids,
+      skillId,
+      proposedSkillSaveId(initial),
+      "accepted",
+    ),
+  );
+  const before = await skillBase(testDb, skillId);
+  const tools: Record<string, unknown> = await skillEditTools(skillId);
+  const propose = async (name: string, input: Record<string, unknown>) => {
+    const tool = asTestExecutable<Record<string, unknown>, unknown>(
+      tools[name],
+    );
+    const result = await tool?.execute?.(input);
+    expect(result).toMatchObject({ status: "proposed" });
+    return proposedSkillSaveId(result);
+  };
+  await propose("update-current-skill-body", { content: "From chat." });
+  await propose("update-current-skill-resource", {
+    path,
+    content: "Updated from chat.",
+  });
+  await propose("create-current-skill-resource", {
+    path: "references/new.md",
+    content: "New.",
+  });
+  expect(await skillBase(testDb, skillId)).toBe(before);
+  const proposalId = await propose("save_skill_package", {
+    skillId,
+    skillMd:
+      "---\nname: packaged\ndescription: New description.\ndisable-model-invocation: true\n---\nNew body.",
+    resources: [{ path: "references/new.md", content: "Reviewed." }],
+    deletePaths: [path],
+  });
+  expect(await skillBase(testDb, skillId)).not.toBe(before);
+  const [pending] = await testDb
+    .select()
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  expect(pending).toMatchObject({
+    body: "Original instructions.",
+    invocation: "manual",
+  });
+  await expectFreshHash(skillId);
+  expectOk(
+    await decideFileProposal(testDb, ids, skillId, proposalId, "accepted"),
+  );
+  const [skill] = await testDb
+    .select()
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  expect(skill).toMatchObject({
+    body: "New body.",
+    name: "packaged",
+    description: "New description.",
+  });
+  const files = await testDb
+    .select({
+      path: agentSkillResources.path,
+      content: agentSkillResources.content,
+    })
+    .from(agentSkillResources)
+    .where(eq(agentSkillResources.skillId, skillId));
+  expect(files).toEqual([{ path: "references/new.md", content: "Reviewed." }]);
+  await expectFreshHash(skillId);
+});
+
+test("protected package saves skip identical files and propose only changed metadata", async () => {
+  const skillId = await seedSkillForFileReview(testDb, ids);
+  const resource = { path: "references/checklist.md", content: "Check one." };
+  await testDb.insert(agentSkillResources).values({
+    organizationId: ids.orgA,
+    skillId,
+    ...resource,
+    sizeBytes: Buffer.byteLength(resource.content),
+  });
+  const [skill] = await testDb
+    .select()
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  if (!skill) {
+    panic("Expected a skill");
+  }
+  const auditEvents: AuditEvent[] = [];
+  const save =
+    asTestExecutable<Record<string, unknown>, unknown>(
+      packageTools(null, auditEvents).save_skill_package,
+    )?.execute ?? panic("Expected the package tool");
+  const invocationOnly = {
+    skillId,
+    skillMd: renderSkillFile({ ...skill, invocation: "manual" }),
+    resources: [resource],
+  };
+  expect(await save(invocationOnly)).toMatchObject({
+    status: "saved",
+    updated: [],
+  });
+  const base = await skillBase(testDb, skillId);
+  expect(base).not.toBe(skill.updatedAt.toISOString());
+  expect(await save(invocationOnly)).toMatchObject({
+    status: "saved",
+    updated: [],
+  });
+  expect(await skillBase(testDb, skillId)).toBe(base);
+  expect(auditEvents).toMatchObject([
+    {
+      action: AUDIT_ACTION.UPDATE,
+      changes: { invocation: { old: "auto", new: "manual" } },
+    },
+  ]);
+  expect(
+    await testDb.$count(
+      agentSkillProposals,
+      eq(agentSkillProposals.skillId, skillId),
+    ),
+  ).toBe(0);
+  const proposalId = proposedSkillSaveId(
+    await save({
+      ...invocationOnly,
+      skillMd: renderSkillFile({
+        ...skill,
+        invocation: "manual",
+        description: "New description.",
+      }),
+    }),
+  );
+  const [proposal] = await testDb
+    .select()
+    .from(agentSkillProposals)
+    .where(eq(agentSkillProposals.id, proposalId));
+  expect(proposal?.fields).toEqual({ description: "New description." });
+  expect(proposal?.files).toBeNull();
+  expect(await skillBase(testDb, skillId)).toBe(base);
 });

@@ -7,7 +7,7 @@ import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
-import { mayEditSkill } from "@/api/lib/agent-skills/skill-tier";
+import { mayReviewSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -51,6 +51,9 @@ const getSkillProposal = createSafeRootHandler(
             id: agentSkillProposals.id,
             skillId: agentSkillProposals.skillId,
             baseRevisionId: agentSkillProposals.baseRevisionId,
+            baseSkillUpdatedAt: agentSkillProposals.baseSkillUpdatedAt,
+            fields: agentSkillProposals.fields,
+            files: agentSkillProposals.files,
             lawCountry: agentSkillProposals.lawCountry,
             publishAt: agentSkillProposals.publishAt,
             lawSignalId: agentSkillProposals.lawSignalId,
@@ -94,18 +97,28 @@ const getSkillProposal = createSafeRootHandler(
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
-        const baseIsCurrent = latest?.id === row.baseRevisionId;
-        const canReview = mayEditSkill({
+        const baseIsCurrent =
+          latest?.id === row.baseRevisionId &&
+          (row.baseSkillUpdatedAt === null ||
+            row.baseSkillUpdatedAt.getTime() === skill.updatedAt.getTime());
+        const canReview = mayReviewSkill({
           skill,
           userId: user.id,
           memberRole,
         });
         const canSchedule =
           canReview &&
+          row.authorId !== user.id &&
           baseIsCurrent &&
           row.status === "proposed" &&
           publicationTiming(row, new Date()) === "future";
-        return { ...row, baseIsCurrent, canReview, canSchedule };
+        return {
+          ...row,
+          reviewPolicy: skill.reviewPolicy,
+          baseIsCurrent,
+          canReview,
+          canSchedule,
+        };
       }),
     );
 

@@ -4,7 +4,11 @@ import * as v from "valibot";
 
 import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import {
+  agentSkillResources,
+  agentSkills,
+  SKILL_REVIEW_POLICIES,
+} from "@/api/db/schema";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -46,6 +50,7 @@ const knowledgeFilesResponseSchema = v.strictObject({
   ),
 });
 const knowledgeContentResponseSchema = v.strictObject({
+  reviewPolicy: v.picklist(SKILL_REVIEW_POLICIES),
   updatedAt: v.pipe(
     v.string(),
     v.maxLength(30),
@@ -159,6 +164,7 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
           .select({
             content: agentSkillResources.content,
             updatedAt: agentSkills.updatedAt,
+            reviewPolicy: agentSkills.reviewPolicy,
             path: agentSkillResources.path,
           })
           .from(agentSkillResources)

@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/agent-skills/citations";
 import { skillContentHashAfter } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { proposeSkillSave } from "@/api/lib/agent-skills/propose-save";
 import { visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -88,6 +89,7 @@ const config = {
     "or slash command. Pass command as null to clear it; at least one field " +
     "is required. Enabling, disabling and the invocation work on any skill " +
     "you may manage, but editing the content of a bundled skill is refused. " +
+    "A proposalId means content edits await approval by another skill admin. Changes to enabled and invocation take effect immediately. " +
     "A rename derives a new unique slug from the " +
     "name; a command already taken in the organization is a 409.",
   permissions: { agentSkill: ["update"] },
@@ -104,7 +106,6 @@ const config = {
 
 type SkillUpdateFields = {
   body?: string;
-  contentHash?: string;
   description?: string;
   enabled?: boolean;
   invocation?: AgentSkillInvocation;
@@ -334,48 +335,67 @@ const updateSkill = createSafeRootHandler(
           }
         }
 
-        const { updates, changes } = buildSkillUpdateDiff(body, existing);
-        if (Object.keys(updates).length === 0) {
-          return Result.ok(existing.updatedAt);
-        }
-
-        if (
-          updates.body !== undefined ||
-          updates.description !== undefined ||
-          updates.name !== undefined ||
-          updates.version !== undefined
-        ) {
-          updates.contentHash = await skillContentHashAfter(tx, {
-            skillId: params.skillId,
-            patch: updates,
-          });
-        }
+        const diff = buildSkillUpdateDiff(body, existing);
+        const { enabled, invocation, ...content } = diff.updates;
+        const needsReview =
+          existing.reviewPolicy === "second_admin" &&
+          Object.keys(content).length > 0;
+        // Invocation and availability remain live even when submitted with
+        // content. The proposal must branch from their new write base.
+        const { updates, changes } = needsReview
+          ? buildSkillUpdateDiff({ enabled, invocation }, existing)
+          : diff;
 
         const written = await Result.tryPromise(async () =>
           withAggregateSavepoint(tx, async (innerTx) => {
-            const rows = await innerTx
-              .update(agentSkills)
-              .set({ ...updates, updatedBy: user.id })
-              .where(eq(agentSkills.id, params.skillId))
-              .returning({ updatedAt: agentSkills.updatedAt });
-            if (updates.body !== undefined && prepared !== undefined) {
-              await rewriteSkillCitations(innerTx, {
-                organizationId: session.activeOrganizationId,
-                skillId: params.skillId,
-                prepared,
+            let updatedAt = existing.updatedAt;
+            if (Object.keys(updates).length > 0) {
+              const contentHash =
+                updates.body !== undefined ||
+                updates.description !== undefined ||
+                updates.name !== undefined ||
+                updates.version !== undefined
+                  ? await skillContentHashAfter(innerTx, {
+                      skillId: params.skillId,
+                      patch: updates,
+                    })
+                  : undefined;
+              const [row] = await innerTx
+                .update(agentSkills)
+                .set({ ...updates, contentHash, updatedBy: user.id })
+                .where(eq(agentSkills.id, params.skillId))
+                .returning({ updatedAt: agentSkills.updatedAt });
+              updatedAt =
+                row?.updatedAt ??
+                panic("Locked skill disappeared during update");
+              if (updates.body !== undefined && prepared !== undefined) {
+                await rewriteSkillCitations(innerTx, {
+                  organizationId: session.activeOrganizationId,
+                  skillId: params.skillId,
+                  prepared,
+                });
+              }
+              await recordAuditEvent(innerTx, {
+                action: AUDIT_ACTION.UPDATE,
+                resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+                resourceId: params.skillId,
+                changes,
+                metadata: { slug: updates.slug ?? existing.slug },
               });
             }
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes,
-              metadata: { slug: updates.slug ?? existing.slug },
-            });
-            return (
-              rows.at(0)?.updatedAt ??
-              panic("Locked skill disappeared during update")
-            );
+            const { body: instructions, ...fields } = content;
+            const proposalId = needsReview
+              ? await proposeSkillSave(innerTx, {
+                  baseSkillUpdatedAt: updatedAt,
+                  organizationId: session.activeOrganizationId,
+                  skillId: params.skillId,
+                  userId: user.id,
+                  body: instructions ?? existing.body,
+                  fields,
+                  recordAuditEvent,
+                })
+              : undefined;
+            return { updatedAt, proposalId };
           }),
         );
         if (
@@ -396,8 +416,8 @@ const updateSkill = createSafeRootHandler(
         );
       }),
     );
-    const updatedAt = yield* outcome;
-    return Result.ok({ id: params.skillId, updatedAt });
+    const saved = yield* outcome;
+    return Result.ok({ id: params.skillId, ...saved });
   },
 );
 

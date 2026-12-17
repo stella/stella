@@ -9,6 +9,7 @@ import { Button } from "@stll/ui/button";
 
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -25,7 +26,6 @@ import {
 import type { OrganizationSettings } from "@/queries/organization-settings";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
-import { SettingsLeaveGuard } from "../settings-leave-guard";
 import {
   ORGANIZATION_INSTRUCTIONS_ACTIONS_CLASS,
   OrganizationInstructionsCardFrame,
@@ -195,7 +195,7 @@ const OrganizationInstructionsEditor = ({
           </div>
         )}
       </OrganizationInstructionsCardFrame>
-      <SettingsLeaveGuard blocker={blocker} />
+      <UnsavedWorkDialog blocker={blocker} />
     </>
   );
 };

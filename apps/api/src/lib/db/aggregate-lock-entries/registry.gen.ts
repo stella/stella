@@ -65,7 +65,8 @@ import entry63 from "./searchProjectionRepair";
 import entry64 from "./sharepointConnection";
 import entry65 from "./signal";
 import entry66 from "./signingSession";
-import entry67 from "./workspace";
+import entry67 from "./skillReviewPolicyCapacity";
+import entry68 from "./workspace";
 
 export default {
   "account": entry0,
@@ -135,5 +136,6 @@ export default {
   "sharepointConnection": entry64,
   "signal": entry65,
   "signingSession": entry66,
-  "workspace": entry67,
+  "skillReviewPolicyCapacity": entry67,
+  "workspace": entry68,
 } as const;

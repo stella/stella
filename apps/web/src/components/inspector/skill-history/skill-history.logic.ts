@@ -66,6 +66,51 @@ export const isReviewableProposalStatus = (
   status: SkillProposalStatus,
 ): boolean => status === "proposed";
 
+type ProposalBarActionsInput = Pick<
+  SkillProposalDetail,
+  "reviewPolicy" | "baseSkillUpdatedAt" | "lawSignalId"
+> & {
+  status: SkillProposalStatus;
+  isAuthor: boolean;
+  canManage: boolean;
+  /** The skill moved on since the proposal's base revision. */
+  isStale: boolean;
+};
+
+type ProposalBarActions = {
+  accept: boolean;
+  reject: boolean;
+  updateToCurrent: boolean;
+};
+
+/**
+ * The review actions the proposal bar offers, mirroring what the API admits:
+ * its author never accepts their own proposal, and nobody accepts one whose
+ * base is out of date until it is updated to the current version, so the
+ * diff shows every newer edit the proposal would undo.
+ */
+export const proposalBarActions = ({
+  status,
+  isAuthor,
+  canManage,
+  isStale,
+  reviewPolicy,
+  baseSkillUpdatedAt,
+  lawSignalId,
+}: ProposalBarActionsInput): ProposalBarActions => {
+  const reviewable = canManage && isReviewableProposalStatus(status);
+  return {
+    accept: reviewable && !isAuthor && !isStale,
+    reject: reviewable,
+    updateToCurrent:
+      isStale &&
+      isOpenProposalStatus(status) &&
+      lawSignalId === null &&
+      baseSkillUpdatedAt === null &&
+      (isAuthor || (reviewPolicy === "direct" && canManage)),
+  };
+};
+
 type ProposalReviewRefusalNotice = {
   title: TranslationKey;
   description: TranslationKey;
@@ -102,7 +147,17 @@ const isProposalReviewRefusal = (
 export const proposalReviewRefusalNotice = (
   code: string | undefined,
   lawSignalId: string | null = null,
+  baseSkillUpdatedAt: string | null = null,
 ): ProposalReviewRefusalNotice | null => {
+  if (
+    code === SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged &&
+    baseSkillUpdatedAt !== null
+  ) {
+    return {
+      title: "common.outOfDate",
+      description: "skillHistory.reviewResubmit",
+    };
+  }
   // A changed law proposal or elapsed publication date cannot be forced
   // through by accepting again. Only ordinary proposals have that option.
   if (

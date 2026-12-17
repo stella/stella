@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/agent-skills/law-history";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import type { SafeId } from "@/api/lib/branded-types";
+import { VERSION_CHANGE_COMPARISON_BATCH_MAX } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -82,12 +83,101 @@ export const prepareSkillCitations = async (
   return result;
 };
 
+type CitationWork = Pick<Target, "country" | "eli" | "asOf"> & {
+  position: number;
+  anchors: Set<string>;
+};
+
+// Preserve the first-seen work order so repeated mentions share a single
+// expression and each distinct provision is decoded once.
+const addCitation = (
+  works: Map<string, CitationWork>,
+  { country, eli, asOf, anchor }: Target,
+) => {
+  const key = JSON.stringify([country, eli, asOf]);
+  const work = works.get(key) ?? {
+    country,
+    eli,
+    asOf,
+    position: works.size,
+    anchors: new Set<string>(),
+  };
+  work.anchors.add(anchor);
+  works.set(key, work);
+  return work.position;
+};
+
+const resolveCitationWorks = async (
+  works: readonly CitationWork[],
+  legislationDb: LegislationReadDb,
+) => {
+  const rows = await resolveStatuteExpressionBatch(
+    works,
+    legislationDb,
+    "search",
+  );
+  const documents = new Map<
+    Expression["id"],
+    Expression & { anchors: Set<string> }
+  >();
+  for (const row of rows) {
+    const work = works.at(row.position) ?? panic("Unknown citation work");
+    const document = documents.get(row.id) ?? {
+      ...row,
+      anchors: new Set<string>(),
+    };
+    for (const anchor of work.anchors) {
+      document.anchors.add(anchor);
+    }
+    documents.set(row.id, document);
+  }
+  return {
+    expressions: new Map(rows.map((row) => [row.position, row])),
+    documents,
+  };
+};
+
+// The two admitted profiles use § and forms of článek / článok.
+export const SKILL_FILE_CITATION_MARKER = /§|[Čč][Ll]/u;
+
+/**
+ * Context files carry no revision pins. Resolve their extracted text with
+ * the same exact-anchor rules as the instructions, retaining only a bounded
+ * batch of corpus documents while the caller checks their wording.
+ *
+ * @yields The documents and anchors of one batch of distinct works.
+ */
+export async function* skillFileCitationBatches(
+  resources: readonly { content: string }[],
+  legislationDb: LegislationReadDb,
+) {
+  const works = new Map<string, CitationWork>();
+  for (const { content } of resources) {
+    for (const [line] of content.matchAll(/[^\n]+/gu)) {
+      if (!SKILL_FILE_CITATION_MARKER.test(line)) {
+        continue;
+      }
+      for (const { target } of locateLawCitations(line)) {
+        if (target !== undefined) {
+          addCitation(works, target);
+        }
+      }
+    }
+  }
+  for (const batch of chunk(
+    [...works.values()],
+    VERSION_CHANGE_COMPARISON_BATCH_MAX,
+  )) {
+    const { documents } = await resolveCitationWorks(batch, legislationDb);
+    yield documents;
+  }
+}
+
 export const prepareSkillCitationBatch = async (
   bodies: readonly string[],
   legislationDb: LegislationReadDb,
 ) => {
-  const addresses = new Map<string, number>();
-  const works: Target[] = [];
+  const works = new Map<string, CitationWork>();
   const mentions: {
     target: Target;
     position: number;
@@ -103,13 +193,7 @@ export const prepareSkillCitationBatch = async (
           result.unresolved += 1;
           continue;
         }
-        const key = JSON.stringify([target.country, target.eli, target.asOf]);
-        let position = addresses.get(key);
-        if (position === undefined) {
-          position = works.length;
-          addresses.set(key, position);
-          works.push(target);
-        }
+        const position = addCitation(works, target);
         mentions.push({
           target,
           result,
@@ -123,28 +207,10 @@ export const prepareSkillCitationBatch = async (
   if (!mentions.length) {
     return prepared;
   }
-  const rows = await resolveStatuteExpressionBatch(
-    works,
+  const { expressions, documents } = await resolveCitationWorks(
+    [...works.values()],
     legislationDb,
-    "search",
   );
-  const expressions = new Map(rows.map((row) => [row.position, row]));
-  const documents = new Map<
-    Expression["id"],
-    Expression & { anchors: Set<string> }
-  >();
-  for (const { position, target } of mentions) {
-    const row = expressions.get(position);
-    if (!row) {
-      continue;
-    }
-    const document = documents.get(row.id) ?? {
-      ...row,
-      anchors: new Set<string>(),
-    };
-    document.anchors.add(target.anchor);
-    documents.set(row.id, document);
-  }
   const readings = await readSkillProvisionBatch(documents, legislationDb);
   for (const { position, target, passage, result } of mentions) {
     const row = expressions.get(position);

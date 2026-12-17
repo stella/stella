@@ -17,7 +17,8 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
-const { SkillAccessList } = await import("./skill-access-list");
+const { SkillAccessList, SkillReviewPolicyRow } =
+  await import("./skill-access-list");
 
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());
@@ -218,4 +219,54 @@ test("recipients beyond the first picker page keep their names and IDs stay out 
   expect(document.body.textContent).not.toContain(otherMember.granteeUserId);
   fireEvent.click(screen.getByRole("button", { name: "Remove Pavla Nová" }));
   expect(commands).toEqual([{ type: "remove", target: otherMember }]);
+});
+
+test("the deadline suggestion leaves approval direct until the admin opts in", async () => {
+  const changes: string[] = [];
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <TooltipProvider>
+        <SkillReviewPolicyRow
+          value="direct"
+          suggestion="deadline"
+          pending={false}
+          onChange={(next) => {
+            changes.push(next);
+          }}
+        />
+      </TooltipProvider>
+    </IntlProvider>,
+  );
+  expect(screen.getByText(labels.reviewSuggested)).toBeDefined();
+  const select = screen.getByRole("combobox", { name: labels.reviewPolicy });
+  expect(select.textContent).toContain(labels.reviewDirect);
+  expect(changes).toEqual([]);
+  await act(async () => {
+    fireEvent.mouseDown(select, { button: 0 });
+  });
+  const option = await screen.findByRole("option", {
+    name: labels.reviewSecondAdmin,
+  });
+  await act(async () => {
+    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
+    fireEvent.click(option, { button: 0, detail: 1 });
+  });
+  expect(changes).toEqual(["second_admin"]);
+});
+
+test("non-admins can read the approval policy but cannot change it", () => {
+  render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <SkillReviewPolicyRow
+        value="second_admin"
+        suggestion="deadline"
+        pending={false}
+        onChange={undefined}
+      />
+    </IntlProvider>,
+  );
+  expect(screen.getByText(labels.reviewSecondAdmin)).toBeDefined();
+  expect(screen.queryByText(labels.reviewSuggested)).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
 });

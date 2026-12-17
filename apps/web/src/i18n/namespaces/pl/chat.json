@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Zaakceptuj i nadpisz nowsze zmiany",
     "backToCurrent": "Wróć do bieżącej wersji",
     "basedOnCurrent": "Oparta na bieżącej wersji",
     "clearComparison": "Wyczyść porównanie",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "Ktoś inny już podjął decyzję w sprawie tej propozycji zmian",
     "reviewAlreadyDecidedDescription": "Teraz widać jej aktualny stan.",
     "reviewBaseChanged": "Umiejętność zmieniła się w trakcie recenzji tej propozycji zmian",
-    "reviewBaseChangedDescription": "Sprawdź nowsze zmiany, a następnie zaakceptuj propozycję ponownie, aby je nadpisać.",
+    "reviewBaseChangedDescription": "Zaktualizuj propozycję do bieżącej wersji i sprawdź nowsze zmiany przed jej zaakceptowaniem.",
     "reviewNotSubmitted": "Autor wycofał tę propozycję zmian, aby ją edytować",
     "reviewNotSubmittedDescription": "Będzie można ją zrecenzować, gdy autor ponownie wyśle ją do recenzji.",
+    "reviewResubmit": "Umiejętność się zmieniła. Otwórz ją ponownie i prześlij zmiany jako nową propozycję.",
     "revisionLabel": "Wersja {number} · {author} · {date}",
     "rulePlacement": "Reguła zostanie dodana na końcu instrukcji. Osoby sprawdzające mogą ją przenieść.",
     "ruleToAppend": "Proponowane brzmienie",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "Zaproponuj ulepszenia",
     "suggestingImprovements": "Proponowanie…",
     "summaryLabel": "Podsumowanie",
-    "summaryPlaceholder": "Co się zmienia?"
+    "summaryPlaceholder": "Co się zmienia?",
+    "updateToCurrent": "Zaktualizuj do bieżącej wersji"
   },
   "webSearch": {
     "settings": {

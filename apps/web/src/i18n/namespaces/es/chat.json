@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Aceptar y sobrescribir cambios más recientes",
     "backToCurrent": "Volver a la versión actual",
     "basedOnCurrent": "Basada en la revisión actual",
     "clearComparison": "Quitar la comparación",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "Otra persona ya ha decidido sobre esta propuesta",
     "reviewAlreadyDecidedDescription": "Ahora se muestra su estado actual.",
     "reviewBaseChanged": "La habilidad cambió mientras revisabas esta propuesta",
-    "reviewBaseChangedDescription": "Revisa los cambios más recientes y vuelve a aceptarla para sobrescribirlos.",
+    "reviewBaseChangedDescription": "Actualiza la propuesta a la versión actual y revisa los cambios más recientes antes de aceptarla.",
     "reviewNotSubmitted": "El autor retiró esta propuesta para editarla",
     "reviewNotSubmittedDescription": "Podrás revisarla cuando se vuelva a enviar.",
+    "reviewResubmit": "La habilidad ha cambiado. Vuelve a abrirla y envía los cambios como una nueva propuesta.",
     "revisionLabel": "Revisión {number} · {author} · {date}",
     "rulePlacement": "La regla se añade al final de las instrucciones. Quienes la revisen pueden moverla.",
     "ruleToAppend": "Redacción propuesta",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "Sugerir mejoras",
     "suggestingImprovements": "Sugiriendo…",
     "summaryLabel": "Resumen",
-    "summaryPlaceholder": "¿Qué cambia?"
+    "summaryPlaceholder": "¿Qué cambia?",
+    "updateToCurrent": "Actualizar a la versión actual"
   },
   "webSearch": {
     "settings": {

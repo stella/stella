@@ -269,6 +269,10 @@ export const aggregateFences = () => {
       aggregate: "dictationVocabularyCapacity",
       id: { organizationId },
     },
+    skillReviewPolicyCapacity: {
+      aggregate: "skillReviewPolicyCapacity",
+      id: { organizationId },
+    },
     billingDraftSettings: {
       aggregate: "billingDraftSettings",
       id: { organizationId },

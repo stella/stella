@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Elfogadás és az újabb módosítások felülírása",
     "backToCurrent": "Vissza az aktuális változatra",
     "basedOnCurrent": "Az aktuális változaton alapul",
     "clearComparison": "Összehasonlítás törlése",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "Erről a módosítási javaslatról már döntött valaki más",
     "reviewAlreadyDecidedDescription": "Most a jelenlegi állapota látható.",
     "reviewBaseChanged": "A készség megváltozott, miközben ezt a módosítási javaslatot bírálta el",
-    "reviewBaseChangedDescription": "Nézze át az újabb módosításokat, majd fogadja el újra a javaslatot, hogy felülírja őket.",
+    "reviewBaseChangedDescription": "Frissítse a javaslatot az aktuális változatra, és az elfogadás előtt nézze át az újabb módosításokat.",
     "reviewNotSubmitted": "A szerző visszavette ezt a módosítási javaslatot szerkesztésre",
     "reviewNotSubmittedDescription": "Akkor bírálhatja el, ha újra beküldik.",
+    "reviewResubmit": "A készség megváltozott. Nyissa meg újra, és küldje el a módosításokat új javaslatként.",
     "revisionLabel": "{number}. változat · {author} · {date}",
     "rulePlacement": "A szabály az utasítások végére kerül. Az ellenőrzést végzők áthelyezhetik.",
     "ruleToAppend": "Javasolt szöveg",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "Fejlesztések javaslása",
     "suggestingImprovements": "Javaslat készítése…",
     "summaryLabel": "Összefoglaló",
-    "summaryPlaceholder": "Mi változik?"
+    "summaryPlaceholder": "Mi változik?",
+    "updateToCurrent": "Frissítés az aktuális változatra"
   },
   "webSearch": {
     "settings": {

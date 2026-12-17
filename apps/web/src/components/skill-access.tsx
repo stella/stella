@@ -3,14 +3,18 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
+import { acknowledgeSkillFile } from "@/components/inspector/skill-history/use-skill-writes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { SkillAccessList } from "@/components/skill-access-list";
+import {
+  SkillAccessList,
+  SkillReviewPolicyRow,
+} from "@/components/skill-access-list";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import { librarySkillsOptions } from "@/lib/knowledge/library-queries";
 import {
-  type GrantCommand,
+  type AccessCommand,
   skillAccessOptions,
   useManageSkillAccess,
 } from "@/lib/knowledge/skill-access";
@@ -30,14 +34,14 @@ const useSkillAccess = (
   const view = queryView(
     useQuery(skillAccessOptions({ organizationId, userId, ...subject })),
   );
-  const mutation = useManageSkillAccess();
+  const mutation = useManageSkillAccess(acknowledgeSkillFile);
   const management =
     view.type === "items" &&
     view.items.canAdmin &&
     view.refetchError === undefined
       ? {
           pending: mutation.isPending,
-          write: (command: GrantCommand, onSuccess?: () => void) =>
+          write: (command: AccessCommand, onSuccess?: () => void) =>
             mutation.mutate(command, { onSuccess: () => onSuccess?.() }),
         }
       : null;
@@ -64,11 +68,29 @@ export const SkillAccess = ({ skillId }: { skillId: string }) => {
         <QueryViewFeedback view={view} />
         <QueryViewFeedback view={organization} />
         <QueryViewFeedback view={groups} />
+        {view.type === "items" && view.items.reviewPolicy !== null && (
+          <SkillReviewPolicyRow
+            value={view.items.reviewPolicy}
+            suggestion={view.items.suggestion}
+            pending={management?.pending ?? false}
+            onChange={
+              management === null
+                ? undefined
+                : (reviewPolicy) =>
+                    management.write({
+                      type: "policy",
+                      skillId: id,
+                      reviewPolicy,
+                    })
+            }
+          />
+        )}
         {view.type === "items" &&
           organization.type === "items" &&
           groups.type === "items" && (
             <SkillAccessList
               mode="skill"
+              reviewPolicy={view.items.reviewPolicy}
               grants={view.items.grants}
               management={
                 groups.refetchError !== undefined ||

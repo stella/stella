@@ -73,7 +73,6 @@ test.each([403, 404, 409, 500])(
         await result.current.createProposal();
         await result.current.reviewProposal({
           proposalId: "proposal",
-          baseIsCurrent: true,
           lawSignalId: null,
           decision: "accepted",
         });
@@ -167,7 +166,6 @@ test.each([
       await act(async () => {
         decided = await result.current.reviewProposal({
           proposalId: "proposal",
-          baseIsCurrent: true,
           lawSignalId,
           decision: lawSignalId === null ? "accepted" : "scheduled",
         });
@@ -189,3 +187,55 @@ test.each([
     }
   },
 );
+
+test("a queued submission uses the version acknowledged by a base update", async () => {
+  const initial = "2026-01-01T00:00:00.000Z";
+  const updatedAt = "2026-01-01T00:00:01.000Z";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  clients.push(client);
+  const { result } = renderHook(
+    () =>
+      useSkillHistoryActions({
+        organizationId: "organization",
+        skillId: "skill",
+        userId: "user",
+        proposal: { id: "proposal", updatedAt: initial },
+      }),
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages}>
+            {children}
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () =>
+        Response.json({
+          id: "proposal",
+          updatedAt,
+          baseRevisionId: "revision",
+        }),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  try {
+    await act(async () => {
+      await Promise.all([
+        result.current.updateProposalToCurrent("proposal"),
+        result.current.setProposalStatus("proposal", "proposed"),
+      ]);
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]?.[1]?.body).toContain(initial);
+    expect(fetch.mock.calls[1]?.[1]?.body).toContain(updatedAt);
+  } finally {
+    fetch.mockRestore();
+  }
+});

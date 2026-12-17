@@ -686,6 +686,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.import` | write | stella:skills | — | generic invoke → `stella capability skills import` |
 | `skills.list` | read | stella:skills | — | generic invoke → `stella capability skills list` |
 | `skills.monitor.get` | read | stella:skills | — | generic invoke → `stella capability skills monitor-get` |
+| `skills.proposals.base.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-base-update` |
 | `skills.proposals.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-create` |
 | `skills.proposals.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills proposals-delete` |
 | `skills.proposals.from-comments.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-from-comments-create` |

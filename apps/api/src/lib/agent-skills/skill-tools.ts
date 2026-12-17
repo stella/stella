@@ -54,6 +54,7 @@ import {
   refreshSkillContentHash,
   skillContentHashAfter,
 } from "./content-hash";
+import { proposeSkillSave } from "./propose-save";
 import { skillConflict } from "./write-base";
 
 type CreateSkillToolsProps = {
@@ -341,8 +342,11 @@ export type ActiveEditableSkillContext = ActiveSkillContext & {
 // Only advance the turn-local copy after the transaction commits.
 const acknowledgeSkillWrite = (
   skill: ActiveEditableSkillContext,
-  result: Date | HandlerError,
+  result: Date | HandlerError | SafeId<"agentSkillProposal">,
 ) => {
+  if (typeof result === "string") {
+    return result;
+  }
   if (!(result instanceof Date)) {
     throw new ChatToolError({
       kind: "invalid-input",
@@ -352,6 +356,7 @@ const acknowledgeSkillWrite = (
     });
   }
   skill.updatedAt = result.toISOString();
+  return undefined;
 };
 
 export const toActiveEditableSkillContext = (
@@ -442,6 +447,7 @@ const createCurrentSkillEditTools = ({
     }).server(
       async ({ content, path }) =>
         await updateCurrentSkillResource({
+          organizationId,
           activeSkillContext,
           content,
           editorId,
@@ -517,6 +523,7 @@ const updateCurrentSkillBody = async ({
         const lockedSkill = await lockSkillForResourceWrite(
           innerTx,
           activeSkillContext.id,
+          organizationId,
         );
         const conflict = skillConflict(
           lockedSkill.updatedAt,
@@ -524,6 +531,16 @@ const updateCurrentSkillBody = async ({
         );
         if (conflict) {
           return conflict;
+        }
+        if (lockedSkill.reviewPolicy === "second_admin") {
+          return await proposeSkillSave(innerTx, {
+            baseSkillUpdatedAt: lockedSkill.updatedAt,
+            skillId: activeSkillContext.id,
+            organizationId,
+            userId: editorId,
+            recordAuditEvent,
+            body: content,
+          });
         }
         // The content hash covers the body and goes out in the same write:
         // the revision trigger snapshots whatever hash the row carries.
@@ -577,9 +594,12 @@ const updateCurrentSkillBody = async ({
     });
   }
 
-  acknowledgeSkillWrite(activeSkillContext, result.value);
-  activeSkillContext.body = content;
+  const proposalId = acknowledgeSkillWrite(activeSkillContext, result.value);
+  if (proposalId === undefined) {
+    activeSkillContext.body = content;
+  }
   return formatCurrentSkillFileOutput({
+    proposalId,
     activeSkillContext,
     content,
     path: "SKILL.md",
@@ -588,6 +608,7 @@ const updateCurrentSkillBody = async ({
 };
 
 type UpdateCurrentSkillResourceProps = {
+  organizationId: SafeId<"organization">;
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
   editorId: SafeId<"user">;
@@ -597,6 +618,7 @@ type UpdateCurrentSkillResourceProps = {
 };
 
 const updateCurrentSkillResource = async ({
+  organizationId,
   activeSkillContext,
   content,
   editorId,
@@ -653,6 +675,7 @@ const updateCurrentSkillResource = async ({
         const lockedSkill = await lockSkillForResourceWrite(
           innerTx,
           activeSkillContext.id,
+          organizationId,
         );
         const conflict = skillConflict(
           lockedSkill.updatedAt,
@@ -660,6 +683,20 @@ const updateCurrentSkillResource = async ({
         );
         if (conflict) {
           return conflict;
+        }
+        if (lockedSkill.reviewPolicy === "second_admin") {
+          return await proposeSkillSave(innerTx, {
+            baseSkillUpdatedAt: lockedSkill.updatedAt,
+            skillId: activeSkillContext.id,
+            organizationId,
+            userId: editorId,
+            recordAuditEvent,
+            files: {
+              resources: [{ path, content }],
+              deletePaths: [],
+              moves: [],
+            },
+          });
         }
         await innerTx
           .update(agentSkillResources)
@@ -694,8 +731,9 @@ const updateCurrentSkillResource = async ({
     });
   }
 
-  acknowledgeSkillWrite(activeSkillContext, result.value);
+  const proposalId = acknowledgeSkillWrite(activeSkillContext, result.value);
   return formatCurrentSkillFileOutput({
+    proposalId,
     activeSkillContext,
     content,
     path: activeResource.path,
@@ -781,6 +819,7 @@ const createCurrentSkillResource = async ({
         const lockedSkill = await lockSkillForResourceWrite(
           innerTx,
           activeSkillContext.id,
+          organizationId,
         );
         const conflict = skillConflict(
           lockedSkill.updatedAt,
@@ -788,6 +827,20 @@ const createCurrentSkillResource = async ({
         );
         if (conflict) {
           return conflict;
+        }
+        if (lockedSkill.reviewPolicy === "second_admin") {
+          return await proposeSkillSave(innerTx, {
+            baseSkillUpdatedAt: lockedSkill.updatedAt,
+            skillId: activeSkillContext.id,
+            organizationId,
+            userId: editorId,
+            recordAuditEvent,
+            files: {
+              resources: [{ path: trimmedPath, content }],
+              deletePaths: [],
+              moves: [],
+            },
+          });
         }
         const rows = await innerTx
           .insert(agentSkillResources)
@@ -840,8 +893,9 @@ const createCurrentSkillResource = async ({
     });
   }
 
-  acknowledgeSkillWrite(activeSkillContext, result.value);
+  const proposalId = acknowledgeSkillWrite(activeSkillContext, result.value);
   return formatCurrentSkillFileOutput({
+    proposalId,
     activeSkillContext,
     content,
     path: trimmedPath,
@@ -850,6 +904,7 @@ const createCurrentSkillResource = async ({
 };
 
 type CurrentSkillFileOutputProps = {
+  proposalId: SafeId<"agentSkillProposal"> | undefined;
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
   path: string;
@@ -857,11 +912,19 @@ type CurrentSkillFileOutputProps = {
 };
 
 const formatCurrentSkillFileOutput = ({
+  proposalId,
   activeSkillContext,
   content,
   path,
   target,
 }: CurrentSkillFileOutputProps) => ({
+  ...(proposalId === undefined
+    ? {}
+    : {
+        status: "proposed" as const,
+        proposalId,
+        next: "A different skill admin must approve this proposal. Wait for approval before making further changes.",
+      }),
   skillName: activeSkillContext.toolName,
   path,
   content,

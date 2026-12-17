@@ -1,7 +1,9 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { abortableTx } from "@/api/db/safe-db";
 import { organizationGroups } from "@/api/db/schema";
+import { guardSkillGroupRemoval } from "@/api/lib/agent-skills/grant-store";
 import { createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 
@@ -14,9 +16,8 @@ const deleteGroup = createSafeRootHandler(
     realtime: groupWrite.realtime,
     accountAccess: groupWrite.accountAccess,
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "A single group delete cascades to its memberships through the organization-scoped foreign key.",
+      type: "aggregate",
+      aggregates: ["skillReviewPolicyCapacity"],
     },
     contract: "patch",
     mcp: {
@@ -31,7 +32,8 @@ const deleteGroup = createSafeRootHandler(
   async function* ({ safeDb, session, params: { groupId }, recordAuditEvent }) {
     const organizationId = session.activeOrganizationId;
     const deleted = yield* Result.await(
-      safeDb(async (tx) => {
+      abortableTx(safeDb, async (tx) => {
+        await guardSkillGroupRemoval(tx, organizationId, groupId, null);
         const [group] = await tx
           .delete(organizationGroups)
           .where(

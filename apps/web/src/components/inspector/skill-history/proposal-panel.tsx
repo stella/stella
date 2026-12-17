@@ -26,6 +26,7 @@ import {
   isOpenProposalStatus,
   isReviewableProposalStatus,
   PROPOSAL_STATUS_LABEL_KEY,
+  proposalBarActions,
 } from "./skill-history.logic";
 
 type ProposalMenuProps = {
@@ -161,6 +162,8 @@ type ProposalActionBarProps = {
     | "status"
     | "summary"
     | "baseIsCurrent"
+    | "baseSkillUpdatedAt"
+    | "reviewPolicy"
     | "lawSignalId"
     | "publishAt"
     | "canSchedule"
@@ -171,6 +174,7 @@ type ProposalActionBarProps = {
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
   onDelete: () => void;
+  onUpdateToCurrent: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
 };
@@ -186,6 +190,7 @@ export const ProposalActionBar = ({
   onSummaryChange,
   onSubmitForReview,
   onDelete,
+  onUpdateToCurrent,
   onDecide,
   onBack,
 }: ProposalActionBarProps) => {
@@ -202,21 +207,33 @@ export const ProposalActionBar = ({
   const [summary, setSummary] = useState(proposal.summary);
   const isOpen = isOpenProposalStatus(status);
   const lawChange = lawSignalId !== null;
-  const blocked = lawChange && !baseIsCurrent;
+  const actions = proposalBarActions({
+    status,
+    isAuthor,
+    canManage: canReview,
+    isStale: !baseIsCurrent,
+    reviewPolicy: proposal.reviewPolicy,
+    baseSkillUpdatedAt: proposal.baseSkillUpdatedAt,
+    lawSignalId,
+  });
+  const blocked = !baseIsCurrent && !actions.updateToCurrent;
   const scheduleDate =
-    canSchedule && !blocked ? formatValidityDate(publishAt, format) : null;
+    canSchedule && actions.accept
+      ? formatValidityDate(publishAt, format)
+      : null;
   const applyingReason = t("docxReview.applyingReviewDecision");
-  const acceptLabel = baseIsCurrent
-    ? t("common.accept")
-    : t("skillHistory.acceptStale");
-  const immediateLabel = lawChange ? t("skillHistory.publishNow") : acceptLabel;
+  const immediateLabel = lawChange
+    ? t("skillHistory.publishNow")
+    : t("common.accept");
 
   return (
     <div className="bg-muted/40 flex flex-wrap items-center gap-2 border-b px-3 py-2">
       <ProposalStatusBadge proposal={proposal} />
       {blocked && isReviewableProposalStatus(status) && (
         <span className="text-warning-foreground text-xs">
-          {t("common.outOfDate")}
+          {proposal.baseSkillUpdatedAt === null
+            ? t("common.outOfDate")
+            : t("skillHistory.reviewResubmit")}
         </span>
       )}
       {isAuthor && isOpen ? (
@@ -243,7 +260,12 @@ export const ProposalActionBar = ({
           {t("skillHistory.submitForReview")}
         </Button>
       ) : null}
-      {canReview && isReviewableProposalStatus(status) ? (
+      {actions.updateToCurrent ? (
+        <Button onClick={onUpdateToCurrent} size="xs" variant="outline">
+          {t("skillHistory.updateToCurrent")}
+        </Button>
+      ) : null}
+      {actions.reject ? (
         <>
           {scheduleDate !== null && (
             <Button
@@ -264,7 +286,7 @@ export const ProposalActionBar = ({
             }
             applyingReason={applyingReason}
             onAccept={
-              blocked
+              !actions.accept
                 ? undefined
                 : () =>
                     onDecide(scheduleDate === null ? "accepted" : "scheduled")

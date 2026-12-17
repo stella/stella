@@ -25,6 +25,11 @@ import {
 } from "@/api/lib/agent-skills/law-publication-date";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import {
+  permitsSkillReview,
+  skillTier,
+  visibleSkillTier,
+} from "@/api/lib/agent-skills/skill-tier";
 import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import {
   AUDIT_ACTION,
@@ -141,7 +146,7 @@ const retire = async (tx: Transaction, job: Job) => {
 };
 
 /** Use live membership and the same binding reach as interactive review. */
-const mayEdit = async (job: Job, userId: SafeId<"user">) => {
+const readEditorTier = async (job: Job, userId: SafeId<"user">) => {
   const scoped = createRootMembershipScopedDb({
     organizationId: job.organizationId,
     userId,
@@ -150,6 +155,7 @@ const mayEdit = async (job: Job, userId: SafeId<"user">) => {
     async (tx) =>
       await tx
         .select({
+          databaseTier: visibleSkillTier,
           role: member.role,
           origin: skills.origin,
           scope: skills.scope,
@@ -168,15 +174,18 @@ const mayEdit = async (job: Job, userId: SafeId<"user">) => {
         .where(skillPredicate(job))
         .limit(1),
   );
-  return (
-    entry !== undefined &&
-    isMemberRole(entry.role) &&
-    canEditActiveSkill({
-      ...entry,
-      memberRole: sessionMemberRole(entry.role),
-      userId,
-    })
-  );
+  if (!entry || !isMemberRole(entry.role)) {
+    return null;
+  }
+  const memberRole = sessionMemberRole(entry.role);
+  if (!canEditActiveSkill({ ...entry, memberRole, userId })) {
+    return null;
+  }
+  return skillTier({
+    skill: { ...entry, userId: entry.skillUserId },
+    memberRole,
+    userId,
+  });
 };
 
 const activate = async (
@@ -201,7 +210,7 @@ const activate = async (
   const reviewer = preview?.reviewerId
     ? brandPersistedUserId(preview.reviewerId)
     : null;
-  const authorized = reviewer !== null && (await mayEdit(job, reviewer));
+
   const recordAuditEvent = createBackgroundAuditRecorder(
     auditBindings(job.organizationId),
   );
@@ -225,7 +234,12 @@ const activate = async (
     const current = await loadLatestSkillRevision(tx, job);
     if (
       current?.id !== proposal.baseRevisionId ||
-      !authorized ||
+      reviewer === null ||
+      reviewer === proposal.authorId ||
+      !permitsSkillReview(
+        await readEditorTier(job, reviewer),
+        skill.reviewPolicy,
+      ) ||
       reviewer !== proposal.reviewerId
     ) {
       const move = await transition({
@@ -267,7 +281,7 @@ const draftAuthor = async (
   db: Options["db"],
   author: SafeId<"user">,
 ) => {
-  if (await mayEdit(job, author)) {
+  if (await readEditorTier(job, author)) {
     return author;
   }
   // Each attempt tries one manager. No more candidates can be reached within the retry budget.
@@ -291,7 +305,7 @@ const draftAuthor = async (
     return null;
   }
   const id = brandPersistedUserId(candidate.userId);
-  return (await mayEdit(job, id)) ? id : null;
+  return (await readEditorTier(job, id)) ? id : null;
 };
 
 const draft = async (

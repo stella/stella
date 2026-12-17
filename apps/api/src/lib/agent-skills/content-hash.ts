@@ -8,6 +8,7 @@ import { abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 /**
@@ -170,6 +171,7 @@ const LOCKED_SKILL: unique symbol = Symbol("stella.lockedSkill");
 export type LockedSkill = {
   readonly [LOCKED_SKILL]: true;
   readonly updatedAt: Date;
+  readonly reviewPolicy: (typeof agentSkills.$inferSelect)["reviewPolicy"];
   readonly skillId: SafeId<"agentSkill">;
 };
 
@@ -182,12 +184,24 @@ export type LockedSkill = {
 export const lockSkillForResourceWrite = async (
   tx: Transaction,
   skillId: SafeId<"agentSkill">,
+  organizationId: SafeId<"organization">,
 ): Promise<LockedSkill> => {
-  const [row] = await tx
-    .select({ updatedAt: agentSkills.updatedAt })
-    .from(agentSkills)
-    .where(eq(agentSkills.id, skillId))
-    .for("update");
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "agentSkill",
+    id: { id: skillId, organizationId },
+    tx,
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          id: agentSkills.id,
+          organizationId: agentSkills.organizationId,
+          updatedAt: agentSkills.updatedAt,
+          reviewPolicy: agentSkills.reviewPolicy,
+        })
+        .from(agentSkills),
+  });
+  const row = rows.at(0);
   if (!row) {
     abortTransaction(
       new HandlerError({
@@ -197,7 +211,12 @@ export const lockSkillForResourceWrite = async (
       }),
     );
   }
-  return { [LOCKED_SKILL]: true, skillId, updatedAt: row.updatedAt };
+  return {
+    [LOCKED_SKILL]: true,
+    skillId,
+    updatedAt: row.updatedAt,
+    reviewPolicy: row.reviewPolicy,
+  };
 };
 
 /**

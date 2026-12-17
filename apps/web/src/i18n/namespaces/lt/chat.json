@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Priimti ir perrašyti naujesnius pakeitimus",
     "backToCurrent": "Grįžti į dabartinę versiją",
     "basedOnCurrent": "Sukurta iš dabartinės versijos",
     "clearComparison": "Panaikinti palyginimą",
@@ -1284,9 +1283,10 @@
     "reviewAlreadyDecided": "Dėl šio pakeitimo pasiūlymo jau nusprendė kitas asmuo",
     "reviewAlreadyDecidedDescription": "Dabar rodoma jo dabartinė būsena.",
     "reviewBaseChanged": "Įgūdis pasikeitė, kol peržiūrėjote šį pakeitimo pasiūlymą",
-    "reviewBaseChangedDescription": "Patikrinkite naujesnius pakeitimus ir tada vėl priimkite pasiūlymą, kad juos perrašytumėte.",
+    "reviewBaseChangedDescription": "Atnaujinkite pasiūlymą iki dabartinės versijos ir prieš priimdami patikrinkite naujesnius pakeitimus.",
     "reviewNotSubmitted": "Autorius atsiėmė šį pakeitimo pasiūlymą, kad jį redaguotų",
     "reviewNotSubmittedDescription": "Galėsite jį peržiūrėti, kai jis vėl bus pateiktas.",
+    "reviewResubmit": "Įgūdis pasikeitė. Atidarykite jį iš naujo ir pateikite pakeitimus kaip naują pasiūlymą.",
     "revisionLabel": "{number} versija · {author} · {date}",
     "rulePlacement": "Taisyklė pridedama instrukcijų pabaigoje. Peržiūrintys asmenys gali ją perkelti.",
     "ruleToAppend": "Siūloma formuluotė",
@@ -1300,7 +1300,8 @@
     "suggestImprovements": "Siūlyti patobulinimus",
     "suggestingImprovements": "Siūloma…",
     "summaryLabel": "Santrauka",
-    "summaryPlaceholder": "Kas keičiasi?"
+    "summaryPlaceholder": "Kas keičiasi?",
+    "updateToCurrent": "Atnaujinti iki dabartinės versijos"
   },
   "webSearch": {
     "settings": {
