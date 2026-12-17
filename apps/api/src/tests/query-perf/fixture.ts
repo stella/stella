@@ -197,7 +197,7 @@ type ProfileOptions<T> = Pick<
 };
 
 /** Run inside an isolated database whose creator owns teardown. */
-export const runQueryPerfProfile = async <T>({
+const runQueryPerfProfile = async <T>({
   databaseUrl,
   fixtureName,
   profileId,
