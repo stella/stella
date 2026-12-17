@@ -278,7 +278,7 @@ describe.skipIf(!enabled)(
             await database.transaction(async (tx) => {
               // The nested transaction starts first and rolls back; the
               // parent's insert, issued while it is open, must survive it.
-              await Promise.all([
+              const [committed] = await Promise.all([
                 tx
                   .transaction(async (child) => {
                     await child.execute(
@@ -286,18 +286,20 @@ describe.skipIf(!enabled)(
                     );
                     throw new NestedRollbackError();
                   })
-                  .then(
-                    () => panic("The nested transaction committed"),
-                    (error: unknown) => {
-                      if (!(error instanceof NestedRollbackError)) {
-                        throw error;
-                      }
-                    },
-                  ),
+                  .then(() => true)
+                  .catch((error: unknown) => {
+                    if (!(error instanceof NestedRollbackError)) {
+                      throw error;
+                    }
+                    return false;
+                  }),
                 tx.execute(
                   sql`INSERT INTO measurement_queue_savepoint SELECT n FROM generate_series(1, 10) n`,
                 ),
               ]);
+              if (committed) {
+                panic("The nested transaction committed");
+              }
               return executedRows(
                 await tx.execute(
                   sql`SELECT count(*)::int AS rows FROM measurement_queue_savepoint`,
