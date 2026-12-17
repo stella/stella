@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -22,6 +22,7 @@ import {
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
 import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
+import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -912,6 +913,98 @@ describe("two decisions of one docket in one language", () => {
       await expectModelPages(docketModel("both"), { limit, strict: false });
     },
   );
+});
+
+describe("a docket among the words naming two decisions of one key", () => {
+  // The docket names A and B, stored under one key in one language, so each
+  // is a judgment of its own. A ranks first by identity and holds no word;
+  // B is the only one of them the words match (the docket's own tokens stay
+  // words of the search, which the planted terms do not hold).
+  const named = { a: plantedId(0), b: plantedId(1) };
+  const ahead = [plantedId(2), plantedId(3)] as const;
+  const DOCKET = "25 Cdo 1234/2019";
+  const query = `${WORDS[0]} ${DOCKET} ${WORDS[1]}`;
+  const docketPair: Planted[] = [
+    { id: named.a, held: "none", score: 10, language: "cs", group: 1 },
+    { id: named.b, held: "both", score: 100, language: "cs", group: 1 },
+  ];
+
+  /** Runs `check` with A and B filed under the docket, A cited more. */
+  const underDocket = async (check: () => Promise<void>) => {
+    const ids = [named.a, named.b];
+    const stored = await db
+      .select({
+        id: caseLawDecisions.id,
+        caseNumber: caseLawDecisions.caseNumber,
+        citationKey: caseLawDecisions.citationKey,
+        citationAuthority: caseLawDecisions.citationAuthority,
+      })
+      .from(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, ids));
+    await db
+      .update(caseLawDecisions)
+      .set({ caseNumber: DOCKET, citationKey: citationKeyOf(DOCKET) })
+      .where(inArray(caseLawDecisions.id, ids));
+    await db
+      .update(caseLawDecisions)
+      .set({ citationAuthority: 100 })
+      .where(eq(caseLawDecisions.id, named.a));
+    try {
+      await check();
+    } finally {
+      for (const row of stored) {
+        // db-await-in-loop: two fixture rows, each restored to its own values.
+        await db
+          .update(caseLawDecisions)
+          .set({
+            caseNumber: row.caseNumber,
+            citationKey: row.citationKey,
+            citationAuthority: row.citationAuthority,
+          })
+          .where(eq(caseLawDecisions.id, row.id));
+      }
+    }
+  };
+
+  test("pins A and keeps B, the text match, at limit 1", async () => {
+    await plant(docketPair);
+    await underDocket(async () => {
+      const pages = await walk({ limit: 1, query });
+
+      expect(
+        pages.map(({ hits }) => hits.map(({ decisionId }) => decisionId)),
+      ).toEqual([[named.a, named.b]]);
+      expect(pages.at(-1)?.paginationOutcome).toEqual(
+        SEARCH_PAGINATION_COMPLETE,
+      );
+    });
+  });
+
+  test("keeps B where its words rank it, by cursor and by offset alike", async () => {
+    await plant([
+      ...docketPair,
+      { id: ahead[0], held: "both", score: 300, language: "cs", group: null },
+      { id: ahead[1], held: "both", score: 200, language: "cs", group: null },
+    ]);
+    await underDocket(async () => {
+      const pages = await walk({ limit: 1, query });
+      const byPage = [[named.a, ahead[0]], [ahead[1]], [named.b]];
+
+      expect(
+        pages.map(({ hits }) => hits.map(({ decisionId }) => decisionId)),
+      ).toEqual(byPage);
+      expect(pages.at(-1)?.paginationOutcome).toEqual(
+        SEARCH_PAGINATION_COMPLETE,
+      );
+      const offsets: string[][] = [];
+      for (let offset = 0; offset <= byPage.length; offset += 1) {
+        // db-await-in-loop: each offset page is its own request.
+        const page = await search({ limit: 1, offset, query });
+        offsets.push(page.hits.map(({ decisionId }) => decisionId));
+      }
+      expect(offsets).toEqual([...byPage, []]);
+    });
+  });
 });
 
 describe("any planted mix", () => {

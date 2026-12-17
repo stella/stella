@@ -22,6 +22,15 @@ export type LanguageGroupCollapse<TCandidate extends { id: string }> = {
   groupTokenById: Map<string, string>;
 };
 
+/**
+ * The token a search unit is excluded by: its work, or, for a decision that
+ * stands alone, the decision itself.
+ */
+export const workGroupToken = (id: string, workKey: string | null): string =>
+  corpusSearchGroupToken(
+    workKey === null ? `document:${id}` : `language:${workKey}`,
+  );
+
 export const collapseByLanguageGroup = <TCandidate extends { id: string }>(
   candidates: readonly TCandidate[],
   workKeyOf: (candidateId: string) => string | null,
@@ -35,19 +44,13 @@ export const collapseByLanguageGroup = <TCandidate extends { id: string }>(
     const groupKey = workKeyOf(candidate.id);
     if (groupKey === null) {
       representatives.push(candidate);
-      groupTokenById.set(
-        candidate.id,
-        corpusSearchGroupToken(`document:${candidate.id}`),
-      );
+      groupTokenById.set(candidate.id, workGroupToken(candidate.id, null));
       continue;
     }
     const representative = representativeByGroup.get(groupKey);
     if (representative === undefined) {
       representativeByGroup.set(groupKey, candidate.id);
-      groupTokenById.set(
-        candidate.id,
-        corpusSearchGroupToken(`language:${groupKey}`),
-      );
+      groupTokenById.set(candidate.id, workGroupToken(candidate.id, groupKey));
       representatives.push(candidate);
       continue;
     }

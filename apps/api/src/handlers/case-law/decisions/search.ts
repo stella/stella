@@ -351,7 +351,10 @@ import {
 } from "@/api/lib/legal-search/expansion";
 import type { FtsSearchConfig } from "@/api/lib/legal-search/fts-config";
 import { isCorpusIndexJurisdiction } from "@/api/lib/legal-search/index-naming";
-import { collapseByLanguageGroup } from "@/api/lib/legal-search/language-group-collapse";
+import {
+  collapseByLanguageGroup,
+  workGroupToken,
+} from "@/api/lib/legal-search/language-group-collapse";
 import {
   type LegalAlternatives,
   legalAlternativesExpander,
@@ -1433,7 +1436,7 @@ export const caseLawSearchPlan = ({
   `;
 
   const languageFacetQuery = sql`
-    SELECT d.language AS value, count(distinct sd.decision_id)::int AS count
+    SELECT d.language AS value, count(distinct d.id)::int AS count
     ${facetFrom}
     WHERE ${matchPredicate}
       ${courtFilter}
@@ -3697,6 +3700,18 @@ export const findDecisionIdsByIdentity = async ({
   }
 };
 
+/** The works pinned decisions belong to, which the text scan leaves out. */
+const pinnedWorkGroups = (
+  pinSet: readonly RankedHit[],
+  rows: HydratedDecisionRows,
+): string[] =>
+  pinSet.map(({ id }) =>
+    workGroupToken(
+      id,
+      (rows.get(id) ?? panic("A pinned decision has no row")).workGroupKey,
+    ),
+  );
+
 /** The language groups a page spans, for the alternates read. */
 const languageGroupKeysOf = (
   pageRanked: readonly RankedHit[],
@@ -5094,8 +5109,14 @@ const answerCorpusIndexSearch = async (
   const identityRole = searchIdentityRole(intent, {
     paging: parsedCursor !== null,
   });
+  // The pinned decisions are a page of what the reference names, the same
+  // set on the first page and on every offset page: the first shows them,
+  // and the text scan of each starts out leaving their works out, which a
+  // cursor then carries. A named decision past them stays a text result. A
+  // page that pins reads no cursor (`searchIdentityRole`), so the pinned
+  // works are all its scan starts out without.
   let pinned: readonly RankedHit[] = [];
-  let pinnedIds: ReadonlySet<string> = new Set();
+  let scanStartGroups = startGroups;
   let namedCopies: KeyJudgedCopies = new Map();
   if (intent.type === "identifier" && identityRole !== "none") {
     trace.phase = "identity";
@@ -5166,12 +5187,7 @@ const answerCorpusIndexSearch = async (
       };
     }
     const ids = named.value;
-    if (identityRole === "pin") {
-      // Every page drops them from the text ranking, so a pinned decision
-      // never shows twice.
-      pinnedIds = new Set(ids.map(String));
-    }
-    if (ids.length > 0 && (identityRole === "answer" || isFirstPage)) {
+    if (ids.length > 0) {
       const identityRanking = await stages.time(
         CASE_LAW_SEARCH_STAGE.identity,
         async () =>
@@ -5199,18 +5215,22 @@ const answerCorpusIndexSearch = async (
         offset,
         ranked: identityRanking.ranked,
       });
-      reportCaseLawIncompleteAnswer({
-        surface: "search",
-        reason: "identity_row_dropped",
-        count: countDroppedIdentityCandidates({
-          candidateCount: ids.length,
-          rehydratedCandidateCount: identityRanking.rehydratedCandidateCount,
-          offset,
-          limit,
-        }),
-      });
+      if (identityRole === "answer" || isFirstPage) {
+        reportCaseLawIncompleteAnswer({
+          surface: "search",
+          reason: "identity_row_dropped",
+          count: countDroppedIdentityCandidates({
+            candidateCount: ids.length,
+            rehydratedCandidateCount: identityRanking.rehydratedCandidateCount,
+            offset,
+            limit,
+          }),
+        });
+      }
       if (identityRole === "pin") {
-        pinned = identityRanking.ranked.slice(0, limit);
+        const pinSet = identityRanking.ranked.slice(0, limit);
+        scanStartGroups = pinnedWorkGroups(pinSet, namedHydrated);
+        pinned = isFirstPage ? pinSet : [];
       } else if (identityAnswer.type === "answer") {
         const identityPage = identityAnswer.page;
         const identityRows = await stages.time(
@@ -5309,6 +5329,7 @@ const answerCorpusIndexSearch = async (
       };
     }
   }
+  const pinnedIds = new Set(pinned.map(({ id }) => id));
 
   // Scoped query → that country's index, plus a jurisdiction clause when that
   // index holds other countries; unscoped → every index of the generation a
@@ -5509,7 +5530,7 @@ const answerCorpusIndexSearch = async (
       order: corpusSearchOrder(sort),
       parsedCursor: enteredPhase === null ? scanCursor : null,
       excludedGroups:
-        enteredPhase === null ? startGroups : enteredPhase.excludedGroups,
+        enteredPhase === null ? scanStartGroups : enteredPhase.excludedGroups,
       skip: enteredPhase === null ? offset : enteredPhase.skip,
       scanTransport: caseLawScanTransport(sort),
       rankingMode,
@@ -5783,7 +5804,6 @@ const answerCorpusIndexSearch = async (
   const facetsAndTotal = facetsRead(facetsOutcome);
   const pageRanked = withPinnedDecisions({
     pinned,
-    pinnedIds,
     ranked: searchPage.pageRanked,
   });
 
