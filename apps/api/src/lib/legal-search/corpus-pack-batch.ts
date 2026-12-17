@@ -283,6 +283,11 @@ type PackStage = {
   refused: readonly SafeId<"caseLawDecision">[];
   /** What is left of the longest lease another writer holds on one of them. */
   heldForMs: number | null;
+  /**
+   * Why the pack's transfer failed, when it did: nothing landed, but the
+   * members refused before it stay refused.
+   */
+  transferFailure?: { cause: unknown };
 };
 
 const longestOf = (durations: readonly (number | null)[]): number | null => {
@@ -514,11 +519,20 @@ const stagePlans = async ({
       });
       continue;
     }
-    for (const [decisionId, landedStage] of pack.value.landed) {
-      staged.set(decisionId, landedStage);
-    }
     for (const decisionId of pack.value.refused) {
       refused.add(decisionId);
+    }
+    const { transferFailure } = pack.value;
+    if (transferFailure !== undefined) {
+      packFailures.push(transferFailure.cause);
+      observeFailure(transferFailure.cause, {
+        sink: stagedPackNotLanded,
+        ctx: { step: "stageNewCorpusPayloads" },
+      });
+      continue;
+    }
+    for (const [decisionId, landedStage] of pack.value.landed) {
+      staged.set(decisionId, landedStage);
     }
     leases.push(pack.value.heldForMs);
   }
@@ -682,7 +696,12 @@ const stagePack = async ({
       intentIds: [...reserved.intents.values()],
       scopedDb,
     });
-    return Result.err(transferred.error);
+    return Result.ok({
+      landed,
+      refused,
+      heldForMs: null,
+      transferFailure: { cause: transferred.error },
+    });
   }
   for (const { decisionId, locations, written, fulltextBytes } of addressed) {
     const intentId = reserved.intents.get(decisionId);
