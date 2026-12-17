@@ -57,7 +57,7 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/decisions/search.ts",
-    "function": "module/decisionIdsByIdentitiesQuery/armOf",
+    "function": "module/decisionIdsByIdentityQuery",
     "kind": "constant-limit",
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."

@@ -3458,6 +3458,42 @@ type DecisionIdsByIdentitiesQueryOptions = {
   tx: CaseLawPublicReadTransaction;
 };
 
+type DecisionIdsByIdentityQueryOptions = DecisionIdentityRead & {
+  country: string | undefined;
+  /** The entry's position in its batch, which every row it answers carries. */
+  read: number;
+  tx: CaseLawPublicReadTransaction;
+};
+
+/** One entry's identity read, bounded: an arm of the batched read below. */
+const decisionIdsByIdentityQuery = ({
+  country,
+  familyKey,
+  identity,
+  read,
+  tx,
+}: DecisionIdsByIdentityQueryOptions) =>
+  tx
+    .select({
+      read: sql<number>`${read}::int`.as("identity_read"),
+      id: publishedCaseLawDecisions.id,
+    })
+    .from(publishedCaseLawDecisions)
+    .where(
+      and(
+        namedPublishedDecisionsCondition({
+          country,
+          familyKey,
+          locator: decisionIdentityLocatorOf(identity),
+          tx,
+        }),
+        country === undefined
+          ? undefined
+          : eq(publishedCaseLawDecisions.country, country),
+      ),
+    )
+    .limit(LIMITS.caseLawSearchPageSizeMax);
+
 /**
  * The identity reads of several entries as one statement: one bounded arm
  * per entry, each row tagged with the entry it answers. Exported so a plan
@@ -3468,27 +3504,8 @@ export const decisionIdsByIdentitiesQuery = ({
   reads: [first, ...rest],
   tx,
 }: DecisionIdsByIdentitiesQueryOptions) => {
-  const armOf = ({ familyKey, identity }: DecisionIdentityRead, read: number) =>
-    tx
-      .select({
-        read: sql<number>`${read}::int`.as("identity_read"),
-        id: publishedCaseLawDecisions.id,
-      })
-      .from(publishedCaseLawDecisions)
-      .where(
-        and(
-          namedPublishedDecisionsCondition({
-            country,
-            familyKey,
-            locator: decisionIdentityLocatorOf(identity),
-            tx,
-          }),
-          country === undefined
-            ? undefined
-            : eq(publishedCaseLawDecisions.country, country),
-        ),
-      )
-      .limit(LIMITS.caseLawSearchPageSizeMax);
+  const armOf = (entry: DecisionIdentityRead, read: number) =>
+    decisionIdsByIdentityQuery({ ...entry, country, read, tx });
   const [second, ...others] = rest.map((read, index) => armOf(read, index + 1));
   return second === undefined
     ? armOf(first, 0)
