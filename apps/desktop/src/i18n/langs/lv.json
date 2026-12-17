@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čehiski vai slovakiski diktētas atsauces tiek rakstītas kā tiesību aktos: “paragraf dva odstavec jedna písmeno a” kļūst par “§ 2 odst. 1 písm. a)”.",
+      "description": "Diktētas atsauces tiek rakstītas kā tiesību aktos: “divdesmit piektā panta otrās daļas pirmais punkts” kļūst par “25. panta otrās daļas 1. punkts”.",
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {

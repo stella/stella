@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
+      "description": "Diktierte Zitate werden wie in Rechtstexten geschrieben: Aus „Paragraf zwei Absatz eins Buchstabe a“ wird „§ 2 Absatz 1 Buchstabe a“.",
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {

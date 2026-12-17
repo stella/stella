@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+      "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {

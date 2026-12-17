@@ -1020,7 +1020,7 @@
     "dictationBuiltInMicrophone": "Vždy používať mikrofón iPhonu",
     "dictationBuiltInMicrophoneHint": "Nahráva mikrofónom iPhonu, aj keď sú pripojené slúchadlá AirPods alebo auto, takže hrajú ďalej v plnej kvalite a neprepnú sa do režimu hovoru.",
     "dictationCitations": "Formátovať právne citácie",
-    "dictationCitationsHint": "Citácie nadiktované po česky alebo po slovensky sa zapíšu ako v predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
+    "dictationCitationsHint": "Nadiktované citácie sa zapíšu ako v právnych predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
     "dictationCleanup": "Upraviť pomocou AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“. Len text, nie zvuk, ide cez aplikáciu stella k poskytovateľovi AI vašej organizácie; stella ho neukladá.",
     "dictationEnabled": "Diktovanie na tomto zariadení",

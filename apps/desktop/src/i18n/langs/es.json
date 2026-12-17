@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Las citas dictadas en checo o eslovaco se escriben como en las normas: «paragraf dva odstavec jedna písmeno a» pasa a ser «§ 2 odst. 1 písm. a)».",
+      "description": "Las citas dictadas se escriben como en los textos legales: «artículo seis apartado dos letra a» pasa a ser «artículo 6.2.a)».",
       "title": "Dar formato a las citas legales"
     },
     "cleanup": {

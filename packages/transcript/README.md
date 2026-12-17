@@ -17,11 +17,11 @@ platform APIs. Invalid inputs return `better-result` errors.
   dictated words: word diff of the dictated text against the text sent, two
   matching sightings to apply, never after a contradiction.
 - `@stll/transcript/citations`: legal citations dictated as words written in
-  citation form ("paragrafu dva odstavce jedna písmene a" reads
-  "§ 2 odst. 1 písm. a)"), in Czech or Slovak as the Czech and Slovak
-  governments' legislative rules write them, with a no-break space before
-  each number; the desktop applies the same rules from
-  `citations.rules.json`.
+  citation form ("section two subsection one paragraph a" reads
+  "section 2(1)(a)", "paragrafu dva odstavce jedna písmene a" reads
+  "§ 2 odst. 1 písm. a)"), in every language the apps ship as its drafting
+  rules write them, with a no-break space by each number; the desktop applies
+  the same rules from `citations.rules.json`.
 - `@stll/transcript/join`: dictated text joined to the text before it as if
   typed there: spacing, a capital only where a sentence starts, no mark
   written twice; the desktop joins back-to-back dictations by the same

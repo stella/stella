@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citações ditadas em tcheco ou eslovaco são escritas como na legislação: “paragraf dva odstavec jedna písmeno a” vira “§ 2 odst. 1 písm. a)”.",
+      "description": "Citações ditadas são escritas como na legislação: “artigo cinco parágrafo segundo inciso três” vira “art. 5º, § 2º, inciso III”.",
       "title": "Formatar citações legais"
     },
     "cleanup": {

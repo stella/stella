@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "Odesłania podyktowane po czesku lub słowacku są zapisywane jak w aktach prawnych: „paragraf dva odstavec jedna písmeno a” zmienia się w „§ 2 odst. 1 písm. a)”.",
+      "description": "Podyktowane odesłania są zapisywane jak w aktach prawnych: „artykuł piąty ustęp drugi punkt trzeci litera a” zmienia się w „art. 5 ust. 2 pkt 3 lit. a”.",
       "title": "Formatuj odesłania do przepisów"
     },
     "cleanup": {

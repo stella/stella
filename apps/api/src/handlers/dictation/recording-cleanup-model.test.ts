@@ -232,6 +232,17 @@ describe("acceptance", () => {
     expect(accepted.isOk() ? accepted.value : accepted.error).toEqual(cleaned);
   });
 
+  test("a citation that opens with its number is no list item", () => {
+    const citation = "5.\u{A0}§ (2)\u{A0}bekezdés a)\u{A0}pont";
+    const accepted = acceptRecordingCleanup(
+      { instructions: [], markdown: citation },
+      citation,
+    );
+    expect(accepted.isOk() ? accepted.value.markdown : accepted.error).toBe(
+      citation,
+    );
+  });
+
   test("a part of hesitations and commands alone may answer nothing", () => {
     const accepted = acceptRecordingCleanup(
       { instructions: [""], markdown: "\n\n" },

@@ -433,7 +433,7 @@ describe("cleaning up a dictation", () => {
     });
   });
 
-  test("citations stay as dictated when the person chose so, and in a language without rules", async () => {
+  test("citations stay as dictated when the person chose so, and in a language the speaker does not dictate in", async () => {
     const { fetch, sent } = server(() => Response.json({ segments: [] }));
     const asDictated = {
       fetch,

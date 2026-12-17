@@ -813,7 +813,7 @@
   },
   "dictation": {
     "citations": {
-      "description": "A csehül vagy szlovákul diktált hivatkozások a jogszabályokban szokásos formában íródnak: a „paragraf dva odstavec jedna písmeno a” alakból „§ 2 odst. 1 písm. a)” lesz.",
+      "description": "A diktált hivatkozások a jogszabályokban szokásos formában íródnak: a „második paragrafus első bekezdés a pont” alakból „2. § (1) bekezdés a) pont” lesz.",
       "title": "Jogszabályi hivatkozások formázása"
     },
     "cleanup": {
