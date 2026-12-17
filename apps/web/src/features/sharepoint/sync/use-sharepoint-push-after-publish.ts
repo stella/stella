@@ -131,6 +131,7 @@ export const useSharepointPushAfterPublish = (
       return sharepointPushPlan({
         sync: access.sync,
         connection: access.connection,
+        enabledCapabilities: access.enabledCapabilities,
         linkMode:
           link.type === SHAREPOINT_LINK_READ.linked ? link.link.mode : null,
       });

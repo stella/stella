@@ -17,6 +17,7 @@ import {
 import {
   SHAREPOINT_WRITE_ACCESS,
   sharepointWriteAccess,
+  sharepointWriteAllowed,
 } from "@/features/sharepoint/sharepoint-access.logic";
 import type {
   SharepointConnection,
@@ -34,12 +35,15 @@ export type SharepointPushPlan =
 
 /**
  * Whether a version just published is written back to the document's
- * SharePoint file: only for a synced link, and only with the member's own
- * Microsoft grant to write files. Anything else leaves SharePoint alone.
+ * SharePoint file: only for a synced link, only where the organization allows
+ * saving (a grant given earlier outlives that permission), and only with the
+ * member's own Microsoft grant to write files. Anything else leaves
+ * SharePoint alone.
  */
 export const sharepointPushPlan = ({
   sync,
   connection,
+  enabledCapabilities,
   linkMode,
 }: {
   sync: SharepointSyncAvailability;
@@ -47,10 +51,13 @@ export const sharepointPushPlan = ({
     status: SharepointConnection["status"];
     capabilities: readonly Microsoft365Capability[];
   } | null;
+  /** What the organization lets its members grant. */
+  enabledCapabilities: readonly Microsoft365Capability[];
   /** Null for a document without a link. */
   linkMode: SharepointFileLinkMode | null;
 }): SharepointPushPlan =>
   sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
+  sharepointWriteAllowed(enabledCapabilities) &&
   sharepointWriteAccess(connection) === SHAREPOINT_WRITE_ACCESS.granted &&
   linkMode === SHAREPOINT_FILE_LINK_MODE.synced
     ? SHAREPOINT_PUSH_PLAN.push
