@@ -1246,6 +1246,23 @@ describe("corpus generation operator command", () => {
       const seeded = await run({ args: caseLaw("seed", "case_law_v13") });
       expect(seeded.code).toBe(0);
       expect(seeded.out).toContain("every route of the generation is seeded");
+
+      // A status round trip deletes the walk and keeps its states, which a
+      // new walk cannot number by date.
+      const setStatus = async (status: "retiring" | "building") =>
+        await db
+          .update(corpusIndexGenerations)
+          .set({ status })
+          .where(eq(corpusIndexGenerations.generation, "case_law_v13"));
+      await setStatus("retiring");
+      await setStatus("building");
+      const predating = await run({
+        args: caseLaw("walk-dates", "case_law_v13"),
+      });
+      expect(predating.code).toBe(10);
+      expect(predating.out).toContain(
+        "already holds desired states for case_law_v13_usa",
+      );
     } finally {
       // The registry row and its states go with the next test's truncate.
       await db

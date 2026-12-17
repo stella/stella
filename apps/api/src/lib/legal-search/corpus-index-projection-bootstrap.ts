@@ -184,6 +184,24 @@ const emptyBootstrapResult = (
   entityIds: [],
 });
 
+/** An id-ordered case-law page refused while a date walk has not completed. */
+const dateWalkPendingResult = (
+  generation: string,
+  walks: readonly CorpusIndexDateWalkPending[],
+): CorpusIndexProjectionBootstrapResult => ({
+  status: "date_walk_pending",
+  family: "case_law",
+  generation,
+  claimedCount: 0,
+  seededCount: 0,
+  entityIds: [],
+  walks,
+  message: corpusIndexDateWalkPendingMessage(
+    { family: "case_law", generation },
+    walks,
+  ),
+});
+
 const validateBootstrapLimit = (limit: number): number => {
   if (
     !Number.isSafeInteger(limit) ||
@@ -396,6 +414,10 @@ type CorpusBootstrapRow<TEntityId extends string> = {
 type CorpusBootstrapPage<TEntityId extends string> =
   | { status: "complete" | "range_complete" | "busy" }
   | {
+      status: "date_walk_pending";
+      walks: readonly CorpusIndexDateWalkPending[];
+    }
+  | {
       status: "advanced";
       claimedCount: number;
       seededCount: number;
@@ -425,6 +447,13 @@ type CorpusBootstrapPageOptions<
    * nothing and reports busy.
    */
   routingChanged?: () => Promise<boolean>;
+  /**
+   * For an id-ordered case-law page: the generation's date walks that have
+   * not completed, read again under the projection fence, which every status
+   * change (and so every deletion of a walk) waits for. Any, and the page
+   * seeds nothing.
+   */
+  pendingDateWalks?: () => Promise<readonly CorpusIndexDateWalkPending[]>;
   claimProjectionEpochs: (entityIds: TEntityId[]) => Promise<void>;
   buildDesiredStateValues: (input: {
     rows: TRow[];
@@ -454,6 +483,7 @@ const runCorpusBootstrapPage = async <
   selectCandidates,
   lockUnseededRows,
   routingChanged,
+  pendingDateWalks,
   claimProjectionEpochs,
   buildDesiredStateValues,
 }: CorpusBootstrapPageOptions<TEntityId, TRow>): Promise<
@@ -567,6 +597,13 @@ const runCorpusBootstrapPage = async <
   // what this reads holds until the page commits.
   if (routingChanged !== undefined && (await routingChanged())) {
     return { status: "busy" };
+  }
+  // The gate read before the page can be stale: a status change out of the
+  // active set and back deletes a completed walk. It cannot overtake the
+  // fence this page now holds, so the answer read here holds until commit.
+  const walks = pendingDateWalks === undefined ? [] : await pendingDateWalks();
+  if (walks.length > 0) {
+    return { status: "date_walk_pending", walks };
   }
   await claimProjectionEpochs(entityIds);
 
@@ -711,6 +748,26 @@ type CaseLawBootstrapPage =
       nextAfterDecisionDate: string;
     });
 
+/**
+ * The gate an id-ordered page asks again under the fence. A date walk's own
+ * page is how the walks complete, so it does not wait for them.
+ */
+const idOrderDateWalkGate = (
+  tx: Transaction,
+  order: CaseLawBootstrapWalkOrder,
+  manifest: CorpusIndexManifest,
+) =>
+  order.type === "id"
+    ? {
+        pendingDateWalks: async () =>
+          await readPendingCorpusIndexDateWalksTx(
+            tx,
+            { family: "case_law", generation: manifest.generation },
+            manifest,
+          ),
+      }
+    : {};
+
 const bootstrapCaseLaw = async ({
   tx,
   generation,
@@ -776,6 +833,7 @@ const bootstrapCaseLaw = async ({
     // A route mode set after the candidates were read and before the page
     // joined the fence: seed nothing, the next page reads the new modes.
     routingChanged: async () => !sameWalkScope(scope, await readScope()),
+    ...idOrderDateWalkGate(tx, order, declared),
     lockUnseededRows: async (unseededIds) => {
       const free = await lockFreeCaseLawDecisionRows({
         tx,
@@ -1023,7 +1081,8 @@ const bootstrapLegislation = async ({
  *
  * An id-ordered case-law page refuses a generation while a route it walks by
  * date has a walk not begun or under way (`corpus-index-date-walk-gate.ts`),
- * whoever calls it.
+ * whoever calls it: asked before the page reads a row, and again under the
+ * projection fence before it writes one.
  */
 export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
   tx: Transaction,
@@ -1036,25 +1095,14 @@ export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
     case "case_law": {
       if (options.order !== "decision_date") {
         // A route walked by date takes its states in date order first; an
-        // id-ordered page would number them by id, so every id-ordered
-        // caller is refused until those walks have completed.
-        const target = { family: "case_law", generation } as const;
+        // id-ordered page would number them by id.
         const walks = await readPendingCorpusIndexDateWalksTx(
           tx,
-          target,
+          { family: "case_law", generation },
           requireCorpusIndexManifest("case_law", generation),
         );
         if (walks.length > 0) {
-          return {
-            status: "date_walk_pending",
-            family: "case_law",
-            generation,
-            claimedCount: 0,
-            seededCount: 0,
-            entityIds: [],
-            walks,
-            message: corpusIndexDateWalkPendingMessage(target, walks),
-          };
+          return dateWalkPendingResult(generation, walks);
         }
       }
       const page = await bootstrapCaseLaw({
@@ -1078,6 +1126,9 @@ export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
               jurisdictions: null,
             }),
       });
+      if (page.status === "date_walk_pending") {
+        return dateWalkPendingResult(generation, page.walks);
+      }
       if (page.status !== "advanced") {
         return emptyBootstrapResult(page.status, "case_law", generation);
       }
@@ -1103,6 +1154,12 @@ export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
         seedLimit,
         afterEntityId: options.afterEntityId,
       });
+      if (page.status === "date_walk_pending") {
+        // No legislation route is walked by date, so no page asks.
+        return panic(
+          `Legislation page of ${generation} waited for a date walk`,
+        );
+      }
       if (page.status !== "advanced") {
         return emptyBootstrapResult(page.status, "legislation", generation);
       }

@@ -5,7 +5,7 @@
  * rewalk and any later caller seed such a route in id order only after its
  * date walk (`corpus-index-route-date-walk.ts`) has completed.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { corpusIndexRouteDateWalks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -61,6 +61,7 @@ export const readPendingCorpusIndexDateWalksTx = async (
   const rows = await tx
     .select({
       indexId: corpusIndexRouteDateWalks.indexId,
+      afterEntityId: corpusIndexRouteDateWalks.afterEntityId,
       completedAt: corpusIndexRouteDateWalks.completedAt,
     })
     .from(corpusIndexRouteDateWalks)
@@ -72,15 +73,52 @@ export const readPendingCorpusIndexDateWalksTx = async (
       ),
     )
     .limit(routes.length);
-  const byIndex = new Map(rows.map((row) => [row.indexId, row.completedAt]));
+  const byIndex = new Map(rows.map((row) => [row.indexId, row]));
   return routes.flatMap((indexId): CorpusIndexDateWalkPending[] => {
-    if (!byIndex.has(indexId)) {
+    const walk = byIndex.get(indexId);
+    if (
+      walk === undefined ||
+      (walk.completedAt === null && walk.afterEntityId === null)
+    ) {
+      // No walk, or one registration began that has walked no page.
       return [{ indexId, state: "not_begun" }];
     }
-    return byIndex.get(indexId) === null
-      ? [{ indexId, state: "under_way" }]
-      : [];
+    return walk.completedAt === null ? [{ indexId, state: "under_way" }] : [];
   });
+};
+
+/**
+ * Begin each listed route's walk at its first decision, leaving one already
+ * begun as it is. Registration begins every walk of a new generation in the
+ * transaction that registers it, before any writer can give one of its
+ * decisions a state, so a walk never meets a state that predates it.
+ */
+export const beginCorpusIndexDateWalksTx = async (
+  tx: Transaction,
+  { family, generation }: GateTarget,
+  indexIds: readonly string[],
+): Promise<void> => {
+  if (indexIds.length === 0) {
+    return;
+  }
+  // audit: skip - derived public corpus seeding bookkeeping
+  await tx
+    .insert(corpusIndexRouteDateWalks)
+    .values(
+      indexIds.map((indexId) => ({
+        family,
+        generation,
+        indexId,
+        startedAt: sql`clock_timestamp()`,
+      })),
+    )
+    .onConflictDoNothing({
+      target: [
+        corpusIndexRouteDateWalks.family,
+        corpusIndexRouteDateWalks.generation,
+        corpusIndexRouteDateWalks.indexId,
+      ],
+    });
 };
 
 /** Why id-ordered seeding is refused, and the command that clears the way. */

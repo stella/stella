@@ -17,16 +17,24 @@
  * range it made (`corpus_index_route_date_walks`) in one transaction, so the
  * row never claims more than was seeded. A walk resumes only from its stored
  * cursor: a restart at another place would number later dates before
- * earlier ones. A decision written while the walk runs gets its state from
- * its writer, with a later `created_seq`. A status change that takes the
+ * earlier ones. A decision written once the walk has begun gets its state
+ * from its writer, outside date order: a build finds it later, never not at
+ * all. A status change that takes the
  * generation out of the active set, or back into it, deletes the walk, as it
- * deletes the seeding pass.
+ * deletes the seeding pass. Registration begins the walk, before any writer
+ * can give the route a state; a walk begun later begins only on a route the
+ * generation holds no state of, so a completed walk never vouches for states
+ * an id-ordered page made.
  */
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
-import { corpusIndexRouteDateWalks } from "@/api/db/schema";
+import {
+  caseLawDecisions,
+  corpusIndexProjectionStates,
+  corpusIndexRouteDateWalks,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   lockCorpusIndexGenerationShared,
@@ -36,7 +44,10 @@ import {
   type CorpusFamily,
   isActiveCorpusIndexGenerationStatus,
 } from "@/api/lib/legal-search/corpus-generation-contract";
-import { corpusIndexDateWalkedRoutes } from "@/api/lib/legal-search/corpus-index-date-walk-gate";
+import {
+  beginCorpusIndexDateWalksTx,
+  corpusIndexDateWalkedRoutes,
+} from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import { requireRegisteredCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-generation-store";
 import { corpusIndexCaseLawRouteJurisdictions } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -83,7 +94,12 @@ export type CorpusIndexDateWalkAdvance =
   /** The generation does not take every change, so it cannot be seeded. */
   | { type: "inactive"; status: string | null }
   /** The generation does not walk this route by date. */
-  | { type: "undeclared"; routes: readonly string[] };
+  | { type: "undeclared"; routes: readonly string[] }
+  /**
+   * No walk had begun and the generation already holds states for the
+   * route's decisions, which no walk can put in date order; nothing moved.
+   */
+  | { type: "states_predate_walk"; entityId: string; message: string };
 
 type LockedWalk = NonNullable<
   Awaited<ReturnType<typeof lockCorpusIndexRouteDateWalk>>
@@ -125,31 +141,69 @@ const isTarget = ({ family, generation, indexId }: CorpusIndexDateWalkTarget) =>
     eq(corpusIndexRouteDateWalks.indexId, indexId),
   );
 
-/** The route's walk, locked for update; begun at the first decision if none. */
+/**
+ * A decision of the route's jurisdictions the generation already holds a
+ * state for, or undefined when it holds none.
+ */
+const readStateOfRouteTx = async (
+  tx: Transaction,
+  { family, generation }: CorpusIndexDateWalkTarget,
+  jurisdictions: readonly string[],
+): Promise<string | undefined> =>
+  (
+    await tx
+      .select({ entityId: corpusIndexProjectionStates.entityId })
+      .from(corpusIndexProjectionStates)
+      .innerJoin(
+        caseLawDecisions,
+        eq(caseLawDecisions.id, corpusIndexProjectionStates.entityId),
+      )
+      .where(
+        and(
+          eq(corpusIndexProjectionStates.family, family),
+          eq(corpusIndexProjectionStates.generation, generation),
+          inArray(caseLawDecisions.country, [...jurisdictions]),
+        ),
+      )
+      .limit(1)
+  ).at(0)?.entityId;
+
+/**
+ * The route's walk, locked for update. Registration begins it; with none (a
+ * generation registered before its route was walked by date, or a status
+ * change that deleted the walk), it begins here only on a route the
+ * generation holds no state of: such a state has a `created_seq` the walk
+ * cannot place in date order, and the walk would pass it as seeded.
+ */
 const lockOrBeginWalkTx = async (
   tx: Transaction,
   target: CorpusIndexDateWalkTarget,
-): Promise<LockedWalk> => {
+  jurisdictions: readonly string[],
+): Promise<
+  | { type: "walk"; row: LockedWalk }
+  | { type: "states_predate_walk"; entityId: string }
+> => {
   const locked = await lockCorpusIndexRouteDateWalk(tx, target);
   if (locked !== undefined) {
-    return locked;
+    return { type: "walk", row: locked };
+  }
+  const predating = await readStateOfRouteTx(tx, target, jurisdictions);
+  if (predating !== undefined) {
+    // A walker that began the walk and committed its first page after the
+    // lock above made those states; its walk row is visible now.
+    const begunMeanwhile = await lockCorpusIndexRouteDateWalk(tx, target);
+    return begunMeanwhile === undefined
+      ? { type: "states_predate_walk", entityId: predating }
+      : { type: "walk", row: begunMeanwhile };
   }
   // A walker that began it meanwhile wins; this one then waits on its lock.
-  // audit: skip - derived public corpus seeding bookkeeping
-  await tx
-    .insert(corpusIndexRouteDateWalks)
-    .values({ ...target, startedAt: sql`clock_timestamp()` })
-    .onConflictDoNothing({
-      target: [
-        corpusIndexRouteDateWalks.family,
-        corpusIndexRouteDateWalks.generation,
-        corpusIndexRouteDateWalks.indexId,
-      ],
-    });
-  return (
-    (await lockCorpusIndexRouteDateWalk(tx, target)) ??
-    panic(`Date walk of ${target.generation}/${target.indexId} not begun`)
-  );
+  await beginCorpusIndexDateWalksTx(tx, target, [target.indexId]);
+  return {
+    type: "walk",
+    row:
+      (await lockCorpusIndexRouteDateWalk(tx, target)) ??
+      panic(`Date walk of ${target.generation}/${target.indexId} not begun`),
+  };
 };
 
 /**
@@ -200,20 +254,28 @@ export const advanceCorpusIndexRouteDateWalkTx = async (
   if (manifest.family !== "case_law" || !routes.includes(target.indexId)) {
     return { type: "undeclared", routes };
   }
-  const locked = await lockOrBeginWalkTx(tx, target);
-  const walk = walkView(target.indexId, locked);
+  // Every jurisdiction the manifest routes to the index; the page narrows
+  // them to those the generation upserts now (its route modes).
+  const jurisdictions = corpusIndexCaseLawRouteJurisdictions(
+    manifest,
+    target.indexId,
+  );
+  const begun = await lockOrBeginWalkTx(tx, target, jurisdictions);
+  if (begun.type === "states_predate_walk") {
+    return {
+      type: "states_predate_walk",
+      entityId: begun.entityId,
+      message: `${target.family}/${target.generation} already holds desired states for ${target.indexId} (decision ${begun.entityId} among them), made before a date walk began, so the walk cannot number them by date; a route is walked by date only from a generation registered without states for it, so retire this generation and build the next one`,
+    };
+  }
+  const walk = walkView(target.indexId, begun.row);
   if (walk.completedAt !== null) {
     return { type: "complete", walk };
   }
   const page = await bootstrapCorpusProjectionDesiredStateBatchTx(tx, {
     family: "case_law",
     order: "decision_date",
-    // Every jurisdiction the manifest routes to the index; the page narrows
-    // them to those the generation upserts now (its route modes).
-    jurisdictions: corpusIndexCaseLawRouteJurisdictions(
-      manifest,
-      target.indexId,
-    ),
+    jurisdictions,
     generation: target.generation,
     limit,
     ...(seedLimit === undefined ? {} : { seedLimit }),

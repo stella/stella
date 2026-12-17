@@ -492,7 +492,9 @@ began, 9 a route walked by decision date has no completed walk (run
 walk-dates), 1 refused.
 Exit codes (walk-dates): 0 every walk completed, 5 page budget spent, 6
 paused by the database-load brake (after 15 minutes of waiting), 7 next
-decision held by a writer, or locks refused past 15 minutes, 1 refused.
+decision held by a writer, or locks refused past 15 minutes, 10 the
+generation held states of a route before its walk began (build the next
+generation), 1 refused.
 Exit codes (prove): 0 every route of every proven generation current, 5 hours
 spent with a route not current, 6 paused by the database-load brake, 7 locks
 refused past 15 minutes (a flip holds the projection fence), 8 a route set
@@ -2528,6 +2530,11 @@ const WALK_DATES_EXIT = {
   budgetSpent: SEED_EXIT.budgetSpent,
   braked: SEED_EXIT.braked,
   busy: SEED_EXIT.busy,
+  /**
+   * The generation held states of a route before its walk began, which no
+   * walk can number by date; build the next generation.
+   */
+  statesPredateWalk: 10,
 } as const;
 
 /** A walk outcome that read the route's walk row. */
@@ -2542,7 +2549,10 @@ const describeDateWalkPage = (
 /** How one route's walk pass ended. */
 type DateWalkRouteRun =
   | { type: "lock_wait"; error: BackfillLockWaitError }
-  | { type: "ran"; paused: boolean; last: CorpusIndexDateWalkAdvance | null };
+  /** The database-load brake paused the pass; its last page, if any, committed. */
+  | { type: "braked" }
+  /** The pass stopped on its own, after this outcome. */
+  | { type: "stopped"; last: CorpusIndexDateWalkAdvance };
 
 /**
  * Walk each route the generation walks by date, one after the other, page by
@@ -2596,7 +2606,11 @@ const runWalkDates = async (
             }),
           onBatch: ({ value }) => {
             progress.last = value;
-            if (value.type === "inactive" || value.type === "undeclared") {
+            if (
+              value.type === "inactive" ||
+              value.type === "undeclared" ||
+              value.type === "states_predate_walk"
+            ) {
               return;
             }
             counter.pages += 1;
@@ -2613,10 +2627,14 @@ const runWalkDates = async (
           }
           return { type: "lock_wait", error: pass.error };
         }
+        if (pass.value.status === "paused") {
+          return { type: "braked" };
+        }
         return {
-          type: "ran",
-          paused: pass.value.status === "paused",
-          last: progress.last,
+          type: "stopped",
+          last:
+            progress.last ??
+            panic(`The date walk of ${indexId} stopped before its first page`),
         };
       } finally {
         await runtime.close();
@@ -2629,15 +2647,20 @@ const runWalkDates = async (
       }
       // db-await-in-loop: one route after the other, each from its stored cursor
       const ran = await walkRoute(indexId);
-      if (ran.type === "lock_wait") {
-        write(lockWaitStopLine(ran.error, seedingBrake.maxLockWaitMs));
-        return Result.ok(WALK_DATES_EXIT.busy);
+      switch (ran.type) {
+        case "lock_wait":
+          write(lockWaitStopLine(ran.error, seedingBrake.maxLockWaitMs));
+          return Result.ok(WALK_DATES_EXIT.busy);
+        case "braked":
+          write("paused by the database-load brake; rerun to resume");
+          return Result.ok(WALK_DATES_EXIT.braked);
+        case "stopped":
+          break;
+        default:
+          ran satisfies never;
+          return panic(`Unhandled date walk run: ${String(ran)}`);
       }
       const { last } = ran;
-      if (ran.paused || last === null) {
-        write("paused by the database-load brake; rerun to resume");
-        return Result.ok(WALK_DATES_EXIT.braked);
-      }
       switch (last.type) {
         case "inactive":
           return Result.err(
@@ -2654,6 +2677,9 @@ const runWalkDates = async (
         case "busy":
           write("the next decision is held by a writer; rerun to resume");
           return Result.ok(WALK_DATES_EXIT.busy);
+        case "states_predate_walk":
+          write(last.message);
+          return Result.ok(WALK_DATES_EXIT.statesPredateWalk);
         case "advanced":
           write("page budget spent; rerun to resume from the stored cursor");
           return Result.ok(WALK_DATES_EXIT.budgetSpent);

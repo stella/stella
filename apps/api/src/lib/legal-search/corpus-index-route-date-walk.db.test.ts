@@ -19,11 +19,13 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import { rewalkBuildingTargetBatchTx } from "@/api/lib/legal-search/case-law-building-target-rewalk";
 import { corpusIndexDateWalkedRoutes } from "@/api/lib/legal-search/corpus-index-date-walk-gate";
+import { registerCorpusIndexGenerationTx } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
+import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { advanceCorpusIndexRouteDateWalkTx } from "@/api/lib/legal-search/corpus-index-route-date-walk";
 import { advanceCorpusIndexGenerationSeedingTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
@@ -116,17 +118,43 @@ const idPass = async (limit: number) =>
       await advanceCorpusIndexGenerationSeedingTx(tx, TARGET, { limit }),
   );
 
-/** A page whose transaction dies after the walk wrote it: nothing commits. */
+/** What a page may change: the walk rows, and the states in insert order. */
+const walksAndStates = async () => ({
+  walks: await db
+    .select()
+    .from(corpusIndexRouteDateWalks)
+    .orderBy(asc(corpusIndexRouteDateWalks.indexId)),
+  states: await db
+    .select({
+      entityId: corpusIndexProjectionStates.entityId,
+      createdSeq: corpusIndexProjectionStates.createdSeq,
+    })
+    .from(corpusIndexProjectionStates)
+    .orderBy(asc(corpusIndexProjectionStates.createdSeq)),
+});
+
+/** The one error a killed page's transaction dies of. */
+const KILLED = new Error("killed after the page");
+
+/**
+ * A page whose transaction dies after the walk wrote it: it dies of the kill
+ * and of nothing else, and the cursor, counts and states are as they were.
+ */
 const killedPage = async (limit: number) => {
+  const before = await walksAndStates();
   const settled = await Promise.allSettled([
     db.transaction(async (raw) => {
       await advanceCorpusIndexRouteDateWalkTx(testTransaction(raw), WALK, {
         limit,
       });
-      throw new Error("killed after the page");
+      throw KILLED;
     }),
   ]);
-  expect(settled.map(({ status }) => status)).toEqual(["rejected"]);
+  expect(settled).toHaveLength(1);
+  const [died] = settled;
+  expect(died?.status).toBe("rejected");
+  expect(died?.status === "rejected" ? died.reason : undefined).toBe(KILLED);
+  expect(await walksAndStates()).toEqual(before);
 };
 
 /** The generation's states in insert order. */
@@ -264,46 +292,30 @@ test("the id pass refuses a route walked by date without a walk, with an unfinis
   expect(await statesInSeqOrder()).toEqual([2, 3, 1].map(decisionId));
 });
 
-test("every id-ordered page, the shared one and the building-target rewalk, is refused until the walk has completed", async () => {
+const REFUSAL =
+  "in decision-date order first; run `bun run src/scripts/corpus-generation.ts walk-dates --family case_law --generation case_law_v13`";
+
+const idPageTx = async (tx: Transaction) =>
+  await bootstrapCorpusProjectionDesiredStateBatchTx(tx, {
+    family: "case_law",
+    generation: GENERATION,
+    limit: 10,
+  });
+
+const idPage = async () => await inTx(idPageTx);
+
+test("the shared id-ordered page is refused until the walk has completed", async () => {
   await insertPredating([
     { n: 1, country: "USA", decisionDate: "2001-05-01" },
     { n: 2, country: "USA", decisionDate: null },
   ]);
   await register();
-  const idPage = async () =>
-    await inTx(
-      async (tx) =>
-        await bootstrapCorpusProjectionDesiredStateBatchTx(tx, {
-          family: "case_law",
-          generation: GENERATION,
-          limit: 10,
-        }),
-    );
-  const rewalk = async () =>
-    await inTx(
-      async (tx) =>
-        await rewalkBuildingTargetBatchTx(tx, {
-          generation: GENERATION,
-          afterEntityId: null,
-          limit: 10,
-          mode: "apply",
-        }),
-    );
-  const refusal =
-    "case_law_v13_usa (not begun) in decision-date order first; run `bun run src/scripts/corpus-generation.ts walk-dates --family case_law --generation case_law_v13`";
 
   expect(await idPage()).toMatchObject({
     status: "date_walk_pending",
     walks: [{ indexId: ROUTE, state: "not_begun" }],
+    message: expect.stringContaining(`case_law_v13_usa (not begun) ${REFUSAL}`),
   });
-  expect(await idPage()).toMatchObject({
-    message: expect.stringContaining(refusal),
-  });
-  expect(
-    (await Promise.allSettled([rewalk()])).map((settled) =>
-      settled.status === "rejected" ? String(settled.reason) : "fulfilled",
-    ),
-  ).toEqual([expect.stringContaining(refusal)]);
   expect(await statesInSeqOrder()).toEqual([]);
 
   expect(await walkPage(1)).toMatchObject({ type: "advanced", seeded: 1 });
@@ -315,10 +327,151 @@ test("every id-ordered page, the shared one and the building-target rewalk, is r
 
   expect(await walkPage(1)).toMatchObject({ type: "advanced", seeded: 1 });
   expect(await walkPage(1)).toMatchObject({ type: "completed" });
-  // Both run once the walk has completed, and find every state present.
+  // It runs once the walk has completed, and finds every state present.
   expect(await idPage()).toMatchObject({ status: "advanced", seededCount: 0 });
-  expect(await rewalk()).toMatchObject({ seeded: 0, alreadySeeded: 2 });
   expect(await statesInSeqOrder()).toEqual([2, 1].map(decisionId));
+});
+
+/**
+ * Scans of the decisions table the backend has counted and not yet reported,
+ * which include this transaction's; a difference of two reads in one
+ * transaction is the scans between them.
+ */
+const decisionScansTx = async (tx: Transaction) =>
+  Number(
+    (
+      await tx
+        .select({
+          scans: sql<string>`(coalesce(seq_scan, 0) + coalesce(idx_scan, 0))::text`,
+        })
+        .from(sql`pg_catalog.pg_stat_xact_user_tables`)
+        .where(sql`relid = 'public.case_law_decisions'::regclass`)
+    ).at(0)?.scans ?? panic("expected the decisions table's statistics"),
+  );
+
+/**
+ * One rewalk page in its own transaction: what it returned or why it was
+ * refused, and how often it scanned the decisions table.
+ */
+const rewalkPage = async (mode: "dry_run" | "apply") =>
+  await inTx(async (tx) => {
+    const scansBefore = await decisionScansTx(tx);
+    const [page] = await Promise.allSettled([
+      rewalkBuildingTargetBatchTx(tx, {
+        generation: GENERATION,
+        afterEntityId: null,
+        limit: 10,
+        mode,
+      }),
+    ]);
+    return {
+      page:
+        page?.status === "rejected"
+          ? { refused: String(page.reason) }
+          : page?.value,
+      decisionScans: (await decisionScansTx(tx)) - scansBefore,
+    };
+  });
+
+test("the building-target rewalk is refused in every mode before it reads a decision until the walk has completed", async () => {
+  await insertPredating([
+    { n: 1, country: "USA", decisionDate: "2001-05-01" },
+    { n: 2, country: "USA", decisionDate: null },
+  ]);
+  await register();
+  const refusedBeforeReading = async (state: "not_begun" | "under_way") => {
+    const refused = {
+      page: {
+        refused: expect.stringContaining(
+          `case_law_v13_usa (${state === "not_begun" ? "not begun" : "under way"}) ${REFUSAL}`,
+        ),
+      },
+      decisionScans: 0,
+    };
+    expect(await rewalkPage("dry_run")).toEqual(refused);
+    expect(await rewalkPage("apply")).toEqual(refused);
+  };
+
+  // No walk: both decisions lack a state, so apply would seed.
+  await refusedBeforeReading("not_begun");
+  // Under way with a gap: one decision still lacks a state.
+  expect(await walkPage(1)).toMatchObject({ type: "advanced", seeded: 1 });
+  await refusedBeforeReading("under_way");
+  // Under way with no gap: apply would seed nothing, and is refused all the same.
+  expect(await walkPage(1)).toMatchObject({ type: "advanced", seeded: 1 });
+  await refusedBeforeReading("under_way");
+  expect(await statesInSeqOrder()).toEqual([2, 1].map(decisionId));
+
+  expect(await walkPage(1)).toMatchObject({ type: "completed" });
+  // Once the walk has completed, both modes read the page (the probe counts
+  // the reads it is asked about) and find every state present.
+  const readsEveryState = async (mode: "dry_run" | "apply") => {
+    const { page, decisionScans } = await rewalkPage(mode);
+    expect(page).toEqual({
+      mode,
+      inspected: 2,
+      seeded: 0,
+      alreadySeeded: 2,
+      nextAfterEntityId: null,
+    });
+    expect(decisionScans).toBeGreaterThan(0);
+  };
+  await readsEveryState("dry_run");
+  await readsEveryState("apply");
+});
+
+/** The error the fault-injected transaction rolls back with. */
+const ROLLED_BACK = new Error("rolled back after the page");
+
+test("an id-ordered page that meets a deleted walk under the projection fence seeds nothing", async () => {
+  await insertPredating([
+    { n: 1, country: "USA", decisionDate: "2001-05-01" },
+    { n: 2, country: "USA", decisionDate: null },
+  ]);
+  await register();
+  await walkToCompletion([], 5);
+  // A decision with no state, so the id page has a row to seed and takes
+  // the fence.
+  await insertPredating([{ n: 3, country: "USA", decisionDate: "2010-01-01" }]);
+
+  // A status change out of the active set and back, committed after the
+  // page's first ask and before it holds the fence, deletes the completed
+  // walk. Injected into the fence function itself, inside a transaction
+  // that rolls the function back with everything else.
+  const injected: { page?: Awaited<ReturnType<typeof idPageTx>> } = {};
+  const settled = await Promise.allSettled([
+    db.transaction(async (raw) => {
+      const tx = testTransaction(raw);
+      await tx.execute(
+        sql`CREATE OR REPLACE FUNCTION public.lock_corpus_projection_mutations_shared()
+            RETURNS void LANGUAGE plpgsql SECURITY INVOKER
+            SET search_path = pg_catalog, public AS $$
+            BEGIN
+              DELETE FROM public.corpus_index_route_date_walks
+               WHERE family = 'case_law' AND generation = 'case_law_v13';
+              PERFORM pg_catalog.pg_advisory_xact_lock_shared(1937007986, 1);
+            END $$`,
+      );
+      injected.page = await idPageTx(tx);
+      throw ROLLED_BACK;
+    }),
+  ]);
+  expect(settled).toHaveLength(1);
+  const [rolledBack] = settled;
+  expect(rolledBack?.status).toBe("rejected");
+  expect(
+    rolledBack?.status === "rejected" ? rolledBack.reason : undefined,
+  ).toBe(ROLLED_BACK);
+  expect(injected.page).toMatchObject({
+    status: "date_walk_pending",
+    walks: [{ indexId: ROUTE, state: "not_begun" }],
+    claimedCount: 0,
+    seededCount: 0,
+  });
+
+  // Without the injection the same page seeds the decision.
+  expect(await idPage()).toMatchObject({ status: "advanced", seededCount: 1 });
+  expect(await statesInSeqOrder()).toEqual([2, 1, 3].map(decisionId));
 });
 
 test("a status change that takes the generation out of the active set deletes its walk", async () => {
@@ -333,6 +486,77 @@ test("a status change that takes the generation out of the active set deletes it
     .where(eq(corpusIndexGenerations.generation, GENERATION));
   expect(await db.select().from(corpusIndexRouteDateWalks)).toEqual([]);
   expect(await walkPage(5)).toEqual({ type: "inactive", status: "retiring" });
+});
+
+test("registration begins the walk, so a writer's state before the first page does not stop it", async () => {
+  await insertPredating([
+    { n: 1, country: "USA", decisionDate: "2001-05-01" },
+    { n: 2, country: "USA", decisionDate: null },
+    { n: 3, country: "USA", decisionDate: "1999-01-01" },
+  ]);
+  await inTx(async (tx) => await registerCorpusIndexGenerationTx(tx, TARGET));
+  expect(await db.select().from(corpusIndexRouteDateWalks)).toMatchObject([
+    { ...WALK, afterEntityId: null, walkedCount: 0, completedAt: null },
+  ]);
+  // Begun, but no page walked: seeding by id is refused as not begun.
+  expect(await idPass(10)).toMatchObject({
+    type: "date_walk_pending",
+    walks: [{ indexId: ROUTE, state: "not_begun" }],
+  });
+
+  // A writer gives one decision its state before the walk's first page.
+  await inTx(
+    async (tx) =>
+      await ensureCorpusProjectionDesiredStateTx(
+        tx,
+        { family: "case_law", entityId: decisionId(1) },
+        GENERATION,
+      ),
+  );
+  const walk = await walkToCompletion([], 5);
+  expect(walk).toMatchObject({ walked: 3, seeded: 2, deferred: 0 });
+  // The writer's state first, then the walk's in date order.
+  expect(await statesInSeqOrder()).toEqual([1, 2, 3].map(decisionId));
+  expect(await idPass(10)).toMatchObject({ type: "advanced", seeded: 0 });
+});
+
+test("a walk does not begin on a route whose states predate it, and the id pass stays refused", async () => {
+  await insertPredating([
+    { n: 1, country: "USA", decisionDate: "2001-05-01" },
+    { n: 2, country: "USA", decisionDate: null },
+  ]);
+  await register();
+  await walkToCompletion([], 5);
+  // Back into the active set: the status change deleted the completed walk
+  // and kept its states, which no new walk can vouch for.
+  const setStatus = async (status: "retiring" | "building") =>
+    await db
+      .update(corpusIndexGenerations)
+      .set({ status })
+      .where(eq(corpusIndexGenerations.generation, GENERATION));
+  await setStatus("retiring");
+  await setStatus("building");
+  const before = await walksAndStates();
+  expect(before.walks).toEqual([]);
+  expect(before.states).toHaveLength(2);
+
+  const refused = await walkPage(5);
+  expect(refused).toMatchObject({
+    type: "states_predate_walk",
+    entityId: expect.stringMatching(
+      new RegExp(`^(${decisionId(1)}|${decisionId(2)})$`, "u"),
+    ),
+    message: expect.stringContaining(
+      "case_law/case_law_v13 already holds desired states for case_law_v13_usa",
+    ),
+  });
+  // Nothing begun, nothing seeded, and seeding by id stays refused.
+  expect(await walksAndStates()).toEqual(before);
+  expect(await idPass(10)).toMatchObject({
+    type: "date_walk_pending",
+    walks: [{ indexId: ROUTE, state: "not_begun" }],
+  });
+  expect(await idPage()).toMatchObject({ status: "date_walk_pending" });
 });
 
 // Within the decision date bounds every country shares (from 1800).
