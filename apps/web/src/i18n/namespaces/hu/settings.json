@@ -984,6 +984,7 @@
           "certificateLoaded": "Betöltve",
           "clientIdLabel": "Ügyfél-azonosító",
           "clientSecretLabel": "Titkos ügyfélkód",
+          "importPhotos": "Profilképek importálása az első bejelentkezéskor (User.Read)",
           "connectionCheck": "Az identitásszolgáltatónál pontosan ezeknek az értékeknek kell szerepelniük. Ennek a kapcsolatnak az azonosítóját tartalmazzák, amelyet egy másik rendszergazda hivatkozásáról folytatott beállítás megtart.",
           "connectionIdLabel": "Kapcsolatazonosító",
           "discoveryEndpointLabel": "Discovery végpont (nem kötelező)",

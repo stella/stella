@@ -984,6 +984,7 @@
           "certificateLoaded": "Ielādēts",
           "clientIdLabel": "Klienta ID",
           "clientSecretLabel": "Klienta noslēpums",
+          "importPhotos": "Importēt profila fotoattēlus pirmajā pieteikšanās reizē (User.Read)",
           "connectionCheck": "Jūsu identitātes nodrošinātājam jābūt tieši šīm vērtībām. Tās satur šī savienojuma ID, ko saglabā iestatīšana, kas turpināta no cita administratora saites.",
           "connectionIdLabel": "Savienojuma ID",
           "discoveryEndpointLabel": "Discovery adrese (neobligāta)",

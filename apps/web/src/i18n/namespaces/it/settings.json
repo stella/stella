@@ -984,6 +984,7 @@
           "certificateLoaded": "Caricato",
           "clientIdLabel": "ID client",
           "clientSecretLabel": "Segreto client",
+          "importPhotos": "Importa le foto del profilo al primo accesso (User.Read)",
           "connectionCheck": "Il tuo provider di identità deve avere esattamente questi valori. Contengono l’ID di questa connessione, che resta lo stesso quando la configurazione prosegue dal link di un altro amministratore.",
           "connectionIdLabel": "ID connessione",
           "discoveryEndpointLabel": "Endpoint di individuazione (facoltativo)",

@@ -984,6 +984,7 @@
           "certificateLoaded": "Wczytano",
           "clientIdLabel": "Identyfikator klienta",
           "clientSecretLabel": "Klucz tajny klienta",
+          "importPhotos": "Importuj zdjęcia profilowe przy pierwszym logowaniu (User.Read)",
           "connectionCheck": "Dostawca tożsamości musi mieć dokładnie te wartości. Zawierają identyfikator tego połączenia, który zachowuje konfiguracja kontynuowana z linku innego administratora.",
           "connectionIdLabel": "Identyfikator połączenia",
           "discoveryEndpointLabel": "Punkt końcowy discovery (opcjonalnie)",

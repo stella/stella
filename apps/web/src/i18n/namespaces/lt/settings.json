@@ -984,6 +984,7 @@
           "certificateLoaded": "Įkeltas",
           "clientIdLabel": "Kliento ID",
           "clientSecretLabel": "Kliento slaptasis raktas",
+          "importPhotos": "Importuoti profilio nuotraukas pirmą kartą prisijungus (User.Read)",
           "connectionCheck": "Jūsų tapatybės teikėjas turi turėti būtent šias reikšmes. Jose yra šio ryšio ID, kurį išlaiko iš kito administratoriaus nuorodos tęsiama sąranka.",
           "connectionIdLabel": "Ryšio ID",
           "discoveryEndpointLabel": "Discovery adresas (neprivaloma)",
