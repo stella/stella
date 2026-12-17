@@ -1,12 +1,14 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
+import { SKILL_PACKAGE_REFUSAL_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -56,15 +58,27 @@ export const readSkillSnapshot = async (
         return Result.err(conflict);
       }
     }
-    const resources = await tx
-      .select({
-        path: agentSkillResources.path,
-        content: agentSkillResources.content,
-        originalMediaType: agentSkillResources.originalMediaType,
-      })
-      .from(agentSkillResources)
-      .where(eq(agentSkillResources.skillId, skillId))
-      .limit(LIMITS.agentSkillResourcesPerSkill);
+    const resources = await readBounded(
+      tx
+        .select({
+          path: agentSkillResources.path,
+          content: agentSkillResources.content,
+          originalMediaType: agentSkillResources.originalMediaType,
+        })
+        .from(agentSkillResources)
+        .where(eq(agentSkillResources.skillId, skillId))
+        .orderBy(asc(agentSkillResources.path)),
+      LIMITS.agentSkillResourcesPerSkill,
+    );
+    if (resources.type === "overflow") {
+      return Result.err(
+        new HandlerError({
+          status: 413,
+          code: SKILL_PACKAGE_REFUSAL_CODE.tooLarge,
+          message: "Too many files to review this skill.",
+        }),
+      );
+    }
     const [end] = await tx
       .select({ updatedAt: agentSkills.updatedAt })
       .from(agentSkills)
@@ -90,7 +104,7 @@ export const readSkillSnapshot = async (
       skill,
       files: [
         { path: SKILL_FILE_NAME, content: skill.body, originalMediaType: null },
-        ...resources,
+        ...resources.rows,
       ],
     });
   });

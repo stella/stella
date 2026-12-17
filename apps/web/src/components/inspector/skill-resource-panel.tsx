@@ -14,6 +14,7 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { MarkdownPreview } from "@/components/markdown-preview";
@@ -482,7 +483,12 @@ const InstalledSkillResourcePanel = ({
               : FILE_CHAT_OVERLAY_ACTIVATION.active
           }
         >
-          {renderContentPane()}
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            {...(useHybridEditor ? DOCKED_COMPOSER_CLEARANCE : {})}
+          >
+            {renderContentPane()}
+          </div>
         </FileViewerWithAI>
       ) : (
         renderContentPane()
@@ -553,7 +559,7 @@ const SkillResourcePreview = ({
   }
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <article className="px-4 py-3 text-sm">
+      <article className="px-4 py-3 text-sm" {...DOCKED_COMPOSER_CLEARANCE}>
         {renderMode === "markdown" ? (
           <MarkdownPreview>{content}</MarkdownPreview>
         ) : (

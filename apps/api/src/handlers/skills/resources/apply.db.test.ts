@@ -8,6 +8,7 @@ import {
   requestSkillChanges,
 } from "@/api/lib/agent-skills/file-changes";
 import type { AuditEvent } from "@/api/lib/audit-log";
+import { LIMITS } from "@/api/lib/limits";
 import {
   handlerFailure,
   insertTestSkill,
@@ -168,6 +169,25 @@ test("a viewer, a stale file, and a conflicting destination leave every file int
   expect(await read()).toEqual(files);
   expect(events).toEqual([]);
 });
+test("an oversized snapshot refuses the whole write instead of dropping unlisted files", async () => {
+  const { skillId, changes, events, save, read } = await setup();
+  const extra = LIMITS.agentSkillResourcesPerSkill + 1 - files.length;
+  await testDb.insert(agentSkillResources).values(
+    Array.from({ length: extra }, (_, index) => ({
+      skillId,
+      organizationId: ids.orgA,
+      path: `references/appendix-${String(index)}.md`,
+      content: "a",
+      sizeBytes: 1,
+    })),
+  );
+  expect(handlerFailure(await save(changes))?.code).toBe(413);
+  const stored = await read();
+  expect(stored).toHaveLength(LIMITS.agentSkillResourcesPerSkill + 1);
+  expect(stored).toContainEqual({ path, content: "Days" });
+  expect(events).toEqual([]);
+});
+
 test("the read tool refuses paths outside the open skill", async () => {
   let calls = 0;
   const result = await requestSkillChanges({

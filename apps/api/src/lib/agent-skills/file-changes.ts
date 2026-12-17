@@ -49,7 +49,7 @@ const operationSchema = v.variant("type", [
     redirectTo: v.optional(pathSchema),
   }),
 ]);
-export const instructionsSchema = v.union([
+const instructionsSchema = v.union([
   v.strictObject({
     readFiles: v.pipe(v.array(pathSchema), v.minLength(1), v.maxLength(16)),
   }),
@@ -152,7 +152,7 @@ const updateLinks = (
   );
 };
 
-export const previewSkillChanges = (
+const previewSkillChanges = (
   files: readonly FileSnapshot[],
   operations: readonly Operation[],
   expectedUpdatedAt: string,

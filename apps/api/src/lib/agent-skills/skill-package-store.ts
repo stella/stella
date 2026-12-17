@@ -5,7 +5,7 @@ import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { parseSkillFile } from "@stll/skills/frontmatter";
 
-import { abortTransaction } from "@/api/db/safe-db";
+import { abortableTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
@@ -17,10 +17,7 @@ import {
   prepareSkillCitations,
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
-import {
-  lockSkillForResourceWrite,
-  skillContentHashAfter,
-} from "@/api/lib/agent-skills/content-hash";
+import { skillContentHashAfter } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import {
   renderSkillFile,
@@ -37,7 +34,10 @@ import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateRowQuery,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
@@ -83,61 +83,41 @@ type SkillAccess = {
   userId: SafeId<"user">;
 };
 
-/**
- * A saved skill the caller may edit, as SKILL.md and its resource list. With
- * `lock` the row is locked for the resource writes that follow. Content is
- * left in the database: each resource was checked when it was written.
- */
+/** Reads load directly. Writes pass the rows acquired under the parent lock. */
 const loadSavedSkillPackage = async (
   tx: Transaction,
-  {
-    lock,
-    memberRole,
-    organizationId,
-    skillId,
-    userId,
-  }: SkillAccess & {
-    lock: boolean;
-  },
+  { memberRole, organizationId, skillId, userId }: SkillAccess,
+  lockedRows?: readonly (typeof agentSkills.$inferSelect)[],
 ): Promise<Result<SavedSkillPackage, HandlerError>> => {
-  if (lock) {
-    const locked = await Result.tryPromise(async () =>
-      lockSkillForResourceWrite(tx, skillId),
-    );
-    if (locked.isErr()) {
-      if (HandlerError.is(locked.error.cause)) {
-        return Result.err(locked.error.cause);
-      }
-      abortTransaction(locked.error.cause);
-    }
-  }
-  const rows = await tx
-    .select({
-      updatedAt: agentSkills.updatedAt,
-      body: agentSkills.body,
-      boundClientId: agentSkills.boundClientId,
-      boundWorkspaceId: agentSkills.boundWorkspaceId,
-      compatibility: agentSkills.compatibility,
-      description: agentSkills.description,
-      id: agentSkills.id,
-      invocation: agentSkills.invocation,
-      license: agentSkills.license,
-      metadata: agentSkills.metadata,
-      name: agentSkills.name,
-      origin: agentSkills.origin,
-      scope: agentSkills.scope,
-      slug: agentSkills.slug,
-      userId: agentSkills.userId,
-      version: agentSkills.version,
-    })
-    .from(agentSkills)
-    .where(
-      and(
-        eq(agentSkills.id, skillId),
-        eq(agentSkills.organizationId, organizationId),
-      ),
-    )
-    .limit(1);
+  const rows =
+    lockedRows ??
+    (await tx
+      .select({
+        updatedAt: agentSkills.updatedAt,
+        body: agentSkills.body,
+        boundClientId: agentSkills.boundClientId,
+        boundWorkspaceId: agentSkills.boundWorkspaceId,
+        compatibility: agentSkills.compatibility,
+        description: agentSkills.description,
+        id: agentSkills.id,
+        invocation: agentSkills.invocation,
+        license: agentSkills.license,
+        metadata: agentSkills.metadata,
+        name: agentSkills.name,
+        origin: agentSkills.origin,
+        scope: agentSkills.scope,
+        slug: agentSkills.slug,
+        userId: agentSkills.userId,
+        version: agentSkills.version,
+      })
+      .from(agentSkills)
+      .where(
+        and(
+          eq(agentSkills.id, skillId),
+          eq(agentSkills.organizationId, organizationId),
+        ),
+      )
+      .limit(1));
   const skill = rows.at(0);
   if (skill === undefined) {
     return Result.err(
@@ -241,10 +221,7 @@ export const checkSavedSkillPackage = async ({
         HandlerError
       >
     > => {
-      const saved = await loadSavedSkillPackage(tx, {
-        ...access,
-        lock: false,
-      });
+      const saved = await loadSavedSkillPackage(tx, access);
       if (Result.isError(saved)) {
         return Result.err(saved.error);
       }
@@ -292,17 +269,26 @@ export const writeSavedSkillPackage = async ({
   const prepared = parsed?.isOk()
     ? await prepareSkillCitations(parsed.value.body)
     : undefined;
-  return await safeDb(
+  return await abortableTx(
+    safeDb,
     async (tx) =>
       await withAggregateSavepoint(
         tx,
         async (
           innerTx,
         ): Promise<Result<SkillPackageWriteOutcome, HandlerError>> => {
-          const loaded = await loadSavedSkillPackage(innerTx, {
-            ...access,
-            lock: true,
+          const acquired = await withAggregateRowQuery({
+            aggregate: "agentSkill",
+            id: { id: access.skillId, organizationId: access.organizationId },
+            tx: innerTx,
+            mode: "update",
+            select: (lockTx) => lockTx.select().from(agentSkills),
           });
+          const loaded = await loadSavedSkillPackage(
+            innerTx,
+            access,
+            acquired.rows,
+          );
           if (Result.isError(loaded)) {
             return loaded;
           }

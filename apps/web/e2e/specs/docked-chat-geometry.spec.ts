@@ -21,6 +21,7 @@ import { installDockedChatPageFixtures } from "../helpers/docked-chat-page-fixtu
 import { expect, test as base } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 
+const skillRoute = "/knowledge/tools/skills/$skillId";
 const { hosts, providerSources } = readDockedChatHosts();
 const viewports = [
   { width: 1280, height: 800 },
@@ -157,14 +158,64 @@ for (const host of partitionRoundRobin(hosts, E2E_SHARD_COUNT).flat()) {
   for (const viewport of viewports) {
     test.describe(`docked chat geometry ${viewport.width}x${viewport.height}`, () => {
       test.use({ viewport });
+      if (host.template === skillRoute) {
+        test("skill instructions stay inside the file and clear the editable text", async ({
+          page,
+          world,
+        }) => {
+          await restoreGeometryInspector(page, {
+            world,
+            presentation: "reader",
+          });
+          await page.goto(routePath(host, world), { waitUntil: "commit" });
+          const viewer = page.locator(
+            '[data-slot="skill-editor-instructions"] [data-file-viewer-ai]',
+          );
+          const input = viewer.getByRole("textbox", {
+            name: messages.knowledge.agentSkills.fileInstruction.replace(
+              "{name}",
+              "SKILL.md",
+            ),
+          });
+          await expect(input).toBeVisible({
+            timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+          });
+          await input.fill("Shorten the instructions");
+          await expect(input).toBeInViewport({ ratio: 1 });
+          await expect
+            .poll(async () =>
+              viewer.evaluate((element) => {
+                const bar = element
+                  .querySelector('[data-slot="docked-chat-composer"]')
+                  ?.getBoundingClientRect();
+                const text = element
+                  .querySelector(".markdown-hybrid-editor")
+                  ?.getBoundingClientRect();
+                const pane = element.getBoundingClientRect();
+                return (
+                  !!bar &&
+                  !!text &&
+                  text.height > 0 &&
+                  text.bottom <= bar.top &&
+                  bar.left >= pane.left &&
+                  bar.right <= pane.right &&
+                  bar.bottom <= pane.bottom
+                );
+              }),
+            )
+            .toBe(true);
+        });
+      }
       test(`${host.template} keeps the thread inside its composer column`, async ({
         page,
         world,
       }, testInfo) => {
         test.slow();
-        const isMainReader = host.surfaces.some(
-          (surface) => surface !== "inspector",
-        );
+        // Skill instructions have their own review dialog and no saved chat
+        // thread. Exercise the saved conversation in this route's inspector.
+        const isMainReader =
+          host.template !== skillRoute &&
+          host.surfaces.some((surface) => surface !== "inspector");
         await installDockedChatHistory(page);
         await installDockedLegalFixtures(page);
         await installDockedChatPageFixtures(page, {

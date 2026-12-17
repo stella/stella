@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
@@ -375,7 +376,12 @@ export const SkillBodyWorkspace = ({
             content: liveMarkdown,
           }}
         >
-          {liveBody}
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            {...DOCKED_COMPOSER_CLEARANCE}
+          >
+            {liveBody}
+          </div>
         </FileViewerWithAI>
       )}
     </>
