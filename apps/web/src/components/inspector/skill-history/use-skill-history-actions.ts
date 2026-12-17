@@ -17,10 +17,7 @@ import { toSafeId } from "@/lib/safe-id";
 
 import { createSerializedSaver } from "./serialized-save";
 import { proposalReviewRefusalNotice } from "./skill-history.logic";
-import type {
-  SkillProposalDecision,
-  SkillProposalStatus,
-} from "./skill-history.logic";
+import type { SkillProposalDecision, SkillProposalStatus } from "./skill-history.logic";
 import { useSkillWrites } from "./use-skill-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
@@ -50,11 +47,11 @@ type AddCommentInput = {
 type ReviewProposalInput = {
   proposalId: string;
   decision: SkillProposalDecision;
-  baseIsCurrent: boolean;
   lawSignalId: string | null;
 };
 
-/** What a review decision, or a review that lost a race, may have changed. */
+/** What a review decision or base update, or one that lost a race, may have
+ *  changed. */
 const reviewedProposalKeys = (
   { organizationId, skillId, userId }: SkillHistoryActionsOptions,
   proposalId: string,
@@ -119,16 +116,6 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const invalidateComments = () => {
     invalidate(knowledgeKeys.skills.comments(organizationId, userId, skillId));
-  };
-  const invalidateProposal = (proposalId: string) => {
-    invalidate(
-      knowledgeKeys.skills.proposal(
-        organizationId,
-        userId,
-        skillId,
-        proposalId,
-      ),
-    );
   };
   const invalidateProposals = () => {
     invalidate(knowledgeKeys.skills.proposals(organizationId, userId, skillId));
@@ -213,7 +200,14 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
       return;
     }
     invalidateProposals();
-    invalidateProposal(proposalId);
+    invalidate(
+      knowledgeKeys.skills.proposal(
+        organizationId,
+        userId,
+        skillId,
+        proposalId,
+      ),
+    );
   };
 
   const deleteProposal = async (proposalId: string) => {
@@ -227,48 +221,33 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     invalidateProposals();
   };
 
-  const reviewProposal = async ({
-    proposalId,
-    decision,
-    baseIsCurrent,
-    lawSignalId,
-  }: ReviewProposalInput) => {
-    const allowStale =
-      decision === "accepted" && lawSignalId === null && !baseIsCurrent;
-    const response = await skill
-      .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-      .review.post({ decision, allowStale });
-    const notice = response.error
-      ? proposalReviewRefusalNotice(
-          toAPIError(response.error).code,
-          lawSignalId,
-        )
-      : null;
-    if (response.error && notice === null) {
-      report(response.error);
-      return false;
-    }
-    for (const queryKey of reviewedProposalKeys(options, proposalId)) {
-      invalidate(queryKey);
-    }
-    // A lost race: the refetch shows what changed, so the reviewer decides again.
-    if (notice !== null) {
+  const { reviewProposal, updateProposalToCurrent } = proposalDecisionWrites({
+    invalidate,
+    notifyRefusal: (notice) => {
       stellaToast.add({
         title: t(notice.title),
         description: t(notice.description),
         type: "info",
       });
-      return false;
-    }
-    return true;
-  };
+    },
+    options,
+    report,
+    skill,
+  });
 
   const writeProposalBody = useLatestCallback(
     async (proposalId: string, body: string) => {
       if (!(await patchProposal(proposalId, { body }))) {
         return;
       }
-      invalidateProposal(proposalId);
+      invalidate(
+        knowledgeKeys.skills.proposal(
+          organizationId,
+          userId,
+          skillId,
+          proposalId,
+        ),
+      );
     },
   );
   const writeProposalSummary = useLatestCallback(
@@ -299,7 +278,80 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     saveProposalSummary,
     setCommentResolved,
     setProposalStatus,
+    updateProposalToCurrent,
   };
+};
+
+type ProposalDecisionWritesOptions = {
+  invalidate: (queryKey: readonly unknown[]) => void;
+  options: SkillHistoryActionsOptions;
+  report: (error: Parameters<typeof toAPIError>[0]) => void;
+  skill: ReturnType<typeof api.skills>;
+  notifyRefusal: (
+    notice: NonNullable<ReturnType<typeof proposalReviewRefusalNotice>>,
+  ) => void;
+};
+
+/** Review decisions and base updates: the writes a lost race can refuse. */
+const proposalDecisionWrites = ({
+  invalidate,
+  notifyRefusal,
+  options,
+  report,
+  skill,
+}: ProposalDecisionWritesOptions) => {
+  /**
+   * Refreshes what a refused review or base update may have changed and says
+   * why it was refused. Returns whether the write went through.
+   */
+  const settle = (
+    proposalId: string,
+    error: Parameters<typeof toAPIError>[0] | null,
+    lawSignalId: string | null = null,
+  ): boolean => {
+    const notice = error
+      ? proposalReviewRefusalNotice(toAPIError(error).code, lawSignalId)
+      : null;
+    if (error && notice === null) {
+      report(error);
+      return false;
+    }
+    for (const queryKey of reviewedProposalKeys(options, proposalId)) {
+      invalidate(queryKey);
+    }
+    // A lost race: the refetch shows what changed, so the reviewer decides again.
+    if (notice !== null) {
+      notifyRefusal(notice);
+      return false;
+    }
+    return true;
+  };
+
+  const reviewProposal = async ({
+    proposalId,
+    decision,
+    lawSignalId,
+  }: ReviewProposalInput) => {
+    const response = await skill
+      .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
+      .review.post({ decision });
+    return settle(proposalId, response.error ?? null, lawSignalId);
+  };
+
+  /** Moves the proposal onto the skill's current revision, so its diff shows
+   *  the newer edits before anyone accepts it. */
+  const updateProposalToCurrent = async (proposalId: string) => {
+    const response = await invokeCapability(
+      "skills.proposals.base.update",
+      async (request) =>
+        skill
+          .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
+          .base.put(undefined, request),
+    );
+    return settle(proposalId, response.error ?? null);
+  };
+
+  return { reviewProposal, updateProposalToCurrent };
 };
 
 const useSuggestSkillImprovements = ({

@@ -5,9 +5,12 @@ import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
 import {
   isOpenProposalStatus,
   isReviewableProposalStatus,
+  PROPOSAL_STATUS_LABEL_KEY,
+  proposalBarActions,
   proposalReviewRefusalNotice,
   skillEditAccess,
 } from "./skill-history.logic";
+import type { SkillProposalStatus } from "./skill-history.logic";
 
 const OWNER_ID = "user-owner";
 const OTHER_ID = "user-other";
@@ -91,6 +94,40 @@ describe("proposal review decisions", () => {
     expect(isReviewableProposalStatus("proposed")).toBe(true);
     expect(isReviewableProposalStatus("accepted")).toBe(false);
     expect(isReviewableProposalStatus("rejected")).toBe(false);
+  });
+
+  test("accept is offered only to another manager on a current base", () => {
+    const statuses = Object.keys(PROPOSAL_STATUS_LABEL_KEY).filter(
+      (status): status is SkillProposalStatus =>
+        Object.hasOwn(PROPOSAL_STATUS_LABEL_KEY, status),
+    );
+    expect(statuses).toContain("proposed");
+    const flags = [true, false] as const;
+    for (const status of statuses) {
+      for (const isAuthor of flags) {
+        for (const canManage of flags) {
+          for (const isStale of flags) {
+            const actions = proposalBarActions({
+              status,
+              isAuthor,
+              canManage,
+              isStale,
+            });
+            expect(actions.accept).toBe(
+              status === "proposed" && canManage && !isAuthor && !isStale,
+            );
+            // A stale proposal always has a way forward for its author or a
+            // manager, and a current one never offers the update.
+            expect(actions.updateToCurrent).toBe(
+              isStale &&
+                isOpenProposalStatus(status) &&
+                (isAuthor || canManage),
+            );
+            expect(actions.accept && actions.updateToCurrent).toBe(false);
+          }
+        }
+      }
+    }
   });
 
   test("a draft is open but cannot be decided yet", () => {
