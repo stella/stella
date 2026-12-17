@@ -1064,8 +1064,8 @@ const publishedFlagIndexes = (t: {
       .on(t.sourceId, t.createdAt)
       .where(published),
     p
-      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageDate.name)
-      .on(t.country, t.language, dateKey, t.id)
+      .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageSource.name)
+      .on(t.country, t.language, t.sourceId)
       .where(published),
   ];
 };

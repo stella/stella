@@ -14,6 +14,6 @@ export default {
     CASE_LAW_PUBLISHED_FLAG_INDEXES.countryCourtDate,
     CASE_LAW_PUBLISHED_FLAG_INDEXES.countryDate,
     CASE_LAW_PUBLISHED_FLAG_INDEXES.sourceArrivals,
-    CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageDate,
+    CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageSource,
   ],
 } satisfies OnlineMigrationEntry;

@@ -766,7 +766,7 @@ test("the language probe keeps an indexed plan at N and 10N", async () => {
       )
         .filter(({ relation }) => relation === "case_law_decisions")
         .map(({ index }) => index),
-    ).toEqual([CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageDate.name]);
+    ).toEqual([CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageSource.name]);
   }
 });
 

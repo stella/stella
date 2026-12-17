@@ -65,11 +65,14 @@ export const CASE_LAW_PUBLISHED_FLAG_INDEXES = {
     keys: `"country", ${DATE_KEY}, "id"`,
     definitionKeys: `country, ${DATE_KEY_DEFINITION}, id`,
   }),
-  /** Whether a country holds a language. */
-  countryLanguageDate: publishedFlagIndex({
-    name: "case_law_decisions_country_language_date_published_flag_idx",
-    keys: `"country", "language", ${DATE_KEY}, "id"`,
-    definitionKeys: `country, language, ${DATE_KEY_DEFINITION}, id`,
+  /**
+   * Whether a country holds a language: the probe reads the source of a
+   * matching decision and nothing else, so it never visits the heap.
+   */
+  countryLanguageSource: publishedFlagIndex({
+    name: "case_law_decisions_country_language_source_published_flag_idx",
+    keys: `"country", "language", "source_id"`,
+    definitionKeys: "country, language, source_id",
   }),
   /** A decision by its case number. */
   citationMatchKey: publishedFlagIndex({
