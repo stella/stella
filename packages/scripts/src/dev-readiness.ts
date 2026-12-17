@@ -115,29 +115,36 @@ export const pollHttpStartup = async ({
   const requestSignal = AbortSignal.any([signal, transport.signal]);
   const progress = { pending: false, ready: false };
   const probe = async () => {
-    const responseCheck = await Result.tryPromise(async () => {
-      state = "waiting for headers";
-      const response = await request({ signal: requestSignal, timeout: false });
-      state = `HTTP ${String(response.status)}`;
-      const decoder = new TextDecoder();
-      let body = "";
-      let bytes = 0;
-      if (response.body) {
-        for await (const chunk of response.body) {
-          bytes += chunk.byteLength;
-          const previous = largestBody.get(response.status) ?? 0;
-          if (bytes > previous) {
-            received += bytes - previous;
-            largestBody.set(response.status, bytes);
+    const responseCheck = await Result.tryPromise({
+      try: async () => {
+        state = "waiting for headers";
+        const response = await request({
+          signal: requestSignal,
+          timeout: false,
+        });
+        state = `HTTP ${String(response.status)}`;
+        const decoder = new TextDecoder();
+        let body = "";
+        let bytes = 0;
+        if (response.body) {
+          for await (const chunk of response.body) {
+            bytes += chunk.byteLength;
+            const previous = largestBody.get(response.status) ?? 0;
+            if (bytes > previous) {
+              received += bytes - previous;
+              largestBody.set(response.status, bytes);
+            }
+            body += decoder.decode(chunk, { stream: true });
           }
-          body += decoder.decode(chunk, { stream: true });
         }
-      }
-      return validate(response, body + decoder.decode());
+        return validate(response, body + decoder.decode());
+      },
+      catch: (error) =>
+        error instanceof Error ? error.message : String(error),
     });
     progress.pending = false;
     if (responseCheck.isErr()) {
-      state = responseCheck.error.message;
+      state = responseCheck.error;
     } else if (responseCheck.value) {
       state = responseCheck.value;
     } else {

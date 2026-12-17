@@ -181,3 +181,24 @@ test("identical failed responses cannot extend the wait forever", async () => {
   expect(time).toBeLessThan(150_000);
   expect(result).toContain("stalled");
 });
+
+test("repeated connection failures retain the probe diagnostic on stall", async () => {
+  let time = 0;
+  const result = await pollHttpStartup({
+    label: "Web server",
+    sample: () => ({ output: 0, lastLine: "starting" }),
+    now: () => time,
+    signal: new AbortController().signal,
+    request: async () => {
+      throw new TypeError("connection refused");
+    },
+    sleep: async () => {
+      await setImmediate();
+      time += 10_000;
+    },
+    validate: () => undefined,
+  });
+  expect(result).toBe(
+    "Web server stalled for 120s (connection refused). Last output: starting",
+  );
+});
