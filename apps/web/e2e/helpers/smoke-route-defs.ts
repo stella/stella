@@ -77,6 +77,7 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   }),
   staticRoute("/settings/organization/general"),
   staticRoute("/settings/organization/tools"),
+  staticRoute("/settings/organization/connections"),
   staticRoute("/settings/organization/ai"),
   staticRoute("/settings/organization/anonymization"),
   staticRoute("/settings/organization/audit-logs"),
