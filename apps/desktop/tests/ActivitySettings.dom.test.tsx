@@ -18,6 +18,8 @@ const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 afterEach(() => {
   cleanup();
   clearMocks();
+  // A withdrawal not yet confirmed is remembered there.
+  localStorage.clear();
 });
 
 afterAll(async () => {
@@ -400,7 +402,9 @@ test("where policy turns drafts off, the drafts row says so and asks for no cons
     draftPolicy: "managedOff",
   });
   await findByText(messages.billingDraftsManaged);
-  expect(queryByRole("button", { name: messages.aiDraftAllow })).toBeNull();
+  expect(
+    queryByRole("switch", { name: messages.billingDraftsTitle }),
+  ).toBeNull();
 });
 
 test("a title rule previews a count before adding or removing it", async () => {
@@ -572,7 +576,7 @@ test("while Activity cannot record, the first row says why and offers no pause",
   expect(within(row).queryAllByRole("button")).toEqual([]);
 });
 
-test("stella AI drafts ask in one row: one line, what is sent on request, and Allow", async () => {
+test("stella AI drafts ask in one row: one line, what is sent on request, and a switch", async () => {
   const { findByText, queryByText } = await renderPane({
     draftPolicy: "account",
     readable: true,
@@ -582,23 +586,45 @@ test("stella AI drafts ask in one row: one line, what is sent on request, and Al
   expect(
     within(row).getByRole("button", { name: messages.aiDraftWhatIsSent }),
   ).toBeTruthy();
-  expect(
-    within(row).getByRole("button", { name: messages.aiDraftAllow }),
-  ).toBeTruthy();
+  const consent = within(row).getByRole("switch", {
+    name: messages.billingDraftsTitle,
+  });
+  expect(consent.getAttribute("aria-checked")).toBe("false");
   // The card's own offer is not repeated under the row.
   expect(queryByText(messages.aiDraftOffer)).toBeNull();
 });
 
-test("with consent given, the drafts row offers to withdraw it", async () => {
+test("with consent given, the drafts row switch is on", async () => {
   const { findByText } = await renderPane({
     draftConsent: "granted",
     draftPolicy: "account",
     readable: true,
   });
   const row = await rowWith(findByText, messages.billingDraftsGranted);
-  expect(
-    within(row).getByRole("button", { name: messages.billingDraftsWithdraw }),
-  ).toBeTruthy();
+  const consent = within(row).getByRole("switch", {
+    name: messages.billingDraftsTitle,
+  });
+  expect(consent.getAttribute("aria-checked")).toBe("true");
+});
+
+test("until a withdrawal is confirmed, it can be sent again and consent cannot be given over it", async () => {
+  const { findByRole, findByText } = await renderPane({
+    draftConsent: "granted",
+    // The firm has drafts off: only withdrawing applies.
+    draftPolicy: "managedOff",
+    readable: true,
+  });
+  // The native side confirms no withdrawal here.
+  fireEvent.click(
+    await findByRole("switch", { name: messages.billingDraftsTitle }),
+  );
+  const row = await rowWith(findByText, messages.billingDraftsWithdrawPending);
+  await within(row).findByRole("button", { name: messages.retry });
+  const consent = within(row).getByRole("switch", {
+    name: messages.billingDraftsTitle,
+  });
+  expect(consent.getAttribute("aria-checked")).toBe("false");
+  expect(consent.getAttribute("aria-disabled")).toBe("true");
 });
 
 test("retention and every deletion sit together in the last section", async () => {
