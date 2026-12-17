@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Sagatavos laika ierakstu aprakstus, tiklīdz to atļausiet.",
     "billingDraftsTitle": "stella AI melnraksti",
     "billingDraftsUnavailable": "stella AI melnrakstu iestatījumus pašlaik nevar ielādēt.",
-    "billingDraftsWithdraw": "Atsaukt piekrišanu",
     "billingDraftsWithdrawPending": "stella AI šajā datorā ir izslēgts. Atsaukums tiks nosūtīts lietotnei stella, tiklīdz tā būs sasniedzama.",
     "briefTouches": "Īsi skatītas lietas",
     "briefTouchesHint": "Lietas, kas ierakstītas īsāk par {duration}, netiek ieteiktas. Pievienojiet lietu tikai tad, ja šajā laikā strādājāt pie tās.",

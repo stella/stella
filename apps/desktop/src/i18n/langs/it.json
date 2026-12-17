@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Redige le descrizioni delle registrazioni del tempo appena lo consenti.",
     "billingDraftsTitle": "Bozze di stella AI",
     "billingDraftsUnavailable": "Al momento non è possibile caricare le impostazioni delle bozze di stella AI.",
-    "billingDraftsWithdraw": "Revoca il consenso",
     "billingDraftsWithdrawPending": "stella AI è disattivata su questo computer. La revoca verrà inviata a stella non appena sarà raggiungibile.",
     "briefTouches": "Pratiche consultate brevemente",
     "briefTouchesHint": "Le pratiche registrate per meno di {duration} non vengono suggerite. Aggiungine una solo se quel tempo era dedicato a quella pratica.",

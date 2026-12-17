@@ -5,8 +5,8 @@ import { Button } from "@stll/ui/button";
 
 import type { ActivityRecordedFact } from "../activity/activity-disclosure";
 import { useStoredFact } from "../activity/ActivityDisclosure";
+import { draftConsentSwitch } from "../activity/billing-draft-logic";
 import type { BillingDraftSettingsControl } from "../activity/billing-draft-settings";
-import type { DraftConsentStatus } from "../activity/billing-draft-transport";
 import {
   DraftConsentRefused,
   useDraftConsentText,
@@ -215,6 +215,7 @@ const AiDraftsScreen = ({
   const { setConsent, settings } = drafts;
   const consentText = useDraftConsentText();
   const consent = settings.type === "ready" ? settings.consent : "unavailable";
+  const { checked, disabled } = draftConsentSwitch(consent);
   const choose = (enabled: boolean) => {
     void setConsent(enabled ? "granted" : "revoked");
   };
@@ -223,11 +224,9 @@ const AiDraftsScreen = ({
       <ScreenHeader body={t("body")} title={activityT("billingDraftsTitle")} />
       <ScreenContent>
         <SwitchCard
-          checked={consentSwitch(consent) === "on"}
+          checked={checked}
           description={consentText}
-          disabled={
-            consent === "pending-grant" || consent === "pending-withdrawal"
-          }
+          disabled={disabled}
           onChange={choose}
           title={t("allow")}
         />
@@ -258,23 +257,4 @@ const AiDraftsScreen = ({
       </ScreenContent>
     </>
   );
-};
-
-/** The drafts switch shows the choice in force: a grant on its way as on,
- *  a withdrawal on its way or unconfirmed as off, since it applies at once. */
-const consentSwitch = (consent: DraftConsentStatus) => {
-  switch (consent) {
-    case "granted":
-    case "pending-grant":
-      return "on";
-    case "unavailable":
-    case "revoked":
-    case "grant-refused":
-    case "pending-withdrawal":
-    case "withdrawal-unconfirmed":
-      return "off";
-    default:
-      consent satisfies never;
-      return panic("Unknown stella AI draft consent.");
-  }
 };

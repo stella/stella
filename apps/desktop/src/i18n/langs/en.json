@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Drafts time entry descriptions once you allow it.",
     "billingDraftsTitle": "stella AI drafts",
     "billingDraftsUnavailable": "stella AI draft settings cannot be loaded right now.",
-    "billingDraftsWithdraw": "Withdraw consent",
     "billingDraftsWithdrawPending": "stella AI is off on this computer. Your withdrawal is sent to stella as soon as it can be reached.",
     "briefTouches": "Brief touches",
     "briefTouchesHint": "Matters recorded for less than {duration} are not suggested. Add one only if that time was work on it.",
