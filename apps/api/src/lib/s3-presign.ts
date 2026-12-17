@@ -65,6 +65,7 @@ import {
   createS3CredentialGuard,
   isExpiredCredentialsError,
 } from "@/api/lib/s3/credential-guard";
+import { parseContentLengthHeader } from "@/api/lib/secure-document-response";
 import {
   issueSessionBoundCredentialTtl,
   requireSessionCredentialIssuer,
@@ -857,9 +858,13 @@ const runTenantS3Operation = async <T>({
 }): Promise<T> => {
   assertKeyInSigningScope(key, scope);
   if (scope.assignedRead) {
-    throw new S3PresignError({
-      message: "Assigned sources support only document reads",
-    });
+    return usableTenantBody<never>(
+      Result.err(
+        new S3PresignError({
+          message: "Assigned sources support only document reads",
+        }),
+      ),
+    );
   }
   let client: AwsS3Client | null = null;
   const credentials = createS3CredentialGuard({
@@ -1547,12 +1552,15 @@ const assignedObjectUrl = (key: string) => {
 const unavailable = () =>
   new S3PresignError({ message: "Assigned document unavailable" });
 
+const rejectAssignedSource = (): never =>
+  usableTenantBody<never>(Result.err(unavailable()));
+
 export const presignAssignedSource = async (
   key: FileKey,
   scope: S3SigningScope,
 ) => {
   if (!isScopedSigningEnabled() || !scope.workspaceId || scope.assignedRead) {
-    throw unavailable();
+    return rejectAssignedSource();
   }
   assertKeyInSigningScope(key, scope);
   const expiresAt = Temporal.Now.instant().epochMilliseconds + 120_000;
@@ -1566,7 +1574,7 @@ export const presignAssignedSource = async (
     signed.pathname !== expected.pathname ||
     !signed.searchParams.has("X-Amz-Signature")
   ) {
-    throw unavailable();
+    return rejectAssignedSource();
   }
   return { key, query: signed.search, expiresAt };
 };
@@ -1580,12 +1588,12 @@ export const assignedSourceReader =
       input.key !== key ||
       Temporal.Now.instant().epochMilliseconds >= input.expiresAt
     ) {
-      throw unavailable();
+      return rejectAssignedSource();
     }
     const url = assignedObjectUrl(key);
     url.search = input.query;
     if (!url.searchParams.has("X-Amz-Signature")) {
-      throw unavailable();
+      return rejectAssignedSource();
     }
     const result = await Result.tryPromise({
       try: async () =>
@@ -1598,21 +1606,13 @@ export const assignedSourceReader =
         }),
       catch: unavailable,
     });
-    if (Result.isError(result)) {
-      throw result.error;
-    }
-    const response = result.value;
-    const length = response.headers.get("content-length");
-    const sizeBytes = Number(length);
-    if (
-      response.status !== 200 ||
-      !response.body ||
-      !length ||
-      !Number.isSafeInteger(sizeBytes) ||
-      sizeBytes < 0
-    ) {
+    const response = usableTenantBody(result);
+    const sizeBytes = parseContentLengthHeader(
+      response.headers.get("content-length"),
+    );
+    if (response.status !== 200 || !response.body || sizeBytes === undefined) {
       await response.body?.cancel();
-      throw unavailable();
+      return rejectAssignedSource();
     }
     return { body: response.body, sizeBytes };
   };
@@ -1627,14 +1627,18 @@ const readAssignedBytes = async (
   const { body, sizeBytes } = await read(key, signal);
   if (sizeBytes > maxBytes) {
     await body.cancel();
-    throw new S3ObjectTooLargeError({
-      message: "Document exceeds read limit",
-      maxBytes,
-    });
+    return usableTenantBody<never>(
+      Result.err(
+        new S3ObjectTooLargeError({
+          message: "Document exceeds read limit",
+          maxBytes,
+        }),
+      ),
+    );
   }
   const bytes = await readCappedBytes(body, maxBytes);
   if (!bytes || bytes.byteLength !== sizeBytes) {
-    throw unavailable();
+    return rejectAssignedSource();
   }
   return bytes;
 };
