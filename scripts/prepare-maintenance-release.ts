@@ -1883,7 +1883,7 @@ const productionCutEffects = (rootDir: string): MaintenanceCutEffects => ({
       "--title",
       `chore: release v${version}`,
       "--body",
-      `Release v${version}.`,
+      `Release v${version}. Leave this PR open through staging. The release workflow queues it automatically after the final tag. Later CLI changes on main belong to the next cut.`,
     ]);
   },
   queueHistoryWarning: (baseSha) =>
