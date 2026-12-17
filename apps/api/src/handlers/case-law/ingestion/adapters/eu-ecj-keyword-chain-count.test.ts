@@ -32,9 +32,9 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { createSafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
-import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { resetPublisherGateFixtures } from "./publisher-request-gate";
