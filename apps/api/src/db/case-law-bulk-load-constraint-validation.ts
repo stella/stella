@@ -6,14 +6,14 @@ import type { OnlineRepair } from "./online-migration-connection";
 /**
  * What migration 20261212231600_case_law_bulk_load_field_overlong leaves NOT
  * VALID: nothing any more. Its kind check is replaced again by migration
- * 20261217121633_case_law_bulk_load_replace, whose entry validates it; this
+ * 20261217190830_case_law_bulk_load_replace, whose entry validates it; this
  * entry's id stays, as every shipped entry's does.
  */
 export const CASE_LAW_BULK_LOAD_CONSTRAINTS =
   [] as const satisfies readonly OnlineConstraintValidation[];
 
 /**
- * The checks migration 20261217121633_case_law_bulk_load_replace adds NOT
+ * The checks migration 20261217190830_case_law_bulk_load_replace adds NOT
  * VALID: the kind check, re-added to admit a replace load's kinds, and the
  * shard checks. No existing exception has a kind it adds, and every existing
  * shard inserts and counts no replaced or unchanged decision, so validation
@@ -65,6 +65,6 @@ export const CASE_LAW_BULK_LOAD_CONSTRAINT_VALIDATIONS = validationsOf(
 );
 
 export const CASE_LAW_BULK_LOAD_REPLACE_CONSTRAINT_VALIDATIONS = validationsOf(
-  "20261217121633_case_law_bulk_load_replace",
+  "20261217190830_case_law_bulk_load_replace",
   CASE_LAW_BULK_LOAD_REPLACE_CONSTRAINTS,
 );
