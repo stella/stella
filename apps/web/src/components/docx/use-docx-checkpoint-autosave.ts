@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { RefObject } from "react";
 import { flushSync } from "react-dom";
 
@@ -109,34 +109,31 @@ export const useDocxCheckpointAutosave = ({
     setAutosaveStatus("pending");
   });
 
-  // Lazy-init once (React's sanctioned ref pattern): the coordinator
-  // owns the in-flight/trailing state, which must survive rerenders.
-  // Its `run`/`onError` are stable and read the latest committed
-  // closures, so recreating it would only lose that state.
-  const triggerCheckpointSaveRef = useRef<(() => Promise<void>) | null>(null);
-  triggerCheckpointSaveRef.current ??= createTrailingSingleFlight({
-    run: runCheckpointSave,
-    onError: reportCheckpointSaveError,
-  });
+  // Keep the in-flight and trailing requests together across rerenders.
+  const [enqueueCheckpoint] = useState(() =>
+    createTrailingSingleFlight({
+      run: runCheckpointSave,
+      onError: reportCheckpointSaveError,
+    }),
+  );
   const lastCheckpoint = useRef<Promise<void> | null>(null);
   const [isClosing, setIsClosing] = useState(false);
   const closing = useRef<Promise<boolean> | null>(null);
-  const triggerCheckpointSave = useCallback(async () => {
+  const triggerCheckpointSave = useLatestCallback(async () => {
     if (closing.current && (await closing.current)) {
       return;
     }
-    const checkpoint =
-      triggerCheckpointSaveRef.current?.() ?? Promise.resolve();
+    const checkpoint = enqueueCheckpoint();
     lastCheckpoint.current = checkpoint;
     await checkpoint;
-  }, []);
+  });
 
-  const saveChangeCheckpoint = useCallback(() => {
+  const saveChangeCheckpoint = () => {
     detached(
       triggerCheckpointSave(),
       "docx-browser-editor.trigger-checkpoint-save",
     );
-  }, [triggerCheckpointSave]);
+  };
 
   // The checkpoint waits for the typing to stop, then for the main thread to
   // be idle. `useDebouncedCallback` owns the first wait; the idle handle is
@@ -151,11 +148,11 @@ export const useDocxCheckpointAutosave = ({
     );
   }, CHANGE_CHECKPOINT_DELAY);
 
-  const clearQueuedChangeCheckpoint = useCallback(() => {
+  const clearQueuedChangeCheckpoint = useLatestCallback(() => {
     queueChangeCheckpointSave.cancel();
     cancelChangeCheckpointRef.current?.();
     cancelChangeCheckpointRef.current = null;
-  }, [queueChangeCheckpointSave]);
+  });
 
   // The session queue sees a checkpoint only after the editor has serialized
   // it. Wait for the latest trigger (including a coalesced trailing save)
@@ -166,25 +163,25 @@ export const useDocxCheckpointAutosave = ({
     }
     clearQueuedChangeCheckpoint();
     const pending = lastCheckpoint.current ?? Promise.resolve();
-    const result = pending.then(async () => {
-      // Commit the input lock before the editor snapshots its final bytes.
-      // The session enters its saving state only after that upload finishes.
-      if (!isCollaborativeEditing) {
-        flushSync(() => setIsClosing(true));
-      }
-      return await finish();
-    });
+    const result = pending
+      .then(async () => {
+        // Commit the input lock before the editor snapshots its final bytes.
+        // The session enters its saving state only after that upload finishes.
+        if (!isCollaborativeEditing) {
+          flushSync(() => setIsClosing(true));
+        }
+        const finished = await finish();
+        if (finished) {
+          clearQueuedChangeCheckpoint();
+        }
+        return finished;
+      })
+      .finally(() => {
+        closing.current = null;
+        setIsClosing(false);
+      });
     closing.current = result;
-    try {
-      const finished = await result;
-      if (finished) {
-        clearQueuedChangeCheckpoint();
-      }
-      return finished;
-    } finally {
-      closing.current = null;
-      setIsClosing(false);
-    }
+    return await result;
   };
 
   // Awaitable variant of `saveChangeCheckpoint` for callers that
@@ -192,10 +189,10 @@ export const useDocxCheckpointAutosave = ({
   // sidepeek → full view handoff). Cancels the queued debounced
   // checkpoint so we don't fire it twice; the coordinator coalesces
   // an already in-flight save into the trailing run this awaits.
-  const flushPendingChanges = useCallback(async () => {
+  const flushPendingChanges = async () => {
     clearQueuedChangeCheckpoint();
     await triggerCheckpointSave();
-  }, [clearQueuedChangeCheckpoint, triggerCheckpointSave]);
+  };
 
   // Cmd+S / Ctrl+S checkpoints only while the document is actively editable.
   useExternalSyncEffect(() => {
@@ -223,7 +220,7 @@ export const useDocxCheckpointAutosave = ({
     clearQueuedChangeCheckpoint();
   });
 
-  const handleChange = useCallback(() => {
+  const handleChange = () => {
     if (!isUnlocked) {
       return;
     }
@@ -238,15 +235,7 @@ export const useDocxCheckpointAutosave = ({
 
     setAutosaveStatus("pending");
     queueChangeCheckpointSave();
-  }, [
-    clearQueuedChangeCheckpoint,
-    hasSessionChangesRef,
-    isCollaborativeEditing,
-    isUnlocked,
-    markDirty,
-    queueChangeCheckpointSave,
-    setAutosaveStatus,
-  ]);
+  };
 
   return {
     finishAfterCheckpoints,
