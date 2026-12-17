@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "indexes-case-law-decisions-published-flag-idx",
-  introducedBy: "20261215235500_case_law_published_flag_indexes",
+  introducedBy: "20261217075518_case_law_published_flag_indexes",
   lifecycle: "pending",
   type: "indexes",
   // The busiest reads first.
