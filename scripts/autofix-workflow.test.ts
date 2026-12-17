@@ -15,7 +15,10 @@ import path from "node:path";
 
 import portablePath from "../packages/portable-path/package.json" with { type: "json" };
 import { repoRelativePath } from "../packages/portable-path/src/index";
-import { GIT_LIST_FILES } from "../packages/scripts/src/git-tracked-paths.ts";
+import {
+  GIT_LIST_FILES,
+  trackedPaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import textNormalize from "../packages/text-normalize/package.json" with { type: "json" };
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
@@ -1421,11 +1424,7 @@ describe("Dependabot Cargo WebAssembly autofix boundary", () => {
   // A crate whose committed output the manifest does not name would never be
   // rebuilt by the autofix, and its Dependabot pull requests would stay red.
   test("the manifest names every Cargo crate that commits generated files", () => {
-    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-      cwd: path.resolve(import.meta.dir, ".."),
-    });
-    expect(tracked.exitCode).toBe(0);
-    const files = tracked.stdout.toString().split("\0").filter(Boolean);
+    const files = trackedPaths(path.resolve(import.meta.dir, ".."));
     const crates = files
       .filter((file) => path.posix.basename(file) === "Cargo.lock")
       .map((file) => path.posix.dirname(file))

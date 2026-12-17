@@ -540,15 +540,9 @@ describe("Dependabot dependency groups", () => {
       "cargo directories",
     );
 
-    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-      cwd: repositoryRoot,
-    });
-    expect(tracked.exitCode).toBe(0);
     const lockDirectories = [
       ...new Set(
-        tracked.stdout
-          .toString()
-          .split("\0")
+        trackedPaths(repositoryRoot)
           .filter((file) => file.split("/").at(-1) === "Cargo.lock")
           .map((file) => `/${file.split("/").slice(0, -1).join("/")}`),
       ),
