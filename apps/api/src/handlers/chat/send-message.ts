@@ -4144,6 +4144,27 @@ export const createSendMessage = (
           }
         };
 
+        const answerChecks = {
+          // Tool loads can add to this set until the source drains.
+          usedSkillIds,
+          readSkillLawNotices: async () => {
+            if (usedSkillIds.size === 0) {
+              return [];
+            }
+            const read =
+              dependencies.loadSkillLawNotices ?? loadSkillLawNotices;
+            return await read({
+              scopedDb,
+              organizationId: session.activeOrganizationId,
+              memberRole,
+              skillIds: [...usedSkillIds],
+            });
+          },
+          answerQuoteChecker: createTurnAnswerQuoteChecker({
+            caseLawDb: dependencies.caseLawDb,
+          }),
+        };
+
         const response = yield* Result.await(
           Result.tryPromise({
             try: async () => {
@@ -4305,24 +4326,7 @@ export const createSendMessage = (
                       }),
                     }),
                   ]),
-                  // Tool loads can add to this set until the source drains.
-                  usedSkillIds,
-                  readSkillLawNotices: async () => {
-                    if (usedSkillIds.size === 0) {
-                      return [];
-                    }
-                    const read =
-                      dependencies.loadSkillLawNotices ?? loadSkillLawNotices;
-                    return await read({
-                      scopedDb,
-                      organizationId: session.activeOrganizationId,
-                      memberRole,
-                      skillIds: [...usedSkillIds],
-                    });
-                  },
-                  answerQuoteChecker: createTurnAnswerQuoteChecker({
-                    caseLawDb: dependencies.caseLawDb,
-                  }),
+                  ...answerChecks,
                   resolveAssistantTextRefs:
                     refRegistry.resolveAssistantTextRefs,
                   resolveAssistantToolInputRefs: ({ input, toolName }) =>

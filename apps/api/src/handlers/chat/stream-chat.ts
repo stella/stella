@@ -1591,6 +1591,47 @@ type ProduceChatTurnOptions = {
   onFinish: StreamChatProps["onFinish"];
 };
 
+// A handoff keeps the skill IDs for the next task. The completed message
+// carries only the notices that task resolves.
+const turnSettlementHandlers = ({
+  contextNotice,
+  settlement,
+  stampAnswer,
+  usedSkillIds,
+}: Pick<
+  ProduceChatTurnOptions,
+  "contextNotice" | "stampAnswer" | "usedSkillIds"
+> & {
+  settlement: TurnProductionSettlement;
+}): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
+  onFinish: (event) => {
+    const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
+      ...event.responseMessage.metadata,
+      ...contextNotice.metadata(),
+    };
+    const finished = stampAnswer({ ...event.responseMessage, metadata });
+    settlement.event = {
+      outcome: event.outcome,
+      responseMessage: attachTerminalTurnOutcome({
+        message: toPersistableChatMessage(finished),
+        turnOutcome: event.outcome,
+      }),
+    };
+  },
+  onRelease: (answer) => {
+    settlement.release = toPersistableChatMessage({
+      ...answer,
+      metadata: {
+        ...answer.metadata,
+        ...contextNotice.metadata(),
+        ...(usedSkillIds && usedSkillIds.size > 0
+          ? { pendingLawSkillIds: [...usedSkillIds] }
+          : {}),
+      },
+    });
+  },
+});
+
 /**
  * Turn a run's source into what the run produces: the chunks its viewers
  * see, stored in the run's log under the run's execution, with the turn
@@ -1685,32 +1726,12 @@ export const produceChatTurn = ({
     answerSoFar,
     flushPendingSource: persistenceVisibleStream.flushPending,
     initialMessages: preparedMessageList,
-    onFinish: (event) => {
-      const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
-        ...event.responseMessage.metadata,
-        ...contextNotice.metadata(),
-      };
-      const finished = stampAnswer({ ...event.responseMessage, metadata });
-      settlement.event = {
-        outcome: event.outcome,
-        responseMessage: attachTerminalTurnOutcome({
-          message: toPersistableChatMessage(finished),
-          turnOutcome: event.outcome,
-        }),
-      };
-    },
-    onRelease: (answer) => {
-      settlement.release = toPersistableChatMessage({
-        ...answer,
-        metadata: {
-          ...answer.metadata,
-          ...contextNotice.metadata(),
-          ...(usedSkillIds && usedSkillIds.size > 0
-            ? { pendingLawSkillIds: [...usedSkillIds] }
-            : {}),
-        },
-      });
-    },
+    ...turnSettlementHandlers({
+      contextNotice,
+      settlement,
+      stampAnswer,
+      usedSkillIds,
+    }),
     owningAssistantMessageId,
     restorationPairs,
     source: persistenceVisibleStream,
