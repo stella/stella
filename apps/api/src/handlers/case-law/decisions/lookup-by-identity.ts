@@ -664,17 +664,19 @@ export const docketFamilyKeyToRead = ({
  * docket, which no spelling reaches. The spellings stay for rows not keyed
  * yet.
  */
+type DecisionIdsNamedByOptions = {
+  country: string | undefined;
+  familyKey: string | null;
+  locator: DecisionIdentityLocator;
+  tx: Pick<CaseLawPublicReadTransaction, "select">;
+};
+
 export const decisionIdsNamedBy = ({
   country,
   familyKey,
   locator,
   tx,
-}: {
-  country: string | undefined;
-  familyKey: string | null;
-  locator: DecisionIdentityLocator;
-  tx: Pick<CaseLawPublicReadTransaction, "select">;
-}) => {
+}: DecisionIdsNamedByOptions) => {
   const keys = decisionIdentityReadKeys({ country, locator });
   const ownColumn =
     country === undefined
@@ -773,6 +775,20 @@ export const decisionIdsNamedBy = ({
     );
   return unionAll(withLegacyUsKey, family);
 };
+
+/**
+ * The published decisions a reference names, as a read's condition: the ids
+ * `decisionIdsNamedBy` reads, less any copy an alias retired into its
+ * canonical decision, which is that decision and never a second candidate.
+ * Every public read of decisions by identity filters through this.
+ */
+export const namedPublishedDecisionsCondition = (
+  options: DecisionIdsNamedByOptions,
+): SQL =>
+  and(
+    inArray(publishedCaseLawDecisions.id, decisionIdsNamedBy(options)),
+    unretiredDecisionSql(publishedCaseLawDecisions.id),
+  ) ?? panic("A reference read has a condition");
 
 /**
  * The parallel references of exactly the decisions named, keyed by id; a
@@ -978,15 +994,12 @@ export const lookupDecisionsByIdentity = async ({
         : sql<boolean>`${anyOf([firstExactSet, ...otherExactSets])}`;
     const readCondition = ({ country, locator }: JurisdictionIdentityRead) =>
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
-          decisionIdsNamedBy({
-            country,
-            familyKey: docketFamilyKeyToRead({ country, locator }),
-            locator,
-            tx,
-          }),
-        ),
+        namedPublishedDecisionsCondition({
+          country,
+          familyKey: docketFamilyKeyToRead({ country, locator }),
+          locator,
+          tx,
+        }),
         eq(publishedCaseLawDecisions.country, country),
       ) ?? panic("An identity read has a condition");
     const [firstRead, ...laterReads] = reads;
@@ -1032,9 +1045,6 @@ export const lookupDecisionsByIdentity = async ({
         and(
           anyOf([readCondition(firstRead), ...laterReads.map(readCondition)]),
           redistributableCaseLawSourceFor(caseLawSources.descriptor),
-          // A copy retired into its canonical decision is that decision,
-          // never a second candidate beside it.
-          unretiredDecisionSql(publishedCaseLawDecisions.id),
         ),
       )
       // Court, then date, then id: the candidates a caller has to choose

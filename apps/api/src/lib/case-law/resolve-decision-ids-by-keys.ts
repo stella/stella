@@ -1,16 +1,18 @@
 import { Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import {
   caseLawDecisionIdentifiers,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import {
   caseNumberKeyAmongSql,
   caseNumberMatchKey,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import { unretiredDecisionSql } from "@/api/lib/case-law/decision-alias";
 
 const LOOKUP_BATCH_SIZE = 100;
 
@@ -22,6 +24,7 @@ const LOOKUP_BATCH_SIZE = 100;
  */
 export const resolvePublishedDecisionIdsByKeys = async (
   normalizedKeys: readonly string[],
+  caseLawDb: CaseLawPublicReadDb = caseLawPublicReadDb,
 ): Promise<Result<ReadonlyMap<string, string>, unknown>> => {
   const uniqueMatchKeys = [
     ...new Set(
@@ -49,7 +52,7 @@ export const resolvePublishedDecisionIdsByKeys = async (
 
     const rows = await Result.tryPromise(
       async () =>
-        await caseLawPublicReadDb(async (tx) =>
+        await caseLawDb(async (tx) =>
           tx
             .select({
               matchKey: matchKeyExpr.as("match_key"),
@@ -64,9 +67,14 @@ export const resolvePublishedDecisionIdsByKeys = async (
               ),
             )
             .where(
-              caseNumberKeyAmongSql(
-                caseLawDecisionIdentifiers.normalizedValue,
-                batchKeys,
+              and(
+                caseNumberKeyAmongSql(
+                  caseLawDecisionIdentifiers.normalizedValue,
+                  batchKeys,
+                ),
+                // A retired copy is its canonical decision, not a second
+                // holder that would make the key ambiguous.
+                unretiredDecisionSql(publishedCaseLawDecisions.id),
               ),
             )
             .groupBy(matchKeyExpr)

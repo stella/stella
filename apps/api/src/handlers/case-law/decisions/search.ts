@@ -60,8 +60,8 @@ import {
 import { envBase } from "@/api/env-base";
 import {
   decisionIdentityLocatorOf,
-  decisionIdsNamedBy,
   docketFamilyKeyToRead,
+  namedPublishedDecisionsCondition,
   readDecisionIdentityHits,
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
@@ -3241,15 +3241,12 @@ export const decisionIdsByIdentityQuery = ({
     .from(publishedCaseLawDecisions)
     .where(
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
-          decisionIdsNamedBy({
-            country,
-            familyKey,
-            locator: decisionIdentityLocatorOf(identity),
-            tx,
-          }),
-        ),
+        namedPublishedDecisionsCondition({
+          country,
+          familyKey,
+          locator: decisionIdentityLocatorOf(identity),
+          tx,
+        }),
         country === undefined
           ? undefined
           : eq(publishedCaseLawDecisions.country, country),
