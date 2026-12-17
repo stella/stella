@@ -337,6 +337,10 @@
       "disableTitle": "Disattivare SharePoint e OneDrive?",
       "disabledToast": "SharePoint e OneDrive disattivati per la tua organizzazione.",
       "enabledToast": "SharePoint e OneDrive attivati per la tua organizzazione.",
+      "fileWrite": {
+        "description": "I membri possono salvare documenti su SharePoint e OneDrive, e le modifiche ai file mantenuti aggiornati vengono salvate anche lì. Poi ogni membro riconnette una volta il proprio account Microsoft.",
+        "title": "Consenti il salvataggio su SharePoint e OneDrive"
+      },
       "toggleLabel": "Consenti SharePoint e OneDrive"
     },
     "askAdmin": "Disattivato per la tua organizzazione. Chiedi a un amministratore di attivarlo.",
@@ -470,7 +474,11 @@
       "consent": "stella legge in background, con il tuo account Microsoft, i file mantenuti aggiornati, anche quando non sei presente.",
       "keepUpToDate": "Mantieni aggiornato"
     },
-    "title": "SharePoint e OneDrive"
+    "title": "SharePoint e OneDrive",
+    "write": {
+      "allow": "Consenti il salvataggio",
+      "notGranted": "Le tue modifiche non vengono salvate su SharePoint o OneDrive finché non lo consenti."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Il suo contenuto non corrisponde al digest indicato nella firma.",

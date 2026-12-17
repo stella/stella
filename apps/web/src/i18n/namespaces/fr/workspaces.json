@@ -337,6 +337,10 @@
       "disableTitle": "Désactiver SharePoint et OneDrive ?",
       "disabledToast": "SharePoint et OneDrive ont été désactivés pour votre organisation.",
       "enabledToast": "SharePoint et OneDrive ont été activés pour votre organisation.",
+      "fileWrite": {
+        "description": "Les membres peuvent enregistrer des documents dans SharePoint et OneDrive, et les modifications des fichiers maintenus à jour y sont aussi enregistrées. Chaque membre reconnecte ensuite une fois son compte Microsoft.",
+        "title": "Autoriser l’enregistrement dans SharePoint et OneDrive"
+      },
       "toggleLabel": "Autoriser SharePoint et OneDrive"
     },
     "askAdmin": "Désactivée pour votre organisation. Demandez à un administrateur de l’activer.",
@@ -470,7 +474,11 @@
       "consent": "stella lit en arrière-plan, avec votre compte Microsoft, les fichiers maintenus à jour, y compris en votre absence.",
       "keepUpToDate": "Maintenir à jour"
     },
-    "title": "SharePoint et OneDrive"
+    "title": "SharePoint et OneDrive",
+    "write": {
+      "allow": "Autoriser l’enregistrement",
+      "notGranted": "Vos modifications ne sont pas enregistrées dans SharePoint ou OneDrive tant que vous ne l’autorisez pas."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Son contenu ne correspond pas à l’empreinte indiquée dans la signature.",

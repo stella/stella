@@ -337,6 +337,10 @@
       "disableTitle": "Izslēgt SharePoint un OneDrive?",
       "disabledToast": "SharePoint un OneDrive ir izslēgti jūsu organizācijai.",
       "enabledToast": "SharePoint un OneDrive ir ieslēgti jūsu organizācijai.",
+      "fileWrite": {
+        "description": "Dalībnieki var saglabāt dokumentus pakalpojumā SharePoint un OneDrive, un aktuālu uzturēto failu izmaiņas tiek saglabātas arī tur. Pēc tam katrs dalībnieks vienreiz atkārtoti pievieno savu Microsoft kontu.",
+        "title": "Atļaut saglabāšanu pakalpojumā SharePoint un OneDrive"
+      },
       "toggleLabel": "Atļaut SharePoint un OneDrive"
     },
     "askAdmin": "Jūsu organizācijai izslēgts. Lūdziet administratoram to ieslēgt.",
@@ -470,7 +474,11 @@
       "consent": "stella fonā ar jūsu Microsoft kontu nolasa failus, kas tiek uzturēti aktuāli, arī tad, kad neesat klāt.",
       "keepUpToDate": "Uzturēt aktuālu"
     },
-    "title": "SharePoint un OneDrive"
+    "title": "SharePoint un OneDrive",
+    "write": {
+      "allow": "Atļaut saglabāšanu",
+      "notGranted": "Jūsu izmaiņas netiek saglabātas pakalpojumā SharePoint vai OneDrive, kamēr to neatļausiet."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Tā saturs neatbilst parakstā norādītajai jaucējvērtībai.",

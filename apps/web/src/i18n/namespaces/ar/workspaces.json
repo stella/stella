@@ -337,6 +337,10 @@
       "disableTitle": "هل تريد إيقاف SharePoint وOneDrive؟",
       "disabledToast": "تم إيقاف SharePoint وOneDrive لمؤسستك.",
       "enabledToast": "تم تفعيل SharePoint وOneDrive لمؤسستك.",
+      "fileWrite": {
+        "description": "يمكن للأعضاء حفظ المستندات في SharePoint وOneDrive، وتُحفظ فيها أيضًا التعديلات على الملفات التي تُبقى محدّثة. ثم يعيد كل عضو ربط حساب Microsoft الخاص به مرة واحدة.",
+        "title": "السماح بالحفظ في SharePoint وOneDrive"
+      },
       "toggleLabel": "السماح باستخدام SharePoint وOneDrive"
     },
     "askAdmin": "متوقف لمؤسستك. اطلب من أحد المسؤولين تشغيله.",
@@ -470,7 +474,11 @@
       "consent": "تقرأ stella في الخلفية الملفات التي تُبقى محدّثة باستخدام حساب Microsoft الخاص بك، حتى أثناء غيابك.",
       "keepUpToDate": "إبقاء محدّثًا"
     },
-    "title": "SharePoint وOneDrive"
+    "title": "SharePoint وOneDrive",
+    "write": {
+      "allow": "السماح بالحفظ",
+      "notGranted": "لا تُحفظ تعديلاتك في SharePoint أو OneDrive حتى تسمح بذلك."
+    }
   },
   "signedFile": {
     "bindingDiffers": "لا يطابق محتواه البصمة المذكورة في التوقيع.",

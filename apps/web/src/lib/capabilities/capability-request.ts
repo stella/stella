@@ -100,6 +100,7 @@ export type AppOnlyWriteId =
   | "search.case-law-section.list"
   | "search.hits.list"
   | "sharepoint.access-policy.update"
+  | "sharepoint.capabilities.update"
   | "sharepoint.connect"
   | "sharepoint.connection.delete"
   | "sharepoint.enablement.update"
