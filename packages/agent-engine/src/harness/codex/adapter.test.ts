@@ -3282,7 +3282,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         cwd: workspaceDir,
         env: {
           PATH: process.env["PATH"] ?? "",
-          HOME: process.env["HOME"] ?? "",
+          HOME: root,
           CODEX_HOME: codexHome,
           // Any host but the local provider is refused.
           HTTPS_PROXY: "http://127.0.0.1:9",
@@ -3311,6 +3311,16 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         ...args: Parameters<typeof server.request>
       ): ReturnType<typeof server.request> => {
         const answer = await server.request(...args);
+        if (args[0] === "thread/start") {
+          // Keep the synthetic server's refusal distinct from an absent
+          // acknowledgement. The production adapter hides both behind one error.
+          if (Result.isError(answer)) {
+            throw answer.error;
+          }
+          expect(answer.value).toMatchObject({
+            activePermissionProfile: { id: expect.any(String) },
+          });
+        }
         if (args[0] === "turn/interrupt") {
           interrupts.push({
             ok: Result.isOk(answer),
