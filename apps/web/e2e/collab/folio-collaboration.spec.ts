@@ -536,9 +536,12 @@ test.describe("lockless DOCX collaboration", () => {
       ).toBeVisible();
       // The commit can replace the editor while the interrupted response
       // re-enables publication. Check all three conditions in one budget.
+      const enabledCreateVersion = createVersion.and(
+        page.getByRole("button", { disabled: false }),
+      );
       await expect
         .poll(async () => ({
-          canPublish: await createVersion.isEnabled(),
+          canPublish: await enabledCreateVersion.isVisible(),
           synced: await syncedStatus(page).isVisible(),
           text: await readDocumentText(page),
         }))
