@@ -73,7 +73,7 @@ Project: desktop-tauri
 - cfg-if 1.0.5 — Apache-2.0 OR MIT
 - cfg_aliases 0.2.2 — MIT
 - chacha20 0.10.2 — Apache-2.0 OR MIT
-- chrono 0.4.45 — Apache-2.0 OR MIT
+- chrono 0.4.46 — Apache-2.0 OR MIT
 - cipher 0.5.2 — Apache-2.0 OR MIT
 - clipboard-rs 0.3.6 — MIT
 - clipboard-win 5.5.0 — BSL-1.0
@@ -301,7 +301,7 @@ Project: desktop-tauri
 - memoffset 0.9.1 — MIT
 - mime 0.3.18 — Apache-2.0 OR MIT
 - mime_guess 2.0.5 — MIT
-- minisign-verify 0.3.0 — MIT
+- minisign-verify 0.3.2 — MIT
 - miniz_oxide 0.8.9 — Apache-2.0 OR MIT OR Zlib
 - miniz_oxide 0.9.1 — Apache-2.0 OR MIT OR Zlib
 - mintex 0.1.4 — Apache-2.0
