@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_TRANSPORT } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
@@ -300,11 +304,7 @@ const listDocumentsArgsSchema = nullAsAbsent(
         v.pipe(
           v.picklist(["flat", "children"]),
           v.description(
-            "'flat' lists every document and folder in the matter; 'children' " +
-              "lists only the direct children of parent_id (or the matter " +
-              "root when parent_id is omitted). Defaults to 'flat', or 'children' when " +
-              "parent_id is provided. Passing parent_id with mode 'flat' is " +
-              "rejected.",
+            "Defaults to 'children' with parent_id, else 'flat'; 'flat' with parent_id is rejected.",
           ),
         ),
       ),
@@ -2459,6 +2459,7 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
         {
           path: "content.type",
           message: "Arbitrary file-property cells are not writable",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         },
       ],
       hint: "To replace the document's primary file, call open_document_version_upload or upload_document_version. These tools do not target an arbitrary property_id.",
@@ -2526,6 +2527,10 @@ export const DOCUMENT_TOOL_DEFINITIONS = [
       "parentId. Read a " +
       "document's metadata, fields, or versions with read_document.",
     inputSchema: listDocumentsArgsSchema,
+    // Left out, mode follows parent_id, so it means no single value.
+    inputAbsence: {
+      mode: AGENT_INPUT_ABSENCE.derived,
+    },
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],
       reason:

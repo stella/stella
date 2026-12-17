@@ -5,6 +5,7 @@ import * as v from "valibot";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   type BusinessRegistrySlug,
+  DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
 } from "@stll/api-contract";
 import { businessRegistryQuerySchema } from "@stll/api-contract/domain-schemas";
 import {
@@ -147,6 +148,7 @@ const lookupInputSchema = ({
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
         v.description(LOOKUP_DETAIL_DESCRIPTION),
       ),
+      DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
     ),
     limit: v.optional(
       v.pipe(

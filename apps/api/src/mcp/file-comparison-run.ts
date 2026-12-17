@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
  * content, and every object and row is deleted or expires.
  */
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { CompareResult } from "@stll/folio-core";
 import { sha256Base64ToHex } from "@stll/sha256";
@@ -346,7 +347,9 @@ const loadInput = async ({
         code: "validation_error",
         message,
         hint,
-        issues: [{ path, message }],
+        issues: [
+          { path, message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+        ],
       }),
     };
   };
@@ -461,6 +464,7 @@ const loadInput = async ({
         issues: rejection.issues.map(({ code, message }) => ({
           path,
           message: `${code}: ${message}`,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         })),
       }),
     };
@@ -847,6 +851,7 @@ export const runFileComparison = async (
           {
             path: "source.target_upload_id",
             message: "Must differ from source.base_upload_id",
+            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
           },
         ],
       }),

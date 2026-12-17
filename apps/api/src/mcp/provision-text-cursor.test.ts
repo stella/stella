@@ -136,11 +136,17 @@ describe.each(TOOLS)("%s provision text cursor boundary", (toolName) => {
     ).toEqual({ type: "invalid-cursor" });
   });
 
-  test.each(["start", "0", " "])(
-    "reads placeholder %p as absence",
+  test("reads an empty cursor as absence", () => {
+    expect(parseCursor({ toolName, cursor: "" })).toBeUndefined();
+  });
+
+  test.each(["start", "0", " ", "none"])(
+    "refuses placeholder %p and says to omit it",
     (cursor) => {
       expect(isBoundTextCursor(cursor)).toBe(false);
-      expect(parseCursor({ toolName, cursor })).toBeUndefined();
+      expect(() => parseCursor({ toolName, cursor })).toThrow(
+        "Omit it to start from the beginning",
+      );
     },
   );
 });

@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 
@@ -158,7 +159,13 @@ export const invalidCompatIdResult = (hint: string) =>
   structuredErrorResult({
     code: "validation_error",
     message: "Invalid id",
-    issues: [{ path: "id", message: "Invalid id" }],
+    issues: [
+      {
+        path: "id",
+        message: "Invalid id",
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+      },
+    ],
     hint,
   });
 

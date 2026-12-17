@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import {
   AUDIT_CHANGES_STATUS,
@@ -210,6 +214,14 @@ const LIST_AUDIT_LOG_TOOL_DEFINITION = defineValibotMcpTool({
     "Read organization audits newest first. Change detail is null unless " +
     'changesStatus is "visible". Requires audit-log access.',
   inputSchema: listAuditLogArgsSchema,
+  inputAbsence: {
+    matter_id: AGENT_INPUT_ABSENCE.noFilter,
+    action: AGENT_INPUT_ABSENCE.noFilter,
+    resource_type: AGENT_INPUT_ABSENCE.noFilter,
+    resource_id: AGENT_INPUT_ABSENCE.noFilter,
+    user_id: AGENT_INPUT_ABSENCE.noFilter,
+    performer: AGENT_INPUT_ABSENCE.noFilter,
+  },
   jsonSchemaProjectionWaiver: {
     ignoreActions: ["check", "partial_check"],
     reason:
@@ -333,9 +345,6 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
         description: "nextCursor from the previous page",
         // The one surface not paginated by a base64 codec: the BOE numbers its
         // own pages, so the offset it issued is what a continuation echoes.
-        // The offset's own width lives in the reader rather than in a declared
-        // maxLength, so a made-up value wider than an offset is read as no
-        // cursor instead of refused for being too long.
         issuedBy: isBoeOffsetCursor,
       }),
       law_id: v.optional(
@@ -482,6 +491,11 @@ const SEARCH_BOE_LEGISLATION_TOOL_DEFINITION = defineValibotMcpTool({
     "text block, or relation_type to list related laws instead. Returns " +
     "public statutory data.",
   inputSchema: searchBoeLegislationArgsSchema,
+  inputAbsence: {
+    department_code: AGENT_INPUT_ABSENCE.noFilter,
+    legal_range_code: AGENT_INPUT_ABSENCE.noFilter,
+    matter_code: AGENT_INPUT_ABSENCE.noFilter,
+  },
   jsonSchemaProjectionWaiver: {
     ignoreActions: ["regex", "partial_check"],
     reason:
@@ -680,7 +694,13 @@ const handleListAuditLogTool: McpToolHandler<
     return structuredErrorResult({
       code: "validation_error",
       message: read.reason,
-      issues: [{ path: "", message: read.reason }],
+      issues: [
+        {
+          path: "",
+          message: read.reason,
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+        },
+      ],
     });
   }
   const filter = read.filter;

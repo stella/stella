@@ -11,7 +11,11 @@
 import { foldToAscii } from "@stll/text-normalize";
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 const BOOLEAN_EXPECTED = "a yes/no answer";
 const BOOLEAN_HINT =
@@ -60,14 +64,25 @@ export const normalizeBoolean = (input: unknown): Normalized<boolean> => {
       input,
       expected: BOOLEAN_EXPECTED,
       hint: BOOLEAN_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
     });
   }
   if (typeof input !== "string") {
-    return askForFix({ input, expected: BOOLEAN_EXPECTED, hint: BOOLEAN_HINT });
+    return askForFix({
+      input,
+      expected: BOOLEAN_EXPECTED,
+      hint: BOOLEAN_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
+    });
   }
   const word = WORDS.get(foldToAscii(input.trim()).toLowerCase());
   if (word === undefined) {
-    return askForFix({ input, expected: BOOLEAN_EXPECTED, hint: BOOLEAN_HINT });
+    return askForFix({
+      input,
+      expected: BOOLEAN_EXPECTED,
+      hint: BOOLEAN_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
   return readValueAs(input, word);
 };

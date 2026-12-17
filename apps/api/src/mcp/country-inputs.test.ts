@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -170,12 +171,9 @@ describe("MCP country inputs are read by the shared reader", () => {
  * schema `tools/list` serializes, so a binding that stops dispatching fails
  * here rather than in production.
  */
-const schemaOf = (name: string): unknown => {
-  const tool = DEFAULT_MCP_TOOL_DEFINITIONS.find(
-    (candidate) => candidate.name === name,
-  );
-  return tool === undefined ? undefined : tool.inputSchema;
-};
+const toolNamed = (name: string) =>
+  DEFAULT_MCP_TOOL_DEFINITIONS.find((candidate) => candidate.name === name) ??
+  panic(`${name} is not a default tool`);
 
 const readCountry = (
   tool: string,
@@ -183,7 +181,7 @@ const readCountry = (
 ): Record<string, unknown> | { issues: readonly unknown[]; hint: string } => {
   const normalized = normalizeObjectInputAtBoundary({
     access: tool === "set_practice_jurisdictions" ? "write" : "read",
-    schema: schemaOf(tool),
+    tool: toolNamed(tool),
     value,
   });
   return normalized.ok
@@ -326,7 +324,7 @@ describe("a country input reads the spellings a model writes", () => {
 test("contact readers normalize nullable arrays through the advertised boundary", () => {
   const normalized = normalizeObjectInputAtBoundary({
     access: "write",
-    schema: schemaOf("save_contact"),
+    tool: toolNamed("save_contact"),
     value: {
       type: "person",
       display_name: "Example",

@@ -51,9 +51,10 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
       v.pipe(
         v.picklist(CITATION_READ_DETAILS),
         v.description(
-          `Defaults to 'full'. 'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
+          `'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
         ),
       ),
+      CITATION_READ_DETAIL.FULL,
     ),
     passage_query: v.optional(
       v.pipe(
@@ -72,9 +73,10 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
         v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(LIMITS.caseLawDecisionCitationPageSize),
         v.description(
-          `Citations per page; defaults to ${LIMITS.caseLawAgentCitationPageSizeDefault}, at most ${LIMITS.caseLawDecisionCitationPageSize}.`,
+          `Citations per page, at most ${LIMITS.caseLawDecisionCitationPageSize}.`,
         ),
       ),
+      LIMITS.caseLawAgentCitationPageSizeDefault,
     ),
     cursor: cursorInput({
       description: "nextCursor from the previous page",

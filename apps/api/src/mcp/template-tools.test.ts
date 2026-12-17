@@ -1263,7 +1263,11 @@ describe("MCP template tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "ids", message: 'detail "full" reads one record per call' },
+      {
+        path: "ids",
+        message: 'detail "full" reads one record per call',
+        reason: "conflict",
+      },
     ]);
     expect(error["hint"]).toContain("Read one id at a time");
     expect(describeStoredTemplateMock).not.toHaveBeenCalled();
@@ -2241,6 +2245,7 @@ describe("MCP template tools", () => {
           "Template fill incomplete; unmatched placeholders: field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9 (2 more omitted)",
         issues: unmatchedPlaceholders.map((placeholder) => ({
           path: `values.${placeholder}`,
+          reason: "missing",
           message: "Template placeholder was not filled",
         })),
         hint: expect.stringContaining(
@@ -2320,9 +2325,12 @@ describe("MCP template tools", () => {
     const error = validationEnvelope(result);
     expect(error["message"]).toContain("AI-drafted fields that failed: scope");
     expect(
-      asTestRaw<{ path: string; message: string }[]>(error["issues"]),
+      asTestRaw<{ path: string; message: string; reason: string }[]>(
+        error["issues"],
+      ),
     ).toContainEqual({
       path: "values.scope",
+      reason: "missing",
       message:
         "The model reached its output limit before finishing this field.",
     });
@@ -2766,7 +2774,7 @@ describe("MCP template tools", () => {
     });
     expect(result.isError).toBe(true);
     expect(validationEnvelope(result)["issues"]).toEqual([
-      { path: "values.scope", message: "Draft truncated" },
+      { path: "values.scope", message: "Draft truncated", reason: "missing" },
     ]);
     expect(createEntityFromBufferMock).not.toHaveBeenCalled();
     expect(recordTemplatePersistenceReceiptMock).not.toHaveBeenCalled();
@@ -2895,6 +2903,7 @@ describe("MCP template tools", () => {
     expect(validationEnvelope(refused)["issues"]).toEqual([
       {
         path: "values.is_consumer",
+        reason: "missing",
         message:
           'AI-decided condition "Consumer contract" was left undecided (no-backend); supply true or false for it.',
       },
@@ -2971,7 +2980,11 @@ describe("MCP template tools", () => {
     });
 
     expect(validationEnvelope(result)["issues"]).toEqual([
-      { path: "values.contracts[0].summary", message: "Draft truncated" },
+      {
+        path: "values.contracts[0].summary",
+        message: "Draft truncated",
+        reason: "missing",
+      },
     ]);
     expect(createEntityVersionFromBufferMock).not.toHaveBeenCalled();
     expect(recordTemplatePersistenceReceiptMock).not.toHaveBeenCalled();
@@ -3090,6 +3103,7 @@ describe("MCP template tools", () => {
       expect(validationEnvelope(result)["issues"]).toEqual([
         {
           path: `values.${fieldPath.replace(".summary", "[1].summary")}`,
+          reason: "missing",
           message: "Draft truncated",
         },
       ]);
@@ -3854,7 +3868,7 @@ describe("MCP template tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "file", message: expect.any(String) },
+      { path: "file", message: expect.any(String), reason: "not_admitted" },
     ]);
     // The bytes were never retyped, so the hint points at the attachment
     // rather than at base64 encoding.
@@ -3877,7 +3891,11 @@ describe("MCP template tools", () => {
     const error = validationEnvelope(result);
     expect(error["message"]).toBe("The attached file could not be downloaded");
     expect(error["issues"]).toEqual([
-      { path: "file", message: "The attached file could not be downloaded" },
+      {
+        path: "file",
+        message: "The attached file could not be downloaded",
+        reason: "not_admitted",
+      },
     ]);
     expect(createStoredTemplateMock).not.toHaveBeenCalled();
   });
@@ -3895,7 +3913,11 @@ describe("MCP template tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "docx_base64", message: expect.any(String) },
+      {
+        path: "docx_base64",
+        message: expect.any(String),
+        reason: "not_admitted",
+      },
     ]);
     expect(createStoredTemplateMock).not.toHaveBeenCalled();
   });
@@ -3915,6 +3937,7 @@ describe("MCP template tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "docx_base64",
+        reason: "not_admitted",
         message: expect.stringContaining("ooxml_attached_template"),
       },
     ]);
@@ -4259,7 +4282,11 @@ describe("MCP template tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "name", message: "Template name is already taken." },
+      {
+        path: "name",
+        message: "Template name is already taken.",
+        reason: "not_admitted",
+      },
     ]);
     expect(describeStoredTemplateMock).not.toHaveBeenCalled();
   });
@@ -5420,6 +5447,7 @@ describe("MCP template tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "conflict",
         message: 'cursor continues a listing; detail "full" reads one record',
       },
     ]);
