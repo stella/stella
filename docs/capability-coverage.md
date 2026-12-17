@@ -687,6 +687,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.proposals.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-update` |
 | `skills.resources.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-create` |
 | `skills.resources.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills resources-delete` |
+| `skills.resources.download` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the file as text or download the whole package to obtain its original bytes. |
 | `skills.resources.rename` | write | stella:skills | — | generic invoke → `stella capability skills resources-rename` |
 | `skills.resources.rewrite` | write | stella:skills | — | generic invoke → `stella capability skills resources-rewrite` |
 | `skills.resources.update` | write | stella:skills | — | generic invoke → `stella capability skills resources-update` |
