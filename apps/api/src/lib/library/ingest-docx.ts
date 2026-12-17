@@ -35,8 +35,8 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
 import { claimSectionSlug } from "./section-slug";
 
-export const DEFAULT_MAX_BLOCKS_PER_SHARD = 200;
-export const DEFAULT_MAX_BYTES_PER_SHARD = 256 * 1024;
+export const DEFAULT_MAX_BLOCKS_PER_SHARD = 1000;
+export const DEFAULT_MAX_BYTES_PER_SHARD = 1024 * 1024;
 export const LIBRARY_DOCX_PROCESSOR_VERSION = 1;
 
 const OPENING_TITLE_MAX_LENGTH = 140;
