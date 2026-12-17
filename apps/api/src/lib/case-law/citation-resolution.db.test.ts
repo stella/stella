@@ -56,6 +56,7 @@ import {
   readDecisionWork,
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import {
@@ -1818,7 +1819,7 @@ test("a host cited past the write's budget is hidden from readers until the drai
       const tx = roleTx as unknown as CaseLawPublicReadTransaction;
       const window = workCitationStream({
         tx,
-        work: await readDecisionWork(tx, host),
+        work: await readDecisionWork(tx, resolvedDecisionIdForTesting(host)),
         direction: "incoming",
         // The host is its work's only version: every incoming row.
         limit: undefined,

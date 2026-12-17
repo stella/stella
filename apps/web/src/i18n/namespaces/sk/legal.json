@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "Citované najmenej {count, plural, one {#-krát} few {#-krát} many {#-krát} other {#-krát}}",
       "citedSummary": "{count, plural, =0 {Necitované} one {Citované raz} few {Citované #-krát} other {Citované #-krát} many {Citované #-krát}}",
       "dateUnavailable": "Dátum neuvedený",
       "decisionCount": "{count, plural, =0 {Žiadne rozhodnutia} one {# rozhodnutie} few {# rozhodnutia} other {# rozhodnutí} many {# rozhodnutia}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, one {V tomto rozhodnutí citované raz} few {V tomto rozhodnutí citované #-krát} other {V tomto rozhodnutí citované #-krát} many {V tomto rozhodnutí citované #-krát}}",
       "negativeCount": "{count, plural, one {# negatívna} few {# negatívne} many {# negatívnej} other {# negatívnych}}",
       "none": "Zatiaľ nie sú zaznamenané žiadne citácie.",
+      "notCounted": "Citácie zatiaľ nespočítané",
       "notInStella": "Zatiaľ nie je v aplikácii stella",
       "openDecision": "Otvoriť rozhodnutie",
       "paragraphLabel": "Bod {paragraph}",

@@ -82,7 +82,7 @@ import {
   PARTIAL_OBSERVATION_KEY,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
-import { withdrawalHeldBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { withdrawalEndableBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { sortDeep } from "@/api/lib/sort-deep";
 
 type IdentifierType = DecisionWritePlan["identifierRows"][number]["type"];
@@ -515,8 +515,10 @@ const plannedPayloadFence = ({
  * The row write's part in a withdrawal (`withdraw-document.ts`): the rows
  * this attempt may write. An attempt carrying its owner's end
  * (`OwnWithdrawalEnd`) writes one under no withdrawal or under exactly the
- * one that owner holds, its hold at that instant read in the same statement
- * (`withdrawalHeldBySql`). Otherwise a document read from the publisher writes
+ * one that owner holds and no takedown withholds, both read in the same
+ * statement (`withdrawalEndableBySql`): an end read before a redaction of the
+ * judgment, or of a decision it went into, clears nothing. Otherwise a
+ * document read from the publisher writes
  * any row and a write built from stored bytes only one under no withdrawal,
  * including when the withdrawal came after the attempt read the row.
  */
@@ -530,7 +532,7 @@ const withdrawalGuard = (
         isNull(caseLawDecisions.textWithdrawnAt),
         and(
           timestampMatchesCasToken(caseLawDecisions.textWithdrawnAt, end.since),
-          withdrawalHeldBySql(caseLawDecisions, end.owner),
+          withdrawalEndableBySql(caseLawDecisions, end.owner),
         ),
       );
     case "none":

@@ -21,6 +21,7 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -124,7 +125,7 @@ describe("generating an analysis for a decision in a language with no prompt", (
         panic("Unsupported languages must not admit a model action"),
       startModelAction: async () =>
         panic("Unsupported languages must not start a model action"),
-      decisionId,
+      decisionId: resolvedDecisionIdForTesting(decisionId),
       scopedDb: executeRowsScopedDb(
         createScopedDb(db, [], ORGANIZATION_ID, USER_ID),
       ),

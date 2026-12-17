@@ -8,7 +8,9 @@ Commit the entry and its generated files. The export index
 entry does not change it. The registry (`online-migration-entries.gen.json`)
 states what each entry evaluates to: its id, type and lifecycle, and the name
 and definition of every index it builds. Checks compare the registry between
-commits, so an entry may be written in any form.
+commits, so an entry may be written in any form, except its lifecycle: the
+release check reads that line from the file, as `lifecycle: "pending",` or
+`lifecycle: "finalized",`.
 
 Each entry has a stable descriptive id (its file name), a lifecycle, a phase
 (`indexes`, `cutovers`, `replacements`, `repairs`, `maintenance`, or

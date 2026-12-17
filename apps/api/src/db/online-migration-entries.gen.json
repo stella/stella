@@ -95,6 +95,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-withdrawal-hold-state-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-certified-email-constraint",
     "lifecycle": "pending",
     "type": "constraints"
@@ -733,7 +738,7 @@
   },
   {
     "id": "indexes-case-law-decisions-absorbed-into-idx",
-    "lifecycle": "pending",
+    "lifecycle": "finalized",
     "type": "indexes",
     "indexes": [
       {
@@ -2767,6 +2772,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-case-law-absorbed-counts",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-case-law-bulk-load-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
@@ -2873,6 +2883,11 @@
   },
   {
     "id": "repairs-case-law-uohs-instance-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-withdrawal-hold-state-constraint-validations",
     "lifecycle": "pending",
     "type": "repairs"
   },

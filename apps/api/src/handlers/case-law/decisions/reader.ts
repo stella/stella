@@ -25,7 +25,11 @@ import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { appReaderTextForSource } from "@/api/lib/case-law/app-reader-text";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  openedThroughOf,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import type { provisionAnchorSchema } from "@/api/lib/chat/decision-reader-projections";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
@@ -269,6 +273,7 @@ export const readDecisionReaderSource = defineWindowedRead(
             textAccess: "unavailable" as const,
             citations: null,
             provisions: null,
+            openedThrough: openedThroughOf(subject),
           };
         }
         const canRead = textAccess === "readable";
@@ -276,7 +281,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           canRead && phase === "citations"
             ? await listOutgoingDecisionCitationRoutes({
                 tx: subject.tx,
-                decisionId: subject.id,
+                decisionId: decisionIdOf(subject.id),
                 cursor: referenceCursor,
                 countries: subject.countries,
               })
@@ -293,13 +298,21 @@ export const readDecisionReaderSource = defineWindowedRead(
                 },
               })
             : null;
-        return { decision, ast, textAccess, citations, provisions };
+        return {
+          decision,
+          ast,
+          textAccess,
+          citations,
+          provisions,
+          openedThrough: openedThroughOf(subject),
+        };
       },
     );
     if (read === null) {
       return null;
     }
-    const { decision, ast, textAccess, citations, provisions } = read;
+    const { decision, ast, textAccess, citations, provisions, openedThrough } =
+      read;
     const citationAnchors: {
       pieceId: string;
       start: number;
@@ -369,6 +382,9 @@ export const readDecisionReaderSource = defineWindowedRead(
         languageAlternates: decision.languageAlternates,
         slug: decision.slug,
       },
+      // The absorbed row the requested id named, when it did: what is
+      // saved through it is stored under it (`storedMarkAddress`).
+      openedThrough,
       textAccess,
       // Withheld text never leaves the read, whichever tool asked for it.
       ast: textAccess === "readable" ? ast : null,

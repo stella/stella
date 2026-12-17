@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
@@ -8,6 +8,12 @@ import type { ReaderAnnotationTargetType } from "@stll/api-contract/legal-reader
 
 import { member, user } from "@/api/db/auth-schema";
 import { legalReaderAnnotations } from "@/api/db/schema";
+import { readSavedAddressesOpenedBy } from "@/api/lib/case-law/saved-decision-address-reads";
+import type { SavedAddressesReader } from "@/api/lib/case-law/saved-decision-address-reads";
+import {
+  anchorPrefixFor,
+  savedAddressIds,
+} from "@/api/lib/case-law/saved-decision-addresses";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   paginationCursorSchema,
@@ -33,7 +39,10 @@ import type {
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
-import { brandPersistedLegalReaderAnnotationId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedCaseLawDecisionId,
+  brandPersistedLegalReaderAnnotationId,
+} from "@/api/lib/safe-id-boundaries";
 
 export const listAnnotationsQuerySchema = v.object({
   targetType: annotationTargetTypeSchema,
@@ -143,7 +152,16 @@ type ListReaderAnnotationsProps = Omit<
    * route's authorized context; absent for every other target.
    */
   librarySection?: LibrarySectionRef;
+  /**
+   * The ids whose marks a `decision` listing shows: the decision the named
+   * id opens and every row absorbed into it. A caller that already gated the
+   * decision passes what its gate read.
+   */
+  readDecisionAddresses?: SavedAddressesReader | undefined;
 };
+
+const readPublicDecisionAddresses: SavedAddressesReader = async (decisionId) =>
+  await readSavedAddressesOpenedBy(decisionId);
 
 export const listReaderAnnotationsHandler = async function* ({
   librarySection,
@@ -151,6 +169,7 @@ export const listReaderAnnotationsHandler = async function* ({
   query,
   safeDb,
   readCopies = readWithdrawnCopyProjection,
+  readDecisionAddresses = readPublicDecisionAddresses,
   userId,
   verificationClaim,
 }: ListReaderAnnotationsProps) {
@@ -175,10 +194,28 @@ export const listReaderAnnotationsHandler = async function* ({
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.readerAnnotationsPageSizeDefault,
   );
+  // A decision's marks include those saved on the rows absorbed into it, at
+  // the anchors those rows' blocks carry in it.
+  const decisionAddresses =
+    targetType === "decision"
+      ? yield* Result.await(
+          Result.tryPromise(
+            async () =>
+              await readDecisionAddresses(
+                brandPersistedCaseLawDecisionId(query.targetId),
+              ),
+          ),
+        )
+      : null;
   const conditions = [
     eq(legalReaderAnnotations.organizationId, organizationId),
     eq(legalReaderAnnotations.targetType, targetType),
-    eq(legalReaderAnnotations.targetId, query.targetId),
+    decisionAddresses === null
+      ? eq(legalReaderAnnotations.targetId, query.targetId)
+      : inArray(
+          legalReaderAnnotations.targetId,
+          savedAddressIds(decisionAddresses),
+        ),
   ];
   if (verificationClaim !== undefined) {
     conditions.push(
@@ -215,6 +252,8 @@ export const listReaderAnnotationsHandler = async function* ({
       tx
         .select({
           ...ANNOTATION_PROJECTION,
+          // Which address the mark was saved on; read to place it, not sent.
+          storedTargetId: legalReaderAnnotations.targetId,
           authorId: legalReaderAnnotations.userId,
           authorName: user.name,
           authorImage: user.image,
@@ -252,18 +291,23 @@ export const listReaderAnnotationsHandler = async function* ({
     Result.tryPromise(async () =>
       readCopies({
         values: [],
-        decisionIds: targetType === "decision" ? [query.targetId] : [],
+        decisionIds:
+          decisionAddresses === null ? [] : savedAddressIds(decisionAddresses),
       }),
     ),
   );
   return Result.ok({
     ...page,
     limit,
-    items: page.items.map(({ createdAtCursor: _, ...item }) =>
-      projection.annotation(
-        item,
-        targetType === "decision" ? query.targetId : null,
-      ),
-    ),
+    items: page.items.map(({ createdAtCursor: _, storedTargetId, ...item }) => {
+      if (decisionAddresses === null) {
+        return projection.annotation(item, null);
+      }
+      const anchorPrefix = anchorPrefixFor(decisionAddresses, storedTargetId);
+      return projection.annotation(
+        { ...item, blockAnchorId: `${anchorPrefix}${item.blockAnchorId}` },
+        storedTargetId,
+      );
+    }),
   });
 };

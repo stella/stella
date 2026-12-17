@@ -31,7 +31,10 @@ import type {
   ProcessSupplementResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
-import { detachSupplement } from "@/api/handlers/case-law/ingestion/supplement-composition";
+import {
+  detachSupplement,
+  lockSupplementTarget,
+} from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SupplementTargetKey } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import { assertDocketKeyedSupplementAllowed } from "@/api/lib/legal-search/decision-language-identity";
@@ -121,8 +124,16 @@ const leaveFormerHolder = async (
     return Result.ok(rewritten.value);
   }
   // The rewrite parks a supplement it leaves out; one still naming the
-  // former holder is detached here.
+  // former holder is detached here, under the docket's lock, as every move
+  // of a supplement is: a redaction reads the supplements it withholds under
+  // the same lock (`lockSupplementDocketsTx`).
   const left = await scopedDb(async (tx): Promise<FormerHolderLeft> => {
+    await lockSupplementTarget(tx, {
+      sourceId,
+      court: placement.document.court,
+      caseNumber: placement.document.caseNumber,
+      language: placement.document.language,
+    });
     if (
       await detachSupplement(tx, {
         sourceId,
@@ -312,26 +323,29 @@ export const processSupplement = async (
   }
 
   if (judgment.redacted) {
-    return Result.ok(
-      await absorbSupplementIntoJudgment(placement, judgment.id, {
-        type: "withheld",
-        judgmentId: judgment.id,
-      }),
-    );
+    return await absorbSupplementIntoJudgment(placement, judgment.id, {
+      type: "withheld",
+      judgmentId: judgment.id,
+    });
   }
 
-  const merged = async (): Promise<ProcessSupplementResult> =>
-    (await judgmentOwnsSupplementRaw(placement, judgment.id)) ??
-    (await absorbSupplementIntoJudgment(placement, judgment.id, {
-      type: "merged",
-      judgmentId: judgment.id,
-    }));
+  const merged = async (): Promise<
+    Result<ProcessSupplementResult, unknown>
+  > => {
+    const rawFailed = await judgmentOwnsSupplementRaw(placement, judgment.id);
+    return rawFailed === null
+      ? await absorbSupplementIntoJudgment(placement, judgment.id, {
+          type: "merged",
+          judgmentId: judgment.id,
+        })
+      : Result.ok(rawFailed);
+  };
 
   if (
     row.decisionId === judgment.id &&
     row.mergedSourceHash === row.sourceHash
   ) {
-    return Result.ok(await merged());
+    return await merged();
   }
 
   const rebuilt = await rebuildStoredJudgment({
@@ -413,7 +427,7 @@ export const processSupplement = async (
   ) {
     // The judgment's write absorbed the row already, or reported that it
     // could not; asking again settles which.
-    return Result.ok(await merged());
+    return await merged();
   }
   return await keepSupplementStandalone(
     placement,

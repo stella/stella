@@ -12,11 +12,16 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import {
+  publishedDecisionAmong,
+  publishedDecisionAt,
+} from "@/api/lib/case-law/decision-id-read";
 import { extractedSentencesShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   orderedProvisionAnchorSubtreeSql,
   provisionAnchorSubtreeSql,
 } from "@/api/lib/case-law/provision-anchor-lineage";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { runWithPublicReadStatementTimeout } from "@/api/lib/legal-search/public-read-timeout-context";
@@ -211,7 +216,7 @@ const provisionHierarchyConditions = (scope: ProvisionScopeOptions): SQL[] => {
     conditions.push(sql`EXISTS (
       SELECT 1 FROM ${publishedCaseLawDecisions}
       INNER JOIN ${caseLawSources} ON ${caseLawSources.id} = ${publishedCaseLawDecisions.sourceId}
-      WHERE ${publishedCaseLawDecisions.id} = ${link.decisionId}
+      WHERE ${publishedDecisionAt(link.decisionId)}
         AND ${publishedCaseLawDecisions.country} = ${scope.jurisdiction}
         AND ${redistributableCaseLawSource}
     )`);
@@ -467,7 +472,7 @@ export const readCaseLawProvisionScope = async (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, citing),
+        publishedDecisionAmong(publishedRowIds(citing)),
         eq(publishedCaseLawDecisions.country, scope.jurisdiction),
         redistributableCaseLawSource,
       ),
@@ -542,7 +547,7 @@ export const readProvisionCitingSentences = async (
     .innerJoin(
       publishedCaseLawDecisions,
       and(
-        eq(publishedCaseLawDecisions.id, link.decisionId),
+        publishedDecisionAt(link.decisionId),
         extractedSentencesShownSql(publishedCaseLawDecisions),
       ),
     )

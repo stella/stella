@@ -27,6 +27,7 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
 import { readDecisionAnchorRedirects } from "@/api/lib/case-law/decision-anchor-redirects";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import {
   decisionTextAvailabilitySelection,
   decisionTextShown,
@@ -36,7 +37,16 @@ import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  openedThroughOf,
+  savedAddressesOfDecision,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
+import type {
+  SavedDecisionAddress,
+  SavedDecisionAddresses,
+} from "@/api/lib/case-law/saved-decision-addresses";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
@@ -79,6 +89,22 @@ type AnnotationTargetAccess =
   | { status: "withheld" }
   | {
       status: "available";
+      /**
+       * The document the gate opened, whose blocks marks are placed on: for
+       * an absorbed decision's id, the decision it went into.
+       */
+      targetId: string;
+      /**
+       * The absorbed row whose address opened the decision, and how its
+       * anchors read there; null at the document's own address. A mark made
+       * through it is stored under it (`storedMarkAddress`).
+       */
+      openedThrough: SavedDecisionAddress | null;
+      /**
+       * For a decision, the ids whose marks show on it (its own and the rows
+       * absorbed into it), read in the gate's snapshot; null for a statute.
+       */
+      savedAddresses: SavedDecisionAddresses | null;
       readBlocks: () => Promise<VersionStructure>;
       readTextPieces: () => Promise<AnnotationTextRead>;
       resolveHeldAnchors: (
@@ -95,11 +121,11 @@ const resolveDecision = async (
   decisionId: string,
   caseLawDb: CaseLawPublicReadDb,
 ): Promise<AnnotationTargetAccess> => {
-  const row = await withRedistributableSubject(
+  const gated = await withRedistributableSubject(
     caseLawDb,
     "search",
     { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
-    async ({ id, tx }) => {
+    async ({ id, resolution, tx }) => {
       const [decisionRow] = await tx
         .select({
           astS3Key: publishedCaseLawDecisions.astS3Key,
@@ -124,14 +150,24 @@ const resolveDecision = async (
           caseLawSources,
           eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
         )
-        .where(eq(publishedCaseLawDecisions.id, id))
+        .where(publishedDecisionIs(id))
         .limit(1);
-      return decisionRow;
+      return decisionRow === undefined
+        ? undefined
+        : {
+            row: decisionRow,
+            savedAddresses: await savedAddressesOfDecision(tx, id),
+            // The absorbed row the address named, and how an anchor into it
+            // reads in the decision.
+            openedThrough: openedThroughOf({ resolution }),
+          };
     },
   );
-  if (row === null || row === undefined) {
+  if (gated === null || gated === undefined) {
     return { status: "not_found" };
   }
+  const { row, savedAddresses, openedThrough } = gated;
+  const heldAnchorPrefix = openedThrough?.anchorPrefix ?? "";
   const source =
     row.source ?? panic("Case-law decision has no source relation");
   // A decision whose text is not shown keeps its wording away, as its terms do.
@@ -174,6 +210,9 @@ const resolveDecision = async (
   };
   return {
     status: "available",
+    targetId: row.id,
+    openedThrough,
+    savedAddresses,
     readBlocks: async () => {
       // No usable AST is a decision the reader shows as flat text: no blocks.
       // A mark lands only on text the reader shows, never on a hidden block.
@@ -199,13 +238,28 @@ const resolveDecision = async (
         }),
       };
     },
-    resolveHeldAnchors: async (anchors, currentAnchors) =>
-      await resolveMovedDecisionAnchors({
+    resolveHeldAnchors: async (anchors, currentAnchors) => {
+      // The address named the absorbed row, so an anchor in the row's own
+      // numbering names its block under the row's prefix here, as the
+      // reader opens that address (`anchorAfterResolution`). Whatever is
+      // still unknown may have moved.
+      const prefixed = new Map(
+        heldAnchorPrefix === ""
+          ? []
+          : anchors.flatMap((anchor) =>
+              currentAnchors.has(`${heldAnchorPrefix}${anchor}`)
+                ? [[anchor, `${heldAnchorPrefix}${anchor}`] as const]
+                : [],
+            ),
+      );
+      const moved = await resolveMovedDecisionAnchors({
         caseLawDb,
         decisionId: row.id,
-        anchors,
+        anchors: anchors.filter((anchor) => !prefixed.has(anchor)),
         currentAnchors,
-      }),
+      });
+      return new Map([...moved, ...prefixed]);
+    },
   };
 };
 
@@ -237,7 +291,7 @@ const resolveMovedDecisionAnchors = async ({
     { kind: "id", id: decisionId },
     async ({ id, tx }) =>
       await readDecisionAnchorRedirects(tx, {
-        decisionId: id,
+        decisionId: decisionIdOf(id),
         anchors: unknown,
       }),
   );
@@ -301,6 +355,9 @@ const resolveStatute = async (
     });
   return {
     status: "available",
+    targetId: documentId,
+    openedThrough: null,
+    savedAddresses: null,
     readBlocks: readStatuteBlocks,
     // The statute reader draws marks in its blocks' anchored text alone, so a
     // version without blocks holds no passage; an unreadable one is unknown.

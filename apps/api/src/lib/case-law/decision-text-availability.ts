@@ -1,10 +1,12 @@
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
 /**
@@ -121,12 +123,14 @@ export type DecisionTextState = {
 };
 
 /**
- * The current availability and revision of published decisions, one read.
- * A decision missing from the result is not published.
+ * The current availability and revision of published decisions, one read,
+ * keyed by the resolved ids (`resolveDecisionIds`): an absorbed row's id
+ * reads the decision it went into. A decision missing from the result is
+ * not published.
  */
 export const readDecisionTextStates = async (
   tx: CaseLawPublicReadTransaction,
-  ids: readonly SafeId<"caseLawDecision">[],
+  ids: readonly ResolvedDecisionId[],
 ): Promise<ReadonlyMap<SafeId<"caseLawDecision">, DecisionTextState>> => {
   if (ids.length === 0) {
     return new Map();
@@ -138,7 +142,7 @@ export const readDecisionTextStates = async (
       ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
     })
     .from(publishedCaseLawDecisions)
-    .where(inArray(publishedCaseLawDecisions.id, [...ids]));
+    .where(publishedDecisionAmong(ids));
   return new Map(
     rows.map((row) => [
       row.id,

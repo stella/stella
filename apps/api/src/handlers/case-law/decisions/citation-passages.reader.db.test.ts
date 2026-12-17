@@ -12,6 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -127,7 +128,7 @@ for (const [fence, change] of Object.entries(changes)) {
         );
         const pointers = await readPassageSourcePointers(
           tx,
-          [id],
+          [resolvedDecisionIdForTesting(id)],
           ["CZE", "SVK"],
         );
         expect(pointers).toHaveLength(1);
@@ -209,7 +210,7 @@ test("a decision withdrawn while a later group is read is not served", async () 
     );
     const sources = await readPassageSourcePointers(
       tx,
-      [id, ...others],
+      [id, ...others].map(resolvedDecisionIdForTesting),
       ["CZE"],
     );
     // The withdrawn decision is in the first group.
@@ -252,7 +253,11 @@ test("a page without evidence windows reads section text only when the section i
       },
       caseLawPublicReadDb,
     );
-    const pointers = await readPassageSourcePointers(tx, [id], ["CZE", "SVK"]);
+    const pointers = await readPassageSourcePointers(
+      tx,
+      [resolvedDecisionIdForTesting(id)],
+      ["CZE", "SVK"],
+    );
     const read = async (evidenceDecisionIds: ReadonlySet<string>) => {
       reads = 0;
       const result = await readDecisionTextPage({

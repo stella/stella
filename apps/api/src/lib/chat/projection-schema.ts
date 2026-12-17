@@ -345,6 +345,35 @@ const UNION_TYPES = new Set(["union", "variant"]);
 const asSchemaNode = (value: unknown): Record<string, unknown> =>
   isRecord(value) ? value : panic("expected a valibot schema node");
 
+/** Schemas whose every value is a plain one the contract itself bounds. */
+const CLOSED_SCALAR_TYPES = new Set([
+  "boolean",
+  "literal",
+  "null",
+  "number",
+  "picklist",
+]);
+
+/**
+ * Whether a node is a union of plain values only (a count, or the word that
+ * says there is none). Such a union is one scalar leaf: it has no branch to
+ * prove and no field to annotate. An open string is not among them.
+ */
+const isScalarUnion = (node: Record<string, unknown>): boolean => {
+  const options = node["options"];
+  return (
+    node["type"] === "union" &&
+    Array.isArray(options) &&
+    options.length > 0 &&
+    options.every((option) => {
+      const optionType = asSchemaNode(option)["type"];
+      return (
+        typeof optionType === "string" && CLOSED_SCALAR_TYPES.has(optionType)
+      );
+    })
+  );
+};
+
 type AnnotationVisitor = (
   path: string,
   annotation: ChatProjectionAnnotation,
@@ -400,6 +429,9 @@ const walkContainerSchema = (
   }
   if (WRAPPER_TYPES.has(nodeType)) {
     walkContainerSchema(node["wrapped"], segments, visit);
+    return;
+  }
+  if (isScalarUnion(node)) {
     return;
   }
   if (UNION_TYPES.has(nodeType)) {
@@ -467,6 +499,10 @@ const buildMediationLists = (
 
   walkContainerSchema(schema, [], (path, annotation) => {
     switch (annotation.role) {
+      case "json":
+      case "contentText": {
+        return;
+      }
       case "ref": {
         recordRefField({ kind: annotation.kind, path });
         return;
@@ -489,10 +525,6 @@ const buildMediationLists = (
       }
       case "strip": {
         stripPaths.add(path);
-        return;
-      }
-      case "json":
-      case "contentText": {
         return;
       }
       default: {
@@ -1094,6 +1126,9 @@ const projectValue = (
     }
     return projectValue(ctx, schemaNode["wrapped"], value, segments);
   }
+  if (isScalarUnion(schemaNode)) {
+    return maskUuidLeaf(ctx, value, segments);
+  }
   if (UNION_TYPES.has(nodeType)) {
     return projectValue(
       ctx,
@@ -1280,6 +1315,9 @@ const renderFieldShape = (
     const item = renderFieldShape(node["item"], depth, false);
     const itemShape = item.render && item.shape !== "" ? item.shape : "";
     return { render: true, optional, shape: `${itemShape}[]` };
+  }
+  if (isScalarUnion(node)) {
+    return { render: true, optional, shape: "" };
   }
   if (typeof nodeType === "string" && UNION_TYPES.has(nodeType)) {
     return { render: true, optional, shape: COLLAPSED_VALUE };

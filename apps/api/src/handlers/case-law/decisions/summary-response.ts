@@ -4,6 +4,7 @@ import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { CaseLawDecisionSummary } from "@stll/api-contract/case-law-decision-summary";
 
 import { decisionHeadnotePreviewSchema } from "@/api/lib/case-law/decision-headnote-schema";
+import { storedCitationCountSchema } from "@/api/lib/case-law/stored-citation-count";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   boundedString,
@@ -42,7 +43,7 @@ export const decisionSummaryResponseSchema = v.object({
   decisionDate: nullableBoundedString(SUMMARY_TEXT_BYTES.decisionDate),
   decisionType: nullableBoundedString(SUMMARY_TEXT_BYTES.decisionType),
   headnote: decisionHeadnotePreviewSchema,
-  citationCount: v.number(),
+  citationCount: storedCitationCountSchema,
   publication: nullableBoundedString(SUMMARY_TEXT_BYTES.publication),
 } satisfies Record<keyof CaseLawDecisionSummary, v.GenericSchema>);
 

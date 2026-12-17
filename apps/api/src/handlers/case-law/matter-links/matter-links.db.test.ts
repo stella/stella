@@ -10,6 +10,7 @@ import {
 import { count, eq, inArray } from "drizzle-orm";
 
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 
 import {
   caseLawDecisions,
@@ -17,14 +18,17 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import createMatterLinksBatch from "@/api/handlers/case-law/matter-links/batch/create";
-import createMatterLink from "@/api/handlers/case-law/matter-links/create";
+import { createCreateMatterLinksBatch } from "@/api/handlers/case-law/matter-links/batch/create";
+import { createCreateMatterLink } from "@/api/handlers/case-law/matter-links/create";
 import { createListMatterLinks } from "@/api/handlers/case-law/matter-links/list";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { capabilityRoute } from "@/api/lib/capability-route";
+import { metadataWithDecisionAbsorption } from "@/api/lib/case-law/decision-absorption";
+import { readSavedAddressesOpenedByEach } from "@/api/lib/case-law/saved-decision-address-reads";
+import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { loadCapabilityEndpoint } from "@/api/mcp/capability-tools";
@@ -56,6 +60,16 @@ let ids: TestIds;
 const listMatterLinks = createListMatterLinks({
   caseLawDb: createTestCaseLawReader(() => testDb),
 });
+/** What each named id opens, read from this test's corpus. */
+const readAddresses = async (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) =>
+  await readSavedAddressesOpenedByEach(
+    decisionIds,
+    createTestCaseLawReader(() => testDb),
+  );
+const createMatterLink = createCreateMatterLink({ readAddresses });
+const createMatterLinksBatch = createCreateMatterLinksBatch({ readAddresses });
 
 const noopAuditRecorder: AuditRecorder = async () => undefined;
 
@@ -320,6 +334,109 @@ describe("pinning a decision into a matter", () => {
     expect(again).toMatchObject({ note: "Pinned early" });
 
     await dropTestDecisions(fillerDecisionIds);
+  });
+
+  test("a decision is pinned once, whichever of its ids names it", async () => {
+    // Two textless rows absorbed into the decision as its reasons.
+    const copyId = createSafeId<"caseLawDecision">();
+    const secondCopyId = createSafeId<"caseLawDecision">();
+    await insertDecisions([copyId, secondCopyId]);
+    await testDb
+      .update(caseLawDecisions)
+      .set({
+        metadata: metadataWithDecisionAbsorption(
+          metadataMarkedListingOnly(caseLawDecisions.metadata),
+          {
+            decisionId: decisionWithHeadnote,
+            kind: DECISION_SUPPLEMENT_KIND.REASONS,
+            sourceDocumentId: "syn-reasons-pin",
+          },
+        ),
+      })
+      .where(inArray(caseLawDecisions.id, [copyId, secondCopyId]));
+
+    const first = await call(createMatterLink, {
+      body: { decisionId: copyId, note: "Pinned through the copy" },
+    });
+    // The link keeps the id it was made through.
+    expect(first).toMatchObject({
+      decisionId: copyId,
+      note: "Pinned through the copy",
+    });
+
+    const again = await call(createMatterLink, {
+      body: { decisionId: decisionWithHeadnote, note: "Pinned directly" },
+    });
+    expect(statusOf(again)).toBeNull();
+    expect(again).toMatchObject({
+      decisionId: copyId,
+      note: "Pinned through the copy",
+    });
+
+    const outcome = await call(createMatterLinksBatch, {
+      body: {
+        items: [
+          { decisionId: secondCopyId, note: "Through the second copy" },
+          { decisionId: decisionWithHeadnote },
+        ],
+      },
+    });
+    expect(outcome).toMatchObject({
+      linked: [],
+      existing: [
+        { decisionId: copyId, note: "Pinned through the copy" },
+        { decisionId: copyId, note: "Pinned through the copy" },
+      ],
+      rejected: [],
+    });
+
+    const stored = await testDb
+      .select({ decisionId: caseLawMatterLinks.decisionId })
+      .from(caseLawMatterLinks)
+      .where(
+        inArray(caseLawMatterLinks.decisionId, [
+          copyId,
+          secondCopyId,
+          decisionWithHeadnote,
+        ]),
+      );
+    expect(stored).toEqual([{ decisionId: copyId }]);
+
+    await dropTestDecisions([copyId, secondCopyId]);
+  });
+
+  test("two ids of one decision in one call make one link", async () => {
+    const copyId = createSafeId<"caseLawDecision">();
+    await insertDecisions([copyId]);
+    await testDb
+      .update(caseLawDecisions)
+      .set({
+        metadata: metadataWithDecisionAbsorption(
+          metadataMarkedListingOnly(caseLawDecisions.metadata),
+          {
+            decisionId: decisionWithHeadnote,
+            kind: DECISION_SUPPLEMENT_KIND.REASONS,
+            sourceDocumentId: "syn-reasons-pin-once",
+          },
+        ),
+      })
+      .where(eq(caseLawDecisions.id, copyId));
+
+    const outcome = await call(createMatterLinksBatch, {
+      body: {
+        items: [
+          { decisionId: copyId, note: "Through the copy" },
+          { decisionId: decisionWithHeadnote, note: "Directly" },
+        ],
+      },
+    });
+    expect(outcome).toMatchObject({
+      linked: [{ decisionId: copyId, note: "Through the copy" }],
+      existing: [{ decisionId: copyId, note: "Through the copy" }],
+      rejected: [],
+    });
+
+    await dropTestDecisions([copyId]);
   });
 
   test("the list carries the row facts the results table renders", async () => {

@@ -44,6 +44,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { testModelActionAdmitter } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import { createTestSavedAddressesReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import {
   getTestDb,
   releaseTestDb,
@@ -112,6 +113,7 @@ const prepare = async (
         decisionDate: "2026-01-01",
         language: "cs",
         paragraphs: [{ paragraphId: "p-1", text: "The holding follows." }],
+        openedThrough: null,
       }),
   });
   expect(Result.isOk(result)).toBe(true);
@@ -167,6 +169,7 @@ const reloadThread = async (
   const result = await Result.gen(async function* () {
     return yield* listReaderAnswersHandler({
       ...scope(),
+      readSavedAddresses: createTestSavedAddressesReader(() => database),
       query: { decisionId, limit: 100 },
     });
   });
@@ -300,6 +303,7 @@ describe("reader answer turn lifecycle", () => {
             decisionDate: "2026-01-01",
             language: "cs",
             paragraphs: [{ paragraphId: "p-1", text }],
+            openedThrough: null,
           }),
       });
       expect(Result.isError(result)).toBe(true);
@@ -353,6 +357,7 @@ describe("reader answer turn lifecycle", () => {
           decisionDate: "2026-01-01",
           language: "cs",
           paragraphs,
+          openedThrough: null,
         }),
     });
     if (Result.isError(result)) {
@@ -398,6 +403,7 @@ describe("reader answer turn lifecycle", () => {
             decisionDate: "2026-01-01",
             language: "cs",
             paragraphs,
+            openedThrough: null,
           }),
       });
       expect(Result.isError(result) && result.error).toMatchObject({
@@ -447,6 +453,7 @@ describe("reader answer turn lifecycle", () => {
         readDecision: async () =>
           asTestRaw({
             status: "read",
+            openedThrough: null,
             ast: { blocks, metadata: {} },
             decision: {
               id: decisionId,
@@ -527,6 +534,7 @@ describe("reader answer turn lifecycle", () => {
             decisionDate: "2026-01-01",
             language: "cs",
             paragraphs: [{ paragraphId: "p-1", text: "The holding follows." }],
+            openedThrough: null,
           }),
       });
       expect(Result.isError(result)).toBe(true);
@@ -585,6 +593,7 @@ describe("reader answer turn lifecycle", () => {
           decisionDate: "2026-01-01",
           language: "cs",
           paragraphs: [{ paragraphId: "p-1", text: "The holding follows." }],
+          openedThrough: null,
         }),
     });
     expect(Result.isError(result)).toBe(true);

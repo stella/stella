@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import type { CaseLawDecisionLanguageAlternate } from "@stll/api-contract/case-law-decision-route";
@@ -8,14 +8,24 @@ import { isPublicCaseLawPageCountry } from "@stll/api-contract/case-law-launch-r
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
+import {
+  decisionIdOf,
+  resolvedDecisionIdsOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -44,8 +54,36 @@ type ReadPublicDecisionBadgesOptions = {
   readCourtWeights?: () => Promise<CourtWeightMap>;
 };
 
+const selectBadgeRows = async (
+  tx: CaseLawPublicReadTransaction,
+  ids: readonly ResolvedDecisionId[],
+) =>
+  ids.length === 0
+    ? []
+    : await tx
+        .select({
+          caseNumber: publishedCaseLawDecisions.caseNumber,
+          country: publishedCaseLawDecisions.country,
+          court: publishedCaseLawDecisions.court,
+          courtId: publishedCaseLawDecisions.courtId,
+          decisionDate: publishedCaseLawDecisions.decisionDate,
+          ecli: publishedCaseLawDecisions.ecli,
+          id: publishedCaseLawDecisions.id,
+          language: publishedCaseLawDecisions.language,
+          languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+          slug: publishedCaseLawDecisions.slug,
+        })
+        .from(publishedCaseLawDecisions)
+        .innerJoin(
+          caseLawSources,
+          eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+        )
+        .where(and(publishedDecisionAmong(ids), redistributableCaseLawSource))
+        .limit(ids.length);
+
 /**
- * The badges of named decisions, keyed by id, in one read.
+ * The badges of named decisions, keyed by id, in one snapshot. An absorbed
+ * row's id draws the decision it went into.
  *
  * Read through the public gate: a decision that is no longer published,
  * redistributable or in a public country is absent from the map, exactly as
@@ -69,33 +107,16 @@ export const readPublicDecisionBadges = async ({
   }
   return await Result.tryPromise({
     try: async () => {
-      const [rows, courtWeights] = await Promise.all([
-        caseLawDb((tx) =>
-          tx
-            .select({
-              caseNumber: publishedCaseLawDecisions.caseNumber,
-              country: publishedCaseLawDecisions.country,
-              court: publishedCaseLawDecisions.court,
-              courtId: publishedCaseLawDecisions.courtId,
-              decisionDate: publishedCaseLawDecisions.decisionDate,
-              ecli: publishedCaseLawDecisions.ecli,
-              id: publishedCaseLawDecisions.id,
-              language: publishedCaseLawDecisions.language,
-              languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
-              slug: publishedCaseLawDecisions.slug,
-            })
-            .from(publishedCaseLawDecisions)
-            .innerJoin(
-              caseLawSources,
-              eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
-            )
-            .where(
-              and(
-                inArray(publishedCaseLawDecisions.id, uniqueIds),
-                redistributableCaseLawSource,
-              ),
-            )
-            .limit(uniqueIds.length),
+      const [{ rows, resolutions }, courtWeights] = await Promise.all([
+        caseLawDb(
+          async (tx) => {
+            const opened = await resolveDecisionIds(tx, uniqueIds);
+            return {
+              rows: await selectBadgeRows(tx, resolvedDecisionIdsOf(opened)),
+              resolutions: opened,
+            };
+          },
+          { isolation: "repeatable-read" },
         ),
         readCourtRegistry(readCourtWeights),
       ]);
@@ -113,7 +134,7 @@ export const readPublicDecisionBadges = async ({
             ),
           ],
         });
-      return new Map(
+      const badges = new Map<SafeId<"caseLawDecision">, PublicDecisionBadge>(
         publicRows.map((row) => {
           const presentation = courtPresentation(courtWeights, row);
           return [
@@ -135,6 +156,14 @@ export const readPublicDecisionBadges = async ({
               slug: row.slug,
             },
           ] as const;
+        }),
+      );
+      // Keyed by the id asked for: an absorbed row's badge is the decision
+      // it opens, whose own id the badge carries.
+      return new Map(
+        [...resolutions.values()].flatMap(({ requestedId, decisionId }) => {
+          const badge = badges.get(decisionIdOf(decisionId));
+          return badge === undefined ? [] : [[requestedId, badge] as const];
         }),
       );
     },

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -14,6 +15,7 @@ import {
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSources,
+  caseLawWithdrawalHolds,
   relations,
 } from "@/api/db/schema";
 import {
@@ -24,6 +26,7 @@ import {
 import { absorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -71,6 +74,7 @@ let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
 const sourceId = createSafeId<"caseLawSource">();
 const WITHDRAWN_AT = new Date("2026-01-03T00:00:00Z");
+const TAKEN_DOWN_AT = new Date("2026-01-04T00:00:00Z");
 const FIRST_TEXT = "První znění rozhodnutí.";
 const corpus = {
   mode: "off",
@@ -854,6 +858,110 @@ test.each(["publisher", "owner"] as const)(
       writer === "owner" ? null : WITHDRAWN_AT,
     );
     expect(await deniedAddresses(id)).toEqual(members);
+  },
+);
+
+/**
+ * Where a takedown lands after an absorption's end was read, and before the
+ * write that carries the end: on the judgment that holds the row, on the
+ * decision that judgment went into, or nowhere.
+ */
+const TAKEDOWN_AFTER_END = ["judgment", "host", "none"] as const;
+
+test.each(TAKEDOWN_AFTER_END)(
+  "an absorption's end read before a takedown of the %s clears the withdrawal only when nothing is taken down",
+  async (takedown) => {
+    const row = `takedown-${takedown}`;
+    await observe(row, FIRST_TEXT, 1n);
+    await observe(`${row}-judgment`, "Rozsudek.", 1n);
+    await observe(`${row}-host`, "Hostitelské rozhodnutí.", 1n);
+    await withdraw(row);
+    const supplement = await rowOf(row);
+    const judgment = await rowOf(`${row}-judgment`);
+    const host = await rowOf(`${row}-host`);
+    await scopedDb(async (tx) => {
+      const marked = (
+        await tx
+          .select({
+            since: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, supplement.id))
+      ).at(0);
+      await recordWithdrawalHoldTx(tx, {
+        key: {
+          decisionId: supplement.id,
+          ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+          ownerDecisionId: judgment.id,
+        },
+        since: marked?.since ?? panicMissing("withdrawal mark"),
+        state: WITHDRAWAL_HOLD_STATE.ABSORBED,
+        now: WITHDRAWN_AT,
+      });
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({
+        metadata: {
+          [ABSORBED_INTO_METADATA_KEY]: {
+            decisionId: host.id,
+            kind: DECISION_SUPPLEMENT_KIND.REASONS,
+            sourceDocumentId: `${row}-judgment`,
+          },
+        },
+      })
+      .where(eq(caseLawDecisions.id, judgment.id));
+    // Read while nothing is taken down, as `keepSupplementStandalone` reads it.
+    const end =
+      (await absorptionWithdrawalEnd(scopedDb, supplement.id)) ??
+      panicMissing("absorption end");
+
+    const takenDown = { judgment: judgment.id, host: host.id, none: null }[
+      takedown
+    ];
+    if (takenDown !== null) {
+      // The redaction's own row write: marked, its payload erased.
+      await db
+        .update(caseLawDecisions)
+        .set({
+          redactedAt: TAKEN_DOWN_AT,
+          fulltext: null,
+          sections: null,
+          documentAst: null,
+          contentHash: null,
+        })
+        .where(eq(caseLawDecisions.id, takenDown));
+    }
+    const written = await processDecision({
+      input: input(row, "Nové znění odůvodnění."),
+      sourceId,
+      scopedDb,
+      observedAt: observedAtOf(2n),
+      observationOrder: 2n,
+      endsWithdrawal: end,
+      refresh: DECISION_REFRESH.ALWAYS,
+      corpus,
+    });
+
+    expect(Result.isOk(written)).toBe(true);
+    const after = await rowOf(row);
+    const holds = await db
+      .select({ owner: caseLawWithdrawalHolds.ownerDecisionId })
+      .from(caseLawWithdrawalHolds)
+      .where(eq(caseLawWithdrawalHolds.decisionId, supplement.id));
+    expect({
+      shown: decisionTextShown(after),
+      textWithdrawnAt: after.textWithdrawnAt,
+      holds,
+    }).toEqual(
+      takenDown === null
+        ? { shown: true, textWithdrawnAt: null, holds: [] }
+        : {
+            shown: false,
+            textWithdrawnAt: WITHDRAWN_AT,
+            holds: [{ owner: judgment.id }],
+          },
+    );
   },
 );
 

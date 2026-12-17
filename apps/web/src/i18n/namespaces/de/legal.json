@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "Mindestens {count, plural, one {#-mal} other {#-mal}} zitiert",
       "citedSummary": "{count, plural, =0 {Nicht zitiert} one {Einmal zitiert} other {#-mal zitiert}}",
       "dateUnavailable": "Datum nicht verfügbar",
       "decisionCount": "{count, plural, =0 {Keine Entscheidungen} one {# Entscheidung} other {# Entscheidungen}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, one {In dieser Entscheidung einmal zitiert} other {In dieser Entscheidung #-mal zitiert}}",
       "negativeCount": "{count, plural, one {# ablehnend} other {# ablehnend}}",
       "none": "Noch keine Zitierungen erfasst.",
+      "notCounted": "Zitierungen noch nicht gezählt",
       "notInStella": "Noch nicht in stella",
       "openDecision": "Entscheidung öffnen",
       "paragraphLabel": "Randnummer {paragraph}",

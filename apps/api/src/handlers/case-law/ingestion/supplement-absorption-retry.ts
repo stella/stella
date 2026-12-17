@@ -11,11 +11,15 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { runWithReplayLease } from "@/api/handlers/case-law/ingestion/replay";
-import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import {
+  absorbStandaloneSupplementRow,
+  DecisionAbsorptionFullError,
+} from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   deferWithdrawalHoldTx,
+  markAbsorptionHoldRefusedTx,
   releaseEndedWithdrawalHoldTx,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
 import type { WithdrawalHold } from "@/api/lib/legal-search/withdrawal-hold-store";
@@ -28,6 +32,8 @@ export type SettleAbsorptionHoldOutcome =
   | { type: "released" }
   /** The absorption completed over the hold's instant. */
   | { type: "absorbed" }
+  /** The decision takes no more rows; the hold is settled with the tag. */
+  | { type: "refused"; tag: DecisionAbsorptionFullError["_tag"] }
   /** Not now; the hold's retry is scheduled again with the reason. */
   | { type: "deferred"; reason: string };
 
@@ -48,7 +54,8 @@ type SettleAbsorptionHoldOptions = {
  * ingestion lease and a fresh observation of the source. A supplement placed
  * in no judgment is written as a decision again by its own next placement,
  * which ends the withdrawal (`absorptionWithdrawalEnd`); until then the hold
- * waits, counted.
+ * waits, counted. A decision that takes no more rows settles the hold as
+ * refused: no later run of this retry would find a place for it.
  */
 export const settleAbsorptionHold = async ({
   scopedDb,
@@ -160,7 +167,14 @@ export const settleAbsorptionHold = async ({
   }
   const absorbed = settled.value;
   if (Result.isError(absorbed)) {
-    return await defer(absorbed.error.message);
+    const { error } = absorbed;
+    if (DecisionAbsorptionFullError.is(error)) {
+      await scopedDb(
+        async (tx) => await markAbsorptionHoldRefusedTx(tx, hold, error._tag),
+      );
+      return { type: "refused", tag: error._tag };
+    }
+    return await defer(error.message);
   }
   return absorbed.value.type === "absorbed"
     ? { type: "absorbed" }

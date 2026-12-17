@@ -25,7 +25,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -147,7 +150,11 @@ describe("a cold court registry inside a one-connection public read", () => {
 
   test("the significance graph read weighs its citing court", async () => {
     const facts = await readerDb(
-      async (tx) => await readCitationGraphFacts({ decisionId: subjectId, tx }),
+      async (tx) =>
+        await readCitationGraphFacts({
+          decisionId: resolvedDecisionIdForTesting(subjectId),
+          tx,
+        }),
     );
 
     expect(facts?.countsByCourtTier).toEqual([

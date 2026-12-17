@@ -43,7 +43,10 @@ import { composedMetadataUrlSchema } from "@/api/handlers/case-law/ingestion/met
 import type { SafeId } from "@/api/lib/branded-types";
 import { supplementAnchorPrefix } from "@/api/lib/case-law/decision-absorption";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawKeys,
+  lockSupplementDocketAddresses,
+} from "@/api/lib/db/aggregate-lock";
 
 /**
  * The metadata key a composed decision lists its supplements under: which
@@ -172,16 +175,35 @@ export type SupplementTargetKey = {
  */
 export const lockSupplementTarget = async (
   tx: Transaction,
-  { sourceId, court, caseNumber, language }: SupplementTargetKey,
+  key: SupplementTargetKey,
 ): Promise<void> => {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext('case_law_decision_supplement'), hashtext(${`${sourceId}:${court}:${caseNumber}:${language}`}))`,
-  );
-  await lockCaseLawKeys({
-    tx,
-    namespace: "decisionSupplement",
-    keys: [`${sourceId}:${court}:${caseNumber}:${language}`],
-  });
+  await lockSupplementTargets(tx, [key]);
+};
+
+const supplementTargetLockText = ({
+  sourceId,
+  court,
+  caseNumber,
+  language,
+}: SupplementTargetKey): string =>
+  `${sourceId}:${court}:${caseNumber}:${language}`;
+
+/**
+ * `lockSupplementTarget` for several dockets in two statements: every
+ * two-integer address first, then every key, each in lock order. Only one
+ * transaction takes more than one docket at a time (a redaction, under the
+ * exclusive citation graph); every other takes one, address first.
+ */
+export const lockSupplementTargets = async (
+  tx: Transaction,
+  keys: readonly SupplementTargetKey[],
+): Promise<void> => {
+  if (keys.length === 0) {
+    return;
+  }
+  const texts = keys.map(supplementTargetLockText);
+  await lockSupplementDocketAddresses({ tx, keys: texts });
+  await lockCaseLawKeys({ tx, namespace: "decisionSupplement", keys: texts });
 };
 
 const STORED_SUPPLEMENT_COLUMNS = {

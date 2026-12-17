@@ -60,21 +60,6 @@ export const QUERY_PLAN_PROVISION_SUBTREE_ROWS = 2000;
 const DECISION_ID_PREFIX = "00000000-0000-7000-8000-";
 const LEGISLATION_DOCUMENT_ID_PREFIX = "00000000-0000-7000-9000-";
 const SAMPLE_DECISION_NUMBER = 12;
-/**
- * One decision row in this many is absorbed into another decision, as
- * supplement absorption writes it: absorbed rows are a sparse share of the
- * table, and the absorbed-row index covers that share rather than nothing.
- */
-const ABSORBED_ROW_SHARE = 500;
-/**
- * Absorbed row `n` goes into decision `n - 88`. The first is row 100, which
- * the seeded citations name, absorbed into the sample decision.
- */
-const ABSORBED_ROW_NUMBERS = Array.from(
-  { length: Math.floor(QUERY_PLAN_ROW_COUNT / ABSORBED_ROW_SHARE) },
-  (_, index) => 100 + index * ABSORBED_ROW_SHARE,
-);
-const ABSORBED_HOLDER_OFFSET = 88;
 const CASE_LAW_GENERATION = "case_law_v5";
 const emptyContentHash =
   EMPTY_CORPUS_CONTENT_HASHES.at(0) ??
@@ -82,6 +67,30 @@ const emptyContentHash =
 
 /** In seed order: decision `n` is in `SEEDED_COUNTRIES[n % 3]`. */
 const SEEDED_COUNTRIES = ["CZE", "SVK", "POL"] as const;
+
+/**
+ * One decision row in this many is absorbed into another decision, as
+ * supplement absorption writes it: absorbed rows are a sparse share of the
+ * table, and the absorbed-row index covers that share rather than nothing.
+ */
+const ABSORBED_ROW_SHARE = 500;
+/**
+ * Absorbed row `n` goes into decision `n - ABSORBED_HOLDER_OFFSET`. A row is
+ * absorbed only into a decision of the same country, so the offset is a
+ * whole number of turns through `SEEDED_COUNTRIES`.
+ */
+const ABSORBED_HOLDER_OFFSET = 29 * SEEDED_COUNTRIES.length;
+/**
+ * The first absorbed row goes into the sample decision; the seeded
+ * citations name it. Each later one is `ABSORBED_ROW_SHARE` rows on.
+ */
+const ABSORBED_ROW_NUMBERS = Array.from(
+  { length: Math.floor(QUERY_PLAN_ROW_COUNT / ABSORBED_ROW_SHARE) },
+  (_, index) =>
+    SAMPLE_DECISION_NUMBER +
+    ABSORBED_HOLDER_OFFSET +
+    index * ABSORBED_ROW_SHARE,
+);
 
 /** Two Czech decisions published under one docket, so under one match key. */
 const SHARED_DOCKET = { first: 42, second: 57 } as const;

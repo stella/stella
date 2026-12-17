@@ -1,0 +1,6 @@
+{
+  "id": "decision-id-read",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-22T00:00:00.000Z",
+  "check": ["bun", "test", "scripts/decision-id-read-guard.test.ts"]
+}

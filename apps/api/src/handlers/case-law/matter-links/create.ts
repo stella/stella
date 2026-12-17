@@ -3,11 +3,13 @@ import * as v from "valibot";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { linkDecisionsToMatter } from "@/api/handlers/case-law/matter-links/link-writes";
+import type { MatterLinkAddressesReader } from "@/api/handlers/case-law/matter-links/link-writes";
 import { status } from "@/api/http/status";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readSavedAddressesOpenedByEach } from "@/api/lib/case-law/saved-decision-address-reads";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 export const createMatterLinkBodySchema = v.object({
@@ -23,6 +25,8 @@ type CreateMatterLinkProps = {
   userId: SafeId<"user">;
   body: CreateMatterLinkBody;
   recordAuditEvent: AuditRecorder;
+  /** Reads what the named id opens, before the matter's transaction. */
+  readAddresses: MatterLinkAddressesReader;
 };
 
 export const createMatterLinkHandler = async ({
@@ -31,7 +35,9 @@ export const createMatterLinkHandler = async ({
   userId,
   body,
   recordAuditEvent,
+  readAddresses,
 }: CreateMatterLinkProps) => {
+  const addresses = await readAddresses([body.decisionId]);
   const outcome = await scopedDb(
     async (tx) =>
       await linkDecisionsToMatter({
@@ -40,6 +46,7 @@ export const createMatterLinkHandler = async ({
         userId,
         items: [body],
         recordAuditEvent,
+        addresses,
       }),
   );
 
@@ -84,24 +91,29 @@ const config = {
   body: createMatterLinkBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
-const createMatterLink = createSafeHandler(
-  config,
-  async function* ({ body, recordAuditEvent, scopedDb, user, workspaceId }) {
-    const response = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await createMatterLinkHandler({
-            workspaceId,
-            userId: user.id,
-            body,
-            scopedDb,
-            recordAuditEvent,
-          }),
-      ),
-    );
+/** The handler, with the read of the public corpus supplied. */
+export const createCreateMatterLink = ({
+  readAddresses = async (ids) => await readSavedAddressesOpenedByEach(ids),
+}: { readAddresses?: MatterLinkAddressesReader } = {}) =>
+  createSafeHandler(
+    config,
+    async function* ({ body, recordAuditEvent, scopedDb, user, workspaceId }) {
+      const response = yield* Result.await(
+        Result.tryPromise(
+          async () =>
+            await createMatterLinkHandler({
+              workspaceId,
+              userId: user.id,
+              body,
+              scopedDb,
+              recordAuditEvent,
+              readAddresses,
+            }),
+        ),
+      );
 
-    return Result.ok(response);
-  },
-);
+      return Result.ok(response);
+    },
+  );
 
-export default createMatterLink;
+export default createCreateMatterLink();

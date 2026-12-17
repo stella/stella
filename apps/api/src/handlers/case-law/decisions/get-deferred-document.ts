@@ -364,7 +364,7 @@ export const prepareDecisionDocumentRead = async ({
   }
   const completion = await readDecisionTextCompletion({
     tx: subject.tx,
-    decisionId: read.id,
+    decisionId: subject.id,
     countries: subject.countries,
   });
   if (completion === undefined) {
@@ -372,6 +372,7 @@ export const prepareDecisionDocumentRead = async ({
   }
   return {
     type: "decision" as const,
+    decisionId: subject.id,
     read,
     expectedFingerprint: completion.textEligibilityFingerprint,
     textRevisionFingerprint: completion.textRevisionFingerprint,
@@ -419,7 +420,7 @@ export const completeDecisionDocumentRead = async ({
         async (tx) =>
           await readDecisionTextCompletion({
             tx,
-            decisionId: read.id,
+            decisionId: prepared.decisionId,
             countries: prepared.countries,
           }),
       ),

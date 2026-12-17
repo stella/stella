@@ -40,7 +40,10 @@ import {
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  resolvedDecisionIdForTesting,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
@@ -604,7 +607,11 @@ describe("decisions that are their work's only version", () => {
       async (subject) =>
         await Promise.all(
           [DOCKET.first, DOCKET.second, DOCKET.english].map(
-            async (id) => await readDecisionWork(subject.tx, id),
+            async (id) =>
+              await readDecisionWork(
+                subject.tx,
+                resolvedDecisionIdForTesting(id),
+              ),
           ),
         ),
     );

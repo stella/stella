@@ -37,6 +37,7 @@ import {
   useCitationPassage,
 } from "@/features/case-law/components/case-viewer/citation-passage-preview";
 import { decisionCardSummaryOptions } from "@/features/case-law/queries/decisions";
+import { useCitationCount } from "@/features/case-law/use-citation-count";
 import { useFormatter } from "@/i18n/formatting-context";
 import { isPublicLawMissError } from "@/lib/public-law-api";
 import { queryView } from "@/lib/query-view.logic";
@@ -294,6 +295,7 @@ export const CitedDecisionCard = ({
   treatment: CitationTreatment | undefined;
 }) => {
   const t = useTranslations();
+  const citationCount = useCitationCount();
   const read = useQuery(decisionCardSummaryOptions(knownDecision.id));
   const view = queryView(read);
 
@@ -369,11 +371,7 @@ export const CitedDecisionCard = ({
         </div>
       )}
       <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-        <span>
-          {t("caseLaw.citation.citedSummary", {
-            count: decision.citationCount,
-          })}
-        </span>
+        <span>{citationCount.statement(decision.citationCount)}</span>
         {decision.publication !== null && (
           <BidiText as="span">{decision.publication}</BidiText>
         )}

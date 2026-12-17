@@ -17,7 +17,10 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
-import { CASE_LAW_SURFACE_COUNTRIES } from "@/api/lib/case-law/public-subject";
+import {
+  CASE_LAW_SURFACE_COUNTRIES,
+  resolvedDecisionIdForTesting,
+} from "@/api/lib/case-law/public-subject";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
@@ -27,6 +30,7 @@ import {
 const openSourceId = createSafeId<"caseLawSource">();
 const closedSourceId = createSafeId<"caseLawSource">();
 const subjectId = createSafeId<"caseLawDecision">();
+const resolvedSubjectId = resolvedDecisionIdForTesting(subjectId);
 const openRelatedId = createSafeId<"caseLawDecision">();
 const closedRelatedId = createSafeId<"caseLawDecision">();
 
@@ -176,7 +180,7 @@ test("citation reads traverse bounded pages without leaking restricted decisions
     listOutgoingDecisionCitations({
       tx,
       cursor: undefined,
-      work: await readDecisionWork(tx, subjectId),
+      work: await readDecisionWork(tx, resolvedSubjectId),
       countries: CASE_LAW_SURFACE_COUNTRIES.pages,
     }),
   );
@@ -184,7 +188,7 @@ test("citation reads traverse bounded pages without leaking restricted decisions
     listIncomingDecisionCitations({
       tx,
       cursor: undefined,
-      work: await readDecisionWork(tx, subjectId),
+      work: await readDecisionWork(tx, resolvedSubjectId),
       countries: CASE_LAW_SURFACE_COUNTRIES.pages,
     }),
   );
@@ -201,7 +205,7 @@ test("citation reads traverse bounded pages without leaking restricted decisions
       listOutgoingDecisionCitations({
         tx,
         cursor,
-        work: await readDecisionWork(tx, subjectId),
+        work: await readDecisionWork(tx, resolvedSubjectId),
         countries: CASE_LAW_SURFACE_COUNTRIES.pages,
       }),
     );
@@ -216,7 +220,7 @@ test("citation reads traverse bounded pages without leaking restricted decisions
       listIncomingDecisionCitations({
         tx,
         cursor,
-        work: await readDecisionWork(tx, subjectId),
+        work: await readDecisionWork(tx, resolvedSubjectId),
         countries: CASE_LAW_SURFACE_COUNTRIES.pages,
       }),
     );
@@ -247,7 +251,7 @@ test("citation reads reject malformed cursors", async () => {
     listOutgoingDecisionCitations({
       tx,
       cursor: "not-a-cursor",
-      work: await readDecisionWork(tx, subjectId),
+      work: await readDecisionWork(tx, resolvedSubjectId),
       countries: CASE_LAW_SURFACE_COUNTRIES.pages,
     }),
   );

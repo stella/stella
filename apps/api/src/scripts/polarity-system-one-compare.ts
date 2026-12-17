@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, exists, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNotNull, isNull, sql } from "drizzle-orm";
 import { mkdir } from "node:fs/promises";
 
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -18,6 +18,7 @@ import {
   POLARITY_QUESTION,
 } from "@/api/handlers/case-law/polarity/system-one-classifier";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
@@ -28,6 +29,7 @@ import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
   type TimestampCasToken,
@@ -377,7 +379,7 @@ await runScriptWithErrorOutput(async () => {
           ...decisionTextAvailabilitySelection(publishedCaseLawDecisions),
         })
         .from(publishedCaseLawDecisions)
-        .where(inArray(publishedCaseLawDecisions.id, citingIds));
+        .where(publishedDecisionAmong(publishedRowIds(citingIds)));
       for (const decision of rows) {
         decisions.set(decision.id, decision);
       }

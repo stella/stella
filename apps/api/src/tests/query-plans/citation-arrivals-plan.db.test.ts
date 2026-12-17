@@ -11,6 +11,7 @@ import {
   UNKEYED_CITATIONS_REMAIN_SQL,
 } from "@/api/lib/case-law/citation-resolution";
 import { retypeLinkedTypesHeldIn } from "@/api/lib/case-law/identifier-retypes";
+import { pendingRowsSql } from "@/api/lib/db/aggregate-lock/pending-row-locks";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
@@ -273,7 +274,7 @@ test("the unkeyed probe and the repair walk read the pending index", async () =>
   ]) {
     const { text, params } = pendingRowWalkStatement({
       target: CITATION_MATCH_KEY_WALK,
-      owed: CITATION_MATCH_KEY_WALK.pending,
+      owed: pendingRowsSql(CITATION_MATCH_KEY_WALK),
       size: 2000,
       cursor,
     });

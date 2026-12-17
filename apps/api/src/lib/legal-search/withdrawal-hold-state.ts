@@ -34,6 +34,13 @@ export const WITHDRAWAL_HOLD_STATE = {
    * the hold carries; it is counted, and never retried as if it would succeed.
    */
   CANNOT_REBUILD: "cannot-rebuild",
+  /**
+   * The row is not absorbed and stays withdrawn: its decision takes no more
+   * rows, and the hold keeps that error's tag, or its decision was taken down
+   * while the row stood beside it, and the hold names no error. It is counted,
+   * and not retried on a schedule; the supplement's next placement asks again.
+   */
+  REFUSED: "refused",
 } as const;
 
 export type WithdrawalHoldState =
@@ -43,6 +50,7 @@ export const WITHDRAWAL_HOLD_STATES = [
   WITHDRAWAL_HOLD_STATE.PENDING,
   WITHDRAWAL_HOLD_STATE.ABSORBED,
   WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD,
+  WITHDRAWAL_HOLD_STATE.REFUSED,
 ] as const satisfies readonly WithdrawalHoldState[];
 
 /** Why a judgment cannot be rebuilt from what is stored. */

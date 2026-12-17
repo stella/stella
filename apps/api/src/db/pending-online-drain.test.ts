@@ -246,6 +246,20 @@ describe("pending online drain", () => {
     expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
     expect(result.blocked).toEqual([{ step: step("a"), outcome: unread }]);
   });
+
+  // Neither its rows nor its completion were read, so it is never passed
+  // over as complete; the next drain tries it again.
+  test("sets a repair whose walk's index is not ready aside and names it", async () => {
+    const unready = {
+      type: "index_unready",
+      reason: "Online repair a walks index a_idx, which is missing",
+      index: "a_idx",
+      state: "missing",
+    } as const;
+    const result = await drain([ran("a", unready), ran("c", COMPLETE), IDLE]);
+    expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"]]);
+    expect(result.blocked).toEqual([{ step: step("a"), outcome: unready }]);
+  });
 });
 
 describe("pending online drain, held by a signal whose owner stopped", () => {

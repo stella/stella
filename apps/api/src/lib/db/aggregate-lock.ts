@@ -3676,9 +3676,15 @@ export const lockFreeCaseLawDecisionRows = async ({
 export const lockCaseLawDecisionRowsForRemoval = async ({
   tx,
   decisionIds,
+  alongside = [],
 }: {
   tx: ExecuteTransaction;
   decisionIds: readonly SafeId<"caseLawDecision">[];
+  /**
+   * Decisions the same transaction also writes, locked `FOR UPDATE` in the
+   * same order, without their own neighbours: they stay as they are counted.
+   */
+  alongside?: readonly SafeId<"caseLawDecision">[];
 }): Promise<void> => {
   if (decisionIds.length === 0) {
     return;
@@ -3723,24 +3729,29 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
           ON version.language_group_key = decision.language_group_key
          AND version.language_group_key IS NOT NULL
     ),
+    written AS MATERIALIZED (
+      SELECT id FROM removed
+      UNION
+      SELECT unnest(string_to_array(${alongside.join(",")}, ',')::uuid[])
+    ),
     ordered AS MATERIALIZED (
-      SELECT touched.id,
-             touched.id IN (SELECT removed.id FROM removed) AS is_removed
-        FROM touched
-       ORDER BY touched.id
+      SELECT locked.id,
+             locked.id IN (SELECT written.id FROM written) AS is_written
+        FROM (SELECT id FROM touched UNION SELECT id FROM written) locked
+       ORDER BY locked.id
     )
     -- One row at a time in id order, each in its own mode: locking the
-    -- removed ones again in the stronger mode would wait with the rest held.
-    SELECT removed_row.id AS removed_id, neighbour_row.id AS neighbour_id
+    -- written ones again in the stronger mode would wait with the rest held.
+    SELECT written_row.id AS written_id, neighbour_row.id AS neighbour_id
       FROM ordered
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
-         WHERE decision.id = ordered.id AND ordered.is_removed
+         WHERE decision.id = ordered.id AND ordered.is_written
            FOR UPDATE
-      ) removed_row ON true
+      ) written_row ON true
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
-         WHERE decision.id = ordered.id AND NOT ordered.is_removed
+         WHERE decision.id = ordered.id AND NOT ordered.is_written
            FOR NO KEY UPDATE
       ) neighbour_row ON true
   `);
@@ -5939,6 +5950,38 @@ export const lockCaseLawKeys = async ({
       )}]::text[]) AS keys(key)
     )
     SELECT pg_advisory_xact_lock(encoded.lock_key)
+    FROM encoded
+    ORDER BY encoded.lock_key
+  `);
+};
+
+/**
+ * The two-integer address of each supplement docket key, in one statement:
+ * each distinct address once, in the order of the lock it takes, as
+ * `lockCaseLawKeys` does. Taken before the dockets' `decisionSupplement`
+ * keys, the same order everywhere, until no running release locks only that
+ * address.
+ */
+export const lockSupplementDocketAddresses = async ({
+  tx,
+  keys,
+}: {
+  tx: ExecuteTransaction;
+  keys: readonly string[];
+}): Promise<void> => {
+  if (keys.length === 0) {
+    return;
+  }
+  // The volatile lock call runs after the sort, as in `lockCaseLawKeys`.
+  await tx.execute(sql`
+    WITH encoded AS MATERIALIZED (
+      SELECT DISTINCT hashtext(dockets.key) AS lock_key
+      FROM unnest(ARRAY[${sql.join(
+        keys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS dockets(key)
+    )
+    SELECT pg_advisory_xact_lock(hashtext('case_law_decision_supplement'), encoded.lock_key)
     FROM encoded
     ORDER BY encoded.lock_key
   `);

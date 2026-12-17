@@ -21,6 +21,7 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { readReaderAnswerRelated } from "@/api/lib/case-law/reader-answer-corpus";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import type { CaseLawWindowProfile } from "@/api/lib/files/windowed-read-surface";
@@ -241,7 +242,7 @@ const productionReads: Record<
     expect(envBase.PUBLIC_LAW_DATABASE_URL).toBeUndefined();
     const read = (
       await resolveAnalysisInput({
-        decisionId: fixture.decisionId,
+        decisionId: resolvedDecisionIdForTesting(fixture.decisionId),
         scopedDb: fixture.scopedDb,
       })
     ).unwrap();
@@ -259,7 +260,7 @@ const expectRedacted = async (profile: string, fixture: WindowFixture) => {
       expect(
         (
           await resolveAnalysisInput({
-            decisionId: fixture.decisionId,
+            decisionId: resolvedDecisionIdForTesting(fixture.decisionId),
             scopedDb: fixture.scopedDb,
           })
         ).unwrap().kind,

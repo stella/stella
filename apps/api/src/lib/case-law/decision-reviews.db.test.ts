@@ -14,16 +14,28 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   decisionReviewStatus,
   readDecisionReviewsWithin,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
+import {
+  resolvedDecisionIdsOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
+
+/** The ids as the read is handed them: each resolved to what it opens. */
+const resolved = async (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  ids: SafeId<"caseLawDecision">[],
+) => resolvedDecisionIdsOf(await resolveDecisionIds(tx, ids));
 
 test("public appeal evidence is bounded, publication gated and independent of unrelated corpus growth", async () => {
   await using client = await createTestPglite();
@@ -100,9 +112,10 @@ test("public appeal evidence is bounded, publication gated and independent of un
   );
   const read = async () =>
     await withPublicLawReaderRole(db, async (tx) => {
+      const decisionIds = await resolved(tx, [lowerId, emptyId, hiddenId]);
       const before = statements;
       const map = await readDecisionReviewsWithin({
-        decisionIds: [lowerId, emptyId, hiddenId],
+        decisionIds,
         countries: ["CZE"],
         tx,
       });
@@ -140,7 +153,7 @@ test("public appeal evidence is bounded, publication gated and independent of un
   const page = await withPublicLawReaderRole(db, async (tx) =>
     readDecisionReviewsWithin({
       tx,
-      decisionIds: [crossCountryId, emptyId],
+      decisionIds: await resolved(tx, [crossCountryId, emptyId]),
       countries: ["CZE", "SVK"],
     }),
   );
@@ -205,7 +218,10 @@ test("public appeal evidence is bounded, publication gated and independent of un
   );
   const capped = await withPublicLawReaderRole(db, async (tx) =>
     requireDecisionReviews(
-      await readDecisionReviewsWithin({ decisionIds: [cappedId], tx }),
+      await readDecisionReviewsWithin({
+        decisionIds: await resolved(tx, [cappedId]),
+        tx,
+      }),
       cappedId,
     ),
   );

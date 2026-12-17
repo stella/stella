@@ -71,6 +71,7 @@ import {
   createPublicationProofFields,
   publicationCoverageBasisField,
 } from "@/api/lib/case-law/publication-coverage-contract";
+import { storedCitationCountSchema } from "@/api/lib/case-law/stored-citation-count";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -129,7 +130,7 @@ export const listDecisionsResponseSchema = page(
     decisionTypeKind: v.union([v.picklist(DECISION_TYPE_KINDS), v.null()]),
     sourceUrl: nullableBoundedString(8192),
     headnote,
-    citationCount: v.number(),
+    citationCount: storedCitationCountSchema,
     createdAt: boundedString(128),
   } satisfies Record<
     keyof Success<typeof listDecisionsHandler>["items"][number],
@@ -149,7 +150,7 @@ export const latestDecisionsResponseSchema = v.object({
             v.object({
               ...decision,
               headnote,
-              citationCount: v.number(),
+              citationCount: storedCitationCountSchema,
             } satisfies Record<keyof LatestDecision, v.GenericSchema>),
           ),
           v.maxLength(LIMITS.caseLawLatestPerCourt),
@@ -353,6 +354,7 @@ const treatmentCounts = {
   unclassified: v.number(),
 };
 export const citationSummaryResponseSchema = v.object({
+  incomingCount: storedCitationCountSchema,
   incoming: v.object(treatmentCounts),
   outgoing: v.object(treatmentCounts),
   precision: v.union([

@@ -30,6 +30,8 @@ import {
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { analysisSentinel } from "@/api/lib/case-law/stored-analysis";
 import {
   queryCountLogger,
@@ -145,7 +147,7 @@ describe("answering a stored or in-flight analysis", () => {
       anchorIds: readonly string[],
     ) => PersistedDecisionAnalysis,
   ): Promise<{
-    decisionId: SafeId<"caseLawDecision">;
+    decisionId: ResolvedDecisionId;
     fingerprint: string;
   }> => {
     counter += 1;
@@ -165,7 +167,7 @@ describe("answering a stored or in-flight analysis", () => {
     }
     const resolution = (
       await resolveAnalysisInput({
-        decisionId: row.id,
+        decisionId: resolvedDecisionIdForTesting(row.id),
         scopedDb: scopedDbOf(db),
       })
     ).unwrap();
@@ -186,7 +188,7 @@ describe("answering a stored or in-flight analysis", () => {
     // These repeated-read budgets start with that persisted version warm.
     const warmed = (
       await resolveAnalysisInput({
-        decisionId: row.id,
+        decisionId: resolvedDecisionIdForTesting(row.id),
         scopedDb: scopedDbOf(db),
       })
     ).unwrap();
@@ -194,7 +196,10 @@ describe("answering a stored or in-flight analysis", () => {
       return panic(`expected a warm decision, got ${warmed.kind}`);
     }
     expect(warmed.input.fingerprint).toBe(resolution.input.fingerprint);
-    return { decisionId: row.id, fingerprint: resolution.input.fingerprint };
+    return {
+      decisionId: resolvedDecisionIdForTesting(row.id),
+      fingerprint: resolution.input.fingerprint,
+    };
   };
 
   const answer = async ({
@@ -202,7 +207,7 @@ describe("answering a stored or in-flight analysis", () => {
     orgAIConfig,
     orgAIConfigStatus,
   }: {
-    decisionId: SafeId<"caseLawDecision">;
+    decisionId: ResolvedDecisionId;
     orgAIConfig: OrgAIConfig | null;
     orgAIConfigStatus: OrgAIConfigStatus;
   }) => {
@@ -345,7 +350,7 @@ describe("answering a stored or in-flight analysis", () => {
     };
 
     const resolution = await resolveAnalysisInput({
-      decisionId: row.id,
+      decisionId: resolvedDecisionIdForTesting(row.id),
       scopedDb: racingScopedDb,
     });
     expect(Result.isError(resolution)).toBe(true);
@@ -354,7 +359,7 @@ describe("answering a stored or in-flight analysis", () => {
     }
     expect(resolution.error).toMatchObject({
       _tag: "AnalysisInputVersionChangedError",
-      decisionId: row.id,
+      decisionId: resolvedDecisionIdForTesting(row.id),
       attempts: 3,
     });
     expect(reads).toBe(resolution.error.attempts * 2);
@@ -364,7 +369,7 @@ describe("answering a stored or in-flight analysis", () => {
         panic("Changing input cannot admit a model action"),
       startModelAction: async () =>
         panic("Changing input cannot start a model action"),
-      decisionId: row.id,
+      decisionId: resolvedDecisionIdForTesting(row.id),
       scopedDb: racingScopedDb,
       organizationId: ORGANIZATION_ID,
       orgAIConfig: availableAIConfig,
@@ -429,7 +434,7 @@ describe("answering a stored or in-flight analysis", () => {
 
     const resolution = (
       await resolveAnalysisInput({
-        decisionId: row.id,
+        decisionId: resolvedDecisionIdForTesting(row.id),
         scopedDb: racingScopedDb,
       })
     ).unwrap();
@@ -456,7 +461,7 @@ describe("answering a stored or in-flight analysis", () => {
       .where(eq(caseLawDecisions.id, row.id));
     const cached = (
       await resolveAnalysisInput({
-        decisionId: row.id,
+        decisionId: resolvedDecisionIdForTesting(row.id),
         scopedDb: baseScopedDb,
       })
     ).unwrap();

@@ -22,6 +22,8 @@ import {
   provisionAnchorLineage,
   provisionAnchorSubtreeSql,
 } from "@/api/lib/case-law/provision-anchor-lineage";
+import { savedAddressIds } from "@/api/lib/case-law/saved-decision-addresses";
+import type { SavedDecisionAddresses } from "@/api/lib/case-law/saved-decision-addresses";
 
 import { normalizeLibraryEli } from "./extract-citations";
 
@@ -329,17 +331,19 @@ export const findLibraryBacklinksForProvision = async ({
 
 /**
  * Finds internal library sections that cite a specific public court decision
- * (by logical decision UUID) for the caller's organization.
+ * for the caller's organization. A stored citation names the id it was
+ * resolved to, so the decision is named by every id whose saved records
+ * belong on it (`SavedDecisionAddresses`).
  */
 export const findLibraryBacklinksForDecision = async ({
   safeDb,
   organizationId,
-  decisionId,
+  decision,
   limit,
 }: {
   safeDb: SafeReadRunner;
   organizationId: SafeId<"organization">;
-  decisionId: string;
+  decision: SavedDecisionAddresses;
   limit?: number | undefined;
 }): Promise<Result<LibraryBacklinkItem[], SafeDbError>> => {
   const cappedLimit = clampLimit(limit);
@@ -393,7 +397,10 @@ export const findLibraryBacklinksForDecision = async ({
         and(
           eq(libraryCitationOccurrences.organizationId, organizationId),
           eq(libraryCitationOccurrences.targetKind, "case_law_decision"),
-          eq(libraryCitationOccurrences.targetDecisionId, decisionId),
+          inArray(
+            libraryCitationOccurrences.targetDecisionId,
+            savedAddressIds(decision),
+          ),
         ),
       )
       .orderBy(desc(libraryEditions.publicationYear))

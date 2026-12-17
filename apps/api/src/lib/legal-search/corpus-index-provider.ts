@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, getColumns, inArray, sql } from "drizzle-orm";
+import { and, eq, getColumns, sql } from "drizzle-orm";
 
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
@@ -18,9 +18,12 @@ import {
   caseLawPublicReadDb,
   type CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import {
   caseLawAppliedProjections,
   caseLawCorpusAppliedRevision,
@@ -208,7 +211,7 @@ export const rehydrateCorpusIndexProviderCandidatesStatement = (
     )
     .where(
       and(
-        inArray(publishedCaseLawDecisions.id, ids),
+        publishedDecisionAmong(publishedRowIds(ids)),
         redistributableCaseLawSource,
         servedCaseLawCorpusProjection(generation),
       ),
@@ -359,7 +362,7 @@ export const corpusIndexProviderHits = ({
         headline: row.textShown ? (snippetById.get(hit.id) ?? null) : null,
         anchorId: row.textShown ? (anchorIdById.get(hit.id) ?? null) : null,
         matchingPassages: passageCountById.get(hit.id) ?? 1,
-        citationCount: row.citationCount,
+        citationCount: storedCitationCountOf(row.citationCount),
         citationAuthority: hit.citationAuthority,
         score: hit.score,
         createdAt: row.createdAt.toISOString(),

@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "Citata almeno {count, plural, one {# volta} many {# volte} other {# volte}}",
       "citedSummary": "{count, plural, =0 {Mai citata} one {Citata una volta} many {Citata # volte} other {Citata # volte}}",
       "dateUnavailable": "Data non disponibile",
       "decisionCount": "{count, plural, =0 {Nessuna pronuncia} one {# pronuncia} many {# pronunce} other {# pronunce}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, one {Citata una volta in questa decisione} many {Citata # volte in questa decisione} other {Citata # volte in questa decisione}}",
       "negativeCount": "{count, plural, one {# negativo} many {# negativi} other {# negativi}}",
       "none": "Nessuna citazione registrata finora.",
+      "notCounted": "Citazioni non ancora conteggiate",
       "notInStella": "Non ancora in stella",
       "openDecision": "Apri la decisione",
       "paragraphLabel": "Paragrafo {paragraph}",

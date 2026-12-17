@@ -5,7 +5,7 @@
  * REST chat endpoint can share the same prompt logic.
  */
 import { panic, Result } from "better-result";
-import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -137,6 +137,7 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { formatDecisionForPrompt } from "@/api/lib/case-law/analysis-prompt";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import {
   decisionTextAvailabilitySelection,
   decisionTextShown,
@@ -150,7 +151,15 @@ import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  savedAddressesOfDecision,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
+import {
+  anchorPrefixFor,
+  savedAddressIds,
+} from "@/api/lib/case-law/saved-decision-addresses";
+import type { SavedDecisionAddresses } from "@/api/lib/case-law/saved-decision-addresses";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { browserSiteNotesPromptSection } from "@/api/lib/chat/browser-site-notes/agent-surface";
 import { listNotedBrowserOrigins } from "@/api/lib/chat/browser-site-notes/store";
@@ -172,7 +181,7 @@ import {
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
-import { readBounded } from "@/api/lib/db/read-bounded";
+import { readBounded, readCapped } from "@/api/lib/db/read-bounded";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
@@ -2758,6 +2767,73 @@ const NO_ACTIVE_DECISION_SECTION: ActiveDecisionSection = {
   passageNumbers: NO_DECISION_PASSAGE_NUMBERS,
 };
 
+type ActiveDecisionMarksProps = Pick<
+  ActiveDecisionSectionProps,
+  "organizationId" | "privateAnnotations" | "safeDb" | "userId"
+> & {
+  /** The ids whose marks the decision shows; null for a visitor. */
+  savedAddresses: SavedDecisionAddresses | null;
+};
+
+/**
+ * The reader's own marks on the open decision and what colleagues shared,
+ * those saved on the rows absorbed into it included, each at its block in
+ * the decision's own numbering; a visitor has none. Author and organization
+ * are in the predicate as well as in the row policy, so a private note never
+ * reaches another reader's prompt.
+ */
+const readActiveDecisionMarks = async ({
+  organizationId,
+  privateAnnotations,
+  safeDb,
+  savedAddresses,
+  userId,
+}: ActiveDecisionMarksProps): Promise<
+  Result<PromptAnnotationRow[], SafeDbError>
+> => {
+  if (!organizationId || !userId || savedAddresses === null) {
+    return Result.ok([]);
+  }
+  const stored = await safeDb(
+    async (tx) =>
+      await readCapped(
+        tx
+          .select({
+            ...promptAnnotationColumns(userId),
+            storedTargetId: legalReaderAnnotations.targetId,
+          })
+          .from(legalReaderAnnotations)
+          .where(
+            and(
+              eq(legalReaderAnnotations.organizationId, organizationId),
+              eq(legalReaderAnnotations.targetType, DECISION_ANNOTATION_TARGET),
+              inArray(
+                legalReaderAnnotations.targetId,
+                savedAddressIds(savedAddresses),
+              ),
+              privateAnnotations === "excluded"
+                ? eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION)
+                : or(
+                    eq(legalReaderAnnotations.userId, userId),
+                    eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION),
+                  ),
+            ),
+          )
+          .orderBy(
+            asc(legalReaderAnnotations.createdAt),
+            asc(legalReaderAnnotations.id),
+          ),
+        ACTIVE_READER_ANNOTATIONS_LIMIT,
+      ),
+  );
+  return stored.map(({ rows }) =>
+    rows.map(({ storedTargetId, ...annotation }) => ({
+      ...annotation,
+      blockAnchorId: `${anchorPrefixFor(savedAddresses, storedTargetId)}${annotation.blockAnchorId}`,
+    })),
+  );
+};
+
 export const buildActiveDecisionSection = async ({
   activeDecision,
   caseLawDb,
@@ -2812,9 +2888,21 @@ export const buildActiveDecisionSection = async ({
                   caseLawSources,
                   eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
                 )
-                .where(eq(publishedCaseLawDecisions.id, id))
+                .where(publishedDecisionIs(id))
                 .limit(1);
-              return decisionRow;
+              // The marks shown on the decision include those saved on the
+              // rows absorbed into it; read in the gate's snapshot, and only
+              // for a signed-in reader, since a visitor has no marks.
+              if (decisionRow === undefined) {
+                return undefined;
+              }
+              return {
+                ...decisionRow,
+                savedAddresses:
+                  organizationId && userId
+                    ? await savedAddressesOfDecision(tx, id)
+                    : null,
+              };
             },
           );
           if (row === null || row === undefined) {
@@ -2899,46 +2987,15 @@ export const buildActiveDecisionSection = async ({
         return panic("Unhandled active decision policy");
     }
 
-    // The reader's own marks and what colleagues shared; a visitor has none.
-    // Author and organization are in the predicate as well as in the row
-    // policy, so a private note never reaches another reader's prompt.
-    const annotationRows =
-      organizationId && userId
-        ? yield* Result.await(
-            safeDb((tx) =>
-              tx
-                .select(promptAnnotationColumns(userId))
-                .from(legalReaderAnnotations)
-                .where(
-                  and(
-                    eq(legalReaderAnnotations.organizationId, organizationId),
-                    eq(
-                      legalReaderAnnotations.targetType,
-                      DECISION_ANNOTATION_TARGET,
-                    ),
-                    eq(
-                      legalReaderAnnotations.targetId,
-                      activeDecision.decisionId,
-                    ),
-                    privateAnnotations === "excluded"
-                      ? eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION)
-                      : or(
-                          eq(legalReaderAnnotations.userId, userId),
-                          eq(
-                            legalReaderAnnotations.visibility,
-                            SHARED_ANNOTATION,
-                          ),
-                        ),
-                  ),
-                )
-                .orderBy(
-                  asc(legalReaderAnnotations.createdAt),
-                  asc(legalReaderAnnotations.id),
-                )
-                .limit(ACTIVE_READER_ANNOTATIONS_LIMIT),
-            ),
-          )
-        : [];
+    const annotationRows = yield* Result.await(
+      readActiveDecisionMarks({
+        organizationId,
+        privateAnnotations,
+        safeDb,
+        savedAddresses: decision.row.savedAddresses,
+        userId,
+      }),
+    );
 
     const { passageNumbers, row, text } = decision;
     const decisionPrompt = buildActiveDecisionPrompt({

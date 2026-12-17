@@ -16,6 +16,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   packedAddresses,
@@ -162,7 +163,7 @@ const withdrawWithMembersRefused = async (
 const citationTextOf = async (decisionId: SafeId<"caseLawDecision">) => {
   const pointers = await readPassageSourcePointers(
     asTestRaw(testDb),
-    [decisionId],
+    [resolvedDecisionIdForTesting(decisionId)],
     ["CZE"],
   );
   const texts = await readDecisionTextPage({

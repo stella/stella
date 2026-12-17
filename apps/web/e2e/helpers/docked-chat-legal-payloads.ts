@@ -155,6 +155,7 @@ const treatmentCounts = {
   unclassified: 0,
 };
 const citationSummary = {
+  incomingCount: 0,
   incoming: treatmentCounts,
   outgoing: treatmentCounts,
   precision: { status: "exact" as const },

@@ -10,15 +10,16 @@
  * `unanchored` rather than located by position.
  */
 
-import { and, inArray } from "drizzle-orm";
+import { and } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 
-import { caseLawDecisions } from "@/api/db/schema";
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
   type CaseLawPayloadOwner,
@@ -26,6 +27,11 @@ import {
   readAdmittedCaseLawAst,
   readAdmittedCaseLawText,
 } from "@/api/lib/case-law/payload-read-admission";
+import {
+  decisionIdOf,
+  resolvedDecisionIdsOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
 import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
 import { readCorpusForRecovery } from "@/api/lib/legal-search/corpus-storage";
@@ -33,9 +39,15 @@ import { prefetchCorpusTombstones } from "@/api/lib/legal-search/corpus-tombston
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
-/** Where one decision's payload lives, as the row stores it. */
+/** Where the payload of the decision one hit opens lives. */
 type CorpusPassagePointer = {
+  /** The id the hit names. */
   documentId: string;
+  /**
+   * What an anchor of the hit takes in front of it in that payload: the place
+   * of a row absorbed into the decision, empty for the decision itself.
+   */
+  anchorPrefix: string;
   owner: CaseLawPayloadOwner;
   textS3Key: string | null;
   astS3Key: string | null;
@@ -90,32 +102,47 @@ export const readCaseLawPassagePointersTx = async (
   if (documentIds.length === 0) {
     return [];
   }
-  const ids = documentIds.map((id) => brandPersistedCaseLawDecisionId(id));
+  const resolutions = await resolveDecisionIds(
+    tx,
+    documentIds.map((id) => brandPersistedCaseLawDecisionId(id)),
+  );
+  const decisionIds = resolvedDecisionIdsOf(resolutions);
   const rows = await tx
     .select({
-      documentId: caseLawDecisions.id,
-      textS3Key: caseLawDecisions.textS3Key,
-      astS3Key: caseLawDecisions.astS3Key,
-      updatedAt: caseLawDecisions.updatedAt,
+      decisionId: publishedCaseLawDecisions.id,
+      textS3Key: publishedCaseLawDecisions.textS3Key,
+      astS3Key: publishedCaseLawDecisions.astS3Key,
+      updatedAt: publishedCaseLawDecisions.updatedAt,
     })
-    .from(caseLawDecisions)
+    .from(publishedCaseLawDecisions)
     // A decision whose text is not shown has no payload to read.
     .where(
       and(
-        inArray(caseLawDecisions.id, ids),
-        decisionTextShownSql(caseLawDecisions),
+        publishedDecisionAmong(decisionIds),
+        decisionTextShownSql(publishedCaseLawDecisions),
       ),
     )
-    .limit(ids.length);
-  return rows.map((row) => ({
-    documentId: String(row.documentId),
-    owner: caseLawPayloadOwnerFromSelection({
-      decisionId: row.documentId,
-      generation: row.updatedAt.toISOString(),
-    }),
-    textS3Key: row.textS3Key,
-    astS3Key: row.astS3Key,
-  }));
+    .limit(decisionIds.length);
+  const rowById = new Map(rows.map((row) => [row.decisionId, row]));
+  return [...resolutions.values()].flatMap(
+    ({ requestedId, decisionId, hop }) => {
+      const row = rowById.get(decisionIdOf(decisionId));
+      return row === undefined
+        ? []
+        : [
+            {
+              documentId: String(requestedId),
+              anchorPrefix: hop?.anchorPrefix ?? "",
+              owner: caseLawPayloadOwnerFromSelection({
+                decisionId: row.decisionId,
+                generation: row.updatedAt.toISOString(),
+              }),
+              textS3Key: row.textS3Key,
+              astS3Key: row.astS3Key,
+            },
+          ];
+    },
+  );
 };
 
 /** The two payload reads, as a seam a test can fill with a fixture. */
@@ -174,7 +201,10 @@ type ReadCorpusPassagesOptions = {
 };
 
 /** A decision's payload, as the chunker takes it. */
-type LoadedPayload = { ast: DocumentAst | EmptyAst | null; text: string };
+type DecisionPayload = { ast: DocumentAst | EmptyAst | null; text: string };
+
+type LoadedPayload = DecisionPayload &
+  Pick<CorpusPassagePointer, "anchorPrefix">;
 
 /** Both halves of one decision's payload; no AST pointer means no AST. */
 const loadPayload = async ({
@@ -187,7 +217,7 @@ const loadPayload = async ({
   textKey: string;
   astKey: string | null;
   owner: CaseLawPayloadOwner;
-}): Promise<LoadedPayload> => {
+}): Promise<DecisionPayload> => {
   const [text, ast] = await Promise.all([
     source.readText(textKey, owner),
     astKey === null ? null : source.readAst(astKey, owner),
@@ -238,12 +268,15 @@ export const readCorpusPassages = async ({
       const textKey = pointer?.textS3Key ?? null;
       return pointer === undefined || textKey === null
         ? null
-        : await loadPayload({
-            source: payloadSource,
-            textKey,
-            astKey: pointer.astS3Key,
-            owner: pointer.owner,
-          });
+        : {
+            anchorPrefix: pointer.anchorPrefix,
+            ...(await loadPayload({
+              source: payloadSource,
+              textKey,
+              astKey: pointer.astS3Key,
+              owner: pointer.owner,
+            })),
+          };
     },
   });
   // `mapWithConcurrency` answers in input order, so index maps back to id.
@@ -259,7 +292,11 @@ export const readCorpusPassages = async ({
     if (payload === null) {
       return { status: "no_payload", documentId };
     }
-    const selected = selectCorpusPassage({ ...payload, anchorId });
+    const selected = selectCorpusPassage({
+      ast: payload.ast,
+      text: payload.text,
+      anchorId: `${payload.anchorPrefix}${anchorId}`,
+    });
     return selected.status === "found"
       ? { status: "found", documentId, seq: selected.seq, text: selected.text }
       : { status: "anchor_not_found", documentId, anchorId };

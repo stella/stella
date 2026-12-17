@@ -7,6 +7,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { wrappedErrorDetail } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   absorbStandaloneSupplementRow,
+  DecisionAbsorptionFullError,
   rehomeSupplementRaw,
 } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplement-composition";
@@ -34,7 +35,16 @@ type AbsorbComposedSupplementRowsOptions = {
 type AbsorbComposedSupplementRowsOutcome =
   | { type: "absorbed" }
   /** Rows still standing beside the judgment; see the function comment. */
-  | { type: "incomplete"; sourceDocumentIds: string[] };
+  | { type: "incomplete"; sourceDocumentIds: string[] }
+  /**
+   * Rows still standing, at least one of them because the decision takes no
+   * more: asking again does not change that.
+   */
+  | {
+      type: "refused";
+      sourceDocumentIds: string[];
+      error: DecisionAbsorptionFullError;
+    };
 
 /**
  * Take the standalone rows of supplements this judgment now holds out of the
@@ -52,6 +62,7 @@ export const absorbComposedSupplementRows = async ({
   observationOrder,
   absorb = absorbStandaloneSupplementRow,
 }: AbsorbComposedSupplementRowsOptions): Promise<AbsorbComposedSupplementRowsOutcome> => {
+  const refused: DecisionAbsorptionFullError[] = [];
   // One at a time: each absorption takes the citation graph lock.
   const standing = await mapWithConcurrency({
     items: supplements,
@@ -94,6 +105,11 @@ export const absorbComposedSupplementRows = async ({
         observationOrder,
       });
       if (Result.isError(absorbed)) {
+        // A settled answer, which the absorption logged with the row's id.
+        if (DecisionAbsorptionFullError.is(absorbed.error)) {
+          refused.push(absorbed.error);
+          return [sourceDocumentId];
+        }
         const safeError = sanitizeErrorForOutput(absorbed.error);
         logger.error(SUPPLEMENT_ABSORB_FAILED, {
           sourceId,
@@ -147,6 +163,10 @@ export const absorbComposedSupplementRows = async ({
     },
   });
   const sourceDocumentIds = standing.flat();
+  const error = refused.at(0);
+  if (error !== undefined) {
+    return { type: "refused", sourceDocumentIds, error };
+  }
   return sourceDocumentIds.length === 0
     ? { type: "absorbed" }
     : { type: "incomplete", sourceDocumentIds };

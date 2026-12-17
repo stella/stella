@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { CITATIONS_NOT_COUNTED } from "@stll/api-contract/case-law-decision-summary";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
@@ -48,6 +49,7 @@ import type { TimelineColumn } from "@/features/case-law/components/citation-tim
 import { CitationTreatmentBar } from "@/features/case-law/components/citation-treatment-bar";
 import { decisionLeadingCitationsOptions } from "@/features/case-law/queries/citations";
 import type { LeadingCitation } from "@/features/case-law/queries/citations";
+import { useCitationCount } from "@/features/case-law/use-citation-count";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { citedDecisionLabel } from "@/lib/legal/cited-decision-label";
@@ -105,7 +107,8 @@ export const CitationTimelinePanel = ({
 }: CitationTimelinePanelProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const total = totalCitations(summary.incoming);
+  const citationCount = useCitationCount();
+  const { incomingCount } = summary;
   const lastNegative = lastNegativeYear(summary.incomingByYear);
 
   return (
@@ -115,8 +118,7 @@ export const CitationTimelinePanel = ({
           {t("caseLaw.viewer.citedBy")}
         </PopoverTitle>
         <span className="text-muted-foreground text-xs tabular-nums">
-          {format.number(total)}
-          {citationSummaryIsCapped(summary, "incoming") ? "+" : null}
+          {citationCount.figure(incomingCount)}
         </span>
       </div>
 
@@ -131,7 +133,8 @@ export const CitationTimelinePanel = ({
           <CitationTreatmentBar
             className="h-2"
             counts={summary.incoming}
-            total={total}
+            // The bar splits what the split holds, not the stored count.
+            total={totalCitations(summary.incoming)}
           />
           <TreatmentCounts counts={summary.incoming} />
           {lastNegative !== null && (
@@ -166,9 +169,9 @@ export const CitationTimelinePanel = ({
           />
         }
       >
-        {citationSummaryIsCapped(summary, "incoming")
+        {incomingCount === CITATIONS_NOT_COUNTED || incomingCount === 0
           ? t("common.showAll")
-          : t("caseLaw.citation.showAll", { count: total })}
+          : t("caseLaw.citation.showAll", { count: incomingCount })}
       </PopoverClose>
     </>
   );

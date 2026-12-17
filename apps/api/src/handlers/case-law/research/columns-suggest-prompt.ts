@@ -106,9 +106,13 @@ const createSuggestResearchColumnPrompt = (
             }),
         ),
       );
-      const samples: SuggestPromptDecisionSample[] = readable.map(
-        decisionSampleForPrompt,
-      );
+      // Two named ids of one decision (an absorbed row and the decision it
+      // went into) are one sample.
+      const samples: SuggestPromptDecisionSample[] = [
+        ...new Map(
+          readable.map((decision) => [decision.id, decision]),
+        ).values(),
+      ].map(decisionSampleForPrompt);
 
       return await suggestColumnPrompt({
         completion: completionDeps(safeDb),

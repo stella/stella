@@ -8,6 +8,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
+import { storedCitationCountOf } from "@/api/lib/case-law/stored-citation-count";
 import {
   brandPersistedCaseLawCitationId,
   brandPersistedCaseLawDecisionId,
@@ -112,6 +113,7 @@ const digestOf = (
 ): DecisionCitationDigest => ({
   doctrineSummary: { status: "unavailable" },
   summary: {
+    incomingCount: 0,
     incoming: counts(),
     outgoing: counts(),
     precision: {
@@ -264,6 +266,7 @@ describe("citation summary", () => {
     const summary = citationSummaryOutput(
       digestOf({
         summary: {
+          incomingCount: 73,
           incoming: counts({ positive: 2, unclassified: 47, negative: 1 }),
           outgoing: counts({ neutral: 3 }),
           precision: {
@@ -277,9 +280,10 @@ describe("citation summary", () => {
     );
     expect(summary.citedBy).toEqual({
       doctrineCounts: { status: "unavailable" },
-      count: 50,
+      // The stored count, not what the bounded split adds up to.
+      count: 73,
       top: { precision: "exact", items: [] },
-      capped: true,
+      polarityCapped: true,
       polarity: { negative: 1, positive: 2, unclassified: 47 },
     });
     expect(summary.cites).toEqual({
@@ -292,6 +296,7 @@ describe("citation summary", () => {
     const summary = citationSummaryOutput(
       digestOf({
         summary: {
+          incomingCount: 51,
           incoming: counts({ positive: 51 }),
           outgoing: counts({ neutral: 3 }),
           precision: { status: "exact" },
@@ -310,6 +315,22 @@ describe("citation summary", () => {
       doctrineCounts: { status: "unavailable" },
       count: 3,
     });
+  });
+
+  test("a decision with no stored count says so, whatever the split holds", () => {
+    for (const incoming of [counts({}), counts({ neutral: 4 })]) {
+      const { citedBy } = citationSummaryOutput(
+        digestOf({
+          summary: {
+            ...digestOf().summary,
+            incomingCount: storedCitationCountOf(null),
+            incoming,
+          },
+        }),
+        appUrlOf,
+      );
+      expect(citedBy.count).toBe("not_counted");
+    }
   });
 
   test("an uncited decision says so in one field", () => {
@@ -357,7 +378,7 @@ describe("citation summary", () => {
       }),
       appUrlOf,
     );
-    expect(summary.citedBy).not.toHaveProperty("capped");
+    expect(summary.citedBy).not.toHaveProperty("polarityCapped");
     expect(summary.citedBy.top).toMatchObject({
       precision: "bounded",
       candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/supplement-withholding.ts",
+  "delta": 1,
+  "reason": "One standing row's withholding writes at a time on the redaction's transaction (withdrawal, hold, projection, audit, index, extension); bounded by STANDING_SUPPLEMENTS_PER_DECISION_MAX, a handful of rows per decision."
+}

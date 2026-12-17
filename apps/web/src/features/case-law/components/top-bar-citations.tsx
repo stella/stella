@@ -10,7 +10,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { decisionYear } from "@/features/case-law/citation-format";
 import {
   citationSummaryIsCapped,
-  totalCitations,
+  hasIncomingCitations,
 } from "@/features/case-law/citation-treatment";
 import { citationStripFromYear } from "@/features/case-law/components/case-viewer/citation-header";
 import { CitationTimelinePanel } from "@/features/case-law/components/citation-timeline-panel";
@@ -20,6 +20,7 @@ import {
 } from "@/features/case-law/components/citation-year-strip";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
+import { useCitationCount } from "@/features/case-law/use-citation-count";
 import { useMainCaseLawDecision } from "@/features/case-law/use-main-decision";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -57,6 +58,7 @@ export const TopBarCitationsFor = ({
   const t = useTranslations();
   const format = useFormatter();
   const now = useNow();
+  const citationCount = useCitationCount();
   const summaryView = queryView(
     useQuery(decisionCitationSummaryOptions(decision.id)),
   );
@@ -70,8 +72,7 @@ export const TopBarCitationsFor = ({
     return <QueryViewFeedback view={summaryView} />;
   }
   const summary = summaryView.items;
-  const total = totalCitations(summary.incoming);
-  if (total === 0 && !citationSummaryIsCapped(summary, "incoming")) {
+  if (!hasIncomingCitations(summary)) {
     return <QueryViewFeedback view={summaryView} />;
   }
   const positive = summary.incoming.positive + summary.incoming.supportive;
@@ -85,9 +86,7 @@ export const TopBarCitationsFor = ({
     firstCitedYear: summary.incomingByYear.at(0)?.year ?? null,
   });
   const label = [
-    citationSummaryIsCapped(summary, "incoming")
-      ? t("caseLaw.citation.citedAtLeast", { count: total })
-      : t("caseLaw.citation.citedSummary", { count: total }),
+    citationCount.statement(summary.incomingCount),
     !citationSummaryIsCapped(summary, "incoming") && positive > 0
       ? t("caseLaw.citation.positiveCount", { count: positive })
       : null,
@@ -135,8 +134,7 @@ export const TopBarCitationsFor = ({
               toYear={currentYear}
             />
             <span aria-hidden="true" className="tabular-nums">
-              {format.number(total)}
-              {citationSummaryIsCapped(summary, "incoming") ? "+" : null}
+              {citationCount.figure(summary.incomingCount)}
             </span>
             {!citationSummaryIsCapped(summary, "incoming") &&
               (positive > 0 || negative > 0) && (

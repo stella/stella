@@ -88,6 +88,7 @@ import {
   type McpToolCall,
 } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { directAnnotationTarget } from "@/api/tests/helpers/annotation-target";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import {
@@ -836,8 +837,9 @@ describe("public corpus statement budgets", () => {
         },
         testDependencies: {
           ...context.testDependencies,
-          resolveAnnotationTarget: async () => ({
+          resolveAnnotationTarget: async (target) => ({
             status: "available",
+            ...directAnnotationTarget(target),
             readBlocks: async () => ({ type: "no-blocks" }),
             readTextPieces: async () => ({ type: "pieces", pieces: [] }),
             resolveHeldAnchors: async () => new Map(),

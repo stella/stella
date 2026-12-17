@@ -35,6 +35,8 @@ import {
   supplementAnchorPrefix,
 } from "@/api/lib/case-law/decision-absorption";
 import {
+  decisionIdOf,
+  requestedIdOf,
   withRedistributableDecisions,
   withRedistributableSubject,
 } from "@/api/lib/case-law/public-subject";
@@ -390,7 +392,7 @@ test(
         caseLawDb,
         "pages",
         { kind: "id", id: closedId },
-        async (subject) => subject.id,
+        async (subject) => decisionIdOf(subject.id),
       ),
     ).toBeNull();
     expect(
@@ -398,7 +400,7 @@ test(
         caseLawDb,
         "pages",
         { kind: "id", id: openId },
-        async (subject) => subject.id,
+        async (subject) => decisionIdOf(subject.id),
       ),
     ).toBe(openId);
   },
@@ -621,7 +623,7 @@ test(
         caseLawDb,
         "pages",
         { kind: "id", id },
-        async (subject) => subject.id,
+        async (subject) => decisionIdOf(subject.id),
       );
 
     expect(await resolve(absorbedId)).toBe(openId);
@@ -818,9 +820,36 @@ test("a batch read gives a retired copy no subject", async () => {
       caseLawDb,
       "pages",
       [retiredId, openId],
-      async (subjects) => await Promise.resolve(subjects.map(({ id }) => id)),
+      async (subjects) =>
+        await Promise.resolve(subjects.map(({ id }) => decisionIdOf(id))),
     ),
   ).toEqual([openId]);
+});
+
+test("a batch read follows reasons absorbed into a retired judgment to its canonical copy", async () => {
+  const retiredJudgment = await insertRetiredCopy(
+    "retired-judgment-in-batch",
+    openId,
+  );
+  const absorbedId = await insertAbsorbedRow({
+    slug: "reasons-of-retired-in-batch",
+    sourceDocumentId: "syn-reasons-of-retired-in-batch",
+    judgmentId: retiredJudgment,
+  });
+  expect(
+    await withRedistributableDecisions(
+      caseLawDb,
+      "pages",
+      [absorbedId],
+      async (subjects) =>
+        await Promise.resolve(
+          subjects.map((subject) => ({
+            id: decisionIdOf(subject.id),
+            requested: requestedIdOf(subject),
+          })),
+        ),
+    ),
+  ).toEqual([{ id: openId, requested: absorbedId }]);
 });
 
 test(

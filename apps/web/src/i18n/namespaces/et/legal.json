@@ -59,7 +59,6 @@
       }
     },
     "citation": {
-      "citedAtLeast": "Viidatud vähemalt {count, plural, one {# kord} other {# korda}}",
       "citedSummary": "{count, plural, =0 {Viitamata} one {Viidatud üks kord} other {Viidatud # korda}}",
       "dateUnavailable": "Kuupäev pole saadaval",
       "decisionCount": "{count, plural, =0 {Lahendeid pole} one {# lahend} other {# lahendit}}",
@@ -70,6 +69,7 @@
       "mentionsInDecision": "{count, plural, one {Selles lahendis viidatud üks kord} other {Selles lahendis viidatud # korda}}",
       "negativeCount": "{count, plural, one {# negatiivne} other {# negatiivset}}",
       "none": "Viiteid pole veel salvestatud.",
+      "notCounted": "Viited veel loendamata",
       "notInStella": "Veel pole rakenduses stella",
       "openDecision": "Ava lahend",
       "paragraphLabel": "Punkt {paragraph}",

@@ -273,7 +273,6 @@ export const citationSummaryOutput = (
   digest: DecisionCitationDigest,
   appUrlOf: AppUrlOf,
 ) => {
-  const citedByCount = totalOf(digest.summary.incoming);
   const top = rankCitingDecisions(digest.topCiting.items).map((decision) => {
     const url = appUrlOf(decision);
     return {
@@ -360,12 +359,12 @@ export const citationSummaryOutput = (
               capped: digest.doctrineSummary.capped.incoming,
               candidateWindow: digest.doctrineSummary.candidateWindow,
             },
-      count: citedByCount,
+      count: digest.summary.incomingCount,
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.incoming
-        ? { capped: true as const }
+        ? { polarityCapped: true as const }
         : {}),
-      ...(citedByCount === 0
+      ...(totalOf(digest.summary.incoming) === 0
         ? {}
         : { polarity: occurringTreatments(digest.summary.incoming) }),
       top: topResult,

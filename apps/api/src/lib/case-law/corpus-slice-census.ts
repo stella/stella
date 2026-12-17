@@ -1,4 +1,4 @@
-import { and, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, gte, lte, or, sql } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -10,6 +10,8 @@ import type {
   CorpusSliceYear,
 } from "@/api/lib/case-law/corpus-slice";
 import { CORPUS_SLICE_CONFIG } from "@/api/lib/case-law/corpus-slice";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 
 type CorpusSliceCensusCell =
   | {
@@ -100,9 +102,9 @@ export const corpusSliceCensus = async (
             ),
             CORPUS_SLICE_CONFIG.pinnedDecisionIds.length === 0
               ? undefined
-              : inArray(
-                  publishedCaseLawDecisions.id,
-                  CORPUS_SLICE_CONFIG.pinnedDecisionIds,
+              : // The rows the slice was exported with, compared one by one.
+                publishedDecisionAmong(
+                  publishedRowIds(CORPUS_SLICE_CONFIG.pinnedDecisionIds),
                 ),
           ),
         ),

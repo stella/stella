@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -7,6 +7,9 @@ import { chatThreads } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readSavedAddressesOpenedBy } from "@/api/lib/case-law/saved-decision-address-reads";
+import type { SavedAddressesReader } from "@/api/lib/case-law/saved-decision-address-reads";
+import { savedAddressIds } from "@/api/lib/case-law/saved-decision-addresses";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const config = {
@@ -35,21 +38,31 @@ type FindDecisionChatThreadOptions = {
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   userId: string;
+  /** Which ids a thread's subject may name for the decision this id opens. */
+  readSavedAddresses?: SavedAddressesReader | undefined;
 };
 
 /**
  * The caller's conversation about a decision. Global threads only: a chat
  * about a decision is opened from the public reader, never inside a matter,
  * and the reader's chat must not land in a matter's conversation. The newest
- * wins when an earlier "new chat" left more than one.
+ * wins when an earlier "new chat" left more than one. A thread about a row
+ * absorbed into the decision is a conversation about the decision it opens.
  */
 export const findDecisionChatThread = async ({
   decisionId,
   organizationId,
   safeDb,
   userId,
-}: FindDecisionChatThreadOptions) =>
-  await safeDb(async (tx) => {
+  readSavedAddresses = readSavedAddressesOpenedBy,
+}: FindDecisionChatThreadOptions) => {
+  const addresses = await Result.tryPromise(
+    async () => await readSavedAddresses(decisionId),
+  );
+  if (Result.isError(addresses)) {
+    return addresses;
+  }
+  return await safeDb(async (tx) => {
     const [row] = await tx
       .select({ id: chatThreads.id })
       .from(chatThreads)
@@ -57,7 +70,10 @@ export const findDecisionChatThread = async ({
         and(
           eq(chatThreads.organizationId, organizationId),
           eq(chatThreads.userId, userId),
-          eq(chatThreads.subjectDecisionId, decisionId),
+          inArray(
+            chatThreads.subjectDecisionId,
+            savedAddressIds(addresses.value),
+          ),
           isNull(chatThreads.workspaceId),
         ),
       )
@@ -65,20 +81,25 @@ export const findDecisionChatThread = async ({
       .limit(1);
     return { threadId: row?.id ?? null };
   });
+};
 
-const getDecisionChatThread = createSafeRootHandler(
-  config,
-  async function* ({ params, safeDb, session, user }) {
-    const found = yield* Result.await(
-      findDecisionChatThread({
-        decisionId: params.decisionId,
-        organizationId: session.activeOrganizationId,
-        safeDb,
-        userId: user.id,
-      }),
-    );
-    return Result.ok(found);
-  },
-);
+export const createGetDecisionChatThread = ({
+  readSavedAddresses,
+}: Pick<FindDecisionChatThreadOptions, "readSavedAddresses"> = {}) =>
+  createSafeRootHandler(
+    config,
+    async function* ({ params, safeDb, session, user }) {
+      const found = yield* Result.await(
+        findDecisionChatThread({
+          decisionId: params.decisionId,
+          organizationId: session.activeOrganizationId,
+          readSavedAddresses,
+          safeDb,
+          userId: user.id,
+        }),
+      );
+      return Result.ok(found);
+    },
+  );
 
-export default getDecisionChatThread;
+export default createGetDecisionChatThread();

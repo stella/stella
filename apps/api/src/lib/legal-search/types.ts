@@ -1,5 +1,6 @@
 import type { Result } from "better-result";
 
+import type { StoredCitationCount } from "@stll/api-contract/case-law-decision-summary";
 import type { SearchPaginationOutcome } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
@@ -64,7 +65,7 @@ export type LegalSearchHit = {
    * best-passage score; 1 from a document-scoring provider.
    */
   matchingPassages: number;
-  citationCount: number;
+  citationCount: StoredCitationCount;
   citationAuthority: number;
   /** Internal blended ranking score; also the cursor sort key. */
   score: number;

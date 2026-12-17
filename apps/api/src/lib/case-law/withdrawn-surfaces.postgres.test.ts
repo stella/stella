@@ -1681,6 +1681,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
                 { paragraphId: "p1", text: secret },
                 { paragraphId: "p2", text: secret },
               ],
+              openedThrough: null,
             }),
         }),
     );

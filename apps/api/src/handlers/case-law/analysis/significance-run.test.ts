@@ -8,6 +8,7 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { AnalysisStore } from "@/api/lib/case-law/analysis-store";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import type { CitationGraphFacts } from "./significance";
@@ -54,8 +55,8 @@ describe("refreshing a decision's significance", () => {
       },
       analysis,
       contentHash: null,
-      decisionId: toSafeId<"caseLawDecision">(
-        "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+      decisionId: resolvedDecisionIdForTesting(
+        toSafeId<"caseLawDecision">("0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"),
       ),
       derivedAi: false,
       organizationId: toSafeId<"organization">("org_test"),
@@ -88,7 +89,7 @@ describe("refreshing a decision's significance", () => {
         panic("An uncited decision must not admit a model"),
       analysis: stored,
       contentHash: null,
-      decisionId,
+      decisionId: resolvedDecisionIdForTesting(decisionId),
       derivedAi: true,
       organizationId: toSafeId<"organization">("org_test"),
       orgAIConfig,
@@ -159,7 +160,7 @@ describe("refreshing a decision's significance", () => {
         panic("An uncited decision must not admit a model"),
       analysis: filler,
       contentHash: null,
-      decisionId,
+      decisionId: resolvedDecisionIdForTesting(decisionId),
       derivedAi: true,
       organizationId: toSafeId<"organization">("org_without_ai"),
       orgAIConfig: null,

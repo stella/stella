@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
 import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis";
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
@@ -12,6 +12,7 @@ import {
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { publishedDecisionIs } from "@/api/lib/case-law/decision-id-read";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   buildProvisionPreview,
@@ -292,7 +293,7 @@ export const readDecisionDate = async ({
   const [row] = await tx
     .select({ decisionDate: publishedCaseLawDecisions.decisionDate })
     .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, id))
+    .where(publishedDecisionIs(id))
     .limit(1);
 
   return row?.decisionDate ?? null;

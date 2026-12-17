@@ -32,7 +32,10 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
+import {
+  decisionIdOf,
+  withRedistributableSubject,
+} from "@/api/lib/case-law/public-subject";
 import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
@@ -883,7 +886,7 @@ test.each(
           caseLawDb,
           reading,
           { kind: "id", id: version.id },
-          async ({ id }) => id,
+          async ({ id }) => decisionIdOf(id),
         ),
       ).toBe(version.id);
     }

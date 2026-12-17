@@ -16,6 +16,7 @@ import {
   type McpToolResponse,
 } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { directAnnotationTarget } from "@/api/tests/helpers/annotation-target";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
   invoiceDetailRowFixture,
@@ -321,9 +322,10 @@ const buildContext = ({
       loadOrgAIConfig: loadOrgAIConfigMock,
       loadManagedAIResidency: async () => "eu",
       // The corpus gate has its own tests; here the document is reachable.
-      resolveAnnotationTarget: async () =>
+      resolveAnnotationTarget: async (target) =>
         await Promise.resolve({
           status: "available" as const,
+          ...directAnnotationTarget(target),
           readBlocks: async () =>
             await Promise.resolve({ type: "no-blocks" as const }),
           readTextPieces: async () =>
@@ -1939,6 +1941,8 @@ describe("MCP anonymization canary corpus", () => {
         authorImage: null,
         mine: false,
         createdAtCursor: "2026-01-01T00:00:00.000000Z",
+        // Saved on the decision the list was asked for.
+        storedTargetId: "00000000-0000-4000-8000-0000000c0010",
       });
       const tx = {
         select: () =>

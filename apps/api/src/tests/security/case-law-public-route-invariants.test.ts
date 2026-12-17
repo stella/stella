@@ -1269,28 +1269,30 @@ describe("public case-law route boundary", () => {
       });
     }
     // Every read that joins the far end's source applies the gate to it.
-    const joins = count("Join(relatedSource,");
+    // The formatter breaks a longer join over several lines.
+    const joins = [...source.matchAll(/Join\(\s*relatedSource,/gu)].length;
     expect(joins).toBeGreaterThan(0);
     expect(count("visibleFor({")).toBe(joins);
   });
 
-  test("the live citation score and its materialized twin gate the citing side alike", async () => {
-    // Two statements over the same citing rows: the lateral that scores a
-    // search page now, and the sweep that writes `citation_count` and
-    // `citation_authority` for every other public read. A gate on one and not
-    // the other is the drift that lets a row the corpus hides still rank the
-    // rows it shows.
+  test("one statement counts and scores the citing side, and gates it", async () => {
+    // The sweep writes `citation_count` and `citation_authority` for every
+    // public read, so a row the corpus hides ranks nothing it shows. A search
+    // that scored its page itself would need the gate again, and could
+    // disagree with the stored figures.
     const [searchSource, authoritySource] = await Promise.all([
       readSearchSource(),
       readSource(CITATION_AUTHORITY_FILE),
     ]);
 
-    for (const source of [searchSource, authoritySource]) {
-      expect(source).toContain(
-        'redistributableCaseLawSourceSqlFor("citing_src")',
-      );
-      expect(source).toContain("case_law_published_decisions citing_d");
-    }
+    expect(authoritySource).toContain(
+      'redistributableCaseLawSourceSqlFor("citing_src")',
+    );
+    expect(authoritySource).toContain("case_law_published_decisions citing_d");
+    expect(searchSource).toContain("d.citation_count");
+    expect(searchSource).toContain("d.citation_authority");
+    expect(searchSource).not.toContain("polarityWeightSql");
+    expect(searchSource).not.toContain("case_law_citations");
   });
 
   test("the question suggestion grounds only in what the public gate returns", async () => {

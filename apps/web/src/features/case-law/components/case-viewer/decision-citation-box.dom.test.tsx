@@ -47,6 +47,7 @@ afterAll(async () => {
 });
 
 const summary = {
+  incomingCount: 3,
   incoming: {
     mixed: 0,
     negative: 1,

@@ -991,6 +991,54 @@ test("rejects residual subplans without an index condition", () => {
   );
 });
 
+test("a point read needs an index condition, not only the right index", () => {
+  const index = "case_law_decisions_absorbed_into_idx";
+  const violationsOf = (
+    node: Record<string, unknown>,
+    scanClass: "point" | "page",
+  ) => {
+    const scans = scanOccurrences({
+      "Relation Name": "case_law_decisions",
+      ...node,
+    });
+    return accessPathViolations(
+      scans,
+      scans.map(({ position, relation, nodeType }) => ({
+        position,
+        relation,
+        nodeType,
+        index,
+      })),
+      scanClass,
+      false,
+    );
+  };
+  const holder = "((metadata ->> 'decisionId'::text) = 'x'::text)";
+  const walk = {
+    "Node Type": "Index Scan",
+    "Index Name": index,
+    Filter: holder,
+  };
+  const bitmap = (inner: Record<string, unknown>) => ({
+    "Node Type": "Bitmap Heap Scan",
+    Plans: [
+      { "Node Type": "Bitmap Index Scan", "Index Name": index, ...inner },
+    ],
+  });
+  const violation = `root: point read walks ${index} with no index condition`;
+  expect(violationsOf(walk, "point")).toEqual([violation]);
+  expect(violationsOf(bitmap({}), "point")).toEqual([violation]);
+  expect(
+    violationsOf(
+      { "Node Type": "Index Scan", "Index Name": index, "Index Cond": holder },
+      "point",
+    ),
+  ).toEqual([]);
+  expect(violationsOf(bitmap({ "Index Cond": holder }), "point")).toEqual([]);
+  // A page walks an index in order by design; its own rules bound it.
+  expect(violationsOf(walk, "page")).toEqual([]);
+});
+
 test("does not merge separate OR and subplan predicates", () => {
   const scans = scanOccurrences({
     "Node Type": "Index Scan",

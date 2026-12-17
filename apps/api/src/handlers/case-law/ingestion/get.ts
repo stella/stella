@@ -110,6 +110,11 @@ type SourceReconciliationStatus = {
    * retried.
    */
   cannotRebuildWithdrawalHolds: number;
+  /**
+   * Holds of absorptions refused because the decision takes no more rows:
+   * withdrawn, counted, not retried on a schedule.
+   */
+  refusedWithdrawalHolds: number;
   /** When the earliest pending absorption is next retried. */
   nextAbsorptionRetryAt: string | null;
   lastCheckedAt: string | null;
@@ -230,6 +235,7 @@ type SourceAggregate = {
   staleWithdrawalHolds: number;
   pendingWithdrawalHolds: number;
   cannotRebuildWithdrawalHolds: number;
+  refusedWithdrawalHolds: number;
   nextAbsorptionRetryAt: string | null;
   inProgress?: SourceReconciliationStatus["inProgress"];
 };
@@ -259,6 +265,7 @@ const emptyAggregate = (): SourceAggregate => ({
   staleWithdrawalHolds: 0,
   pendingWithdrawalHolds: 0,
   cannotRebuildWithdrawalHolds: 0,
+  refusedWithdrawalHolds: 0,
   nextAbsorptionRetryAt: null,
 });
 
@@ -378,6 +385,7 @@ export const reconciliationCountsQuery = (
       staleWithdrawalHolds: holdCensus.staleHolds,
       pendingWithdrawalHolds: holdCensus.pendingHolds,
       cannotRebuildWithdrawalHolds: holdCensus.cannotRebuildHolds,
+      refusedWithdrawalHolds: holdCensus.refusedHolds,
       nextAbsorptionRetryAt: holdCensus.nextAbsorptionRetryAt,
     })
     .from(caseLawSources)
@@ -441,6 +449,7 @@ const applyReconciliationCounts = (
   aggregate.staleWithdrawalHolds = row.staleWithdrawalHolds;
   aggregate.pendingWithdrawalHolds = row.pendingWithdrawalHolds;
   aggregate.cannotRebuildWithdrawalHolds = row.cannotRebuildWithdrawalHolds;
+  aggregate.refusedWithdrawalHolds = row.refusedWithdrawalHolds;
   aggregate.nextAbsorptionRetryAt =
     row.nextAbsorptionRetryAt?.toISOString() ?? null;
 };
@@ -802,6 +811,7 @@ export const getIngestionStatus = async (
               pendingWithdrawalHolds: aggregate.pendingWithdrawalHolds,
               cannotRebuildWithdrawalHolds:
                 aggregate.cannotRebuildWithdrawalHolds,
+              refusedWithdrawalHolds: aggregate.refusedWithdrawalHolds,
               nextAbsorptionRetryAt: aggregate.nextAbsorptionRetryAt,
               lastCheckedAt: aggregate.lastCheckedAt,
               ...(aggregate.inProgress === undefined

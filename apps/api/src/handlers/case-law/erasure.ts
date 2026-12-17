@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { compareCodeUnit } from "@stll/collation";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 import { Temporal } from "@stll/time";
 
@@ -17,6 +18,12 @@ import {
 } from "@/api/db/schema";
 import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  lockSupplementDocketsTx,
+  sameStandingSupplements,
+  standingSupplementsOf,
+} from "@/api/handlers/case-law/ingestion/absorption-row-locks";
+import { withholdStandingSupplementsTx } from "@/api/handlers/case-law/ingestion/supplement-withholding";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -109,7 +116,9 @@ const RAW_SWEEP_FOLLOW_UP_MS = 5 * 60 * 1000;
  *      ruling): those merged into it, and the one it stood for when it is
  *      a supplement's own standalone row. Their rows go, and their raw
  *      payloads, which the decision owns under the same prefix; a copy its
- *      judgment holds is deleted by key.
+ *      judgment holds is deleted by key. A supplement whose own row still
+ *      stands beside the decision is withheld from every public read in the
+ *      same commit, with its document kept (`supplement-withholding.ts`).
  *
  * The decision row itself is kept (citation-graph node) but stripped of
  * personal text. `content_hash` is nulled so nothing re-projects the body.
@@ -613,6 +622,51 @@ const fenceErasedPayloadsTx = async (
 };
 
 /**
+ * Take the projection fence of each decision, in id order, and answer those
+ * the projection knows. A fence that fails for any other reason is the error.
+ */
+const takeProjectionFencesTx = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  lockSource: typeof lockActiveCorpusProjectionSourceTx,
+) => {
+  const pendingSourceLocks = [];
+  for (const id of decisionIds.toSorted(compareCodeUnit)) {
+    const subject = { family: "case_law", entityId: id } as const;
+    pendingSourceLocks.push(
+      Result.tryPromise({
+        // db-await-in-loop: take per-subject projection fences in sorted order before any row changes
+        try: async () => await lockSource(tx, subject),
+        catch: (cause) => cause,
+      }).then((sourceLock) => ({ sourceLock, subject })),
+    );
+  }
+  const lockedSubjects = [];
+  for (const { sourceLock, subject } of await Promise.all(pendingSourceLocks)) {
+    if (Result.isOk(sourceLock)) {
+      lockedSubjects.push({ sourceLock: sourceLock.value, subject });
+      continue;
+    }
+    if (
+      !(sourceLock.error instanceof CorpusIndexProjectionSubjectMissingError)
+    ) {
+      return Result.err(sourceLock.error);
+    }
+  }
+  return Result.ok(lockedSubjects);
+};
+
+/** A supplement beside the group moved while the fence took its locks. */
+const supplementsMovedFence = (
+  decisionId: SafeId<"caseLawDecision">,
+): RedactionFence => ({
+  type: "lock-failed",
+  cause: new ConcurrentModificationError({
+    message: `A supplement beside case-law decision ${decisionId} moved during its redaction fence`,
+  }),
+});
+
+/**
  * Fence the redaction group. Under the graph first, the order every writer
  * takes: graph, republication, sources, decision rows. A removed decision
  * answers no citation and leaves its language group, so the redaction is a
@@ -636,6 +690,12 @@ const fenceRedactionTx = async (
 ): Promise<RedactionFence> => {
   const { canonicalId, decisionIds, detachedCanonicalId } =
     await resolveRedactionGroupTx(tx, decisionId, evidence);
+  // A supplement whose own row stands beside a decision taken down is
+  // withheld with it, read only under the dockets every placement locks;
+  // taken before any source or decision row (`lockSupplementDocketsTx`).
+  if (!(await lockSupplementDocketsTx(tx, decisionIds))) {
+    return supplementsMovedFence(decisionId);
+  }
   // A redaction that retains its recovery writes the removal ledger under
   // its sources held exclusively: taken first, before the projection fences
   // share them, so no lock is upgraded while decision rows are held.
@@ -648,40 +708,37 @@ const fenceRedactionTx = async (
       ).map(({ sourceId }) => sourceId)
     : [];
   await lockCaseLawRemovalSources({ tx, sourceIds: removalSourceIds });
+  // Each such row is fenced and locked among them.
+  const standing = await standingSupplementsOf(tx, decisionIds);
   // Projection fences before decision rows, the order projection writers
   // take them; and every lock before any row changes, because a failure
   // returned from this callback commits and must find nothing mutated.
-  const pendingSourceLocks = [];
-  for (const id of decisionIds) {
-    const subject = { family: "case_law", entityId: id } as const;
-    pendingSourceLocks.push(
-      Result.tryPromise({
-        // db-await-in-loop: take per-subject projection fences in sorted order before any row changes
-        try: async () => await lockSource(tx, subject),
-        catch: (cause) => cause,
-      }).then((sourceLock) => ({ sourceLock, subject })),
-    );
+  const fences = await takeProjectionFencesTx(
+    tx,
+    [...decisionIds, ...standing.map(({ rowId }) => rowId)],
+    lockSource,
+  );
+  if (Result.isError(fences)) {
+    return { type: "lock-failed", cause: fences.error };
   }
-  const lockedSubjects = [];
-  for (const locked of await Promise.all(pendingSourceLocks)) {
-    if (Result.isError(locked.sourceLock)) {
-      if (
-        !(
-          locked.sourceLock.error instanceof
-          CorpusIndexProjectionSubjectMissingError
-        )
-      ) {
-        return { type: "lock-failed", cause: locked.sourceLock.error };
-      }
-      continue;
-    }
-    lockedSubjects.push({
-      sourceLock: locked.sourceLock.value,
-      subject: locked.subject,
-    });
+  const lockedSubjects = fences.value;
+  await lockCaseLawDecisionRowsForRemoval({
+    tx,
+    decisionIds: lockedSubjects.map(({ subject }) => subject.entityId),
+  });
+  // Under the rows' locks, each supplement is still its judgment's, and
+  // none joined: a row is withheld only for the judgment that holds it now.
+  if (
+    !sameStandingSupplements(
+      standing,
+      await standingSupplementsOf(tx, decisionIds),
+    )
+  ) {
+    return supplementsMovedFence(decisionId);
   }
-  const lockedIds = lockedSubjects.map(({ subject }) => subject.entityId);
-  await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: lockedIds });
+  const lockedIds = lockedSubjects
+    .map(({ subject }) => subject.entityId)
+    .filter((id) => decisionIds.includes(id));
   const decisions = await tx
     .select({
       id: caseLawDecisions.id,
@@ -824,12 +881,23 @@ const fenceRedactionTx = async (
       })(),
     );
   }
+  const fencedDecisions = await Promise.all(pendingFenceResults);
+  await withholdStandingSupplementsTx(
+    tx,
+    standing,
+    new Map(
+      lockedSubjects.map(({ subject, sourceLock }) => [
+        subject.entityId,
+        sourceLock,
+      ]),
+    ),
+  );
   return {
     type: "fenced",
     canonicalId,
     claimDecisionId,
     recovery,
-    decisions: await Promise.all(pendingFenceResults),
+    decisions: fencedDecisions,
   };
 };
 

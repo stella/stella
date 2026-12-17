@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, asc, eq, gt, notExists, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { union } from "drizzle-orm/pg-core";
+import { alias, union } from "drizzle-orm/pg-core";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
@@ -18,9 +18,12 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { resolveLocalFtsConfig } from "@/api/lib/case-law/local-case-law-config";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -50,6 +53,8 @@ const SEARCH_BACKFILL_MAX_ATTEMPTS = SEARCH_BACKFILL_RETRY_DELAYS_MS.length + 1;
 const SEARCH_BACKFILL_PARKED_TTL_MS = 24 * 60 * 60_000;
 const SEARCH_BACKFILL_DEDUPE_WINDOW_MS = 30_000;
 const ERROR_CLASS_MAX_LENGTH = 80;
+/** The decision a failure is recorded for, as the insert names it. */
+const failedDecision = alias(publishedCaseLawDecisions, "decision");
 
 // Column to column in Postgres, at full timestamptz precision.
 const matchingSearchBackfillSourceVersion = sql`${caseLawSearchBackfillFailures.sourceUpdatedAt}::timestamptz = ${publishedCaseLawDecisions.updatedAt}::timestamptz`;
@@ -183,7 +188,7 @@ export const recordSearchBackfillFailure = async (
         now() + (${SEARCH_BACKFILL_RETRY_DELAYS_MS[0]}::bigint * interval '1 millisecond'),
         now()
       FROM case_law_published_decisions AS decision
-      WHERE decision.id = ${decisionId}
+      WHERE ${publishedDecisionAmong(publishedRowIds([decisionId]), failedDecision)}
         AND decision.updated_at = ${sourceUpdatedAt}::timestamptz
       ON CONFLICT (decision_id) DO UPDATE SET
         source_updated_at = EXCLUDED.source_updated_at,
@@ -284,7 +289,7 @@ export const indexDecision = async (
       )
       .where(
         and(
-          eq(publishedCaseLawDecisions.id, decisionId),
+          publishedDecisionAmong(publishedRowIds([decisionId])),
           redistributableCaseLawSource,
         ),
       )
@@ -671,13 +676,20 @@ export const removeDecisionFromIndex = async (
   decisionId: SafeId<"caseLawDecision">,
   scopedDb: ScopedDb,
 ): Promise<void> => {
-  await scopedDb(async (tx) => {
-    // audit: skip — search index maintenance; rebuilds derived state
-    await tx
-      .delete(caseLawSearchDocuments)
-      .where(eq(caseLawSearchDocuments.decisionId, decisionId));
-    await tx
-      .delete(caseLawSearchBackfillFailures)
-      .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId));
-  });
+  await scopedDb(async (tx) => await removeDecisionFromIndexTx(tx, decisionId));
+};
+
+/** The same, in the transaction that takes the decision out of publication. */
+export const removeDecisionFromIndexTx = async (
+  tx: Pick<Transaction, "delete">,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<void> => {
+  // audit: skip — search index maintenance; rebuilds derived state
+  await tx
+    .delete(caseLawSearchDocuments)
+    .where(eq(caseLawSearchDocuments.decisionId, decisionId));
+  // audit: skip — search index maintenance; rebuilds derived state
+  await tx
+    .delete(caseLawSearchBackfillFailures)
+    .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId));
 };

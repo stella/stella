@@ -26,6 +26,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { analysisStore } from "@/api/lib/case-law/analysis-store";
 import type { AnalysisStore } from "@/api/lib/case-law/analysis-store";
+import { decisionIdOf } from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -63,7 +65,8 @@ const SIGNIFICANCE_NONE_SAVE_FAILED_SINK = failureSink({
 type RefreshSignificanceOptions = {
   /** Admits the refresh only once it is known to call the model. */
   admitModelAction: ModelActionAdmitter;
-  decisionId: SafeId<"caseLawDecision">;
+  /** The decision the requested id opened, whose graph and row this is. */
+  decisionId: ResolvedDecisionId;
   /** The finished analysis on the row; its layers are kept verbatim. */
   analysis: DecisionAnalysis;
   /** The row's `contentHash`; the save is fenced on it, as every save is. */
@@ -80,12 +83,12 @@ type RefreshSignificanceOptions = {
   promptCachingEnabled: boolean;
   /** Reads the decision's cited-by graph; tests answer it without a database. */
   readGraphFacts?: (
-    decisionId: SafeId<"caseLawDecision">,
+    decisionId: ResolvedDecisionId,
   ) => Promise<CitationGraphFacts | null>;
   store?: AnalysisStore;
 };
 
-const readPublicGraphFacts = async (decisionId: SafeId<"caseLawDecision">) =>
+const readPublicGraphFacts = async (decisionId: ResolvedDecisionId) =>
   await caseLawPublicReadDb(
     async (tx) => await readCitationGraphFacts({ decisionId, tx }),
   );
@@ -98,7 +101,7 @@ export const refreshSignificance = async ({
   admitModelAction,
   analysis,
   contentHash,
-  decisionId,
+  decisionId: resolvedId,
   derivedAi,
   orgAIConfig,
   orgAIConfigStatus,
@@ -116,7 +119,8 @@ export const refreshSignificance = async ({
   if (current === null) {
     return;
   }
-  const facts = await readGraphFacts(decisionId);
+  const decisionId = decisionIdOf(resolvedId);
+  const facts = await readGraphFacts(resolvedId);
   if (facts === null) {
     return;
   }

@@ -29,6 +29,8 @@ import { FORMEX_ARCHIVE_PREFIX } from "@/api/handlers/case-law/ingestion/parsers
 import { processRecoveredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   createStoredRawS3Reader,
@@ -262,7 +264,12 @@ test("stored replay promotes only the reviewed quarantine and refuses an observa
       court: "Court of Justice",
     });
     const publicRow = await withPublicLawReaderRole(db, async (tx) =>
-      (await decisionRecordQuery(asTestRaw(tx), decisionId)).at(0),
+      (
+        await decisionRecordQuery(
+          asTestRaw<CaseLawPublicReadTransaction>(tx),
+          resolvedDecisionIdForTesting(decisionId),
+        )
+      ).at(0),
     );
     expect(publicRow?.metadata).toMatchObject({ celex });
     expect(publicRow?.metadata).not.toHaveProperty("_stellaQuarantineReplay");
@@ -641,7 +648,12 @@ test("a readable row with the same content hash keeps its different converter me
 
     const readPublic = async () =>
       await withPublicLawReaderRole(db, async (tx) =>
-        (await decisionRecordQuery(asTestRaw(tx), id)).at(0),
+        (
+          await decisionRecordQuery(
+            asTestRaw<CaseLawPublicReadTransaction>(tx),
+            resolvedDecisionIdForTesting(id),
+          )
+        ).at(0),
       );
     const publicBefore = await readPublic();
     expect(publicBefore?.metadata).toMatchObject({

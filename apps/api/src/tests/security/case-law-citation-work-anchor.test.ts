@@ -23,10 +23,7 @@ const OWNER = "apps/api/src/lib/case-law/decision-work.ts";
  * entry whose file no longer anchors on a row fails the census, so the list
  * cannot outlive its debt.
  */
-const LEGACY_SINGLE_ROW_ANCHORS: Readonly<Record<string, string>> = {
-  "apps/api/src/handlers/case-law/decisions/search.ts":
-    "The Postgres search ranking scores every matched row with a live lateral over its own incoming edges before it picks a language representative; moving it to the work belongs with a change to the search ranking itself.",
-};
+const LEGACY_SINGLE_ROW_ANCHORS: Readonly<Record<string, string>> = {};
 
 /**
  * Modules that name both but read no decision's citations: they move rows by

@@ -1,4 +1,4 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
@@ -7,13 +7,23 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
 import {
+  publishedDecisionAmong,
+  publishedDecisionAt,
+} from "@/api/lib/case-law/decision-id-read";
+import {
   canonicalRuleApplies,
   DECISION_WORK_MANIFESTATIONS_MAX,
   ownTextScope,
+  readAbsorbedFarEndRepeats,
   workCitationStream,
 } from "@/api/lib/case-law/decision-work";
 import type { DecisionWork } from "@/api/lib/case-law/decision-work";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
+import {
+  decisionIdOf,
+  readAbsorbedDecisionTargets,
+} from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
 import { buildCaseLawDecisionAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { LIMITS } from "@/api/lib/limits";
@@ -111,9 +121,89 @@ const createScannedCitationPage = <T>(
   };
 };
 
+const relatedTargetColumns = {
+  decisionId: relatedDecision.id,
+  caseNumber: relatedDecision.caseNumber,
+  country: relatedDecision.country,
+  court: relatedDecision.court,
+  language: relatedDecision.language,
+  languageGroupKey: relatedDecision.languageGroupKey,
+  slug: relatedDecision.slug,
+};
+
+/** Whether the joined far end is held from a source that allows redistribution. */
+const relatedFromOpenSource = sql<boolean>`(
+  ${relatedSource.id} IS NOT NULL
+  AND ${redistributableCaseLawSourceFor(relatedSource.descriptor)}
+)`;
+
+/** Whether a reader of `countries` may follow the joined far end. */
+const relatedInReadableCountry = (countries: readonly string[]) =>
+  sql<boolean>`(${inArray(relatedDecision.country, [...countries])}) IS TRUE`;
+
+const selectFarEndHolders = (
+  tx: CaseLawPublicReadTransaction,
+  countries: readonly string[],
+  holderIds: readonly ResolvedDecisionId[],
+) =>
+  tx
+    .select({
+      target: relatedTargetColumns,
+      fromOpenSource: relatedFromOpenSource,
+      inReadableCountry: relatedInReadableCountry(countries),
+    })
+    .from(relatedDecision)
+    .leftJoin(relatedSource, eq(relatedSource.id, relatedDecision.sourceId))
+    .where(publishedDecisionAmong(holderIds, relatedDecision))
+    .limit(holderIds.length);
+
+type AbsorbedFarEnd = Awaited<ReturnType<typeof selectFarEndHolders>>[number];
+
+/**
+ * A far end absorbed into another decision opens that decision, so a row
+ * naming it links there (`readAbsorbedDecisionTargets`): each such far end to
+ * the decision's target and what decides whether a reader of `countries` sees
+ * and follows it. Only far ends the published join missed are named, so a
+ * read with none pays nothing.
+ */
+const readAbsorbedFarEnds = async (
+  tx: CaseLawPublicReadTransaction,
+  countries: readonly string[],
+  missed: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlyMap<SafeId<"caseLawDecision">, AbsorbedFarEnd>> => {
+  if (missed.length === 0) {
+    return new Map();
+  }
+  const targets = await readAbsorbedDecisionTargets(tx, missed);
+  if (targets.size === 0) {
+    return new Map();
+  }
+  const holders = await selectFarEndHolders(tx, countries, [
+    ...new Set(targets.values()),
+  ]);
+  const holderById = new Map(
+    holders.map((holder) => [holder.target.decisionId, holder]),
+  );
+  return new Map(
+    [...targets].flatMap(([absorbedId, target]) => {
+      const holder = holderById.get(decisionIdOf(target));
+      return holder === undefined ? [] : [[absorbedId, holder] as const];
+    }),
+  );
+};
+
+type ReadWorkCitationRowsOptions = CitationPageOptions & {
+  /**
+   * `once`: a citation of an absorbed row that repeats one the work states
+   * already is hidden (`readAbsorbedFarEndRepeats`). `each`: every citation a
+   * text prints, for a reader that places each in that text.
+   */
+  mentions: "once" | "each";
+};
+
 const readWorkCitationRows = async (
   direction: CitationDirection,
-  { tx, cursor, work, countries }: CitationPageOptions,
+  { tx, cursor, work, countries, mentions }: ReadWorkCitationRowsOptions,
 ) => {
   const cursorId = decodeCitationCursor(cursor);
   if (cursorId === null) {
@@ -147,48 +237,75 @@ const readWorkCitationRows = async (
       id: candidates.id,
       citationText: candidates.citationText,
       relatedId: candidates.relatedId,
+      farEndId: candidates.farEndId,
       sectionIndex: candidates.sectionIndex,
       ordinal: candidates.ordinal,
       canonical: candidates.canonical,
-      target: {
-        decisionId: relatedDecision.id,
-        caseNumber: relatedDecision.caseNumber,
-        country: relatedDecision.country,
-        court: relatedDecision.court,
-        language: relatedDecision.language,
-        languageGroupKey: relatedDecision.languageGroupKey,
-        slug: relatedDecision.slug,
-      },
+      target: relatedTargetColumns,
       // An unresolved row has no far end to protect; only an outgoing row
       // can be one, since an incoming row is resolved by construction.
       // Decided against the stored far end, so a queued one keeps the row
       // shown or hidden as it was.
       fromOpenSource: sql<boolean>`(
           ${candidates.farEndId} IS NULL
-        OR (
-          ${relatedSource.id} IS NOT NULL
-          AND ${redistributableCaseLawSourceFor(relatedSource.descriptor)}
-        )
+        OR ${relatedFromOpenSource}
       )`,
-      inReadableCountry: sql<boolean>`(${inArray(relatedDecision.country, [...countries])}) IS TRUE`,
+      inReadableCountry: relatedInReadableCountry(countries),
     })
     .from(candidates)
-    .leftJoin(relatedDecision, eq(relatedDecision.id, candidates.farEndId))
+    .leftJoin(
+      relatedDecision,
+      and(
+        isNotNull(relatedDecision.id),
+        publishedDecisionAt(candidates.farEndId, relatedDecision),
+      ),
+    )
     .leftJoin(relatedSource, eq(relatedSource.id, relatedDecision.sourceId))
     .orderBy(asc(candidates.id))
     .limit(pageLimit() + 1);
+  const absorbedFarEnds = await readAbsorbedFarEnds(
+    tx,
+    countries,
+    rows.flatMap(({ farEndId, target }) =>
+      farEndId !== null && target === null ? [farEndId] : [],
+    ),
+  );
+  const repeats = await readAbsorbedFarEndRepeats(tx, {
+    work,
+    citationIds:
+      mentions === "each" || direction === "incoming"
+        ? []
+        : rows.flatMap(({ id, farEndId }) =>
+            farEndId !== null && absorbedFarEnds.has(farEndId) ? [id] : [],
+          ),
+  });
 
   return {
     rows: rows.map(({ fromOpenSource, inReadableCountry, ...row }) => {
+      const holder =
+        row.farEndId === null ? undefined : absorbedFarEnds.get(row.farEndId);
+      const farEnd = holder ?? {
+        target: row.target,
+        fromOpenSource,
+        inReadableCountry,
+      };
+      const relatedId =
+        holder === undefined || row.relatedId === null
+          ? row.relatedId
+          : holder.target.decisionId;
       // A far end that is queued, or in a country not public yet, prints
       // unlinked: neither its id nor its target is handed on. The citing end
       // of an incoming row is the row itself, so that one is hidden instead.
-      const linked = row.relatedId !== null && inReadableCountry;
+      const linked = relatedId !== null && farEnd.inReadableCountry;
       return {
         ...row,
-        relatedId: linked || direction === "incoming" ? row.relatedId : null,
-        target: linked ? row.target : null,
-        visible: fromOpenSource && (direction === "outgoing" || linked),
+        relatedId: linked || direction === "incoming" ? relatedId : null,
+        target: linked ? farEnd.target : null,
+        // Hidden, not dropped: the cursor still advances over the row.
+        visible:
+          farEnd.fromOpenSource &&
+          (direction === "outgoing" || linked) &&
+          !repeats.has(row.id),
       };
     }),
     windowSize,
@@ -224,6 +341,7 @@ export const listOutgoingDecisionCitationRoutes = async ({
   const read = await readWorkCitationRows("outgoing", {
     ...options,
     work: ownTextScope(decisionId),
+    mentions: "each",
   });
   if (!("rows" in read)) {
     return read;
@@ -260,7 +378,10 @@ export const listOutgoingDecisionCitationRoutes = async ({
 export const listOutgoingDecisionCitations = async (
   options: CitationPageOptions,
 ) => {
-  const read = await readWorkCitationRows("outgoing", options);
+  const read = await readWorkCitationRows("outgoing", {
+    ...options,
+    mentions: "once",
+  });
   if (!("rows" in read)) {
     return read;
   }
@@ -279,7 +400,10 @@ export const listOutgoingDecisionCitations = async (
 export const listIncomingDecisionCitations = async (
   options: CitationPageOptions,
 ) => {
-  const read = await readWorkCitationRows("incoming", options);
+  const read = await readWorkCitationRows("incoming", {
+    ...options,
+    mentions: "once",
+  });
   if (!("rows" in read)) {
     return read;
   }

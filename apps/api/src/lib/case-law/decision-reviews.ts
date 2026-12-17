@@ -19,6 +19,16 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import {
+  publishedDecisionAmong,
+  publishedDecisionAt,
+} from "@/api/lib/case-law/decision-id-read";
+import {
+  decisionIdOf,
+  resolvedDecisionIdsOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
+import type { ResolvedDecisionId } from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
 import { readsDecisionReviews } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
@@ -49,7 +59,8 @@ export const decisionReviewStatus = (
 };
 
 type ReadDecisionReviewsWithinOptions = {
-  decisionIds: readonly SafeId<"caseLawDecision">[];
+  /** The decisions the ids opened (`resolveDecisionIds`), never an absorbed row. */
+  decisionIds: readonly ResolvedDecisionId[];
   tx: Pick<CaseLawPublicReadTransaction, "select">;
   countries?: readonly string[];
 };
@@ -135,7 +146,8 @@ export const readDecisionReviewsWithin = async ({
           .leftJoin(
             higher,
             and(
-              eq(higher.id, edges.reviewingDecisionId),
+              isNotNull(higher.id),
+              publishedDecisionAt(edges.reviewingDecisionId, higher),
               inArray(higher.country, [...countries]),
             ),
           )
@@ -149,7 +161,7 @@ export const readDecisionReviewsWithin = async ({
           .leftJoin(
             lower,
             and(
-              eq(lower.id, edges.reviewedDecisionId),
+              publishedDecisionAt(edges.reviewedDecisionId, lower),
               inArray(lower.country, [...countries]),
             ),
           )
@@ -162,7 +174,7 @@ export const readDecisionReviewsWithin = async ({
           )
           .where(
             and(
-              inArray(publishedCaseLawDecisions.id, [...decisionIds]),
+              publishedDecisionAmong(decisionIds),
               inArray(publishedCaseLawDecisions.country, [...countries]),
             ),
           )
@@ -183,7 +195,7 @@ export const readDecisionReviewsWithin = async ({
     }
   >();
   for (const id of decisionIds) {
-    bySubject.set(id, {
+    bySubject.set(decisionIdOf(id), {
       coverage: "not_extracted",
       reviewedBy: [],
       reviews: [],
@@ -247,6 +259,38 @@ export const readDecisionReviews = async ({
   await caseLawDb(
     async (tx) => await readDecisionReviewsWithin({ ...options, tx }),
   );
+
+type ReadDecisionReviewsByIdsOptions = {
+  /** Ids as named, before `resolveDecisionIds`. */
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+  caseLawDb: CaseLawPublicReadDb;
+};
+
+/**
+ * The reviews of the decision each id opens, keyed by the id named. The ids
+ * are resolved and the reviews read in one transaction: one primary-key
+ * probe more than `readDecisionReviews`, for callers holding ids no gate has
+ * resolved.
+ */
+export const readDecisionReviewsByIds = async ({
+  decisionIds,
+  caseLawDb,
+}: ReadDecisionReviewsByIdsOptions): Promise<
+  Map<SafeId<"caseLawDecision">, DecisionReviews>
+> =>
+  await caseLawDb(async (tx) => {
+    const resolutions = await resolveDecisionIds(tx, decisionIds);
+    const reviews = await readDecisionReviewsWithin({
+      decisionIds: resolvedDecisionIdsOf(resolutions),
+      tx,
+    });
+    return new Map(
+      [...resolutions.values()].flatMap(({ requestedId, decisionId }) => {
+        const found = reviews.get(decisionIdOf(decisionId));
+        return found === undefined ? [] : [[requestedId, found] as const];
+      }),
+    );
+  });
 
 export const requireDecisionReviews = (
   reviews: ReadonlyMap<SafeId<"caseLawDecision">, DecisionReviews>,

@@ -66,6 +66,7 @@ import {
   onlineStepLifecycle,
 } from "./online-step-lifecycle";
 import type { OnlineScope, OnlineStepKind } from "./online-step-lifecycle";
+import { isPendingRowRepair } from "./pending-row-backfill";
 
 // Catalog work keeps a short lock budget; every statement that locks a table
 // runs through the gate in `online-ddl.ts`, which lifts it and watches the
@@ -516,6 +517,26 @@ export type PendingOnlineUnitUnread = {
   code: string | null;
 };
 
+/**
+ * Why an index cannot serve a read. A build under way, like one that
+ * stopped, shows as `not_ready` until its first scan ends and as `invalid`
+ * until its rows are validated.
+ */
+export type UnreadyIndexState = "missing" | "not_ready" | "invalid";
+
+/**
+ * A pending repair whose walk reads its pages through an index that cannot
+ * serve them, whoever builds that index: neither its rows nor its completion
+ * were read, since either read would go over the table instead. The drain
+ * sets it aside for the rest of the run and names it when it fails.
+ */
+export type PendingOnlineUnitIndexUnready = {
+  type: "index_unready";
+  reason: string;
+  index: string;
+  state: UnreadyIndexState;
+};
+
 /** The operator-resolved stop `error` is, if it is one. */
 const pendingUnitBlockOf = (
   error: unknown,
@@ -566,7 +587,8 @@ export type PendingOnlineUnitOutcome =
    * The first pending unit, walked once. `deferred` resumes on a later call;
    * `held` is a repair stopped at a durable checkpoint by its health verdict;
    * `blocked` is a repair stopped until an operator corrects its rows;
-   * `unread` is a pending repair whose completion could not be read.
+   * `unread` is a pending repair whose completion could not be read;
+   * `index_unready` is one whose walk's index cannot serve it.
    * `proven` holds the repairs before it that this call read complete.
    */
   | {
@@ -576,7 +598,8 @@ export type PendingOnlineUnitOutcome =
         | OnlineMigrationOutcome
         | PendingOnlineUnitHeld
         | PendingOnlineUnitBlocked
-        | PendingOnlineUnitUnread;
+        | PendingOnlineUnitUnread
+        | PendingOnlineUnitIndexUnready;
       proven: readonly string[];
     };
 
@@ -762,6 +785,9 @@ export const runSelectedOnlineMaintenance = async (
  * so a migrate run polling for the lock takes it. Validation stops at the
  * first unfinished unit, and units come in the phase's order (indexes,
  * cutovers, retirements, repairs), so an index a repair walks is built first.
+ * An index whose entry is not pending is another run's to build: a repair
+ * whose walk finds its index missing, not ready or invalid is not read or
+ * walked, and is returned as `index_unready`.
  *
  * The gate leaves index-build settings on the session, so the pool should
  * hand out a session of its own per call, as the drain does.
@@ -862,6 +888,9 @@ export const runNextPendingOnlineUnit = async (
         return { type: "idle", proven };
       }
       const { step, probe } = first;
+      if (probe?.type === "index_unready") {
+        return { type: "ran", step, outcome: probe, proven };
+      }
       if (probe?.type === "deferred") {
         return {
           type: "unread",
@@ -1310,10 +1339,55 @@ const validateOnlineCatalog = async (
   }
 };
 
+/** The index `repair` walks, when it walks one that cannot serve it. */
+const readUnreadyWalkIndex = async (
+  connection: OnlineMigrationConnection,
+  repair: OnlineRepair,
+): Promise<PendingOnlineUnitIndexUnready | undefined> => {
+  if (!isPendingRowRepair(repair)) {
+    return undefined;
+  }
+  const { pageIndex, tableName } = repair.pendingRowWalk;
+  if (pageIndex === null) {
+    return undefined;
+  }
+  const state = unreadyIndexStateOf(
+    await readIndexState(connection, { name: pageIndex, tableName }),
+  );
+  return state === undefined
+    ? undefined
+    : {
+        type: "index_unready",
+        reason: `Online repair ${repair.name} walks index ${pageIndex}, which is ${UNREADY_INDEX_REASON[state]}`,
+        index: pageIndex,
+        state,
+      };
+};
+
+const UNREADY_INDEX_REASON = {
+  missing: "missing",
+  not_ready: "not ready: its build has not finished its first scan",
+  invalid: "not valid: its build has not finished validating it",
+} as const satisfies Record<UnreadyIndexState, string>;
+
+const unreadyIndexStateOf = (
+  state: OnlineIndexState,
+): UnreadyIndexState | undefined => {
+  if (state.type === "missing") {
+    return "missing";
+  }
+  if (!state.isReady) {
+    return "not_ready";
+  }
+  return state.isValid ? undefined : "invalid";
+};
+
 /**
  * The first repair in scope whose completion does not hold, with the probe
  * that read it, in the phase's order. A probe the online gate defers stops the
- * search there. Each repair read complete on the way is added to `proven`.
+ * search there, and so does a repair whose walk's index cannot serve it,
+ * before its completion is read. Each repair read complete on the way is
+ * added to `proven`.
  */
 const readFirstPendingRepair = async ({
   connection,
@@ -1332,15 +1406,21 @@ const readFirstPendingRepair = async ({
   proven: string[];
   offset?: number;
 }): Promise<
-  { step: PendingOnlineMigrationStep; probe: RepairProbe } | undefined
+  | {
+      step: PendingOnlineMigrationStep;
+      probe: RepairProbe | PendingOnlineUnitIndexUnready;
+    }
+  | undefined
 > => {
   const repair = repairs.at(offset);
   if (!repair) {
     return undefined;
   }
   if (inScope("repair", repair.name)) {
-    const probe = await probeRepair({ connection, repair, gate, log });
-    if (probe.type === "deferred" || probe.completion.type !== "complete") {
+    const probe =
+      (await readUnreadyWalkIndex(connection, repair)) ??
+      (await probeRepair({ connection, repair, gate, log }));
+    if (probe.type !== "read" || probe.completion.type !== "complete") {
       return {
         step: {
           kind: "repair",

@@ -823,6 +823,16 @@ export const accessPathViolations = (
     ) {
       violations.push(`${scan.position}: Seq Scan on ${scan.relation}`);
     }
+    // The right index read from end to end is still a walk, not a lookup.
+    if (
+      scanClass === "point" &&
+      scan.index !== null &&
+      scan.indexCond === null
+    ) {
+      violations.push(
+        `${scan.position}: point read walks ${scan.index} with no index condition`,
+      );
+    }
     if (scan.filter !== null) {
       const filter = withoutAuthorizationSubplans(scan);
       if (hasOrSubplan(filter)) {

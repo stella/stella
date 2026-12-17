@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as v from "valibot";
 
@@ -22,6 +22,7 @@ import {
 } from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import {
   decisionTextShownSql,
   whileDecisionTextShownSql,
@@ -34,6 +35,7 @@ import {
   readAdmittedCaseLawSizedAst,
   readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
+import { publishedRowIds } from "@/api/lib/case-law/public-subject";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import {
   caseLawNoteCallProjectionChanges,
@@ -522,10 +524,11 @@ export const readCorpusNoteCallRefreshCandidates = async (
                   ? undefined
                   : eq(caseLawSources.adapterKey, selection.source),
               )
-            : inArray(
-                decisions.id,
-                selection.candidates.map(({ decisionId }) =>
-                  brandPersistedCaseLawDecisionId(decisionId),
+            : publishedDecisionAmong(
+                publishedRowIds(
+                  selection.candidates.map(({ decisionId }) =>
+                    brandPersistedCaseLawDecisionId(decisionId),
+                  ),
                 ),
               ),
         ),

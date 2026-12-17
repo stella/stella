@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { CITATIONS_NOT_COUNTED } from "@stll/api-contract/case-law-decision-summary";
+
 import type {
   CitationDirection,
   decisionCitationSummaryOptions,
@@ -134,12 +136,16 @@ export const totalCitations = (counts: CitationTreatmentCounts): number =>
   );
 
 /**
- * Whether any later decision cites this one. A capped count is a lower bound
- * that already passed zero. Everything that speaks of later citing decisions
- * (the citation strip, the later-treatment note) asks this one question.
+ * Whether any later decision cites this one: by its stored count, or by the
+ * split, which may know of a citation the count has yet to take in. A capped
+ * split is a lower bound that already passed zero. Everything that speaks of
+ * later citing decisions (the citation strip, the later-treatment note) asks
+ * this one question.
  */
 export const hasIncomingCitations = (
   summary: DecisionCitationSummary,
 ): boolean =>
+  (summary.incomingCount !== CITATIONS_NOT_COUNTED &&
+    summary.incomingCount > 0) ||
   totalCitations(summary.incoming) > 0 ||
   citationSummaryIsCapped(summary, "incoming");

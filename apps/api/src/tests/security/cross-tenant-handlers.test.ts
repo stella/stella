@@ -122,7 +122,7 @@ import deleteBrowserSiteNote from "@/api/handlers/chat/browser-site-notes/delete
 import listBrowserSiteNotes from "@/api/handlers/chat/browser-site-notes/list";
 import deleteBrowserSiteNotesSite from "@/api/handlers/chat/browser-site-notes/sites/delete";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
-import getDecisionChatThread from "@/api/handlers/chat/decision-threads/get";
+import { createGetDecisionChatThread } from "@/api/handlers/chat/decision-threads/get";
 import exportChatMessage from "@/api/handlers/chat/export/create";
 import forkChatThread from "@/api/handlers/chat/fork/create";
 import readSuggestedChatPrompts from "@/api/handlers/chat/get-suggested-prompts";
@@ -354,7 +354,10 @@ import {
   driverScopedDb,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
-import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
+import {
+  createTestSavedAddressesReader,
+  createTestWithdrawalCopyReader,
+} from "@/api/tests/helpers/withdrawn-copy-reader";
 import { createRlsDesktopCredentials } from "@/api/tests/security/rls-desktop-credentials";
 import {
   createTestIds,
@@ -372,8 +375,18 @@ setDefaultTimeout(120_000);
 const testState = createTestState({ file: import.meta.path, config: env });
 
 const readCopies = createTestWithdrawalCopyReader(() => testDb);
-const listReaderAnnotations = createListReaderAnnotations({ readCopies });
-const listReaderAnswers = createListReaderAnswers({ readCopies });
+const readSavedAddresses = createTestSavedAddressesReader(() => testDb);
+const listReaderAnnotations = createListReaderAnnotations({
+  readCopies,
+  readDecisionAddresses: readSavedAddresses,
+});
+const listReaderAnswers = createListReaderAnswers({
+  readCopies,
+  readSavedAddresses,
+});
+const getDecisionChatThread = createGetDecisionChatThread({
+  readSavedAddresses,
+});
 const lookupResearchAnswers = createLookupResearchAnswers({ readCopies });
 
 beforeEach(() => {

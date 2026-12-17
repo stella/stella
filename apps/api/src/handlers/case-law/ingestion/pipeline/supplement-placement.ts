@@ -32,6 +32,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { absorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import type { DecisionAbsorptionFullError } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import {
   lockSupplementTarget,
   selectRulingsUnder,
@@ -53,6 +54,10 @@ import {
   RAW_SOURCE_FAMILY,
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { RawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import {
+  readTakenDownDecisionsTx,
+  readWithholdingJudgmentTx,
+} from "@/api/lib/legal-search/withdrawal-hold-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -110,9 +115,12 @@ type PlaceSupplementOptions = {
 
 /**
  * Store the supplement under its docket's lock and choose the judgment it
- * joins: the one holding it already, unless a correction moved it off, or
- * the one ruling it now names. A supplement whose own row is erased, or
- * whose judgment is redacted, is dropped here.
+ * joins: the one its own row is withheld with, whatever the docket holds now,
+ * since no placement ends a withholding (`withheldByTakedownSql`); else the
+ * one holding it already, unless a correction moved it off, or the one
+ * ruling it now names. A ruling is redacted when it, or a decision it went
+ * into, is taken down. A supplement whose own row is erased, or whose
+ * judgment is redacted, is dropped here.
  */
 export const placeSupplementTx = async (
   tx: Transaction,
@@ -195,9 +203,23 @@ export const placeSupplementTx = async (
     outcome.status === "ownership-lost"
       ? panic("Supplement upsert lost its locked row")
       : (outcome.row.at(0) ?? panic("Supplement upsert has no accepted row"));
-  const rulings = await selectRulingsUnder(tx, {
+  const docket = await selectRulingsUnder(tx, {
     key,
     decisionTypes: supplement.target.decisionTypes,
+  });
+  // A ruling absorbed into a decision taken down carries no mark of its own.
+  const takenDown = await readTakenDownDecisionsTx(
+    tx,
+    docket.map(({ id }) => id),
+  );
+  const rulings = docket.map((ruling) => ({
+    ...ruling,
+    redacted: takenDown.has(ruling.id),
+  }));
+  const withheldWith = await readWithholdingJudgmentTx(tx, {
+    type: "publisher",
+    sourceId,
+    sourceDocumentId,
   });
   const selection = selectSupplementJudgment({
     target: supplement.target,
@@ -212,10 +234,14 @@ export const placeSupplementTx = async (
       ? undefined
       : rulings.find(({ id }) => id === row.decisionId);
   const leavesHolder =
+    withheldWith === undefined &&
     row.decisionId !== null &&
     (holder === undefined ||
       !supplementCanJoin({ target: supplement.target, candidate: holder }));
   const judgment = ((): SupplementJudgmentRow | null => {
+    if (withheldWith !== undefined) {
+      return { id: withheldWith, redacted: true };
+    }
     if (leavesHolder) {
       return null;
     }
@@ -563,7 +589,10 @@ export const keepSupplementStandalone = async (
 /**
  * Take the supplement's standalone row, if any, out of the corpus behind
  * its judgment, then report `disposition`. A row left standing holds the
- * cursor: reporting the placement done would leave a second public copy.
+ * cursor: reporting the placement done would leave a second public copy. A
+ * judgment that takes no more rows fails the placement instead, since reading
+ * the page again would find it as full: the failure is recorded under its own
+ * tag and the cursor moves on.
  */
 export const absorbSupplementIntoJudgment = async (
   {
@@ -576,7 +605,7 @@ export const absorbSupplementIntoJudgment = async (
   }: SupplementPlacement,
   judgmentId: SafeId<"caseLawDecision">,
   disposition: SupplementDisposition,
-): Promise<ProcessSupplementResult> => {
+): Promise<Result<ProcessSupplementResult, DecisionAbsorptionFullError>> => {
   const outcome = await absorbComposedSupplementRows({
     scopedDb,
     sourceId,
@@ -587,12 +616,17 @@ export const absorbSupplementIntoJudgment = async (
   });
   switch (outcome.type) {
     case "absorbed":
-      return { status: PROCESS_DECISION_STATUS.COMPLETE, disposition };
+      return Result.ok({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        disposition,
+      });
     case "incomplete":
-      return {
+      return Result.ok({
         status: PROCESS_DECISION_STATUS.RETRYABLE,
         reason: SUPPLEMENT_RETRY_REASON.ABSORB,
-      };
+      });
+    case "refused":
+      return Result.err(outcome.error);
     default: {
       outcome satisfies never;
       return panic(`Unhandled absorption: ${JSON.stringify(outcome)}`);

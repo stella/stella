@@ -1913,6 +1913,12 @@ const SEEDS = {
       },
     },
   ),
+  case_law_withdrawal_holds_state_values: noRowSeed(
+    "case_law_withdrawal_holds",
+    "case_law_withdrawal_holds_state_values",
+    `INSERT INTO case_law_withdrawal_holds (id, decision_id, source_id, since, owner_kind, owner_decision_id, state, next_attempt_at, last_error) VALUES ('${ID_3}', '${ID_2}', '${ID}', now(), 'absorption', '${ID_2}', 'refused', now(), 'DecisionAbsorptionFullError')`,
+    { ingestion: true },
+  ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",
@@ -2294,6 +2300,43 @@ const SEEDS = {
           await exec(client, [
             `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'CZE', 'cs'), ('${ID_2}', '${ID_3}', '2', 'Court', 'CZE', 'cs'), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'CZE', 'cs')`,
             `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id) VALUES ('${ID}', '${ENTITY_ID}'), ('${ID_2}', '${ENTITY_ID}')`,
+          ]);
+        },
+      );
+    },
+    writerLock: { id: ID, table: "case_law_decisions" },
+  },
+  "case-law-absorbed-counts": {
+    kind: "row-work",
+    ...repairedWhen(
+      "case-law-absorbed-counts",
+      `SELECT NOT (buckets @> '[{"kind":"pending-text"}]'::jsonb) AS repaired FROM case_law_population_projections WHERE decision_id = $1`,
+    ),
+    seed: async (client) => {
+      // An upgraded database: no pass recorded yet, and two textless
+      // listing-only decisions absorbed into a third before the absorbed
+      // counts, each still projected into the pending-text bucket as the
+      // earlier bucket function projected it.
+      const absorbed = (sourceDocumentId: string) =>
+        `'${JSON.stringify({
+          _stellaPartialObservation: { isListingOnly: true },
+          _stellaAbsorbedInto: {
+            decisionId: ENTITY_ID,
+            kind: "reasons",
+            sourceDocumentId,
+          },
+        })}'::jsonb`;
+      await exec(client, [
+        "DELETE FROM public.database_backfill_states WHERE name = 'case-law-absorbed-counts-observed'",
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID_3}', 'absorbed-counts-source', 'Source')`,
+      ]);
+      await withoutFixtureGuards(
+        client,
+        ["case_law_decisions", "case_law_population_projections"],
+        async () => {
+          await exec(client, [
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, metadata) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'POL', 'pl', ${absorbed("reasons-1")}), ('${ID_2}', '${ID_3}', '2', 'Court', 'POL', 'pl', ${absorbed("reasons-2")}), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'POL', 'pl', '{}'::jsonb)`,
+            `INSERT INTO case_law_population_projections (decision_id, source_id, country, buckets, court, created_at, updated_at, publication) VALUES ('${ID}', '${ID_3}', 'POL', '[{"kind":"pending-text","value":""}]'::jsonb, 'Court', now(), now(), 'unpublished'), ('${ID_2}', '${ID_3}', 'POL', '[{"kind":"pending-text","value":""}]'::jsonb, 'Court', now(), now(), 'unpublished')`,
           ]);
         },
       );

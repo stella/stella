@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 export default {
   id: "indexes-case-law-decisions-absorbed-into-idx",
   introducedBy: "20261215095247_case_law_decisions_absorbed_into_index",
-  lifecycle: "pending",
+  lifecycle: "finalized",
   type: "indexes",
   // The rows absorbed into a decision: few rows carry the record.
   values: [

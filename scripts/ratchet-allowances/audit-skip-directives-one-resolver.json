@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "A withdrawal that keeps its document is recorded by its caller in case_law_index_jobs in the same transaction, and the search index write rebuilds derived state as index maintenance; neither is a user's write of organization data."
+}

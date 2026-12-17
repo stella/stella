@@ -17,6 +17,7 @@ import { REWRITTEN_MIGRATION_INDEXES } from "../lib/db/migration-history";
 import { PG_ERROR } from "../lib/pg-error";
 import { ACCOUNT_AUDIT_CONSTRAINT_VALIDATION } from "./account-audit-constraint-validation";
 import { BackfillHeldError } from "./backfill-runtime";
+import { CASE_LAW_ABSORBED_COUNTS_REPAIR } from "./case-law-absorbed-counts-repair";
 import {
   CASE_LAW_IDENTIFIER_RETRY_CONSTRAINT_VALIDATION,
   CASE_LAW_IDENTIFIER_RETRY_CONSTRAINTS,
@@ -26,6 +27,7 @@ import {
   CASE_LAW_SITEMAP_RANGE_ENROLLMENT,
 } from "./case-law-sitemap-packing-enrollment";
 import { CASE_LAW_UOHS_INSTANCE_BACKFILL } from "./case-law-uohs-instance-backfill";
+import { CITATION_IDENTIFIER_MATCH_KEY_BACKFILL } from "./citation-identifier-match-key-backfill";
 import {
   CLIENT_INVOICE_TENANT_KEY,
   INVOICE_TENANT_KEY,
@@ -1859,6 +1861,139 @@ describe("online migrations", () => {
       expect(laterRepaired).toBe(true);
     });
 
+    /** `repair`, counting its reads and walks; complete once walked. */
+    const observed = (repair: OnlineRepair) => {
+      const calls = { reads: 0, walks: 0 };
+      const counting = {
+        ...repair,
+        readCompletion: async () => {
+          calls.reads += 1;
+          return await Promise.resolve(
+            calls.walks === 0
+              ? ({ type: "incomplete", reason: "fixture rows" } as const)
+              : ({ type: "complete" } as const),
+          );
+        },
+        repair: async () => {
+          calls.walks += 1;
+          return await Promise.resolve({ type: "complete" } as const);
+        },
+      } satisfies OnlineRepair;
+      return { calls, counting };
+    };
+    const runRepairs = async (
+      harness: ReturnType<typeof createHarness>,
+      repairs: readonly OnlineRepair[],
+      skip: ReadonlySet<string> = new Set(),
+    ) =>
+      await runNextPendingOnlineUnit(harness.pool, {
+        indexGate: healthyIndexGate,
+        timing: { clock: () => 0, emit: () => undefined },
+        repairs,
+        reserveObserver: reserveHealthyObserver,
+        log: () => undefined,
+        skip,
+      });
+
+    const absorbedIndex =
+      CASE_LAW_ABSORBED_COUNTS_REPAIR.pendingRowWalk.pageIndex ?? "";
+    for (const { state, read } of [
+      { state: "missing", read: undefined },
+      // A build under way, and one that stopped, in its two catalog states.
+      { state: "not_ready", read: { isReady: false, isValid: false } },
+      { state: "invalid", read: { isReady: true, isValid: false } },
+    ] as const) {
+      test(`neither reads nor walks a repair whose index is ${state}, and reaches the units after it`, async () => {
+        // The index is not the runner's to build, so it cannot be waited for.
+        expect(onlineStepLifecycle("index", absorbedIndex)).toBe(
+          ONLINE_SCOPE.finalized,
+        );
+        const [skillKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+        if (skillKey === undefined) {
+          throw new TypeError("Expected a library item key repair");
+        }
+        const absorbed = observed(CASE_LAW_ABSORBED_COUNTS_REPAIR);
+        const later = observed(skillKey);
+        const repairs = [absorbed.counting, later.counting];
+        const harness = createHarness({
+          indexStates: { [absorbedIndex]: [read] },
+        });
+        const step = {
+          kind: "repair",
+          name: CASE_LAW_ABSORBED_COUNTS_REPAIR.name,
+          introducedBy: CASE_LAW_ABSORBED_COUNTS_REPAIR.introducedBy,
+        } as const;
+        expect(await runRepairs(harness, repairs)).toEqual({
+          type: "ran",
+          step,
+          outcome: {
+            type: "index_unready",
+            reason: expect.stringContaining(absorbedIndex),
+            index: absorbedIndex,
+            state,
+          },
+          proven: [],
+        });
+        expect(absorbed.calls).toEqual({ reads: 0, walks: 0 });
+        expect(builds(harness.statements)).toEqual([]);
+        expect(harness.statements).toContain(RESTORED_SESSION_TIMEOUT);
+
+        expect(
+          await runRepairs(
+            harness,
+            repairs,
+            new Set([pendingOnlineUnitKey(step)]),
+          ),
+        ).toMatchObject({
+          type: "ran",
+          step: { kind: "repair", name: skillKey.name },
+          outcome: { type: "complete" },
+        });
+        expect(absorbed.calls).toEqual({ reads: 0, walks: 0 });
+
+        // Once the index is ready the repair is read and walked.
+        expect(await runRepairs(createHarness(), repairs)).toMatchObject({
+          type: "ran",
+          step,
+          outcome: { type: "complete" },
+        });
+        expect(absorbed.calls.walks).toBe(1);
+      });
+    }
+
+    test("builds the pending index a repair walks before it reads the repair, and walks nothing while it is set aside", async () => {
+      const repair = CITATION_IDENTIFIER_MATCH_KEY_BACKFILL;
+      const index = repair.pendingRowWalk.pageIndex ?? "";
+      expect(onlineStepLifecycle("index", index)).toBe(ONLINE_SCOPE.pending);
+      const { calls, counting } = observed(repair);
+      const setAside = createHarness({ missingIndexes: [index] });
+      expect(
+        await runRepairs(
+          setAside,
+          [counting],
+          new Set([pendingOnlineUnitKey({ kind: "index", name: index })]),
+        ),
+      ).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: repair.name },
+        outcome: { type: "index_unready", index, state: "missing" },
+      });
+
+      const harness = createHarness({ missingIndexes: [index] });
+      expect(await runRepairs(harness, [counting])).toMatchObject({
+        type: "ran",
+        step: { kind: "index", name: index },
+        outcome: { type: "complete" },
+      });
+      expect(calls).toEqual({ reads: 0, walks: 0 });
+      expect(await runRepairs(harness, [counting])).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: repair.name },
+        outcome: { type: "complete" },
+      });
+      expect(calls.walks).toBe(1);
+    });
+
     test("leaves a missing finalized index to migrate", async () => {
       if (!finalizedIndex) {
         throw new TypeError("Expected a finalized index");
@@ -1915,6 +2050,92 @@ describe("online migrations", () => {
       expect(step.retriesSpent, step.name).toBe(0);
       expect(step.outcome, step.name).toBe("complete");
     }
+  });
+
+  test("a migrate run builds the index a repair walks before it reads or walks the repair", async () => {
+    const index =
+      CASE_LAW_ABSORBED_COUNTS_REPAIR.pendingRowWalk.pageIndex ?? "";
+    const harness = createHarness({ missingIndexes: [index] });
+    const walked = "fixture repair walked";
+    const read = "fixture repair read";
+    const isWalked = () => harness.statements.includes(walked);
+    const repair = {
+      ...CASE_LAW_ABSORBED_COUNTS_REPAIR,
+      readCompletion: async () => {
+        harness.statements.push(read);
+        return await Promise.resolve(
+          isWalked()
+            ? ({ type: "complete" } as const)
+            : ({ type: "incomplete", reason: "fixture rows" } as const),
+        );
+      },
+      repair: async () => {
+        harness.statements.push(walked);
+        return await Promise.resolve({ type: "complete" } as const);
+      },
+    } satisfies OnlineRepair;
+    expect(
+      await runOnlineMigrations(harness.pool, { repairs: [repair] }),
+    ).toMatchObject({ type: "complete" });
+    const built = indexOfStatement(
+      harness.statements,
+      `INDEX CONCURRENTLY "${index}"`,
+    );
+    expect(built).toBeGreaterThanOrEqual(0);
+    expect(indexOfStatement(harness.statements, read)).toBeGreaterThan(built);
+    expect(indexOfStatement(harness.statements, walked)).toBeGreaterThan(built);
+
+    // A build the gate defers ends the run: the repair is not reached.
+    const deferred = createHarness({
+      indexStates: { [index]: [undefined, undefined] },
+    });
+    let reached = false;
+    const outcome = await runOnlineMigrations(deferred.pool, {
+      repairs: [
+        {
+          ...repair,
+          readCompletion: async () => {
+            reached = true;
+            return await Promise.resolve({ type: "complete" } as const);
+          },
+        },
+      ],
+      indexGate: {
+        ...healthyIndexGate,
+        ebs: {
+          type: "reader",
+          read: async () => ({
+            indicator: "ebs_balance",
+            kind: "unknown",
+            value: null,
+            threshold: 70,
+            observedAt: null,
+            reason: "Injected unavailable metric",
+          }),
+        },
+      },
+    });
+    expect(outcome.type).toBe("deferred");
+    expect(reached).toBe(false);
+  });
+
+  // `migrate --online=finalized` leaves pending entries unbuilt, so a
+  // finalized repair that walked a pending entry's index would run without it.
+  test("no finalized repair walks the index of a pending entry", () => {
+    const walks = ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair);
+    expect(walks.length).toBeGreaterThan(0);
+    const managed = new Set(ONLINE_MIGRATION_INDEXES.map(({ name }) => name));
+    expect(
+      walks
+        .filter(
+          ({ name, pendingRowWalk: { pageIndex } }) =>
+            onlineStepLifecycle("repair", name) === ONLINE_SCOPE.finalized &&
+            pageIndex !== null &&
+            managed.has(pageIndex) &&
+            onlineStepLifecycle("index", pageIndex) === ONLINE_SCOPE.pending,
+        )
+        .map(({ name }) => name),
+    ).toEqual([]);
   });
 
   test("a deferred index is the last step reported, as deferred", async () => {
@@ -3718,6 +3939,12 @@ const createHarness = ({
       return { ...index, name: legacyName };
     },
   );
+  const unmanagedWalkIndexes = new Set(
+    ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).flatMap(
+      ({ pendingRowWalk: { pageIndex } }) =>
+        pageIndex === null ? [] : [pageIndex],
+    ),
+  );
   const managedIndexes = [
     ...retiredIndexDefinitions,
     ...onlineIndexes,
@@ -3790,7 +4017,20 @@ const createHarness = ({
     }
     const index = managedIndexes.find(({ name }) => name === indexName);
     if (!index) {
-      throw new TypeError("Expected managed index name");
+      // A repair's walk may read through a primary key or an index the
+      // migrations build, neither of which the online phase manages.
+      if (!unmanagedWalkIndexes.has(indexName)) {
+        throw new TypeError("Expected managed index name");
+      }
+      return [
+        {
+          definition: `CREATE INDEX ${indexName} ON public.${String(params.at(2))} USING btree (id)`,
+          isReady: true,
+          isUnique: false,
+          isValid: true,
+          name: indexName,
+        },
+      ];
     }
     if (pendingIndexes.has(indexName)) {
       return [];

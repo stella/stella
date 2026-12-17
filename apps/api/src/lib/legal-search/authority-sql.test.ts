@@ -567,7 +567,7 @@ test("an unseeded registry renders ranking SQL Postgres accepts", async () => {
 // the set is asserted rather than trusted: `blendedRankSql` present, and no
 // weight multiplied straight into an authority expression.
 const RANKING_SQL_PATHS = {
-  "../../handlers/case-law/decisions/search.ts": "cb.authority",
+  "../../handlers/case-law/decisions/search.ts": "d.citation_authority",
   "../../handlers/legislation/search.ts": "d.citation_authority",
   "./pg-fts-legal-provider.ts": "d.citation_authority",
 } as const satisfies Record<string, string>;

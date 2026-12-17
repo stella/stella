@@ -78,7 +78,12 @@ import {
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
 import {
+  DECISION_ABSORBED_ROWS_MAX,
+  decisionAbsorbedIntoSql,
+} from "@/api/lib/case-law/decision-absorption";
+import {
   canonicalWorkCitationSql,
+  DECISION_WORK_MANIFESTATIONS_MAX,
   decisionWorkIdArraySql,
   workAnchoredCitationsSql,
 } from "@/api/lib/case-law/decision-work";
@@ -99,6 +104,26 @@ import { isRecord } from "@/api/lib/type-guards";
 type CitationAuthorityTx = {
   execute: (query: SQL) => Promise<unknown>;
 };
+
+/**
+ * The rows absorbed into any of `versionIds` (a `uuid[]` expression), as a
+ * `uuid[]`. An absorbed row keeps its id, so citations that still name it
+ * are citations of the work it went into, as `readDecisionWork` counts them
+ * for the reader. It seeks `case_law_decisions_absorbed_into_idx` once per
+ * version and takes only rows the corpus does not publish, which an
+ * absorbed row never is.
+ */
+const absorbedIntoArraySql = (versionIds: SQL): SQL => sql`ARRAY(
+  SELECT absorbed.id
+    FROM case_law_decisions absorbed
+   WHERE ${decisionAbsorbedIntoSql(sql`absorbed.metadata`)} = ANY(${versionIds}::text[])
+     AND NOT EXISTS (
+       SELECT 1 FROM case_law_published_decisions published
+        WHERE published.id = absorbed.id
+     )
+   ORDER BY absorbed.id
+   LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX * DECISION_ABSORBED_ROWS_MAX}
+)`;
 
 const SECONDS_PER_YEAR = 365.25 * 86_400;
 
@@ -313,10 +338,22 @@ const authorityValuesSql = (
   });
   return sql`
     batch AS (${batch}),
-    batch_work AS (
+    batch_versions AS (
       SELECT b.id AS decision_id,
-             ${decisionWorkIdArraySql(sql`b.id`)} AS work_ids
+             ${decisionWorkIdArraySql(sql`b.id`)} AS version_ids
         FROM batch b
+    ),
+    batch_absorbed AS (
+      SELECT bv.decision_id,
+             bv.version_ids,
+             ${absorbedIntoArraySql(sql`bv.version_ids`)} AS absorbed_ids
+        FROM batch_versions bv
+    ),
+    batch_work AS (
+      SELECT ba.decision_id,
+             ba.version_ids || ba.absorbed_ids AS work_ids,
+             ba.absorbed_ids
+        FROM batch_absorbed ba
     ),
     agg AS (
       SELECT bw.decision_id,
@@ -348,10 +385,11 @@ const authorityValuesSql = (
            WHERE anchored.kind = 'precedent'
              -- Each citation of the work once, whichever version of the
              -- citing judgment printed it and whichever version of this
-             -- one the resolver chose for its language.
+             -- one, or row absorbed into it, the citation names.
              AND ${canonicalWorkCitationSql({
                direction: "incoming",
                workIds: sql`bw.work_ids`,
+               absorbedIds: sql`bw.absorbed_ids`,
                row: {
                  citingDecisionId: sql`anchored.citing_decision_id`,
                  citedDecisionId: sql`anchored.cited_decision_id`,

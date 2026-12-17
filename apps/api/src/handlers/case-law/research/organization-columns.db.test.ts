@@ -38,7 +38,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readDecisionTextStates } from "@/api/lib/case-law/decision-text-availability";
+import { readPublishedDecisionTextStates } from "@/api/lib/case-law/published-decision-text-states";
 import { queueResearchAnswerCells } from "@/api/lib/case-law/research-answer-queue";
 import type { ResearchAnswerClaim } from "@/api/lib/case-law/research-answer-queue";
 import { runResearchAnswers } from "@/api/lib/case-law/research-answer-runner";
@@ -87,9 +87,7 @@ const testCaseLawReader = createTestCaseLawReader(() => testDb);
 const lookupResearchAnswers = createLookupResearchAnswers({
   readCopies: createTestWithdrawalCopyReader(() => testDb),
   readTextStates: async (decisionIds) =>
-    await testCaseLawReader(
-      async (tx) => await readDecisionTextStates(tx, decisionIds),
-    ),
+    await readPublishedDecisionTextStates(decisionIds, testCaseLawReader),
 });
 
 const noopAuditRecorder: AuditRecorder = async () => undefined;

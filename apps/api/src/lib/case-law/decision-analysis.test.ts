@@ -4,10 +4,11 @@ import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { readDecisionAnalysis } from "@/api/lib/case-law/decision-analysis";
+import { resolvedDecisionIdForTesting } from "@/api/lib/case-law/public-subject";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-const DECISION_ID = toSafeId<"caseLawDecision">(
-  "11111111-1111-4111-8111-111111111111",
+const DECISION_ID = resolvedDecisionIdForTesting(
+  toSafeId<"caseLawDecision">("11111111-1111-4111-8111-111111111111"),
 );
 
 describe("readDecisionAnalysis", () => {

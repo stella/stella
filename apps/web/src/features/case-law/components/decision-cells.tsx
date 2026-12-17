@@ -11,6 +11,7 @@ import {
   createCaseLawDecisionRouteParams,
   normalizeCaseLawLanguageSegment,
 } from "@stll/api-contract/case-law-decision-route";
+import type { StoredCitationCount } from "@stll/api-contract/case-law-decision-summary";
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import {
   DECISION_HEADNOTE_KEYWORDS,
@@ -59,6 +60,7 @@ import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import type { PublicDecisionLanguageAlternate } from "@/features/case-law/public-decision";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
+import { useCitationCount } from "@/features/case-law/use-citation-count";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -108,7 +110,7 @@ export type Decision = {
   /** The publisher's one-line summary, when the source carries one. */
   headnote: DecisionHeadnotePreview;
   /** Decisions in the corpus that cite this one. */
-  citationCount: number;
+  citationCount: StoredCitationCount;
 };
 
 type IntlFormatter = ReturnType<typeof useFormatter>;
@@ -908,12 +910,12 @@ export const HeadnoteCell = ({
 );
 
 export const CitedByCell = ({ decision }: { decision: Decision }) => {
-  const format = useFormatter();
+  const citationCount = useCitationCount();
   return (
     <span className="tabular-nums">
-      {decision.citationCount > 0
-        ? format.number(decision.citationCount)
-        : EMPTY_VALUE}
+      {decision.citationCount === 0
+        ? EMPTY_VALUE
+        : citationCount.figure(decision.citationCount)}
     </span>
   );
 };

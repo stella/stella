@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { CITATIONS_NOT_COUNTED } from "@stll/api-contract/case-law-decision-summary";
 import type { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import {
@@ -52,6 +53,7 @@ import {
 } from "@/api/lib/case-law/provision-filter";
 import {
   type AgentCaseLawSearchWarning,
+  citationsNotCountedWarning,
   manyRequiredTermsWarning,
   partialMatchesUnreadWarning,
   partialMatchesWarning,
@@ -755,7 +757,10 @@ const caseLawSearchResult = ({
     }),
     ...projectDecisionReference(hit),
     citationAuthority: hit.citationAuthority,
-    citationCount: hit.citationCount,
+    // A number in every released surface; `caseLawSearchResults` says which
+    // 0 stands for no count.
+    citationCount:
+      hit.citationCount === CITATIONS_NOT_COUNTED ? 0 : hit.citationCount,
     country: hit.country,
     ...projectCaseLawCourt(hit),
     decisionDate: hit.decisionDate,
@@ -799,13 +804,18 @@ const caseLawSearchResult = ({
 /**
  * The page's results, one per decision the caller's reading languages serve
  * alike (`mcpCaseLawReadingLanguages`). A language filter asked for the
- * versions it names, so a filtered page stays as matched.
+ * versions it names, so a filtered page stays as matched. `warnings` are the
+ * page's own, said once with its first phrasing: the results without a stored
+ * citation count, by their index in `results`.
  */
 export const caseLawSearchResults = async (
   merged: ReturnType<typeof mergeCaseLawSearchHits>,
   args: v.InferOutput<typeof searchCaseLawArgs>,
   context: Parameters<typeof mcpCaseLawReadingLanguages>[0],
-) => {
+): Promise<{
+  results: ReturnType<typeof caseLawSearchResult>[];
+  warnings: AgentCaseLawSearchWarning[];
+}> => {
   // Only a decision with another version has one to stand as, so a page
   // without one reads no settings.
   const shownIn =
@@ -814,12 +824,21 @@ export const caseLawSearchResults = async (
       ? await mcpCaseLawReadingLanguages(context, args.preferred_language)
       : null;
   const served = new Map<string, ReturnType<typeof caseLawSearchResult>>();
+  const notCounted: number[] = [];
   for (const entry of merged) {
     const result = caseLawSearchResult({
       ...entry,
       readingLanguages: shownIn,
     });
     const earlier = served.get(result.decisionId);
+    // The first entry for a decision is the one whose count is shown.
+    if (
+      earlier === undefined &&
+      entry.hit.citationCount === CITATIONS_NOT_COUNTED
+    ) {
+      // Where this result lands: the map keeps the page's order.
+      notCounted.push(served.size);
+    }
     served.set(
       result.decisionId,
       earlier === undefined
@@ -832,7 +851,11 @@ export const caseLawSearchResults = async (
           },
     );
   }
-  return [...served.values()];
+  return {
+    results: [...served.values()],
+    warnings:
+      notCounted.length === 0 ? [] : [citationsNotCountedWarning(notCounted)],
+  };
 };
 
 /**
@@ -1101,6 +1124,7 @@ const listCaseLawProvisionPage = async ({
   }
   const { page } = answer;
   const merged = mergeCaseLawSearchHits([page.hits], page.hitOrder);
+  const shown = await caseLawSearchResults(merged, args, context);
   const payload = boundCaseLawSearchHeadnotes({
     headnotes: "included",
     facets: page.facets,
@@ -1110,14 +1134,14 @@ const listCaseLawProvisionPage = async ({
           query: provisionText,
           queryUsed: page.queryUsed,
           paginationOutcome: toolSearchOutcome(page.paginationOutcome),
-          warnings: [...filterWarnings, ...page.warnings],
+          warnings: [...filterWarnings, ...page.warnings, ...shown.warnings],
         },
       ],
       [],
     ),
     nextCursor: page.nextCursor,
     paginationOutcome: toolSearchOutcome(page.paginationOutcome),
-    results: await caseLawSearchResults(merged, args, context),
+    results: shown.results,
     total: page.total,
   });
   return toolDataResult(projectionPayload(SEARCH_CASE_LAW_PROJECTION, payload));

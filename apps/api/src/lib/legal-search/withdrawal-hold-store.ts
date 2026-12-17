@@ -9,8 +9,8 @@
  * at the cleared instant in the clear's own transaction), or when the owner's
  * work finds the decision no longer withdrawn at the instant it held.
  */
-import { and, eq, gt, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
@@ -23,6 +23,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { decisionAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   timestampCasToken,
   timestampMatchesCasToken,
@@ -40,6 +41,7 @@ import type {
   WithdrawalHoldState,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
+import type { FailureTag } from "@/api/lib/observability/failure-tags.gen";
 
 /** When a pending hold's owner tries again, by attempts made so far. */
 const HOLD_RETRY_DELAYS_MS = [
@@ -104,8 +106,9 @@ const holdOf = ({
  * Record, in the transaction that marked the decision, that this owner holds
  * it at `since`. A hold the owner already had at another instant held a
  * withdrawal the row no longer carries (the mark only joins the row's
- * current instant), so it is replaced by a new one in `state`; a hold already
- * at `since` is left as its owner's work left it.
+ * current instant), so it is replaced by a new one in `state`, and so is one
+ * that was refused: this mark was admitted. Any other hold already at `since`
+ * is left as its owner's work left it.
  */
 export const recordWithdrawalHoldTx = async (
   tx: Pick<Transaction, "delete" | "insert" | "select">,
@@ -117,7 +120,7 @@ export const recordWithdrawalHoldTx = async (
   }: {
     key: WithdrawalHoldKey;
     since: TimestampCasToken;
-    state: Exclude<WithdrawalHoldState, "cannot-rebuild">;
+    state: Exclude<WithdrawalHoldState, "cannot-rebuild" | "refused">;
     now: Date;
   },
 ): Promise<void> => {
@@ -138,7 +141,10 @@ export const recordWithdrawalHoldTx = async (
     .where(
       and(
         holdOf(key),
-        sql`${caseLawWithdrawalHolds.since} IS DISTINCT FROM ${since}::timestamptz`,
+        or(
+          sql`${caseLawWithdrawalHolds.since} IS DISTINCT FROM ${since}::timestamptz`,
+          eq(caseLawWithdrawalHolds.state, WITHDRAWAL_HOLD_STATE.REFUSED),
+        ),
       ),
     );
   // audit: skip — durable owner record of a withdrawal; the withdrawal's audit row is written with its emptying
@@ -197,9 +203,9 @@ export type WithdrawalHoldOwnerRef = Pick<
 
 /**
  * As SQL over the row being written: this owner holds the row at the instant
- * it is withdrawn at. An owner's end clears a withdrawal only under it.
+ * it is withdrawn at.
  */
-export const withdrawalHeldBySql = (
+const withdrawalHeldBySql = (
   decisions: typeof caseLawDecisions,
   owner: WithdrawalHoldOwnerRef,
 ): SQL => sql`EXISTS (
@@ -310,6 +316,236 @@ export const markAbsorptionHoldAbsorbedTx = async (
     // emptying audits the document's removal.
     recordTransitionAuditEvent: skipHoldTransitionAudit,
   });
+};
+
+/**
+ * A pending absorption that is refused: counted, and not retried, with the
+ * tag of the error that refused it, or none (`WITHDRAWAL_HOLD_STATE.REFUSED`).
+ * A hold that is not pending (gone, or settled) stays as it is.
+ */
+export const markAbsorptionHoldRefusedTx = async (
+  tx: HoldTransitionTransaction,
+  key: WithdrawalHoldKey,
+  tag: FailureTag | null,
+): Promise<void> => {
+  const id = await holdIdOf(tx, key);
+  if (id === undefined) {
+    return;
+  }
+  await transitionLifecycle({
+    tx,
+    spec: WITHDRAWAL_HOLD_TRANSITIONS,
+    id,
+    moves: {
+      state: {
+        from: [WITHDRAWAL_HOLD_STATE.PENDING],
+        to: WITHDRAWAL_HOLD_STATE.REFUSED,
+      },
+    },
+    set: { lastError: tag },
+    // The hold is the durable owner record of a withdrawal; the absorption's
+    // emptying audits the document's removal.
+    recordTransitionAuditEvent: skipHoldTransitionAudit,
+  });
+};
+
+/**
+ * Record, in the transaction that withdrew the row at `since`, that its
+ * absorption into the judgment is refused.
+ */
+export const recordRefusedAbsorptionHoldTx = async (
+  tx: HoldTransitionTransaction & Pick<Transaction, "delete" | "insert">,
+  {
+    decisionId,
+    judgmentId,
+    since,
+    tag,
+    now,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    judgmentId: SafeId<"caseLawDecision">;
+    since: TimestampCasToken;
+    tag: FailureTag | null;
+    now: Date;
+  },
+): Promise<void> => {
+  const key = {
+    decisionId,
+    ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+    ownerDecisionId: judgmentId,
+  };
+  await recordWithdrawalHoldTx(tx, {
+    key,
+    since,
+    state: WITHDRAWAL_HOLD_STATE.PENDING,
+    now,
+  });
+  await markAbsorptionHoldRefusedTx(tx, key, tag);
+};
+
+/**
+ * A pending absorption hold on a row withdrawn at the instant the hold names:
+ * the row goes into the hold's judgment once its owner's work is done.
+ */
+const reservedAbsorptionSql = sql`
+      FROM ${caseLawWithdrawalHolds}
+      JOIN ${caseLawDecisions}
+        ON ${caseLawDecisions.id} = ${caseLawWithdrawalHolds.decisionId}
+       AND ${holdAtRowInstant(caseLawDecisions)}
+     WHERE ${caseLawWithdrawalHolds.ownerKind} = ${WITHDRAWAL_HOLD_OWNER.ABSORPTION}
+       AND ${caseLawWithdrawalHolds.state} = ${WITHDRAWAL_HOLD_STATE.PENDING}`;
+
+/** As SQL: the rows whose pending absorption names this judgment, as `id`. */
+export const rowsReservedInSql = (judgmentId: SQLWrapper): SQL => sql`
+    SELECT ${caseLawWithdrawalHolds.decisionId} AS id ${reservedAbsorptionSql}
+       AND ${caseLawWithdrawalHolds.ownerDecisionId} = ${judgmentId}`;
+
+/** As SQL: the judgments this row's pending absorptions name, as `id`. */
+const judgmentsReservedForSql = (decisionId: SQLWrapper): SQL => sql`
+    SELECT ${caseLawWithdrawalHolds.ownerDecisionId} AS id ${reservedAbsorptionSql}
+       AND ${caseLawWithdrawalHolds.decisionId} = ${decisionId}`;
+
+/**
+ * As SQL: every decision a row placed in this one ends up in, as `id`: the
+ * decision, and, for each one that is absorbed or whose absorption is
+ * pending, the decision that one goes into.
+ */
+export const absorptionDestinationsSql = (decisionId: SQLWrapper): SQL => sql`
+    WITH RECURSIVE reached (id) AS (
+      SELECT ${decisionId}::uuid
+      UNION
+      SELECT onward.id
+        FROM reached
+        CROSS JOIN LATERAL (
+          SELECT ${decisionAbsorbedIntoSql(sql`along.metadata`)}::uuid AS id
+            FROM ${caseLawDecisions} along
+           WHERE along.id = reached.id
+             AND ${decisionAbsorbedIntoSql(sql`along.metadata`)} IS NOT NULL
+          UNION ALL
+          ${judgmentsReservedForSql(sql`reached.id`)}
+        ) onward
+    )
+    SELECT reached.id FROM reached`;
+
+/**
+ * As SQL: the decision is taken down, itself or with a decision it ends up
+ * in. An absorbed decision carries no mark of its own when the one it went
+ * into is redacted, so its own column never answers this.
+ */
+const decisionTakenDownSql = (
+  decisionId: SQLWrapper,
+): SQL<boolean> => sql<boolean>`EXISTS (
+    SELECT 1
+      FROM (${absorptionDestinationsSql(decisionId)}) destination
+      JOIN ${caseLawDecisions} reached_decision
+        ON reached_decision.id = destination.id
+     WHERE reached_decision.redacted_at IS NOT NULL
+  )`;
+
+/** As SQL: the judgments whose absorptions hold this withdrawn row, as `id`. */
+const absorptionOwnersSql = (decisions: typeof caseLawDecisions): SQL => sql`
+    SELECT held.owner_decision_id AS id
+      FROM ${caseLawWithdrawalHolds} held
+     WHERE held.decision_id = ${decisions.id}
+       AND held.since = ${decisions.textWithdrawnAt}
+       AND held.owner_kind = ${WITHDRAWAL_HOLD_OWNER.ABSORPTION}`;
+
+/**
+ * As SQL over a row: it is a supplement of a decision taken down, and is
+ * withheld with it. No write of the row and no placement of the supplement
+ * ends that; only a release made for it could. A row a second judgment holds
+ * too, which is not taken down, had moved there before the takedown, and is
+ * that judgment's.
+ */
+const withheldByTakedownSql = (
+  decisions: typeof caseLawDecisions,
+): SQL => sql`(${decisions.textWithdrawnAt} IS NOT NULL
+    AND EXISTS (SELECT 1 FROM (${absorptionOwnersSql(decisions)}) judgment)
+    AND NOT EXISTS (
+      SELECT 1
+        FROM (${absorptionOwnersSql(decisions)}) judgment
+       WHERE NOT ${decisionTakenDownSql(sql`judgment.id`)}
+    ))`;
+
+/**
+ * As SQL over the row being written: this owner's end may clear its
+ * withdrawal. The owner holds the row at the instant it is withdrawn at, and
+ * no takedown withholds it. Asked in the write's own statement, under the row
+ * lock and the citation graph every redaction holds, so an end read before a
+ * redaction of the judgment, or of a decision it went into, clears nothing.
+ */
+export const withdrawalEndableBySql = (
+  decisions: typeof caseLawDecisions,
+  owner: WithdrawalHoldOwnerRef,
+): SQL =>
+  sql`(${withdrawalHeldBySql(decisions, owner)} AND NOT ${withheldByTakedownSql(decisions)})`;
+
+/** A supplement's own row: by its id, or by the publisher's id for it. */
+type SupplementRowRef =
+  | { type: "row"; decisionId: SafeId<"caseLawDecision"> }
+  | {
+      type: "publisher";
+      sourceId: SafeId<"caseLawSource">;
+      sourceDocumentId: string;
+    };
+
+/**
+ * The judgment a supplement's own row is withheld with, undefined when the
+ * row is not withheld or there is none.
+ */
+export const readWithholdingJudgmentTx = async (
+  tx: Pick<Transaction, "select">,
+  row: SupplementRowRef,
+): Promise<SafeId<"caseLawDecision"> | undefined> =>
+  (
+    await tx
+      .select({ judgmentId: caseLawWithdrawalHolds.ownerDecisionId })
+      .from(caseLawWithdrawalHolds)
+      .innerJoin(
+        caseLawDecisions,
+        and(
+          eq(caseLawDecisions.id, caseLawWithdrawalHolds.decisionId),
+          holdAtRowInstant(caseLawDecisions),
+        ),
+      )
+      .where(
+        and(
+          row.type === "row"
+            ? eq(caseLawDecisions.id, row.decisionId)
+            : and(
+                eq(caseLawDecisions.sourceId, row.sourceId),
+                eq(caseLawDecisions.sourceDocumentId, row.sourceDocumentId),
+              ),
+          eq(
+            caseLawWithdrawalHolds.ownerKind,
+            WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+          ),
+          withheldByTakedownSql(caseLawDecisions),
+        ),
+      )
+      .orderBy(caseLawWithdrawalHolds.ownerDecisionId)
+      .limit(1)
+  ).at(0)?.judgmentId;
+
+/** Which of these decisions are taken down, themselves or with another. */
+export const readTakenDownDecisionsTx = async (
+  tx: Pick<Transaction, "select">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
+  if (decisionIds.length === 0) {
+    return new Set();
+  }
+  const rows = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        inArray(caseLawDecisions.id, [...decisionIds]),
+        decisionTakenDownSql(caseLawDecisions.id),
+      ),
+    )
+    .limit(decisionIds.length);
+  return new Set(rows.map(({ id }) => id));
 };
 
 /**
@@ -451,7 +687,8 @@ export const selectDueAbsorptionHolds = async ({
  * names at their instant (`unowned`), holds whose decision is not withdrawn
  * at the instant they name (`stale`), both expected to be zero, and the
  * holds still waiting on their owner (`pending`, with the earliest absorption
- * retry) or left because the judgment cannot be rebuilt (`cannotRebuild`).
+ * retry), left because the judgment cannot be rebuilt (`cannotRebuild`), or
+ * refused by a decision that takes no more rows (`refused`).
  */
 export const withdrawalHoldCensusQuery = (
   db: Transaction,
@@ -488,6 +725,10 @@ export const withdrawalHoldCensusQuery = (
         sql<number>`count(*) filter (where ${caseLawWithdrawalHolds.state} = ${WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD})::int`.as(
           "cannot_rebuild_holds",
         ),
+      refusedHolds:
+        sql<number>`count(*) filter (where ${caseLawWithdrawalHolds.state} = ${WITHDRAWAL_HOLD_STATE.REFUSED})::int`.as(
+          "refused_holds",
+        ),
       // An erasure's holds are retried by its own item; an absorption's by
       // its hold.
       nextAbsorptionRetryAt:
@@ -506,6 +747,7 @@ export const withdrawalHoldCensusQuery = (
       staleHolds: holds.staleHolds,
       pendingHolds: holds.pendingHolds,
       cannotRebuildHolds: holds.cannotRebuildHolds,
+      refusedHolds: holds.refusedHolds,
       nextAbsorptionRetryAt: holds.nextAbsorptionRetryAt,
     })
     .from(caseLawSources)

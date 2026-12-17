@@ -9,7 +9,13 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
+import {
+  decisionIdOf,
+  resolvedDecisionIdsOf,
+  resolveDecisionIds,
+} from "@/api/lib/case-law/public-subject";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { LIMITS } from "@/api/lib/limits";
@@ -224,8 +230,10 @@ export const preferredLanguageVersionId = ({
 };
 
 /**
- * For each decision that has a version in `language` other than itself, the
- * id of that version. A decision with none is absent from the answer.
+ * For each named decision that has a version in `language` other than
+ * itself, the id of that version, keyed by the id as named: an absorbed
+ * row's id asks for the versions of the decision it went into. A decision
+ * with none is absent from the answer.
  */
 export const readPreferredLanguageVersionIds = async ({
   caseLawDb,
@@ -236,22 +244,25 @@ export const readPreferredLanguageVersionIds = async ({
   decisionIds: readonly string[];
   language: string;
 }): Promise<ReadonlyMap<string, string>> => {
-  const decisions = await caseLawDb(
-    async (tx) =>
-      await tx
+  const { decisions, resolutions } = await caseLawDb(
+    async (tx) => {
+      const opened = await resolveDecisionIds(
+        tx,
+        decisionIds.map((id) => brandPersistedCaseLawDecisionId(id)),
+      );
+      const ids = resolvedDecisionIdsOf(opened);
+      const rows = await tx
         .select({
           id: publishedCaseLawDecisions.id,
           language: publishedCaseLawDecisions.language,
           languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
         })
         .from(publishedCaseLawDecisions)
-        .where(
-          inArray(
-            publishedCaseLawDecisions.id,
-            decisionIds.map((id) => brandPersistedCaseLawDecisionId(id)),
-          ),
-        )
-        .limit(decisionIds.length),
+        .where(publishedDecisionAmong(ids))
+        .limit(ids.length);
+      return { decisions: rows, resolutions: opened };
+    },
+    { isolation: "repeatable-read" },
   );
   const alternates = await readPublicDecisionLanguageAlternatesByGroup({
     caseLawDb,
@@ -263,16 +274,23 @@ export const readPreferredLanguageVersionIds = async ({
       ),
     ],
   });
+  const decisionById = new Map<string, (typeof decisions)[number]>(
+    decisions.map((decision) => [decision.id, decision]),
+  );
   const versions = new Map<string, string>();
-  for (const { id, language, languageGroupKey } of decisions) {
+  for (const { requestedId, decisionId } of resolutions.values()) {
+    const decision = decisionById.get(decisionIdOf(decisionId));
+    if (decision === undefined) {
+      continue;
+    }
     const version = preferredLanguageVersionId({
-      id,
-      language,
-      alternates: alternates.alternatesFor(languageGroupKey),
+      id: decision.id,
+      language: decision.language,
+      alternates: alternates.alternatesFor(decision.languageGroupKey),
       preferred,
     });
     if (version !== undefined) {
-      versions.set(id, version);
+      versions.set(requestedId, version);
     }
   }
   return versions;

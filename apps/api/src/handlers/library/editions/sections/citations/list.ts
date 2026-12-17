@@ -1,10 +1,9 @@
 import { Result } from "better-result";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
 
 import {
-  caseLawDecisions,
   legislationDocuments,
   libraryCitationOccurrences,
   libraryEditions,
@@ -13,12 +12,18 @@ import {
 import { librarySectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readCitedDecisions } from "@/api/lib/case-law/cited-decision-reads";
+import type {
+  CitedDecision,
+  CitedDecisionsReader,
+} from "@/api/lib/case-law/cited-decision-reads";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 type LibraryCitationOccurrenceRow =
   typeof libraryCitationOccurrences.$inferSelect;
@@ -92,15 +97,6 @@ type ResolvedStatuteTarget = {
   versionValidFrom: string | null;
 };
 
-type ResolvedDecisionTarget = {
-  id: string;
-  caseNumber: string;
-  court: string;
-  country: string;
-  language: string | null;
-  slug: string | null;
-};
-
 type GroupedStatuteCitation = {
   targetEli: string;
   targetJurisdiction: string | null;
@@ -117,12 +113,18 @@ type GroupedDecisionCitation = {
   rawText: string;
   occurrenceCount: number;
   blockAnchorIds: string[];
-  decisionTarget: ResolvedDecisionTarget | null;
+  decisionTarget: CitedDecision | null;
 };
 
-const listLibrarySectionCitations = createSafeRootHandler(
-  config,
-  async function* ({ safeDb, session, params }) {
+type LibrarySectionCitationsOptions = {
+  /** Reads the decisions the citations name; a test reads its own corpus. */
+  readDecisions?: CitedDecisionsReader;
+};
+
+export const createListLibrarySectionCitations = ({
+  readDecisions = readCitedDecisions,
+}: LibrarySectionCitationsOptions = {}) =>
+  createSafeRootHandler(config, async function* ({ safeDb, session, params }) {
     const organizationId = session.activeOrganizationId;
     const { editionId, sectionId } = params;
 
@@ -189,7 +191,8 @@ const listLibrarySectionCitations = createSafeRootHandler(
           ...new Set(
             rows
               .map((row) => row.targetDecisionId)
-              .filter((id): id is string => id !== null && id.length > 0),
+              .filter((id) => id !== null)
+              .map(brandPersistedCaseLawDecisionId),
           ),
         ];
 
@@ -216,28 +219,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
           }
         }
 
-        const decisionById = new Map<string, ResolvedDecisionTarget>();
-        if (uniqueDecisionIds.length > 0) {
-          const decisionRows = await tx
-            .select({
-              id: caseLawDecisions.id,
-              caseNumber: caseLawDecisions.caseNumber,
-              court: caseLawDecisions.court,
-              country: caseLawDecisions.country,
-              language: caseLawDecisions.language,
-              slug: caseLawDecisions.slug,
-            })
-            .from(caseLawDecisions)
-            .where(
-              inArray(sql`${caseLawDecisions.id}::text`, uniqueDecisionIds),
-            );
-
-          for (const decision of decisionRows) {
-            decisionById.set(decision.id, decision);
-          }
-        }
-
-        return { rows, truncated, statuteByEli, decisionById };
+        return { rows, truncated, statuteByEli, uniqueDecisionIds };
       }),
     );
 
@@ -251,6 +233,14 @@ const listLibrarySectionCitations = createSafeRootHandler(
       );
     }
 
+    // Read once the tenant transaction is closed, on the public corpus's own
+    // connection.
+    const decisionByNamedId = yield* Result.await(
+      Result.tryPromise(
+        async () => await readDecisions(loaded.uniqueDecisionIds),
+      ),
+    );
+
     const statutesByKey = new Map<string, GroupedStatuteCitation>();
     const decisionsByKey = new Map<string, GroupedDecisionCitation>();
 
@@ -261,7 +251,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
           : null;
       const decisionTarget =
         row.targetDecisionId !== null
-          ? (loaded.decisionById.get(row.targetDecisionId) ?? null)
+          ? (decisionByNamedId.get(row.targetDecisionId) ?? null)
           : null;
 
       if (row.targetKind === "statute_provision" && row.targetEli !== null) {
@@ -284,7 +274,10 @@ const listLibrarySectionCitations = createSafeRootHandler(
           });
         }
       } else if (row.targetKind === "case_law_decision") {
-        const key = row.targetDecisionId ?? row.rawText.toLowerCase();
+        // Grouped by the decision opened: citations saved under an absorbed
+        // row's id and under the decision it went into are one entry.
+        const openedId = decisionTarget?.id ?? row.targetDecisionId;
+        const key = openedId ?? row.rawText.toLowerCase();
         const existing = decisionsByKey.get(key);
         if (existing) {
           existing.occurrenceCount += 1;
@@ -293,7 +286,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
           }
         } else {
           decisionsByKey.set(key, {
-            targetDecisionId: row.targetDecisionId,
+            targetDecisionId: openedId,
             targetJurisdiction: row.targetJurisdiction,
             rawText: row.rawText,
             occurrenceCount: 1,
@@ -320,7 +313,6 @@ const listLibrarySectionCitations = createSafeRootHandler(
       occurrences,
       truncated: loaded.truncated,
     });
-  },
-);
+  });
 
-export default listLibrarySectionCitations;
+export default createListLibrarySectionCitations();
