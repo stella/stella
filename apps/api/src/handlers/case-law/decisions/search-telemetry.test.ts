@@ -186,7 +186,7 @@ describe("the completed-search record", () => {
     // A filtered first page after another reader's: the facets whose query
     // the toggle left alone came from the cache, one joined a call already in
     // flight, and the rest went to the engine.
-    facetCache: { hits: 4, misses: 2, sharedFlights: 1 },
+    facetCache: { hits: 4, misses: 2 },
     facetMs: 96.3,
     hitsReturned: 20,
     indexMs: 88.6,
@@ -487,7 +487,6 @@ describe("the completed-search record", () => {
       facetMs: 96,
       facetCacheHits: 4,
       facetCacheMisses: 2,
-      facetCacheSharedFlights: 1,
       filterScopeMs: 0,
       servingTargetMs: 0,
       provisionScopeMs: 0,
@@ -697,7 +696,7 @@ describe("the completed-search record", () => {
         reads: 5,
         msByRead: { ...searchEvent.db.msByRead, sourceRegistry: 0 },
       },
-      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetCache: { hits: 0, misses: 0 },
       facetMs: 0,
       time: timeWith(89),
     });
@@ -706,7 +705,6 @@ describe("the completed-search record", () => {
     expect(attributes["facetMs"]).toBe(0);
     expect(attributes["facetCacheHits"]).toBe(0);
     expect(attributes["facetCacheMisses"]).toBe(0);
-    expect(attributes["facetCacheSharedFlights"]).toBe(0);
     expect(attributes["dbSourceRegistryMs"]).toBe(0);
     expect(attributes["scanAndFacetsMs"]).toBe(89);
     expect(Number(attributes["scanAndFacetsMs"])).toBeGreaterThanOrEqual(
@@ -970,7 +968,7 @@ describe("the search-call record", () => {
       },
       earlyStopped: false,
       engineRequests: 2,
-      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetCache: { hits: 0, misses: 0 },
       facetMs: 0,
       hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
       hitsReturned: 1,
@@ -1404,7 +1402,7 @@ describe("the search-call record", () => {
       },
       earlyStopped: false,
       engineRequests: 1,
-      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetCache: { hits: 0, misses: 0 },
       facetMs: 0,
       hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
       hitsReturned: 0,

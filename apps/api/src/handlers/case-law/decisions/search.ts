@@ -287,6 +287,7 @@ import type {
 import {
   type CorpusFacetQuery,
   type CorpusSearchFacetName,
+  isReadableCorpusAggregation,
   readCorpusSearchFacets,
 } from "@/api/lib/legal-search/corpus-index-search-facets";
 import {
@@ -3741,8 +3742,10 @@ const readCaseLawSearchFacets = async ({
     return { status: "unavailable" };
   }
 
+  // The year buckets run to one year past this one, so a decision a
+  // publisher dated ahead still lands in a bucket of its own.
+  const currentYear = Temporal.Now.instant().toZonedDateTimeISO("UTC").year;
   const aggregates = caseLawFacetAggregateCache.reader({
-    signal,
     target: { ...serving, indexId, aggregationFilter },
     scope: {
       type: "public_corpus",
@@ -3759,14 +3762,14 @@ const readCaseLawSearchFacets = async ({
         observer,
         signal,
       }),
+    readable: (name, answer) =>
+      isReadableCorpusAggregation({ name, answer, currentYear }),
   });
   const read = await readCorpusSearchFacets({
     aggregate: aggregates.aggregate,
     requestedFacets: body.facets,
     excludedSourceIds: registry.value.excludedSourceIds,
-    // The year buckets run to one year past this one, so a decision a
-    // publisher dated ahead still lands in a bucket of its own.
-    currentYear: Temporal.Now.instant().toZonedDateTimeISO("UTC").year,
+    currentYear,
     decisionCountField,
     queryFor,
     totalQuery,
@@ -4416,11 +4419,7 @@ const answerCorpusIndexSearch = async (
   // The concurrent phase's two numbers, zero until it runs: a request answered
   // by identity, or one whose entry left nothing to query, never enters it.
   let facetMs = 0;
-  let facetCache: CorpusAggregateCacheOutcome = {
-    hits: 0,
-    misses: 0,
-    sharedFlights: 0,
-  };
+  let facetCache: CorpusAggregateCacheOutcome = { hits: 0, misses: 0 };
   const interpretation = interpretDecisionQuery({
     body,
     intent,

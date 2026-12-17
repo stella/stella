@@ -1369,7 +1369,6 @@ export const reportCaseLawSearchCompleted = ({
     facetMs: Math.round(facetMs),
     facetCacheHits: facetCache.hits,
     facetCacheMisses: facetCache.misses,
-    facetCacheSharedFlights: facetCache.sharedFlights,
     rankedCountsStart,
     rankedCountsEarlyReads,
     ...timeAttributes(time),

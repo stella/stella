@@ -147,7 +147,7 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     },
     earlyStopped: false,
     engineRequests: n + 1,
-    facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+    facetCache: { hits: 0, misses: 0 },
     facetMs: 0,
     hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
     hitsReturned,
