@@ -58,10 +58,12 @@ export type SharepointConnection = NonNullable<
 export const sharepointAccessOptions = ({
   organizationId,
   userId,
-}: SharepointViewer) =>
+  staleTime,
+}: SharepointViewer & { staleTime?: number }) =>
   resourceQueryOptions(
     queryOptions({
       queryKey: sharepointKeys.connection({ organizationId, userId }),
+      ...(staleTime === undefined ? {} : { staleTime }),
       queryFn: async ({ signal }): Promise<SharepointAccess> => {
         const response = await api.sharepoint.connection.get({
           fetch: { signal },
