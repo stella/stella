@@ -451,7 +451,7 @@ const createDocument = async ({
         });
       }
     };
-    const created = await transactionResult(scopedDb, async (tx) => {
+    const creating = transactionResult(scopedDb, async (tx) => {
       // Delayed actors must lock their current authority before the
       // workspace cap/lifecycle row. This preserves the canonical member →
       // assignment → workspace lock order used by role and access changes.
@@ -670,12 +670,17 @@ const createDocument = async ({
       }
       transactionState.durableReferencePrepared = true;
       return Result.ok();
-    }).catch(async (error: unknown) => {
-      await releaseUnreferencedObject();
-      return await Promise.reject(error);
     });
-    if (created.isErr()) {
+    // A refusal or a rejection leaves the object unreferenced; once the rows
+    // that reference it are prepared, the release does nothing. A rejection
+    // leaves through this block, so `created` is read only once it settled.
+    try {
+      await creating;
+    } finally {
       await releaseUnreferencedObject();
+    }
+    const created = await creating;
+    if (created.isErr()) {
       return Result.err(created.error);
     }
   } finally {

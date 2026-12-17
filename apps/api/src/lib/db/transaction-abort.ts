@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import type { InferErr, InferOk } from "better-result";
 
 import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
@@ -14,7 +14,16 @@ export function abortTransaction(error: unknown): never {
  * value never decides the match: `undefined`, `NaN` or an object something
  * else also throws all come back as themselves.
  */
-export type RefusalBox = { readonly error: unknown };
+export class RefusalBox extends TaggedError("RefusalBox")<{
+  message: string;
+  refusal: unknown;
+}> {}
+
+export const boxRefusal = (refusal: unknown): RefusalBox =>
+  new RefusalBox({
+    message: "A transaction refused and rolled back its writes",
+    refusal,
+  });
 
 /**
  * Run `run` in the transaction `transaction` opens, answering with a `Result`.
@@ -33,21 +42,24 @@ export async function transactionResult<Tx>(
   transaction: TransactionRunner<Tx>,
   run: (tx: Tx) => Promise<Result<unknown, unknown>>,
 ): Promise<Result<unknown, unknown>> {
-  let refusal: RefusalBox | undefined;
+  let box: RefusalBox | undefined;
   return await transaction(async (tx) => {
     // A retried body answers afresh.
-    refusal = undefined;
+    box = undefined;
     const outcome = await run(tx);
     if (outcome.isErr()) {
-      refusal = { error: outcome.error };
-      return abortTransaction(refusal);
+      box = boxRefusal(outcome.error);
+      return abortTransaction(box);
     }
     return outcome.value;
   })
     .then((value) => Result.ok(value))
-    .catch(async (error: unknown) =>
-      refusal !== undefined && error === refusal
-        ? Result.err(refusal.error)
-        : await Promise.reject(error),
-    );
+    .catch((error: unknown) => {
+      if (box !== undefined && error === box) {
+        return Result.err(box.refusal);
+      }
+      // This module is a result boundary: any other rejection propagates as
+      // the transaction gave it.
+      throw error;
+    });
 }
