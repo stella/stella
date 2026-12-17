@@ -207,7 +207,7 @@ launch(
 // or forward argv. Pin every unresolved site, including those outside the API.
 const packageLaunches = [
   "packages/agent-engine/scripts/build-sidecar.test.ts:59",
-  "packages/agent-engine/scripts/fake-browser.ts:149",
+  "packages/agent-engine/scripts/fake-browser.ts:150",
   "packages/agent-engine/scripts/fake-codex-app-server.ts:1806",
   "packages/agent-engine/src/harness/acp/antigravity.ts:424",
   "packages/agent-engine/src/harness/codex/adapter.test.ts:2811",
