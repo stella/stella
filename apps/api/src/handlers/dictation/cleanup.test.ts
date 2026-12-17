@@ -7,6 +7,11 @@ import {
   desktopDictationCleanupResponseSchema,
   dictationCleanupApiDeadlineMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  DICTATION_CLEANUP_SYSTEM_PROMPT,
+  type DictationCleanupModelOutput,
+  dictationCleanupModelOutputSchema,
+} from "@stll/api-contract/dictation-cleanup-model";
 
 import { HttpStatusResponse } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -32,11 +37,6 @@ import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { createDictationCleanupEndpoint } from "./cleanup";
-import {
-  DICTATION_CLEANUP_SYSTEM_PROMPT,
-  type DictationCleanupModelOutput,
-  dictationCleanupModelOutputSchema,
-} from "./cleanup-model";
 import { listDictationCleanupModels } from "./cleanup-models";
 import { createMemberDictationCleanupEndpoint } from "./member-cleanup";
 

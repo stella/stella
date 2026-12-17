@@ -684,8 +684,8 @@ struct Dictation {
 /// sentence end closes the words a marker reaches. The marker consumes
 /// itself and the words before it back to the previous punctuation, unless
 /// it is a negation word that neither punctuation sets off nor numbers
-/// surround ("no later than"), which is dictated, not a correction. `cleanup-model.ts` measures the
-/// same way.
+/// surround ("no later than"), which is dictated, not a correction.
+/// `dictation-cleanup-model.ts` measures the same way.
 fn dictated_content(transcript: &str) -> Dictation {
   let phrases = phrases();
   let (chunks, tokens) = transcript_tokens(transcript);
@@ -817,7 +817,7 @@ fn digit_value(character: Option<char>) -> Option<u32> {
 /// The numbers of a text as their digits, each with the byte offset it
 /// starts at. A group separator followed by exactly three digits joins them
 /// to the number ("2 000" is 2000); any other character ends it, so "20:24"
-/// is two numbers. `cleanup-model.ts` reads numbers the same way.
+/// is two numbers. `dictation-cleanup-model.ts` reads numbers the same way.
 fn digit_runs(text: &str) -> Vec<(String, usize)> {
   let separators = &contract().digit_group_separators;
   let characters: Vec<(usize, char)> = text.char_indices().collect();
@@ -1395,8 +1395,8 @@ mod tests {
     translate_to: Option<String>,
   }
 
-  /// The server runs the same cases (cleanup-model.test.ts), so both sides
-  /// refuse the same answers.
+  /// The shared rules run the same cases (dictation-cleanup-model.test.ts),
+  /// so both sides refuse the same answers.
   #[test]
   fn the_shared_plausibility_cases_hold() {
     let cases: Vec<PlausibilityCase> =

@@ -6,6 +6,12 @@ import {
   desktopDictationCleanupResponseSchema,
   dictationCleanupApiDeadlineMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  acceptDictationCleanup,
+  buildDictationCleanupPrompt,
+  DICTATION_CLEANUP_SYSTEM_PROMPT,
+  dictationCleanupModelOutputSchema,
+} from "@stll/api-contract/dictation-cleanup-model";
 
 import {
   ACCOUNT_ACCESS,
@@ -17,12 +23,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 
-import {
-  acceptDictationCleanup,
-  buildDictationCleanupPrompt,
-  DICTATION_CLEANUP_SYSTEM_PROMPT,
-  dictationCleanupModelOutputSchema,
-} from "./cleanup-model";
 import { resolveDictationCleanupModel } from "./cleanup-models";
 import {
   type DesktopDictationGate,
