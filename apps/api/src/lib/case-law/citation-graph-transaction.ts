@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] the admitted mode is kept in a WeakMap keyed by the transaction; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] transaction runner only; extraction output unchanged
 import { panic } from "better-result";
 import type { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
