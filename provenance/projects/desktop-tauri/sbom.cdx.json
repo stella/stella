@@ -3067,7 +3067,7 @@
       "version": "0.10.2"
     },
     {
-      "bom-ref": "pkg:cargo/chrono@0.4.45",
+      "bom-ref": "pkg:cargo/chrono@0.4.46",
       "evidence": {
         "identity": [
           {
@@ -3088,7 +3088,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
+          "content": "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
         }
       ],
       "licenses": [
@@ -3110,9 +3110,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/chrono@0.4.45",
+      "purl": "pkg:cargo/chrono@0.4.46",
       "type": "library",
-      "version": "0.4.45"
+      "version": "0.4.46"
     },
     {
       "bom-ref": "pkg:cargo/cipher@0.5.2",
@@ -13557,7 +13557,7 @@
       "version": "2.0.5"
     },
     {
-      "bom-ref": "pkg:cargo/minisign-verify@0.3.0",
+      "bom-ref": "pkg:cargo/minisign-verify@0.3.2",
       "evidence": {
         "identity": [
           {
@@ -13578,7 +13578,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "871285dc19d8d0ebe0eef3d0e99a205f2a71363b122632cbbfa4a6c370a960ce"
+          "content": "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
         }
       ],
       "licenses": [
@@ -13595,9 +13595,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/minisign-verify@0.3.0",
+      "purl": "pkg:cargo/minisign-verify@0.3.2",
       "type": "library",
-      "version": "0.3.0"
+      "version": "0.3.2"
     },
     {
       "bom-ref": "pkg:cargo/miniz_oxide@0.8.9",
@@ -33986,7 +33986,7 @@
         "pkg:cargo/wasm-bindgen@0.2.130",
         "pkg:cargo/windows-link@0.2.1"
       ],
-      "ref": "pkg:cargo/chrono@0.4.45"
+      "ref": "pkg:cargo/chrono@0.4.46"
     },
     {
       "dependsOn": [
@@ -35543,7 +35543,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:cargo/minisign-verify@0.3.0"
+      "ref": "pkg:cargo/minisign-verify@0.3.2"
     },
     {
       "dependsOn": [
@@ -36787,7 +36787,7 @@
       "dependsOn": [
         "pkg:cargo/base64@0.23.1",
         "pkg:cargo/bs58@0.5.1",
-        "pkg:cargo/chrono@0.4.45",
+        "pkg:cargo/chrono@0.4.46",
         "pkg:cargo/hex@0.4.3",
         "pkg:cargo/indexmap@1.9.3",
         "pkg:cargo/indexmap@2.14.2",
@@ -36963,7 +36963,7 @@
         "pkg:cargo/apple-native-keyring-store@1.0.3",
         "pkg:cargo/axum@0.8.9",
         "pkg:cargo/base64@0.23.1",
-        "pkg:cargo/chrono@0.4.45",
+        "pkg:cargo/chrono@0.4.46",
         "pkg:cargo/clipboard-rs@0.3.6",
         "pkg:cargo/clipboard-win@5.5.0",
         "pkg:cargo/cpal@0.18.2",
@@ -36973,13 +36973,14 @@
         "pkg:cargo/flate2@1.1.11",
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/hex@0.4.3",
+        "pkg:cargo/iana-time-zone@0.1.65",
         "pkg:cargo/icns@0.5.0",
         "pkg:cargo/icu_casemap@2.4.0",
         "pkg:cargo/icu_normalizer@2.4.0",
         "pkg:cargo/icu_properties@2.4.0",
         "pkg:cargo/image@0.25.10",
         "pkg:cargo/keyring-core@1.1.0",
-        "pkg:cargo/minisign-verify@0.3.0",
+        "pkg:cargo/minisign-verify@0.3.2",
         "pkg:cargo/notify@9.0.0",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-graphics@0.3.2",
@@ -37666,7 +37667,7 @@
         "pkg:cargo/infer@0.22.0",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/log@0.4.35",
-        "pkg:cargo/minisign-verify@0.3.0",
+        "pkg:cargo/minisign-verify@0.3.2",
         "pkg:cargo/osakit@0.3.1",
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/reqwest@0.13.5",
