@@ -188,16 +188,18 @@ pub async fn wait_for<T>(
 
 #[cfg(test)]
 mod tests {
-  use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-    mpsc,
+  use std::{
+    future::{pending, ready},
+    sync::{
+      Arc,
+      atomic::{AtomicUsize, Ordering},
+      mpsc,
+    },
   };
 
   use super::*;
 
   const LIMIT: Duration = Duration::from_secs(20);
-  const ANSWER: Duration = Duration::from_secs(3);
   const CLEANED: &str = "The hearing is on Thursday.";
 
   /// Counts the requests dropped, answered or not.
@@ -207,11 +209,6 @@ mod tests {
     fn drop(&mut self) {
       self.0.fetch_add(1, Ordering::SeqCst);
     }
-  }
-
-  async fn answered_after(wait: Duration) -> &'static str {
-    tokio::time::sleep(wait).await;
-    CLEANED
   }
 
   fn running() -> (CleanupEscape, Skipped) {
@@ -272,71 +269,98 @@ mod tests {
     let (mut escape, skipped) = running();
     let dropped = Arc::new(AtomicUsize::new(0));
     let held = Dropped(Arc::clone(&dropped));
-    let started = tokio::time::Instant::now();
-    let press = async {
-      tokio::time::sleep(Duration::from_secs(1)).await;
-      assert!(escape.press(false));
-    };
     let request = async move {
       let _held = held;
-      answered_after(ANSWER).await
+      pending::<&str>().await
     };
-    let (waited, ()) = tokio::join!(wait_for(LIMIT, skipped, request), press);
+    // The wait is polled first, so the press finds the request under way.
+    let (waited, ()) = tokio::join!(
+      biased;
+      wait_for(LIMIT, skipped, request),
+      async {
+        assert!(escape.press(false));
+        // The clock stands still while this task can run.
+        tokio::task::yield_now().await;
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
+      },
+    );
     assert_eq!(waited, Waited::Skipped);
-    assert_eq!(started.elapsed(), Duration::from_secs(1));
-    assert_eq!(dropped.load(Ordering::SeqCst), 1);
   }
 
   /// The wait has one outcome, so the dictation thread types once, whatever
   /// side of the answer the press lands on.
   #[tokio::test(start_paused = true)]
-  async fn a_press_around_the_answer_leaves_one_outcome() {
-    for (pressed, expected) in [
-      (
-        ANSWER.checked_sub(Duration::from_millis(1)),
-        Waited::Skipped,
-      ),
-      (Some(ANSWER), Waited::Skipped),
-      (
-        ANSWER.checked_add(Duration::from_millis(1)),
-        Waited::Answered(CLEANED),
-      ),
-    ] {
-      let pressed = pressed.unwrap();
+  async fn a_press_before_the_answer_or_with_it_wins() {
+    // Often enough that a wait which picks either at random is caught.
+    for round in 0..16 {
+      let answer_first = round % 2 == 0;
       let (mut escape, skipped) = running();
-      // The press is polled first, so at the same instant both are ready.
-      let press = async {
-        tokio::time::sleep(pressed).await;
-        assert!(escape.press(false), "never the app's: {pressed:?}");
+      let (answer, answered) = oneshot::channel();
+      // Both are there before the wait looks again.
+      let both = async {
+        if answer_first {
+          answer.send(CLEANED).unwrap();
+          assert!(escape.press(false));
+        } else {
+          assert!(escape.press(false));
+          answer.send(CLEANED).unwrap();
+        }
       };
-      let ((), waited) =
-        tokio::join!(biased; press, wait_for(LIMIT, skipped, answered_after(ANSWER)));
-      assert_eq!(waited, expected, "{pressed:?}");
+      let (waited, ()) = tokio::join!(biased; wait_for(LIMIT, skipped, answered), both);
+      assert_eq!(waited, Waited::Skipped, "answer first: {answer_first}");
     }
   }
 
   #[tokio::test(start_paused = true)]
-  async fn without_a_press_the_wait_ends_with_the_answer_or_the_limit() {
-    let (_escape, skipped) = running();
+  async fn a_press_after_the_answer_changes_nothing_and_is_not_the_apps() {
+    let (mut escape, skipped) = running();
     assert_eq!(
-      wait_for(LIMIT, skipped, answered_after(ANSWER)).await,
+      wait_for(LIMIT, skipped, ready(CLEANED)).await,
       Waited::Answered(CLEANED)
     );
-    let (_escape, skipped) = running();
-    assert_eq!(
-      wait_for(LIMIT, skipped, answered_after(LIMIT * 2)).await,
-      Waited::TimedOut
-    );
+    assert!(escape.press(false));
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn an_answer_is_taken_until_the_limit_and_not_at_it() {
+    for (after, expected) in [
+      (
+        LIMIT.checked_sub(Duration::from_millis(1)),
+        Waited::Answered(Ok(CLEANED)),
+      ),
+      (Some(LIMIT), Waited::TimedOut),
+    ] {
+      let after = after.unwrap();
+      let (_escape, skipped) = running();
+      let (answer, answered) = oneshot::channel();
+      let (waited, heard) = tokio::join!(
+        biased;
+        wait_for(LIMIT, skipped, answered),
+        async {
+          tokio::time::advance(after).await;
+          answer.send(CLEANED).is_ok()
+        },
+      );
+      assert_eq!(waited, expected, "{after:?}");
+      assert_eq!(heard, expected != Waited::TimedOut, "{after:?}");
+    }
   }
 
   #[tokio::test(start_paused = true)]
   async fn a_listener_that_goes_away_leaves_the_wait_for_the_answer() {
     let (escape, skipped) = running();
-    drop(escape);
-    assert_eq!(
-      wait_for(LIMIT, skipped, answered_after(ANSWER)).await,
-      Waited::Answered(CLEANED)
+    let (answer, answered) = oneshot::channel();
+    // The wait sees the listener gone before the answer comes.
+    let (waited, ()) = tokio::join!(
+      biased;
+      wait_for(LIMIT, skipped, answered),
+      async {
+        drop(escape);
+        tokio::task::yield_now().await;
+        answer.send(CLEANED).unwrap();
+      },
     );
+    assert_eq!(waited, Waited::Answered(Ok(CLEANED)));
   }
 
   #[test]
