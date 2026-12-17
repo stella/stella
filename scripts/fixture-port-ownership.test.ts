@@ -157,7 +157,7 @@ const fixtures = sources(root)
 const batchSize = 400;
 for (let start = 0; start < fixtures.length; start += batchSize) {
   const files = fixtures.slice(start, start + batchSize);
-  test(`fixture ports belong to their serving listener (from ${files[0]})`, () => {
+  test(`fixture ports belong to their serving listener (offset ${String(start)})`, () => {
     const violations = files.filter((file) => {
       const source = readFileSync(path.join(root, file), "utf-8");
       return (

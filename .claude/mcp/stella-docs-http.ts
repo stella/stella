@@ -335,7 +335,7 @@ process.once("SIGTERM", handleSignal);
 
 httpServer.listen(port, HTTP_HOST, () => {
   const address = httpServer.address();
-  if (!address || typeof address === "string") {
+  if (address === null || typeof address === "string") {
     throw new Error("Expected the HTTP server to bind a TCP socket");
   }
   for (const host of [HTTP_HOST, "localhost"]) {
