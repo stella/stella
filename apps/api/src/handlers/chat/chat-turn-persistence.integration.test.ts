@@ -1799,6 +1799,7 @@ describe("durable chat turn persistence", () => {
               }),
             })
             .where(inArray(chatMessages.id, [assistantMessageId]));
+          return Result.ok();
         },
       }),
     );
@@ -1819,6 +1820,7 @@ describe("durable chat turn persistence", () => {
               }),
             })
             .where(inArray(chatMessages.id, [assistantMessageId]));
+          return Result.ok();
         },
       }),
     );
