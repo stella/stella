@@ -1,5 +1,11 @@
 # @stll/business-registries
 
+## 0.16.7
+
+### Patch Changes
+
+- [#11238](https://github.com/stella/stella/pull/11238) [`e9ed15a`](https://github.com/stella/stella/commit/e9ed15aaacf405afe30da08ce4c58c2104614fe4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a calendar time at the end of a day that ends between two slots in place when it snaps again, and match a French establishment by exactly the SIRET that was queried.
+
 ## 0.16.6
 
 ### Patch Changes
