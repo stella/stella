@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const introducedBy = "20261216043527_case_law_published_flag_walk_indexes";
+const introducedBy = "20261217102319_case_law_published_flag_walk_indexes";
 
 export default {
   id: "replacements-case-law-filing-date-coverage-index",

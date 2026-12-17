@@ -11,7 +11,7 @@ import { DECISION_SOURCE_REDISTRIBUTION } from "@/api/lib/case-law/redistributio
  */
 const READS_INTRODUCED_BY = "20261217075518_case_law_published_flag_indexes";
 const WALKS_INTRODUCED_BY =
-  "20261216043527_case_law_published_flag_walk_indexes";
+  "20261217102319_case_law_published_flag_walk_indexes";
 
 type PublishedFlagIndex = {
   name: string;
