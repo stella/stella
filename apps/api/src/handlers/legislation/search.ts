@@ -119,6 +119,7 @@ import {
   legislationVersionRefAt,
   notWithdrawn,
   openedBy,
+  statusReadsFromWindow,
   versionSortKey,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
@@ -394,8 +395,9 @@ type LegislationWorkRepresentativesQueryOptions = {
 
 /**
  * Per Work, the version a hit shows: the current version when the Work has
- * one (in force today and `isCurrentVersionOfWork`, the definition the
- * listing uses), else its latest eligible version, else its latest version.
+ * one (in force today with a window status, and `isCurrentVersionOfWork`,
+ * the definition the listing uses), else its latest eligible version, else
+ * its latest version.
  * Only versions the request filters admit are considered.
  *
  * One seek per Work on its `(source, eli, …, language)` index through a
@@ -447,7 +449,7 @@ export const legislationWorkRepresentativesQuery = ({
         ${legislationDocuments.versionValidTo}::text AS version_valid_to,
         ${legislationDocuments.sourceUrl} AS source_url,
         ${legislationDocuments.citationAuthority} AS citation_authority,
-        (${inForceToday(documentRef)} AND ${isCurrentVersionOfWork}) AS is_current,
+        (${inForceToday(documentRef)} AND ${statusReadsFromWindow(legislationDocuments.status)} AND ${isCurrentVersionOfWork}) AS is_current,
         ${eligibleExpression(documentRef)} AS eligible,
         ${versionSortKey(legislationDocuments.versionValidFrom)} AS sort_key
       FROM ${legislationDocuments}

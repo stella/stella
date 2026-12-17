@@ -91,7 +91,7 @@ type Seed = {
   id?: SafeId<"legislationDocument">;
   eli: string;
   slug?: string;
-  status?: "repealed";
+  status?: "repealed" | "unknown";
   sourceId?: SafeId<"legislationSource">;
   language?: string;
   kind?: LegislationExpressionKind;
@@ -236,6 +236,16 @@ const neverInForce = version({
   disposition: "never-in-force",
   basis: "publisher-flag",
   from: "2006-01-01",
+  to: null,
+});
+
+// An eligible wording open today whose publisher states no window status: the
+// dates cover today, the statement does not say it applies.
+const UNSTATED_ELI = "CZ/2007/55";
+const unstated = version({
+  eli: UNSTATED_ELI,
+  status: "unknown",
+  from: "2008-01-01",
   to: null,
 });
 
@@ -896,6 +906,20 @@ describe("the gap reason", () => {
     expect(
       (await listed()).find((item) => item.id === neverInForce)?.validity,
     ).toBe("never-in-force");
+  });
+
+  test("a wording whose publisher states no window status is never listed in force", async () => {
+    expect(
+      (await listed()).find((item) => item.id === unstated)?.validity,
+    ).toBe("unknown");
+    expect(
+      (await listed({ validity: "in-force" })).map((item) => item.id),
+    ).not.toContain(unstated);
+    // It is still the wording on record for its window.
+    expect(await resolveOne(UNSTATED_ELI, "2010-01-01")).toEqual({
+      id: unstated,
+      reason: null,
+    });
   });
 });
 

@@ -233,6 +233,16 @@ const WINDOW_STATUSES_SQL = sql.raw(
 );
 
 /**
+ * Whether a version's stored status is one its window answers. `current` and
+ * `historical` only say whether the dates cover a day; `unknown`, `repealed`
+ * and `draft` are publisher statements, and a version holding one is never
+ * claimed in force from its dates. It is still the wording on record for its
+ * window, served with the statement (`legislationStatusToday`).
+ */
+export const statusReadsFromWindow = (storedStatus: SQLWrapper): SQL =>
+  sql`(${storedStatus} IN (${WINDOW_STATUSES_SQL}))`;
+
+/**
  * A version's status as of today. `current` and `historical` only say whether
  * the version is in force, and a stored one dates from ingest, so a version
  * with a stated window is `current` exactly while `inForceToday` holds and
