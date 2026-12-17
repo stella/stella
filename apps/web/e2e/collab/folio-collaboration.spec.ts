@@ -49,6 +49,9 @@ const publicationReceipt = v.object({
 const readDocumentText = async (page: Page) =>
   (await page.locator(".layout-run-text").allTextContents()).join("");
 
+const syncedStatus = (page: Page) =>
+  page.getByRole("status").filter({ hasText: "Synced" }).first();
+
 const roomOrigin = new URL(
   process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002",
 ).origin;
@@ -91,9 +94,7 @@ const expectCollaborativeDocumentReady = async ({
   await expect(
     page.getByRole("button", { exact: true, name: "Create version" }).first(),
   ).toBeEnabled({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
-  await expect(
-    page.getByRole("status").filter({ hasText: "Synced" }).first(),
-  ).toBeVisible();
+  await expect(syncedStatus(page)).toBeVisible();
   await expect
     .poll(async () => await readDocumentText(page), {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
@@ -533,9 +534,19 @@ test.describe("lockless DOCX collaboration", () => {
       await expect(
         page.getByText("Could not create version").first(),
       ).toBeVisible();
-      await expect(createVersion).toBeEnabled();
+      // The commit can replace the editor while the interrupted response
+      // re-enables publication. Check all three conditions in one budget.
+      const enabledCreateVersion = createVersion.and(
+        page.getByRole("button", { disabled: false }),
+      );
+      await expect
+        .poll(async () => ({
+          canPublish: await enabledCreateVersion.isVisible(),
+          synced: await syncedStatus(page).isVisible(),
+          text: await readDocumentText(page),
+        }))
+        .toEqual({ canPublish: true, synced: true, text: convergedText });
       expect(attempts).toBe(1);
-      expect(await readDocumentText(page)).toBe(convergedText);
       const replay = await publish();
       expect(replay.ok()).toBe(true);
       const receipt = v.parse(publicationReceipt, await replay.json());
