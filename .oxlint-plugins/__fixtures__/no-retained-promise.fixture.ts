@@ -20,11 +20,35 @@ class Cache {
   pending: Promise<Answer> | null = null;
 }
 
+type Load = Promise<Answer>;
+
+// oxlint-disable-next-line no-retained-promise/no-retained-promise -- alias to a promise
+const loads = new Map<string, Load>();
+
+type Pending = {
+  size: number;
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- index signature
+  [key: string]: Promise<Answer> | number;
+};
+
+const fetchAnswer = async (key: string): Promise<Answer> =>
+  await Promise.resolve({ value: key.length });
+
+// oxlint-disable-next-line no-retained-promise/no-retained-promise -- untyped container fed a promise
+const calls = new Map();
+calls.set("a", fetchAnswer("a"));
+
+const memo = () => {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- closure memo
+  let answer: Promise<Answer> | undefined;
+  return async () => await (answer ??= fetchAnswer("b"));
+};
+
 // expect-clean: no-retained-promise/no-retained-promise
 const settled = new Map<string, Answer>();
 type Reader = { read: (key: string) => Promise<Answer> };
 const readOnce = async (load: () => Promise<Answer>): Promise<Answer> =>
   await load();
 
-export { Cache, flights, readOnce, settled, warmUp };
-export type { Entry, Reader };
+export { Cache, calls, flights, loads, memo, readOnce, settled, warmUp };
+export type { Entry, Pending, Reader };

@@ -335,6 +335,7 @@ export const withAcquiredConcurrencyLease = async <T>({
   let renewalFailure: ActionAdmissionError | null = null;
   let stopped = false;
   let cancelScheduled: () => void = () => undefined;
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one lease's own renewal; only that lease's holder awaits it
   let renewal: Promise<void> | null = null;
 
   const loseLease = () => {

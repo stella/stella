@@ -42,6 +42,54 @@ test("accepts promises that live no longer than the call", async () => {
   expect(await lint(CALL_SCOPED)).toEqual([]);
 });
 
+// Shapes whose promise the declaration does not spell out, read from the
+// same file. Each pair is a retained line and a call-scoped line.
+const CLOSURE = [
+  "const make = () => { let p: Promise<number> | undefined;",
+  "  return async () => await (p ??= Promise.resolve(1)); };",
+  "const run = async () => { let q: Promise<number> | undefined;",
+  "  q = Promise.resolve(1); return await q; };",
+  "const ready = (() => { const r: Promise<void> = Promise.resolve();",
+  "  return { wait: async () => await r }; })();",
+  "const read = async (load: (next: () => Promise<number>) => Promise<number>) => {",
+  "  let once: Promise<number> | undefined;",
+  "  return await load(async () => await (once ??= Promise.resolve(1))); };",
+];
+
+const UNTYPED_CONTAINERS = [
+  "const load = async (key: string) => key.length;",
+  "const flights = new Map();",
+  "flights.set('a', load('a'));",
+  "const chains = new Set(); chains.add(Promise.resolve(1));",
+  "class Pool { private calls = new Map();",
+  "  start(key: string) { const call = fetch(key); this.calls.set(key, call); } }",
+  "const sizes = new Map(); sizes.set('a', 'a'.length);",
+  "const settled = new Set(); settled.add(await load('b'));",
+];
+
+const ALIASES = [
+  "type Load = Promise<number>;",
+  "type MaybeLoad = Load | undefined;",
+  "const loads = new Map<string, MaybeLoad>();",
+  "export let current: Load | undefined;",
+  "type Pending = { [key: string]: Promise<number> };",
+  "interface Flights { [key: string]: Load }",
+  "type Run = () => Load;",
+  "type Lookup = { [key: string]: (key: string) => Promise<number> };",
+];
+
+test("rejects a promise a nested function keeps in closure state", async () => {
+  expect(await lint(CLOSURE)).toEqual([1, 5]);
+});
+
+test("rejects an untyped container whose writes store a promise", async () => {
+  expect(await lint(UNTYPED_CONTAINERS)).toEqual([2, 4, 5]);
+});
+
+test("resolves same-file aliases and index signatures to their promise", async () => {
+  expect(await lint(ALIASES)).toEqual([3, 4, 5, 6]);
+});
+
 test("fails only on the public read path", async () => {
   expect(await lint(RETAINED, "apps/api/src/lib/planted.ts")).toEqual([]);
   expect(
@@ -71,4 +119,7 @@ test("the ratchet's reading finds the lines the lint reports", () => {
   };
   expect(linesOf(RETAINED)).toEqual([1, 2, 3, 4, 5, 6]);
   expect(linesOf(CALL_SCOPED)).toEqual([]);
+  expect(linesOf(CLOSURE)).toEqual([1, 5]);
+  expect(linesOf(UNTYPED_CONTAINERS)).toEqual([2, 4, 5]);
+  expect(linesOf(ALIASES)).toEqual([3, 4, 5, 6]);
 });

@@ -345,6 +345,7 @@ const startCancellableCorpusIo = <T>(
   operation: (signal: AbortSignal) => Promise<T>,
   options: CorpusIoOptions,
 ): StartedCorpusIo<T> => {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one I/O's own operation, kept so its caller can wait for the aborted request to settle
   let actual: Promise<T> | undefined;
   const result = boundedCorpusIo(
     label,

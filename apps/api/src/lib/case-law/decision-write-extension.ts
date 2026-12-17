@@ -77,6 +77,7 @@ export const runDecisionWriteExtension = async (
       const deadline = performance.now() + deadlineMs;
       let accepting = true;
       let tail = Promise.resolve();
+      // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one transaction's own statements, awaited before it closes
       const operations: Promise<unknown>[] = [];
       const executor: Executor = {
         execute: async (query) => {

@@ -9,10 +9,18 @@
 //   const flights = new Map<string, Promise<Answer>>();
 //   let warmUp: Promise<void> | undefined;            // module scope
 //   type Entry = { expiresAt: number; load: Promise<Answer> };
+//   type Pending = { [key: string]: Promise<Answer> };
 //   class Cache { pending: Promise<Answer> | null = null; }
+// and where it is not, read from the same file:
+//   type Load = Promise<Answer>; const loads = new Map<string, Load>();
+//   const flights = new Map(); flights.set(key, fetchAnswer(key));
+//   const make = () => { let p: Promise<Answer> | undefined;
+//     return async () => await (p ??= fetchAnswer()); };
 //
 // Not flagged: a promise in a function's parameter or return type, or inside
-// a function type, which lives no longer than the call.
+// a function type, which lives no longer than the call. A promise reached
+// only through types from another file, or through a generic wrapper, needs
+// type information this syntactic rule does not have.
 //
 // Enforced in the modules `PUBLIC_READ_PATH_MODULES` names
 // (retained-promise-sites.ts); everywhere else the `retained-promise` ratchet
@@ -66,6 +74,7 @@ export default eslintCompatPlugin({
             return file === FIXTURE || isPublicReadPathModule(file);
           },
           TSPropertySignature: check,
+          TSIndexSignature: check,
           PropertyDefinition: check,
           NewExpression: check,
           VariableDeclarator: check,

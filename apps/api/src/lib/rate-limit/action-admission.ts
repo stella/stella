@@ -834,6 +834,7 @@ const createPeriodReservationScope = ({
   let reservation:
     | {
         identity: AdmittedActionIdentity;
+        // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one admission's own phase reservation: only that admission's steps share it, so the budget is charged once
         result: Promise<Result<void, ActionAdmissionError>>;
       }
     | undefined =
