@@ -83,8 +83,13 @@ import {
 } from "./ActivityRecordingControl";
 import { ActivityScopedExclusions } from "./ActivityScopedExclusions";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
-import { aiDraftsChoice } from "./billing-draft-logic";
+import {
+  aiDraftsChoice,
+  draftConsentSwitch,
+  hasConsentToWithdraw,
+} from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
+import type { DraftConsentStatus } from "./billing-draft-transport";
 import {
   CAPTURE_MODES,
   captureModeApps,
@@ -1350,41 +1355,10 @@ export const ActivitySettingsPane = () => {
   );
 };
 
-/** Withdraw while consent is given; send the withdrawal again once the server
- *  did not confirm it; nothing while it is on its way. */
-const WithdrawConsentButton = ({
-  consent,
-  onWithdraw,
-}: {
-  consent: "granted" | "pending-withdrawal" | "withdrawal-unconfirmed";
-  onWithdraw: () => void;
-}) => {
-  const t = useTranslations("activity");
-  switch (consent) {
-    case "granted":
-      return (
-        <Button onClick={onWithdraw} variant="outline">
-          {t("billingDraftsWithdraw")}
-        </Button>
-      );
-    case "withdrawal-unconfirmed":
-      return (
-        <Button onClick={onWithdraw} variant="outline">
-          {t("retry")}
-        </Button>
-      );
-    case "pending-withdrawal":
-      return null;
-    default:
-      consent satisfies never;
-      return panic("Unhandled stella AI draft withdrawal");
-  }
-};
-
 /**
  * Consent to stella AI drafts, kept on the server, as one row: what drafts
- * do, what a draft sends on hover or focus, and Allow or Withdraw at the
- * end.
+ * do, what a draft sends on hover or focus, and a switch that gives or
+ * withdraws it.
  * Withdrawing stays possible whenever consent exists, even where the firm
  * has drafting off; it applies in this window at once and is sent again
  * until the server confirms it. Where managed policy turns drafts off, the
@@ -1414,91 +1388,90 @@ const BillingDraftConsentSettings = () => {
       />
     ) : null;
   }
-  const { consent } = settings;
-  let grantedLine = t("billingDraftsWithdrawPending");
-  if (consent === "granted") {
-    grantedLine = t(managed ? "billingDraftsManaged" : "billingDraftsGranted");
-  }
-  switch (consent) {
-    case "granted":
-    case "pending-withdrawal":
-    case "withdrawal-unconfirmed":
-      return (
-        <>
-          <SettingsRow
-            description={
-              <BillingDraftsLine
-                // Managed policy and a withdrawal on its way send nothing
-                // more.
-                sends={!managed && consent === "granted"}
-                text={grantedLine}
-              />
-            }
-            title={t("billingDraftsTitle")}
-          >
-            <WithdrawConsentButton
-              consent={consent}
-              onWithdraw={() => {
-                void setConsent("revoked");
-              }}
-            />
-          </SettingsRow>
-          {settings.preference === null ? null : (
-            <SettingsRow
-              depth="nested"
-              description={<bdi>{settings.preference}</bdi>}
-              title={t("billingDraftsPreference")}
-            >
-              <Button
-                onClick={() => {
-                  void setPreference(null);
-                }}
-                variant="outline"
-              >
-                {t("billingDraftsForgetPreference")}
-              </Button>
-            </SettingsRow>
-          )}
-        </>
-      );
-    case "unavailable":
-    case "revoked":
-    case "pending-grant":
-    case "grant-refused":
-      return (
-        <SettingsRow
-          description={
-            <BillingDraftsLine
-              sends={!managed}
-              text={t("billingDraftsRevoked")}
-            />
-          }
-          footer={
-            consent === "grant-refused" ? (
-              <div className="text-xs">
-                <DraftConsentRefused />
-              </div>
-            ) : null
-          }
-          title={t("billingDraftsTitle")}
-        >
-          {/* A grant on its way keeps Allow busy; one the server did not
-           * confirm is said under the row, and Allow tries again. */}
+  const { consent, preference } = settings;
+  const { checked, disabled } = draftConsentSwitch(consent);
+  const ids = settingsRowIds(AI_DRAFTS_ROW_ID);
+  return (
+    <>
+      <SettingsRow
+        description={
+          <BillingDraftsLine
+            // Managed policy and a withdrawal on its way send nothing more.
+            sends={!managed && !isWithdrawing(consent)}
+            text={t(
+              managed && consent === "granted"
+                ? "billingDraftsManaged"
+                : draftsLine(consent),
+            )}
+          />
+        }
+        footer={
+          consent === "grant-refused" ? (
+            <div className="text-xs">
+              <DraftConsentRefused />
+            </div>
+          ) : null
+        }
+        // The text holds what a draft sends, so a press on it gives no
+        // consent: only the switch does.
+        id={AI_DRAFTS_ROW_ID}
+        title={t("billingDraftsTitle")}
+      >
+        {consent === "withdrawal-unconfirmed" ? (
           <Button
-            loading={consent === "pending-grant"}
             onClick={() => {
-              void setConsent("granted");
+              void setConsent("revoked");
             }}
             variant="outline"
           >
-            {t("aiDraftAllow")}
+            {t("retry")}
+          </Button>
+        ) : null}
+        <Switch
+          aria-describedby={ids.description}
+          aria-labelledby={ids.label}
+          checked={checked}
+          disabled={disabled}
+          id={ids.control}
+          onCheckedChange={(enabled) => {
+            void setConsent(enabled ? "granted" : "revoked");
+          }}
+        />
+      </SettingsRow>
+      {preference === null || !hasConsentToWithdraw(consent) ? null : (
+        <SettingsRow
+          depth="nested"
+          description={<bdi>{preference}</bdi>}
+          title={t("billingDraftsPreference")}
+        >
+          <Button
+            onClick={() => {
+              void setPreference(null);
+            }}
+            variant="outline"
+          >
+            {t("billingDraftsForgetPreference")}
           </Button>
         </SettingsRow>
-      );
-    default:
-      consent satisfies never;
-      return panic("Unhandled stella AI draft consent");
+      )}
+    </>
+  );
+};
+
+const AI_DRAFTS_ROW_ID = "activity-ai-drafts";
+
+/** A withdrawal applies here at once, before the server confirms it. */
+const isWithdrawing = (consent: DraftConsentStatus) =>
+  consent === "pending-withdrawal" || consent === "withdrawal-unconfirmed";
+
+/** What drafts do while consent is in this state. */
+const draftsLine = (consent: DraftConsentStatus) => {
+  if (isWithdrawing(consent)) {
+    return "billingDraftsWithdrawPending";
   }
+  return consent === "granted"
+    ? "billingDraftsGranted"
+    : "billingDraftsRevoked";
 };
 
 /** The drafts row's line: what drafts do in this state, then what a draft

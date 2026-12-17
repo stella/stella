@@ -7,6 +7,7 @@ import type { DocxEditorRef } from "@stll/folio-react";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
+import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
 import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
@@ -330,7 +331,7 @@ export const useDocxSessionFinish = ({
     }
     finalizedBufferRef.current = buffer;
     hasSessionChangesRef.current = false;
-    return await finalizeActiveSession();
+    return await holdingSharepointSave(entityId, finalizeActiveSession)();
   };
 
   const handleCancel = async () => {

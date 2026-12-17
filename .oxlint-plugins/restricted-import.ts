@@ -265,20 +265,20 @@ const RESTRICTED_IMPORT_RULES = {
     {
       messageId: "requireOwner",
       message:
-        "Raw OAuth resource verifiers belong to mcp/auth.ts; use verifyOAuthToken from mcp/auth for admitted token results.",
+        "Raw OAuth resource verifiers belong to lib/auth/oauth-token-verification.ts; use its verifyOAuthToken for admitted token results.",
       modules: ["@better-auth/oauth-provider/resource-client"],
       restriction: {
         type: "module",
         typeOnlyImports: TYPE_ONLY_IMPORTS.restricted,
         dynamicImports: DYNAMIC_IMPORTS.restricted,
       },
-      owners: ["apps/api/src/mcp/auth.ts"],
+      owners: ["apps/api/src/lib/auth/oauth-token-verification.ts"],
     },
     {
       messageId: "requireAdmittedVerifier",
       message:
-        "The raw OAuth provider verifier is private to mcp/auth.ts; import verifyOAuthToken, which couples verification with grant admission.",
-      modules: ["apps/api/src/mcp/auth"],
+        "The raw OAuth provider verifier is private to lib/auth/oauth-token-verification.ts; import verifyOAuthToken, which couples verification with grant admission.",
+      modules: ["apps/api/src/lib/auth/oauth-token-verification"],
       restriction: {
         type: "exports",
         names: new Set(["getVerifyBearerToken"]),

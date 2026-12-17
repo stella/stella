@@ -60,6 +60,7 @@ import {
 } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   connectSharepointMember,
+  currentDocumentFile,
   documentVersionCount,
   importSharepointDocument,
   openCollabRoom,
@@ -329,6 +330,7 @@ afterAll(async () => {
 describe("reading a document's link", () => {
   test("answers where the document came from and that nothing checks it", async () => {
     const entityId = await seedDocument();
+    const { versionId } = await currentDocumentFile(fixture, entityId);
 
     expect(await getLink(entityId)).toEqual({
       link: {
@@ -342,7 +344,39 @@ describe("reading a document's link", () => {
         seenAt: null,
         observedAt: null,
         failureCode: null,
+        syncedVersionId: versionId,
       },
+    });
+  });
+
+  test("names the version SharePoint holds: a version saved here moves past it, and a pull brings them together", async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    const { versionId: imported } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+    await writeLocalVersion(fixture, entityId);
+    const { versionId: savedHere } = await currentDocumentFile(
+      fixture,
+      entityId,
+    );
+
+    expect(savedHere).not.toBe(imported);
+    expect(await getLink(entityId)).toMatchObject({
+      link: {
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        syncedVersionId: imported,
+      },
+    });
+
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    expect(await syncLink(entityId)).toMatchObject({ result: "pulled" });
+    const { versionId: pulled } = await currentDocumentFile(fixture, entityId);
+    expect(await getLink(entityId)).toMatchObject({
+      link: { syncedVersionId: pulled },
     });
   });
 

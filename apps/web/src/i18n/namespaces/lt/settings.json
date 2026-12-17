@@ -822,6 +822,9 @@
         "ledes": "Elektroninis sąskaitų išrašymas (LEDES)",
         "title": "DI atsiskaitymo juodraščiai"
       },
+      "connections": {
+        "noneOffered": "SharePoint ir OneDrive šiame diegime nesukonfigūruoti. Paprašykite diegimą prižiūrinčio asmens juos sukonfigūruoti."
+      },
       "dataBoxes": {
         "description": "Pranešimai, išsiųsti iš šių dėžučių, registruojami kaip siunčiami, o joms išsiųsti – kaip gaunami. Pakeitimai taikomi ir jau užregistruotiems pranešimams.",
         "invalid": "Duomenų dėžutės ID sudaro septynios raidės arba skaitmenys.",

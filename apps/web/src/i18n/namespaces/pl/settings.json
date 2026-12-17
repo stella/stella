@@ -822,6 +822,9 @@
         "ledes": "Fakturowanie elektroniczne (LEDES)",
         "title": "Projekty rozliczeń z AI"
       },
+      "connections": {
+        "noneOffered": "SharePoint i OneDrive nie są skonfigurowane w tej instalacji. Poproś osobę, która nią zarządza, o ich skonfigurowanie."
+      },
       "dataBoxes": {
         "description": "Wiadomości wysłane z tych skrzynek są zapisywane jako wychodzące, a wysłane do nich jako przychodzące. Zmiany dotyczą też wiadomości już zapisanych.",
         "invalid": "Identyfikator skrzynki danych ma siedem liter lub cyfr.",

@@ -160,6 +160,7 @@ test.each(
       "/settings/organization/members",
       "/settings/organization/sso",
       "/settings/organization/two-factor",
+      "/settings/organization/connections",
       "/settings/organization/usage",
       "/settings/organization/audit-logs",
       "/settings/organization/ai",

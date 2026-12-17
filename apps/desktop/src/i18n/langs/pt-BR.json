@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Redige as descrições dos seus lançamentos de horas assim que você permitir.",
     "billingDraftsTitle": "Sugestões de stella IA",
     "billingDraftsUnavailable": "Não foi possível carregar as configurações das sugestões de stella IA agora.",
-    "billingDraftsWithdraw": "Retirar consentimento",
     "billingDraftsWithdrawPending": "stella IA está desativada neste computador. Sua retirada será enviada à stella assim que ela estiver acessível.",
     "briefTouches": "Casos acessados brevemente",
     "briefTouchesHint": "Casos registrados por menos de {duration} não são sugeridos. Adicione um somente se esse tempo foi de trabalho nele.",

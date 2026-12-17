@@ -51,7 +51,6 @@ import {
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
-import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -189,7 +188,6 @@ const refresh = async (
 /** An MCP request made with an app's signed access token, through the real token check. */
 const mcpWithToken = async (accessToken: string) => {
   const authenticated = await authenticateMcpRequest(accessToken, {
-    verifyToken: await verifyWithLocalJwks(),
     resolveApiKeySession: async () => panic("an app's token is not an API key"),
   });
   if (Result.isError(authenticated)) {

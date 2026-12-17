@@ -143,9 +143,8 @@ describe("extractMcpSession", () => {
       expect(result.error.message).toBe("A user token is required");
     }
   });
-  test("uses explicit auth endpoints for MCP access token verification", () => {
+  test("verifies MCP access tokens for the MCP audience and this issuer", () => {
     expect(getMcpAccessTokenVerificationOptions()).toEqual({
-      jwksUrl: `${getAuthIssuerUrl()}/jwks`,
       verifyOptions: {
         audience: getMcpResourceUrl(),
         issuer: getAuthIssuerUrl(),
@@ -155,7 +154,6 @@ describe("extractMcpSession", () => {
 
   test("uses the anonymized MCP resource audience for anonymized verification", () => {
     expect(getMcpAccessTokenVerificationOptions("anonymized")).toEqual({
-      jwksUrl: `${getAuthIssuerUrl()}/jwks`,
       verifyOptions: {
         audience: getMcpResourceUrl("anonymized"),
         issuer: getAuthIssuerUrl(),
@@ -165,7 +163,6 @@ describe("extractMcpSession", () => {
 
   test("uses the documents MCP resource audience for document verification", () => {
     expect(getMcpAccessTokenVerificationOptions("documents")).toEqual({
-      jwksUrl: `${getAuthIssuerUrl()}/jwks`,
       verifyOptions: {
         audience: getMcpResourceUrl("documents"),
         issuer: getAuthIssuerUrl(),

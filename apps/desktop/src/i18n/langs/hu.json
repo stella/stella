@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Leírást javasol az időbejegyzéseihez, amint engedélyezi.",
     "billingDraftsTitle": "stella AI javaslatok",
     "billingDraftsUnavailable": "A stella AI javaslatok beállításai most nem tölthetők be.",
-    "billingDraftsWithdraw": "Hozzájárulás visszavonása",
     "billingDraftsWithdrawPending": "A stella AI ki van kapcsolva ezen a számítógépen. A visszavonást elküldjük a stella alkalmazásnak, amint elérhető.",
     "briefTouches": "Röviden megnyitott ügyek",
     "briefTouchesHint": "Nem javasolunk olyan ügyet, amelyet rövidebb ideig rögzítettünk, mint {duration}. Csak akkor adja hozzá, ha ez idő alatt az ügyön dolgozott.",

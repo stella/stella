@@ -1,28 +1,25 @@
+import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import type { WorkspacesData } from "@/lib/workspaces/queries";
 
 export type Workspace = WorkspacesData["workspaces"][number];
 
-export const MATTERS_SORT_KEYS = [
-  "name",
-  "reference",
-  "entityCount",
-  "lastActivityAt",
-  "createdAt",
-  "clientName",
-] as const;
+/**
+ * The message each matters sort is named by, read by the loaded toolbar and
+ * table (`useSortLabels`) and by their loading faces (`PendingText`), so both
+ * phases name a sort the same way.
+ */
+export const MATTERS_SORT_LABEL_KEYS = {
+  name: "common.matter",
+  reference: "common.reference",
+  entityCount: "workspaces.overview.totalItems",
+  lastActivityAt: "workspaces.lastActive",
+  createdAt: "common.createdAt",
+  clientName: "workspaces.parties.client",
+} as const satisfies Record<string, TranslationKey>;
 
-export type MattersSortKey = (typeof MATTERS_SORT_KEYS)[number];
-
-export const ALL_COLUMNS = [
-  "client",
-  "team",
-  "reference",
-  "entityCount",
-  "lastActivityAt",
-  "createdAt",
-] as const;
-
-export type MattersColumnId = (typeof ALL_COLUMNS)[number];
+export const MATTERS_SORT_KEYS = keysOf(MATTERS_SORT_LABEL_KEYS);
+export type MattersSortKey = keyof typeof MATTERS_SORT_LABEL_KEYS;
 
 export const PERSONAL_GROUP_ID = "personal";
 
@@ -41,16 +38,16 @@ export type WorkspaceGroup =
       workspaces: Workspace[];
     };
 
-export const DATE_FILTER_PRESETS = [
-  "today",
-  "thisWeek",
-  "last7d",
-  "last30d",
-  "thisMonth",
-  "custom",
-] as const;
+export const DATE_FILTER_LABEL_KEYS = {
+  today: "common.today",
+  thisWeek: "workspaces.filters.date.thisWeek",
+  last7d: "workspaces.filters.date.last7d",
+  last30d: "workspaces.filters.date.last30d",
+  thisMonth: "workspaces.filters.date.thisMonth",
+  custom: "workspaces.filters.date.custom",
+} as const satisfies Record<string, TranslationKey>;
 
-export type DateFilterPreset = (typeof DATE_FILTER_PRESETS)[number];
+export type DateFilterPreset = keyof typeof DATE_FILTER_LABEL_KEYS;
 
 /** Custom uses `from`/`to` (ISO `YYYY-MM-DD`); presets ignore them. */
 export type DateFilter = {
@@ -87,7 +84,10 @@ const MATTERS_COLUMN_FILTERABILITY = {
   entityCount: "filterable",
   lastActivityAt: "filterable",
   createdAt: "filterable",
-} as const satisfies Record<MattersColumnId, "filterable" | "not-filterable">;
+} as const satisfies Record<string, "filterable" | "not-filterable">;
+
+export const ALL_COLUMNS = keysOf(MATTERS_COLUMN_FILTERABILITY);
+export type MattersColumnId = keyof typeof MATTERS_COLUMN_FILTERABILITY;
 
 export type FilterableColumnId = {
   [

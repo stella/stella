@@ -410,10 +410,13 @@
       },
       "open": "Atidaryti SharePoint arba OneDrive",
       "pulled": "Iš SharePoint arba OneDrive pridėta {versionNumber, number} versija.",
+      "send": "Siųsti į SharePoint arba OneDrive",
+      "sent": "Dabartinė versija išsaugota SharePoint arba OneDrive.",
       "status": {
         "accessLost": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, nebegali atidaryti failo.",
         "inSync": "Sinchronizuota",
         "nobody": "Netikrinama",
+        "notInSharepoint": "Dabartinės versijos dar nėra SharePoint arba OneDrive.",
         "paused": "Pristabdyta, kol iš naujo prijungsite savo Microsoft paskyrą.",
         "pushBlocked": "Naujesnė versija nebuvo išsaugota SharePoint, nes failas buvo užrakintas arba SharePoint buvo užimtas. Ją reikia ten išsaugoti dar kartą.",
         "pushRefused": "Failas SharePoint pasikeitė, ir čia esanti naujesnė versija galbūt nebuvo į jį išsaugota. Tikrinant pakeitimus SharePoint failas pridedamas kaip naujausia versija.",

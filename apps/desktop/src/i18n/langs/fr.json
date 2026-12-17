@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Rédige les descriptions de vos entrées de temps dès que vous l’autorisez.",
     "billingDraftsTitle": "Propositions de stella AI",
     "billingDraftsUnavailable": "Impossible de charger les réglages des propositions de stella AI pour le moment.",
-    "billingDraftsWithdraw": "Retirer le consentement",
     "billingDraftsWithdrawPending": "stella AI est désactivé sur cet ordinateur. Votre retrait sera envoyé à stella dès qu’il sera joignable.",
     "briefTouches": "Dossiers consultés brièvement",
     "briefTouchesHint": "Les dossiers enregistrés moins de {duration} ne sont pas suggérés. N’en ajoutez un que si ce temps a été consacré à ce dossier.",

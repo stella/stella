@@ -1,6 +1,6 @@
 import { usePendingTextLabel } from "@/components/pending-text";
 import type { MattersSortKey } from "@/lib/workspaces/types";
-import { MATTERS_SORT_LABEL_KEYS } from "@/routes/_protected.workspaces/-hooks/matters-labels.logic";
+import { MATTERS_SORT_LABEL_KEYS } from "@/lib/workspaces/types";
 
 export const useSortLabels = (): Record<MattersSortKey, string> => {
   const pendingLabel = usePendingTextLabel();

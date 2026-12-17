@@ -37,6 +37,7 @@ export const SHAREPOINT_LINK_ACTION = {
   checkNow: "check-now",
   takeOver: "take-over",
   reconnect: "reconnect",
+  sendCurrentVersion: "send-current-version",
   stopKeeping: "stop-keeping",
   unlink: "unlink",
 } as const;
@@ -75,12 +76,79 @@ const FAILURE_KEY = {
     "sharepoint.link.failure.documentUnavailable",
 } as const satisfies Record<SharepointFileLinkFailure, TranslationKey>;
 
+/** Where the document's current version stands against SharePoint's file. */
+export const SHAREPOINT_CURRENT_VERSION = {
+  /** SharePoint's file holds it, or there is no version yet. */
+  sent: "sent",
+  /** A save or push of this tab runs; its outcome is not known yet. */
+  sending: "sending",
+  /** SharePoint's file holds another version. */
+  notSent: "not-sent",
+} as const;
+
+export type SharepointCurrentVersion =
+  (typeof SHAREPOINT_CURRENT_VERSION)[keyof typeof SHAREPOINT_CURRENT_VERSION];
+
+const NOT_IN_SHAREPOINT_KEY =
+  "sharepoint.link.status.notInSharepoint" as const satisfies TranslationKey;
+
+type SharepointCurrentVersionArgs = {
+  /** The version SharePoint's file holds, as the link names it. */
+  syncedVersionId: string | null;
+  /** Null before the document's first version. */
+  currentVersionId: string | null;
+  saveUnderway: boolean;
+};
+
+export const sharepointCurrentVersion = ({
+  syncedVersionId,
+  currentVersionId,
+  saveUnderway,
+}: SharepointCurrentVersionArgs): SharepointCurrentVersion => {
+  if (currentVersionId === null || syncedVersionId === currentVersionId) {
+    return SHAREPOINT_CURRENT_VERSION.sent;
+  }
+  return saveUnderway
+    ? SHAREPOINT_CURRENT_VERSION.sending
+    : SHAREPOINT_CURRENT_VERSION.notSent;
+};
+
+type SharepointShownCurrentVersionArgs = {
+  /** What the data on the page says now. */
+  verdict: SharepointCurrentVersion;
+  /** What it said when the reads still running began. */
+  beforeReads: SharepointCurrentVersion;
+  /** Whether the link or the version history is being read again. */
+  reading: boolean;
+};
+
+/**
+ * What the page says about the current version. Agreement shows at once; a
+ * missing version shows only once no read can still change it, unless it was
+ * already missing before those reads began.
+ */
+export const sharepointShownCurrentVersion = ({
+  verdict,
+  beforeReads,
+  reading,
+}: SharepointShownCurrentVersionArgs): SharepointCurrentVersion =>
+  verdict === SHAREPOINT_CURRENT_VERSION.notSent &&
+  reading &&
+  beforeReads !== SHAREPOINT_CURRENT_VERSION.notSent
+    ? SHAREPOINT_CURRENT_VERSION.sending
+    : verdict;
+
 type SharepointLinkSummaryArgs = {
   link: Pick<SharepointLink, "mode" | "syncUserId" | "status" | "failureCode">;
   viewerUserId: string;
   /** The viewer's own Microsoft connection. */
   connection: SharepointConnectionState;
   sync: SharepointSyncAvailability;
+  currentVersion: SharepointCurrentVersion;
+  /** A refused version waits for a decision; its own notice speaks first. */
+  conflictPending: boolean;
+  /** Whether the viewer may edit the document and write SharePoint's file. */
+  canSend: boolean;
 };
 
 /** The tones `ListItemStatus` draws; the message carries the meaning. */
@@ -169,15 +237,38 @@ const statusOf = (
   if (waiting && keeping.type === SHAREPOINT_LINK_KEEPING.nobody) {
     return { key: "sharepoint.link.status.nobody", tone: "warning" };
   }
+  if (currentVersionNotSent(args)) {
+    return { key: NOT_IN_SHAREPOINT_KEY, tone: "warning" };
+  }
   return foundLine(args.link);
 };
 
+/**
+ * Whether the status would read "in sync" over a current version SharePoint
+ * does not hold. A conflict waiting for a decision says it first.
+ */
+const currentVersionNotSent = ({
+  link,
+  currentVersion,
+  conflictPending,
+}: SharepointLinkSummaryArgs) =>
+  link.status === SHAREPOINT_FILE_LINK_STATUS.inSync &&
+  currentVersion === SHAREPOINT_CURRENT_VERSION.notSent &&
+  !conflictPending;
+
 const actionsOf = (
-  { connection, sync }: SharepointLinkSummaryArgs,
+  args: SharepointLinkSummaryArgs,
   keeping: SharepointLinkKeeping,
+  status: SharepointLinkStatusLine | null,
 ): SharepointLinkAction[] => {
+  const { connection, sync } = args;
   const available = sync === SHAREPOINT_SYNC_AVAILABILITY.available;
   const connected = connection === SHAREPOINT_CONNECTION_STATE.connected;
+  // Offered beside the status it answers, to who can send.
+  const send =
+    args.canSend && status?.key === NOT_IN_SHAREPOINT_KEY
+      ? [SHAREPOINT_LINK_ACTION.sendCurrentVersion]
+      : [];
   switch (keeping.type) {
     case SHAREPOINT_LINK_KEEPING.snapshot:
       return [
@@ -188,6 +279,7 @@ const actionsOf = (
       ];
     case SHAREPOINT_LINK_KEEPING.viewer:
       return [
+        ...send,
         ...(available
           ? [
               connected
@@ -201,6 +293,7 @@ const actionsOf = (
     case SHAREPOINT_LINK_KEEPING.member:
     case SHAREPOINT_LINK_KEEPING.nobody:
       return [
+        ...send,
         ...(available && connected ? [SHAREPOINT_LINK_ACTION.takeOver] : []),
         SHAREPOINT_LINK_ACTION.stopKeeping,
         SHAREPOINT_LINK_ACTION.unlink,
@@ -216,9 +309,10 @@ export const sharepointLinkSummary = (
   args: SharepointLinkSummaryArgs,
 ): SharepointLinkSummary => {
   const keeping = keepingOf(args);
+  const status = statusOf(args, keeping);
   return {
     keeping,
-    status: statusOf(args, keeping),
-    actions: actionsOf(args, keeping),
+    status,
+    actions: actionsOf(args, keeping, status),
   };
 };
