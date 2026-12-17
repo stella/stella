@@ -3,8 +3,13 @@ import * as p from "drizzle-orm/pg-core";
 import {
   WORK_OBLIGATION_STATUS,
   WORK_OBLIGATION_STATUSES,
+  WORK_OBLIGATION_TYPE,
+  WORK_OBLIGATION_TYPES,
 } from "@stll/api-contract/workflow-status";
-import type { WorkObligationStatus } from "@stll/api-contract/workflow-status";
+import type {
+  WorkObligationStatus,
+  WorkObligationType,
+} from "@stll/api-contract/workflow-status";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 
@@ -28,22 +33,16 @@ import {
 import { workspaces } from "./contacts";
 import { entities } from "./entities";
 
-export const WORK_OBLIGATION_TYPE = {
-  TASK: "task",
-  DEADLINE: "deadline",
-} as const;
-
-export const WORK_OBLIGATION_TYPES = [
-  WORK_OBLIGATION_TYPE.TASK,
-  WORK_OBLIGATION_TYPE.DEADLINE,
-] as const;
-export type WorkObligationType = (typeof WORK_OBLIGATION_TYPES)[number];
-
 export {
   WORK_OBLIGATION_STATUS,
   WORK_OBLIGATION_STATUSES,
+  WORK_OBLIGATION_TYPE,
+  WORK_OBLIGATION_TYPES,
 } from "@stll/api-contract/workflow-status";
-export type { WorkObligationStatus } from "@stll/api-contract/workflow-status";
+export type {
+  WorkObligationStatus,
+  WorkObligationType,
+} from "@stll/api-contract/workflow-status";
 
 export const WORK_OBLIGATION_SOURCE = {
   MANUAL: "manual",

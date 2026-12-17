@@ -56,10 +56,6 @@
     "reason": "Existing evidenceReferenceSchema UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/components/entity-views/types.ts::PROPOSAL_TYPES::domain:[\"task\",\"deadline\"]::1",
-    "reason": "Existing PROPOSAL_TYPES domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/components/inspector/anonymization-facet.tsx::LABEL_OPTIONS::domain:[\"misc\",\"organization\",\"person\",\"address\",\"country\",\"phone number\",\"email address\",\"date\",\"date of birth\",\"bank account number\",\"iban\",\"tax identification number\",\"identity card number\",\"registration number\",\"case number\",\"credit card number\",\"passport number\",\"monetary amount\",\"land parcel\"]::1",
     "reason": "Existing LABEL_OPTIONS domain; contract ownership pending migration."
   },
@@ -126,10 +122,6 @@
   {
     "id": "apps/web/src/components/workspaces/table/workspace-table/skeleton-rows.logic.ts::SKELETON_ROW_KEYS::domain:[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\",\"l\"]::1",
     "reason": "Existing SKELETON_ROW_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/workspaces/tasks/task-detail-constants.ts::WORK_TYPES::domain:[\"task\",\"deadline\"]::1",
-    "reason": "Existing WORK_TYPES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/components/workspaces/tasks/task-detail-panel.tsx::TaskDetailPanelContent::maxLength:1000::1",
