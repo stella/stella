@@ -1,6 +1,6 @@
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { PROVISION_LINK_COUNTRIES } from "@stll/api-contract/provision-link-capability";
+import { STATUTE_CITATION_COUNTED_JURISDICTIONS } from "@stll/api-contract/provision-link-capability";
 
 import {
   caseLawStatuteCitationCountState,
@@ -16,11 +16,13 @@ const SOURCE_ALIAS = "statute_citation_source";
 
 /**
  * Null where nothing supports a number: the counts are still being built, or
- * no decision is recorded and the statute's country is not one whose decisions
- * are read for the provisions they cite. Zero is a count, never a missing read.
+ * no decision that may cite the act is read for the provisions it cites.
+ * Responses carry it typed through `statuteCitedBy`; the number itself only
+ * orders the list.
  */
 export const statuteCitationCaseCount = sql<number | null>`CASE
   WHEN ${caseLawStatuteCitationCountState.status} = ${STATUTE_CITATION_COUNT_STATUS.READY}
+    AND ${inArray(legislationDocuments.country, STATUTE_CITATION_COUNTED_JURISDICTIONS)}
   THEN coalesce((
     SELECT sum(${sql.raw(COUNT_ALIAS)}.decision_count)::integer
     FROM case_law_statute_citation_counts AS ${sql.raw(COUNT_ALIAS)}
@@ -31,9 +33,7 @@ export const statuteCitationCaseCount = sql<number | null>`CASE
       AND ${sql.raw(COUNT_ALIAS)}.target_type = ${STATUTE_CITATION_TARGET_TYPE.WORK}
       AND ${sql.raw(COUNT_ALIAS)}.anchor = ''
       AND ${sql.raw(redistributableCaseLawSourceSqlFor(SOURCE_ALIAS))}
-  ), CASE
-    WHEN ${inArray(legislationDocuments.country, PROVISION_LINK_COUNTRIES)} THEN 0
-  END)
+  ), 0)
   ELSE NULL
 END`;
 

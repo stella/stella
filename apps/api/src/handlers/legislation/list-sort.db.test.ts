@@ -4,6 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import {
+  type StatuteCitedBy,
+  statuteCitedBy,
+} from "@stll/api-contract/provision-link-capability";
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
 import {
   STATUTE_LIST_SORT_NEEDS_YEAR_CODE,
@@ -187,7 +191,7 @@ type ListedStatute = {
   id: string;
   eli: string;
   amendmentCount: number;
-  citationCaseCount: number | null;
+  citedBy: StatuteCitedBy;
   firstVersionValidFrom: string | null;
   lastAmendedOn: string | null;
 };
@@ -242,7 +246,7 @@ const displayedKey = (
     case "lastAmended":
       return row.lastAmendedOn;
     case "citedBy":
-      return row.citationCaseCount;
+      return row.citedBy.status === "counted" ? row.citedBy.count : null;
     default:
       return panic("Unhandled statute list sort key");
   }
@@ -280,7 +284,9 @@ describe("ordering the statute list by a column", () => {
   test("the fixture holds ties and Works without a value", async () => {
     const page = await readPage({ country: "CZE", year: YEAR });
     expect(page.items).toHaveLength(YEAR_WORKS.length);
-    const cited = page.items.map((row) => row.citationCaseCount);
+    const cited = page.items.map(({ citedBy }) =>
+      citedBy.status === "counted" ? citedBy.count : null,
+    );
     expect(cited.filter((count) => count === 5)).toHaveLength(2);
     expect(page.items.filter((row) => row.lastAmendedOn === null)).toHaveLength(
       2,
@@ -298,11 +304,12 @@ describe("ordering the statute list by a column", () => {
     },
   );
 
-  test("an uncited act counts zero only where its country's decisions are read for citations", async () => {
+  test("an act carries a count only where decisions that may cite it are read", async () => {
     const polishAct = (number: number) =>
       `https://example.test/eli/pl/du/${String(YEAR)}/${String(number)}`;
-    await db.insert(legislationDocuments).values(
-      [1, 2].map((number) => ({
+    const unionAct = `https://example.test/eli/eu/reg/${String(YEAR)}/1`;
+    await db.insert(legislationDocuments).values([
+      ...[1, 2].map((number) => ({
         id: createSafeId<"legislationDocument">(),
         sourceId,
         eli: polishAct(number),
@@ -311,7 +318,16 @@ describe("ordering the statute list by a column", () => {
         language: "pl",
         versionValidFrom: "2012-01-01",
       })),
-    );
+      {
+        id: createSafeId<"legislationDocument">(),
+        sourceId,
+        eli: unionAct,
+        title: "Regulation 1",
+        country: "EU",
+        language: "en",
+        versionValidFrom: "2012-01-01",
+      },
+    ]);
     await db.insert(caseLawStatuteCitationCounts).values({
       sourceId: caseLawSourceId,
       jurisdiction: "POL",
@@ -323,25 +339,44 @@ describe("ordering the statute list by a column", () => {
 
     // Read through the count's owner: whether a country's statutes are public
     // is a separate gate, and the count must hold before it opens.
-    const polish = await db
+    const read = await db
       .select({
         eli: legislationDocuments.eli,
+        country: legislationDocuments.country,
         citationCaseCount: statuteCitationCaseCount,
       })
       .from(legislationDocuments)
       .leftJoin(caseLawStatuteCitationCountState, statuteCitationCountStateJoin)
-      .where(inArray(legislationDocuments.eli, [polishAct(1), polishAct(2)]));
+      .where(
+        inArray(legislationDocuments.eli, [
+          polishAct(1),
+          polishAct(2),
+          unionAct,
+        ]),
+      );
     expect(
-      new Map(polish.map((row) => [row.eli, row.citationCaseCount])),
+      new Map(
+        read.map((row) => [
+          row.eli,
+          statuteCitedBy(row.country, row.citationCaseCount),
+        ]),
+      ),
     ).toEqual(
-      new Map([
-        [polishAct(1), 3],
-        // No decision was read for it: no count, not a count of none.
-        [polishAct(2), null],
+      new Map<string, StatuteCitedBy>([
+        // No decision that may cite a Polish act is read: a stored row is not
+        // a count of them, and no row is not a count of none.
+        [polishAct(1), { status: "not_tracked" }],
+        [polishAct(2), { status: "not_tracked" }],
+        // The Union's acts are cited from countries read and not read.
+        [unionAct, { status: "counted", count: 0, tracking: "partly_tracked" }],
       ]),
     );
     const czech = await readPage({ country: "CZE", year: YEAR });
-    expect(czech.items.map((row) => row.citationCaseCount)).toContain(0);
+    expect(czech.items.map((row) => row.citedBy)).toContainEqual({
+      status: "counted",
+      count: 0,
+      tracking: "tracked",
+    });
   });
 
   test("Works never amended come last in both directions", async () => {

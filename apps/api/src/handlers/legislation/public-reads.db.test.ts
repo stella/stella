@@ -4,6 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
+import type { StatuteCitedBy } from "@stll/api-contract/provision-link-capability";
 import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
   publicCountryUnavailable,
@@ -765,7 +766,7 @@ describe("legislation shelf", () => {
 type StatutePage = {
   items: {
     amendmentCount: number;
-    citationCaseCount: number | null;
+    citedBy: StatuteCitedBy;
     firstVersionValidFrom: string | null;
     id: string;
     lastAmendedOn: string | null;
@@ -887,7 +888,13 @@ describe("public statute list", () => {
 
     expect(longOfficialTitle.length).toBeGreaterThan(1024);
     expect(page.items.map((item) => item.id)).toEqual(recencyOrder);
-    expect(page.items.every((item) => item.citationCaseCount === 0)).toBe(true);
+    expect(page.items.map((item) => item.citedBy)).toEqual(
+      page.items.map(() => ({
+        status: "counted",
+        count: 0,
+        tracking: "tracked",
+      })),
+    );
     expect(
       page.items.every(
         (item) =>
@@ -1645,7 +1652,11 @@ describe("public statute read", () => {
     ]);
     expect(publicRead).not.toHaveProperty("metadata");
     expect(publicRead).toHaveProperty("title", "Civil Code");
-    expect(publicRead).toHaveProperty("citationCaseCount", 0);
+    expect(publicRead).toHaveProperty("citedBy", {
+      status: "counted",
+      count: 0,
+      tracking: "tracked",
+    });
   });
 
   test("returns full text only as the AST fallback", async () => {

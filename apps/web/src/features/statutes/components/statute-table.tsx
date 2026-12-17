@@ -205,7 +205,7 @@ const STATUTE_ACCESSORS = {
   firstVersion: "firstVersionValidFrom",
   amendments: "amendmentCount",
   lastAmended: "lastAmendedOn",
-  citedBy: "citationCaseCount",
+  citedBy: "citedBy",
 } as const satisfies Record<StatuteColumnId, keyof StatuteListItem>;
 
 const useStatuteTableColumns = (): TableColumnDef<StatuteRowData>[] => {
@@ -314,9 +314,9 @@ const StatuteCell = ({
     case "citedBy":
       return (
         <span className="tabular-nums">
-          {statute.citationCaseCount === null || statute.citationCaseCount === 0
-            ? EM_DASH
-            : format.number(statute.citationCaseCount)}
+          {statute.citedBy.status === "counted"
+            ? format.number(statute.citedBy.count)
+            : EM_DASH}
         </span>
       );
     default: {

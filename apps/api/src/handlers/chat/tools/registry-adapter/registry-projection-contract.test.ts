@@ -434,7 +434,11 @@ const statuteDocumentFixture = (documentId: string) => ({
   documentUrl: null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "tracked" as const,
+  },
   allowsDerivedAi: true,
   documentAst: {
     blocks: provisionBlocksFixture(),

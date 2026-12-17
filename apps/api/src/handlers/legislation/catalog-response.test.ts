@@ -84,7 +84,11 @@ test("statute listing bounds serialized Unicode metadata", () => {
           versionValidTo: text,
           sourceUrl: text,
           documentUrl: text,
-          citationCaseCount: Number.MAX_VALUE,
+          citedBy: {
+            status: "counted",
+            count: Number.MAX_VALUE,
+            tracking: "tracked",
+          },
           firstVersionValidFrom: text,
           amendmentCount: -Number.MAX_VALUE,
           lastAmendedOn: text,

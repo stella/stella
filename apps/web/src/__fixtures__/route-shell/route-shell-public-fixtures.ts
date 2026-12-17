@@ -123,7 +123,7 @@ const statute = {
   // Addressed by document id: the read tests no date.
   wordingCheck: "date_unchecked",
   allowsDerivedAi: true,
-  citationCaseCount: null,
+  citedBy: { status: "counting" as const },
   country: "CZE",
   createdAt: "2026-01-01T00:00:00.000Z",
   documentAst: null,

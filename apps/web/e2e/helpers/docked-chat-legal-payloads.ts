@@ -161,7 +161,7 @@ const citationSummary = {
   incomingByYear: [],
 };
 const {
-  citationCaseCount: _citationCaseCount,
+  citedBy: _citedBy,
   documentAst: _documentAst,
   documentWindow: _documentWindow,
   fulltext: _fulltext,

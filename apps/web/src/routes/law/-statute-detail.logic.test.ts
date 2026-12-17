@@ -78,7 +78,7 @@ const statute = (
   windowDisposition,
   windowDispositionBasis: windowDispositionBasis ?? null,
   allowsDerivedAi: true,
-  citationCaseCount: null,
+  citedBy: { status: "counting" },
   country: "CZE",
   createdAt: "2026-01-01T00:00:00.000Z",
   documentAst: null,
@@ -106,7 +106,7 @@ const version = (
   isDefault: boolean,
 ): PublicStatuteVersion => {
   const {
-    citationCaseCount: _citationCaseCount,
+    citedBy: _citedBy,
     documentAst: _documentAst,
     documentWindow: _documentWindow,
     fulltext: _fulltext,

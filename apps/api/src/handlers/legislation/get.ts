@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { statuteCitedBy } from "@stll/api-contract/provision-link-capability";
 import {
   isPublicCountry,
   type PublicCountrySurface,
@@ -182,8 +183,13 @@ export const readPublicLegislationHandler = async (
     textS3Key,
     documentAst: pgAst,
     fulltext: pgText,
-    ...rest
+    citationCaseCount,
+    ...stored
   } = document;
+  const rest = {
+    ...stored,
+    citedBy: statuteCitedBy(stored.country, citationCaseCount),
+  };
 
   const storedAst = await readVersionAst({
     surface,

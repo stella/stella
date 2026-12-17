@@ -105,7 +105,11 @@ const documentFor = (
       documentAst: null,
       fulltext: null,
       documentWindow: WHOLE_DOCUMENT_WINDOW,
-      citationCaseCount: 0,
+      citedBy: {
+        status: "counted" as const,
+        count: 0,
+        tracking: "tracked" as const,
+      },
       allowsDerivedAi: true,
       createdAt: new Date(0),
       updatedAt: new Date(0),

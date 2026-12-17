@@ -8,6 +8,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { statuteCitedBySchema } from "@stll/api-contract/provision-link-capability";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
 import {
@@ -536,7 +537,7 @@ export const statuteReaderSuccessResponseSchema = v.object({
   pendingChanges: v.union([statuteAmendmentPageSchema, v.null()]),
   createdAt: boundedString(32),
   updatedAt: boundedString(32),
-  citationCaseCount: v.union([v.number(), v.null()]),
+  citedBy: statuteCitedBySchema,
   allowsDerivedAi: v.boolean(),
   sections: v.union([
     v.array(
@@ -717,7 +718,7 @@ export const projectStatuteReader = (
     documentAst: row.documentAst,
     fulltext: row.fulltext,
     documentWindow: row.documentWindow,
-    citationCaseCount: row.citationCaseCount,
+    citedBy: row.citedBy,
     allowsDerivedAi: row.allowsDerivedAi,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

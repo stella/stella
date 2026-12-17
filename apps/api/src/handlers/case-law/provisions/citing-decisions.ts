@@ -11,7 +11,7 @@ import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
 } from "@stll/api-contract/provision-citing-decisions";
-import { provisionLinkTracking } from "@stll/api-contract/provision-link-capability";
+import { statuteCitationTracking } from "@stll/api-contract/provision-link-capability";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -471,7 +471,7 @@ export const citingJurisdictionScope = (country: string) => {
   if (country === "EU") {
     return {
       jurisdiction: "EU",
-      tracking: provisionLinkTracking(PUBLIC_CASE_LAW_COUNTRIES),
+      tracking: statuteCitationTracking("EU"),
       decisionCountryCondition: inArray(
         publishedCaseLawDecisions.country,
         PUBLIC_CASE_LAW_COUNTRIES,
@@ -484,7 +484,7 @@ export const citingJurisdictionScope = (country: string) => {
   }
   return {
     jurisdiction,
-    tracking: provisionLinkTracking([jurisdiction]),
+    tracking: statuteCitationTracking(jurisdiction),
     decisionCountryCondition: eq(
       publishedCaseLawDecisions.country,
       jurisdiction,

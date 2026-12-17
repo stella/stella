@@ -933,7 +933,11 @@ const createStatuteReadResult = ({
   wordingCheck: "dated_wording",
   pendingChanges: null,
   allowsDerivedAi,
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "tracked" as const,
+  },
   country: "CZE",
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   documentAst: createStatuteAst(),
