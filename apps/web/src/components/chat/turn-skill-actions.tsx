@@ -218,6 +218,23 @@ const ProposalAction = ({ name, ...target }: Target & { name: string }) => {
   );
 };
 
+const scanProposalNames = async (debounced: string, organizationId: string) => {
+  const { anonymizeChatTextInWorker } =
+    await import("@/lib/anonymize/anonymize-chat-worker-client");
+  const { pairs } = await anonymizeChatTextInWorker({
+    text: debounced,
+    workspaceId: organizationId,
+  });
+  const names = new Set(
+    pairs
+      .filter((pair) =>
+        SKILL_DRAFT_NAME_KINDS.some((kind) => kind === pair.label),
+      )
+      .map((pair) => pair.original),
+  );
+  return { names: [...names] };
+};
+
 const useProposalNames = (text: string, organizationId: string) => {
   const [debounced] = useDebounce(text, 200);
   const current = text.length > 0 && text === debounced;
@@ -228,22 +245,7 @@ const useProposalNames = (text: string, organizationId: string) => {
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
-    queryFn: async () => {
-      const { anonymizeChatTextInWorker } =
-        await import("@/lib/anonymize/anonymize-chat-worker-client");
-      const { pairs } = await anonymizeChatTextInWorker({
-        text: debounced,
-        workspaceId: organizationId,
-      });
-      const names = new Set(
-        pairs
-          .filter((pair) =>
-            SKILL_DRAFT_NAME_KINDS.some((kind) => kind === pair.label),
-          )
-          .map((pair) => pair.original),
-      );
-      return { names: [...names] };
-    },
+    queryFn: async () => await scanProposalNames(debounced, organizationId),
   });
   const result = queryView(scan);
   useQueryViewError(result, "TurnSkills:names");
@@ -284,21 +286,21 @@ const ProposalForm = ({
     }
     submitting.current = true;
     setSending(true);
-    try {
-      const id = await actions.createProposal({
+    const id = await actions
+      .createProposal({
         summary: note.trim(),
         submitRule: rule.trim(),
+      })
+      .finally(() => {
+        submitting.current = false;
+        setSending(false);
       });
-      if (id) {
-        stellaToast.add({
-          type: "success",
-          title: t("skillHistory.statusProposed"),
-        });
-        close();
-      }
-    } finally {
-      submitting.current = false;
-      setSending(false);
+    if (id) {
+      stellaToast.add({
+        type: "success",
+        title: t("skillHistory.statusProposed"),
+      });
+      close();
     }
   };
   return (
