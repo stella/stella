@@ -15,7 +15,10 @@ import {
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { listDayReviewEvents } from "@/api/lib/auth/microsoft365/calendar-client";
 import { readCalendarConnection } from "@/api/lib/auth/microsoft365/calendar-connection";
-import { ensureSharepointAccessToken } from "@/api/lib/auth/microsoft365/graph-token";
+import {
+  ensureSharepointAccessToken,
+  isReconnectRequired,
+} from "@/api/lib/auth/microsoft365/graph-token";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -79,8 +82,7 @@ export const createDesktopCalendarEventsEndpoint = (
         signal: request.signal,
       });
       if (Result.isError(token)) {
-        // The token owner answers 409 once Microsoft refuses the refresh.
-        if (HandlerError.is(token.error) && token.error.status === 409) {
+        if (isReconnectRequired(token.error)) {
           return answered({ status: "needsReconnect" });
         }
         return Result.err(token.error);

@@ -16,7 +16,10 @@ import {
   listCalendarEvents,
 } from "@/api/lib/auth/microsoft365/calendar-client";
 import { readCalendarConnection } from "@/api/lib/auth/microsoft365/calendar-connection";
-import { ensureSharepointAccessToken } from "@/api/lib/auth/microsoft365/graph-token";
+import {
+  ensureSharepointAccessToken,
+  isReconnectRequired,
+} from "@/api/lib/auth/microsoft365/graph-token";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -48,7 +51,7 @@ const accessFailureKind = (error: unknown) => {
   if (!HandlerError.is(error)) {
     return "upstream";
   }
-  if (error.status === 409) {
+  if (isReconnectRequired(error)) {
     return "needs_reconnect";
   }
   if (error.status === 403) {
