@@ -28,6 +28,7 @@ import {
 } from "./decision-docket-reference";
 import type { DecisionDocketSelector } from "./decision-docket-reference";
 import {
+  type DecisionCopyIdentity,
   type DecisionIdentifierIntent,
   ecliSheetOf,
   parseDecisionQuery,
@@ -547,6 +548,7 @@ type Hit = {
   identifiers?: { type: string; value: string }[];
   publishedCaseNumber?: string | null;
   sheetNumber?: string | null;
+  retiredCopies?: readonly DecisionCopyIdentity[];
 };
 
 const resolve = (entry: string, hits: readonly Hit[]) =>
@@ -755,6 +757,63 @@ describe("resolving a reference to one decision or to its candidates", () => {
     // A different recorded sheet is never accepted for the one named.
     expect(resolve("3 Afs 41/2008-12", recorded.slice(0, 1))).toEqual({
       status: "none",
+    });
+  });
+
+  test("a retired copy's docket, sheet and ECLI are its decision's, and the decision answers as itself", () => {
+    const decision: Hit = {
+      id: "decision",
+      caseNumber: "3 Afs 40/2008",
+      ecli: null,
+      decisionDate: "2010-05-03",
+      retiredCopies: [
+        {
+          held: "published",
+          caseNumber: "3 Afs 41/2008",
+          ecli: "ECLI:CZ:NSS:2010:3.AFS.41.2008.120",
+          sheetNumber: "120",
+        },
+      ],
+    };
+    const sibling: Hit = {
+      id: "sibling",
+      caseNumber: "3 Afs 41/2008",
+      ecli: null,
+      decisionDate: "2010-06-14",
+      sheetNumber: "131",
+    };
+    expect(resolve("3 Afs 41/2008-120", [decision, sibling])).toMatchObject({
+      status: "unique",
+      decision: { id: "decision", caseNumber: "3 Afs 40/2008" },
+    });
+    const byEcli = parseDecisionQuery(
+      "ECLI:CZ:NSS:2010:3.AFS.41.2008.120",
+      CZE,
+    );
+    expect(
+      byEcli.type === "identifier"
+        ? resolveDecisionIdentity(byEcli, [decision, sibling])
+        : panic("Not an ECLI"),
+    ).toMatchObject({ status: "unique", decision: { id: "decision" } });
+    expect(idsOf(resolve("3 Afs 41/2008-131", [decision, sibling]))).toEqual([
+      "sibling",
+    ]);
+    // Without the copy the decision answers to none of the copy's references.
+    const alone = { ...decision, retiredCopies: [] };
+    expect(resolve("3 Afs 41/2008-120", [alone])).toEqual({ status: "none" });
+    // A copy held by its identifier rows alone answers with those.
+    const byRows: Hit = {
+      ...decision,
+      retiredCopies: [
+        {
+          held: "identifier-rows",
+          identifiers: [{ type: "case-number", value: "3 Afs 41/2008 - 120" }],
+        },
+      ],
+    };
+    expect(resolve("3 Afs 41/2008-120", [byRows, sibling])).toMatchObject({
+      status: "unique",
+      decision: { id: "decision", caseNumber: "3 Afs 40/2008" },
     });
   });
 

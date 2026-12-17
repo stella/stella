@@ -19,8 +19,9 @@ const LOOKUP_BATCH_SIZE = 100;
 /**
  * Resolves normalized case-law citation keys to unambiguous published decision
  * IDs in the public-law corpus, keyed by folded `caseNumberMatchKey`. Uses SQL
- * grouping (`HAVING COUNT(DISTINCT` canonical decision `) = 1`) so ambiguous
- * identifiers can never be truncated into false uniqueness.
+ * grouping (`HAVING COUNT(DISTINCT decision_id) = 1`, over the published
+ * canonical decisions the identifiers name) so ambiguous identifiers can
+ * never be truncated into false uniqueness.
  */
 export const resolvePublishedDecisionIdsByKeys = async (
   normalizedKeys: readonly string[],
@@ -52,26 +53,21 @@ export const resolvePublishedDecisionIdsByKeys = async (
 
     const rows = await Result.tryPromise(
       async () =>
-        await caseLawDb(async (tx) => {
-          // A retired copy's identifier names its canonical decision, so the
-          // key counts canonical decisions, and one that is not published
-          // resolves the key to nothing rather than to the copy.
-          const canonicalId = canonicalDecisionIdSql(
-            caseLawDecisionIdentifiers.decisionId,
-          );
-          const keyed = tx
+        await caseLawDb(async (tx) =>
+          tx
             .select({
               matchKey: matchKeyExpr.as("match_key"),
-              decisionId: sql<string>`MIN(${canonicalId}::text)`.as(
-                "decision_id",
-              ),
+              decisionId: sql<string>`MIN(${publishedCaseLawDecisions.id}::text)`,
             })
             .from(caseLawDecisionIdentifiers)
+            // An identifier names its decision's canonical decision, whatever
+            // the state of the row that carries it; only the canonical
+            // decision's publication decides whether it answers.
             .innerJoin(
               publishedCaseLawDecisions,
               eq(
                 publishedCaseLawDecisions.id,
-                caseLawDecisionIdentifiers.decisionId,
+                canonicalDecisionIdSql(caseLawDecisionIdentifiers.decisionId),
               ),
             )
             .where(
@@ -81,16 +77,8 @@ export const resolvePublishedDecisionIdsByKeys = async (
               ),
             )
             .groupBy(matchKeyExpr)
-            .having(sql`COUNT(DISTINCT ${canonicalId}) = 1`)
-            .as("keyed");
-          return await tx
-            .select({ matchKey: keyed.matchKey, decisionId: keyed.decisionId })
-            .from(keyed)
-            .innerJoin(
-              publishedCaseLawDecisions,
-              eq(publishedCaseLawDecisions.id, sql`${keyed.decisionId}::uuid`),
-            );
-        }),
+            .having(sql`COUNT(DISTINCT ${publishedCaseLawDecisions.id}) = 1`),
+        ),
     );
 
     if (Result.isError(rows)) {

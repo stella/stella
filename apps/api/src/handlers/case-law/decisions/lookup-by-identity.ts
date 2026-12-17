@@ -41,6 +41,7 @@ import {
 } from "@stll/api-contract/decision-docket-reference";
 import {
   DECISION_IDENTITY_READ,
+  type DecisionCopyIdentity,
   type DecisionIdentifierIntent,
   type DecisionIdentityRead,
 } from "@stll/api-contract/decision-query-intent";
@@ -276,6 +277,8 @@ export type DecisionIdentityRow = {
   ecli: string | null;
   id: SafeId<"caseLawDecision">;
   identifiers: readonly { type: DecisionIdentifierType; value: string }[];
+  /** The identity of each copy an alias retired into this decision; none when absent. */
+  retiredCopies?: readonly DecisionCopyIdentity[];
   /** Completeness of the exact typed identifier-key scan, before family expansion. */
   exactIdentityRead?: DecisionIdentityRead;
   /** The reference as the court published it, sheet included, if recorded. */
@@ -820,36 +823,14 @@ const readIdentifiersByDecision = async (
   if (decisionIds.length === 0) {
     return identifiersByDecision;
   }
-  // A copy an alias retired into a decision is that decision, so its
-  // references are the decision's too: the evidence an identity read
-  // followed to the canonical decision is what resolution checks it by.
-  const identifierRows = await unionAll(
-    tx
-      .select({
-        decisionId: caseLawDecisionIdentifiers.decisionId,
-        type: caseLawDecisionIdentifiers.type,
-        value: caseLawDecisionIdentifiers.value,
-      })
-      .from(caseLawDecisionIdentifiers)
-      .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds])),
-    tx
-      .select({
-        decisionId: caseLawDecisionAliases.canonicalDecisionId,
-        type: caseLawDecisionIdentifiers.type,
-        value: caseLawDecisionIdentifiers.value,
-      })
-      .from(caseLawDecisionAliases)
-      .innerJoin(
-        caseLawDecisionIdentifiers,
-        eq(
-          caseLawDecisionIdentifiers.decisionId,
-          caseLawDecisionAliases.retiredDecisionId,
-        ),
-      )
-      .where(
-        inArray(caseLawDecisionAliases.canonicalDecisionId, [...decisionIds]),
-      ),
-  );
+  const identifierRows = await tx
+    .select({
+      decisionId: caseLawDecisionIdentifiers.decisionId,
+      type: caseLawDecisionIdentifiers.type,
+      value: caseLawDecisionIdentifiers.value,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]));
   for (const row of identifierRows) {
     // Keyed off the decisions named, so a row for anything else is a join
     // this statement cannot produce.
@@ -877,6 +858,87 @@ const publishedSheetColumns = {
   >`${publishedCaseLawDecisions.metadata} ->> 'sheetNumber'`,
 };
 
+type AnsweringIdentities = {
+  identifiers: { type: DecisionIdentifierType; value: string }[];
+  retiredCopies: DecisionCopyIdentity[];
+};
+
+/**
+ * What each decision answers to beyond its own columns: its identifier rows,
+ * and every copy an alias retired into it (`answeringIdentitiesOf` reads
+ * them as the decision). A copy's publication does not decide whether it
+ * answers, only how much of it the public reader holds: a published copy's
+ * columns, sheet and identifier rows, an unpublished copy's identifier rows
+ * (its columns sit behind the publication views). A removed copy keeps
+ * neither. The one owner of a decision's identity for an identity read.
+ */
+const readAnsweringIdentities = async (
+  tx: CaseLawPublicReadTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<Map<string, AnsweringIdentities>> => {
+  if (decisionIds.length === 0) {
+    return new Map();
+  }
+  const retiredInto = inArray(caseLawDecisionAliases.canonicalDecisionId, [
+    ...decisionIds,
+  ]);
+  const aliases = await tx
+    .select({
+      canonicalId: caseLawDecisionAliases.canonicalDecisionId,
+      id: caseLawDecisionAliases.retiredDecisionId,
+    })
+    .from(caseLawDecisionAliases)
+    .where(retiredInto);
+  const publishedCopies = new Map(
+    (aliases.length === 0
+      ? []
+      : await tx
+          .select({
+            id: publishedCaseLawDecisions.id,
+            caseNumber: publishedCaseLawDecisions.caseNumber,
+            caseNumberType: publishedCaseLawDecisions.caseNumberType,
+            ecli: publishedCaseLawDecisions.ecli,
+            ...publishedSheetColumns,
+          })
+          .from(caseLawDecisionAliases)
+          .innerJoin(
+            publishedCaseLawDecisions,
+            eq(
+              publishedCaseLawDecisions.id,
+              caseLawDecisionAliases.retiredDecisionId,
+            ),
+          )
+          .where(retiredInto)
+    ).map(({ id, ...columns }) => [String(id), columns]),
+  );
+  const identifiersByDecision = await readIdentifiersByDecision(tx, [
+    ...decisionIds,
+    ...aliases.map(({ id }) => id),
+  ]);
+  const identifiersOf = (id: SafeId<"caseLawDecision">) =>
+    identifiersByDecision.get(String(id)) ??
+    panic("Lost a decision's identifier list");
+  const copyIdentity = (
+    id: SafeId<"caseLawDecision">,
+  ): DecisionCopyIdentity => {
+    const columns = publishedCopies.get(String(id));
+    return columns === undefined
+      ? { held: "identifier-rows", identifiers: identifiersOf(id) }
+      : { held: "published", ...columns, identifiers: identifiersOf(id) };
+  };
+  return new Map(
+    decisionIds.map((id) => [
+      String(id),
+      {
+        identifiers: identifiersOf(id),
+        retiredCopies: aliases
+          .filter(({ canonicalId }) => canonicalId === id)
+          .map(({ id: copyId }) => copyIdentity(copyId)),
+      },
+    ]),
+  );
+};
+
 /** What a decision answers to, enough to resolve a reference among several. */
 export type DecisionIdentityHit = {
   caseNumber: string;
@@ -885,6 +947,7 @@ export type DecisionIdentityHit = {
   id: SafeId<"caseLawDecision">;
   identifiers: readonly { type: DecisionIdentifierType; value: string }[];
   publishedCaseNumber: string | null;
+  retiredCopies: readonly DecisionCopyIdentity[];
   sheetNumber: string | null;
 };
 
@@ -912,10 +975,7 @@ export const readDecisionIdentityHits = async (
     .from(publishedCaseLawDecisions)
     .where(and(inArray(publishedCaseLawDecisions.id, [...decisionIds])));
   const byId = new Map(rows.map((row) => [String(row.id), row]));
-  const identifiersByDecision = await readIdentifiersByDecision(
-    tx,
-    decisionIds,
-  );
+  const answering = await readAnsweringIdentities(tx, decisionIds);
   return decisionIds.flatMap((id) => {
     const row = byId.get(String(id));
     return row === undefined
@@ -923,9 +983,8 @@ export const readDecisionIdentityHits = async (
       : [
           {
             ...row,
-            identifiers:
-              identifiersByDecision.get(String(id)) ??
-              panic("Lost a decision's identifier list"),
+            ...(answering.get(String(id)) ??
+              panic("Lost a decision's identities")),
           },
         ];
   });
@@ -1104,7 +1163,7 @@ export const lookupDecisionsByIdentity = async ({
       return [];
     }
 
-    const identifiersByDecision = await readIdentifiersByDecision(
+    const answering = await readAnsweringIdentities(
       tx,
       decisions.map((decision) => decision.id),
     );
@@ -1161,9 +1220,8 @@ export const lookupDecisionsByIdentity = async ({
           decision.decisionType,
           decision.country,
         ),
-        identifiers:
-          identifiersByDecision.get(String(decision.id)) ??
-          panic("Lost a decision's identifier list"),
+        ...(answering.get(String(decision.id)) ??
+          panic("Lost a decision's identities")),
         languageAlternates: alternates.alternatesFor(languageGroupKey),
       }),
     );

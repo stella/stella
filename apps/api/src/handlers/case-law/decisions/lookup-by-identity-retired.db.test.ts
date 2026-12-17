@@ -1,5 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -15,11 +15,14 @@ import {
 } from "@/api/db/schema";
 import { listCaseFileDocuments } from "@/api/handlers/case-law/decisions/case-file";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
+import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
 import {
   citationKeyOf,
   normalizeDecisionIdentifierValueIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { admitLawRead } from "@/api/handlers/legal-resolve/admission";
+import { resolveDecision } from "@/api/handlers/legal-resolve/decision";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -27,6 +30,7 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   createTestPglite,
@@ -81,7 +85,7 @@ beforeAll(async () => {
 
   await db
     .insert(caseLawSources)
-    .values(caseLawSourceRow({ adapterKey: "retired", id: sourceId }));
+    .values(caseLawSourceRow({ adapterKey: "cz-ns", id: sourceId }));
 }, PGLITE_BOOT_TIMEOUT_MS);
 
 afterAll(async () => {
@@ -285,4 +289,142 @@ test("an alias registered before retirement was marked still retires its copy", 
   expect(published?.id).toBe(copy);
 
   expect(await namedIds(caseNumber)).toEqual(answers([canonical], [canonical]));
+});
+
+test("a hidden canonical decision leaves an unrelated holder as the only answer, as any hidden holder does", async () => {
+  const caseNumber = "29 Cdo 47/2003";
+  const canonical = await storeDecision("29 Cdo 10/2004");
+  const copy = await storeDecision(caseNumber);
+  const unrelated = await storeDecision(caseNumber);
+  await retire(copy, canonical);
+  await db
+    .update(caseLawDecisions)
+    .set({ metadata: LISTING_ONLY_METADATA })
+    .where(eq(caseLawDecisions.id, canonical));
+  expect(await namedIds(caseNumber)).toEqual(answers([unrelated], [unrelated]));
+});
+
+test("a copy held from a listing alone still names its published canonical decision", async () => {
+  const caseNumber = "29 Cdo 48/2003";
+  const canonical = await storeDecision("29 Cdo 11/2004");
+  const copy = await storeDecision(caseNumber);
+  const unrelated = await storeDecision(caseNumber);
+  await db
+    .update(caseLawDecisions)
+    .set({ metadata: LISTING_ONLY_METADATA })
+    .where(eq(caseLawDecisions.id, copy));
+  await retire(copy, canonical);
+  // The copy's visibility decides nothing: the published canonical decision
+  // and the unrelated holder are two answers.
+  expect(await namedIds(caseNumber)).toEqual(
+    answers([canonical, unrelated], []),
+  );
+});
+
+/** A decision that carries `ecli` in its column alone, with no ECLI row. */
+const storeEcliColumnHolder = async (
+  caseNumber: string,
+  ecli: string | null,
+): Promise<SafeId<"caseLawDecision">> => {
+  const id = await storeDecision(caseNumber);
+  await db
+    .update(caseLawDecisions)
+    .set({ ecli, fulltext: "text" })
+    .where(eq(caseLawDecisions.id, id));
+  return id;
+};
+
+/** Search's and the legal resolver's answers to an ECLI, as sorted ids. */
+const ecliAnswers = async (ecli: string) => {
+  const search = await findDecisionIdsByIdentity({
+    caseLawDb,
+    country: "CZE",
+    identity: { type: "identifier", kind: "ecli", value: ecli },
+  });
+  const admitted = admitLawRead({
+    organizationId: mintAuthProviderId<"organization">(),
+    publicLawEnabled: () => true,
+  });
+  if (Result.isError(admitted)) {
+    return panic("Fixture law read was not admitted");
+  }
+  const resolved = await resolveDecision({
+    readingLanguages: ["cs"],
+    admission: admitted.value,
+    country: "CZE",
+    identifier: ecli,
+    dependencies: {
+      lookup: async (options) =>
+        await lookupDecisionsByIdentity({ ...options, caseLawDb }),
+      read: async (options) =>
+        await readDecisionReaderSource({ ...options, caseLawDb }),
+    },
+  });
+  const legal = (() => {
+    switch (resolved.status) {
+      case "resolved":
+        return resolved.document.kind === "decision"
+          ? [resolved.document.decisionId]
+          : panic("An ECLI resolved to something other than a decision");
+      case "ambiguous":
+        return resolved.candidates.map(({ decisionId }) => decisionId);
+      case "country_unavailable":
+      case "incomplete_identifier":
+      case "not_found":
+        return [];
+      default: {
+        resolved satisfies never;
+        return panic("Unhandled resolution status");
+      }
+    }
+  })();
+  return {
+    search: sorted(search),
+    legal: { status: resolved.status, ids: sorted(legal) },
+  };
+};
+
+test("an ECLI a copy holds in its column alone names its canonical decision through search and resolution", async () => {
+  const ecli = "ECLI:CZ:NS:2003:29.CDO.49.2003.1";
+  const canonical = await storeEcliColumnHolder("29 Cdo 12/2004", null);
+  const copy = await storeEcliColumnHolder("29 Cdo 49/2003", ecli);
+  await retire(copy, canonical);
+  expect(await ecliAnswers(ecli)).toEqual({
+    search: [String(canonical)],
+    legal: { status: "resolved", ids: [String(canonical)] },
+  });
+
+  // An unrelated holder of the same ECLI keeps it two answers.
+  const unrelated = await storeEcliColumnHolder("29 Cdo 50/2003", ecli);
+  expect(await ecliAnswers(ecli)).toEqual({
+    search: sorted([canonical, unrelated]),
+    legal: { status: "ambiguous", ids: sorted([canonical, unrelated]) },
+  });
+});
+
+test("an ECLI row of a listing-only copy names its published canonical decision through search and resolution", async () => {
+  // The reader holds no column of an unpublished copy, only its identifier
+  // rows: those answer for the canonical decision whatever the copy's state.
+  const ecli = "ECLI:CZ:NS:2003:29.CDO.51.2003.1";
+  const canonical = await storeEcliColumnHolder("29 Cdo 13/2004", null);
+  const copy = await storeEcliColumnHolder("29 Cdo 51/2003", null);
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId: copy,
+    type: DECISION_IDENTIFIER_TYPES.ECLI,
+    value: ecli,
+    normalizedValue: normalizeDecisionIdentifierValueIn(
+      "CZE",
+      DECISION_IDENTIFIER_TYPES.ECLI,
+      ecli,
+    ),
+  });
+  await db
+    .update(caseLawDecisions)
+    .set({ metadata: LISTING_ONLY_METADATA })
+    .where(eq(caseLawDecisions.id, copy));
+  await retire(copy, canonical);
+  expect(await ecliAnswers(ecli)).toEqual({
+    search: [String(canonical)],
+    legal: { status: "resolved", ids: [String(canonical)] },
+  });
 });
