@@ -5,6 +5,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import {
   capturePgliteDatabaseBaseline,
   createTestPglite,
+  isReadOnlyProbeClient,
   type PgliteDatabaseBaseline,
   resetPgliteDatabase,
 } from "@/api/tests/pglite-test-db";
@@ -93,4 +94,15 @@ test("reset rejects writes to a table populated in the baseline", async () => {
     "message",
     expect.stringContaining("public.reset_populated"),
   );
+});
+
+test("the read-only probe releases closed databases without another route request", async () => {
+  const other = await createTestPglite();
+  try {
+    expect(isReadOnlyProbeClient(other)).toBe(true);
+  } finally {
+    await other.close();
+  }
+  expect(isReadOnlyProbeClient(other)).toBe(false);
+  expect(isReadOnlyProbeClient(client)).toBe(true);
 });

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -18,13 +18,13 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { corpusIndexProjectionRevisionIsRestorable } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { legacyProjectionDatabase } from "@/api/tests/helpers/corpus-projection-legacy-database";
 import {
   corpusProjectionLegacyFixture,
   GENERATION,
 } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
  * Rows an earlier release writes, and what this release does with them, with
@@ -33,7 +33,6 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * is tested in `corpus-index-projection-legacy-retire.db.test.ts`.
  */
 
-let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const {
@@ -57,21 +56,21 @@ const {
   stateOf,
 } = corpusProjectionLegacyFixture(() => db);
 
-beforeEach(async () => {
-  client = await createTestPglite();
-  await optOutOfCorpusProjectionSeedingGuard(client, {
-    reason:
-      "Exercises the projection store, executor and serving pipeline on canonical rows and desired states this suite stands up as fixtures; no desired writer runs here, and the writer suites keep the guard.",
-  });
-  db = drizzle({ client });
-  await seedGeneration();
-});
-
-afterEach(async () => {
-  await client.close();
+const setupDatabase = legacyProjectionDatabase({
+  connect: async (client) => {
+    await optOutOfCorpusProjectionSeedingGuard(client, {
+      reason:
+        "Exercises the projection store, executor and serving pipeline on canonical rows and desired states this suite stands up as fixtures; no desired writer runs here, and the writer suites keep the guard.",
+    });
+    db = drizzle({ client });
+  },
+  installProjectionDdl,
+  seed: seedGeneration,
 });
 
 describe("the migration and the previous release", () => {
+  setupDatabase("migration");
+
   test("every write the previous release makes passes the guards before and after the migration", async () => {
     await installProjectionDdl(false);
     await previousReleaseLifecycle();
@@ -88,9 +87,7 @@ describe("the migration and the previous release", () => {
 });
 
 describe("cleanup of revisions the previous release left served", () => {
-  beforeEach(async () => {
-    await installProjectionDdl(true);
-  });
+  setupDatabase("current");
 
   test("a prepared revision no delete reached is restored, not claimed", async () => {
     const { entityId, revision } = await servedEntity();
@@ -495,9 +492,7 @@ describe("cleanup of revisions the previous release left served", () => {
 });
 
 describe("the cleanup claim's row lock", () => {
-  beforeEach(async () => {
-    await installProjectionDdl(true);
-  });
+  setupDatabase("current");
 
   const lockDue = async (revision: string) =>
     await db.transaction(
