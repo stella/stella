@@ -1585,7 +1585,9 @@ export const runCaseLawIngest = async (
                   `unparseable=${summary.failures.unparseable} ` +
                   `lastFailure=${summary.lastFailureDetail ?? "none"} ` +
                   `failed=${summary.failed} ` +
-                  `lastErrorType=${summary.failed === 0 ? "none" : errorTag(summary.lastError)} ` +
+                  `lastErrorType=${summary.lastError === undefined ? "none" : errorTag(summary.lastError)} ` +
+                  `lastRefusalSource=${summary.lastRefusal?.adapterKey ?? "none"} ` +
+                  `lastRefusalRetryAfterMs=${summary.lastRefusal?.retryAfterMs ?? "none"} ` +
                   `lastErrorKind=${summary.lastErrorDiagnostic?.kind ?? "none"} ` +
                   `lastHttpStatus=${summary.lastErrorDiagnostic?.httpStatus ?? "none"} ` +
                   `lastHttpStatusClass=${summary.lastErrorDiagnostic?.httpStatusClass ?? "none"}`,

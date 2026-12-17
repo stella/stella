@@ -11,6 +11,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   DOCUMENT_FETCH_EVENT,
@@ -526,12 +527,19 @@ describe("sk document drain", () => {
   });
 
   test("a refusal the unit could not hold the source on backs the walk off", async () => {
+    const refusal = new AdapterFetchError({
+      message: "Document fetch",
+      adapterKey: "sk-test",
+      cursor: null,
+      httpStatus: 429,
+      retryAfter: "30",
+    });
     const run = await runDrain({
       queue: queueOf(["refused-1", "refused-2", "after"]),
       respond: ({ caseNumber }) =>
         caseNumber === "after"
           ? OUTCOMES.filled
-          : OUTCOMES["publisher-refused"],
+          : { status: "publisher-refused", refusal },
       polls: 3,
     });
 
@@ -541,10 +549,14 @@ describe("sk document drain", () => {
       TIMING.fetchDelayMs * 2,
       TIMING.fetchDelayMs * 4,
     ]);
+    // The backoff has its cause beside it, though nothing failed.
     expect(run.summaries.at(0)).toMatchObject({
       "publisher-refused": 2,
       filled: 1,
       failed: 0,
+      lastError: refusal,
+      lastErrorDiagnostic: { httpStatus: 429 },
+      lastRefusal: { adapterKey: "sk-test", retryAfterMs: 30_000 },
     });
   });
 

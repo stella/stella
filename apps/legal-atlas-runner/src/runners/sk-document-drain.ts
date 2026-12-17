@@ -22,6 +22,8 @@ import { panic, Result } from "better-result";
  * and the priority handling can be exercised on their own.
  */
 
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import { parsePublisherRetryAfter } from "@stll/case-law-ingestion-core/publisher-retry";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import {
   DOCUMENT_FETCH_EVENT,
@@ -67,7 +69,8 @@ export type DeferredDocumentDrainSummary = OutcomeCounts & {
    */
   failed: number;
   /**
-   * The most recent throw, so an error rate has a cause beside it. Left
+   * The most recent failure or unheld refusal, so an error rate or a
+   * backoff has a cause beside it. Left
    * raw: the caller renders it, and it renders a tag rather than a
    * message, because a message can carry more than an operator asked to
    * see.
@@ -75,6 +78,18 @@ export type DeferredDocumentDrainSummary = OutcomeCounts & {
   lastError: unknown;
   /** Bounded classes only; never a URL, response body or error message. */
   lastErrorDiagnostic: DocumentFetchErrorDiagnostic | undefined;
+  /**
+   * The most recent refusal the unit could not hold the source on, so a
+   * backoff it caused has its publisher and requested wait beside it.
+   */
+  lastRefusal: DocumentRefusal | undefined;
+};
+
+type DocumentRefusal = {
+  /** The publisher's adapter, when the refusal names one. */
+  adapterKey: string | undefined;
+  /** What its Retry-After asked for; null when it carried none. */
+  retryAfterMs: number | null;
 };
 
 const emptySummary = (): DeferredDocumentDrainSummary => ({
@@ -94,6 +109,7 @@ const emptySummary = (): DeferredDocumentDrainSummary => ({
   lastError: undefined,
   lastErrorDiagnostic: undefined,
   lastFailureDetail: undefined,
+  lastRefusal: undefined,
   parked: 0,
   "publisher-held": 0,
   "publisher-refused": 0,
@@ -262,6 +278,16 @@ export const runDeferredDocumentDrain = async ({
     summary.lastErrorDiagnostic = documentErrorDiagnostics(error);
   };
 
+  const recordRefusal = (refusal: Error): void => {
+    summary.lastError = refusal;
+    summary.lastErrorDiagnostic = documentErrorDiagnostics(refusal);
+    const read = refusal instanceof AdapterFetchError ? refusal : undefined;
+    summary.lastRefusal = {
+      adapterKey: read?.adapterKey,
+      retryAfterMs: parsePublisherRetryAfter(read?.retryAfter ?? null, now()),
+    };
+  };
+
   while (!isDraining()) {
     let delayMs = timing.fetchDelayMs;
     let backOff = false;
@@ -294,6 +320,9 @@ export const runDeferredDocumentDrain = async ({
           const outcome = fetched.value;
           summary[outcome.status] += 1;
           backOff = outcome.status === "publisher-refused";
+          if (outcome.status === "publisher-refused") {
+            recordRefusal(outcome.refusal);
+          }
           if (outcome.status === "deferred" || outcome.status === "parked") {
             summary.failures[outcome.failure] += 1;
             summary.lastFailureDetail = outcome.detail;
