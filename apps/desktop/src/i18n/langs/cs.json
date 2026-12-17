@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Navrhne popisy časových záznamů, jakmile to povolíte.",
     "billingDraftsTitle": "Návrhy stella AI",
     "billingDraftsUnavailable": "Nastavení návrhů stella AI se teď nepodařilo načíst.",
-    "billingDraftsWithdraw": "Odvolat souhlas",
     "billingDraftsWithdrawPending": "stella AI je na tomto počítači vypnutá. Odvolání se aplikaci stella odešle, jakmile bude dostupná.",
     "briefTouches": "Krátká nahlédnutí",
     "briefTouchesHint": "Spisy zaznamenané kratší dobu než {duration} se nenavrhují. Přidejte spis, jen pokud jste na něm v tu dobu pracovali.",

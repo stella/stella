@@ -54,7 +54,9 @@ import {
 import type {
   ReportExportRequest,
   ReportExportSubmission,
+  ReportFormat,
 } from "./export-report-dialog.logic";
+import { REPORT_FORMATS } from "./export-report-dialog.logic";
 import { ReportExportHistory } from "./report-export-history";
 import { ReportExportRefusal } from "./report-export-refusal";
 import {
@@ -126,8 +128,6 @@ const reportExportCaptureOptions = (request: ReportExportRequest) =>
  * survives view switches and reloads. Receipt history is loaded only while the
  * dialog is open.
  */
-
-type ReportFormat = "docx" | "pdf";
 
 /** The picker encodes each option as `<prefix><id>` so a single Select can mix
  * deployment built-ins with the org's stored report templates. */
@@ -228,14 +228,6 @@ const DELIVERY_MODES = [
   { mode: "download", labelKey: "common.download" },
 ] as const satisfies readonly {
   mode: ReportExportDeliveryMode;
-  labelKey: TranslationKey;
-}[];
-
-const FORMATS = [
-  { format: "docx", labelKey: "workspaces.views.reportExport.formatDocx" },
-  { format: "pdf", labelKey: "workspaces.views.reportExport.formatPdf" },
-] as const satisfies readonly {
-  format: ReportFormat;
   labelKey: TranslationKey;
 }[];
 
@@ -650,7 +642,7 @@ const ReportDeliveryAndFormatPicker = ({
           className="flex gap-1"
           role="radiogroup"
         >
-          {FORMATS.map((option) => (
+          {REPORT_FORMATS.map((option) => (
             <Button
               aria-checked={format === option.format}
               key={option.format}

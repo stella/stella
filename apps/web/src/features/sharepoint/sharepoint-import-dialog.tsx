@@ -8,6 +8,7 @@ import {
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_IMPORT_MAX_ITEMS,
@@ -62,6 +63,7 @@ import {
   SHAREPOINT_CONNECTION_STATE,
   SHAREPOINT_FILE_GRANT,
   sharepointConnectionState,
+  sharepointWriteAllowed,
 } from "./sharepoint-access.logic";
 import {
   browseRefusal,
@@ -235,6 +237,7 @@ const SharepointImportDialogBody = ({
                 setSummary(next);
               }
             }}
+            defaultMode={sharepointImportDefaultMode(access.items)}
             parentId={parentId}
             sync={access.items.sync}
             workspaceId={workspaceId}
@@ -375,15 +378,34 @@ type AccessWarningState =
   | { type: "closed" }
   | { type: "confirming"; files: readonly SharepointSelectedFile[] };
 
+/**
+ * How picked files are kept until the member changes it for one import: up
+ * to date where the organization allows saving to SharePoint, whose edits
+ * can then go back to the file; copied once elsewhere.
+ */
+const sharepointImportDefaultMode = ({
+  sync,
+  enabledCapabilities,
+}: {
+  sync: SharepointSyncAvailability;
+  enabledCapabilities: readonly Microsoft365Capability[];
+}): SharepointFileLinkMode =>
+  sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
+  sharepointWriteAllowed(enabledCapabilities)
+    ? SHAREPOINT_FILE_LINK_MODE.synced
+    : SHAREPOINT_FILE_LINK_MODE.snapshot;
+
 const SharepointBrowser = ({
   workspaceId,
   parentId,
   sync,
+  defaultMode,
   onImported,
 }: {
   workspaceId: string;
   parentId: string | null;
   sync: SharepointSyncAvailability;
+  defaultMode: SharepointFileLinkMode;
   onImported: (summary: SharepointImportSummary) => void;
 }) => {
   const t = useTranslations();
@@ -395,9 +417,8 @@ const SharepointBrowser = ({
   const [selection, setSelection] = useState<readonly SharepointSelectedFile[]>(
     [],
   );
-  const [mode, setMode] = useState<SharepointFileLinkMode>(
-    SHAREPOINT_FILE_LINK_MODE.snapshot,
-  );
+  const [openingMode] = useState(defaultMode);
+  const [mode, setMode] = useState(openingMode);
   const full = selection.length >= SHAREPOINT_IMPORT_MAX_ITEMS;
 
   // How many picked files have settled while an import runs in rounds.
@@ -523,12 +544,7 @@ const SharepointBrowser = ({
   return (
     <>
       {/* Picked files and the keep-up-to-date choice are lost on close. */}
-      <DialogFormState
-        dirty={
-          selection.length > 0 ||
-          effectiveMode !== SHAREPOINT_FILE_LINK_MODE.snapshot
-        }
-      />
+      <DialogFormState dirty={selection.length > 0 || mode !== openingMode} />
       <DialogPanel className="flex min-h-80 flex-col gap-3">
         <SharepointBreadcrumb location={location} onNavigate={setLocation} />
         <SharepointLocationList

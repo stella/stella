@@ -1259,7 +1259,6 @@ describe("the organization's AI assistant policy", () => {
   /** An MCP request with the token, through the real token check. */
   const mcpWithToken = async (accessToken: string) => {
     const authenticated = await authenticateMcpRequest(accessToken, {
-      verifyToken: await verifyWithLocalJwks(),
       resolveApiKeySession: async () =>
         panic("an auto-connect token is not an API key"),
     });

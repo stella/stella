@@ -880,6 +880,7 @@ export const ChatThreadPage = ({
                           }}
                         >
                           <ChatThreadMessages
+                            activeSkill={activeSkill}
                             activitySession={activitySession}
                             authorship={withOlderAuthors(
                               data.authorship,

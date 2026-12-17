@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -11,6 +11,7 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { useKeyedState } from "@stll/ui/effects";
 import { ListItemStatus } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -30,6 +31,7 @@ import {
 } from "@/features/sharepoint/sharepoint-hooks";
 import {
   SHAREPOINT_LINK_READ,
+  sharepointConflictsOptions,
   type SharepointDocumentRef,
   type SharepointLink,
   sharepointLinkOptions,
@@ -44,25 +46,39 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
+import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 
-import { SharepointConflictEntry } from "./sharepoint-conflict-dialog";
+import {
+  SharepointConflictDialog,
+  SharepointConflictEntry,
+} from "./sharepoint-conflict-dialog";
+import {
+  SHAREPOINT_PUSH_PLAN,
+  sharepointPushPlan,
+} from "./sharepoint-conflict-dialog.logic";
 import {
   SHAREPOINT_LINK_ACTION,
   SHAREPOINT_LINK_KEEPING,
+  sharepointCurrentVersion,
   type SharepointLinkAction,
   type SharepointLinkKeeping,
   sharepointLinkSummary,
+  sharepointShownCurrentVersion,
 } from "./sharepoint-link-status.logic";
 import { SharepointSaveDialog } from "./sharepoint-save-dialog";
+import { useSharepointSaveUnderway } from "./sharepoint-save-underway";
 import {
   SHAREPOINT_SAVE_OFFER,
   sharepointSaveOffer,
 } from "./sharepoint-save.logic";
+import { useSharepointPushAfterPublish } from "./use-sharepoint-push-after-publish";
 
 type SharepointLinkStatusProps = SharepointDocumentRef & {
   /** The current version's file name; null before the first publish. */
   currentFileName: string | null;
+  /** The document's current version, as the version history reads it. */
+  currentVersionId: string | null;
 };
 
 /**
@@ -75,6 +91,7 @@ export const SharepointLinkStatus = ({
   workspaceId,
   entityId,
   currentFileName,
+  currentVersionId,
 }: SharepointLinkStatusProps) => {
   const access = useSharepointAccess();
   if (
@@ -87,6 +104,7 @@ export const SharepointLinkStatus = ({
     <SharepointLinkRead
       access={access.items}
       currentFileName={currentFileName}
+      currentVersionId={currentVersionId}
       entityId={entityId}
       workspaceId={workspaceId}
     />
@@ -103,6 +121,7 @@ const SharepointLinkRead = ({
   workspaceId,
   entityId,
   currentFileName,
+  currentVersionId,
 }: SharepointLinkStatusProps & { access: EnabledAccess }) => {
   const view = queryView(
     useQuery(sharepointLinkOptions({ workspaceId, entityId })),
@@ -116,6 +135,7 @@ const SharepointLinkRead = ({
       return (
         <SharepointLinkSection
           access={access}
+          currentVersionId={currentVersionId}
           entityId={entityId}
           link={view.items.link}
           workspaceId={workspaceId}
@@ -136,13 +156,52 @@ const SharepointLinkRead = ({
   }
 };
 
+const READING = "reading";
+
+type SettledCurrentVersionArgs = SharepointDocumentRef & {
+  syncedVersionId: string | null;
+  currentVersionId: string | null;
+};
+
+/**
+ * Where the current version stands, as the page may say it. The version
+ * history and the link are read separately, so while either is read again
+ * one may be newer than the other: a new "not sent" waits for both.
+ */
+const useSettledCurrentVersion = ({
+  workspaceId,
+  entityId,
+  syncedVersionId,
+  currentVersionId,
+}: SettledCurrentVersionArgs) => {
+  const saveUnderway = useSharepointSaveUnderway(entityId);
+  const linkReads = useIsFetching({
+    queryKey: sharepointLinkOptions({ workspaceId, entityId }).queryKey,
+  });
+  const versionReads = useIsFetching({
+    queryKey: entitiesKeys.versions(workspaceId, entityId),
+  });
+  const verdict = sharepointCurrentVersion({
+    syncedVersionId,
+    currentVersionId,
+    saveUnderway,
+  });
+  const reading = linkReads + versionReads > 0;
+  // A read starts before its answer changes either side, so the verdict
+  // taken when the key turns to "reading" is the one from before.
+  const [beforeReads] = useKeyedState(reading ? READING : verdict, verdict);
+  return sharepointShownCurrentVersion({ verdict, beforeReads, reading });
+};
+
 /** Saving a document without a link as a new SharePoint or OneDrive file. */
 const SharepointSaveEntry = ({
   access,
   workspaceId,
   entityId,
   currentFileName,
-}: SharepointLinkStatusProps & { access: EnabledAccess }) => {
+}: Omit<SharepointLinkStatusProps, "currentVersionId"> & {
+  access: EnabledAccess;
+}) => {
   const t = useTranslations();
   const canUpdate = usePermissions({ entity: ["update"] });
   const [open, setOpen] = useState(false);
@@ -180,15 +239,45 @@ const SharepointLinkSection = ({
   workspaceId,
   entityId,
   link,
-}: SharepointDocumentRef & { access: EnabledAccess; link: SharepointLink }) => {
+  currentVersionId,
+}: SharepointDocumentRef & {
+  access: EnabledAccess;
+  link: SharepointLink;
+  currentVersionId: string | null;
+}) => {
   const t = useTranslations();
   const viewer = useSharepointViewer();
   const canUpdate = usePermissions({ entity: ["update"] });
+  const currentVersion = useSettledCurrentVersion({
+    workspaceId,
+    entityId,
+    syncedVersionId: link.syncedVersionId,
+    currentVersionId,
+  });
+  const conflicts = queryView(
+    useQuery({
+      ...sharepointConflictsOptions({ workspaceId, entityId }),
+      // The conflict entry reads the same list, for members who may edit.
+      enabled: canUpdate,
+    }),
+  );
+  useQueryViewError(conflicts, "SharepointLinkStatus:conflicts");
+  const sending = useSharepointPushAfterPublish({ workspaceId, entityId });
   const summary = sharepointLinkSummary({
     link,
     viewerUserId: viewer.userId,
     connection: sharepointConnectionState(access.connection),
     sync: access.sync,
+    currentVersion,
+    conflictPending: conflicts.type === "items" && conflicts.items.length > 0,
+    canSend:
+      canUpdate &&
+      sharepointPushPlan({
+        sync: access.sync,
+        connection: access.connection,
+        enabledCapabilities: access.enabledCapabilities,
+        linkMode: link.mode,
+      }) === SHAREPOINT_PUSH_PLAN.push,
   });
   const becomesKeeper = summary.actions.some(
     (action) =>
@@ -234,7 +323,14 @@ const SharepointLinkSection = ({
           <LinkActions
             actions={summary.actions}
             entityId={entityId}
+            onSendCurrentVersion={sending.sendCurrentVersion}
             workspaceId={workspaceId}
+          />
+          {/* Where a refused send asks what to keep. */}
+          <SharepointConflictDialog
+            entityId={entityId}
+            workspaceId={workspaceId}
+            {...sending.conflictPrompt}
           />
           {becomesKeeper && (
             <p className="text-muted-foreground text-xs">
@@ -298,6 +394,7 @@ const ACTION_LABEL = {
   [SHAREPOINT_LINK_ACTION.checkNow]: "sharepoint.link.checkNow",
   [SHAREPOINT_LINK_ACTION.takeOver]: "sharepoint.link.takeOver",
   [SHAREPOINT_LINK_ACTION.reconnect]: "common.reconnect",
+  [SHAREPOINT_LINK_ACTION.sendCurrentVersion]: "sharepoint.link.send",
   [SHAREPOINT_LINK_ACTION.stopKeeping]: "sharepoint.link.stopKeeping",
   [SHAREPOINT_LINK_ACTION.unlink]: "sharepoint.link.unlink",
 } as const satisfies Record<SharepointLinkAction, TranslationKey>;
@@ -306,7 +403,11 @@ const LinkActions = ({
   actions,
   workspaceId,
   entityId,
-}: SharepointDocumentRef & { actions: readonly SharepointLinkAction[] }) => {
+  onSendCurrentVersion,
+}: SharepointDocumentRef & {
+  actions: readonly SharepointLinkAction[];
+  onSendCurrentVersion: () => void;
+}) => {
   const t = useTranslations();
   const document = { workspaceId, entityId };
   const { update, sync, unlink } = useSharepointLinkWrites();
@@ -354,6 +455,9 @@ const LinkActions = ({
         return;
       case SHAREPOINT_LINK_ACTION.reconnect:
         connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read });
+        return;
+      case SHAREPOINT_LINK_ACTION.sendCurrentVersion:
+        onSendCurrentVersion();
         return;
       case SHAREPOINT_LINK_ACTION.unlink:
         unlink.mutate(document);

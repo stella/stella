@@ -13,6 +13,7 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
 import {
   authorizedMemberRole,
   sessionMemberRole,
@@ -152,35 +153,92 @@ describe("a member's own proposal on a team skill", () => {
 });
 
 describe("a member reviewing a team skill", () => {
-  test("can open a proposal branched from its newest revision", async () => {
-    const { skillId, revisionId } = await insertTeamSkillWithProposal();
-
+  const sendRule = async (
+    skillId: SafeId<"agentSkill">,
+    submitRule: string,
+  ) => {
+    const events: unknown[] = [];
     const result = await createSkillProposal.handler(
       createTestHandlerContext<
         Parameters<typeof createSkillProposal.handler>[0]
       >({
         scopedDb: NO_DB,
-        audit: auditRecorderDouble(),
+        audit: auditRecorderDouble((batch) => {
+          events.push(...batch);
+        }),
         memberRole: sessionMemberRole("member"),
         session: { activeOrganizationId: ids.orgA },
         user: { id: ids.userA1 },
         safeDb: memberSafeDb(),
         params: { skillId },
-        body: { summary: "Tighten the wording" },
+        body: { summary: "Use delivery dates", submitRule },
       }),
     );
-    if (!("id" in result)) {
-      throw new TypeError("expected the proposal to be created");
-    }
+    return { result, events };
+  };
 
-    const rows = await testDb
+  const proposalsFor = async (skillId: SafeId<"agentSkill">) =>
+    await testDb
       .select({
+        id: agentSkillProposals.id,
+        status: agentSkillProposals.status,
         baseRevisionId: agentSkillProposals.baseRevisionId,
+        summary: agentSkillProposals.summary,
+        authorId: agentSkillProposals.authorId,
         body: agentSkillProposals.body,
       })
       .from(agentSkillProposals)
-      .where(eq(agentSkillProposals.id, result.id));
-    expect(rows).toEqual([{ baseRevisionId: revisionId, body: "Team body" }]);
+      .where(eq(agentSkillProposals.skillId, skillId));
+
+  test("a chat rule creates only a submitted proposal on the current revision", async () => {
+    const { skillId, revisionId, proposalId } =
+      await insertTeamSkillWithProposal();
+    const { result, events } = await sendRule(skillId, "Count from delivery.");
+    if (!("id" in result)) {
+      throw new TypeError("expected the proposal to be created");
+    }
+    const rows = await proposalsFor(skillId);
+    expect(rows.filter((row) => row.id !== proposalId)).toEqual([
+      {
+        id: result.id,
+        status: "proposed",
+        baseRevisionId: revisionId,
+        body: "Team body\n\nCount from delivery.\n",
+        summary: "Use delivery dates",
+        authorId: ids.userA1,
+      },
+    ]);
+    expect(events).toMatchObject([
+      {
+        resourceId: result.id,
+        changes: { status: { old: null, new: "proposed" } },
+      },
+    ]);
+  });
+
+  test("an oversized combined body leaves no draft or audit event", async () => {
+    const { skillId } = await insertTeamSkillWithProposal();
+    const before = await proposalsFor(skillId);
+    const { result, events } = await sendRule(
+      skillId,
+      "a".repeat(LIMITS.agentSkillBodyMaxChars),
+    );
+    expect(result).toMatchObject({ code: 422 });
+    expect(await proposalsFor(skillId)).toEqual(before);
+    expect(events).toEqual([]);
+  });
+
+  test("a chat proposal cannot target another member's private skill", async () => {
+    const { skillId } = await insertTeamSkillWithProposal();
+    await testDb
+      .update(agentSkills)
+      .set({ scope: "private" })
+      .where(eq(agentSkills.id, skillId));
+    const before = await proposalsFor(skillId);
+    const { result, events } = await sendRule(skillId, "Count from delivery.");
+    expect(result).toMatchObject({ code: 404 });
+    expect(await proposalsFor(skillId)).toEqual(before);
+    expect(events).toEqual([]);
   });
 
   test("can comment on a revision", async () => {
@@ -265,6 +323,9 @@ describe("an owner saving a team skill a member anchored to", () => {
     if (!("id" in proposed)) {
       throw new TypeError("expected the proposal to be created");
     }
+    expect(await proposalRow(proposed.id)).toEqual([
+      { body: "Owner draft, revised", status: "draft" },
+    ]);
     await saveAsOwner(skillId, "Owner edit after the proposal");
 
     expect(await revisionBodies(skillId)).toEqual([

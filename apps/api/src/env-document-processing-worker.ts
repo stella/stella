@@ -42,7 +42,20 @@ if (
   panic("Leased claims require assigned storage reads only.");
 }
 
+if (
+  envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased" &&
+  (envBase.REDIS_USERNAME !== undefined || envBase.REDIS_PASSWORD !== undefined)
+) {
+  panic("Assigned readers cannot receive queue credentials.");
+}
+
 const invariantViolation = documentProcessingEnvInvariantViolation({
+  leased:
+    envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased",
+  assignmentKey:
+    envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_ASSIGNMENT_KEY,
   contentEncryptionKey:
     envDocumentProcessingWorkerSpecific.CONTENT_ENCRYPTION_KEY,
   redisUrl: envBase.REDIS_URL,

@@ -285,7 +285,7 @@ beforeAll(async () => {
   ids = fixture.ids;
   const store = createStoreRunStepContent({
     verifyToken: async (token) => {
-      const claims = token === undefined ? undefined : tokens.get(token);
+      const claims = tokens.get(token);
       if (claims === undefined) {
         // What the provider's verifier raises for a token it rejects.
         throw Object.assign(new Error("Invalid token"), {

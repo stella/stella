@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Koostab ajakannete selgitused, kui olete selle lubanud.",
     "billingDraftsTitle": "stella AI kavandid",
     "billingDraftsUnavailable": "stella AI kavandite seadeid ei saa praegu laadida.",
-    "billingDraftsWithdraw": "Võta nõusolek tagasi",
     "billingDraftsWithdrawPending": "stella AI on selles arvutis välja lülitatud. Tagasivõtmine saadetakse rakendusele stella kohe, kui see on kättesaadav.",
     "briefTouches": "Lühidalt avatud toimikud",
     "briefTouchesHint": "Toimikuid, mida salvestati vähem kui {duration}, ei soovitata. Lisage toimik ainult siis, kui tegite sel ajal selle kallal tööd.",

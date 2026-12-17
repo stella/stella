@@ -1394,6 +1394,7 @@ export const processDocumentProcessingRun = async (
     recognizePdfText?: typeof recognizePdfTextLocally;
     writeMeteredDerivative?: OcrDerivativeStore;
     /** A trusted dispatcher resumes a staged reading with its issued generation. */
+    assignedGeneration?: string;
     publishGeneration?: string;
   } = {},
 ): Promise<void> => {
@@ -1443,6 +1444,12 @@ export const processDocumentProcessingRun = async (
     const assignment = leased
       ? await lockLeasedDispatchSource(tx, runId, runContext)
       : undefined;
+    if (
+      dependencies.assignedGeneration !== undefined &&
+      assignment?.generation !== dependencies.assignedGeneration
+    ) {
+      return null;
+    }
     const workspace = leased
       ? assignment
       : await lockDirectDispatchSource(tx, runContext);

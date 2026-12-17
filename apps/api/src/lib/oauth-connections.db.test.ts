@@ -54,7 +54,6 @@ import type {
 } from "@/api/tests/helpers/oauth-grant";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const routeServer = serveRoutesForTest(meRoute);
@@ -70,28 +69,11 @@ afterAll(async () => {
 setDefaultTimeout(120_000);
 
 let testDb: TestDatabase;
-const passThroughFetch = globalThis.fetch;
 
 beforeAll(async () => {
   testDb = await initAgentAuthTestDb();
 });
 
-// The resource server verifies access JWTs against the provider's own JWKS.
-createTestFetch().set(
-  Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request =
-        input instanceof Request
-          ? new Request(input, init)
-          : new Request(String(input), init);
-      if (request.url === getAuthEndpointUrl("jwks")) {
-        return await sendAuthRequest(getAuth(), request);
-      }
-      return await passThroughFetch(input, init);
-    },
-    { preconnect: passThroughFetch.preconnect },
-  ),
-);
 afterEach(() => {
   mock.restore();
   resetLogSinkForTesting();

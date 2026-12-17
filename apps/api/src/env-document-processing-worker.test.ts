@@ -65,8 +65,42 @@ describe("document-processing worker environment", () => {
   });
 
   test("leased claims require an explicit runtime login", () => {
-    const leased = { ...baseEnv, DOCUMENT_PROCESSING_CLAIM_MODE: "leased" };
+    const { CONTENT_ENCRYPTION_KEY: _content, ...shared } = baseEnv;
+    const leased = {
+      ...shared,
+      REDIS_URL: undefined,
+      DOCUMENT_PROCESSING_ASSIGNMENT_KEY: "b".repeat(64),
+      DOCUMENT_PROCESSING_CLAIM_MODE: "leased",
+    };
     const login = { ...leased, DATABASE_RUNTIME_LOGIN: "fixture" };
+    const isolated = { ...login, S3_CREDENTIALS_PROVIDER: "none" };
+    for (const extra of [
+      { REDIS_URL: baseEnv.REDIS_URL },
+      { REDIS_USERNAME: "fixture" },
+      { REDIS_PASSWORD: "fixture" },
+    ]) {
+      expect(validateWorkerEnv({ ...isolated, ...extra }).exitCode).not.toBe(0);
+    }
+    expect(
+      validateWorkerEnv({
+        ...isolated,
+        CONTENT_ENCRYPTION_KEY: baseEnv.CONTENT_ENCRYPTION_KEY,
+      }).exitCode,
+    ).not.toBe(0);
+    for (const key of [undefined, "0".repeat(64), "invalid"]) {
+      expect(
+        validateWorkerEnv({
+          ...isolated,
+          DOCUMENT_PROCESSING_ASSIGNMENT_KEY: key,
+        }).exitCode,
+      ).not.toBe(0);
+    }
+    expect(
+      validateWorkerEnv({
+        ...baseEnv,
+        DOCUMENT_PROCESSING_ASSIGNMENT_KEY: "A".repeat(64),
+      }).exitCode,
+    ).not.toBe(0);
     expect(validateWorkerEnv(login).exitCode).not.toBe(0);
     expect(
       validateWorkerEnv({

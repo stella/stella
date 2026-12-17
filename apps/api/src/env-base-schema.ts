@@ -278,8 +278,8 @@ export const envBaseServerSchema = {
   /**
    * Optional here because an entrypoint that boots with the base environment
    * alone (a migration, a one-off script) may never open a connection. The
-   * API server and the document-processing worker always do, and
-   * `documentProcessingEnvInvariantViolation` requires it of them.
+   * API server and direct document-processing workers require Redis.
+   * Assigned readers run without a queue connection.
    */
   REDIS_URL: v.optional(v.pipe(v.string(), v.url())),
   ...redisSettingsSchema.entries,

@@ -3028,9 +3028,10 @@ export const createAuth = (
       // The after-hook on /get-session signs a `set-auth-jwt` response
       // header on every session resolution by reading the jwks table.
       // Nothing in the repo consumes that header: JWT issuance already
-      // goes through the disabled `/token` path above, and MCP bearer
-      // verification (mcp/auth.ts) hits the `/jwks` endpoint via its own
-      // client, unaffected by this flag. better-auth recommends disabling
+      // goes through the disabled `/token` path above, and bearer
+      // verification (lib/auth/oauth-token-verification.ts) reads this
+      // plugin's keys in process, unaffected by this flag. better-auth
+      // recommends disabling
       // it when running alongside an oauth provider plugin.
       jwt({
         disableSettingJwtHeader: true,
@@ -4799,6 +4800,7 @@ const resolveAccessTokenIdentity = async ({
 }): Promise<IdentityResolution> => {
   const authenticated = await authenticateApiAccessToken(token, {
     reviewAccount: getReviewAccountConfig(),
+    authServer: getAuth,
   });
   if (Result.isError(authenticated)) {
     if (authenticated.error.reason === "unavailable") {
@@ -4892,6 +4894,7 @@ const resolveAccessTokenIdentity = async ({
         revalidate: async () => {
           const again = await authenticateApiAccessToken(token, {
             reviewAccount: getReviewAccountConfig(),
+            authServer: getAuth,
           });
           if (Result.isError(again)) {
             return again.error.reason === "rejected"

@@ -23,6 +23,7 @@ import {
 import type { LucideIcon } from "@stll/ui/icons";
 
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 
 export type ValueTypeKind =
   "text" | "number" | "boolean" | "date" | "select" | "multiSelect" | "company";
@@ -69,6 +70,8 @@ const CONTENT_TYPE_KIND = {
   Exclude<PropertyContentType, "file" | "money" | "person" | "record">,
   ValueTypeKind
 >;
+
+export const CREATABLE_CONTENT_TYPES = keysOf(CONTENT_TYPE_KIND);
 
 export const contentTypeValueKind = (
   contentType: keyof typeof CONTENT_TYPE_KIND,

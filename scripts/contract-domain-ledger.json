@@ -48,24 +48,12 @@
     "reason": "Existing INPUT_TYPES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/workspaces/cell-metadata-flags.tsx::TINT_PRIORITY::domain:[\"verified\",\"contradiction\",\"follow-up\",\"needs-review\",\"important\"]::1",
-    "reason": "Existing TINT_PRIORITY domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/workspaces/properties/composer-primitives.tsx::CREATABLE_CONTENT_TYPES::domain:[\"text\",\"int\",\"date\",\"single-select\",\"multi-select\"]::1",
-    "reason": "Existing CREATABLE_CONTENT_TYPES domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/components/workspaces/table/workspace-table/skeleton-rows.logic.ts::SKELETON_ROW_KEYS::domain:[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\",\"l\"]::1",
     "reason": "Existing SKELETON_ROW_KEYS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/components/workspaces/tasks/task-detail-panel.tsx::TaskDetailPanelContent::maxLength:1000::1",
     "reason": "Existing TaskDetailPanelContent UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/workspaces/view-toolbar-filters.tsx::ENTITY_KINDS::domain:[\"document\",\"task\"]::1",
-    "reason": "Existing ENTITY_KINDS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/env-schema.ts::envWebClientSchema::maxValue:65535::1",
@@ -148,26 +136,6 @@
     "reason": "Existing COMMON_TIMEZONES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/lib/workspaces/calculations.ts::COUNTING_KINDS::domain:[\"count\",\"count-filled\",\"count-empty\",\"count-unique\",\"percent-filled\",\"percent-empty\"]::1",
-    "reason": "Existing COUNTING_KINDS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/calculations.ts::NUMERIC_PROPERTY_TYPES::domain:[\"int\",\"money\"]::1",
-    "reason": "Existing NUMERIC_PROPERTY_TYPES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/types.ts::ALL_COLUMNS::domain:[\"client\",\"team\",\"reference\",\"entityCount\",\"lastActivityAt\",\"createdAt\"]::1",
-    "reason": "Existing ALL_COLUMNS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/types.ts::DATE_FILTER_PRESETS::domain:[\"today\",\"thisWeek\",\"last7d\",\"last30d\",\"thisMonth\",\"custom\"]::1",
-    "reason": "Existing DATE_FILTER_PRESETS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/types.ts::MATTERS_SORT_KEYS::domain:[\"name\",\"reference\",\"entityCount\",\"lastActivityAt\",\"createdAt\",\"clientName\"]::1",
-    "reason": "Existing MATTERS_SORT_KEYS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/-protected-pending-skeleton.tsx::PINNED_ROW_KEYS::domain:[\"a\",\"b\",\"c\"]::1",
     "reason": "Existing PINNED_ROW_KEYS domain; contract ownership pending migration."
   },
@@ -194,18 +162,6 @@
   {
     "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/activity/activity-panel.tsx::ACTIVITY_SKELETON_WIDTHS::domain:[\"w-24\",\"w-32\",\"w-28\",\"w-36\"]::1",
     "reason": "Existing ACTIVITY_SKELETON_WIDTHS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-refusal.dom.test.tsx::<module>::domain:[\"docx\",\"pdf\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx::CALENDAR_MODES::domain:[\"year\",\"month\",\"week\"]::1",
-    "reason": "Existing CALENDAR_MODES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar.tsx::ZOOM_OPTIONS::domain:[\"day\",\"week\",\"month\",\"quarter\"]::1",
-    "reason": "Existing ZOOM_OPTIONS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/routes/dev/-components/ui-playground.tsx::BUTTON_SIZES::domain:[\"xs\",\"sm\",\"default\",\"lg\",\"xl\"]::1",
