@@ -73,6 +73,10 @@ const citationId = (value: number): SafeId<"caseLawCitation"> =>
 const sourceId = toSafeId<"caseLawSource">(
   "30000000-0000-7000-8000-000000000001",
 );
+/** A source whose decisions are published but never redistributed. */
+const withheldSourceId = toSafeId<"caseLawSource">(
+  "30000000-0000-7000-8000-000000000002",
+);
 
 /** The judgment read in three languages. */
 const WORK = {
@@ -181,9 +185,20 @@ beforeAll(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     caseLawDb = readDb as unknown as CaseLawPublicReadDb;
 
-    await db
-      .insert(caseLawSources)
-      .values(caseLawSourceRow({ id: sourceId, name: "fixture" }));
+    await db.insert(caseLawSources).values([
+      caseLawSourceRow({ id: sourceId, name: "fixture" }),
+      caseLawSourceRow({
+        id: withheldSourceId,
+        adapterKey: "withheld-fixture",
+        name: "withheld fixture",
+        descriptor: {
+          allowsDerivedAi: false,
+          allowsRedistribution: false,
+          attribution: null,
+          license: "restricted",
+        },
+      }),
+    ]);
     await db.insert(caseLawDecisions).values([
       decisionRow({
         id: WORK.cs,
@@ -691,14 +706,19 @@ describe("the language versions a page offers", () => {
 });
 
 /**
- * One group of decisions in the given languages, read three ways: the work
+ * One group of public decisions in the given languages, beside `withheld`
+ * rows a source publishes but never redistributes, read three ways: the work
  * the citation reads anchor on, the versions a page of hits offers, and the
  * versions the decision page lists. Each must be the group's work by the
  * rule `decision-work.ts` states, worked out here independently: at most the
- * ceiling of public rows, each language spelled once once lower-cased, and
- * at least two such versions to choose from.
+ * ceiling of published rows, withheld ones included, each public language
+ * spelled once once lower-cased, and at least two such versions to choose
+ * from.
  */
-const expectOneWorkRule = async (languages: readonly string[]) => {
+const expectOneWorkRule = async (
+  languages: readonly string[],
+  withheld = 0,
+) => {
   const languageGroupKey = `work-rule-${createSafeId<"caseLawDecision">()}`;
   const rows = languages.map((language, index) => {
     const id = createSafeId<"caseLawDecision">();
@@ -713,11 +733,27 @@ const expectOneWorkRule = async (languages: readonly string[]) => {
     };
   });
   const ids = rows.map(({ id }) => id ?? panic("A fixture row has an id"));
-  await db.insert(caseLawDecisions).values(rows);
+  const withheldRows = Array.from({ length: withheld }, (_, index) => {
+    const id = createSafeId<"caseLawDecision">();
+    return {
+      ...decisionRow({
+        id,
+        caseNumber: `work-rule-withheld-${String(index)}`,
+        language: "cs",
+        languageGroupKey,
+      }),
+      slug: `work-rule-${id}`,
+      sourceId: withheldSourceId,
+    };
+  });
+  const withheldIds = withheldRows.map(
+    ({ id }) => id ?? panic("A fixture row has an id"),
+  );
+  await db.insert(caseLawDecisions).values([...rows, ...withheldRows]);
   try {
     const spelled = languages.map((language) => language.toLowerCase());
     const versions =
-      languages.length > DECISION_WORK_MANIFESTATIONS_MAX
+      languages.length + withheld > DECISION_WORK_MANIFESTATIONS_MAX
         ? []
         : ids.filter(
             (_, index) =>
@@ -778,7 +814,9 @@ const expectOneWorkRule = async (languages: readonly string[]) => {
       });
     }
   } finally {
-    await db.delete(caseLawDecisions).where(inArray(caseLawDecisions.id, ids));
+    await db
+      .delete(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, [...ids, ...withheldIds]));
   }
 };
 
@@ -792,6 +830,14 @@ describe("one rule says which rows of a group are one work", () => {
       "en",
       "de",
     ]);
+  });
+
+  test("a group whose withheld rows pass the ceiling offers no versions, though its public languages occur once", async () => {
+    await expectOneWorkRule(["cs", "en"], DECISION_WORK_MANIFESTATIONS_MAX - 1);
+  });
+
+  test("a group's withheld rows in a public row's language leave it a version", async () => {
+    await expectOneWorkRule(["cs", "en"], 2);
   });
 
   test("the citation reads, a page's versions and a decision's versions agree on every group", async () => {
@@ -817,12 +863,20 @@ describe("one rule says which rows of a group are one work", () => {
             }),
           ),
         fc.subarray(["sk", "en", "EN", "de"]),
-        async (repeated, others) => {
+        // Withheld rows, none, a few or enough to cross the ceiling.
+        fc.oneof(
+          fc.nat({ max: 3 }),
+          fc.integer({
+            min: DECISION_WORK_MANIFESTATIONS_MAX - 6,
+            max: DECISION_WORK_MANIFESTATIONS_MAX,
+          }),
+        ),
+        async (repeated, others, withheld) => {
           const languages = [...repeated, ...others];
           if (languages.length === 0) {
             return;
           }
-          await expectOneWorkRule(languages);
+          await expectOneWorkRule(languages, withheld);
         },
       ),
       { numRuns: 25 },

@@ -23,9 +23,13 @@
  * the group's public rows, languages compared as the public routes spell them
  * (lower case, hyphenated); any other row is a work of its own. The relation
  * is an equivalence, so every member computes the same member set and every
- * member reads the same citations. A group holding more public rows than
- * `DECISION_WORK_MANIFESTATIONS_MAX` is treated as malformed: each of its rows
- * stands alone, which keeps the read bounded without picking a subset.
+ * member reads the same citations. A group holding more published rows than
+ * `DECISION_WORK_MANIFESTATIONS_MAX`, whichever sources may redistribute
+ * them, is treated as malformed: each of its rows stands alone, which keeps
+ * the read bounded without picking a subset. The ceiling counts every
+ * published row because the group index answers it alone; a row whose source
+ * withholds it is still a member of its group, and a ceiling over public rows
+ * would read every withheld row of a key to find the public ones.
  * `isWorkVersionSql` states the rule for one row and `groupWorkVersionsSql`
  * for a whole group: the citation reads here and the language versions a page
  * offers (`language-alternates.ts`) read the group form, the search fold
@@ -108,6 +112,18 @@ export const normalizedDecisionLanguageSql = (language: SQLWrapper): SQL =>
   sql`replace(lower(${language}), '_', '-')`;
 
 /**
+ * The published rows of the group `languageGroupKey` names, whatever their
+ * source, under the alias `as`: the FROM and WHERE of a read the group index
+ * answers alone.
+ */
+const publishedGroupRowsSql = (
+  as: string,
+  languageGroupKey: SQLWrapper,
+): SQL => sql`
+        FROM ${publishedCaseLawDecisions} ${sql.identifier(as)}
+       WHERE ${sql.identifier(as)}.language_group_key = ${languageGroupKey}`;
+
+/**
  * The public rows (published, from a redistributable source) of the group
  * `languageGroupKey` names, under the alias `as`: the FROM and WHERE of a
  * read over them.
@@ -131,18 +147,20 @@ type WorkVersionRow = {
 
 /**
  * Whether a public row is a version of its group's multilingual work: its
- * group holds at most `DECISION_WORK_MANIFESTATIONS_MAX` public rows and no
- * other of them holds its language. Every language of a work occurring once
- * is what makes the members one equivalence class, so a row reading its own
- * group and a page reading many groups agree on every member.
+ * group holds at most `DECISION_WORK_MANIFESTATIONS_MAX` published rows and
+ * no other public row holds its language. Every language of a work occurring
+ * once is what makes the members one equivalence class, so a row reading its
+ * own group and a page reading many groups agree on every member.
  *
  * Asked of one row by two bounded probes of the group index, and never by a
  * read that sorts the group, so a search can ask it of every candidate and a
- * facet of every match. The size probe runs first and fetches one row past
- * the ceiling: a group that fills it is malformed whichever rows came back,
- * so the answer never depends on which subset the scan returned. Rows a
- * reader may not show (another country, a language no route spells) still
- * count: they are members of the group whether or not a page shows them.
+ * facet of every match. The size probe runs first, on the index alone, and
+ * fetches one row past the ceiling: a group that fills it is malformed
+ * whichever rows came back, so the answer never depends on which subset the
+ * scan returned, and the namesake probe after it reads at most the ceiling.
+ * Rows a reader may not show (another country, a language no route spells,
+ * a source that withholds them) still count toward the ceiling: they are
+ * members of the group whether or not a page shows them.
  */
 export const isWorkVersionSql = ({
   id,
@@ -154,10 +172,10 @@ export const isWorkVersionSql = ({
     ELSE NOT ${holdsNamesakeSql({ id, languageGroupKey, language })}
   END`;
 
-/** Whether the group holds more public rows than one work may span. */
+/** Whether the group holds more published rows than one work may span. */
 const groupOverflowsSql = (languageGroupKey: SQLWrapper): SQL<boolean> =>
   sql<boolean>`EXISTS (
-      SELECT 1 ${publicGroupRowsSql("work_overflow", languageGroupKey)}
+      SELECT 1 ${publishedGroupRowsSql("work_overflow", languageGroupKey)}
       OFFSET ${DECISION_WORK_MANIFESTATIONS_MAX}
     )`;
 
@@ -177,22 +195,37 @@ const holdsNamesakeSql = ({
  * The public rows of the group `languageGroupKey` names (an expression, which
  * may name a column of the enclosing statement), each with `is_version`:
  * `isWorkVersionSql`, read for the whole group at once. The read is bounded
- * without an order, one row past the ceiling: a group that fills it has
- * overflowed, and otherwise it holds the whole group, so counting a language
- * among its rows is probing the group for a namesake. Kept a count rather
- * than a probe per row so a read of a group costs one pass over it.
+ * without an order, one published row past the ceiling: a group that fills it
+ * has overflowed, and otherwise it holds the whole group, so counting a
+ * language among its public rows is probing the group for a namesake. Kept a
+ * count rather than a probe per row so a read of a group costs one pass over
+ * it.
  */
-export const groupWorkVersionsSql = (languageGroupKey: SQLWrapper): SQL => sql`
-  SELECT bounded_group.id,
-         count(*) OVER () <= ${DECISION_WORK_MANIFESTATIONS_MAX}
-           AND count(*) OVER (PARTITION BY bounded_group.language) = 1
-           AS is_version
+export const groupWorkVersionsSql = (languageGroupKey: SQLWrapper): SQL => {
+  const isPublic = redistributableCaseLawSourceFor(
+    sql`group_row_source.descriptor`,
+  );
+  return sql`
+  SELECT counted_group.id, counted_group.is_version
     FROM (
-      SELECT group_row.id,
-             ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS language
-        ${publicGroupRowsSql("group_row", languageGroupKey)}
-       LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
-    ) bounded_group`;
+      SELECT bounded_group.id,
+             ${isPublic} AS is_public,
+             count(*) OVER () <= ${DECISION_WORK_MANIFESTATIONS_MAX}
+               AND count(*) FILTER (WHERE ${isPublic})
+                 OVER (PARTITION BY bounded_group.language) = 1
+               AS is_version
+        FROM (
+          SELECT group_row.id,
+                 group_row.source_id,
+                 ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS language
+            ${publishedGroupRowsSql("group_row", languageGroupKey)}
+           LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
+        ) bounded_group
+        JOIN ${caseLawSources} group_row_source
+          ON group_row_source.id = bounded_group.source_id
+    ) counted_group
+   WHERE counted_group.is_public`;
+};
 
 /**
  * The key that folds a public row with the other versions of its work: its
