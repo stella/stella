@@ -527,11 +527,22 @@ const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set([
   // 20260901060000_concurrent_corpus_projection_revision_fence).
   "lock_corpus_projection_mutations_shared",
   "nextval",
+  // The case-law maintenance lane (lib/db/aggregate-lock.ts) takes, leaves
+  // and announces session advisory locks; none of them changes a row.
+  "pg_advisory_unlock",
+  "pg_advisory_unlock_all",
+  "pg_advisory_unlock_shared",
   "pg_advisory_xact_lock",
   "pg_advisory_xact_lock_shared",
+  "pg_notify",
+  "pg_try_advisory_lock",
+  "pg_try_advisory_lock_shared",
   "pg_try_advisory_xact_lock",
   "pg_try_advisory_xact_lock_shared",
   "random",
+  // PL/pgSQL, so volatile by default, but it only reads (migration
+  // 20261211180000_case_law_provision_revision_advance).
+  "read_case_law_provision_pending",
   "set_config",
   "setval",
   "timeofday",

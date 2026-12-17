@@ -367,13 +367,21 @@ test("a writer called by a quoted or qualified name is a write, and an unknown v
   expect(() => placeCalledFunctions(quoted, catalog)).not.toThrow();
   // Shared advisory locks change no row: the coverage refresh and the
   // projection fence take them inside measured reads.
+  // So do the maintenance lane's session locks the provision-state backfill
+  // takes, and the coverage refresh's pending-count read.
   const locks: FunctionCatalog = new Map([
     ["pg_try_advisory_xact_lock_shared", { volatile: true }],
     ["lock_corpus_projection_mutations_shared", { volatile: true }],
+    ["pg_try_advisory_lock_shared", { volatile: true }],
+    ["pg_advisory_unlock_shared", { volatile: true }],
+    ["read_case_law_provision_pending", { volatile: true }],
   ]);
   for (const statement of [
     "SELECT pg_try_advisory_xact_lock_shared($1, $2)",
     "SELECT public.lock_corpus_projection_mutations_shared()",
+    "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+    "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+    "SELECT availability FROM read_case_law_provision_pending($1, $2, $3)",
   ]) {
     expect(() => placeCalledFunctions(statement, locks)).not.toThrow();
   }
