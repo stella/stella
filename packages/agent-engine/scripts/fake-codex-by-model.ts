@@ -9,6 +9,7 @@ import {
   openCodexPeer,
   run,
   skillDiscovery,
+  threadReply,
   usageLimitTurn,
 } from "./fake-codex-app-server";
 import { fakeHarnessLog } from "./fake-harness-peer";
@@ -161,7 +162,7 @@ const main = async () => {
         continue;
       }
       log({ scenario: model });
-      peer.write({ id: message.id, result: steps.result });
+      peer.write({ id: message.id, result: threadReply(params, steps.result) });
       await run(steps.rest, log, { peer, skills, models: BY_MODEL_LIST });
       return;
     }
