@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Podržte ji samotnou a mluvte. Krátké stisknutí ani zkratka, která ji používá, nic nespustí.",
+      "openKeyboardSettings": "Otevřít nastavení Klávesnice",
       "right": "Pravý {key}",
+      "systemResponds": "Na {shortcut} reaguje i macOS, například otevře výběr emoji. V nastavení Klávesnice zvolte pro tuto klávesu „Nedělat nic“.",
       "title": "Klávesa k podržení",
       "unavailable": "stella na tomto počítači nemůže sledovat {shortcut}. Zvolte jinou klávesu.",
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."

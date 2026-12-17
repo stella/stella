@@ -119,6 +119,42 @@ impl HoldChoice {
       | Self::Combination => LockGestures::DoubleTap,
     }
   }
+
+  /// Whether the system acts on a press of this key too. Dictation only
+  /// listens for fn, so the system still opens the emoji picker or switches
+  /// the input source on it, also while the setting was never changed.
+  pub fn system_responds(self, globe_key: GlobeKey) -> bool {
+    self == Self::Fn && globe_key != GlobeKey::DO_NOTHING
+  }
+}
+
+/// What the system itself does with the globe (fn) key
+/// (`AppleFnUsageType`), as stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlobeKey {
+  /// Never changed: the system default applies.
+  Unset,
+  #[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only a Mac reads the globe key setting")
+  )]
+  Value(i64),
+}
+
+impl GlobeKey {
+  /// "Do Nothing" in the Keyboard settings.
+  const DO_NOTHING: Self = Self::Value(0);
+
+  /// The setting as it is right now.
+  #[cfg(target_os = "macos")]
+  pub fn read() -> Self {
+    stella_desktop_macos::globe_key_usage().map_or(Self::Unset, Self::Value)
+  }
+
+  #[cfg(not(target_os = "macos"))]
+  pub const fn read() -> Self {
+    Self::Unset
+  }
 }
 
 /// How long the key is down before recording starts. Option types
@@ -754,6 +790,28 @@ mod tests {
 
   fn ms(millis: u64) -> Duration {
     START + Duration::from_millis(millis)
+  }
+
+  #[test]
+  fn the_system_responds_to_fn_until_it_is_told_to_do_nothing() {
+    for globe_key in [
+      GlobeKey::Unset,
+      GlobeKey::Value(1),
+      GlobeKey::Value(2),
+      GlobeKey::Value(3),
+    ] {
+      assert!(HoldChoice::Fn.system_responds(globe_key), "{globe_key:?}");
+    }
+    assert!(!HoldChoice::Fn.system_responds(GlobeKey::Value(0)));
+    for choice in [
+      HoldChoice::RightOption,
+      HoldChoice::RightCommand,
+      HoldChoice::RightControl,
+      HoldChoice::ControlWindows,
+      HoldChoice::Combination,
+    ] {
+      assert!(!choice.system_responds(GlobeKey::Unset), "{choice:?}");
+    }
   }
 
   fn hold_only() -> Gesture {

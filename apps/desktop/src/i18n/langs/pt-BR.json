@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Segure só ela para ditar. Um toque rápido ou um atalho que a use não faz nada.",
+      "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} direita",
+      "systemResponds": "O macOS também responde a {shortcut}, por exemplo abrindo o seletor de emojis. Nos ajustes de Teclado, escolha “Não Fazer Nada” para esta tecla.",
       "title": "Tecla para segurar",
       "unavailable": "stella não consegue detectar {shortcut} neste computador. Escolha outra tecla.",
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
