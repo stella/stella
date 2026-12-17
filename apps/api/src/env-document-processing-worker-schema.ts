@@ -77,12 +77,7 @@ export const contentEncryptionKeyInvariantViolation = ({
     ? "CONTENT_ENCRYPTION_KEY is required outside local development."
     : null;
 
-/**
- * REDIS_URL is declared in the base schema and optional there, so a process
- * that runs with the base environment only never has to supply one. Both
- * entrypoints validated here queue and broadcast over Redis, so for them its
- * absence is a configuration error rather than an unused setting.
- */
+// Only direct workers consume the shared queue.
 export const documentProcessingEnvInvariantViolation = ({
   leased,
   assignmentKey,
@@ -97,7 +92,10 @@ export const documentProcessingEnvInvariantViolation = ({
   ) {
     return "SCHEDULED_JOBS_MODE=disabled is only supported in local development and tests.";
   }
-  if (redisUrl === undefined) {
+  if (leased && redisUrl !== undefined) {
+    return "Assigned readers cannot receive REDIS_URL.";
+  }
+  if (!leased && redisUrl === undefined) {
     return "REDIS_URL is required by the API server and the document-processing worker.";
   }
   if (

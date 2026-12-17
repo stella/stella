@@ -4,11 +4,33 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import type { documentProcessingRuns } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
+import { documentProcessingRuns } from "@/api/db/schema";
+import type { RootDatabase, Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { assignedCipher } from "@/api/lib/document-understanding/assignment-cipher";
 import { assignedSourceReader } from "@/api/lib/s3-presign";
+
+// The login can see only its active lease. Recheck the generation under
+// the claim lock in case the dispatcher replaced it during startup.
+export const nextAssignedSource = async (
+  database: Pick<RootDatabase, "select">,
+) => {
+  const rows = await database
+    .select({
+      runId: documentProcessingRuns.id,
+      generation: sql<string>`l.lease_id`,
+    })
+    .from(documentProcessingRuns)
+    .innerJoin(
+      sql`extraction_dispatch.leases l`,
+      sql`l.run_id = ${documentProcessingRuns.id}`,
+    )
+    .limit(2);
+  if (rows.length > 1) {
+    return panic("Expected one document assignment");
+  }
+  return rows.at(0);
+};
 
 const envelope = v.object({
   generation: v.string(),
