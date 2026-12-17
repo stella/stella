@@ -1901,7 +1901,9 @@ if (!databaseUrl || !runPostgresTests) {
         await reconcilePublisherRemovals({
           scopedDb,
           sourceId: pagedSourceId,
-          signal: AbortSignal.timeout(10_000),
+          // Exercise the request limit across 100 probes. The sweep owns
+          // its wall deadline, and this caller never cancels the page.
+          signal: new AbortController().signal,
           now: () => now,
           probe: publisherRemovalProbe(async () => {
             probes++;
