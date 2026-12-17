@@ -377,12 +377,22 @@ const CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
   text_state: "permitted",
 } as const;
 
+// The same, on the published view alone.
+const PUBLISHED_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
+  // When a decision's content last changed, for the sitemap. This release
+  // does not read it.
+  content_changed_at: "permitted",
+} as const;
+
 /**
  * The decision view columns no migration grants yet. A grant generator leaves
  * them out, and so does every harness that mirrors the migrations.
  */
 export const CASE_LAW_DECISION_PENDING_VIEW_COLUMNS: ReadonlySet<string> =
-  new Set(Object.keys(CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS));
+  new Set([
+    ...Object.keys(CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS),
+    ...Object.keys(PUBLISHED_DECISION_PENDING_VIEW_COLUMN_GRANTS),
+  ]);
 
 const CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS = {
   extraction_warnings: "required",
@@ -604,6 +614,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     ...REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
     normalized_s3_key: "required",
     source_observed_at: "required",
+    ...PUBLISHED_DECISION_PENDING_VIEW_COLUMN_GRANTS,
   },
   [CASE_LAW_DECISION_VIEWS[1]]: {
     ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
