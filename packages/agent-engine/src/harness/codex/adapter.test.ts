@@ -81,6 +81,7 @@ import {
   CODEX_NOTIFICATIONS,
   CODEX_SERVER_REQUESTS,
   InitializeResponseSchema,
+  ThreadResponseSchema,
 } from "./protocol";
 import { CODEX_APPROVAL_MODES, openThread } from "./thread";
 import {
@@ -3282,7 +3283,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         cwd: workspaceDir,
         env: {
           PATH: process.env["PATH"] ?? "",
-          HOME: process.env["HOME"] ?? "",
+          HOME: root,
           CODEX_HOME: codexHome,
           // Any host but the local provider is refused.
           HTTPS_PROXY: "http://127.0.0.1:9",
@@ -3305,12 +3306,22 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       : panic("the app-server did not start");
     /** Every answer to `turn/interrupt`, in order. */
     const interrupts: { ok: boolean; message: string | null }[] = [];
-    const client = {
-      ...server,
+    const observe = (connection: typeof server) => ({
+      ...connection,
       request: async (
         ...args: Parameters<typeof server.request>
       ): ReturnType<typeof server.request> => {
-        const answer = await server.request(...args);
+        const answer = await connection.request(...args);
+        if (args[0] === "thread/start" || args[0] === "thread/resume") {
+          // Keep the synthetic server's refusal distinct from an absent
+          // acknowledgement. The production adapter hides both behind one error.
+          if (Result.isError(answer)) {
+            throw answer.error;
+          }
+          const reply = v.parse(ThreadResponseSchema, answer.value);
+          expect(reply.activePermissionProfile?.id).toBe(args[1].permissions);
+          expect(reply.activePermissionProfile?.extends ?? null).toBeNull();
+        }
         if (args[0] === "turn/interrupt") {
           interrupts.push({
             ok: Result.isOk(answer),
@@ -3319,7 +3330,8 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         }
         return answer;
       },
-    };
+    });
+    const client = observe(server);
     try {
       expect(
         Result.isOk(
@@ -3418,7 +3430,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         });
         expect(Result.isOk(ready)).toBe(true);
         next.notify("initialized");
-        const resumed = await openThread(next, {
+        const resumed = await openThread(observe(next), {
           ...input,
           continuation: {
             type: "resume",
