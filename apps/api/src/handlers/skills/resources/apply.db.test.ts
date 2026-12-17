@@ -1,0 +1,228 @@
+import { Result } from "better-result";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+
+import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import {
+  type FileChange,
+  requestSkillChanges,
+} from "@/api/lib/agent-skills/file-changes";
+import type { AuditEvent } from "@/api/lib/audit-log";
+import {
+  handlerFailure,
+  insertTestSkill,
+  skillBase,
+  skillHandlerContext,
+} from "@/api/tests/helpers/agent-skill-db";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+import apply from "./changes/create";
+
+let testDb: TestDatabase;
+let ids: TestIds;
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+});
+afterAll(async () => await releaseRlsFixture());
+
+const path = "references/days.md";
+const to = "assets/notice.md";
+const body = "Read [notice](references/days.md) and `references/term.md`.";
+const files = [
+  { path, content: "Days" },
+  { path: "references/term.md", content: "Term" },
+];
+const preview = async (updatedAt: string) => {
+  const prompts: string[] = [];
+  const result = await requestSkillChanges({
+    files: [...files, { path: "SKILL.md", content: body }].map((file) => ({
+      ...file,
+      originalMediaType: null,
+    })),
+    path,
+    instruction: "Merge terms and move the notice",
+    updatedAt,
+    generate: async (prompt) => {
+      prompts.push(prompt);
+      return Result.ok({
+        text: JSON.stringify(
+          prompts.length === 1
+            ? { readFiles: ["references/term.md"] }
+            : {
+                changes: [
+                  { type: "move", path, to, content: "Days and term" },
+                  {
+                    type: "delete",
+                    path: "references/term.md",
+                    redirectTo: to,
+                  },
+                ],
+              },
+        ),
+      });
+    },
+  });
+  expect(prompts[0]).not.toContain('"Term"');
+  expect(prompts[1]).toContain('"Term"');
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  return result.value;
+};
+
+const setup = async () => {
+  const organizationId = ids.orgA;
+  const skillId = await insertTestSkill(testDb, {
+    organizationId,
+    userId: ids.userAdmin,
+    scope: "team",
+    body,
+  });
+  await testDb.insert(agentSkillResources).values(
+    files.map((file) => ({
+      ...file,
+      organizationId,
+      skillId,
+      sizeBytes: file.content.length,
+    })),
+  );
+  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const changes = await preview(expectedUpdatedAt);
+  const events: AuditEvent[] = [];
+  const save = async (
+    input: FileChange[],
+    role: "owner" | "member" = "owner",
+  ) =>
+    await apply.handler(
+      skillHandlerContext<Parameters<typeof apply.handler>[0]>({
+        testDb,
+        organizationId,
+        userId: role === "owner" ? ids.userAdmin : ids.userA2,
+        role,
+        auditEvents: events,
+        params: { skillId },
+        body: { changes: input, expectedUpdatedAt },
+      }),
+    );
+  const read = async () =>
+    await testDb
+      .select({
+        path: agentSkillResources.path,
+        content: agentSkillResources.content,
+      })
+      .from(agentSkillResources)
+      .where(eq(agentSkillResources.skillId, skillId))
+      .orderBy(agentSkillResources.path);
+  return { changes, events, save, read, skillId };
+};
+test("move and merge update links in the same audited package write", async () => {
+  const { changes, events, save, read, skillId } = await setup();
+  expect(changes).toHaveLength(3);
+  expect(handlerFailure(await save(changes))).toBeNull();
+  expect(await read()).toEqual([{ path: to, content: "Days and term" }]);
+  const [saved] = await testDb
+    .select({ body: agentSkills.body })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  expect(saved?.body.trim()).toBe(
+    "Read [notice](assets/notice.md) and `assets/notice.md`.",
+  );
+  expect(events.slice(1)).toMatchObject(
+    ["move", "delete", "edit"].map((operation) => ({
+      resourceId: skillId,
+      metadata: { operation },
+    })),
+  );
+  expect(handlerFailure(await save(changes))?.code).toBe(409);
+});
+test("a viewer, a stale file, and a conflicting destination leave every file intact", async () => {
+  const { changes, events, save, read } = await setup();
+  expect(handlerFailure(await save(changes, "member"))?.code).toBe(403);
+  expect(
+    handlerFailure(
+      await save(
+        changes.map((change, i) =>
+          i === 1
+            ? { ...change, expectedUpdatedAt: "2020-01-01T00:00:00.000Z" }
+            : change,
+        ),
+      ),
+    )?.code,
+  ).toBe(409);
+  expect(
+    handlerFailure(
+      await save(
+        changes.map((change) =>
+          change.path === path
+            ? { ...change, to: "references/term.md" }
+            : change,
+        ),
+      ),
+    )?.code,
+  ).toBe(400);
+  expect(await read()).toEqual(files);
+  expect(events).toEqual([]);
+});
+test("the read tool refuses paths outside the open skill", async () => {
+  let calls = 0;
+  const result = await requestSkillChanges({
+    path,
+    files: [{ path, content: "Days", originalMediaType: null }],
+    instruction: "Read",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    generate: async () => {
+      calls += 1;
+      return Result.ok({ text: JSON.stringify({ readFiles: ["other.md"] }) });
+    },
+  });
+  expect(Result.isError(result)).toBe(true);
+  expect(calls).toBe(1);
+});
+
+test("splitting a file rebases encoded links in new files and preserves adjacent references", async () => {
+  const oldPath = "references/český text.md";
+  const linked = "[text](references/%C4%8Desk%C3%BD%20text.md#days)";
+  const read: string[] = [];
+  const result = await requestSkillChanges({
+    files: [
+      { path: "SKILL.md", content: linked, originalMediaType: null },
+      { path: oldPath, content: "Days and terms", originalMediaType: null },
+    ],
+    path: oldPath,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    instruction: "Split by topic",
+    onRead: (name) => {
+      read.push(name);
+    },
+    generate: async () =>
+      Result.ok({
+        text: JSON.stringify({
+          changes: [
+            { type: "move", path: oldPath, to, content: "Days" },
+            {
+              type: "create",
+              path: "other.md",
+              content: `${linked} \`x\` and \`references/český text.md\``,
+            },
+          ],
+        }),
+      }),
+  });
+  expect(read).toEqual([oldPath]);
+  if (Result.isError(result)) {
+    throw result.error;
+  }
+  expect(result.value).toMatchObject([
+    { path: oldPath, to, content: "Days" },
+    {
+      path: "other.md",
+      content: "[text](assets/notice.md#days) `x` and `assets/notice.md`",
+    },
+    { path: "SKILL.md", content: "[text](assets/notice.md#days)" },
+  ]);
+});

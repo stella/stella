@@ -53,6 +53,8 @@ const { acknowledgeSkillFile, useSkillWrites } =
   await import("@/components/inspector/skill-history/use-skill-writes");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { SkillResourcePanel } =
+  await import("@/components/inspector/skill-resource-panel");
 const { SkillEditor } = await import("./skill-editor");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
@@ -151,7 +153,30 @@ const resource = {
   content: "old",
   sizeBytes: 3,
 };
+const reviewBase = "2026-01-01T00:00:00.000Z";
+const moved = "references/notice.md";
+const reviewed = [
+  {
+    path: resource.path,
+    to: moved,
+    content: "Merged notes",
+    expectedUpdatedAt: reviewBase,
+  },
+  {
+    path: "references/other.md",
+    to: null,
+    content: null,
+    expectedUpdatedAt: reviewBase,
+  },
+  {
+    path: "SKILL.md",
+    to: "SKILL.md",
+    content: "See [notes](references/notice.md)",
+    expectedUpdatedAt: reviewBase,
+  },
+];
 type MountOptions = {
+  resourcePanel?: boolean;
   withFile?: boolean;
   withOriginal?: boolean;
 
@@ -166,6 +191,7 @@ type MountOptions = {
 };
 
 const mount = ({
+  resourcePanel = false,
   withFile = false,
   withOriginal = false,
   ownerUserId = user.id,
@@ -213,6 +239,16 @@ const mount = ({
     ...skillDetail(ownerUserId, "auto", binding),
     resources: withFile ? [resource] : [],
   };
+  if (resourcePanel) {
+    current.resources.push({
+      ...resource,
+      id: toSafeId<"agentSkillResource">(
+        "019a0000-0000-7000-8000-000000000103",
+      ),
+      path: "references/other.md",
+      content: "Other",
+    });
+  }
   if (withOriginal) {
     current.resources = [{ ...resource, originalMediaType: PDF_MIME_TYPE }];
   }
@@ -279,6 +315,12 @@ const mount = ({
               }
             : await request.json();
           requests.push({ method: request.method, pathname, body });
+          if (pathname.endsWith("/rewrite")) {
+            return Response.json({
+              updatedAt: reviewBase,
+              changes: resourcePanel ? reviewed : reviewed.slice(2),
+            });
+          }
           if (resourceConflict) {
             return Response.json(
               { message: "Refused", code: "version_conflict" },
@@ -364,7 +406,26 @@ const mount = ({
         <AuthenticatedUserProvider user={user}>
           <QueryClientProvider client={client}>
             <AIAvailabilityProvider>
-              <SkillEditor skillId={SKILL_ID} />
+              {resourcePanel ? (
+                <SkillResourcePanel
+                  onClose={() => undefined}
+                  tab={{
+                    type: "skill-resource",
+                    id: "skill-resource:notes",
+                    label: "příloha.md",
+                    skillName: "Clause review",
+                    origin: "authored",
+                    skillId: SKILL_ID,
+                    target: "resource",
+                    resourcePath: resource.path,
+                    mimeType: "text/markdown",
+                    content: resource.content,
+                    updatedAt: reviewBase,
+                  }}
+                />
+              ) : (
+                <SkillEditor skillId={SKILL_ID} />
+              )}
             </AIAvailabilityProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
@@ -1032,4 +1093,83 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
   } finally {
     editor.mockRestore();
   }
+});
+
+const instruct = async (options: MountOptions) => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ baseline, markdown: value }) => (
+      <div data-before={baseline}>{value}</div>
+    ),
+  );
+  spies.push(editor);
+  const state = mount({ ...options, withFile: true });
+  const path = options.resourcePanel ? resource.path : "SKILL.md";
+  const input = await screen.findByPlaceholderText(
+    messages.knowledge.agentSkills.fileInstruction.replace(
+      "{name}",
+      () => path,
+    ),
+  );
+  fireEvent.change(input, { target: { value: "Merge notes" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText(messages.knowledge.agentSkills.reviewFiles);
+  expect(state.requests.map(({ body }) => body)).toEqual([
+    { path, prompt: "Merge notes", preview: { expectedUpdatedAt: reviewBase } },
+  ]);
+  expect(
+    screen.getByText("See [notes](references/notice.md)").dataset["before"],
+  ).toBe("Instructions");
+  return state;
+};
+test("file instructions on SKILL.md show the redline and reject without a write", async () => {
+  const { requests } = await instruct({});
+  fireEvent.click(screen.getByText(messages.skillHistory.reject));
+  await waitFor(() =>
+    expect(Boolean(screen.queryByRole("dialog"))).toBe(false),
+  );
+  expect(requests).toHaveLength(1);
+});
+test("file instructions on Markdown preview a move and merge and save all reviewed versions once", async () => {
+  const { requests } = await instruct({ resourcePanel: true });
+  expect(screen.getByText(moved)).toBeDefined();
+  expect(screen.getByText("references/other.md")).toBeDefined();
+  expect(screen.getByText("Merged notes").dataset["before"]).toBe("old");
+  fireEvent.click(screen.getByText(messages.common.accept));
+  await waitFor(() =>
+    expect(Boolean(screen.queryByRole("dialog"))).toBe(false),
+  );
+  expect(requests.slice(1)).toEqual([
+    {
+      method: "POST",
+      pathname: `/v1/skills/${SKILL_ID}/resources/changes`,
+      body: { expectedUpdatedAt: reviewBase, changes: reviewed },
+    },
+  ]);
+});
+test("file instructions keep the whole preview on conflict", async () => {
+  const { requests, client } = await instruct({
+    resourcePanel: true,
+    resourceConflict: true,
+  });
+  fireEvent.click(screen.getByText(messages.common.accept));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    messages.errors.apiCodes.versionConflict,
+  );
+  expect(screen.getByText("Merged notes")).toBeDefined();
+  expect(
+    client.getQueryData(
+      skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
+    )?.resources[0],
+  ).toEqual(resource);
+  expect(requests).toHaveLength(2);
+});
+test("file instructions leave package submission disabled for readers", async () => {
+  const { requests } = await instruct({ ownerUserId: "other" });
+  fireEvent.click(screen.getByText(messages.knowledge.agentSkills.submitFiles));
+  expect(
+    screen.getByText(messages.knowledge.agentSkills.packageUnavailable, {
+      selector: "p",
+    }),
+  ).toBeDefined();
+  expect(requests).toHaveLength(1);
 });

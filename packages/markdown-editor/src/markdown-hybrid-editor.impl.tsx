@@ -61,6 +61,8 @@ export type MarkdownEditorComment = {
 };
 
 export type MarkdownHybridEditorHandle = {
+  /** Inspect pending edits without flushing or locking the editor. */
+  currentMarkdown: () => string;
   /** Flush the current source and lock input before publication begins. */
   captureForSave: () => string;
   /** Replace the source without allowing a pending edit to reappear later. */
@@ -195,6 +197,7 @@ export const MarkdownHybridEditor = ({
     commentMode: readOnly && onAddComment !== undefined,
   }));
   useImperativeHandle(ref, () => ({
+    currentMarkdown: () => model.sourceText.get().value,
     captureForSave: () => {
       hostReadOnly.set(true, undefined);
       model.readonlyMode.set(true, undefined);

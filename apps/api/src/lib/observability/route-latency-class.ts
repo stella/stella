@@ -961,6 +961,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/skills/:skillId/proposals/suggest-improvements": "crud",
   "POST /v1/skills/:skillId/resources": "crud",
   "POST /v1/skills/:skillId/resources/rename": "crud",
+  "POST /v1/skills/:skillId/resources/changes": "crud",
   "POST /v1/skills/:skillId/resources/rewrite": "crud",
   "POST /v1/skills/:skillId/resources/upload": "crud",
   "POST /v1/skills/discover-url": "crud",
