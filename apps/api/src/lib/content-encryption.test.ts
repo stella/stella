@@ -6,6 +6,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { providerKeyViolation } from "@/api/env-provider-key";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  assignmentCipher,
   contentLookupKey,
   decryptContent,
   encryptContent,
@@ -41,6 +42,44 @@ const flipByteAt = (source: Buffer, index: number): Buffer => {
   tampered.set([(byte + 1) % 256], index);
   return tampered;
 };
+
+test("assignment handoffs are specific to their key, job, generation and direction", async () => {
+  const root = Buffer.alloc(32, 7);
+  const context = {
+    organizationId,
+    runId: toSafeId<"documentProcessingRun">(
+      "0191d14d-9a63-7d2e-a021-06053e542c87",
+    ),
+    generation: "first",
+    direction: "source",
+  } as const;
+  const source = assignmentCipher(root, context);
+  const { ciphertext, iv } = await source.encrypt(plaintext);
+  expect(await source.decrypt(ciphertext, iv)).toBe(plaintext);
+  for (const other of [
+    assignmentCipher(Buffer.alloc(32, 8), context),
+    assignmentCipher(root, { ...context, organizationId: otherOrganizationId }),
+    assignmentCipher(root, {
+      ...context,
+      runId: toSafeId<"documentProcessingRun">(
+        "0191d14d-9a63-7d2e-a021-06053e542c88",
+      ),
+    }),
+    assignmentCipher(root, { ...context, generation: "next" }),
+    assignmentCipher(root, { ...context, direction: "reading" }),
+  ]) {
+    expect(await rejectionOf(other.decrypt(ciphertext, iv))).toBeInstanceOf(
+      DOMException,
+    );
+  }
+  expect(
+    await rejectionOf(decryptContent(organizationId, ciphertext, iv)),
+  ).toBeInstanceOf(DOMException);
+  const published = await encryptContent(organizationId, plaintext);
+  expect(
+    await rejectionOf(source.decrypt(published.ciphertext, published.iv)),
+  ).toBeInstanceOf(DOMException);
+});
 
 describe("encryptContent / decryptContent", () => {
   test("roundtrips a payload for the same organization", async () => {

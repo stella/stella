@@ -10,6 +10,10 @@
 
 import { useTranslations } from "use-intl";
 
+import {
+  POSITION_ISSUE_MAX_LENGTH,
+  POSITION_SEVERITIES,
+} from "@stll/api-contract/document-review";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Trash2Icon } from "@stll/ui/icons";
@@ -48,20 +52,6 @@ import type {
  *  a caller that knows the run's pinned references can name them. */
 export type ReferenceNameLookup = ReadonlyMap<string, string>;
 
-const SEVERITIES = [
-  "blocker",
-  "high",
-  "medium",
-  "low",
-] as const satisfies readonly PositionSeverity[];
-
-type MissingPositionSeverity = Exclude<
-  PositionSeverity,
-  (typeof SEVERITIES)[number]
->;
-
-true satisfies MissingPositionSeverity extends never ? true : never;
-
 const SEVERITY_LABEL_KEYS = {
   blocker: "knowledge.playbooks.severity.blocker",
   high: "common.high",
@@ -80,7 +70,7 @@ const POSITION_SEVERITY_LEVEL = {
 } as const satisfies Record<PositionSeverity, ReviewSeverityLevel>;
 
 const isSeverity = (value: string): value is PositionSeverity =>
-  SEVERITIES.some((severity) => severity === value);
+  POSITION_SEVERITIES.some((severity) => severity === value);
 
 /** How much a position matters, as a word, where it cannot be changed: the
  *  same chip the editors offer, minus the menu. */
@@ -135,7 +125,7 @@ export const SeverityChip = ({
           }}
           value={severity}
         >
-          {SEVERITIES.map((option) => (
+          {POSITION_SEVERITIES.map((option) => (
             <MenuRadioItem key={option} value={option}>
               {t(SEVERITY_LABEL_KEYS[option])}
             </MenuRadioItem>
@@ -329,7 +319,7 @@ export const PositionQuickRow = ({
             <Input
               aria-label={t("knowledge.playbooks.issueLabel")}
               className="hover:border-input focus-visible:bg-background h-8 w-full border-transparent bg-transparent px-1.5 text-sm font-medium shadow-none"
-              maxLength={256}
+              maxLength={POSITION_ISSUE_MAX_LENGTH}
               onChange={(e) => onChange({ ...position, issue: e.target.value })}
               placeholder={t("knowledge.playbooks.issuePlaceholder")}
               value={position.issue}

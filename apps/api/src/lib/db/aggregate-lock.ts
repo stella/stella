@@ -1646,6 +1646,8 @@ const leasedDispatchRows = v.pipe(
     v.object({
       status: v.picklist(WORKSPACE_STATUSES),
       versionCurrent: v.boolean(),
+      generation: v.pipe(v.string(), v.uuid()),
+      zipPage: v.picklist(["ibm437", "ibm852"]),
     }),
   ),
   v.maxLength(1),
@@ -1686,7 +1688,7 @@ export const lockLeasedDispatchSource = async (
   history.status = "acquiring";
   const rows = executedRows(
     await tx.execute(sql`
-      SELECT workspace_status AS status, version_current AS "versionCurrent"
+      SELECT workspace_status AS status, version_current AS "versionCurrent", generation, zip_page AS "zipPage"
       FROM extraction_dispatch.lock_source(${runId}::uuid)
     `),
   );

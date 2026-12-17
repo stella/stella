@@ -4,7 +4,10 @@ import * as v from "valibot";
 import { Temporal } from "@stll/time";
 
 import { API_STORABLE_INSTANT_CHECK, apiDateSchema } from "./api-date";
-import { TIME_ENTRY_ACTIVITY_GROUPS } from "./billing";
+import {
+  TIME_ENTRY_ACTIVITY_GROUPS,
+  TIME_ENTRY_NARRATIVE_MAX_LENGTH,
+} from "./billing";
 import { truncateEntityName } from "./entity-options";
 
 export const desktopMatterSchema = v.strictObject({
@@ -25,7 +28,8 @@ export type DesktopMattersResponse = v.InferOutput<
 >;
 
 export const DESKTOP_ACTIVITY_REVIEW_LIMIT = 100;
-export const DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH = 10_000;
+export const DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH =
+  TIME_ENTRY_NARRATIVE_MAX_LENGTH;
 export const DESKTOP_TIME_ENTRY_CODE_MAX_LENGTH = 20;
 
 const codeSchema = v.pipe(

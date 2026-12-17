@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -739,7 +740,7 @@ const TemplateGuidanceDialogBody = ({
           <Textarea
             className="min-h-[60px]"
             id="template-when-to-use"
-            maxLength={10_000}
+            maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
             onChange={(e) => setWhenToUse(e.target.value)}
             placeholder={t("templates.whenToUsePlaceholder")}
             value={whenToUse}
@@ -752,7 +753,7 @@ const TemplateGuidanceDialogBody = ({
           <Textarea
             className="min-h-[60px]"
             id="template-when-not-to-use"
-            maxLength={10_000}
+            maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
             onChange={(e) => setWhenNotToUse(e.target.value)}
             placeholder={t("templates.whenNotToUsePlaceholder")}
             value={whenNotToUse}

@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Rengs laiko įrašų aprašus, kai tai leisite.",
     "billingDraftsTitle": "stella DI juodraščiai",
     "billingDraftsUnavailable": "Šiuo metu nepavyksta įkelti stella DI juodraščių nustatymų.",
-    "billingDraftsWithdraw": "Atšaukti sutikimą",
     "billingDraftsWithdrawPending": "stella DI šiame kompiuteryje išjungta. Atšaukimas bus išsiųstas programai stella, kai tik ji bus pasiekiama.",
     "briefTouches": "Trumpai peržiūrėtos bylos",
     "briefTouchesHint": "Bylos, įrašytos trumpiau nei {duration}, nesiūlomos. Pridėkite bylą tik tada, jei tuo metu dirbote su ja.",
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatiškai",
       "automaticDescription": "Naudojamas greitasis jūsų organizacijos modelis.",
-      "chosenDescription": "Jei šiam modeliui prireikia daugiau nei kelių sekundžių, tekstas įvedamas netaisytas.",
+      "chosenDescription": "Jei šiam modeliui prireikia per daug laiko, tekstas įvedamas netaisytas.",
       "title": "DI modelis",
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },

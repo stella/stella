@@ -987,7 +987,7 @@ jobs:
     expect(buildBudgetMs("apps/api/Dockerfile")).toBe(
       buildBudgetMs("apps/web/Dockerfile") +
         trustedStageCount("apps/api/Dockerfile") *
-          IMAGE_MODE_BUDGET_MS["--pull-images"],
+          IMAGE_MODE_BUDGET_MS["--pull-stage-images"],
     );
     expect(trustedStageCount("apps/api/Dockerfile")).toBeGreaterThan(0);
     // A Dockerfile named only by a variable is assumed to have the most.

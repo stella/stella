@@ -192,7 +192,15 @@ const storageImports = (file: string, source: string): StorageImport[] =>
       : [
           {
             ...imported,
-            allowed: GATEWAYS[gateway]?.includes(imported.name) === true,
+            allowed:
+              GATEWAYS[gateway]?.includes(imported.name) === true ||
+              (gateway === "lib/s3-presign.ts" &&
+                ((file ===
+                  `${API}lib/document-understanding/prepare-source.ts` &&
+                  imported.name === "presignAssignedSource") ||
+                  (file ===
+                    `${API}lib/document-understanding/assigned-source.ts` &&
+                    imported.name === "assignedSourceReader"))),
             gateway,
           },
         ];

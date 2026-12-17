@@ -1,13 +1,13 @@
+import type { PracticeArea } from "@stll/catalogue";
 /**
  * Pure browse logic for the public tools catalogue. Kept free of React
  * and of `@stll/catalogue` runtime imports so it stays trivially
  * testable against plain objects.
  */
-
-import type { PracticeArea } from "@stll/catalogue";
 import { getCollator } from "@stll/collation";
 
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 
 export const PRACTICE_AREA_LABEL_KEY = {
   "banking-finance": "publicTools.practiceAreas.bankingFinance",
@@ -36,13 +36,15 @@ export const PRACTICE_AREA_LABEL_KEY = {
   "white-collar-crime": "publicTools.practiceAreas.whiteCollarCrime",
 } as const satisfies Record<PracticeArea, TranslationKey>;
 
-export const TOOLS_KIND_FILTERS = [
-  "all",
-  "skill",
-  "mcp",
-  "native-tool",
-] as const;
-export type ToolsKindFilter = (typeof TOOLS_KIND_FILTERS)[number];
+export const TOOL_KIND_LABEL_KEY = {
+  all: "common.all",
+  skill: "catalogue.filter.skills",
+  mcp: "catalogue.filter.mcps",
+  "native-tool": "catalogue.filter.nativeTools",
+} as const satisfies Record<"all" | ToolFilterEntry["kind"], TranslationKey>;
+
+export type ToolsKindFilter = keyof typeof TOOL_KIND_LABEL_KEY;
+export const TOOLS_KIND_FILTERS = keysOf(TOOL_KIND_LABEL_KEY);
 
 export type ToolFilterEntry = {
   kind: "skill" | "mcp" | "native-tool";
@@ -60,17 +62,8 @@ export type ToolFilters = {
 
 const SOURCE_LOCALE = "en";
 
-export const isToolsKindFilter = (value: string): value is ToolsKindFilter => {
-  switch (value) {
-    case "all":
-    case "mcp":
-    case "native-tool":
-    case "skill":
-      return true;
-    default:
-      return false;
-  }
-};
+export const isToolsKindFilter = (value: string): value is ToolsKindFilter =>
+  Object.hasOwn(TOOL_KIND_LABEL_KEY, value);
 
 const hasIntersection = (
   values: readonly string[],

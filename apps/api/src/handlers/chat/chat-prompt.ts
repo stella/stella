@@ -2988,6 +2988,19 @@ type BuildActiveStatutePromptProps = {
   windowDisposition: LegislationWindowDisposition;
 };
 
+/**
+ * What an applicable text is when it is no consolidation although its act has
+ * them, so the model never presents it as one. The other kinds need no line:
+ * a promulgated text says what it is in place of its window.
+ */
+const STATUTE_KIND_LINES = {
+  consolidation: null,
+  promulgated: null,
+  "as-published":
+    "This is the text as first published, not a consolidation; the publisher lists no consolidation for this period.",
+  unversioned: null,
+} as const satisfies Record<LegislationExpressionKind, string | null>;
+
 /** Why a version that is not eligible has no period in which it applied. */
 const INELIGIBLE_WINDOW_LINES = {
   "never-in-force":
@@ -3083,6 +3096,7 @@ export const buildActiveStatutePrompt = ({
         versionValidTo,
         windowDisposition,
       }),
+      STATUTE_KIND_LINES[expressionKind],
     ]
       .filter(Boolean)
       .join("\n"),

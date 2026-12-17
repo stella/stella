@@ -3169,7 +3169,28 @@ jobs:
       - name: Install pinned harness CLIs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && needs.ci-plan.outputs.package_checks_required == 'true' && matrix.shard == 'rest' && (steps.affected.outputs.flag == '' || contains(needs.ci-plan.outputs.test_scope, '@stll/agent-engine')) }}
         timeout-minutes: 5
-        run: bash scripts/ci-harness-clis.sh "$RUNNER_TEMP/harness-clis"
+        run: |
+          # The standalone Linux binary uses the system sandbox helper.
+          if ! command -v bwrap >/dev/null; then
+            bash scripts/retry.sh sudo apt-get update
+            bash scripts/retry.sh sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          bwrap --version
+          # Ubuntu 24.04 restricts user namespaces. Allow just the packaged
+          # helper on this ephemeral runner to create its isolated network.
+          check_sandbox() {
+            /usr/bin/bwrap --unshare-user --unshare-net --ro-bind / / -- /usr/bin/true
+          }
+          if ! check_sandbox; then
+            sudo apparmor_parser --add <<'PROFILE'
+          abi <abi/4.0>,
+          profile stella-ci-bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            check_sandbox
+          fi
+          bash scripts/ci-harness-clis.sh "$RUNNER_TEMP/harness-clis"
 
       # The API test runner sizes its parallel lanes from the runner's cores
       # and memory (apps/api/scripts/test-lanes.ts); print what it sees.
@@ -4018,6 +4039,7 @@ jobs:
       && needs.ci-plan.outputs.query_perf_required == 'true'))
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/query-perf.yml
     with:
       sha: ${{ inputs.sha || '' }}
@@ -4614,7 +4636,7 @@ jobs:
     # The rehearsal step's budget plus the setup before it (checkout, install,
     # and each setup step's own deadline, image pulls included);
     # scripts/rehearse-migration-upgrade.test.ts derives both.
-    timeout-minutes: 72
+    timeout-minutes: 82
     permissions:
       contents: read
       packages: read # pull the promoted release's API image
@@ -4696,6 +4718,14 @@ jobs:
           REDIS_IMAGE: ${{ needs.ci-plan.outputs.redis }}
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
+      - name: Prepare pinned rehearsal images
+        timeout-minutes: 10
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        env:
+          CI_IMAGE_MIRROR_ENABLED: "true"
+        # Only inventory names are accepted before registry logout.
+        run: bun .workflow-tooling/scripts/ci-service-images.ts --pull-inventory rustfs gotenberg aws-cli bun
+
       - name: Pull the OCR models for the candidate build
         timeout-minutes: 5
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -4718,6 +4748,7 @@ jobs:
           REHEARSAL_BASE_REF: ${{ steps.base.outputs.ref }}
           REHEARSAL_CI_TOOLING: ${{ github.workspace }}/.workflow-tooling
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
+          CI_IMAGE_MIRROR_LOOKUP: local
         run: bash scripts/rehearse-migration-upgrade.sh
 
       - name: Remove workflow tooling
@@ -6139,6 +6170,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
+          # This single-platform check can use the runner's bundled BuildKit.
+          driver: docker
           cleanup: false
 
       - *setup_bun_cached

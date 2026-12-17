@@ -12,7 +12,6 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { finalizeEntityVersion } from "@/api/handlers/uploads/entity-version";
 import { createSafeId } from "@/api/lib/branded-types";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
@@ -28,7 +27,7 @@ import { promoteTmpObjectWithUsage } from "./promote-tmp-object";
 
 const workerState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 workerState.beforeAll(async () => {

@@ -31,12 +31,14 @@ describe("agent input dispatch normalization", () => {
       normalizeObjectInputAtBoundary({
         access: "write",
         exactProperties: ["confirm", "validate_only"],
-        schema: {
-          type: "object",
-          properties: {
-            confirm: { type: "boolean" },
-            enabled: { type: "boolean" },
-            validate_only: { type: "boolean" },
+        tool: {
+          inputSchema: {
+            type: "object",
+            properties: {
+              confirm: { type: "boolean" },
+              enabled: { type: "boolean" },
+              validate_only: { type: "boolean" },
+            },
           },
         },
         value: {
@@ -140,6 +142,7 @@ describe("agent input dispatch normalization", () => {
         {
           path: "due",
           message: '"01/02/2026" is not a calendar date.',
+          reason: "ambiguous",
         },
       ],
       hint: 'due: That reads as 2026-02-01 with the day first, or 2026-01-02 with the month first. Send "2026-02-01" or "2026-01-02".',
@@ -148,6 +151,14 @@ describe("agent input dispatch normalization", () => {
 });
 
 describe("input repair note audience", () => {
+  test("leaves an error result one envelope", () => {
+    const failed = {
+      content: [{ type: "text" as const, text: '{"error":{"code":"x"}}' }],
+      isError: true,
+    };
+    expect(withInputNotes(failed, ['Read "Czechia" as "CZ".'])).toBe(failed);
+  });
+
   test("deduplicates input notes and directs their text only to the agent", () => {
     const result = withInputNotes(
       { content: [{ type: "text", text: "search results" }] },

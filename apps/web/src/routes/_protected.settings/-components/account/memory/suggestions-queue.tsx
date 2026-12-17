@@ -6,7 +6,7 @@ import {
 import { useRouteContext } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
+import { ItemRow, RowsSection } from "@stll/ui/rows";
 
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -15,6 +15,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { updateMemory } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
+  INITIAL_MEMORY_STATUSES,
   invalidateMemories,
   memoriesOptions,
 } from "@/routes/_protected.settings/-queries/memories";
@@ -50,7 +51,7 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
     memoriesOptions({
       activeOrganizationId,
       scope,
-      status: "suggested",
+      status: INITIAL_MEMORY_STATUSES.suggestions,
       userId,
       ...(workspaceId !== undefined && { workspaceId }),
     }),
@@ -85,21 +86,20 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
 
   if (isError) {
     return (
-      <section
-        className="border-destructive/30 bg-destructive/5 flex items-center justify-between gap-3 rounded-lg border p-3"
-        role="alert"
-      >
-        <p className="text-sm">{tErrors("actionFailed")}</p>
-        <Button
-          onClick={() => {
-            detached(refetch(), "memory-suggestions.refetch");
+      <RowsSection>
+        <ItemRow
+          title={t("suggestionsTitle")}
+          state={{
+            type: "error",
+            message: tErrors("actionFailed"),
+            recovery: {
+              label: commonT("retry"),
+              onRecover: () =>
+                detached(refetch(), "memory-suggestions.refetch"),
+            },
           }}
-          size="sm"
-          variant="outline"
-        >
-          {commonT("retry")}
-        </Button>
-      </section>
+        />
+      </RowsSection>
     );
   }
 
@@ -108,64 +108,52 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
   }
 
   return (
-    <section className="border-primary/20 bg-primary/5 flex flex-col gap-2 rounded-lg border p-3">
-      <h3 className="text-sm font-medium">{t("suggestionsTitle")}</h3>
-      <p className="text-muted-foreground text-xs">
-        {t("suggestionsDescription")}
-      </p>
-      <ul className="flex flex-col gap-2">
-        {suggestions.map((suggestion) => (
-          <li
-            className="bg-card flex items-start justify-between gap-3 rounded-md border p-2.5"
-            key={suggestion.id}
-          >
-            <p className="text-sm whitespace-pre-wrap">{suggestion.content}</p>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                disabled={reviewSuggestion.isPending}
-                disabledReason={t("suggestions.reviewing")}
-                onClick={() =>
-                  reviewSuggestion.mutate({
-                    memoryId: suggestion.id,
-                    status: "archived",
-                  })
-                }
-                size="sm"
-                variant="ghost"
-              >
-                {commonT("decline")}
-              </Button>
-              <Button
-                disabled={reviewSuggestion.isPending}
-                disabledReason={t("suggestions.reviewing")}
-                onClick={() =>
-                  reviewSuggestion.mutate({
-                    memoryId: suggestion.id,
-                    status: "active",
-                  })
-                }
-                size="sm"
-              >
-                {commonT("accept")}
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {hasNextPage ? (
-        <Button
-          className="self-start"
-          disabled={isFetchingNextPage}
-          disabledReason={commonT("loading")}
-          onClick={() => {
-            detached(fetchNextPage(), "memory-suggestions.fetch-next-page");
-          }}
-          size="sm"
-          variant="outline"
-        >
-          {commonT("loadMore")}
-        </Button>
-      ) : null}
-    </section>
+    <RowsSection
+      action={
+        hasNextPage
+          ? {
+              kind: "button",
+              label: commonT("loadMore"),
+              onPress: () =>
+                detached(fetchNextPage(), "memory-suggestions.fetch-next-page"),
+              pending: isFetchingNextPage,
+            }
+          : undefined
+      }
+      title={t("suggestionsTitle")}
+      description={t("suggestionsDescription")}
+    >
+      {suggestions.map((suggestion) => (
+        <ItemRow
+          key={suggestion.id}
+          title={suggestion.content}
+          state={
+            reviewSuggestion.isPending
+              ? { type: "pending", reason: t("suggestions.reviewing") }
+              : undefined
+          }
+          actions={[
+            {
+              kind: "button",
+              label: commonT("decline"),
+              onPress: () =>
+                reviewSuggestion.mutate({
+                  memoryId: suggestion.id,
+                  status: "archived",
+                }),
+            },
+            {
+              kind: "button",
+              label: commonT("accept"),
+              onPress: () =>
+                reviewSuggestion.mutate({
+                  memoryId: suggestion.id,
+                  status: "active",
+                }),
+            },
+          ]}
+        />
+      ))}
+    </RowsSection>
   );
 };

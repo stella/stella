@@ -6,6 +6,7 @@ import {
   TIME_ENTRY_SOURCE,
 } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { lockTimePolicy } from "@/api/lib/billing-time";
@@ -38,7 +39,10 @@ const createInternalTimeEntry = createSafeRootHandler(
       dateWorked: apiDateSchema,
       timezoneId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
       durationMinutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
-      narrative: v.pipe(v.string(), v.maxLength(10_000)),
+      narrative: v.pipe(
+        v.string(),
+        v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH),
+      ),
       narrativeLanguage: v.optional(narrativeLanguageSchema),
     }),
   },

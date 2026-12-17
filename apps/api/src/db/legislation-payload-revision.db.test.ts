@@ -164,6 +164,14 @@ const UNRELATED_CHANGES = {
     publisherExpressionId: "revision-a:eli/cz/sb/2012/89/2024-01-01",
   },
   source_hash: { sourceHash: "c".repeat(64) },
+  // Evidence read beside the text; the index holds none of it.
+  wording_publication: {
+    wordingPublication: {
+      type: "published",
+      on: "2024-02-09",
+      act: "32011L0083",
+    },
+  },
   status: { status: "repealed" },
   projection_epoch: { projectionEpoch: 3n },
   citation_count: { citationCount: 12 },

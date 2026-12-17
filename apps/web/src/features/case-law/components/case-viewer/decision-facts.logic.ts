@@ -3,6 +3,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { orderDecisionJudges } from "@/features/case-law/decision-judges";
 import type { DecisionJudge } from "@/features/case-law/decision-judges";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
+import { keysOf } from "@/lib/arrays";
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
@@ -90,11 +91,11 @@ export const buildDecisionFacts = ({
  */
 const FACT_IS_PRESENT = {
   decisionType: (facts) => facts.decisionType !== null,
-  judges: (facts) => facts.judges.length > 0,
-  keywords: (facts) => facts.keywords.length > 0,
   legalAreas: (facts) => facts.legalAreas.length > 0,
-  source: (facts) => facts.source !== null,
   subject: (facts) => facts.subject !== null,
+  keywords: (facts) => facts.keywords.length > 0,
+  judges: (facts) => facts.judges.length > 0,
+  source: (facts) => facts.source !== null,
 } as const satisfies Record<
   keyof DecisionFacts,
   (facts: DecisionFacts) => boolean
@@ -103,14 +104,7 @@ const FACT_IS_PRESENT = {
 export type DecisionFactKind = keyof typeof FACT_IS_PRESENT;
 
 /** Every fact, in the order a reader reads them. */
-export const DECISION_FACT_KINDS = [
-  "decisionType",
-  "legalAreas",
-  "subject",
-  "keywords",
-  "judges",
-  "source",
-] as const satisfies readonly DecisionFactKind[];
+export const DECISION_FACT_KINDS = keysOf(FACT_IS_PRESENT);
 
 export const decisionFactIsPresent = (
   facts: DecisionFacts,

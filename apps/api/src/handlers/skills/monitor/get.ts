@@ -1,8 +1,7 @@
 import { Result } from "better-result";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { member, user as userTable } from "@/api/db/auth-schema";
 import { agentSkillResources, auditLogs } from "@/api/db/schema";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import {
@@ -112,82 +111,60 @@ const getSkillMonitor = createSafeRootHandler(
     const windowDays: SkillMonitorWindowDays = query.days ?? 7;
     const now = new Date();
 
-    const [resourceRows, auditRows, profileRows, truncated] =
-      yield* Result.await(
-        safeDb(async (tx) => {
-          const resourcesPage = await readCursorPage(
-            tx
-              .select(MONITOR_RESOURCE_SELECTION)
-              .from(agentSkillResources)
-              .where(
-                and(
-                  eq(agentSkillResources.skillId, skill.id),
-                  eq(
-                    agentSkillResources.organizationId,
-                    session.activeOrganizationId,
-                  ),
+    const [resourceRows, auditRows, truncated] = yield* Result.await(
+      safeDb(async (tx) => {
+        const resourcesPage = await readCursorPage(
+          tx
+            .select(MONITOR_RESOURCE_SELECTION)
+            .from(agentSkillResources)
+            .where(
+              and(
+                eq(agentSkillResources.skillId, skill.id),
+                eq(
+                  agentSkillResources.organizationId,
+                  session.activeOrganizationId,
                 ),
-              )
-              .orderBy(asc(agentSkillResources.path)),
-            {
-              limit: LIMITS.agentSkillResourcesPerSkill,
-              cursorForItem: (row) => row.path,
-            },
-          );
-          const resources = resourcesPage.items;
+              ),
+            )
+            .orderBy(asc(agentSkillResources.path)),
+          {
+            limit: LIMITS.agentSkillResourcesPerSkill,
+            cursorForItem: (row) => row.path,
+          },
+        );
+        const resources = resourcesPage.items;
 
-          const logsPage = await readCursorPage(
-            tx
-              .select({
-                createdAt: auditLogs.createdAt,
-                metadata: auditLogs.metadata,
-                runId: auditLogs.runId,
-                userId: auditLogs.userId,
-              })
-              .from(auditLogs)
-              .where(
-                and(
-                  eq(auditLogs.organizationId, session.activeOrganizationId),
-                  eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.AGENT_SKILL),
-                  eq(auditLogs.resourceId, skill.id),
-                  eq(auditLogs.action, AUDIT_ACTION.ACCESS),
-                  sql`${auditLogs.createdAt} >= now() - make_interval(days => ${windowDays})`,
-                ),
-              )
-              .orderBy(desc(auditLogs.createdAt)),
-            {
-              limit: MONITOR_AUDIT_ROW_LIMIT,
-              cursorForItem: (row) => row.createdAt.toISOString(),
-            },
-          );
+        const logsPage = await readCursorPage(
+          tx
+            .select({
+              createdAt: auditLogs.createdAt,
+              metadata: auditLogs.metadata,
+              runId: auditLogs.runId,
+              userId: auditLogs.userId,
+            })
+            .from(auditLogs)
+            .where(
+              and(
+                eq(auditLogs.organizationId, session.activeOrganizationId),
+                eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.AGENT_SKILL),
+                eq(auditLogs.resourceId, skill.id),
+                eq(auditLogs.action, AUDIT_ACTION.ACCESS),
+                sql`${auditLogs.createdAt} >= now() - make_interval(days => ${windowDays})`,
+              ),
+            )
+            .orderBy(desc(auditLogs.createdAt)),
+          {
+            limit: MONITOR_AUDIT_ROW_LIMIT,
+            cursorForItem: (row) => row.createdAt.toISOString(),
+          },
+        );
 
-          const isTruncated = logsPage.nextCursor !== null;
-          const boundedLogs = logsPage.items;
-          const userIds = [...new Set(boundedLogs.map((row) => row.userId))];
-          const profiles =
-            userIds.length === 0
-              ? []
-              : await tx
-                  .select({
-                    id: userTable.id,
-                    image: userTable.image,
-                    name: userTable.name,
-                  })
-                  .from(userTable)
-                  .innerJoin(member, eq(member.userId, userTable.id))
-                  .where(
-                    and(
-                      eq(member.organizationId, session.activeOrganizationId),
-                      inArray(userTable.id, userIds),
-                    ),
-                  );
-
-          return [resources, boundedLogs, profiles, isTruncated] as const;
-        }),
-      );
-
-    const userProfiles = new Map(
-      profileRows.map((row) => [row.id, { image: row.image, name: row.name }]),
+        return [
+          resources,
+          logsPage.items,
+          logsPage.nextCursor !== null,
+        ] as const;
+      }),
     );
 
     return Result.ok(
@@ -196,7 +173,6 @@ const getSkillMonitor = createSafeRootHandler(
         resourcePaths: resourceRows.map((row) => row.path),
         rows: auditRows,
         truncated,
-        userProfiles,
         windowDays,
       }),
     );

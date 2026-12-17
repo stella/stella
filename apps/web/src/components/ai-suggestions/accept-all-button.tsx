@@ -27,11 +27,9 @@ import { Button } from "@stll/ui/button";
 import { CheckCheckIcon } from "@stll/ui/icons";
 
 import type { ReviewChange } from "@/components/ai-suggestions/review-bar.logic";
-import {
-  type ReviewSeverityKey,
-  SEVERITY_ORDER,
-} from "@/components/ai-suggestions/review-store";
+import type { ReviewSeverityKey } from "@/components/ai-suggestions/review-store";
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 
 /** Above this many pending changes, "accept all" asks to confirm first. */
@@ -43,6 +41,8 @@ const SEVERITY_COUNT_KEYS = {
   low: "docxReview.countLow",
   unspecified: "docxReview.countUnspecified",
 } as const satisfies Record<ReviewSeverityKey, TranslationKey>;
+
+const SEVERITY_ORDER = keysOf(SEVERITY_COUNT_KEYS);
 
 type ButtonProps = ComponentProps<typeof Button>;
 

@@ -6,7 +6,9 @@ import {
   cents,
   currencyCents,
   MoneyTotals,
+  negateCents,
   prorateHourlyCents,
+  subtractCents,
   timeEntryAmount,
   unsafeCents,
 } from ".";
@@ -389,6 +391,59 @@ export const assertAddCentsTypeSafety = (currency: "USD" | "EUR"): void => {
   const unionB = currencyCents(currency, 200);
   // @ts-expect-error - a currency union cannot prove equality
   addCents(unionA, unionB);
+};
+
+describe("subtractCents() and negateCents()", () => {
+  test("subtractCents takes one amount from another of the same currency", () => {
+    const a = currencyCents("CZK", 150);
+    const b = currencyCents("CZK", 275);
+    expect(subtractCents(a, b)).toBe(currencyCents("CZK", -125));
+    expect(subtractCents(b, a)).toBe(currencyCents("CZK", 125));
+  });
+
+  test("negateCents flips the sign and never yields negative zero", () => {
+    expect(negateCents(currencyCents("CZK", 24))).toBe(
+      currencyCents("CZK", -24),
+    );
+    expect(negateCents(currencyCents("CZK", -24))).toBe(
+      currencyCents("CZK", 24),
+    );
+    expect(Object.is(negateCents(currencyCents("CZK", 0)), 0)).toBe(true);
+  });
+
+  test("INVARIANT: subtraction undoes addition and equals adding the negation", () => {
+    const rand = makePrng(7_340_211);
+    for (let n = 0; n < 2000; n++) {
+      const x = currencyCents("USD", Math.floor((rand() - 0.5) * 2_000_000));
+      const y = currencyCents("USD", Math.floor((rand() - 0.5) * 2_000_000));
+      expect(subtractCents(addCents(x, y), y)).toBe(x);
+      expect(subtractCents(x, y)).toBe(addCents(x, negateCents(y)));
+      expect(negateCents(negateCents(x))).toBe(x);
+    }
+  });
+});
+
+// Typecheck-only contract, as for addCents; exported for the same reason.
+export const assertSubtractCentsTypeSafety = (
+  currency: "USD" | "EUR",
+): void => {
+  const usd = currencyCents("USD", 100);
+  const eur = currencyCents("EUR", 100);
+  // @ts-expect-error - currencies differ
+  subtractCents(usd, eur);
+
+  const dynamicCurrency: string = "USD";
+  const dynamic = currencyCents(dynamicCurrency, 100);
+  // @ts-expect-error - a wide currency cannot prove equality
+  subtractCents(dynamic, dynamic);
+  // @ts-expect-error - a wide currency is not a single currency
+  negateCents(dynamic);
+
+  const union = currencyCents(currency, 100);
+  // @ts-expect-error - a currency union cannot prove equality
+  subtractCents(union, union);
+  // @ts-expect-error - a currency union is not a single currency
+  negateCents(union);
 };
 
 describe("MoneyTotals", () => {

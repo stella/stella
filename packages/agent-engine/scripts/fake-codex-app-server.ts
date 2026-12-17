@@ -2003,6 +2003,24 @@ const playBrowse = async ({ threadStart, write, log }: PlayBrowseOptions) => {
   notifyItem("completed", agentMessage("m-browse", browsed.answer));
 };
 
+export const threadReply = (params: unknown, result: unknown) => {
+  const requested = v.safeParse(v.object({ permissions: v.string() }), params);
+  const profile = process.env["FAKE_CODEX_PROFILE"];
+  if (
+    !requested.success ||
+    !result ||
+    typeof result !== "object" ||
+    !("thread" in result) ||
+    profile === "missing"
+  ) {
+    return result;
+  }
+  return {
+    ...result,
+    activePermissionProfile: { id: profile ?? requested.output.permissions },
+  };
+};
+
 /**
  * Plays `steps` to the client. A caller that answered the start of the
  * conversation itself passes its `peer` and `skills`, and the `models`
@@ -2124,7 +2142,10 @@ export const run = async (
       exitUnlessExpected(message, step.expect, log);
       write(
         step.error === undefined
-          ? { id: message.id, result: step.result ?? {} }
+          ? {
+              id: message.id,
+              result: threadReply(message["params"], step.result ?? {}),
+            }
           : { id: message.id, error: step.error },
       );
     } else if ("notify" in step) {

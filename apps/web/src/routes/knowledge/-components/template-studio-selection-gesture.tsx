@@ -27,6 +27,7 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { isInputType } from "@/components/templates/template-field-manifest";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -36,7 +37,6 @@ import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { inputTypeValueKind, VALUE_TYPE_META } from "@/lib/value-types";
 import { reusableConditions } from "@/routes/knowledge/-components/template-studio-condition-source";
-import { isInputType } from "@/routes/knowledge/-components/template-studio-model";
 import {
   type StudioField,
   useTemplateStudioStore,

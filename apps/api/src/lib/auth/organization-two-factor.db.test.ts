@@ -66,7 +66,6 @@ import {
   signInHuman,
   signInHumanWithSecondFactor,
 } from "@/api/tests/helpers/human-session";
-import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -669,7 +668,6 @@ describe("an organization's two-factor requirement", () => {
       expect(tokenClaims).not.toHaveProperty("sid");
       const tokenAtMcp = async () => {
         const authenticated = await authenticateMcpRequest(accessToken, {
-          verifyToken: await verifyWithLocalJwks(),
           resolveApiKeySession: async () =>
             panic("an app's token is not an API key"),
         });

@@ -337,6 +337,10 @@
       "disableTitle": "Išjungti SharePoint ir OneDrive?",
       "disabledToast": "SharePoint ir OneDrive išjungti jūsų organizacijai.",
       "enabledToast": "SharePoint ir OneDrive įjungti jūsų organizacijai.",
+      "fileWrite": {
+        "description": "Nariai gali išsaugoti dokumentus SharePoint ir OneDrive, o nuolat atnaujinamų failų pakeitimai išsaugomi ir ten. Tada kiekvienas narys vieną kartą iš naujo prijungia savo Microsoft paskyrą.",
+        "title": "Leisti išsaugoti SharePoint ir OneDrive"
+      },
       "toggleLabel": "Leisti SharePoint ir OneDrive"
     },
     "askAdmin": "Jūsų organizacijai išjungta. Paprašykite administratoriaus ją įjungti.",
@@ -406,10 +410,13 @@
       },
       "open": "Atidaryti SharePoint arba OneDrive",
       "pulled": "Iš SharePoint arba OneDrive pridėta {versionNumber, number} versija.",
+      "send": "Siųsti į SharePoint arba OneDrive",
+      "sent": "Dabartinė versija išsaugota SharePoint arba OneDrive.",
       "status": {
         "accessLost": "Microsoft paskyra, kuri nuolat atnaujina šį dokumentą, nebegali atidaryti failo.",
         "inSync": "Sinchronizuota",
         "nobody": "Netikrinama",
+        "notInSharepoint": "Dabartinės versijos dar nėra SharePoint arba OneDrive.",
         "paused": "Pristabdyta, kol iš naujo prijungsite savo Microsoft paskyrą.",
         "pushBlocked": "Naujesnė versija nebuvo išsaugota SharePoint, nes failas buvo užrakintas arba SharePoint buvo užimtas. Ją reikia ten išsaugoti dar kartą.",
         "pushRefused": "Failas SharePoint pasikeitė, ir čia esanti naujesnė versija galbūt nebuvo į jį išsaugota. Tikrinant pakeitimus SharePoint failas pridedamas kaip naujausia versija.",
@@ -470,7 +477,11 @@
       "consent": "stella fone jūsų Microsoft paskyra skaito nuolat atnaujinamus failus, net kai jūsų nėra.",
       "keepUpToDate": "Nuolat atnaujinti"
     },
-    "title": "SharePoint ir OneDrive"
+    "title": "SharePoint ir OneDrive",
+    "write": {
+      "allow": "Leisti išsaugoti",
+      "notGranted": "Jūsų pakeitimai neišsaugomi SharePoint ar OneDrive, kol to neleisite."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Jo turinys neatitinka paraše nurodytos maišos reikšmės.",

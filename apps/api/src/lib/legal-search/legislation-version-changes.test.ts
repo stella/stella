@@ -76,12 +76,46 @@ describe("planVersionChanges", () => {
       targets(
         planVersionChanges({
           versions: [first, second, skipped, third, fourth],
-          around: second.id,
+          around: [second.id],
         }),
       ),
     ).toEqual([
       [first.id, second.id],
       [second.id, third.id],
+    ]);
+  });
+
+  test("several written versions outdate what each of them alone would", () => {
+    const versions = ["2020", "2021", "2022", "2023", "2024"].map((year) =>
+      version(`${year}-01-01`),
+    );
+    // Every summary is fresh but for the two written versions' revisions.
+    const stored = versions.map((row, index) => ({
+      ...row,
+      payloadRevision: index === 0 || index === 3 ? 2n : 1n,
+      changeSummary:
+        index === 0
+          ? {
+              type: "first",
+              method: STATUTE_VERSION_CHANGES_METHOD,
+              payloadRevision: 1,
+            }
+          : comparedWith(
+              versions.at(index - 1) ?? panic("expected a version before"),
+            ),
+    }));
+    const idAt = (index: number) =>
+      (versions.at(index) ?? panic("expected a version")).id;
+
+    expect(
+      targets(
+        planVersionChanges({ versions: stored, around: [idAt(0), idAt(3)] }),
+      ),
+    ).toEqual([
+      [null, idAt(0)],
+      [idAt(0), idAt(1)],
+      [idAt(2), idAt(3)],
+      [idAt(3), idAt(4)],
     ]);
   });
 
@@ -100,7 +134,7 @@ describe("planVersionChanges", () => {
       targets(
         planVersionChanges({
           versions: [first, withdrawn, third],
-          around: withdrawn.id,
+          around: [withdrawn.id],
         }),
       ),
     ).toEqual([[first.id, third.id]]);
@@ -210,9 +244,9 @@ test.each(
         ? { ...row, versionValidFrom: opening, payloadRevision: 2n }
         : row,
     );
-    expect(targets(planVersionChanges({ versions, around: moved.id }))).toEqual(
-      targets(planVersionChanges({ versions })),
-    );
+    expect(
+      targets(planVersionChanges({ versions, around: [moved.id] })),
+    ).toEqual(targets(planVersionChanges({ versions })));
   },
 );
 
@@ -235,9 +269,9 @@ test.each([null, { type: "unrecognized" }] as const)(
       changeSummary: comparedWith(formerSuccessor),
     });
     const versions = [first, moved, formerSuccessor, next];
-    expect(targets(planVersionChanges({ versions, around: moved.id }))).toEqual(
-      targets(planVersionChanges({ versions })),
-    );
+    expect(
+      targets(planVersionChanges({ versions, around: [moved.id] })),
+    ).toEqual(targets(planVersionChanges({ versions })));
   },
 );
 
@@ -255,7 +289,7 @@ test.each([null, { type: "unrecognized" }] as const)(
     const undatedId = createSafeId<"legislationDocument">();
     const versions = [first, successor];
     expect(
-      targets(planVersionChanges({ versions, around: undatedId })),
+      targets(planVersionChanges({ versions, around: [undatedId] })),
     ).toEqual(targets(planVersionChanges({ versions })));
   },
 );

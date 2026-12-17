@@ -4,6 +4,7 @@ import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { api } from "@/lib/api";
 import type { EntityKind, GlobalSearchResultType } from "@/lib/api-contract";
+import { keysOf } from "@/lib/arrays";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
@@ -11,15 +12,14 @@ import { toSafeId } from "@/lib/safe-id";
 import { normalizeSearchQuery } from "@/lib/search.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-export const TIME_PRESETS = ["day", "week", "month", "year"] as const;
-export type TimePreset = (typeof TIME_PRESETS)[number];
-
 const TIME_PRESET_DURATIONS_MS = {
   day: DAY_IN_MS,
   week: 7 * DAY_IN_MS,
   month: 30 * DAY_IN_MS,
   year: 365 * DAY_IN_MS,
-} as const satisfies Record<TimePreset, number>;
+} as const satisfies Record<string, number>;
+export type TimePreset = keyof typeof TIME_PRESET_DURATIONS_MS;
+export const TIME_PRESETS = keysOf(TIME_PRESET_DURATIONS_MS);
 
 /**
  * Compute the ISO timestamp `now() - preset duration`. Callers should

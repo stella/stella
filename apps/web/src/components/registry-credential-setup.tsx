@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { BUSINESS_REGISTRY_CONFIGURATION } from "@stll/api-contract";
 import type { BusinessRegistryCredentialSlug } from "@stll/api-contract";
+import { BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -59,6 +60,7 @@ export const RegistryCredentialSetup = ({
   const canConfigure = usePermissions({ organizationSettings: ["update"] });
   const queryClient = useQueryClient();
   const [credential, setCredential] = useState("");
+  const trimmedCredential = credential.trim();
   const configuration = BUSINESS_REGISTRY_CONFIGURATION[registry];
   const refresh = async () => {
     setCredential("");
@@ -86,7 +88,7 @@ export const RegistryCredentialSetup = ({
           "business-registry-credentials"
         ].post({
           registry,
-          credential: credential.trim(),
+          credential: trimmedCredential,
         }),
       ),
     onSuccess: async () => {
@@ -124,15 +126,22 @@ export const RegistryCredentialSetup = ({
   }
 
   const pending = save.isPending || remove.isPending;
+  // Let a paste reach validation intact. A truncated credential can look valid.
+  const lengthError =
+    trimmedCredential.length > BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH
+      ? t("errors.apiCodes.validationTooLong", {
+          limit: BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH,
+        })
+      : undefined;
   const inputProps = {
     id: inputId,
     "aria-describedby": hintId,
+    "aria-invalid": lengthError !== undefined,
     value: credential,
     onChange: (event: ChangeEvent<HTMLInputElement>) =>
       setCredential(event.target.value),
     autoComplete: "off",
     spellCheck: false,
-    maxLength: 2000,
     disabled: pending,
     className: "min-h-11",
   };
@@ -153,22 +162,28 @@ export const RegistryCredentialSetup = ({
           <Input {...inputProps} />
         )}
         <p className="text-muted-foreground text-xs" id={hintId}>
-          {t(
-            configuration === "user-agent"
-              ? "search.registryCredentialUserAgentHint"
-              : "search.registryCredentialSharedHint",
-          )}
+          {lengthError ??
+            t(
+              configuration === "user-agent"
+                ? "search.registryCredentialUserAgentHint"
+                : "search.registryCredentialSharedHint",
+            )}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
           className="min-h-11"
-          disabled={pending || credential.trim() === ""}
-          disabledReason={registrySaveDisabledReason({
-            isSaving: save.isPending,
-            isRemoving: remove.isPending,
-            t,
-          })}
+          disabled={
+            pending || trimmedCredential === "" || lengthError !== undefined
+          }
+          disabledReason={
+            lengthError ??
+            registrySaveDisabledReason({
+              isSaving: save.isPending,
+              isRemoving: remove.isPending,
+              t,
+            })
+          }
           loading={save.isPending}
           onClick={() => save.mutate()}
         >

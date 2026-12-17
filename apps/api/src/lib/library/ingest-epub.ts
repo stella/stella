@@ -6,7 +6,6 @@ import type {
   HeadingLevel,
   TableCell,
 } from "@stll/legal-ast/document-ast";
-import { slugify } from "@stll/text-normalize";
 
 import type {
   LibraryCompletenessManifest,
@@ -29,6 +28,7 @@ import {
   type IngestedLibraryBook,
   type IngestedLibrarySection,
 } from "./ingest-docx";
+import { claimSectionSlug } from "./section-slug";
 
 export const LIBRARY_EPUB_PROCESSOR_VERSION = 1;
 
@@ -203,39 +203,19 @@ const extractBlocksFromChapterHtml = (
   return { title, blocks };
 };
 
-const uniqueSlug = (base: string, seen: Set<string>): string => {
-  const clean = slugify(base, {
-    charset: "ascii",
-    separator: "-",
-    maxLength: 120,
-    fallback: "chapter",
-  });
-  if (!seen.has(clean)) {
-    seen.add(clean);
-    return clean;
-  }
-  let suffix = 2;
-  while (seen.has(`${clean}-${suffix}`)) {
-    suffix += 1;
-  }
-  const candidate = `${clean}-${suffix}`;
-  seen.add(candidate);
-  return candidate;
-};
-
 const splitBlocksIntoShards = ({
   baseTitle,
   blocks,
   maxBlocks,
   maxBytes,
-  seenSlugs,
+  nextSuffix,
   startingSectionIndex,
 }: {
   baseTitle: string;
   blocks: readonly Block[];
   maxBlocks: number;
   maxBytes: number;
-  seenSlugs: Set<string>;
+  nextSuffix: Map<string, number>;
   startingSectionIndex: number;
 }): { sections: IngestedLibrarySection[]; toc: LibraryTocNode[] } => {
   const sections: IngestedLibrarySection[] = [];
@@ -250,7 +230,11 @@ const splitBlocksIntoShards = ({
     }
     const shardTitle =
       partNumber === 1 ? baseTitle : `${baseTitle} (${partNumber})`;
-    const slug = uniqueSlug(shardTitle, seenSlugs);
+    const slug = claimSectionSlug(nextSuffix, {
+      title: shardTitle,
+      fallback: "chapter",
+      maxLength: 120,
+    });
     const plainText = shardBlocks.map((b) => b.plainText).join("\n\n");
     const sectionIndex = startingSectionIndex + sections.length;
     sections.push({
@@ -317,7 +301,7 @@ export const ingestEpubChapters = (
 
   const sections: IngestedLibrarySection[] = [];
   const toc: LibraryTocNode[] = [];
-  const seenSlugs = new Set<string>();
+  const nextSuffix = new Map<string, number>();
   let totalBlocks = 0;
   let extractedChapters = 0;
   let skippedChapters = 0;
@@ -338,7 +322,7 @@ export const ingestEpubChapters = (
       blocks,
       maxBlocks,
       maxBytes,
-      seenSlugs,
+      nextSuffix,
       startingSectionIndex: sections.length,
     });
     sections.push(...sharded.sections);

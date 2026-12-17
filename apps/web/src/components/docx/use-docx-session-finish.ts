@@ -7,6 +7,8 @@ import type { DocxEditorRef } from "@stll/folio-react";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
+import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
+import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
 import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -69,6 +71,12 @@ type UseDocxEditSessionOptions = {
   preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>;
   previewFile: DocxPreviewFile | null;
   propertyId: string;
+  /**
+   * Writes each saved version to the document's SharePoint file, as a
+   * co-editing room's published version is. Required, so an editor cannot
+   * leave a saved version behind.
+   */
+  sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
   workspaceId: string;
 };
 
@@ -87,6 +95,7 @@ export const useDocxEditSession = ({
   preservedLoadedBufferRef,
   previewFile,
   propertyId,
+  sharepoint,
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
@@ -114,6 +123,9 @@ export const useDocxEditSession = ({
             fieldId: result.fieldId,
           };
         }
+        // The session has ended, so a refused push has no room to leave. The
+        // push outlives the editor, which a save on leaving unmounts.
+        sharepoint.pushPublishedVersion(() => undefined);
         onSaved?.(result.fieldId);
       }
       finalizedBufferRef.current = null;
@@ -319,7 +331,7 @@ export const useDocxSessionFinish = ({
     }
     finalizedBufferRef.current = buffer;
     hasSessionChangesRef.current = false;
-    return await finalizeActiveSession();
+    return await holdingSharepointSave(entityId, finalizeActiveSession)();
   };
 
   const handleCancel = async () => {

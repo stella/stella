@@ -129,7 +129,7 @@ test.each([403, 404, 500])(
       await act(async () =>
         fireEvent.click(
           screen.getByRole("button", {
-            name: messages.settings.account.twoFactor.enable,
+            name: messages.settings.account.twoFactor.turnOn,
           }),
         ),
       );
@@ -177,7 +177,7 @@ test.each([400, 403, 500])(
       await act(async () =>
         fireEvent.click(
           screen.getByRole("button", {
-            name: messages.settings.account.twoFactor.enable,
+            name: messages.settings.account.twoFactor.turnOn,
           }),
         ),
       );
@@ -229,7 +229,7 @@ test("TOTP enrollment renders the QR SVG as an encoded image resource", async ()
     await act(async () =>
       fireEvent.click(
         screen.getByRole("button", {
-          name: messages.settings.account.twoFactor.enable,
+          name: messages.settings.account.twoFactor.turnOn,
         }),
       ),
     );

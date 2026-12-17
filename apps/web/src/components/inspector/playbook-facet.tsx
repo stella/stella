@@ -206,6 +206,7 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { counterpartyNoteInput } from "@/components/inspector/inspector-text-input.logic";
 import { filterPlaybooksByName } from "@/components/inspector/playbook-facet.logic";
 import {
   buildReviewResultItems,
@@ -221,7 +222,6 @@ import {
 } from "@/components/inspector/playbook-review-results.logic";
 import type {
   ReviewFlagTally,
-  ReviewResultFilter,
   ReviewResultItem,
 } from "@/components/inspector/playbook-review-results.logic";
 import { ReviewExportMenu } from "@/components/inspector/review-export-menu";
@@ -242,6 +242,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 import { useAnalytics } from "@/lib/analytics/provider";
+import { keysOf } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -3712,7 +3713,17 @@ const ReviewResultList = ({
     focusItemId !== null && orderedItems.some((item) => item.id === focusItemId)
       ? focusItemId
       : null;
-  const [filter, setFilter] = useState<ReviewResultFilter>(() => {
+  const tabs = {
+    coverage: {
+      items: orderedItems,
+      label: t("inspector.review.filterCoverage"),
+    },
+    deviations: {
+      items: deviations,
+      label: t("inspector.review.filterDeviations"),
+    },
+  };
+  const [filter, setFilter] = useState<keyof typeof tabs>(() => {
     if (focusedOnMount !== null) {
       return deviations.some((item) => item.id === focusedOnMount)
         ? "deviations"
@@ -3761,7 +3772,7 @@ const ReviewResultList = ({
   // Counted over the whole run rather than the chosen tab, so a chip's number
   // means "flagged in this review" and does not move when the tab does.
   const flagCounts = tallyReviewFlags(orderedItems);
-  const tabItems = filter === "deviations" ? deviations : orderedItems;
+  const tabItems = tabs[filter].items;
   const visibleItems =
     flagFilter === null
       ? tabItems
@@ -3828,18 +3839,15 @@ const ReviewResultList = ({
           {t("inspector.review.results")}
         </h3>
         <div className="bg-muted flex rounded-lg p-0.5">
-          <FilterTab
-            active={filter === "coverage"}
-            count={orderedItems.length}
-            label={t("inspector.review.filterCoverage")}
-            onSelect={() => setFilter("coverage")}
-          />
-          <FilterTab
-            active={filter === "deviations"}
-            count={deviations.length}
-            label={t("inspector.review.filterDeviations")}
-            onSelect={() => setFilter("deviations")}
-          />
+          {keysOf(tabs).map((key) => (
+            <FilterTab
+              key={key}
+              active={filter === key}
+              count={tabs[key].items.length}
+              label={tabs[key].label}
+              onSelect={() => setFilter(key)}
+            />
+          ))}
         </div>
       </div>
       <ReviewFlagFilterChips
@@ -4769,7 +4777,7 @@ const CounterpartyNotePopover = ({
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const trimmed = note.trim();
+  const trimmed = counterpartyNoteInput.read(note);
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
@@ -4796,7 +4804,7 @@ const CounterpartyNotePopover = ({
             // wait would be cleared below by a submission that never carried
             // it, which is the loss this whole path exists to prevent.
             disabled={submitting}
-            maxLength={2000}
+            maxLength={counterpartyNoteInput.maxLength}
             onChange={(event) => setNote(event.target.value)}
             placeholder={t("inspector.review.addNotePlaceholder")}
             value={note}

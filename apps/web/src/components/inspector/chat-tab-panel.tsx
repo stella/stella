@@ -844,6 +844,7 @@ export const ChatTabPanel = ({
                 />
               ) : (
                 <ChatThreadMessages
+                  activeSkill={tabActiveSkill}
                   activitySession={activitySession}
                   followUps={{
                     analyticsSurface: "inspector-chat",

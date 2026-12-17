@@ -3,7 +3,7 @@ import { useState } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BidiText } from "@stll/ui/bidi-text";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -13,29 +13,18 @@ import {
   DialogHeader,
   DialogPopup,
   DialogTitle,
-  DialogTrigger,
 } from "@stll/ui/dialog";
 import { LibraryIcon } from "@stll/ui/icons";
-import {
-  List,
-  ListGroup,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemStatus,
-  ListItemTitle,
-} from "@stll/ui/list";
+import { ItemRow, type RowAction, RowsSection } from "@stll/ui/rows";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { Timestamp } from "@/components/timestamp";
 import {
   SHAREPOINT_ACCESS,
   SHAREPOINT_CONNECTION_STATE,
   SHAREPOINT_FILE_GRANT,
   type SharepointAccess,
   sharepointConnectionState,
+  sharepointWriteGrantMissing,
 } from "@/features/sharepoint/sharepoint-access.logic";
 import {
   type SharepointAccessView,
@@ -43,8 +32,10 @@ import {
   useSharepointConnect,
   useSharepointDisconnect,
 } from "@/features/sharepoint/sharepoint-hooks";
-import type { SharepointConnection } from "@/features/sharepoint/sharepoint-queries";
+import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
+import { detached } from "@/lib/detached";
+import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
 
 type FailedSharepointRead = Extract<SharepointAccessView, { type: "error" }>;
 
@@ -52,6 +43,11 @@ type FailedSharepointRead = Extract<SharepointAccessView, { type: "error" }>;
 type SharepointRowState =
   | Exclude<SharepointAccess, { type: typeof SHAREPOINT_ACCESS.unavailable }>
   | { type: "failed"; read: FailedSharepointRead };
+
+type EnabledRowState = Extract<
+  SharepointRowState,
+  { type: typeof SHAREPOINT_ACCESS.enabled }
+>;
 
 export type SharepointConnectionRow =
   | { visible: false }
@@ -111,152 +107,134 @@ export const SharepointGroup = ({
 }: {
   state: SharepointRowState;
   access: SharepointAccessView;
-}) => {
-  const t = useTranslations();
-  return (
-    <ListGroup aria-label={t("sharepoint.title")}>
-      <List>
-        <ListItem>
-          <ListItemMedia>
-            <LibraryIcon />
-          </ListItemMedia>
-          <SharepointRowContent state={state} />
-        </ListItem>
-      </List>
-      {state.type !== "failed" && <QueryViewFeedback view={access} />}
-    </ListGroup>
-  );
-};
+}) => (
+  <>
+    <RowsSection>
+      <SharepointRowContent state={state} />
+    </RowsSection>
+    {state.type !== "failed" && <QueryViewFeedback view={access} />}
+  </>
+);
+
+const SHAREPOINT_MEDIA = { type: "icon", icon: LibraryIcon } as const;
 
 const SharepointRowContent = ({ state }: { state: SharepointRowState }) => {
   const t = useTranslations();
+  const title = t("sharepoint.title");
   switch (state.type) {
     case "failed":
       return (
-        <ListItemContent>
-          <ListItemTitle>{t("sharepoint.title")}</ListItemTitle>
-          <QueryViewFeedback view={state.read} />
-        </ListItemContent>
+        <ItemRow
+          title={title}
+          media={SHAREPOINT_MEDIA}
+          state={{
+            type: "error",
+            message: t("common.somethingWentWrong"),
+            recovery: {
+              label: t("common.retry"),
+              onRecover: () => detached(state.read.retry(), "sharepoint.retry"),
+            },
+          }}
+        />
       );
     case SHAREPOINT_ACCESS.disabled:
       return (
-        <>
-          <ListItemContent>
-            <ListItemTitle>{t("sharepoint.title")}</ListItemTitle>
-            <ListItemDescription>
-              {t("sharepoint.askAdmin")}
-            </ListItemDescription>
-          </ListItemContent>
-          <ListItemActions>
-            <ListItemStatus>
-              {t("settings.connections.turnedOff")}
-            </ListItemStatus>
-          </ListItemActions>
-        </>
+        <ItemRow
+          title={title}
+          media={SHAREPOINT_MEDIA}
+          description={t("sharepoint.askAdmin")}
+          status={{
+            tone: "inactive",
+            label: t("settings.connections.turnedOff"),
+          }}
+        />
       );
     case SHAREPOINT_ACCESS.enabled:
-      return <SharepointConnectionContent connection={state.connection} />;
+      return <SharepointConnectionRowContent access={state} />;
     default:
       state satisfies never;
       return panic("Unknown SharePoint row state");
   }
 };
 
-const SharepointConnectionContent = ({
-  connection,
+const SharepointConnectionRowContent = ({
+  access,
 }: {
-  connection: SharepointConnection | null;
+  access: EnabledRowState;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
+  const relativeTime = useRelativeTime();
   const connect = useSharepointConnect();
-  const state = sharepointConnectionState(connection);
-  const connectButton = (label: string) => (
-    <Button
-      loading={connect.isPending}
-      onClick={() =>
-        connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read })
-      }
-      size="xs"
-      variant="outline"
-    >
-      {label}
-    </Button>
-  );
-
-  switch (state) {
-    case SHAREPOINT_CONNECTION_STATE.notConnected:
-      return (
-        <>
-          <ListItemContent>
-            <ListItemTitle>{t("sharepoint.title")}</ListItemTitle>
-            <ListItemDescription>
-              {t("sharepoint.description")}
-            </ListItemDescription>
-          </ListItemContent>
-          <ListItemActions>
-            {connectButton(t("common.connect"))}
-          </ListItemActions>
-        </>
-      );
-    case SHAREPOINT_CONNECTION_STATE.connected:
-    case SHAREPOINT_CONNECTION_STATE.reconnectRequired: {
-      const reconnect = state === SHAREPOINT_CONNECTION_STATE.reconnectRequired;
-      return (
-        <>
-          <ListItemContent>
-            <ListItemTitle>{t("sharepoint.title")}</ListItemTitle>
-            <ListItemDescription>
-              {connection !== null && (
-                <ConnectionDescription connection={connection} />
-              )}
-            </ListItemDescription>
-          </ListItemContent>
-          <ListItemActions>
-            <ListItemStatus tone={reconnect ? "warning" : "success"}>
-              {reconnect
-                ? t("sharepoint.reconnectRequired")
-                : t("common.connected")}
-            </ListItemStatus>
-            {reconnect && connectButton(t("common.reconnect"))}
-            <DisconnectButton />
-          </ListItemActions>
-        </>
-      );
-    }
-    default:
-      state satisfies never;
-      return panic("Unknown SharePoint connection state");
-  }
-};
-
-/** The Microsoft account, or when it was connected if Microsoft named none. */
-const ConnectionDescription = ({
-  connection,
-}: {
-  connection: SharepointConnection;
-}) => {
-  const t = useTranslations();
-  if (connection.accountLabel) {
-    return <BidiText>{connection.accountLabel}</BidiText>;
-  }
-  return (
-    <Timestamp
-      format="relative"
-      renderLabel={(time) => t("settings.connections.connectedAgo", { time })}
-      value={connection.createdAt}
-    />
-  );
-};
-
-const DisconnectButton = () => {
-  const t = useTranslations();
   const [open, setOpen] = useState(false);
   const disconnect = useSharepointDisconnect();
+  const { connection } = access;
+  const reconnect =
+    sharepointConnectionState(connection) ===
+    SHAREPOINT_CONNECTION_STATE.reconnectRequired;
+  const connectAction = {
+    kind: "button",
+    label: reconnect ? t("common.reconnect") : t("common.connect"),
+    pending: connect.isPending,
+    onPress: () => connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.read }),
+  } as const satisfies RowAction;
+  // A member who connected before the organization allowed saving reads
+  // only, until they give Microsoft the grant to save files too. Only a
+  // working connection is asked, so this never meets a reconnect.
+  const writeGrantMissing = sharepointWriteGrantMissing(access);
+  const allowSavingAction = {
+    kind: "button",
+    label: t("sharepoint.write.allow"),
+    pending: connect.isPending,
+    onPress: () =>
+      connect.mutate({ capabilities: SHAREPOINT_FILE_GRANT.write }),
+  } as const satisfies RowAction;
+  const disconnectAction = {
+    kind: "button",
+    label: t("common.disconnect"),
+    onPress: () => setOpen(true),
+  } as const satisfies RowAction;
+  const title = t("sharepoint.title");
+  if (connection === null) {
+    return (
+      <ItemRow
+        media={SHAREPOINT_MEDIA}
+        title={title}
+        description={t("sharepoint.description")}
+        actions={[connectAction]}
+      />
+    );
+  }
+  let leadAction: RowAction | null = null;
+  if (reconnect) {
+    leadAction = connectAction;
+  } else if (writeGrantMissing) {
+    leadAction = allowSavingAction;
+  }
+  const account = connection.accountLabel
+    ? stripDirectionalControls(connection.accountLabel)
+    : t("settings.connections.connectedAgo", {
+        time: `${relativeTime(connection.createdAt)} · ${format.dateTime(new Date(connection.createdAt), FULL_DATE_MEDIUM_TIME_FORMAT)}`,
+      });
   return (
     <Dialog onOpenChange={setOpen} open={open}>
-      <DialogTrigger render={<Button size="xs" variant="ghost" />}>
-        {t("common.disconnect")}
-      </DialogTrigger>
+      <ItemRow
+        media={SHAREPOINT_MEDIA}
+        title={title}
+        description={
+          writeGrantMissing ? t("sharepoint.write.notGranted") : account
+        }
+        status={
+          reconnect
+            ? { tone: "attention", label: t("sharepoint.reconnectRequired") }
+            : { tone: "ok", label: t("common.connected") }
+        }
+        actions={
+          leadAction === null
+            ? [disconnectAction]
+            : [leadAction, disconnectAction]
+        }
+      />
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{t("sharepoint.disconnectTitle")}</DialogTitle>

@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import { EXPENSE_CATEGORIES, type ExpenseCategory } from "@stll/api-contract";
+import { EXPENSE_MARKUP_PERCENT_MAX } from "@stll/api-contract/billing";
 import {
   CURRENCY_CODE_LENGTH,
   currencyCodeSchema,
@@ -342,7 +343,7 @@ export const ExpenseForm = ({
                 className="w-16"
                 // A whole percentage, as the old integer parse kept it.
                 format={{ maximumFractionDigits: 0 }}
-                max={100}
+                max={EXPENSE_MARKUP_PERCENT_MAX}
                 min={0}
                 onValueChange={(value) => {
                   field.handleChange(value === null ? 0 : Math.trunc(value));

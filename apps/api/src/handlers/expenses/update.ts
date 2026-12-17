@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { EXPENSE_MARKUP_PERCENT_MAX } from "@stll/api-contract/billing";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 import { toMajorUnits, tryToMinorUnits } from "@stll/money";
 
@@ -35,7 +36,12 @@ const updateExpenseBodySchema = v.object({
   ),
   billable: v.optional(v.boolean()),
   markup: v.optional(
-    v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(100)),
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(0),
+      v.maxValue(EXPENSE_MARKUP_PERCENT_MAX),
+    ),
   ),
   matterId: v.optional(resourceIdSchema("entity")),
   status: v.optional(

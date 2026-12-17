@@ -152,6 +152,8 @@ functions = ["cn", "cva"]
 stylesheet = "node_modules/tailwindcss/theme.css"
 
 [test]
+# Fails an API test started here, where apps/api/bunfig.toml does not apply.
+preload = ["./scripts/api-test-start-guard.ts"]
 # Custom lint rule tests spend their time awaiting oxlint. Running each file's
 # tests concurrently lets .oxlint-plugins/__tests__/lint-single-rule.ts lint
 # every waiting case of one rule configuration in a single oxlint run.

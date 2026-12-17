@@ -1,0 +1,4 @@
+{
+  "add-column": "A nullable uuid[] column with no default is a catalog-only change without a table rewrite, under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The size check is added NOT VALID, so no row is scanned, under a one-second lock timeout and a five-second statement timeout; the online phase validates it."
+}

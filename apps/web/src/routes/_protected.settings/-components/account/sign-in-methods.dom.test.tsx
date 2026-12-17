@@ -164,7 +164,7 @@ test("shows linked methods and prevents disconnecting the last one", () => {
   ).toBeDefined();
   expect(
     screen.getByText(messages.settings.account.signInMethods.lastMethod, {
-      selector: '[data-slot="settings-row-description"] span',
+      selector: '[data-state="disabled"] p',
     }),
   ).toBeDefined();
   expect(

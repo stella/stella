@@ -1,5 +1,9 @@
 import { panic, Result } from "better-result";
 
+import {
+  CALENDAR_METADATA_DATE,
+  CALENDAR_TASK_DATE,
+} from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
 
 import { appToday } from "@/lib/local-iso-date";
@@ -8,7 +12,6 @@ import type { CalendarEntry } from "@/routes/_protected.workspaces/$workspaceId/
 import {
   getMonthDays,
   getWeekDays,
-  TASK_DATE_IDS,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-utils";
 
 export const toDayStartDateTime = (date: string): string =>
@@ -47,16 +50,16 @@ const getCalendarTaskDate = (
   task: CalendarTask,
   propertyId: string,
 ): string | null => {
-  if (propertyId === "_created-at") {
+  if (propertyId === CALENDAR_METADATA_DATE.CREATED) {
     return toCalendarDayKey(task.createdAt);
   }
-  if (propertyId === "_updated-at") {
+  if (propertyId === CALENDAR_METADATA_DATE.UPDATED) {
     return toCalendarDayKey(task.updatedAt);
   }
-  if (propertyId === TASK_DATE_IDS[0]) {
+  if (propertyId === CALENDAR_TASK_DATE.DUE) {
     return toCalendarDayKey(task.dueDate);
   }
-  if (propertyId === TASK_DATE_IDS[1]) {
+  if (propertyId === CALENDAR_TASK_DATE.START) {
     const value = task.startAt ?? task.occurredAt ?? task.dueDate;
     return toCalendarDayKey(value);
   }

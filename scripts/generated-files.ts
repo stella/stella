@@ -90,6 +90,7 @@ export const effectiveGeneratorInputs = (generator: Generator) => [
 const TRANSITIVE_GENERATOR_INPUTS = {
   "account-export-tables": [
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",
@@ -735,6 +736,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/rate-limit/mcp-read-fence-policy.ts",
     "apps/api/src/lib/s3/credentials.ts",
     "packages/api-contract/src/api-date.ts",
+    "packages/api-contract/src/destination-port.ts",
     "packages/api-contract/src/outlook-client.ts",
     "packages/api-contract/src/public-site.ts",
     "packages/api-contract/src/safe-id.ts",
@@ -884,6 +886,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/collab/src/env-schema.ts",
     "apps/web/src/env-schema.ts",
     "packages/api-contract/src/api-date.ts",
+    "packages/api-contract/src/destination-port.ts",
     "packages/api-contract/src/outlook-client.ts",
     "packages/api-contract/src/public-site.ts",
     "packages/api-contract/src/safe-id.ts",
@@ -916,6 +919,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   ],
   "status-tables": [
     "apps/api/src/lib/scheduler/parking-consts.ts",
+    "apps/api/src/lib/system-audit/actors.ts",
     "packages/case-law-parsers/src/parser-logger.ts",
     "packages/case-law-parsers/src/sanitize-url.ts",
     "apps/api/src/lib/db/sealed-text.ts",

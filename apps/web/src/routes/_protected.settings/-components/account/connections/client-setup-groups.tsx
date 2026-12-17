@@ -14,28 +14,16 @@ import {
 import {
   AnonymizationIcon,
   CaseLawIcon,
+  CheckIcon,
   DownloadIcon,
   KeyRoundIcon,
   type LucideIcon,
   ServerIcon,
 } from "@stll/ui/icons";
-import {
-  List,
-  ListGroup,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemTitle,
-} from "@stll/ui/list";
-import { TruncatedText } from "@stll/ui/truncated-text";
+import { ItemRow, RowsSection } from "@stll/ui/rows";
 
-import { CopyControl } from "@/components/copy-control";
+import { useCopyControl, useCopyControlLabel } from "@/components/copy-control";
+import { detached } from "@/lib/detached";
 
 const CLI_INSTALL_COMMAND = "npm i -g @stll/cli";
 
@@ -103,14 +91,29 @@ export const ClientSetupGroups = ({ apiOrigin }: { apiOrigin: string }) => {
             <span className="text-foreground text-sm font-medium">
               {t("settings.connections.developerTitle")}
             </span>
-            <span className="text-muted-foreground text-xs font-normal">
+            <span className="text-muted-foreground text-desc font-normal">
               {t("settings.connections.developerDescription")}
             </span>
           </span>
         </AccordionTrigger>
         <AccordionPanel>
-          <div className="flex flex-col gap-8 pt-2">
-            <DeveloperGroups cliRows={cliRows} mcpRows={mcpRows} />
+          <div className="flex flex-col gap-(--rows-section-gap) px-px py-2">
+            <RowsSection
+              title={t("settings.connections.mcpTitle")}
+              description={t("settings.connections.mcpSetupHint")}
+            >
+              {mcpRows.map((row) => (
+                <SetupItem key={row.id} row={row} />
+              ))}
+            </RowsSection>
+            <RowsSection
+              title={t("settings.connections.cliTitle")}
+              description={t("settings.connections.cliDescription")}
+            >
+              {cliRows.map((row) => (
+                <SetupItem key={row.id} row={row} />
+              ))}
+            </RowsSection>
           </div>
         </AccordionPanel>
       </AccordionItem>
@@ -118,82 +121,28 @@ export const ClientSetupGroups = ({ apiOrigin }: { apiOrigin: string }) => {
   );
 };
 
-const DeveloperGroups = ({
-  mcpRows,
-  cliRows,
-}: {
-  mcpRows: readonly SetupRow[];
-  cliRows: readonly SetupRow[];
-}) => {
-  const t = useTranslations();
+const SetupItem = ({ row }: { row: SetupRow }) => {
+  const control = useCopyControl({ payload: row.value });
+  const label = useCopyControlLabel(control);
 
   return (
-    <>
-      <ListGroup aria-labelledby="connections-mcp">
-        <ListGroupHeader>
-          <ListGroupHeading>
-            <ListGroupTitle id="connections-mcp">
-              {t("settings.connections.mcpTitle")}
-            </ListGroupTitle>
-            <ListGroupDescription>
-              {t("settings.connections.mcpSetupHint")}
-            </ListGroupDescription>
-          </ListGroupHeading>
-        </ListGroupHeader>
-        <SetupList rows={mcpRows} />
-      </ListGroup>
-      <ListGroup aria-labelledby="connections-cli">
-        <ListGroupHeader>
-          <ListGroupHeading>
-            <ListGroupTitle id="connections-cli">
-              {t("settings.connections.cliTitle")}
-            </ListGroupTitle>
-            <ListGroupDescription>
-              {t("settings.connections.cliDescription")}
-            </ListGroupDescription>
-          </ListGroupHeading>
-        </ListGroupHeader>
-        <SetupList rows={cliRows} />
-      </ListGroup>
-    </>
+    <ItemRow
+      media={{ type: "icon", icon: row.icon }}
+      title={row.title}
+      description={
+        row.note === undefined
+          ? row.value
+          : `${row.note} \u2066${row.value}\u2069`
+      }
+      actions={[
+        {
+          id: "copy",
+          kind: "button",
+          label,
+          icon: control.copied ? CheckIcon : undefined,
+          onPress: () => detached(control.copy(row.value), "connections.copy"),
+        },
+      ]}
+    />
   );
 };
-
-const SetupList = ({ rows }: { rows: readonly SetupRow[] }) => (
-  <List>
-    {rows.map((row) => (
-      <ListItem key={row.id}>
-        <ListItemMedia>
-          <row.icon />
-        </ListItemMedia>
-        <ListItemContent>
-          <ListItemTitle>{row.title}</ListItemTitle>
-          {row.note === undefined ? (
-            <ListItemDescription variant="code">
-              {row.value}
-            </ListItemDescription>
-          ) : (
-            <ListItemDescription>{row.note}</ListItemDescription>
-          )}
-        </ListItemContent>
-        <ListItemActions>
-          {row.note !== undefined && (
-            <code
-              className="bg-muted text-muted-foreground hidden max-w-64 rounded-md px-2 py-1 font-mono text-xs md:block"
-              dir="ltr"
-            >
-              <TruncatedText>{row.value}</TruncatedText>
-            </code>
-          )}
-          <CopyControl
-            iconClassName="size-4"
-            iconOnly
-            size="icon-sm"
-            text={row.value}
-            variant="ghost"
-          />
-        </ListItemActions>
-      </ListItem>
-    ))}
-  </List>
-);

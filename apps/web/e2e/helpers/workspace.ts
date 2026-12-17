@@ -41,11 +41,17 @@ const isFileProperty = (
 export const createTestWorkspace = async (
   request: APIRequestContext,
   label = "e2e",
+  { memberUserIds }: { memberUserIds?: string[] } = {},
 ): Promise<TestWorkspace> =>
   await createTestWorkspaceWithOperations(
     {
       create: async ({ name }) =>
-        (await apiPut<{ id: string }>(request, "/workspaces", { name })).id,
+        (
+          await apiPut<{ id: string }>(request, "/workspaces", {
+            name,
+            memberUserIds,
+          })
+        ).id,
       delete: async (workspaceId) => {
         await deleteTestWorkspace(request, workspaceId);
       },

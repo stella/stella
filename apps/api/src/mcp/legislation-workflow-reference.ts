@@ -74,6 +74,8 @@ const APPLICABLE_KINDS = LEGISLATION_APPLICABLE_EXPRESSION_KINDS.map(
 ).join(" or ");
 
 const PROMULGATED = "promulgated" as const satisfies LegislationExpressionKind;
+const AS_PUBLISHED =
+  "as-published" as const satisfies LegislationExpressionKind;
 
 type ReferenceSection = {
   /** Short label shown as the step or fact heading. */
@@ -134,6 +136,10 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "is read as that text on any date from its publication, and the " +
       `reply says \`expressionKind: ${PROMULGATED}\`: quote it as the text ` +
       "as published, never as the text in force. " +
+      `An \`${AS_PUBLISHED}\` entry is also the text as first published, ` +
+      "but it did apply in its window: its publisher consolidates an act " +
+      "only once something changes it. Quote it as the text as published, " +
+      "not as a consolidation. " +
       "An ELI the corpus does not hold, a date no " +
       "consolidation covers, and a date the publisher's own inconsistent " +
       "dates leave without an in-force reading are different answers, and " +

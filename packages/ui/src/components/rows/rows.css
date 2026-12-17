@@ -25,3 +25,11 @@
   --rows-media: 28px;
   --rows-grid-cell: 52px;
 }
+
+/* Only complete inventories get a media column, even when sibling rows
+   load independently. Panels and empty states do not participate. */
+[data-slot="rows-surface"]:has(> [data-row]:not([data-media]))
+  > [data-row]
+  [data-slot="rows-media"] {
+  display: none;
+}

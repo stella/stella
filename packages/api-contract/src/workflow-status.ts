@@ -1,3 +1,21 @@
+export const WORK_OBLIGATION_TYPE = {
+  TASK: "task",
+  DEADLINE: "deadline",
+} as const;
+
+export const WORK_OBLIGATION_TYPES = Object.freeze([
+  WORK_OBLIGATION_TYPE.TASK,
+  WORK_OBLIGATION_TYPE.DEADLINE,
+] as const);
+export type WorkObligationType = (typeof WORK_OBLIGATION_TYPES)[number];
+
+true satisfies Exclude<
+  (typeof WORK_OBLIGATION_TYPE)[keyof typeof WORK_OBLIGATION_TYPE],
+  WorkObligationType
+> extends never
+  ? true
+  : never;
+
 /** Governed work-obligation lifecycle values shared by the API and clients. */
 export const WORK_OBLIGATION_STATUS = {
   UNASSIGNED: "unassigned",

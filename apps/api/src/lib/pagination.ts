@@ -108,12 +108,11 @@ const hasControlCharacter = (text: string): boolean => {
 /**
  * Could any encoder on this surface have issued this string?
  *
- * A client that must fill every declared property invents a cursor for its
- * first call: a space, a dot, `start`, `null`. None is a page boundary, so a
- * reader that hands them to a decoder answers `Invalid cursor` to a caller
- * that has no cursor to fix, and the caller invents another one. Asking
- * whether the string is even in the issued class separates that from a real
- * boundary that arrives damaged, which must still fail.
+ * A client that must fill every declared property may invent a cursor for its
+ * first call: a space, a dot, `start`, `null`. Asking whether the string is
+ * even in the issued class separates that from a real boundary that arrives
+ * damaged, so each refusal can say what to do: omit the one, resend the
+ * other.
  *
  * The test is the one property every encoder here shares: base64 of readable
  * text. Deliberately no length rule; `WzIwXQ` (`[20]`) is a whole cursor, so

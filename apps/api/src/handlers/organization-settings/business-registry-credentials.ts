@@ -6,6 +6,7 @@ import {
   BUSINESS_REGISTRY_CREDENTIAL_SLUGS,
   BUSINESS_REGISTRY_SLUGS,
 } from "@stll/api-contract";
+import { businessRegistryCredentialSchema } from "@stll/api-contract/domain-schemas";
 
 import { businessRegistryCredentials } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -69,7 +70,7 @@ export const saveBusinessRegistryCredential = createSafeRootHandler(
     mcp: { type: "internal", reason: "provider_secret" },
     body: v.strictObject({
       registry: credentialRegistrySchema,
-      credential: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+      credential: businessRegistryCredentialSchema,
     }),
   },
   async function* ({ body, safeDb, session, recordAuditEvent }) {

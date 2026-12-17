@@ -5,6 +5,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
 import { Field, FieldLabel } from "@stll/ui/field";
@@ -20,6 +21,7 @@ import {
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
@@ -81,7 +83,7 @@ type CompareRequestState =
   | { status: "saving" }
   | { status: "error"; message: string };
 
-type TrackedChangeDisposition = "keep" | "accept" | "reject";
+type TrackedChangeDisposition = (typeof TRACKED_CHANGE_DISPOSITIONS)[number];
 
 type RequestComparisonOptions = {
   baseVersionId: string;
@@ -577,7 +579,11 @@ type DispositionSelectProps = {
   value: TrackedChangeDisposition;
 };
 
-const TRACKED_CHANGE_DISPOSITIONS = ["keep", "accept", "reject"] as const;
+const DISPOSITION_LABELS = {
+  keep: "bilingualTranslate.dispositions.keep",
+  accept: "docxReview.acceptAll",
+  reject: "docxReview.rejectAll",
+} as const satisfies Record<TrackedChangeDisposition, TranslationKey>;
 
 const DispositionSelect = ({
   disabled,
@@ -606,19 +612,11 @@ const DispositionSelect = ({
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
-          {TRACKED_CHANGE_DISPOSITIONS.map((disposition) => {
-            let optionLabel = t("docxReview.rejectAll");
-            if (disposition === "keep") {
-              optionLabel = t("bilingualTranslate.dispositions.keep");
-            } else if (disposition === "accept") {
-              optionLabel = t("docxReview.acceptAll");
-            }
-            return (
-              <SelectItem key={disposition} value={disposition}>
-                {optionLabel}
-              </SelectItem>
-            );
-          })}
+          {TRACKED_CHANGE_DISPOSITIONS.map((disposition) => (
+            <SelectItem key={disposition} value={disposition}>
+              {t(DISPOSITION_LABELS[disposition])}
+            </SelectItem>
+          ))}
         </SelectPopup>
       </Select>
     </Field>

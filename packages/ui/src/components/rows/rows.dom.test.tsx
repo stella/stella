@@ -6,8 +6,15 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 GlobalRegistrator.register();
 const { act, cleanup, fireEvent, render } =
   await import("@testing-library/react");
-const { ActionRow, GridRow, ItemRow, RowsGrid, RowsSection, ShortcutRow } =
-  await import("./index");
+const {
+  ActionRow,
+  GridRow,
+  ItemRow,
+  RowsGrid,
+  RowsSection,
+  ShortcutRow,
+  TextFieldRow,
+} = await import("./index");
 
 afterEach(() => {
   cleanup();
@@ -18,6 +25,109 @@ afterAll(async () => {
 });
 
 type State = React.ComponentProps<typeof ItemRow>["state"];
+
+test("pending and disabled actions remove link targets and block opening a confirmation", () => {
+  let opened = 0;
+  const row = (state: State) => (
+    <RowsSection>
+      <ItemRow
+        title="Account"
+        state={state}
+        actions={[
+          { kind: "link", href: "/export", download: true, label: "Download" },
+          {
+            kind: "destructive-dialog",
+            label: "Delete",
+            onOpen: () => {
+              opened += 1;
+            },
+          },
+        ]}
+      />
+    </RowsSection>
+  );
+  const view = render(row(PENDING));
+  for (const state of [PENDING, DISABLED]) {
+    view.rerender(row(state));
+    expect(view.container.querySelector("a[href]")).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Delete" }));
+    expect(opened).toBe(0);
+  }
+  view.rerender(row({ type: "ready" }));
+  const link = view.getByRole("link", { name: "Download" });
+  expect(link.getAttribute("href")).toBe("/export");
+  expect(link.hasAttribute("download")).toBe(true);
+  fireEvent.click(view.getByRole("button", { name: "Delete" }));
+  expect(opened).toBe(1);
+});
+
+test("image help requests its preview on demand and names its popup", async () => {
+  const changes: boolean[] = [];
+  const view = render(
+    <RowsSection>
+      <ItemRow
+        title="Device"
+        help={{
+          type: "image",
+          title: "Location",
+          label: "Map",
+          content: "Approximate",
+          src: undefined,
+          onOpenChange: (open) => {
+            changes.push(open);
+          },
+        }}
+      />
+    </RowsSection>,
+  );
+  expect(changes).toEqual([]);
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Map" }));
+  });
+  expect(changes).toEqual([true]);
+  expect(await view.findByText("Approximate")).toBeTruthy();
+  expect(view.getByRole("dialog", { name: "Location" })).toBeTruthy();
+});
+
+test("text help names its popup by its title", async () => {
+  const view = render(
+    <RowsSection>
+      <ItemRow
+        title="Retention"
+        help={{
+          title: "Retention period",
+          label: "Why",
+          content: "Kept 7 years",
+        }}
+      />
+    </RowsSection>,
+  );
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Why" }));
+  });
+  expect(
+    await view.findByRole("dialog", { name: "Retention period" }),
+  ).toBeTruthy();
+});
+
+test("a row action keeps focus when its label changes", () => {
+  const row = (label: string) => (
+    <RowsSection>
+      <ItemRow
+        title="Command"
+        actions={[
+          { id: "copy", kind: "button", label, onPress: () => undefined },
+        ]}
+      />
+    </RowsSection>
+  );
+  const view = render(row("Copy"));
+  const button = view.getByRole("button", { name: "Copy" });
+  button.focus();
+  view.rerender(row("Copied"));
+  expect(view.getByRole("button", { name: "Copied" })).toBe(button);
+  expect(document.activeElement).toBe(button);
+});
 
 const PENDING = { type: "pending" } as const satisfies State;
 const DISABLED = {
@@ -274,4 +384,52 @@ test("a grid row refuses a value count that is not its columns'", () => {
       </RowsGrid>,
     ),
   ).toThrow("one value per column");
+});
+
+test("text fields trim changed values on blur or Enter, preserve failed edits and announce saves", () => {
+  const saves: string[] = [];
+  const field = (state: React.ComponentProps<typeof TextFieldRow>["state"]) => (
+    <RowsSection>
+      <TextFieldRow
+        controlId="author"
+        title="Author"
+        description="Shown on edits"
+        dir="auto"
+        maxLength={120}
+        requiredMessage="Name required"
+        value={state.type === "saved" ? "Jane" : "Jo"}
+        state={state}
+        onSave={(value) => {
+          saves.push(value);
+        }}
+      />
+    </RowsSection>
+  );
+  const view = render(field({ type: "ready" }));
+  const input = view.getByRole("textbox", { name: "Author" });
+  fireEvent.change(input, { target: { value: " Jo " } });
+  fireEvent.blur(input);
+  fireEvent.change(input, { target: { value: " " } });
+  fireEvent.blur(input);
+  expect(view.getByRole("alert").textContent).toBe("Name required");
+  expect(saves).toEqual([]);
+  input.focus();
+  fireEvent.change(input, { target: { value: " Jane " } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(saves).toEqual(["Jane"]);
+  view.rerender(field({ type: "pending", value: "Jane", label: "Saving" }));
+  expect(input.hasAttribute("disabled")).toBe(true);
+  view.rerender(
+    field({
+      type: "error",
+      value: "Jane",
+      message: "Try again",
+      onEdit: () => {},
+    }),
+  );
+  expect(view.getByDisplayValue("Jane")).toBe(input);
+  fireEvent.blur(input);
+  expect(saves).toEqual(["Jane", "Jane"]);
+  view.rerender(field({ type: "saved", label: "Saved" }));
+  expect(view.getByRole("status").textContent).toBe("Saved");
 });

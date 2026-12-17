@@ -1,16 +1,16 @@
 import { panic } from "better-result";
 import type { SQL, TransactionSQL } from "bun";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { INVOICE_SEND_UPDATE_COLUMNS } from "@/api/db/schema";
 import { getPgErrorCode } from "@/api/lib/pg-error";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import { withIsolatedPostgresCluster } from "@/api/tests/isolated-postgres-cluster";
+import { withMigratedRolePrivilegeCensus } from "@/api/tests/helpers/role-privilege-census-fixture";
 
-import { runMigrations } from "../../db/migration-runner";
 import {
   assertCompleteCensus,
   type Census,
@@ -21,7 +21,16 @@ import {
 
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const describePostgres = describe.skipIf(!runPostgresTests);
-const migrationsFolder = path.resolve(import.meta.dir, "../../../drizzle");
+const updateCensusScript = path.resolve(
+  import.meta.dir,
+  "../../../scripts/update-role-privilege-census.ts",
+);
+
+// Between them the windows cover the whole day, so any hour is inside one.
+const ALWAYS_BUSY = JSON.stringify([
+  { start: "00:00", end: "12:00", timeZone: "UTC" },
+  { start: "12:00", end: "00:00", timeZone: "UTC" },
+]);
 
 type BodyToken =
   { type: "name"; name: string } | { type: "symbol"; symbol: string };
@@ -364,34 +373,12 @@ beforeAll(async () => {
   if (!runPostgresTests) {
     return;
   }
-  fixture = withIsolatedPostgresCluster(
-    {
-      prefix: "role-census",
-      database: "stella",
-      user: "census_admin",
-      password: "fixture",
-    },
-    async (scratchUrl) => {
-      await withGatedTestClients(scratchUrl, async ({ openClient }) => {
-        const migratedDatabase = openClient().sql;
-        const connection = await migratedDatabase.reserve();
-        try {
-          await runMigrations({
-            connection,
-            databaseUrl: scratchUrl,
-            migrationsFolder,
-            ebs: { type: "disabled" },
-          });
-        } finally {
-          await connection.release();
-        }
-        baselineCensus = await readRolePrivilegeCensus(migratedDatabase);
-        censusDatabase = migratedDatabase;
-        fixtureReady.resolve();
-        await releaseFixture.promise;
-      });
-    },
-  );
+  fixture = withMigratedRolePrivilegeCensus(async (database, census) => {
+    baselineCensus = census;
+    censusDatabase = database;
+    fixtureReady.resolve();
+    await releaseFixture.promise;
+  });
   void fixture.catch(fixtureReady.reject);
   await fixtureReady.promise;
 }, 120_000);
@@ -581,6 +568,41 @@ describePostgres("database role privilege census", () => {
       );
       expect(getPgErrorCode(denied)).toBe("42501");
     });
+  }, 120_000);
+
+  // timeout: the generator applies the complete migration chain to its own cluster.
+  test("the generator writes the same census inside a busy window", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "role-census-out-"));
+    try {
+      const generator = Bun.spawn({
+        cmd: [process.execPath, updateCensusScript, directory],
+        env: {
+          ...process.env,
+          DB_LOAD_GATE_BUSY_WINDOWS: ALWAYS_BUSY,
+          DB_LOAD_GATE_EBS_SIGNAL: undefined,
+        },
+        stdout: "ignore",
+        stderr: "pipe",
+      });
+      const [stderr, exitCode] = await Promise.all([
+        new Response(generator.stderr).text(),
+        generator.exited,
+      ]);
+      expect({ exitCode, stderr: exitCode === 0 ? "" : stderr }).toEqual({
+        exitCode: 0,
+        stderr: "",
+      });
+      const roles: Omit<Census, "policies"> = await Bun.file(
+        path.join(directory, "role-privilege-census.json"),
+      ).json();
+      const policies: Census["policies"] = await Bun.file(
+        path.join(directory, "role-policy-census.json"),
+      ).json();
+      // The order of the lines follows the cluster's collation.
+      assertCompleteCensus(readExpectedCensus(), { ...roles, policies });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   }, 120_000);
 
   // timeout: exhaustive privilege census queries can exceed the default test budget.

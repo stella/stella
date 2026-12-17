@@ -17,6 +17,7 @@ import { HOSTED_STELLA_ORIGINS } from "@stll/browser-page/stella-origins";
 import { createDetached } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/node";
 
+import type { StellaBrowserTestHooks } from "../../env";
 import type { BrowserHost, BrowserHostRequest } from "../browser-host";
 import { localBrowserResult } from "../local-result";
 import type { CdpMethod } from "./cdp-client";
@@ -73,6 +74,7 @@ const START_FAILURES = {
   "in-use":
     "The stella browser's profile is in use by another program, so it was not started. Ask the member to close it, then try again.",
   "did-not-start": "The stella browser did not start. Try again.",
+  "invalid-deadline": "The browser test could not read its turn deadline.",
   "no-answer": "The stella browser started but did not answer. Try again.",
   "too-old":
     "The browser on this computer is too old for the stella browser. Ask the member to update Chrome or Edge, then try again.",
@@ -151,6 +153,7 @@ export type StellaBrowserHostOptions = {
     executable: string;
     args: readonly string[];
     methodLog: string | null;
+    firstAnswerBudget: StellaBrowserTestHooks["firstAnswerBudget"];
     browserLog: string | null;
   } | null;
   log: (line: string) => void;
@@ -393,6 +396,7 @@ const startFor = async (
   const started = await startBrowserInstance({
     environment: browserEnvironment(environment),
     errorLog: testHooks?.browserLog ?? null,
+    firstAnswerBudget: testHooks?.firstAnswerBudget ?? null,
     executable: browser,
     ...(firstAnswerMs === undefined ? {} : { firstAnswerMs }),
     onMethod: recordMethod,

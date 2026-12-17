@@ -65,7 +65,26 @@ describe("file-derivative worker environment", () => {
     ).not.toBe(0);
   });
 
-  test("does not import the API environment", async () => {
+  test("loads the preview queue with the preview settings alone", () => {
+    const queueUrl = new URL("lib/file-derivative-queue.ts", import.meta.url)
+      .href;
+    const result = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        `import ${JSON.stringify(queueUrl)};process.exit(0);`,
+      ],
+      cwd: repoRoot,
+      env: { ...baseEnv, FEATURE_FILE_USAGE_LIMITS: "true" },
+      stderr: "pipe",
+      stdout: "pipe",
+      timeout: 15_000,
+    });
+    expect(result.exitCode).toBe(0);
+  });
+
+  test("does not import API or document processing settings", async () => {
     const modules = await collectApiModuleGraph(
       nodePath.resolve(apiSourceRoot, "scripts/file-derivative-worker.ts"),
     );
@@ -73,5 +92,8 @@ describe("file-derivative worker environment", () => {
       nodePath.resolve(apiSourceRoot, "env-file-derivative-worker.ts"),
     );
     expect(modules).not.toContain(nodePath.resolve(apiSourceRoot, "env.ts"));
+    expect(modules).not.toContain(
+      nodePath.resolve(apiSourceRoot, "env-document-processing-worker.ts"),
+    );
   });
 });

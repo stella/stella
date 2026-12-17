@@ -93,14 +93,16 @@ export const runPrecommitLint = (
   files: readonly string[],
   {
     cwd = process.cwd(),
+    env = process.env,
     apply = false,
-  }: { cwd?: string; apply?: boolean } = {},
+  }: { cwd?: string; apply?: boolean; env?: NodeJS.ProcessEnv } = {},
 ): PrecommitLintResult => {
   const absolute = (file: string) => path.resolve(cwd, file);
   const before = new Map(
     files.map((file) => [file, readOrNull(absolute(file))]),
   );
   const lint = Bun.spawnSync(lintCommand(files), {
+    env,
     cwd,
     stdout: "inherit",
     stderr: "inherit",
@@ -125,13 +127,18 @@ export const runPrecommitLint = (
   return { exitCode: childExitStatus(lint), changed, diff };
 };
 
-const main = () => {
+const main = async () => {
   const apply = Bun.argv[2] === "--apply";
   const files = Bun.argv.slice(apply ? 3 : 2);
   if (files.length === 0) {
     return;
   }
-  const { exitCode, changed, diff } = runPrecommitLint(files, { apply });
+  const { withFileLintCache } = await import("./generate-tailwind-classes");
+  const { exitCode, changed, diff } = await withFileLintCache(
+    files,
+    process.env,
+    (env) => runPrecommitLint(files, { apply, env }),
+  );
   if (changed.length > 0 && apply) {
     console.error(
       `Applied lint autofixes to ${changed.length} file(s); review them with \`git diff\`.`,
@@ -150,5 +157,5 @@ const main = () => {
 };
 
 if (import.meta.main) {
-  main();
+  await main();
 }

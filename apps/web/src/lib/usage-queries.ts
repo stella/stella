@@ -8,19 +8,19 @@ import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import type { QueryOptionsInput } from "@/lib/react-query";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-type UsageEntitlementKey = {
-  organizationId: string;
+type UsageOrganization = { organizationId: string };
+type UsageLaneKey = UsageOrganization & { userId: string };
+
+const usageKeys = {
+  entitlement: ({ organizationId }: UsageOrganization) =>
+    ["usage", "entitlement", organizationId] as const,
+  lane: ({ organizationId, userId }: UsageLaneKey) =>
+    ["usage", "lane", organizationId, userId] as const,
+  access: ({ organizationId }: UsageOrganization) =>
+    ["usage", "access", organizationId] as const,
 };
 
-const usageEntitlementKeys = {
-  all: ["usage", "entitlement"] as const,
-  byOrganization: ({ organizationId }: UsageEntitlementKey) => [
-    ...usageEntitlementKeys.all,
-    organizationId,
-  ],
-};
-
-type UsageEntitlementOptionsInput = QueryOptionsInput<UsageEntitlementKey>;
+type UsageOrganizationOptionsInput = QueryOptionsInput<UsageOrganization>;
 
 /** The org's usage entitlement state; `{ entitlement: null }` when absent. */
 type UsageEntitlementResponse = NonNullable<
@@ -49,10 +49,10 @@ const fetchUsageEntitlement = async ({
 
 export const usageEntitlementOptions = ({
   organizationId,
-}: UsageEntitlementOptionsInput) =>
+}: UsageOrganizationOptionsInput) =>
   resourceQueryOptions(
     queryOptions({
-      queryKey: usageEntitlementKeys.byOrganization({ organizationId }),
+      queryKey: usageKeys.entitlement({ organizationId }),
       queryFn: fetchUsageEntitlement,
       enabled: env.VITE_FEATURE_USAGE,
     }),
@@ -61,20 +61,6 @@ export const usageEntitlementOptions = ({
       scope: { type: "organization", organizationId },
     },
   );
-
-type UsageLaneKey = {
-  organizationId: string;
-  userId: string;
-};
-
-const usageLaneKeys = {
-  all: ["usage", "lane"] as const,
-  byOrganization: ({ organizationId, userId }: UsageLaneKey) => [
-    ...usageLaneKeys.all,
-    organizationId,
-    userId,
-  ],
-};
 
 type UsageLaneOptionsInput = QueryOptionsInput<UsageLaneKey>;
 
@@ -111,31 +97,17 @@ export const usageLaneOptions = ({
   userId,
 }: UsageLaneOptionsInput) =>
   queryOptions({
-    queryKey: usageLaneKeys.byOrganization({ organizationId, userId }),
+    queryKey: usageKeys.lane({ organizationId, userId }),
     queryFn: fetchUsageLane,
     enabled: env.VITE_FEATURE_USAGE,
     staleTime: USAGE_LANE_STALE_TIME_MS,
   });
 
-type OrganizationAccessKey = {
-  organizationId: string;
-};
-
-const organizationAccessKeys = {
-  all: ["usage", "access"] as const,
-  byOrganization: ({ organizationId }: OrganizationAccessKey) => [
-    ...organizationAccessKeys.all,
-    organizationId,
-  ],
-};
-
-type OrganizationAccessOptionsInput = QueryOptionsInput<OrganizationAccessKey>;
-
 export const organizationAccessOptions = ({
   organizationId,
-}: OrganizationAccessOptionsInput) =>
+}: UsageOrganizationOptionsInput) =>
   queryOptions({
-    queryKey: organizationAccessKeys.byOrganization({ organizationId }),
+    queryKey: usageKeys.access({ organizationId }),
     retry: shouldRetryAPIRequest,
     queryFn: async ({ signal }) =>
       unwrapApiResponse(await api.usage.access.get({ fetch: { signal } })),

@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_NORMALIZATION_KIND,
+} from "@stll/agent-input";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { GUIDANCE_KINDS } from "@stll/legal-ast/document-kind";
 
@@ -101,10 +104,9 @@ const searchGuidanceArgsSchema = nullAsAbsent(
         v.integer(),
         v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(SOFT_LAW_SEARCH_PAGE_SIZE_MAX),
-        v.description(
-          `Max results to return; defaults to ${DEFAULT_SEARCH_LIMIT}.`,
-        ),
+        v.description("Max results to return."),
       ),
+      DEFAULT_SEARCH_LIMIT,
     ),
     cursor: cursorInput({
       description: `Opaque cursor from a previous ${SEARCH_GUIDANCE_TOOL} call`,
@@ -148,6 +150,9 @@ const SOFT_LAW_TOOL_DEFINITIONS = [
       jurisdiction: FILTER_NORMALIZATION,
       date_from: { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "start" },
       date_to: { kind: AGENT_INPUT_NORMALIZATION_KIND.date, bound: "end" },
+    },
+    inputAbsence: {
+      kind: AGENT_INPUT_ABSENCE.noFilter,
     },
     access: "read",
     permissions: openMcpRead("public regulator guidance corpus"),
@@ -226,9 +231,7 @@ const handleSearchGuidanceTool: TypedMcpToolHandler<
     dateFrom: date_from,
     dateTo: date_to,
     offset,
-    limit: normalizeTenantPageLimit(
-      parsed.output.limit ?? DEFAULT_SEARCH_LIMIT,
-    ),
+    limit: normalizeTenantPageLimit(parsed.output.limit),
     surface: surfaceOf(context),
   });
   return toolDataResult(

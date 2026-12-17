@@ -60,7 +60,7 @@ const { readOAuthRedirect, readSignedQuery } =
 const clientKeys = await generateKeyPair("RS256");
 const wrongKeys = await generateKeyPair("RS256");
 let fetchSpy: Mock<typeof globalThis.fetch>;
-let serveAuthJwks: typeof fetch;
+let refuseGlobalFetch: typeof fetch;
 
 beforeAll(async () => {
   await initAgentAuthTestDb();
@@ -87,17 +87,16 @@ beforeAll(async () => {
       },
     ],
   });
-  // Only the AS's public keys are served through global fetch. Client JWKS
-  // must use the CIMD discovery transport above; bypassing it fails closed.
-  serveAuthJwks = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request =
-        input instanceof Request
-          ? new Request(input, init)
-          : new Request(String(input), init);
-      expect(request.url).toBe(getAuthEndpointUrl("jwks"));
-      return await sendAuthRequest(getAuth(), request);
-    },
+  // Nothing goes through global fetch: the AS reads its own keys in process,
+  // and client JWKS must use the CIMD discovery transport above, so a
+  // request that bypasses it fails closed.
+  refuseGlobalFetch = Object.assign(
+    async (input: string | URL | Request) =>
+      await Promise.reject(
+        new Error(
+          `Unexpected global fetch: ${input instanceof Request ? input.url : String(input)}`,
+        ),
+      ),
     { preconnect: fetch.preconnect },
   );
 });
@@ -265,7 +264,7 @@ const mcpRequest = (token: string, method: "tools/list" | "tools/call") =>
   });
 
 beforeEach(() => {
-  fetchSpy = Object.assign(mock(serveAuthJwks), {
+  fetchSpy = Object.assign(mock(refuseGlobalFetch), {
     preconnect: globalThis.fetch.preconnect,
   });
   testFetchState.set(asFetchMock(fetchSpy));

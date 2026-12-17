@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Drafts time entry descriptions once you allow it.",
     "billingDraftsTitle": "stella AI drafts",
     "billingDraftsUnavailable": "stella AI draft settings cannot be loaded right now.",
-    "billingDraftsWithdraw": "Withdraw consent",
     "billingDraftsWithdrawPending": "stella AI is off on this computer. Your withdrawal is sent to stella as soon as it can be reached.",
     "briefTouches": "Brief touches",
     "briefTouchesHint": "Matters recorded for less than {duration} are not suggested. Add one only if that time was work on it.",
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatic",
       "automaticDescription": "Uses your organization’s fast model.",
-      "chosenDescription": "If this model takes more than a few seconds, the text is typed without cleanup.",
+      "chosenDescription": "If this model takes too long, the text is typed without cleanup.",
       "title": "AI model",
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
     },

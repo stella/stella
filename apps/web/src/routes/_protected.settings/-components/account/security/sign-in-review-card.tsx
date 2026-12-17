@@ -8,10 +8,7 @@ import type {
   SESSION_SIGN_IN_REVIEW_DECISIONS,
   SessionSignInReview,
 } from "@stll/api-contract/session-sign-ins";
-import { Badge } from "@stll/ui/badge";
-import { Button } from "@stll/ui/button";
-import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { CircleCheckIcon } from "@stll/ui/icons";
+import { ItemRow, RowsEmpty, RowsPanel, RowsSection } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
@@ -72,55 +69,38 @@ export const SignInReviewCard = ({
       );
     case "signedOut":
       return (
-        <section
-          aria-labelledby="sign-in-review-signed-out"
-          className="flex flex-col gap-4 rounded-2xl border p-6 shadow-sm"
-          role="status"
-        >
-          <div className="flex items-center gap-3">
-            <span className="bg-success/12 grid size-9 place-items-center rounded-full">
-              <CircleCheckIcon
-                aria-hidden="true"
-                className="text-success size-4"
-              />
-            </span>
-            <h2
-              className="text-lg font-semibold text-balance"
-              id="sign-in-review-signed-out"
-            >
-              {t("settings.account.security.reviewSignedOutTitle", {
+        <div role="status">
+          <RowsSection>
+            <ItemRow
+              title={t("settings.account.security.reviewSignedOutTitle", {
                 device: deviceLabel(state.deviceName),
               })}
-            </h2>
-          </div>
-          <p className="text-muted-foreground max-w-prose text-sm text-pretty">
-            {t("settings.account.security.reviewSignedOutBody")}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              render={<a href={`#${SIGN_IN_METHODS_SECTION_ID}`} />}
-              size="lg"
-            >
-              {t("settings.account.security.reviewCheckMethods")}
-            </Button>
-            <Button onClick={onDismiss} size="lg" variant="outline">
-              {t("common.back")}
-            </Button>
-          </div>
-        </section>
+              description={t("settings.account.security.reviewSignedOutBody")}
+              actions={[
+                {
+                  kind: "link",
+                  label: t("settings.account.security.reviewCheckMethods"),
+                  href: `#${SIGN_IN_METHODS_SECTION_ID}`,
+                },
+                { kind: "button", label: t("common.back"), onPress: onDismiss },
+              ]}
+            />
+          </RowsSection>
+        </div>
       );
     case "gone":
       return (
-        <div
-          className="bg-muted/60 flex flex-wrap items-center gap-2.5 rounded-xl px-4 py-3 text-sm"
-          role="status"
-        >
-          <span className="min-w-0 flex-1 text-pretty">
-            {t("settings.account.security.reviewGone")}
-          </span>
-          <Button onClick={onDismiss} size="sm" variant="ghost">
-            {t("common.close")}
-          </Button>
+        <div role="status">
+          <RowsSection>
+            <RowsEmpty
+              message={t("settings.account.security.reviewGone")}
+              action={{
+                kind: "button",
+                label: t("common.close"),
+                onPress: onDismiss,
+              }}
+            />
+          </RowsSection>
         </div>
       );
     default:
@@ -151,98 +131,50 @@ const AskCard = ({
   const place =
     device.location.type === "known" ? placeLabel(device.location) : null;
   const busy = decisionPending || signOutPending;
-  const busyReason = signOutPending
-    ? t("common.signingOut")
-    : t("common.saving");
   const details = [
-    {
-      key: "device",
-      term: t("settings.account.security.reviewDevice"),
-      value: deviceLabel(device.name),
-    },
-    {
-      key: "place",
-      term: t("settings.account.security.reviewPlace"),
-      value:
-        place === null
-          ? t("settings.account.security.unknownLocation")
-          : t("settings.account.security.placeApproximate", { place }),
-    },
-    ...(device.ipAddress === null
-      ? []
-      : [
-          {
-            key: "address",
-            term: t("settings.account.security.reviewAddress"),
-            value: device.ipAddress,
-          },
-        ]),
-    {
-      key: "time",
-      term: t("common.datePicker.time"),
-      value: format.dateTime(device.signedInAt, MEDIUM_DATE_SHORT_TIME_FORMAT),
-    },
+    place === null
+      ? t("settings.account.security.unknownLocation")
+      : t("settings.account.security.placeApproximate", { place }),
+    ...(device.ipAddress === null ? [] : [`\u2066${device.ipAddress}\u2069`]),
+    format.dateTime(device.signedInAt, MEDIUM_DATE_SHORT_TIME_FORMAT),
   ];
-
   return (
-    <section
-      aria-labelledby="sign-in-review-title"
-      className="flex flex-wrap overflow-hidden rounded-2xl border shadow-sm"
-    >
-      <div className="flex min-w-0 flex-1 basis-80 flex-col gap-5 p-6">
-        <div className="flex flex-col items-start gap-1.5">
-          <Badge tone="warning">
-            {t("settings.account.security.reviewBadge", {
-              time: relativeTime(device.signedInAt),
-            })}
-          </Badge>
-          <h2
-            className="text-xl font-semibold text-balance"
-            id="sign-in-review-title"
-          >
-            {t("settings.account.security.reviewTitle")}
-          </h2>
-        </div>
-        <DetailsGrid variant="list">
-          {details.map(({ key, term, value }) => (
-            <DetailsItem key={key} label={term}>
-              <bdi>{value}</bdi>
-            </DetailsItem>
-          ))}
-        </DetailsGrid>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={busy}
-            disabledReason={busyReason}
-            loading={decisionPending}
-            onClick={onConfirm}
-            size="lg"
-          >
-            {t("settings.account.security.reviewConfirm")}
-          </Button>
-          <Button
-            disabled={busy}
-            disabledReason={busyReason}
-            loading={signOutPending}
-            onClick={onSignOut}
-            size="lg"
-            variant="destructive-outline"
-          >
-            {t("settings.account.security.reviewReject")}
-          </Button>
-        </div>
-      </div>
+    <RowsSection title={t("settings.account.security.reviewTitle")}>
+      <ItemRow
+        title={deviceLabel(device.name)}
+        description={details.join(" · ")}
+        badge={t("settings.account.security.reviewBadge", {
+          time: relativeTime(device.signedInAt),
+        })}
+        state={busy ? { type: "pending" } : undefined}
+        actions={[
+          {
+            kind: "button",
+            label: t("settings.account.security.reviewConfirm"),
+            onPress: onConfirm,
+            pending: decisionPending,
+          },
+          {
+            kind: "button",
+            label: t("settings.account.security.reviewReject"),
+            onPress: onSignOut,
+            pending: signOutPending,
+          },
+        ]}
+      />
       {device.location.type === "known" &&
         device.location.coordinates !== null && (
-          <SignInMap
-            alt={t("settings.account.security.mapLabel", {
-              place: place ?? "",
-            })}
-            className="min-h-56 min-w-0 flex-1 basis-80 border-t object-cover sm:border-s sm:border-t-0"
-            sessionId={device.id}
-          />
+          <RowsPanel>
+            <SignInMap
+              alt={t("settings.account.security.mapLabel", {
+                place: place ?? "",
+              })}
+              className="aspect-2/1 w-full rounded-lg object-cover"
+              sessionId={device.id}
+            />
+          </RowsPanel>
         )}
-    </section>
+    </RowsSection>
   );
 };
 

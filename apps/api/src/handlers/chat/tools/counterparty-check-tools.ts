@@ -78,7 +78,7 @@ export const createCounterpartyCheckTools = ({
     }).server(async (args: unknown): Promise<CounterpartyCheckResult> => {
       const normalized = normalizeObjectInputAtBoundary({
         access: definition.access,
-        schema: definition.inputSchema,
+        tool: definition,
         value: isRecord(args) ? args : {},
       });
       if (!normalized.ok) {

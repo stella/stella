@@ -3,6 +3,10 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import {
+  CALENDAR_METADATA_DATE,
+  CALENDAR_TASK_DATE,
+} from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
 
 import { entities, fields } from "@/api/db/schema";
@@ -21,9 +25,10 @@ import { brandValidatedPropertyId } from "@/api/lib/safe-id-boundaries";
 import { workTask } from "@/api/lib/tasks/work-task";
 import { tViewSortSchema } from "@/api/lib/views-schema";
 
-const INTERNAL_DATE_IDS = ["_created-at", "_updated-at"] as const;
-const TASK_DATE_IDS = ["_due-date", "_start-date"] as const;
-const BUILT_IN_DATE_IDS = [...INTERNAL_DATE_IDS, ...TASK_DATE_IDS] as const;
+const BUILT_IN_DATE_IDS = [
+  ...Object.values(CALENDAR_METADATA_DATE),
+  ...Object.values(CALENDAR_TASK_DATE),
+];
 const BUILT_IN_DATE_ID_SET: ReadonlySet<string> = new Set(BUILT_IN_DATE_IDS);
 
 const calendarTasksBodySchema = v.object({
@@ -139,13 +144,13 @@ const requiredDateValueToIsoDateTime = (value: Date | string): string => {
 
 const dateExprForProperty = (propertyId: BuiltInDatePropertyId) => {
   switch (propertyId) {
-    case "_created-at":
+    case CALENDAR_METADATA_DATE.CREATED:
       return sql`(${entities.createdAt} AT TIME ZONE 'UTC')::date`;
-    case "_updated-at":
+    case CALENDAR_METADATA_DATE.UPDATED:
       return sql`(${entities.updatedAt} AT TIME ZONE 'UTC')::date`;
-    case "_due-date":
+    case CALENDAR_TASK_DATE.DUE:
       return sql`${entities.dueDate}`;
-    case "_start-date":
+    case CALENDAR_TASK_DATE.START:
       return sql`COALESCE((${entities.startAt} AT TIME ZONE 'UTC')::date, (${entities.occurredAt} AT TIME ZONE 'UTC')::date, ${entities.dueDate})`;
     default:
       propertyId satisfies never;

@@ -274,7 +274,7 @@ export const runRegistryWriteTool = async (
   const normalized = normalizeObjectInputAtBoundary({
     access: "write",
     exactProperties: ["confirm", "validate_only"],
-    schema: staticDefinition.inputSchema,
+    tool: staticDefinition,
     value: dehydrated.value.args,
   });
   if (!normalized.ok) {

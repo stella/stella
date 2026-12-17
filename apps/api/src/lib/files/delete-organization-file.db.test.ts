@@ -9,7 +9,6 @@ import {
   organizationFileUsage,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -24,7 +23,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const workerState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 let testDb: TestDatabase;
 let ids: TestIds;

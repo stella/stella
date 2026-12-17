@@ -18,7 +18,6 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import readUserFileContent from "@/api/handlers/user-files/read-content";
 import readUserFileThumbnail from "@/api/handlers/user-files/read-thumbnail";
@@ -88,7 +87,7 @@ let fixture: Fixture;
 let invalidRows: (typeof userFiles.$inferInsert)[];
 const testState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 
 const thumbnailKey = ({

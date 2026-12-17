@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { MINUTES_PER_HOUR } from "@stll/api-contract/billing";
 import {
   InputGroup,
   InputGroupAddon,
@@ -86,7 +87,7 @@ export const DurationInput = ({
           disabled={disabled}
           id={`${id}-minutes`}
           inputMode="numeric"
-          max={59}
+          max={MINUTES_PER_HOUR - 1}
           min={0}
           onChange={(event) => updateMinutes(event.currentTarget.value)}
           placeholder="0"

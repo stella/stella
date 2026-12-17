@@ -12,6 +12,7 @@ import {
   toMajorUnits,
   toMajorUnitsText,
   toMinorUnits,
+  tryToExactMinorUnits,
   tryToMinorUnits,
 } from "./format";
 
@@ -421,6 +422,55 @@ describe("toMinorUnits", () => {
 
   test("falls back to the ISO default for a code Intl rejects", () => {
     expect(toMinorUnits({ amount: 15, currency: "A1C" })).toBe(cents(1500));
+  });
+
+  test("tryToExactMinorUnits declines a digit past the exponent instead of rounding", () => {
+    for (const inexact of ["1.005", "-1.005", "0.001", "12.3456"]) {
+      expect(
+        tryToExactMinorUnits({ amount: inexact, currency: "USD" }),
+      ).toBeNull();
+    }
+    expect(tryToExactMinorUnits({ amount: "1.5", currency: "JPY" })).toBeNull();
+    // A number is judged by its String() text, exponent form included.
+    expect(
+      tryToExactMinorUnits({ amount: 0.1 + 0.2, currency: "USD" }),
+    ).toBeNull();
+    expect(tryToExactMinorUnits({ amount: 1e-7, currency: "USD" })).toBeNull();
+    expect(tryToExactMinorUnits({ amount: "1.5e1", currency: "USD" })).toBe(
+      cents(1500),
+    );
+    expect(tryToExactMinorUnits({ amount: 1.5e3, currency: "USD" })).toBe(
+      cents(150_000),
+    );
+    expect(
+      tryToExactMinorUnits({ amount: "1.0005", currency: "KWD" }),
+    ).toBeNull();
+  });
+
+  test("tryToExactMinorUnits agrees with tryToMinorUnits on exact amounts", () => {
+    for (const exact of [
+      "0",
+      "12",
+      "12.5",
+      ".5",
+      "12.",
+      "-3.20",
+      "1.500",
+      "8070.70",
+    ]) {
+      expect(tryToExactMinorUnits({ amount: exact, currency: "USD" })).toBe(
+        tryToMinorUnits({ amount: exact, currency: "USD" }),
+      );
+    }
+    expect(tryToExactMinorUnits({ amount: "1500.00", currency: "JPY" })).toBe(
+      cents(1500),
+    );
+    expect(tryToExactMinorUnits({ amount: "1.005", currency: "KWD" })).toBe(
+      cents(1005),
+    );
+    for (const bad of ["", "abc", "1,005", "99999999999999999"]) {
+      expect(tryToExactMinorUnits({ amount: bad, currency: "USD" })).toBeNull();
+    }
   });
 
   test("refuses an amount that cannot become an exact integer", () => {

@@ -427,10 +427,33 @@ test("an amendment snapshot without a named channel hashes to the bytes it had b
   ).not.toBe(preChannelHash);
 });
 
+test("publication evidence moves the source hash only where a source states it", () => {
+  const { window, expressionKind, hash } = UNTYPED_HASHES[0];
+  const classification = { ...EFFECTIVE_CONSOLIDATION, expressionKind };
+  const hashWith = (
+    wordingPublication: LegislationDocumentInput["wordingPublication"],
+  ) =>
+    legislationSourceHash(
+      { ...HASH_INPUT, wordingPublication },
+      window,
+      classification,
+    );
+
+  expect(hashWith(undefined)).toBe(hash);
+  const stated = [
+    hashWith({ type: "incomplete-evidence" }),
+    hashWith({ type: "published", on: "2024-02-09", act: "32011L0083R(05)" }),
+    hashWith({ type: "published", on: "2024-02-10", act: "32011L0083R(05)" }),
+    hashWith({ type: "published", on: "2024-02-09", act: "32019L2161" }),
+  ];
+  expect(new Set([hash, ...stated]).size).toBe(stated.length + 1);
+});
+
 test("a typed classification moves the source hash, and each one differently", () => {
   const { window, hash } = UNTYPED_HASHES[0];
   const typed = [
     { ...EFFECTIVE_CONSOLIDATION, expressionKind: "promulgated" },
+    { ...EFFECTIVE_CONSOLIDATION, expressionKind: "as-published" },
     {
       ...EFFECTIVE_CONSOLIDATION,
       windowDisposition: "withdrawn",

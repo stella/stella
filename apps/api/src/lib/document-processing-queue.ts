@@ -49,6 +49,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import { envBase } from "@/api/env-base";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -122,6 +123,11 @@ import {
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import {
+  stageAssignedReading,
+  takeAssignedReading,
+} from "@/api/lib/document-understanding/assigned-reading";
+import { loadAssignedSource } from "@/api/lib/document-understanding/assigned-source";
 import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
@@ -169,7 +175,9 @@ import {
 import { documentScoutsEnabled } from "@/api/lib/scouts/document-scout-config";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 import {
+  EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
   executeNativeExtraction,
+  readNativeExtraction,
   requiresDurableNativeExtraction,
 } from "@/api/lib/search/process-extraction";
 import { getSearchMaintenance } from "@/api/lib/search/provider";
@@ -448,8 +456,7 @@ const writeOcrSearchablePdfDerivative = async ({
         objectKey,
         organizationId: run.organizationId,
         pdfBytes: searchablePdf.value,
-        usageLimitsEnabled:
-          envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS,
+        usageLimitsEnabled: envBase.FEATURE_FILE_USAGE_LIMITS,
         workspaceId: run.workspaceId,
         writePdf,
         ...(writeMetered === undefined ? {} : { writeMetered }),
@@ -1222,12 +1229,30 @@ const admitOcrRunUnderPolicy = async ({
     : "stop";
 };
 
+// The publisher still needs the file for structure and language. Reuse
+// the assigned text for both the streamed and whole-file paths.
+const publishNativeReading = (
+  text: string | null,
+): typeof executeNativeExtraction => {
+  const extracted = async () => await Promise.resolve(Result.ok(text));
+  return async (input) =>
+    await executeNativeExtraction({
+      ...input,
+      dependencies: {
+        ...EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
+        extractText: extracted,
+        extractMailboxText: extracted,
+      },
+    });
+};
+
 /**
  * One native-extraction attempt: extract and store the file's text and
  * structure, index it and complete the run, or cancel the run when its
  * source was superseded before or during the attempt.
  */
 const runNativeExtractionAttempt = async ({
+  assignment,
   attemptSignal,
   claimToken,
   database,
@@ -1235,6 +1260,11 @@ const runNativeExtractionAttempt = async ({
   run,
   source,
 }: {
+  assignment:
+    | (NonNullable<Awaited<ReturnType<typeof lockLeasedDispatchSource>>> & {
+        read: Awaited<ReturnType<typeof loadAssignedSource>>;
+      })
+    | undefined;
   attemptSignal: AbortSignal;
   claimToken: string;
   database: typeof rootDb;
@@ -1244,6 +1274,23 @@ const runNativeExtractionAttempt = async ({
 }): Promise<void> => {
   if (!isCurrentNativeExtractionSource(run, source)) {
     await markRunCancelled(database, run.id, claimToken, "source_superseded");
+    return;
+  }
+  if (assignment) {
+    const { text } = await readNativeExtraction({
+      fileField: source.content,
+      lifecycleSignal: attemptSignal,
+      run,
+      assignedRead: assignment.read,
+      codePage: async () => await Promise.resolve(assignment.zipPage),
+    });
+    await stageAssignedReading({
+      database,
+      run,
+      generation: assignment.generation,
+      claim: claimToken,
+      reading: { kind: "native-extraction", text },
+    });
     return;
   }
   const extractionOutcome = await executeExtraction({
@@ -1346,11 +1393,27 @@ export const processDocumentProcessingRun = async (
     executeStructureRun?: typeof executeStructureRun;
     recognizePdfText?: typeof recognizePdfTextLocally;
     writeMeteredDerivative?: OcrDerivativeStore;
+    /** A trusted dispatcher resumes a staged reading with its issued generation. */
+    assignedGeneration?: string;
+    publishGeneration?: string;
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
   const claimToken = Bun.randomUUIDv7();
-  const run = await withAggregateTransaction(database, async (tx) => {
+  const leased =
+    envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased";
+  if (leased && dependencies.publishGeneration !== undefined) {
+    panic("Assigned readers cannot publish");
+  }
+  const dispatch = await withAggregateTransaction(database, async (tx) => {
+    if (dependencies.publishGeneration !== undefined) {
+      return await takeAssignedReading(
+        tx,
+        runId,
+        dependencies.publishGeneration,
+        claimToken,
+      );
+    }
     const runRows = await tx
       .select({
         entityId: documentProcessingRuns.entityId,
@@ -1378,10 +1441,18 @@ export const processDocumentProcessingRun = async (
       return null;
     }
 
-    const workspace =
-      envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased"
-        ? await lockLeasedDispatchSource(tx, runId, runContext)
-        : await lockDirectDispatchSource(tx, runContext);
+    const assignment = leased
+      ? await lockLeasedDispatchSource(tx, runId, runContext)
+      : undefined;
+    if (
+      dependencies.assignedGeneration !== undefined &&
+      assignment?.generation !== dependencies.assignedGeneration
+    ) {
+      return null;
+    }
+    const workspace = leased
+      ? assignment
+      : await lockDirectDispatchSource(tx, runContext);
     if (!workspace) {
       return null;
     }
@@ -1472,17 +1543,28 @@ export const processDocumentProcessingRun = async (
     }
 
     lifecycleSignal.throwIfAborted();
-    return await claimDocumentProcessingAttempt({
+    const claimed = await claimDocumentProcessingAttempt({
       database: tx,
       runId,
       claimToken,
       now: new Date(),
       kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
     });
+    if (!claimed) {
+      return null;
+    }
+    const prepared = assignment
+      ? {
+          ...assignment,
+          read: await loadAssignedSource(tx, claimed, assignment.generation),
+        }
+      : undefined;
+    return { run: claimed, assignment: prepared, reading: undefined };
   });
-  if (!run) {
+  if (!dispatch) {
     return;
   }
+  const { run, assignment, reading } = dispatch;
 
   const heartbeat = startDocumentProcessingLeaseHeartbeat({
     claimToken,
@@ -1514,11 +1596,15 @@ export const processDocumentProcessingRun = async (
       switch (run.kind) {
         case "native-extraction":
           await runNativeExtractionAttempt({
+            assignment,
             attemptSignal,
             claimToken,
             database,
             executeExtraction:
-              dependencies.executeNativeExtraction ?? executeNativeExtraction,
+              reading?.kind === "native-extraction"
+                ? publishNativeReading(reading.text)
+                : (dependencies.executeNativeExtraction ??
+                  executeNativeExtraction),
             run,
             source,
           });
@@ -1566,16 +1652,18 @@ export const processDocumentProcessingRun = async (
         fileId: run.sourceFileId,
         mimeType: PDF_MIME_TYPE,
       });
-      const result = await (
-        dependencies.recognizePdfText ?? recognizePdfTextLocally
-      )({
-        scope: {
-          organizationId: run.organizationId,
-          workspaceId: run.workspaceId,
-        },
-        signal: attemptSignal,
-        sourceKey,
-      });
+      const result =
+        reading?.kind === "ocr"
+          ? Result.ok(reading.result)
+          : await (dependencies.recognizePdfText ?? recognizePdfTextLocally)({
+              scope: {
+                ...(assignment ? { assignedRead: assignment.read } : {}),
+                organizationId: run.organizationId,
+                workspaceId: run.workspaceId,
+              },
+              signal: attemptSignal,
+              sourceKey,
+            });
       if (Result.isError(result)) {
         throw new DocumentProcessingJobError({
           code: result.error.code,
@@ -1584,6 +1672,17 @@ export const processDocumentProcessingRun = async (
         });
       }
       attemptSignal.throwIfAborted();
+
+      if (assignment) {
+        await stageAssignedReading({
+          database,
+          run,
+          generation: assignment.generation,
+          claim: claimToken,
+          reading: { kind: "ocr", pages: result.value.payload.pages },
+        });
+        return;
+      }
 
       const [encrypted, encryptedPayload] = await Promise.all([
         encryptContent(run.organizationId, result.value.text),

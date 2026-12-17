@@ -119,6 +119,11 @@ export const ORGANIZATION_SECTIONS = [
         icon: ShieldCheckIcon,
       },
       {
+        to: "/settings/organization/connections",
+        labelKey: "settings.connections.title",
+        icon: PlugIcon,
+      },
+      {
         to: "/settings/organization/usage",
         labelKey: "admin.planAndUsage",
         icon: GaugeIcon,
@@ -251,9 +256,8 @@ export const SettingsShellLayout = ({
 /** The page column inside the content scroll area. */
 export const SettingsContent = ({ children }: { children: ReactNode }) => (
   <section className="flex min-w-0 flex-col">
-    {/* One width for every page: organization tables need it, and
-        moving between sections never shifts the content. */}
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-6">
+    {/* RowsPage owns its own width and insets. Keep the wide layout for organization tables. */}
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-6 has-[>[data-slot=rows-page]]:px-0 has-[>[data-slot=rows-page]]:pt-4 has-[>[data-slot=rows-page]]:pb-0">
       {children}
     </div>
   </section>

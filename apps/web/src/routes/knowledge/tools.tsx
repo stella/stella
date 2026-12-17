@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { TOOLS_CATALOGUE_KINDS } from "@/features/knowledge/views/tools/tools-catalogue-kinds.logic";
 import { KNOWLEDGE_CATALOGUE_PATHS } from "@/lib/knowledge/knowledge-catalogues";
 import { pageTitle } from "@/lib/page-title";
 import { routeSearchSchema } from "@/route-search-params";
@@ -10,10 +11,8 @@ import { turnAwaySignedOutVisitor } from "@/routes/knowledge/-knowledge-member-r
 import { ToolsPage } from "@/routes/knowledge/-member/tools.page";
 import { ToolsPending } from "@/routes/knowledge/-member/tools.pending";
 
-const KIND_VALUES = ["all", "skill", "mcp"] as const;
-
 const searchSchema = routeSearchSchema({
-  kind: v.optional(v.picklist(KIND_VALUES)),
+  kind: v.optional(v.picklist(TOOLS_CATALOGUE_KINDS)),
   /** Catalogue slug to open on load, e.g. `?slug=krs` from an API refusal that
    *  names where the tool is enabled. */
   slug: v.optional(v.string()),

@@ -56,7 +56,7 @@ const ApiVersionMismatchReporterContext = createContext<
 
 const healthSchema = v.object({
   status: v.literal("ok"),
-  version: v.pipe(v.string(), v.minLength(1)),
+  version: v.pipe(v.string(), v.nonEmpty()),
 });
 
 const useAvailableServerVersion = (): string | null => {

@@ -207,12 +207,13 @@ launch(
 // or forward argv. Pin every unresolved site, including those outside the API.
 const packageLaunches = [
   "packages/agent-engine/scripts/build-sidecar.test.ts:59",
-  "packages/agent-engine/scripts/fake-browser.ts:149",
+  "packages/agent-engine/scripts/fake-browser.ts:150",
   "packages/agent-engine/scripts/fake-codex-app-server.ts:1806",
   "packages/agent-engine/src/harness/acp/antigravity.ts:424",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2711",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2860",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2886",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2811",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2984",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3127",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3153",
   "packages/agent-engine/src/harness/process-tree.ts:412",
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts:384",
   "packages/api-client/src/replay-contract.test.ts:31",
@@ -258,9 +259,9 @@ const packageLaunches = [
   "packages/scripts/src/dev-host-admission.ts:84",
   "packages/scripts/src/dev-process-groups.ts:274",
   "packages/scripts/src/dev-runner.ts:1099",
-  "packages/scripts/src/dev-runner.ts:1668",
-  "packages/scripts/src/dev-runner.ts:1686",
-  "packages/scripts/src/dev-runner.ts:2379",
+  "packages/scripts/src/dev-runner.ts:1676",
+  "packages/scripts/src/dev-runner.ts:1694",
+  "packages/scripts/src/dev-runner.ts:2387",
   "packages/scripts/src/fixtures/dev-process-tree.ts:21",
   "packages/scripts/src/generated-artifact-format.ts:100",
   "packages/scripts/src/generated-artifact-format.ts:29",
@@ -620,12 +621,8 @@ const review = (reason: string, env: string[], ...files: string[]) => {
 };
 const database = ["env-base", "env-db-timeouts", "env-telemetry"];
 const gated = [...database, "env-db-load-gate"];
-const account = [
-  ...database,
-  "env",
-  "env-converter",
-  "env-document-processing-worker",
-];
+const account = [...database, "env", "env-converter"];
+const processing = [...account, "env-document-processing-worker"];
 const configuredTests = [
   {
     module: "tests/sharepoint/push-settlement-model.ts",
@@ -653,7 +650,7 @@ const configuredTests = [
   },
   {
     module: "tests/helpers/body-resolution-oracle-worker.ts",
-    env: [...account, "env-public-corpus"],
+    env: [...processing, "env-public-corpus"],
     site: "tests/helpers/body-resolution-oracle-run.ts:42",
     configuration: "preload",
   },
@@ -704,7 +701,7 @@ test("API test batches preload the local development environment", async () => {
 
 review(
   "Capability generation enumerates handlers with the API test setup",
-  [...account, "env-public-corpus", "env-db-load-gate"],
+  [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
@@ -712,6 +709,11 @@ review(
   "Shared Postgres template runner supplies the migration environment",
   gated,
   "apps/api/scripts/migrate-shared-test-template.ts",
+);
+review(
+  "Role census generator sets the migration environment of its own cluster",
+  gated,
+  "apps/api/scripts/update-role-privilege-census.ts",
 );
 review(
   "Development stack checks the seeded database",
@@ -742,12 +744,7 @@ review(
 );
 review(
   "Development stack starts the file derivative service",
-  [
-    ...database,
-    "env-document-processing-worker",
-    "env-converter",
-    "env-file-derivative-worker",
-  ],
+  [...database, "env-converter", "env-file-derivative-worker"],
   `${api}scripts/file-derivative-worker.ts`,
 );
 const smoke =
@@ -796,7 +793,7 @@ review(
 );
 review(
   "Image smoke supplies a minimal environment to trigger startup validation before serving requests",
-  [...account, "env-public-corpus", "env-db-load-gate"],
+  [...processing, "env-public-corpus", "env-db-load-gate"],
   `${api}server.ts`,
 );
 review(

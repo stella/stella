@@ -4,6 +4,9 @@ auto = "disable"
 
 [test]
 preload = [
+  # The test environment, in place before any other module of the run loads,
+  # whichever command started it. Runners also pass it by flag; it loads once.
+  "./src/tests/setup-env.ts",
   "./src/tests/statement-ceiling-hooks.ts",
   # A fresh work admission after every test, failing a test that leaks work.
   "./src/tests/work-admission-hooks.ts",
@@ -11,4 +14,6 @@ preload = [
   # Marks every bun test process of this package as a test run, whichever
   # command started it.
   "./src/tests/publisher-gate-preload.ts",
+  # Restores the global fetch after every test, failing one that leaks it.
+  "./src/tests/fetch-global-guard.ts",
 ]

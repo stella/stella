@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 
 import { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
+import type { LegislationExpressionKind } from "@stll/api-contract/legislation-expression";
+import { compareCodeUnit } from "@stll/collation";
 import { Temporal } from "@stll/time";
 
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -106,7 +108,7 @@ export const storedWindow = (version: VersionWindow): StoredWindow => {
     version.validFrom === null ? null : calendarDay(version.validFrom);
   const closes = closingDay(version.end);
   const shape = windowShape(opens, closes);
-  if (version.type === "consolidation") {
+  if (version.type === "consolidation" || version.type === "as-published") {
     // A finite window closes after it opens, or it holds no day at all: an
     // empty or reversed window is a connector reading its publisher wrong,
     // and the junction check would not see it (it compares neighbours, not a
@@ -172,6 +174,7 @@ export const windowDisposition = (
   switch (version.type) {
     case "unversioned":
     case "consolidation":
+    case "as-published":
       return { windowDisposition: "effective", windowDispositionBasis: null };
     case "never-in-force":
     case "invalid-window":
@@ -188,11 +191,51 @@ export const windowDisposition = (
 };
 
 /**
- * How two adjacent consolidations of one work meet.
+ * The kind a window implies when its connector states none. A window that
+ * holds a text only until the first consolidation, or a work kept as one
+ * text, names its kind itself; the rest are consolidations.
+ */
+export const impliedExpressionKind = (
+  version: VersionWindow,
+): LegislationExpressionKind => {
+  switch (version.type) {
+    case "unversioned":
+    case "as-published":
+      return version.type;
+    case "consolidation":
+    case "never-in-force":
+    case "invalid-window":
+      return "consolidation";
+    default:
+      version satisfies never;
+      return panic("legislation version window implies no kind", { version });
+  }
+};
+
+/**
+ * Whether a text as first published opens before the entry into force stated
+ * beside it. Such a text applies from that day only (see `VersionWindow`), so
+ * an earlier start would answer for days on which the act did not apply. Other
+ * kinds are not held to it: a publisher may open its first consolidation at
+ * publication, before the act takes effect.
+ */
+export const opensBeforeEntryIntoForce = (
+  version: VersionWindow,
+  entryIntoForce: string | null,
+): boolean =>
+  version.type === "as-published" &&
+  entryIntoForce !== null &&
+  Temporal.PlainDate.compare(
+    calendarDay(version.validFrom),
+    calendarDay(entryIntoForce),
+  ) < 0;
+
+/**
+ * How two adjacent versions of one work meet.
  *
  * The corpus window is half-open, `[version_valid_from, version_valid_to)`,
  * so a version's closing date is the day its successor opens and adjacent
- * windows meet edge to edge. The two ways a connector breaks that are both
+ * windows meet edge to edge. The ways a connector breaks that are all
  * connector defects, not corpus states:
  *
  * - `inclusive-end`: the earlier window closes the day before the later one
@@ -202,17 +245,21 @@ export const windowDisposition = (
  *   corpus holds.
  * - `overlap`: the earlier window closes after the later one opens, so the
  *   dates in between have two texts.
+ * - `open`: the earlier window has no closing date, so every day from the
+ *   later one's start has two texts.
+ * - `same-day`: both open the same day, so that day has two texts whatever
+ *   their closing dates.
  *
  * A wider gap is `gap`: a version not yet ingested, which the coverage census
- * owns. An open earlier window (no closing date) is `open`: the connector has
- * not said when it ends, and nothing here can.
+ * owns.
  */
 export type WindowJunction =
   | { type: "contiguous" }
   | { type: "inclusive-end" }
   | { type: "overlap"; days: number }
   | { type: "gap"; days: number }
-  | { type: "open" };
+  | { type: "open" }
+  | { type: "same-day" };
 
 type Window = {
   /** ISO date the window opens on. */
@@ -225,6 +272,9 @@ export const windowJunction = (
   earlier: Window,
   later: Pick<Window, "validFrom">,
 ): WindowJunction => {
+  if (earlier.validFrom === later.validFrom) {
+    return { type: "same-day" };
+  }
   if (earlier.validTo === null) {
     return { type: "open" };
   }
@@ -243,23 +293,69 @@ export const windowJunction = (
   return { type: "gap", days };
 };
 
-/** A junction is a connector defect when it is one of these. */
-const isDefectiveJunction = (
-  junction: WindowJunction,
-): junction is Extract<WindowJunction, { type: "inclusive-end" | "overlap" }> =>
-  junction.type === "inclusive-end" || junction.type === "overlap";
+/** A dated version of a Work that can apply, and what closed its window. */
+export type WorkWindow = Window & {
+  /**
+   * Whether `validTo` is the start of the version that replaced this one,
+   * rather than an end its publisher stated.
+   */
+  closedBySuccessor: boolean;
+};
+
+/**
+ * The windows of one Work once every version knows the others.
+ *
+ * A publisher that keeps one text current states no end for it, so the text
+ * stays open until the next one arrives, and the next one's start is its end.
+ * Reading that off the whole Work, rather than off the version being written,
+ * makes the result independent of the order versions arrive in: an older text
+ * stored last is closed where its successor already opened, and a text that
+ * arrives between two others takes its days from the earlier one.
+ *
+ * An end the publisher stated is never moved, so one that runs past the next
+ * start still shows as an overlap. Nor is a close ever lifted or put later.
+ */
+export const settleWindows = <W extends WorkWindow>(
+  windows: readonly W[],
+): W[] => {
+  const starts = windows
+    .map(({ validFrom }) => validFrom)
+    .toSorted(compareCodeUnit);
+  return windows.map((window) => {
+    const next = starts.find((start) => start > window.validFrom);
+    if (next === undefined) {
+      return window;
+    }
+    const closes =
+      window.validTo === null ||
+      (window.closedBySuccessor && next < window.validTo);
+    return closes
+      ? { ...window, validTo: next, closedBySuccessor: true }
+      : window;
+  });
+};
+
+/** Whether a junction is a connector defect, decided for every kind of one. */
+const JUNCTION_IS_DEFECT = {
+  contiguous: false,
+  gap: false,
+  "inclusive-end": true,
+  overlap: true,
+  open: true,
+  "same-day": true,
+} as const satisfies Record<WindowJunction["type"], boolean>;
 
 /**
  * The defective junctions in a run of one work's versions, sorted by opening
- * date. The pipeline reads it over a version and its two neighbours at
- * ingest; a connector's fixture test reads it over every consolidation a
+ * date. The pipeline reads it over a Work's versions as a write leaves them;
+ * a connector's fixture test reads it over every consolidation a
  * publisher capture yields and requires none. Same reading in both places,
  * so a connector that passes its own test cannot be one the pipeline later
  * reports.
  */
-export const defectiveJunctions = (
-  windows: readonly Window[],
-): { earlier: Window; later: Window; junction: WindowJunction }[] => {
+export const defectiveJunctions = <W extends Window>(
+  windows: readonly W[],
+): { earlier: W; later: W; junction: WindowJunction }[] => {
   const sorted = windows.toSorted((a, b) =>
     Temporal.PlainDate.compare(
       calendarDay(a.validFrom),
@@ -267,8 +363,8 @@ export const defectiveJunctions = (
     ),
   );
   const defects: {
-    earlier: Window;
-    later: Window;
+    earlier: W;
+    later: W;
     junction: WindowJunction;
   }[] = [];
   for (let i = 1; i < sorted.length; i++) {
@@ -278,7 +374,7 @@ export const defectiveJunctions = (
       continue;
     }
     const junction = windowJunction(earlier, later);
-    if (isDefectiveJunction(junction)) {
+    if (JUNCTION_IS_DEFECT[junction.type]) {
       defects.push({ earlier, later, junction });
     }
   }

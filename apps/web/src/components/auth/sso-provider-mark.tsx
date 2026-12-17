@@ -5,7 +5,7 @@ import { GoogleIcon, MicrosoftIcon, OktaIcon } from "@stll/ui/brand-icons";
 
 import type { TranslationKey } from "@/i18n/types";
 
-const BRAND_MARKS = {
+export const BRAND_MARKS = {
   microsoft: MicrosoftIcon,
   google: GoogleIcon,
   okta: OktaIcon,

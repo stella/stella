@@ -1537,11 +1537,14 @@ if (!databaseUrl || !runPostgresTests) {
                     expect(repairedIds).toEqual(rows.map(({ id }) => id));
                   }
                   if (path === "dispatch") {
-                    expect(result).toEqual(
-                      expect.objectContaining(
+                    const dispatch: unknown = result;
+                    expect(dispatch).toEqual({
+                      run: expect.objectContaining(
                         rows.at(0) ?? panic("Dispatched run missing"),
                       ),
-                    );
+                      assignment: undefined,
+                      reading: undefined,
+                    });
                   }
                   if (path === "projection") {
                     expect(

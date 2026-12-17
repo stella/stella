@@ -1,19 +1,29 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
 import { readFileSync } from "node:fs";
+import * as v from "valibot";
 
 import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
+import {
+  legislationWordingPublicationSchema,
+  WORDING_PUBLICATION_ACT_MAX_CHARS,
+} from "@stll/api-contract/legislation-wording-publication";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { stripDangerousChars } from "@/api/lib/legal-search/corpus-sanitize";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+import { LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS } from "./legislation-wording-publication-constraint-validation";
 
 /**
  * Migration `20261003120000_legislation_expression_identity`: the typed
@@ -30,6 +40,30 @@ const MIGRATION_SQL = readFileSync(
   ),
   "utf-8",
 );
+/** Adds the publication evidence and one more expression kind. */
+const WORDING_PUBLICATION_MIGRATION_SQL = readFileSync(
+  new URL(
+    "../../drizzle/20261216185608_legislation_wording_publication/migration.sql",
+    import.meta.url,
+  ),
+  "utf-8",
+);
+
+const constraintStatementsOf = (migration: string): string[] =>
+  migration
+    .split("--> statement-breakpoint")
+    .map((statement) =>
+      statement
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((statement) =>
+      /^ALTER TABLE "legislation_(documents|sources)"\s+(DROP CONSTRAINT|ADD CONSTRAINT|VALIDATE CONSTRAINT)/u.test(
+        statement,
+      ),
+    );
 
 const SOURCE_ID = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-000000000e01",
@@ -173,6 +207,7 @@ describe("legislation expression identity columns", () => {
       "legislation_documents_expression_kind_values",
       "legislation_documents_window_disposition_values",
       "legislation_documents_window_disposition_basis_pairing",
+      "legislation_documents_wording_publication_shape",
       "legislation_sources_expression_namespace_shape",
     ];
     const definitions = async () =>
@@ -190,21 +225,25 @@ describe("legislation expression identity columns", () => {
       );
     const fromSchema = await definitions();
 
-    const constraintStatements = MIGRATION_SQL.split("--> statement-breakpoint")
-      .map((statement) =>
-        statement
-          .split("\n")
-          .filter((line) => !line.trimStart().startsWith("--"))
-          .join("\n")
-          .trim(),
-      )
-      .filter((statement) =>
-        /^ALTER TABLE "legislation_(documents|sources)"\s+(DROP CONSTRAINT IF EXISTS|ADD CONSTRAINT|VALIDATE CONSTRAINT)/u.test(
-          statement,
-        ),
-      );
-    expect(constraintStatements).toHaveLength(constraintNames.length * 3);
-    for (const statement of constraintStatements) {
+    // In migration order. The earlier one drops, adds and validates each of
+    // its constraints. The later one replaces the kind list it widens and adds
+    // the evidence shape, which the schema already holds here; the online
+    // phase validates both.
+    const identity = constraintStatementsOf(MIGRATION_SQL);
+    const publication = constraintStatementsOf(
+      WORDING_PUBLICATION_MIGRATION_SQL,
+    );
+    expect(identity).toHaveLength(4 * 3);
+    expect(publication).toHaveLength(3);
+    for (const statement of [
+      ...identity,
+      'ALTER TABLE "legislation_documents" DROP CONSTRAINT "legislation_documents_wording_publication_shape"',
+      ...publication,
+      ...LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS.map(
+        ({ tableName, constraintName }) =>
+          `ALTER TABLE "${tableName}" VALIDATE CONSTRAINT "${constraintName}"`,
+      ),
+    ]) {
       await db.execute(sql.raw(statement));
     }
 
@@ -251,6 +290,136 @@ describe("legislation expression identity columns", () => {
     expect(MIGRATION_SQL).not.toMatch(
       /CHECK\s*\([^;]*publisher_expression_id\s+IS\s+NOT\s+NULL/iu,
     );
+  });
+});
+
+describe("legislation wording publication", () => {
+  /** Whether the database stores the value, leaving the row as it was. */
+  const stores = async (value: unknown): Promise<boolean> =>
+    (await rejectionOf(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`
+          UPDATE legislation_documents
+          SET wording_publication = ${JSON.stringify(value)}::text::jsonb
+          WHERE id = ${DOCUMENT_ID}
+        `);
+        return tx.rollback();
+      }),
+    )) instanceof TransactionRollbackError;
+
+  test("an existing row states no publication", async () => {
+    const [row] = await db
+      .select({ publication: legislationDocuments.wordingPublication })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, DOCUMENT_ID));
+    expect(row).toEqual({ publication: null });
+  });
+
+  test.each([
+    ["a JSON null", null],
+    ["a scalar", "published"],
+    ["a list", ["published"]],
+    ["no date", { type: "published", act: "32011L0083" }],
+    ["no act", { type: "published", on: "2024-02-09" }],
+    ["a null act", { type: "published", on: "2024-02-09", act: null }],
+    ["an empty act", { type: "published", on: "2024-02-09", act: "" }],
+    ["a numeric act", { type: "published", on: "2024-02-09", act: 32 }],
+    [
+      "an extra member",
+      { type: "published", on: "2024-02-09", act: "32011L0083", note: "x" },
+    ],
+    [
+      "a date beside incomplete evidence",
+      { type: "incomplete-evidence", on: "2024-02-09" },
+    ],
+  ])("the shape CHECK refuses %s", async (_label, value) => {
+    expect(await stores(value)).toBe(false);
+  });
+
+  test("the database stores exactly the evidence the contract admits", async () => {
+    const member = fc.oneof(
+      fc.constantFrom(
+        "2024-02-09",
+        "2024-13-01",
+        "2024-02-32",
+        "",
+        "32011L0083",
+      ),
+      fc.constant("a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS)),
+      fc.constant("a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS + 1)),
+      fc.constantFrom(null, 7, true),
+      // Names that hold characters no stored text may, alone and in a name.
+      fc.string({
+        unit: fc.constantFrom("a", "\u0000", "\u0007", "​", "﻿"),
+        maxLength: 3,
+      }),
+      fc.constant(`${"a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS)}\u0000`),
+      fc.constant("32011L0083\uD800"),
+    );
+    // The writer strips those characters from the act before it stores it.
+    const asStored = (value: { act?: unknown }) =>
+      typeof value.act === "string"
+        ? { ...value, act: stripDangerousChars(value.act) }
+        : value;
+    // Every day of the calendar's shape, including the ones that do not exist:
+    // year zero, 30 February, and 29 February outside a leap year.
+    const padded = (value: number, length: number) =>
+      String(value).padStart(length, "0");
+    const shapedDay = fc
+      .tuple(
+        fc.constantFrom(0, 1, 1900, 2000, 2023, 2024, 9999),
+        fc.oneof(fc.constant(2), fc.integer({ min: 0, max: 13 })),
+        fc.oneof(
+          fc.integer({ min: 28, max: 32 }),
+          fc.integer({ min: 0, max: 32 }),
+        ),
+      )
+      .map(
+        ([year, month, day]) =>
+          `${padded(year, 4)}-${padded(month, 2)}-${padded(day, 2)}`,
+      );
+    const evidence = fc.oneof(
+      fc.record(
+        {
+          type: fc.constantFrom("published", "incomplete-evidence", "other"),
+          on: fc.oneof(fc.constant("2024-02-09"), member),
+          act: fc.oneof(fc.constant("32011L0083"), member),
+          extra: member,
+        },
+        { requiredKeys: [] },
+      ),
+      fc.record({
+        type: fc.constant("published"),
+        on: shapedDay,
+        act: fc.constant("32011L0083"),
+      }),
+    );
+    const reached = new Set<boolean>();
+    await assertProperty(
+      "the database stores exactly the evidence the contract admits",
+      fc.asyncProperty(evidence, async (value) => {
+        const admitted = v.is(legislationWordingPublicationSchema, value);
+        reached.add(admitted);
+        expect(await stores(asStored(value))).toBe(admitted);
+      }),
+      { numRuns: 400 },
+    );
+    expect(reached).toEqual(new Set([true, false]));
+  });
+
+  test.each([
+    ["2024-02-29", true],
+    ["2000-02-29", true],
+    ["0001-01-01", true],
+    ["2024-02-30", false],
+    ["2023-02-29", false],
+    ["1900-02-29", false],
+    ["2024-04-31", false],
+    ["0000-01-01", false],
+  ])("a publication on %s is stored: %p", async (on, stored) => {
+    const value = { type: "published", on, act: "32011L0083" };
+    expect(v.is(legislationWordingPublicationSchema, value)).toBe(stored);
+    expect(await stores(value)).toBe(stored);
   });
 });
 

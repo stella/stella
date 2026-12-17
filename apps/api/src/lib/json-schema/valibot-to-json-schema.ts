@@ -12,7 +12,10 @@ import { DISPLAY_NAME_RUNTIME_ONLY_ACTIONS } from "@stll/api-contract/display-na
 import { wireValueOf } from "@stll/api-contract/http-input";
 import { keepUnicodePatternSource } from "@stll/api-contract/json-schema-regex";
 import { MICROSOFT365_CALENDAR_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/microsoft365";
-import { markOpaqueCursor } from "@stll/api-contract/opaque-cursor";
+import {
+  isIssuedCursorCheck,
+  markOpaqueCursor,
+} from "@stll/api-contract/opaque-cursor";
 import { RECORD_CELL_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/record-cell";
 import { RECORD_SCHEMA_RUNTIME_ONLY_CHECKS } from "@stll/api-contract/record-schema";
 import { UUID_RUNTIME_ONLY_ACTIONS } from "@stll/api-contract/uuid";
@@ -107,13 +110,16 @@ export const isRuntimeOnlyCheckIssue = (issue: {
   type: string;
   requirement?: unknown;
 }): boolean =>
-  issue.type === "check" &&
-  RUNTIME_ONLY_CHECK_REQUIREMENTS.has(issue.requirement);
+  isIssuedCursorCheck(issue) ||
+  (issue.type === "check" &&
+    RUNTIME_ONLY_CHECK_REQUIREMENTS.has(issue.requirement));
 
 const keepRuntimeOnlyAction: NonNullable<
   ConversionConfig["overrideAction"]
 > = ({ valibotAction, jsonSchema }) =>
-  RUNTIME_ONLY_ACTIONS.has(valibotAction) ? jsonSchema : undefined;
+  RUNTIME_ONLY_ACTIONS.has(valibotAction) || isIssuedCursorCheck(valibotAction)
+    ? jsonSchema
+    : undefined;
 
 /** A `uniqueItems` check is the keyword JSON Schema already has. */
 const uniqueItemsAction: NonNullable<ConversionConfig["overrideAction"]> = ({

@@ -346,6 +346,8 @@ const SCRIPT_TEST_ALL_RULES = {
   typescriptConfig:
     /(?:^|\/)(?:packages\/typescript-config|@stll\/typescript-config)\/[^/]+\.json$/u,
   bun: /(?:^|\/)bunfig\.toml$/u,
+  /** The root bunfig's `[test]` preload. */
+  bunPreload: /^scripts\/api-test-start-guard\.ts$/u,
 } as const;
 
 type ScriptTestSelection = {

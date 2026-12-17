@@ -5,6 +5,13 @@ import { Temporal } from "@stll/time";
 import { isApiDate } from "./api-date";
 
 export const CONTACT_BIRTH_YEAR_MIN = 1900;
+const MONTH_MAX = 12;
+const DAY_MAX = 31;
+export const CONTACT_BIRTH_DATE_DIGITS = {
+  year: String(CONTACT_BIRTH_YEAR_MIN).length,
+  month: String(MONTH_MAX).length,
+  day: String(DAY_MAX).length,
+} as const;
 
 // UTC+14 reaches each calendar date first, so a user's current date is never future.
 export const CONTACT_DATE_TIME_ZONE = "Pacific/Kiritimati";
@@ -18,13 +25,13 @@ const monthSchema = v.pipe(
   v.number(),
   v.integer(),
   v.minValue(1),
-  v.maxValue(12),
+  v.maxValue(MONTH_MAX),
 );
 const daySchema = v.pipe(
   v.number(),
   v.integer(),
   v.minValue(1),
-  v.maxValue(31),
+  v.maxValue(DAY_MAX),
 );
 
 const contactDateShapeSchema = v.variant("precision", [
@@ -62,7 +69,10 @@ export const isValidContactBirthDate = (
   if (!parts.every(Number.isInteger) || value.year < CONTACT_BIRTH_YEAR_MIN) {
     return false;
   }
-  if (value.precision !== "year" && (value.month < 1 || value.month > 12)) {
+  if (
+    value.precision !== "year" &&
+    (value.month < 1 || value.month > MONTH_MAX)
+  ) {
     return false;
   }
   if (

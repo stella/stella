@@ -337,6 +337,10 @@
       "disableTitle": "Izslēgt SharePoint un OneDrive?",
       "disabledToast": "SharePoint un OneDrive ir izslēgti jūsu organizācijai.",
       "enabledToast": "SharePoint un OneDrive ir ieslēgti jūsu organizācijai.",
+      "fileWrite": {
+        "description": "Dalībnieki var saglabāt dokumentus pakalpojumā SharePoint un OneDrive, un aktuālu uzturēto failu izmaiņas tiek saglabātas arī tur. Pēc tam katrs dalībnieks vienreiz atkārtoti pievieno savu Microsoft kontu.",
+        "title": "Atļaut saglabāšanu pakalpojumā SharePoint un OneDrive"
+      },
       "toggleLabel": "Atļaut SharePoint un OneDrive"
     },
     "askAdmin": "Jūsu organizācijai izslēgts. Lūdziet administratoram to ieslēgt.",
@@ -406,10 +410,13 @@
       },
       "open": "Atvērt pakalpojumā SharePoint vai OneDrive",
       "pulled": "No SharePoint vai OneDrive pievienota {versionNumber, number}. versija.",
+      "send": "Sūtīt uz SharePoint vai OneDrive",
+      "sent": "Pašreizējā versija saglabāta pakalpojumā SharePoint vai OneDrive.",
       "status": {
         "accessLost": "Microsoft konts, kas uztur šo dokumentu aktuālu, vairs nevar atvērt failu.",
         "inSync": "Sinhronizēts",
         "nobody": "Netiek pārbaudīts",
+        "notInSharepoint": "Pašreizējā versija vēl nav pakalpojumā SharePoint vai OneDrive.",
         "paused": "Pauzēts, līdz atkārtoti pievienosiet savu Microsoft kontu.",
         "pushBlocked": "Jaunākā versija netika saglabāta SharePoint, jo fails bija bloķēts vai SharePoint bija aizņemts. Tā tur jāsaglabā vēlreiz.",
         "pushRefused": "Fails SharePoint mainījās, un šeit esošā jaunākā versija, iespējams, netika tajā saglabāta. Pārbaudot izmaiņas, SharePoint fails tiek pievienots kā jaunākā versija.",
@@ -470,7 +477,11 @@
       "consent": "stella fonā ar jūsu Microsoft kontu nolasa failus, kas tiek uzturēti aktuāli, arī tad, kad neesat klāt.",
       "keepUpToDate": "Uzturēt aktuālu"
     },
-    "title": "SharePoint un OneDrive"
+    "title": "SharePoint un OneDrive",
+    "write": {
+      "allow": "Atļaut saglabāšanu",
+      "notGranted": "Jūsu izmaiņas netiek saglabātas pakalpojumā SharePoint vai OneDrive, kamēr to neatļausiet."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Tā saturs neatbilst parakstā norādītajai jaucējvērtībai.",

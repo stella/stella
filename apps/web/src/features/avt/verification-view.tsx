@@ -311,9 +311,9 @@ export const VerificationView = ({
       value: format.number(counts.total),
       filter: "all",
     },
-    ...STAT_STATES.map((state) => ({
+    ...STAT_STATES.map(({ state, chipKey }) => ({
       key: state,
-      label: t(STATE_META[state].chipKey),
+      label: t(chipKey),
       value: format.number(counts.byState[state]),
       filter: state,
       state,
@@ -565,19 +565,20 @@ const AttentionBar = ({
 };
 
 const STAT_STATES = [
-  "contradicted",
-  "tension",
-  "supported",
-  "recordconflict",
-  "nocover",
-  "notverifiable",
-] as const satisfies readonly ClaimState[];
+  STATE_META.contradicted,
+  STATE_META.tension,
+  STATE_META.supported,
+  STATE_META.recordconflict,
+  STATE_META.nocover,
+  STATE_META.notverifiable,
+] as const;
 
-true satisfies Exclude<ClaimState, (typeof STAT_STATES)[number]> extends never
+true satisfies Exclude<
+  ClaimState,
+  (typeof STAT_STATES)[number]["state"]
+> extends never
   ? true
   : never;
-
-const LEGEND_STATES = STAT_STATES;
 
 // The pane has no find bar: the reader draws no search marks.
 const NO_RANGES = {};
@@ -740,7 +741,7 @@ const ReadingDocument = ({
           ))
         )}
         <div className="flex flex-wrap gap-2 border-t pt-3">
-          {LEGEND_STATES.map((state) => (
+          {STAT_STATES.map(({ state }) => (
             <StateChip key={state} state={state} />
           ))}
         </div>

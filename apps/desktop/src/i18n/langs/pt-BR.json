@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Redige as descrições dos seus lançamentos de horas assim que você permitir.",
     "billingDraftsTitle": "Sugestões de stella IA",
     "billingDraftsUnavailable": "Não foi possível carregar as configurações das sugestões de stella IA agora.",
-    "billingDraftsWithdraw": "Retirar consentimento",
     "billingDraftsWithdrawPending": "stella IA está desativada neste computador. Sua retirada será enviada à stella assim que ela estiver acessível.",
     "briefTouches": "Casos acessados brevemente",
     "briefTouchesHint": "Casos registrados por menos de {duration} não são sugeridos. Adicione um somente se esse tempo foi de trabalho nele.",
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automático",
       "automaticDescription": "Usa o modelo rápido da sua organização.",
-      "chosenDescription": "Se este modelo levar mais do que alguns segundos, o texto é digitado sem revisão.",
+      "chosenDescription": "Se este modelo demorar demais, o texto é digitado sem revisão.",
       "title": "Modelo de IA",
       "withdrawn": "O modelo escolhido não está mais disponível, então a revisão usa o Automático."
     },

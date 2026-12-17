@@ -86,8 +86,10 @@ export const SkillAvailabilityField = ({
     }
   })();
 
+  // `contents`: the select sits in the parent's wrapping row beside the
+  // visibility select; the pickers and help below take the full width.
   return (
-    <div className="flex flex-col gap-2">
+    <div className="contents">
       <div className="flex items-center justify-end gap-2">
         <Label htmlFor="skill-availability" variant="muted">
           <span className="font-normal">{tSkills("availabilityLabel")}</span>
@@ -102,7 +104,7 @@ export const SkillAvailabilityField = ({
           }}
           value={availability}
         >
-          <SelectTrigger className="w-44" id="skill-availability">
+          <SelectTrigger className="w-52" id="skill-availability">
             <SelectValue>{optionLabel(availability)}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -115,16 +117,18 @@ export const SkillAvailabilityField = ({
         </Select>
       </div>
       {availability === "matter" && (
-        <MatterCombobox
-          activeOrganizationId={activeOrganizationId}
-          id="skill-availability-matter"
-          onChange={onMatterChange}
-          userId={userId}
-          value={matter}
-        />
+        <div className="w-full">
+          <MatterCombobox
+            activeOrganizationId={activeOrganizationId}
+            id="skill-availability-matter"
+            onChange={onMatterChange}
+            userId={userId}
+            value={matter}
+          />
+        </div>
       )}
       {availability === "client" && (
-        <div className="flex flex-col gap-2">
+        <div className="flex w-full flex-col gap-2">
           {client && (
             <SelectedClient
               clearLabel={t("workspaces.parties.removeClient")}
@@ -148,7 +152,9 @@ export const SkillAvailabilityField = ({
           />
         </div>
       )}
-      {help !== null && <p className="text-muted-foreground text-xs">{help}</p>}
+      {help !== null && (
+        <p className="text-muted-foreground w-full text-xs">{help}</p>
+      )}
     </div>
   );
 };

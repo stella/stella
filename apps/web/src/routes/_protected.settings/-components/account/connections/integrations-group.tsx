@@ -5,10 +5,11 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useLinkProps } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { BidiText } from "@stll/ui/bidi-text";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -17,35 +18,23 @@ import {
   DialogHeader,
   DialogPopup,
   DialogTitle,
-  DialogTrigger,
 } from "@stll/ui/dialog";
-import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { ChevronRightIcon } from "@stll/ui/icons";
+import { PlusIcon } from "@stll/ui/icons";
 import {
-  List,
-  ListEmpty,
-  ListGroup,
-  ListGroupAction,
-  ListGroupCount,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemStatus,
-  ListItemTitle,
-} from "@stll/ui/list";
+  ItemRow,
+  type RowAction,
+  RowsEmpty,
+  RowsSection,
+  type RowStatusTone,
+} from "@stll/ui/rows";
 
-import { CatalogueEntryIcon } from "@/components/catalogue/catalogue-entry-icon";
+import { getCatalogueIconImageSrc } from "@/components/catalogue/catalogue-entry-icon.logic";
 import { McpAuthorizationReview } from "@/components/mcp-authorization-review";
 import {
-  McpReconnectButton,
   useMcpConnectionOAuthRefresh,
+  useMcpReconnect,
 } from "@/components/mcp-reconnect-button";
+import { useProxiedIconSrc } from "@/components/proxied-icon";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
@@ -70,6 +59,11 @@ import {
   type McpConnectorsResponse,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+
+const useToolsLink = (search: { kind: "mcp" } | { slug: string }) => {
+  const { href, onClick } = useLinkProps({ to: "/knowledge/tools", search });
+  return { href: href ?? panic("Missing tools route"), onClick };
+};
 
 export type IntegrationsData = {
   /** Every integration the organization added. */
@@ -155,164 +149,168 @@ export const IntegrationsGroup = ({
     organizationSettings: ["update"],
   });
 
+  const link = useToolsLink({ kind: "mcp" });
   return (
-    <ListGroup aria-labelledby="connections-integrations">
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle id="connections-integrations">
-            {t("settings.connections.integrationsTitle")}
-            {installed.length > 0 && (
-              <ListGroupCount count={format.number(visible.length)} />
-            )}
-          </ListGroupTitle>
-          <ListGroupDescription>
-            {t("settings.connections.integrationsDescription")}
-          </ListGroupDescription>
-        </ListGroupHeading>
-        <ListGroupAction>
-          <Button
-            render={<Link search={{ kind: "mcp" }} to="/knowledge/tools" />}
-            size="xs"
-            variant="ghost"
-          >
-            {t("settings.connections.browseIntegrations")}
-            <DirectionalIcon icon={ChevronRightIcon} />
-          </Button>
-        </ListGroupAction>
-      </ListGroupHeader>
-      <List>
-        {visible.map((entry) => {
-          const connectorSlug = entry.installedConnectorSlug ?? entry.slug;
-          const connection = connectionBySlug.get(connectorSlug);
-          const canReconnect =
-            entry.authType !== "none" &&
-            (connection?.status === "needs_reauth" ||
-              connection?.status === "revoked");
-          const review = authorizationReviewBySlug.get(connectorSlug);
-          const canApprove =
-            canApproveIntegrationAuthorization(
-              canManageOrganizationSettings,
-              authorizationStatusBySlug.get(connectorSlug),
-            ) &&
-            review !== undefined &&
-            review !== null &&
-            review.issuer !== null;
-          const status = integrationStatus({
-            authType: entry.authType,
-            authorizationStatus: authorizationStatusBySlug.get(connectorSlug),
-            connection,
-          });
-          const media = (
-            <ListItemMedia>
-              <CatalogueEntryIcon
-                icon={entry.icon}
-                iconUrl={entry.iconUrl ?? null}
-                size={18}
-                slug={entry.slug}
-                tone="muted"
-              />
-            </ListItemMedia>
-          );
-          const description = entry.description.length > 0 && (
-            <ListItemDescription>{entry.description}</ListItemDescription>
-          );
-          const trailing = (
-            <>
-              {status && (
-                <ListItemStatus tone={status.tone}>
-                  {t(status.labelKey)}
-                </ListItemStatus>
-              )}
-              <DirectionalIcon
-                className="text-foreground-placeholder size-4"
-                icon={ChevronRightIcon}
-              />
-            </>
-          );
-          // With nothing to act on, the whole row is the link. With an
-          // action, the row is not a control: its title is the link and the
-          // actions sit beside it, never inside it.
-          if (!canApprove && !canReconnect) {
-            return (
-              <ListItem
-                key={entry.slug}
-                render={
-                  <Link search={{ slug: entry.slug }} to="/knowledge/tools" />
-                }
-              >
-                {media}
-                <ListItemContent>
-                  <ListItemTitle>
-                    <BidiText>{entry.displayName}</BidiText>
-                  </ListItemTitle>
-                  {description}
-                </ListItemContent>
-                <ListItemActions>{trailing}</ListItemActions>
-              </ListItem>
-            );
-          }
-          return (
-            <ListItem key={entry.slug}>
-              {media}
-              <ListItemContent>
-                <ListItemTitle>
-                  <Link search={{ slug: entry.slug }} to="/knowledge/tools">
-                    <BidiText>{entry.displayName}</BidiText>
-                  </Link>
-                </ListItemTitle>
-                {description}
-              </ListItemContent>
-              <ListItemActions>
-                {canReconnect && (
-                  <McpReconnectButton
-                    oauthRefresh="owner"
-                    authType={
-                      entry.authType === "oauth" ? "oauth2" : entry.authType
-                    }
-                    slug={connectorSlug}
-                  />
-                )}
-                {canApprove && review.issuer !== null && (
-                  <ApproveAuthorizationButton
-                    connectorSlug={connectorSlug}
-                    issuer={review.issuer}
-                    endpointOrigins={review.endpointOrigins}
-                  />
-                )}
-                {trailing}
-              </ListItemActions>
-            </ListItem>
-          );
-        })}
-        {installed.length === 0 && (
-          <ListEmpty>
-            <Link
-              className="text-foreground underline-offset-4 hover:underline"
-              search={{ kind: "mcp" }}
-              to="/knowledge/tools"
-            >
-              {t("settings.connections.integrationsEmpty")}
-            </Link>
-          </ListEmpty>
-        )}
-      </List>
-    </ListGroup>
+    <RowsSection
+      title={t("settings.connections.integrationsTitle")}
+      description={t("settings.connections.integrationsDescription")}
+      count={installed.length > 0 ? format.number(visible.length) : undefined}
+      action={{
+        kind: "link",
+        ...link,
+        icon: PlusIcon,
+        label: t("settings.connections.browseIntegrations"),
+      }}
+    >
+      {visible.map((entry) => {
+        const connectorSlug = entry.installedConnectorSlug ?? entry.slug;
+        const authorizationStatus =
+          authorizationStatusBySlug.get(connectorSlug);
+        const review = authorizationReviewBySlug.get(connectorSlug);
+        const approval =
+          canApproveIntegrationAuthorization(
+            canManageOrganizationSettings,
+            authorizationStatus,
+          ) &&
+          review !== undefined &&
+          review !== null &&
+          review.issuer !== null
+            ? { ...review, issuer: review.issuer }
+            : undefined;
+        return (
+          <IntegrationRow
+            key={connectorSlug}
+            entry={entry}
+            connectorSlug={connectorSlug}
+            connection={connectionBySlug.get(connectorSlug)}
+            authorizationStatus={authorizationStatus}
+            approval={approval}
+          />
+        );
+      })}
+      {installed.length === 0 && (
+        <RowsEmpty
+          message={t("settings.connections.integrationsEmpty")}
+          link={link}
+        />
+      )}
+    </RowsSection>
   );
 };
 
-const ApproveAuthorizationButton = ({
+const STATUS_TONES = {
+  neutral: "inactive",
+  success: "ok",
+  warning: "attention",
+} as const satisfies Record<
+  NonNullable<ReturnType<typeof integrationStatus>>["tone"],
+  RowStatusTone
+>;
+
+type AuthorizationApproval = NonNullable<
+  McpConnectorsResponse["connectors"][number]["authorizationReview"]
+> & { issuer: string };
+
+type IntegrationRowProps = {
+  entry: CatalogueMcp;
+  connectorSlug: string;
+  connection: IntegrationConnection | undefined;
+  authorizationStatus: IntegrationAuthorizationStatus | undefined;
+  approval: AuthorizationApproval | undefined;
+};
+
+const IntegrationRow = ({
+  entry,
+  connectorSlug,
+  connection,
+  authorizationStatus,
+  approval,
+}: IntegrationRowProps) => {
+  const t = useTranslations();
+  const link = useToolsLink({ slug: entry.slug });
+  const reconnectLink = useToolsLink({ slug: connectorSlug });
+  const [open, setOpen] = useState(false);
+  const proxied = useProxiedIconSrc(entry.iconUrl);
+  const src = getCatalogueIconImageSrc(entry.icon) ?? proxied;
+  const reconnect = useMcpReconnect(connectorSlug);
+  const status = integrationStatus({
+    authType: entry.authType,
+    authorizationStatus,
+    connection,
+  });
+  const displayName = stripDirectionalControls(entry.displayName);
+  const canReconnect =
+    entry.authType !== "none" &&
+    (connection?.status === "needs_reauth" || connection?.status === "revoked");
+  const reconnectAction =
+    entry.authType === "oauth"
+      ? ({
+          kind: "button",
+          label: t("common.reconnect"),
+          pending: reconnect.isPending,
+          onPress: () => reconnect.mutate(),
+        } as const satisfies RowAction)
+      : ({
+          kind: "link",
+          label: t("common.reconnect"),
+          ...reconnectLink,
+        } as const satisfies RowAction);
+  const approveAction = {
+    kind: "button",
+    label: t("common.approve"),
+    onPress: () => setOpen(true),
+  } as const satisfies RowAction;
+
+  const approvalActions =
+    approval === undefined ? undefined : ([approveAction] as const);
+  const reconnectActions =
+    approval === undefined
+      ? ([reconnectAction] as const)
+      : ([reconnectAction, approveAction] as const);
+  return (
+    <>
+      <ItemRow
+        title={displayName}
+        link={link}
+        media={
+          src === undefined
+            ? { type: "avatar", name: displayName }
+            : { type: "image", src, alt: "" }
+        }
+        description={entry.description || undefined}
+        status={
+          status === null
+            ? undefined
+            : { tone: STATUS_TONES[status.tone], label: t(status.labelKey) }
+        }
+        actions={canReconnect ? reconnectActions : approvalActions}
+      />
+      {approval !== undefined && (
+        <ApproveAuthorizationDialog
+          connectorSlug={connectorSlug}
+          {...approval}
+          open={open}
+          setOpen={setOpen}
+        />
+      )}
+    </>
+  );
+};
+
+const ApproveAuthorizationDialog = ({
   connectorSlug,
   issuer,
   endpointOrigins,
-}: {
+  open,
+  setOpen,
+}: AuthorizationApproval & {
   connectorSlug: string;
-  issuer: string;
-  endpointOrigins: string[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const approve = useMutation({
     mutationFn: async () => {
@@ -349,9 +347,6 @@ const ApproveAuthorizationButton = ({
   });
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="xs" variant="outline" />}>
-        {t("common.approve")}
-      </DialogTrigger>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{t("common.approve")}</DialogTitle>

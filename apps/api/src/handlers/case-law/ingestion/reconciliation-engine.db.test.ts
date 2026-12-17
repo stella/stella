@@ -177,11 +177,9 @@ afterAll(async () => {
   await client.close();
 });
 
-/**
- * Slices are the real thing: UTC days, keyed off the clock the engine reads,
- * so the staleness arithmetic under test is the production arithmetic.
- */
-const NOW = new Date();
+// Keep ordinary hold backoffs on the staged UTC day. Rollover cases
+// advance their own clock across midnight explicitly.
+const NOW = new Date("2026-12-16T12:00:00.000Z");
 const day = (offset: number): string =>
   toUtcDateString(addUtcDays(NOW, offset));
 const stepDay = (slice: string, offset: number): string =>
@@ -264,7 +262,7 @@ const stubReconciliation: SourceReconciliation = {
   sliceOf: toUtcDateString,
   nextSlice: (slice) => {
     const next = stepDay(slice, 1);
-    return next > toUtcDateString(new Date()) ? null : next;
+    return next > day(0) ? null : next;
   },
   previousSlice: (slice) => {
     const previous = stepDay(slice, -1);
@@ -659,8 +657,11 @@ test.each(["stable", "changed"] as const)(
     const elapsedPerPageMs = 4 * 60_000;
     let clockMs = NOW.getTime();
     const now = () => new Date(clockMs);
+    // PostgreSQL compares lease expiry with now(). Advance from the live
+    // lease epoch by the same elapsed time as the simulated listing.
+    const leaseStart = Temporal.Now.instant();
     spyOn(Temporal.Now, "instant").mockImplementation(() =>
-      Temporal.Instant.fromEpochMilliseconds(clockMs),
+      leaseStart.add({ milliseconds: clockMs - NOW.getTime() }),
     );
     await seedSlice({
       sourceId,
@@ -935,7 +936,8 @@ const runUnit = async (
 ) => await runUnitWith({ sourceId, reconciliation });
 
 test("the HUDOC crawl observes a reconciliation refusal hold before contacting the publisher", async () => {
-  const heldUntilMs = NOW.getTime() + DAY_IN_MS;
+  // The crawl checks the live clock, independent of the reconciliation slice date.
+  const heldUntilMs = Temporal.Now.instant().epochMilliseconds + DAY_IN_MS;
   const sourceId = await seedSource({
     reconciliationPublisherRefusedUntil: heldUntilMs,
   });

@@ -51,6 +51,8 @@ test.each(["current", "superseded", "unassigned"] as const)(
     const source = {
       status: "active",
       versionCurrent: state === "current",
+      generation: Bun.randomUUIDv7(),
+      zipPage: "ibm852",
     } as const;
     const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];
     const tx = transactionDouble({

@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Navrhne popisy časových záznamov, keď to povolíte.",
     "billingDraftsTitle": "Návrhy stella AI",
     "billingDraftsUnavailable": "Nastavenia návrhov stella AI sa teraz nepodarilo načítať.",
-    "billingDraftsWithdraw": "Odvolať súhlas",
     "billingDraftsWithdrawPending": "stella AI je na tomto počítači vypnutá. Odvolanie sa aplikácii stella odošle, hneď ako bude dostupná.",
     "briefTouches": "Krátke nahliadnutia",
     "briefTouchesHint": "Spisy zaznamenané kratšie ako {duration} sa nenavrhujú. Pridajte spis, len ak ste na ňom v tom čase pracovali.",
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automaticky",
       "automaticDescription": "Použije rýchly model vašej organizácie.",
-      "chosenDescription": "Keď tento model potrebuje viac ako pár sekúnd, text sa napíše bez úpravy.",
+      "chosenDescription": "Keď to tomuto modelu trvá príliš dlho, text sa napíše bez úpravy.",
       "title": "Model AI",
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
     },

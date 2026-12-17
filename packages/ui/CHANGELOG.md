@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.118.0
+
+### Minor Changes
+
+- [#11180](https://github.com/stella/stella/pull/11180) [`578826e`](https://github.com/stella/stella/commit/578826ede799caf9fe7d420ac792a0b20c888996) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/ui/rows`: grouped item rows with media, a trailing value and actions, sections with a count and a header action, an inline panel and an empty state. Export `AppWindowIcon`.
+
 ## 0.117.1
 
 ### Patch Changes

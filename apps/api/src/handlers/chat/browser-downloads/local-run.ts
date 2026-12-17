@@ -13,8 +13,8 @@ import {
   verifyRunCallerWith,
 } from "@/api/handlers/chat/run-outputs/upload";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
+import type { VerifyBearerToken } from "@/api/lib/auth/oauth-token-verification";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { VerifyBearerToken } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
 import {
   hasEffectiveAuthority,

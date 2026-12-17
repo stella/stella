@@ -2,11 +2,8 @@ import { Result } from "better-result";
 import {
   afterAll,
   beforeAll,
-  beforeEach,
   describe,
   expect,
-  type Mock,
-  mock,
   setDefaultTimeout,
   test,
 } from "bun:test";
@@ -22,12 +19,10 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { apiKeysRoute } from "@/api/handlers/api-keys/routes";
 import { desktopRegistryRoute } from "@/api/handlers/desktop-registry/routes";
 import { getAuth } from "@/api/lib/auth";
-import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { authorizeDesktopRegistry } from "@/api/lib/business-registries/desktop/auth";
 import { resolveMachineApiKeySession } from "@/api/mcp/api-key-auth";
 import { authenticateMcpRequest } from "@/api/mcp/auth";
 import { resolveMcpSessionContext } from "@/api/mcp/context";
-import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { createDesktopDeviceSigner } from "@/api/tests/helpers/desktop-device-proof";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -46,10 +41,6 @@ import type {
   RegisteredOAuthClient,
 } from "@/api/tests/helpers/oauth-grant";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-
-const testFetchState = createTestFetch();
 
 const routeServer = serveRoutesForTest([
   ...apiKeysRoute,
@@ -57,7 +48,6 @@ const routeServer = serveRoutesForTest([
 ]);
 afterAll(async () => {
   await routeServer.stop();
-  testFetchState.restore();
   await releaseAgentAuthTestDb();
 });
 
@@ -68,28 +58,8 @@ afterAll(async () => {
 
 setDefaultTimeout(120_000);
 
-// The MCP verifier loads the signing keys over HTTP; serve that one address
-// from the real auth handler so the token path runs unchanged.
-const passThroughFetch = globalThis.fetch;
-let fetchSpy: Mock<typeof globalThis.fetch>;
-let serveJwks: typeof fetch;
-
 beforeAll(async () => {
   await initAgentAuthTestDb();
-  const jwksUrl = getAuthEndpointUrl("jwks");
-  serveJwks = Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request =
-        input instanceof Request
-          ? new Request(input, init)
-          : new Request(String(input), init);
-      if (request.url === jwksUrl) {
-        return await sendAuthRequest(getAuth(), request);
-      }
-      return await passThroughFetch(input, init);
-    },
-    { preconnect: passThroughFetch.preconnect },
-  );
 });
 
 const BASE = "http://localhost";
@@ -264,13 +234,6 @@ const opensMcpContext = async (accessToken: string): Promise<boolean> => {
   );
   return context.isOk();
 };
-
-beforeEach(() => {
-  fetchSpy = Object.assign(mock(serveJwks), {
-    preconnect: globalThis.fetch.preconnect,
-  });
-  testFetchState.set(asFetchMock(fetchSpy));
-});
 
 describe("organization member credential lifecycle", () => {
   test("removing a member ends every credential they hold in that organization, and re-inviting them restores none", async () => {

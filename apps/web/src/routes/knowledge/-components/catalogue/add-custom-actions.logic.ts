@@ -1,7 +1,4 @@
-/** Entries of the catalogue's "Add custom" menu, in display order. */
-const ADD_CUSTOM_ACTIONS = ["mcp", "skill-blueprint", "skill-import"] as const;
-
-type AddCustomAction = (typeof ADD_CUSTOM_ACTIONS)[number];
+import { keysOf } from "@/lib/arrays";
 
 type AddCustomPermissions = {
   /** Admin or owner: may add organization-wide connectors. */
@@ -17,7 +14,11 @@ const ADD_CUSTOM_ACTION_GATE = {
   mcp: "canManageCustomTools",
   "skill-blueprint": "canCreateSkills",
   "skill-import": "canCreateSkills",
-} as const satisfies Record<AddCustomAction, keyof AddCustomPermissions>;
+} as const satisfies Record<string, keyof AddCustomPermissions>;
+
+type AddCustomAction = keyof typeof ADD_CUSTOM_ACTION_GATE;
+
+const ADD_CUSTOM_ACTIONS = keysOf(ADD_CUSTOM_ACTION_GATE);
 
 export const addCustomActions = (
   permissions: AddCustomPermissions,

@@ -29,6 +29,7 @@
     "@stll/ui/matter-icon",
     "@stll/ui/orientation-gate-face",
     "@stll/ui/prose",
+    "@stll/ui/rows-shell",
     "@stll/ui/scroll-area",
     "@stll/ui/outcome-screen-face",
     "@stll/ui/separator",

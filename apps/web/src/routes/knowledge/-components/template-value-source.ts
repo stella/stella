@@ -1,4 +1,7 @@
-import type { ConditionNode } from "@stll/template-conditions";
+import type {
+  ConditionNode,
+  MarkerFieldValidation,
+} from "@stll/template-conditions";
 
 import type { TemplateDateFormat } from "@/components/templates/template-date-format";
 import type {
@@ -33,17 +36,7 @@ export type TemplateValueSource =
   | { type: "condition"; condition: string; conditionAst?: never }
   | { type: "condition"; condition?: never; conditionAst: ConditionNode };
 
-/** Field-level validation mirrored from the backend DOCX contract. */
-export type FieldValidation = {
-  required?: boolean | undefined;
-  minLength?: number | undefined;
-  maxLength?: number | undefined;
-  min?: number | undefined;
-  max?: number | undefined;
-  pattern?: string | undefined;
-  minItems?: number | undefined;
-  maxItems?: number | undefined;
-};
+export type FieldValidation = MarkerFieldValidation;
 
 export type TemplateEditableField = {
   path: string;

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
@@ -12,6 +13,7 @@ import {
   progressTailLines,
   runLintPass,
   tailwindEntryPoints,
+  withFileLintCache,
 } from "./generate-tailwind-classes";
 
 test("a lint pass's large report is read while the pass runs", async () => {
@@ -168,5 +170,44 @@ test("only workspaces the Tailwind rules lint wait for the Tailwind cache", asyn
     if (override !== undefined) {
       expect(override.dependsOn, name).toContain("tailwind-cache");
     }
+  }
+});
+
+test("cold file lint isolates one design system and cleans up even on failure", async () => {
+  const empty = await mkdtemp(path.join(tmpdir(), "cold-lint-"));
+  const env = { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: empty };
+  const files = ["apps/playground/src/App.tsx"];
+  let scratch: string | undefined;
+  try {
+    await withFileLintCache(["scripts/verify.ts"], env, (actual) =>
+      expect(actual).toBe(env),
+    );
+    const failure = new TypeError("lint failed");
+    const result = await rejectionOf(
+      withFileLintCache(files, env, async (actual) => {
+        scratch = actual["OXLINT_TAILWINDCSS_CACHE_DIR"];
+        if (!scratch) {
+          throw new TypeError("No scratch cache");
+        }
+        expect(actual["OXLINT_TAILWINDCSS_CACHE_READ_ONLY"]).toBe("1");
+        expect(
+          (await readdir(scratch)).filter((name) =>
+            /^[a-f0-9]{32}\.json$/u.test(name),
+          ),
+        ).toHaveLength(1);
+        await withFileLintCache(files, actual, (warm) =>
+          expect(warm).toBe(actual),
+        );
+        throw failure;
+      }),
+    );
+    expect(result).toBe(failure);
+    expect(await readdir(empty)).toEqual([]);
+    if (!scratch) {
+      throw new TypeError("Lint did not run");
+    }
+    expect(existsSync(scratch)).toBe(false);
+  } finally {
+    await rm(empty, { recursive: true, force: true });
   }
 });

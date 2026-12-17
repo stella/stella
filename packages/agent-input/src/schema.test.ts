@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  AGENT_INPUT_ABSENCE_KEY,
   AGENT_INPUT_NORMALIZATION_KEY,
   agentInputNormalizationMetadata,
   normalizeAgentInput,
@@ -116,12 +117,14 @@ describe("normalizeAgentInput", () => {
       issues: [
         {
           path: "amount",
+          reason: "ambiguous",
           received: '"1,234"',
           expected: "a number",
           hint: '"1,234" reads as 1234 with "," grouping the thousands, or as 1.234 with "," as the decimal mark. Send 1234 or 1.234 as a JSON number.',
         },
         {
           path: "due",
+          reason: "ambiguous",
           received: '"01/02/2026"',
           expected: "a calendar date",
           hint: 'That reads as 2026-02-01 with the day first, or 2026-01-02 with the month first. Send "2026-02-01" or "2026-01-02".',
@@ -326,7 +329,11 @@ describe("placeholders, lists and bounded values at the schema walk", () => {
     type: "object",
     properties: {
       query: { type: "string" },
-      source_id: { type: "string", format: "uuid" },
+      source_id: {
+        type: "string",
+        format: "uuid",
+        [AGENT_INPUT_ABSENCE_KEY]: "no_filter",
+      },
       decision_id: { type: "string", format: "uuid" },
       court: {
         type: "string",
@@ -336,11 +343,13 @@ describe("placeholders, lists and bounded values at the schema walk", () => {
         type: "string",
         format: "date",
         [AGENT_INPUT_NORMALIZATION_KEY]: { kind: "date", bound: "start" },
+        [AGENT_INPUT_ABSENCE_KEY]: "no_filter",
       },
       date_to: {
         type: "string",
         format: "date",
         [AGENT_INPUT_NORMALIZATION_KEY]: { kind: "date", bound: "end" },
+        [AGENT_INPUT_ABSENCE_KEY]: "no_filter",
       },
       limit: {
         type: "integer",

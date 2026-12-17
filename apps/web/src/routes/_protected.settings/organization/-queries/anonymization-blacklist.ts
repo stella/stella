@@ -9,13 +9,12 @@ type OrganizationAnonymizationBlacklistKey = {
 };
 
 export const organizationAnonymizationBlacklistKeys = {
-  all: ["organization-settings", "anonymization-blacklist"] as const,
-  byOrganization: ({
-    organizationId,
-  }: OrganizationAnonymizationBlacklistKey) => [
-    ...organizationAnonymizationBlacklistKeys.all,
-    organizationId,
-  ],
+  byOrganization: ({ organizationId }: OrganizationAnonymizationBlacklistKey) =>
+    [
+      "organization-settings",
+      "anonymization-blacklist",
+      organizationId,
+    ] as const,
 };
 
 type OrganizationAnonymizationBlacklistOptionsInput =

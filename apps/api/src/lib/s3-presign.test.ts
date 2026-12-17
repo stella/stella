@@ -22,6 +22,7 @@ import { envBase } from "@/api/env-base";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { getS3 } from "@/api/lib/s3";
 import {
+  assignedSourceReader,
   copyObject,
   createTenantS3RequestSignal,
   getScopedAwsS3ClientForTesting,
@@ -848,6 +849,73 @@ describe("scoped object operations over the S3 wire protocol", () => {
 
   afterEach(() => {
     fake.stop();
+  });
+
+  test("assigned reads support buffered and streaming consumers", async () => {
+    const key = "org_1/ws_1/file.txt";
+    const grant = {
+      key,
+      query: "?X-Amz-Signature=fixture",
+      expiresAt: Temporal.Now.instant().epochMilliseconds + 120_000,
+    };
+    const scope = {
+      organizationId: "org_1",
+      workspaceId: "ws_1",
+      assignedRead: assignedSourceReader(grant),
+    };
+    const request = { key, scope, signal: new AbortController().signal };
+    fake.put(envBase.S3_BUCKET, key, HELLO_BYTES);
+    expect(JSON.stringify(scope)).not.toContain("Signature");
+    expect(new Uint8Array(await readTenantS3ArrayBuffer(request))).toEqual(
+      HELLO_BYTES,
+    );
+    const streamed = await openTenantS3ObjectStream(request);
+    const chunks: number[] = [];
+    for await (const chunk of streamed.chunks) {
+      chunks.push(...chunk);
+    }
+    expect(chunks).toEqual([...HELLO_BYTES]);
+    expect(
+      await rejectionOf(readTenantS3ArrayBuffer({ ...request, maxBytes: 1 })),
+    ).toMatchObject({ maxBytes: 1 });
+    expect(fake.requests.map((r) => r.key)).toEqual([key, key, key]);
+  });
+
+  test("assignment checks happen before the storage request", async () => {
+    const key = "org_1/ws_1/file.txt";
+    const grant = {
+      key,
+      query: "?X-Amz-Signature=fixture",
+      expiresAt: Temporal.Now.instant().epochMilliseconds + 120_000,
+    };
+    const scope = {
+      organizationId: "org_1",
+      workspaceId: "ws_1",
+      assignedRead: assignedSourceReader(grant),
+    };
+    const signal = new AbortController().signal;
+    expect(
+      await rejectionOf(
+        readTenantS3ArrayBuffer({
+          key: "org_1/ws_1/another.txt",
+          scope,
+          signal,
+        }),
+      ),
+    ).toMatchObject({ message: "Assigned document unavailable" });
+    expect(
+      await rejectionOf(
+        openTenantS3ObjectStream({
+          key,
+          scope: {
+            ...scope,
+            assignedRead: assignedSourceReader({ ...grant, expiresAt: 0 }),
+          },
+          signal,
+        }),
+      ),
+    ).toMatchObject({ message: "Assigned document unavailable" });
+    expect(fake.requests).toHaveLength(0);
   });
 
   test("sizes a tenant object without reading its body, then reads it", async () => {

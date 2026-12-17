@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -10,6 +10,7 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
   SYSTEM_ACTOR_PATTERN,
+  SYSTEM_AUDIT_CHANGED_IDS_MAX,
   SYSTEM_RUN_ACTOR_COUNTS,
   TENANT_SYSTEM_ACTOR,
 } from "./actors";
@@ -96,6 +97,57 @@ test.each([
       counts: asTestRaw<{ sweptUploads: number }>(counts),
     }),
   ).toThrow("system:file-comparison-sweep counts");
+});
+
+describe("a run whose actor names the records it changed", () => {
+  const changedIds = [
+    toSafeId<"legislationDocument">("0192f1d2-0000-7000-8000-000000000002"),
+    toSafeId<"legislationDocument">("0192f1d2-0000-7000-8000-000000000003"),
+  ];
+  const event = { subject: RUN_ID, counts: { closedVersions: 2 }, changedIds };
+
+  test("records them on its one row", async () => {
+    const { db, inserts } = recordingDb();
+    await recordSystemAudit(db, "system:legislation-window-close", event);
+    expect(inserts.map(({ row }) => row)).toEqual([
+      {
+        id: expect.any(String),
+        actor: "system:legislation-window-close",
+        ...event,
+      },
+    ]);
+  });
+
+  test("binds them as one scalar on a statement-only connection", async () => {
+    const statements: SQL[] = [];
+    await recordSystemAudit(
+      {
+        execute: async (query: SQL) => {
+          statements.push(query);
+        },
+      },
+      "system:legislation-window-close",
+      event,
+    );
+    const { sql, params } = new PgDialect().sqlToQuery(
+      statements.at(0) ?? panic("No audit statement"),
+    );
+    expect(sql).toContain('"counts", "changed_ids")');
+    expect(params.at(-1)).toBe(JSON.stringify(changedIds));
+  });
+
+  test("is refused past the cap before anything is written", () => {
+    const [id = panic("expected an id")] = changedIds;
+    expect(() =>
+      systemAuditRow("system:legislation-window-close", {
+        ...event,
+        changedIds: Array.from(
+          { length: SYSTEM_AUDIT_CHANGED_IDS_MAX + 1 },
+          () => id,
+        ),
+      }),
+    ).toThrow("changed records");
+  });
 });
 
 test("every system actor id has the shape the database accepts", () => {

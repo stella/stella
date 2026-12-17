@@ -8,6 +8,12 @@ import type { MemoryScope, MemoryStatus } from "@/lib/memory-api";
 
 export type { MemoryListItem, MemoryScope } from "@/lib/memory-api";
 
+/** Both independent cursors are visible on the first paint. */
+export const INITIAL_MEMORY_STATUSES = {
+  suggestions: "suggested",
+  list: "active",
+} as const;
+
 const MEMORIES_PAGE_SIZE = 50;
 const INITIAL_PAGE_CURSOR = "";
 

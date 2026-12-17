@@ -469,10 +469,10 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/api/src/mcp/auth.ts",
+    path: "apps/api/src/lib/auth/oauth-token-verification.ts",
     class: "vendor-sdk",
     reason:
-      "Verifies MCP resource access tokens through the OAuth provider client.",
+      "Verifies OAuth resource access tokens through the OAuth provider client.",
     transports: ["module:@better-auth/oauth-provider/resource-client"],
   },
   {

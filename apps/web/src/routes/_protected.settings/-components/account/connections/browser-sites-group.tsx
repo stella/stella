@@ -5,26 +5,14 @@ import { useTranslations } from "use-intl";
 
 import { browserSiteGrantHost } from "@stll/api-contract/browser-site-grants";
 import type { BrowserSiteNoteKind } from "@stll/api-contract/browser-site-notes";
-import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
-import { GlobeIcon, StickyNoteIcon, XIcon } from "@stll/ui/icons";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
+import { GlobeIcon, StickyNoteIcon } from "@stll/ui/icons";
 import {
-  List,
-  ListGroup,
-  ListGroupCount,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemStatus,
-  ListItemTitle,
-} from "@stll/ui/list";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+  ItemRow,
+  type RowAction,
+  RowsSection,
+  type RowStatusTone,
+} from "@stll/ui/rows";
 
 import {
   type BrowserSiteGrant,
@@ -114,24 +102,15 @@ export const BrowserSitesGroup = ({
   }
 
   return (
-    <ListGroup aria-labelledby="connections-browser-sites">
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle id="connections-browser-sites">
-            {t("settings.connections.browserSitesTitle")}
-            <ListGroupCount count={format.number(sites.length)} />
-          </ListGroupTitle>
-          <ListGroupDescription>
-            {t("settings.connections.browserSitesDescription")}
-          </ListGroupDescription>
-        </ListGroupHeading>
-      </ListGroupHeader>
-      <List>
-        {sites.map((site) => (
-          <BrowserSiteRow key={site.origin} site={site} />
-        ))}
-      </List>
-    </ListGroup>
+    <RowsSection
+      title={t("settings.connections.browserSitesTitle")}
+      description={t("settings.connections.browserSitesDescription")}
+      count={format.number(sites.length)}
+    >
+      {sites.map((site) => (
+        <BrowserSiteRow key={site.origin} site={site} />
+      ))}
+    </RowsSection>
   );
 };
 
@@ -142,13 +121,10 @@ const NOTE_KIND_LABEL_KEYS = {
 } as const satisfies Record<BrowserSiteNoteKind, TranslationKey>;
 
 const NOTE_KIND_TONES = {
-  works: "success",
-  failed: "warning",
-  fixed: "neutral",
-} as const satisfies Record<
-  BrowserSiteNoteKind,
-  "success" | "warning" | "neutral"
->;
+  works: "ok",
+  failed: "attention",
+  fixed: "inactive",
+} as const satisfies Record<BrowserSiteNoteKind, RowStatusTone>;
 
 const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
   const t = useTranslations();
@@ -187,99 +163,81 @@ const BrowserSiteRow = ({ site }: { site: BrowserSite }) => {
     }
   };
   const hasNotes = site.notes.length > 0;
-  const pending = remove.isPending || removeNotes.isPending;
+  const deleteNotes = () => removeNotes.mutate(site.origin);
+  const removeLabel = t(
+    site.grant === null
+      ? "settings.connections.browserSiteDeleteNotesFor"
+      : "settings.connections.browserSiteRemove",
+    { site: host },
+  );
+  const removeAction =
+    site.grant !== null && hasNotes
+      ? ({
+          kind: "menu",
+          label: t("common.remove"),
+          ariaLabel: removeLabel,
+          items: [
+            {
+              label: t("settings.connections.browserSiteRemoveApproval"),
+              onSelect: removeApproval,
+            },
+            {
+              label: t("settings.connections.browserSiteDeleteNotes"),
+              onSelect: deleteNotes,
+            },
+            {
+              label: t(
+                "settings.connections.browserSiteRemoveApprovalAndNotes",
+              ),
+              onSelect: () => {
+                removeApproval();
+                deleteNotes();
+              },
+            },
+          ],
+        } as const satisfies RowAction)
+      : ({
+          kind: "button",
+          label: t("common.remove"),
+          ariaLabel: removeLabel,
+          onPress: site.grant === null ? deleteNotes : removeApproval,
+        } as const satisfies RowAction);
 
   return (
     <>
-      <ListItem>
-        <ListItemMedia>
-          <GlobeIcon />
-        </ListItemMedia>
-        <ListItemContent>
-          <ListItemTitle>
-            <BidiText>{host}</BidiText>
-          </ListItemTitle>
-          <ListItemDescription>
-            <bdi>{site.origin}</bdi>
-          </ListItemDescription>
-        </ListItemContent>
-        <ListItemActions>
-          {site.grant !== null && (
-            <ListItemStatus tone="success">
-              {t("settings.connections.browserSiteAllowed")}
-            </ListItemStatus>
-          )}
-          {hasNotes && (
-            <Button
-              aria-expanded={notesOpen}
-              onClick={() => {
-                setNotesOpen((open) => !open);
-              }}
-              size="xs"
-              variant="ghost"
-            >
-              {t("settings.connections.browserSiteNotesCount", {
-                count: format.number(site.notes.length),
-              })}
-            </Button>
-          )}
-          {site.grant !== null && hasNotes ? (
-            <Menu>
-              <MenuTrigger
-                aria-label={t("settings.connections.browserSiteRemove", {
-                  site: host,
-                })}
-                render={
-                  <Button loading={pending} size="xs" variant="outline" />
-                }
-              >
-                {t("common.remove")}
-              </MenuTrigger>
-              <MenuPopup>
-                <MenuItem onClick={removeApproval}>
-                  {t("settings.connections.browserSiteRemoveApproval")}
-                </MenuItem>
-                <MenuItem
-                  onClick={() => {
-                    removeNotes.mutate(site.origin);
-                  }}
-                >
-                  {t("settings.connections.browserSiteDeleteNotes")}
-                </MenuItem>
-                <MenuItem
-                  onClick={() => {
-                    removeApproval();
-                    removeNotes.mutate(site.origin);
-                  }}
-                >
-                  {t("settings.connections.browserSiteRemoveApprovalAndNotes")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          ) : (
-            <Button
-              aria-label={t(
-                site.grant === null
-                  ? "settings.connections.browserSiteDeleteNotesFor"
-                  : "settings.connections.browserSiteRemove",
-                { site: host },
-              )}
-              loading={pending}
-              onClick={() => {
-                if (site.grant === null) {
-                  removeNotes.mutate(site.origin);
-                } else {
-                  removeApproval();
-                }
-              }}
-              size="xs"
-              variant="outline"
-            >
-              {t("common.remove")}
-            </Button>
-          )}
-        </ListItemActions>
-      </ListItem>
+      <ItemRow
+        media={{ type: "icon", icon: GlobeIcon }}
+        title={stripDirectionalControls(host)}
+        description={site.origin}
+        status={
+          site.grant === null
+            ? undefined
+            : {
+                tone: "ok",
+                label: t("settings.connections.browserSiteAllowed"),
+              }
+        }
+        state={
+          remove.isPending || removeNotes.isPending
+            ? { type: "pending" }
+            : undefined
+        }
+        actions={
+          hasNotes
+            ? [
+                {
+                  kind: "button",
+                  expanded: notesOpen,
+                  label: t("settings.connections.browserSiteNotesCount", {
+                    count: format.number(site.notes.length),
+                  }),
+                  onPress: () => setNotesOpen((open) => !open),
+                },
+                removeAction,
+              ]
+            : [removeAction]
+        }
+      />
       {/* The notes follow their website's row in the same list, so they
           keep its row anatomy; closed, they leave the page. */}
       {hasNotes &&
@@ -313,36 +271,25 @@ const BrowserSiteNoteRow = ({
   });
 
   return (
-    <ListItem>
-      <ListItemMedia>
-        <StickyNoteIcon />
-      </ListItemMedia>
-      <ListItemContent>
-        <ListItemTitle>
-          <BidiText>{note.step}</BidiText>
-        </ListItemTitle>
-        <ListItemDescription variant="paragraph">
-          <BidiText>{note.text}</BidiText>
-        </ListItemDescription>
-      </ListItemContent>
-      <ListItemActions>
-        <ListItemStatus tone={NOTE_KIND_TONES[note.kind]}>
-          {t(NOTE_KIND_LABEL_KEYS[note.kind])}
-        </ListItemStatus>
-        <Button
-          aria-label={t("settings.connections.browserSiteDeleteNote", {
+    <ItemRow
+      media={{ type: "icon", icon: StickyNoteIcon }}
+      title={stripDirectionalControls(note.step)}
+      description={stripDirectionalControls(note.text)}
+      status={{
+        tone: NOTE_KIND_TONES[note.kind],
+        label: t(NOTE_KIND_LABEL_KEYS[note.kind]),
+      }}
+      actions={[
+        {
+          kind: "button",
+          label: t("common.remove"),
+          ariaLabel: t("settings.connections.browserSiteDeleteNote", {
             step: `${host}: ${note.step}`,
-          })}
-          loading={remove.isPending}
-          onClick={() => {
-            remove.mutate(note.id);
-          }}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <XIcon />
-        </Button>
-      </ListItemActions>
-    </ListItem>
+          }),
+          pending: remove.isPending,
+          onPress: () => remove.mutate(note.id),
+        },
+      ]}
+    />
   );
 };

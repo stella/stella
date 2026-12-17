@@ -1,6 +1,4 @@
 import { useState } from "react";
-import type { PropsWithChildren } from "react";
-import { useFormStatus } from "react-dom";
 
 import {
   useMutation,
@@ -8,9 +6,10 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Button } from "@stll/ui/button";
 import {
   DestructiveActionConfirmation,
@@ -26,17 +25,10 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Loader } from "@stll/ui/loader";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "@stll/ui/select";
+import { ActionRow, SelectRow, TextFieldRow } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
 import { setLang } from "@/i18n/client-document-locale";
@@ -53,7 +45,6 @@ import { hideSessionDocument } from "@/lib/account/session-document";
 import { signalSessionChange } from "@/lib/account/session-signal";
 import { createUserUpdateMutation } from "@/lib/account/update-user";
 import { forgetUserStorage } from "@/lib/account/user-scoped-storage";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { sessionOptions } from "@/lib/auth-queries";
@@ -61,7 +52,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
@@ -69,15 +60,12 @@ import { TimeZonePicker } from "@/lib/time-zone-picker";
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import {
   LOCALE_PREFERENCE_LABELS,
-  PreferenceRow,
-  PROFILE_NAME_FIELD_CLASS,
-  PROFILE_SHORTCUT_FIELD_CLASS,
+  PROFILE_FIELDS,
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
-import { FormField } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 import {
   accountDeletionLeavesTasksUnassigned,
@@ -89,14 +77,92 @@ export function ProfilePage() {
   const { data: session } = useSuspenseQuery(sessionOptions);
   const user = session?.user;
 
+  return <ProfilePageBody key={user?.id} />;
+}
+
+/** One profile field; the page reads the session once and hands each its value. */
+function ProfileField({
+  name,
+  savedValue,
+}: {
+  name: keyof typeof PROFILE_FIELDS;
+  savedValue: string;
+}) {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const user = useAuthenticatedUser();
+  const field = PROFILE_FIELDS[name];
+  // Each field sends its own save at once: a save writes only its field, and
+  // nothing waits behind another save while the signed-in account can change.
+  const saveField = createUserUpdateMutation({
+    queryClient,
+    owner: { userId: user.id, organizationId: user.activeOrganizationId },
+    input: (value: string) => ({ [name]: value }),
+  });
+  const update = useMutation({
+    mutationFn: saveField,
+    onSuccess: async (_data, value) => {
+      // The confirmed value stands even if the session read below fails.
+      queryClient.setQueryData(sessionOptions.queryKey, (current) =>
+        current?.user.id === user.id
+          ? { ...current, user: { ...current.user, [name]: value } }
+          : current,
+      );
+      await queryClient.invalidateQueries({
+        queryKey: sessionOptions.queryKey,
+      });
+    },
+    onError: (error) => notifyUserError(error, t("errors.actionFailed")),
+  });
+  const placeholder = {
+    name: undefined,
+    preferredName: t("settings.account.preferredNamePlaceholder"),
+    wordEditShortcut: t("settings.account.wordEditShortcutPlaceholder"),
+  }[name];
+  const fieldState = () => {
+    switch (update.status) {
+      case "idle":
+        return { type: "ready" } as const;
+      case "pending":
+        return {
+          type: "pending",
+          value: update.variables,
+          label: t("common.saving"),
+        } as const;
+      case "error":
+        return {
+          type: "error",
+          value: update.variables,
+          onEdit: update.reset,
+          message: t("errors.actionFailed"),
+        } as const;
+      case "success":
+        return {
+          type: "saved",
+          label:
+            name === "name"
+              ? t("settings.account.displayNameSaved")
+              : t("settings.account.wordEditIdentitySaved"),
+        } as const;
+      default:
+        update satisfies never;
+        return panic("Unknown profile field save status");
+    }
+  };
   return (
-    <ProfilePageBody
-      key={[
-        user?.id ?? "anonymous",
-        user?.name ?? "",
-        user?.preferredName ?? "",
-        user?.wordEditShortcut ?? "",
-      ].join(":")}
+    <TextFieldRow
+      controlId={field.controlId}
+      title={t(field.title)}
+      description={t(field.description)}
+      value={savedValue}
+      maxLength={name === "wordEditShortcut" ? 16 : 120}
+      dir={name === "wordEditShortcut" ? "ltr" : "auto"}
+      placeholder={placeholder}
+      requiredMessage={
+        name === "name" ? t("settings.account.displayNameRequired") : undefined
+      }
+      state={fieldState()}
+      onSave={(value) => update.mutate(value)}
     />
   );
 }
@@ -119,16 +185,6 @@ function ProfilePageBody() {
       }),
     ),
   );
-  const [displayName, setDisplayName] = useState(
-    () => session?.user.name ?? "",
-  );
-  const [preferredName, setPreferredName] = useState(
-    () => session?.user.preferredName ?? "",
-  );
-  const [wordEditShortcut, setWordEditShortcut] = useState(
-    () => session?.user.wordEditShortcut ?? "",
-  );
-
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [otpError, setOtpError] = useState<string | null>(null);
@@ -232,55 +288,6 @@ function ProfilePageBody() {
     },
   });
 
-  const updateDisplayName = useMutation({
-    mutationFn: createUserUpdateMutation({
-      queryClient,
-      owner: {
-        userId: authenticatedUser.id,
-        organizationId: authenticatedUser.activeOrganizationId,
-      },
-      input: () => ({ name: displayName.trim() }),
-    }),
-    onSuccess: async () => {
-      stellaToast.add({
-        title: t("settings.account.displayNameSaved"),
-        type: "success",
-      });
-      await queryClient.invalidateQueries({
-        queryKey: sessionOptions.queryKey,
-      });
-    },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
-  });
-
-  const updateWordEditIdentity = useMutation({
-    mutationFn: createUserUpdateMutation({
-      queryClient,
-      owner: {
-        userId: authenticatedUser.id,
-        organizationId: authenticatedUser.activeOrganizationId,
-      },
-      input: () => ({
-        preferredName: preferredName.trim(),
-        wordEditShortcut: wordEditShortcut.trim(),
-      }),
-    }),
-    onSuccess: async () => {
-      stellaToast.add({
-        title: t("settings.account.wordEditIdentitySaved"),
-        type: "success",
-      });
-      await queryClient.invalidateQueries({
-        queryKey: sessionOptions.queryKey,
-      });
-    },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
-    },
-  });
-
   const activeTasks = pendingTasksData ? pendingTasksData.tasks : [];
   const activeTaskMembers = pendingTasksData ? pendingTasksData.members : [];
   const activeTaskGroups: DeletionTaskGroup[] = [];
@@ -354,145 +361,51 @@ function ProfilePageBody() {
     <ProfilePageShell
       chatPreferences={<ChatTechnicalDetailsRow />}
       deleteAccount={
-        <Button
-          variant="destructive"
-          onClick={() => setIsDeleteDialogOpen(true)}
-        >
-          {t("settings.account.deleteAccount")}
-        </Button>
+        <ActionRow
+          title={t("settings.account.deleteAccount")}
+          description={t("settings.account.deleteAccountWarning")}
+          action={{
+            kind: "destructive-dialog",
+            label: t("common.delete"),
+            onOpen: () => setIsDeleteDialogOpen(true),
+          }}
+        />
       }
       displayName={
-        <Form
-          action={async () => {
-            // The column must never go blank: it is the label every
-            // identity surface renders. Stop the empty submit here rather
-            // than letting the server silently keep the previous value.
-            if (displayName.trim().length === 0) {
-              notifyUserProblem(
-                "expected",
-                t("settings.account.displayNameRequired"),
-              );
-              return;
-            }
-            // Awaited, not detached: `ProfileSubmitButton` disables itself
-            // from `useFormStatus().pending`, so returning before the save
-            // settles re-enables it mid-flight and lets a second submit
-            // race the first. The mutation's `onError` renders the toast;
-            // the result keeps the rejection off the unhandled channel and
-            // records it.
-            const saved = await Result.tryPromise(
-              async () => await updateDisplayName.mutateAsync(),
-            );
-            if (Result.isError(saved)) {
-              getAnalytics().captureError(saved.error.cause, {
-                fingerprintKey: "ProfilePageBody:failure",
-                scope: {
-                  type: "handler",
-                  handlerId: "ProfilePageBody:failure",
-                },
-              });
-            }
-          }}
-        >
-          <FormField
-            className={PROFILE_NAME_FIELD_CLASS}
-            label={
-              <Label className="sr-only" htmlFor="display-name-input">
-                {t("common.displayName")}
-              </Label>
-            }
-          >
-            <Input
-              id="display-name-input"
-              maxLength={120}
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </FormField>
-          <ProfileSubmitButton label={t("common.save")} />
-        </Form>
+        <ProfileField name="name" savedValue={session?.user.name ?? ""} />
       }
       localePreferences={<LocalePreferences />}
       timeZone={
-        <>
-          <Label className="sr-only" htmlFor="timezone-select">
-            {t("settings.account.timezone")}
-          </Label>
-          <TimeZonePicker
-            id="timezone-select"
-            label={t("settings.account.timezone")}
-            disabled={updateTimezone.isPending}
-            jurisdictionCountries={
-              organizationSettings.type === "items"
-                ? organizationSettings.items.practiceJurisdictions.map(
-                    ({ countryCode }) => countryCode,
-                  )
-                : []
-            }
-            onValueChange={(tz) => {
-              if (tz !== storedTz) {
-                updateTimezone.mutate(tz);
-              }
-            }}
-            value={storedTz}
-          />
-        </>
-      }
-      wordEditIdentity={
-        <Form
-          action={async () => {
-            // Awaited for the same reason as the display-name form above.
-            const saved = await Result.tryPromise(
-              async () => await updateWordEditIdentity.mutateAsync(),
-            );
-            if (Result.isError(saved)) {
-              getAnalytics().captureError(saved.error.cause, {
-                fingerprintKey: "ProfilePageBody:failure-2",
-                scope: {
-                  type: "handler",
-                  handlerId: "ProfilePageBody:failure-2",
-                },
-              });
+        <TimeZonePicker
+          id="timezone-select"
+          label={t("settings.account.timezone")}
+          disabled={updateTimezone.isPending}
+          jurisdictionCountries={
+            organizationSettings.type === "items"
+              ? organizationSettings.items.practiceJurisdictions.map(
+                  ({ countryCode }) => countryCode,
+                )
+              : []
+          }
+          onValueChange={(tz) => {
+            if (tz !== storedTz) {
+              updateTimezone.mutate(tz);
             }
           }}
-        >
-          <FormField
-            className={PROFILE_NAME_FIELD_CLASS}
-            description={t("settings.account.preferredNameDescription")}
-            label={
-              <Label htmlFor="preferred-name-input">
-                {t("settings.account.preferredName")}
-              </Label>
-            }
-          >
-            <Input
-              id="preferred-name-input"
-              maxLength={120}
-              placeholder={t("settings.account.preferredNamePlaceholder")}
-              value={preferredName}
-              onChange={(event) => setPreferredName(event.target.value)}
-            />
-          </FormField>
-          <FormField
-            className={PROFILE_SHORTCUT_FIELD_CLASS}
-            description={t("settings.account.wordEditShortcutDescription")}
-            label={
-              <Label htmlFor="word-edit-shortcut-input">
-                {t("settings.account.wordEditShortcut")}
-              </Label>
-            }
-          >
-            <Input
-              dir="ltr"
-              id="word-edit-shortcut-input"
-              maxLength={16}
-              placeholder={t("settings.account.wordEditShortcutPlaceholder")}
-              value={wordEditShortcut}
-              onChange={(event) => setWordEditShortcut(event.target.value)}
-            />
-          </FormField>
-          <ProfileSubmitButton label={t("common.save")} />
-        </Form>
+          value={storedTz}
+        />
+      }
+      wordEditIdentity={
+        <>
+          <ProfileField
+            name="preferredName"
+            savedValue={session?.user.preferredName ?? ""}
+          />
+          <ProfileField
+            name="wordEditShortcut"
+            savedValue={session?.user.wordEditShortcut ?? ""}
+          />
+        </>
       }
     >
       <Dialog
@@ -612,7 +525,7 @@ function ProfilePageBody() {
                     dir="ltr"
                     id="otp-input"
                     placeholder="123456"
-                    maxLength={6}
+                    maxLength={CONFIRMATION_OTP_LENGTH}
                     inputMode="numeric"
                     pattern="[0-9]*"
                     value={otpCode}
@@ -667,7 +580,8 @@ function ProfilePageBody() {
                   })
                 }
                 disabled={
-                  otpCode.length !== 6 || verifyDeleteMutation.isPending
+                  otpCode.length !== CONFIRMATION_OTP_LENGTH ||
+                  verifyDeleteMutation.isPending
                 }
                 disabledReason={
                   verifyDeleteMutation.isPending
@@ -702,22 +616,6 @@ function ProfilePageBody() {
   );
 }
 
-const LocalePreferenceRow = ({
-  children,
-  htmlFor,
-  label,
-}: PropsWithChildren<{ htmlFor: string; label: string }>) => (
-  <PreferenceRow
-    label={
-      <Label className="text-sm font-medium" htmlFor={htmlFor}>
-        {label}
-      </Label>
-    }
-  >
-    {children}
-  </PreferenceRow>
-);
-
 const LocalePreferences = () => {
   const queryClient = useQueryClient();
   const t = useTranslations();
@@ -738,162 +636,72 @@ const LocalePreferences = () => {
 
   return (
     <>
-      <LocalePreferenceRow
-        htmlFor="language-select"
-        label={t(LOCALE_PREFERENCE_LABELS.language)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              detached(
-                setLang(queryClient, value),
-                "settings-account-profile.set-lang",
-              );
-            }
-          }}
-          value={lang}
-        >
-          <SelectTrigger className="w-56" id="language-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {supportedLanguages.map((code) => (
-              <SelectItem key={code} value={code}>
-                {LANG_ENDONYMS[code]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="regional-format-select"
-        label={t(LOCALE_PREFERENCE_LABELS.regionalFormat)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setRegionalFormat(value);
-            }
-          }}
-          value={regionalFormat}
-        >
-          <SelectTrigger className="w-56" id="regional-format-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">
-              {t("appearance.regionalFormatAuto")}
-            </SelectItem>
-            {REGIONAL_FORMATS.map((code) => (
-              <SelectItem key={code} value={code}>
-                {REGIONAL_FORMAT_LABELS[code]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="calendar-select"
-        label={t(LOCALE_PREFERENCE_LABELS.calendar)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setCalendar(value);
-            }
-          }}
-          value={activeCalendar}
-        >
-          <SelectTrigger className="w-56" id="calendar-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="gregory">
-              {t("appearance.calendarGregorian")}
-            </SelectItem>
-            <SelectItem value="islamic-umalqura">
-              {t("appearance.calendarHijri")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="week-start-select"
-        label={t(LOCALE_PREFERENCE_LABELS.weekStart)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setWeekStart(value);
-            }
-          }}
-          value={weekStart}
-        >
-          <SelectTrigger className="w-56" id="week-start-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">
-              {t("appearance.weekStartAuto")}
-            </SelectItem>
-            <SelectItem value="saturday">
-              {t("appearance.weekStartSaturday")}
-            </SelectItem>
-            <SelectItem value="sunday">
-              {t("appearance.weekStartSunday")}
-            </SelectItem>
-            <SelectItem value="monday">
-              {t("appearance.weekStartMonday")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
-
-      <LocalePreferenceRow
-        htmlFor="numbers-select"
-        label={t(LOCALE_PREFERENCE_LABELS.numbers)}
-      >
-        <Select
-          onValueChange={(value) => {
-            if (value) {
-              setNumberingSystem(value);
-            }
-          }}
-          value={numberingSystem}
-        >
-          <SelectTrigger className="w-56" id="numbers-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="auto">{t("appearance.numbersAuto")}</SelectItem>
-            <SelectItem value="latn">
-              {t("appearance.numbersWestern")}
-            </SelectItem>
-            <SelectItem value="arab">
-              {t("appearance.numbersEastern")}
-            </SelectItem>
-          </SelectPopup>
-        </Select>
-      </LocalePreferenceRow>
+      <SelectRow
+        controlId="language-select"
+        title={t(LOCALE_PREFERENCE_LABELS.language)}
+        presentation="menu"
+        value={lang}
+        options={supportedLanguages.map((value) => ({
+          value,
+          label: LANG_ENDONYMS[value],
+        }))}
+        onChange={(value) => {
+          detached(
+            setLang(queryClient, value),
+            "settings-account-profile.set-lang",
+          );
+        }}
+      />
+      <SelectRow
+        controlId="regional-format-select"
+        title={t(LOCALE_PREFERENCE_LABELS.regionalFormat)}
+        presentation="menu"
+        value={regionalFormat}
+        options={[
+          { value: "auto", label: t("appearance.regionalFormatAuto") },
+          ...REGIONAL_FORMATS.map((value) => ({
+            value,
+            label: REGIONAL_FORMAT_LABELS[value],
+          })),
+        ]}
+        onChange={setRegionalFormat}
+      />
+      <SelectRow
+        controlId="calendar-select"
+        title={t(LOCALE_PREFERENCE_LABELS.calendar)}
+        presentation="menu"
+        value={activeCalendar}
+        options={[
+          { value: "gregory", label: t("appearance.calendarGregorian") },
+          { value: "islamic-umalqura", label: t("appearance.calendarHijri") },
+        ]}
+        onChange={setCalendar}
+      />
+      <SelectRow
+        controlId="week-start-select"
+        title={t(LOCALE_PREFERENCE_LABELS.weekStart)}
+        presentation="menu"
+        value={weekStart}
+        options={[
+          { value: "auto", label: t("appearance.weekStartAuto") },
+          { value: "saturday", label: t("appearance.weekStartSaturday") },
+          { value: "sunday", label: t("appearance.weekStartSunday") },
+          { value: "monday", label: t("appearance.weekStartMonday") },
+        ]}
+        onChange={setWeekStart}
+      />
+      <SelectRow
+        controlId="numbers-select"
+        title={t(LOCALE_PREFERENCE_LABELS.numbers)}
+        presentation="menu"
+        value={numberingSystem}
+        options={[
+          { value: "auto", label: t("appearance.numbersAuto") },
+          { value: "latn", label: t("appearance.numbersWestern") },
+          { value: "arab", label: t("appearance.numbersEastern") },
+        ]}
+        onChange={setNumberingSystem}
+      />
     </>
-  );
-};
-
-const ProfileSubmitButton = ({ label }: { label: string }) => {
-  const t = useTranslations();
-  const { pending } = useFormStatus();
-  return (
-    <Button
-      className="w-fit"
-      disabled={pending}
-      disabledReason={t("common.saving")}
-      loading={pending}
-      type="submit"
-    >
-      {label}
-    </Button>
   );
 };

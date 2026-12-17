@@ -460,10 +460,13 @@ describe("MCP resources", () => {
     // Applicability takes both fields, and a promulgated entry never applied.
     expect(content.text).toContain(
       "only when both hold: `windowDisposition` is `effective` and " +
-        "`expressionKind` is `consolidation` or `unversioned`",
+        "`expressionKind` is `consolidation` or `as-published` or `unversioned`",
     );
     expect(content.text).toContain(
       "A `promulgated` entry is the text as first published",
+    );
+    expect(content.text).toContain(
+      "An `as-published` entry is also the text as first published, but it did apply in its window",
     );
     // Rendered from the enforced limits, never spelled by hand.
     expect(content.text).toContain(String(LIMITS.legislationProvisionBatchMax));

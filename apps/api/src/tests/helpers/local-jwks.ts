@@ -24,8 +24,9 @@ const jwksSchema = v.object({
 
 /**
  * Verifies a token the in-process auth server signed against its own key set,
- * read from its JWKS endpoint without a listening server: the production
- * verifier fetches that endpoint over the network.
+ * read from its JWKS endpoint without a listening server, for a test that
+ * reads the claims of a token it was issued. A test of a token's admission
+ * goes through the production verifier instead.
  */
 export const verifyWithLocalJwks = async (): Promise<
   (

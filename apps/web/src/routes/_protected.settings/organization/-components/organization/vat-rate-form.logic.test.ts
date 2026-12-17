@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { VAT_RATE_LIMITS } from "@stll/api-contract/billing";
+
 import {
   isVatPeriodValid,
-  MAX_VAT_RATE_BPS,
   parseVatRatePercent,
   vatRateFormSchema,
   vatRatePercentInput,
@@ -32,7 +33,7 @@ describe("VAT percentage input", () => {
       ["21", 2100],
       [" 21,25 ", 2125],
       ["00021.20", 2120],
-      ["21474836.47", MAX_VAT_RATE_BPS],
+      ["21474836.47", VAT_RATE_LIMITS.maxBps],
     ] as const) {
       expect(parseVatRatePercent(text)).toBe(expected);
     }
@@ -74,12 +75,7 @@ describe("VAT percentage input", () => {
     for (const text of ["٢١٫٥٫٥", "٢١٫٥٥٥", "٢١٬٥", "-٢١", "٢١%"]) {
       expect(parseVatRatePercent(text)).toBeNull();
     }
-    for (const rateBps of [
-      10_001,
-      999_999,
-      MAX_VAT_RATE_BPS - 1,
-      MAX_VAT_RATE_BPS,
-    ]) {
+    for (const rateBps of [10_001, 999_999, VAT_RATE_LIMITS.maxBps - 1]) {
       expect(parseVatRatePercent(vatRatePercentInput(rateBps))).toBe(rateBps);
     }
   });
@@ -143,6 +139,15 @@ describe("VAT validity periods", () => {
 });
 
 describe("VAT form normalization", () => {
+  test("accepts both labels at their maximum lengths", () => {
+    const code = "X".repeat(64);
+    const name = "Ř".repeat(128);
+    expect(v.parse(schema, { ...raw, code, name })).toMatchObject({
+      code,
+      name,
+    });
+  });
+
   test("trims labels, parses the rate and clears the end date with null", () => {
     expect(v.parse(schema, raw)).toEqual({
       code: "STANDARD",

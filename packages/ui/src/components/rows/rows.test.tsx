@@ -105,6 +105,29 @@ const rowsIn = (state: RowState) =>
       />,
     ],
     [
+      "download",
+      <ActionRow
+        key="download"
+        title="Copy"
+        state={state}
+        action={{
+          kind: "link",
+          label: "Download",
+          href: "/export",
+          download: true,
+        }}
+      />,
+    ],
+    [
+      "dedicated confirmation",
+      <ActionRow
+        key="confirmation"
+        title="Account"
+        state={state}
+        action={{ kind: "destructive-dialog", label: "Delete", onOpen: noop }}
+      />,
+    ],
+    [
       "shortcut",
       <ShortcutRow
         editLabel="Change shortcut"

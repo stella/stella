@@ -7,13 +7,24 @@ export const ENTITY_VIEW_GROUP = {
   AUTHOR: "_created-by",
 } as const;
 
+/** Metadata dates are read-only. Task dates also accept calendar edits. */
+export const CALENDAR_METADATA_DATE = {
+  CREATED: "_created-at",
+  UPDATED: "_updated-at",
+} as const;
+
+export const CALENDAR_TASK_DATE = {
+  DUE: "_due-date",
+  START: "_start-date",
+} as const;
+
 export const ENTITY_VIEW_COLUMNS = {
   _name: { sortable: true },
   _matter: { sortable: false },
   "_agenda-kind": { sortable: false },
   _status: { sortable: true },
   _priority: { sortable: true },
-  "_due-date": { sortable: true },
+  [CALENDAR_TASK_DATE.DUE]: { sortable: true },
   _assignee: { sortable: false },
   _actions: { sortable: false },
 } as const;

@@ -31,7 +31,31 @@ if (
   panic("Leased claims require DATABASE_RUNTIME_LOGIN.");
 }
 
+if (
+  envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased" &&
+  (envBase.S3_CREDENTIALS_PROVIDER !== "none" ||
+    envBase.S3_SCOPED_SIGNING_ROLE_ARN ||
+    envBase.S3_ACCESS_KEY_ID ||
+    envBase.S3_SECRET_ACCESS_KEY)
+) {
+  panic("Leased claims require assigned storage reads only.");
+}
+
+if (
+  envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased" &&
+  (envBase.REDIS_USERNAME !== undefined || envBase.REDIS_PASSWORD !== undefined)
+) {
+  panic("Assigned readers cannot receive queue credentials.");
+}
+
 const invariantViolation = documentProcessingEnvInvariantViolation({
+  leased:
+    envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased",
+  assignmentKey:
+    envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_ASSIGNMENT_KEY,
   contentEncryptionKey:
     envDocumentProcessingWorkerSpecific.CONTENT_ENCRYPTION_KEY,
   redisUrl: envBase.REDIS_URL,

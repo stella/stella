@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { runCalculation } from "@stll/calculations";
+import {
+  CALCULATION_KINDS,
+  isNumericCalculationKind,
+  runCalculation,
+} from "@stll/calculations";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
 
@@ -122,8 +126,25 @@ describe("calculationKindsForProperty", () => {
     expect(calculationKindsForProperty(property("text"))).not.toContain("sum");
   });
 
-  test("every property can be counted", () => {
-    expect(calculationKindsForProperty(property("text"))).toContain("count");
+  test("the picker offers all counting reductions and only numeric columns add value reductions", () => {
+    const counting = CALCULATION_KINDS.filter(
+      (kind) => !isNumericCalculationKind(kind),
+    );
+    const numeric = CALCULATION_KINDS.filter(
+      (kind) => kind !== "percent-of-total",
+    );
+    expect(new Set(calculationKindsForProperty(property("text")))).toEqual(
+      new Set(counting),
+    );
+    expect(new Set(calculationKindsForProperty(property("int")))).toEqual(
+      new Set(numeric),
+    );
+    expect(
+      calculationKindsForProperty({
+        ...property("text"),
+        content: { version: 1, type: "money", currency: null },
+      }),
+    ).toEqual(calculationKindsForProperty(property("int")));
   });
 
   test("a share of the view is not offered while nothing supplies the whole", () => {

@@ -237,6 +237,10 @@ import {
   type ToolCallTitle,
   toolCallTitleText,
 } from "@/components/chat/tool-call-title.logic";
+import {
+  TurnSkillActions,
+  TurnSkills,
+} from "@/components/chat/turn-skill-actions";
 import { uiResourceRenderer } from "@/components/chat/ui-resource-renderer";
 import { useSteadyValue } from "@/components/chat/use-steady-value";
 import { useToolCallTiming } from "@/components/chat/use-tool-call-timing";
@@ -834,6 +838,7 @@ const areChatMessageNodePropsEqual = (
 const ChatMessageNode = memo(ChatMessageNodeImpl, areChatMessageNodePropsEqual);
 
 export const ChatThreadMessages = ({
+  activeSkill,
   activitySession,
   activeFileName,
   textDensity = "default",
@@ -1027,9 +1032,15 @@ export const ChatThreadMessages = ({
             sentAt: turnSentAt,
           });
           const body = live.body(
-            turn.body.map((item) =>
-              renderMessageNode(item.message, item.index),
-            ),
+            <TurnSkills
+              activeSkillId={activeSkill?.skillId}
+              header={turn.type === "user" ? turn.header : undefined}
+              body={turn.body}
+            >
+              {turn.body.map((item) =>
+                renderMessageNode(item.message, item.index),
+              )}
+            </TurnSkills>,
           );
           if (turn.type === "orphan") {
             return (
@@ -2152,6 +2163,7 @@ const PausedTurnNotice = ({
 };
 
 const AssistantMessageActions = ({
+  turnRunning,
   canFork: forkOffered,
   canRetry: retryOffered,
   endedUnfinished,
@@ -2159,6 +2171,7 @@ const AssistantMessageActions = ({
   onResend,
   threadRef,
 }: {
+  turnRunning: boolean;
   /** `canForkAssistantMessage`: also whether the answer may be exported. */
   canFork: boolean;
   /** `canRetryAssistantMessage`. */
@@ -2213,6 +2226,9 @@ const AssistantMessageActions = ({
           {t("common.retry")}
         </ActionRowButton>
       )}
+      {text && !turnRunning && !unfinished && !stoppedByUser && (
+        <TurnSkillActions />
+      )}
       {canFork && <ChatMessageActionsButton />}
     </ActionRowGroup>
   );
@@ -2230,6 +2246,7 @@ const getRetryableAssistantMessageId = (
 };
 
 type ChatThreadMessagesProps = {
+  activeSkill?: { skillId?: string | undefined } | undefined;
   activitySession: ChatActivitySession;
   /**
    * The active file's display name, when one is open (the DOCX/PDF file
@@ -2835,6 +2852,7 @@ const AnswerFooterMeta = ({
 }) => (
   <>
     <AssistantMessageActions
+      turnRunning={turnRunning}
       canFork={canFork}
       canRetry={canRetry}
       endedUnfinished={!turnRunning && endedAtFailedStep(message.parts)}

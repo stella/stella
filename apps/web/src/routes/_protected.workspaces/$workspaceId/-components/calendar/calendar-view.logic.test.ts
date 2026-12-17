@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  CALENDAR_METADATA_DATE,
+  CALENDAR_TASK_DATE,
+} from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
 
 import { toSafeId } from "@/lib/safe-id";
@@ -97,6 +101,48 @@ describe("calendar view logic", () => {
     expect(
       grouped.get("2026-05-04")?.map((entry) => entry.entity.taskId),
     ).toEqual([task2Id]);
+  });
+
+  test("groups each built-in date independently and recovers missing starts", () => {
+    const task = {
+      ...baseTask,
+      updatedAt: "2026-05-02T10:00:00.000Z",
+      dueDate: "2026-05-03",
+      occurredAt: "2026-05-04T10:00:00.000Z",
+      startAt: "2026-05-05T10:00:00.000Z",
+    };
+    const grouped = groupCalendarTasksByDate({
+      tasks: [task],
+      datePropertyIds: [
+        ...Object.values(CALENDAR_METADATA_DATE),
+        ...Object.values(CALENDAR_TASK_DATE),
+      ],
+      datePropertyId: CALENDAR_TASK_DATE.DUE,
+    });
+    expect(
+      Object.fromEntries(
+        [...grouped].map(([day, entries]) => [
+          day,
+          entries.map((entry) => entry.propertyId),
+        ]),
+      ),
+    ).toEqual({
+      "2026-05-01": ["_created-at"],
+      "2026-05-02": ["_updated-at"],
+      "2026-05-03": ["_due-date"],
+      "2026-05-05": ["_start-date"],
+    });
+    for (const { occurredAt, day } of [
+      { occurredAt: task.occurredAt, day: "2026-05-04" },
+      { occurredAt: null, day: "2026-05-03" },
+    ]) {
+      const fallback = groupCalendarTasksByDate({
+        tasks: [{ ...task, startAt: null, occurredAt }],
+        datePropertyIds: [CALENDAR_TASK_DATE.START],
+        datePropertyId: CALENDAR_TASK_DATE.START,
+      });
+      expect([...fallback.keys()]).toEqual([day]);
+    }
   });
 
   test("spans primary date entries through configured end date", () => {

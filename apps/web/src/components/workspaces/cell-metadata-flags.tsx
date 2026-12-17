@@ -83,11 +83,11 @@ export const getCellFlagById = (
 // several flags coexist. Verified wins (the desired final state),
 // then the most pressing review/issue flags.
 const TINT_PRIORITY = [
-  "verified",
-  "contradiction",
-  "follow-up",
-  "needs-review",
-  "important",
+  REVIEW_FLAG.VERIFIED,
+  REVIEW_FLAG.CONTRADICTION,
+  REVIEW_FLAG.FOLLOW_UP,
+  REVIEW_FLAG.NEEDS_REVIEW,
+  REVIEW_FLAG.IMPORTANT,
 ] as const satisfies readonly CellFlagId[];
 
 type MissingTintPriority = Exclude<CellFlagId, (typeof TINT_PRIORITY)[number]>;
