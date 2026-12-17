@@ -9,10 +9,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { withCheckedTransaction } from "@/api/lib/proofs/checked-transaction";
 import type { TransactionProof } from "@/api/lib/proofs/checked-transaction";
-import {
-  canTriageSignals,
-  selectVisibleSignalInTransaction,
-} from "@/api/lib/signals/read";
+import { selectVisibleSignalInTransaction } from "@/api/lib/signals/read";
 
 export type SignalVisibleTo<U, S, T, O> = TransactionProof<
   "SignalVisibleTo",
@@ -78,7 +75,7 @@ export const withVisibleSignal = async <R, E>(
         const rows = await selectVisibleSignalInTransaction({
           tx,
           organizationId,
-          canTriage: canTriageSignals(memberRole),
+          memberRole,
           signalId: checkedEntityId,
         });
         const existing = rows.at(0);

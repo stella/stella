@@ -1,18 +1,26 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+} from "@stll/api-contract";
 
 import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkills } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   canManageSkill,
   loadVisibleSkill,
 } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
+import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
 import { skillContentHashAfter } from "@/api/lib/agent-skills/content-hash";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -91,6 +99,18 @@ const requireReviewableStatus = (
   }
 };
 
+const readSubmittedBody = async (
+  tx: Transaction,
+  identity: SQL | undefined,
+) => {
+  const [row] = await tx
+    .select({ body: agentSkillProposals.body })
+    .from(agentSkillProposals)
+    .where(and(identity, eq(agentSkillProposals.status, "proposed")))
+    .limit(1);
+  return row;
+};
+
 const reviewSkillProposal = createSafeRootHandler(
   config,
   async function* ({
@@ -102,6 +122,24 @@ const reviewSkillProposal = createSafeRootHandler(
     session,
     user,
   }) {
+    const identity = and(
+      eq(agentSkillProposals.id, params.proposalId),
+      eq(agentSkillProposals.skillId, params.skillId),
+      eq(agentSkillProposals.organizationId, session.activeOrganizationId),
+    );
+    // The corpus AST lives outside Postgres. Read it before taking either
+    // write lock, then compare the exact proposal under those locks.
+    const candidate =
+      body.decision === "accepted"
+        ? yield* Result.await(
+            safeDb(async (tx) => await readSubmittedBody(tx, identity)),
+          )
+        : undefined;
+    const prepared =
+      candidate === undefined
+        ? undefined
+        : await prepareSkillCitations(candidate.body);
+
     const decided = yield* Result.await(
       abortableTx(safeDb, async (tx): Promise<ReviewSkillProposalResult> => {
         const skill = await loadVisibleSkill(tx, {
@@ -182,6 +220,15 @@ const reviewSkillProposal = createSafeRootHandler(
           };
         }
 
+        if (prepared?.body !== proposal.body) {
+          throw new HandlerError({
+            status: 409,
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+            message:
+              "The proposal changed during review. Read it again before accepting.",
+          });
+        }
+
         const currentRevision = await loadLatestSkillRevision(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
@@ -222,6 +269,13 @@ const reviewSkillProposal = createSafeRootHandler(
             ),
           );
 
+        if (proposal.body !== skill.body) {
+          await rewriteSkillCitations(tx, {
+            organizationId: session.activeOrganizationId,
+            skillId: params.skillId,
+            prepared,
+          });
+        }
         const resultRevision = await loadLatestSkillRevision(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,

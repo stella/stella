@@ -122,6 +122,7 @@ import {
   SHAREPOINT_SYNC_POLL,
   SHAREPOINT_SYNC_POLL_TASK,
 } from "@/api/lib/scheduler/tasks/sharepoint-sync-poll";
+import { SKILL_LAW_WATCH_TASK } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { SYNC_SOFT_LAW_TASK } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import { REFRESH_STATUTE_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/statute-sitemap-shard-refresh";
 import { RECONCILE_STYLE_SET_PACKAGE_CLEANUPS_TASK } from "@/api/lib/scheduler/tasks/style-set-package-cleanup-reconcile";
@@ -836,6 +837,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: BACKFILL_WORK_OBLIGATIONS_TASK,
     reads: "unmeasured",
+  },
+  {
+    description: "Check active skill citations against changed legislation",
+    enabled: true,
+    id: "agentSkills.watchLawChanges.minutely",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60_000 },
+    task: SKILL_LAW_WATCH_TASK,
+    reads: { budget: "scheduled.agentSkills.watchLawChanges" },
   },
   {
     description: "Surface stuck and at-risk governed work as inbox signals",

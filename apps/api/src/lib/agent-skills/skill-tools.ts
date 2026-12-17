@@ -1,6 +1,6 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SkillMetadata } from "@stll/skills/frontmatter";
@@ -8,6 +8,10 @@ import type { SkillMetadata } from "@stll/skills/frontmatter";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
+import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { RESOURCE_PATH_PATTERN } from "@/api/lib/agent-skills/resource-path";
 import { windowSkillResource } from "@/api/lib/agent-skills/resource-window";
@@ -395,6 +399,7 @@ const createCurrentSkillEditTools = ({
             await updateCurrentSkillBody({
               activeSkillContext,
               content,
+              organizationId,
               editorId,
               recordAuditEvent,
               safeDb,
@@ -481,6 +486,7 @@ const canReplaceCurrentSkillBody = (
 ) => activeSkillContext.body.length <= ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS;
 
 type UpdateCurrentSkillBodyProps = {
+  organizationId: SafeId<"organization">;
   activeSkillContext: ActiveEditableSkillContext;
   content: string;
   editorId: SafeId<"user">;
@@ -494,8 +500,10 @@ const updateCurrentSkillBody = async ({
   editorId,
   recordAuditEvent,
   safeDb,
+  organizationId,
 }: UpdateCurrentSkillBodyProps) => {
   const expectedUpdatedAt = activeSkillContext.updatedAt;
+  const prepared = await prepareSkillCitations(content);
   const result = await safeDb(
     async (tx) =>
       await withAggregateSavepoint(tx, async (innerTx) => {
@@ -522,9 +530,23 @@ const updateCurrentSkillBody = async ({
             }),
             updatedBy: editorId,
           })
-          .where(eq(agentSkills.id, activeSkillContext.id))
+          .where(
+            and(
+              eq(agentSkills.id, activeSkillContext.id),
+              eq(agentSkills.organizationId, organizationId),
+              ne(agentSkills.body, content),
+            ),
+          )
           .returning({ updatedAt: agentSkills.updatedAt });
 
+        if (written === undefined) {
+          return lockedSkill.updatedAt;
+        }
+        await rewriteSkillCitations(innerTx, {
+          organizationId,
+          skillId: activeSkillContext.id,
+          prepared,
+        });
         await recordAuditEvent(innerTx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
@@ -537,10 +559,7 @@ const updateCurrentSkillBody = async ({
           },
           metadata: { slug: activeSkillContext.toolName },
         });
-        return (
-          written?.updatedAt ??
-          panic("Locked skill disappeared during body write")
-        );
+        return written.updatedAt;
       }),
   );
   if (Result.isError(result)) {

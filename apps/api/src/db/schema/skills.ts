@@ -1,6 +1,9 @@
 import * as p from "drizzle-orm/pg-core";
 
-import { denyStellaAccessPolicies } from "@/api/db/rls";
+import {
+  agentSkillCitationPolicies,
+  denyStellaAccessPolicies,
+} from "@/api/db/rls";
 
 import {
   agentSkillChildPolicies,
@@ -239,6 +242,9 @@ export const agentSkillRevisions = p.pgTable(
     p
       .index("agent_skill_revisions_org_skill_idx")
       .on(table.organizationId, table.skillId),
+    p
+      .uniqueIndex("agent_skill_revisions_org_skill_id_uidx")
+      .on(table.organizationId, table.skillId, table.id),
     ...agentSkillRevisionPolicies(),
   ],
 );
@@ -489,3 +495,53 @@ export const USAGE_PROVIDER_WEBHOOK_RESULTS = [
 ] as const;
 export type UsageProviderWebhookResult =
   (typeof USAGE_PROVIDER_WEBHOOK_RESULTS)[number];
+
+/** The citations of the active body only. A coalesced edit replaces these too. */
+export const agentSkillCitations = p.pgTable(
+  "agent_skill_citations",
+  {
+    id: p.uuid().defaultRandom().primaryKey(),
+    organizationId: safeOrganizationId("organization_id").notNull(),
+    skillId: safeUuid<"agentSkill">("skill_id").notNull(),
+    revisionId: safeUuid<"agentSkillRevision">("revision_id").notNull(),
+    country: p.varchar({ length: 3 }).notNull(),
+    eli: p.varchar({ length: 512 }).notNull(),
+    anchor: p.text().notNull(),
+    provision: p.text().notNull(),
+    passage: p.text().notNull(),
+    documentId: safeUuid<"legislationDocument">("document_id").notNull(),
+    kind: p.text({ enum: ["dated", "undated"] }).notNull(),
+    appliedVersion: p.date("applied_version"),
+    snapshotHash: p.varchar("snapshot_hash", { length: 64 }),
+    snapshotText: p.text("snapshot_text"),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        name: "agent_skill_citations_skill_fk",
+        columns: [t.skillId, t.organizationId],
+        foreignColumns: [agentSkills.id, agentSkills.organizationId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "agent_skill_citations_revision_fk",
+        columns: [t.organizationId, t.skillId, t.revisionId],
+        foreignColumns: [
+          agentSkillRevisions.organizationId,
+          agentSkillRevisions.skillId,
+          agentSkillRevisions.id,
+        ],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "agent_skill_citations_basis_check",
+      sql`(kind = 'dated' AND applied_version IS NOT NULL AND snapshot_hash IS NULL AND snapshot_text IS NULL) OR (kind = 'undated' AND applied_version IS NULL AND snapshot_hash IS NOT NULL AND snapshot_text IS NOT NULL)`,
+    ),
+    p
+      .index("agent_skill_citations_org_skill_idx")
+      .on(t.organizationId, t.skillId, t.revisionId),
+    p.index("agent_skill_citations_work_idx").on(t.country, t.eli, t.id),
+    ...agentSkillCitationPolicies(),
+  ],
+);

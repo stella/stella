@@ -223,6 +223,9 @@ const POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES = new Set([
   // role.
   "legal_holds",
 ]);
+// A save replaces the revision's complete set of citations.
+const REPLACE_ONLY_TABLES = new Set(["agent_skill_citations"]);
+const REPLACE_ONLY_PRIVILEGES = new Set(["select", "insert", "delete"]);
 const MUTABLE_PROJECTION_PRIVILEGES = new Set(["select", "insert", "update"]);
 
 // The link identity and access stamp are outside request writers' authority.
@@ -665,6 +668,12 @@ const grantsRequiredPrivileges = ({
   }
   if (POST_BOOTSTRAP_INSERT_ONLY_TABLES.has(table)) {
     return privileges.size === 1 && privileges.has("insert");
+  }
+  if (REPLACE_ONLY_TABLES.has(table)) {
+    return (
+      privileges.isSupersetOf(REPLACE_ONLY_PRIVILEGES) &&
+      privileges.isSubsetOf(REPLACE_ONLY_PRIVILEGES)
+    );
   }
   if (POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES.has(table)) {
     return (
@@ -1303,6 +1312,18 @@ describe("RLS table grants", () => {
     ).toEqual([]);
   });
 
+  test("skill citations grant only the operations needed for replacement", () => {
+    const target = "ON TABLE agent_skill_citations TO stella";
+    expect(
+      explicitStellaGrantTables(`GRANT SELECT, INSERT, DELETE ${target}`),
+    ).toEqual(["agent_skill_citations"]);
+    expect(
+      explicitStellaGrantTables(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ${target}`,
+      ),
+    ).toEqual([]);
+  });
+
   test("post-bootstrap RLS tables explicitly grant stella table privileges", () => {
     const { explicitGrantMigrationsByTable, rlsTables } =
       collectRlsGrantState();
@@ -1399,6 +1420,7 @@ describe("RLS table grants", () => {
         ...POST_BOOTSTRAP_APPEND_ONLY_TABLES,
         ...POST_BOOTSTRAP_INSERT_ONLY_TABLES,
         ...POST_BOOTSTRAP_SCOPED_HANDOFF_TABLES,
+        ...REPLACE_ONLY_TABLES,
         ...POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES,
         ...POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.keys(),
         ...POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.keys(),

@@ -86,6 +86,11 @@ const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
   "20260827080000_agent_skill_revisions",
   "migration.sql",
 );
+const AGENT_SKILL_CITATIONS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261217121621_agent_skill_citations",
+  "migration.sql",
+);
 const AGENT_SKILL_ANCHOR_LOCK_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260925230100_agent_skill_anchor_lock",
@@ -623,9 +628,10 @@ const AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES = [
 export const installPgliteAgentSkillRevisionTrigger = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  const statements = readMigrationStatements(
-    AGENT_SKILL_REVISIONS_MIGRATION_PATH,
-  ).filter((statement) =>
+  const statements = [
+    ...readMigrationStatements(AGENT_SKILL_REVISIONS_MIGRATION_PATH),
+    ...readMigrationStatements(AGENT_SKILL_CITATIONS_MIGRATION_PATH),
+  ].filter((statement) =>
     AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
       executableSql(statement).startsWith(prefix),
     ),

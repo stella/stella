@@ -4,7 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { SIGNAL_STATUS, SUGGESTION_KIND } from "@stll/api-contract/signals";
+import {
+  SIGNAL_KIND,
+  SIGNAL_STATUS,
+  SUGGESTION_KIND,
+} from "@stll/api-contract/signals";
 import type { SignalSuggestion } from "@stll/api-contract/signals";
 import type { HandlerExceptionScope } from "@stll/errors";
 import { UserText } from "@stll/ui/bidi-text";
@@ -40,6 +44,10 @@ import {
 import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
+import {
+  LawChangeSummary,
+  OpenAffectedSkill,
+} from "@/features/inbox/components/law-change";
 import {
   ORIGIN_LABEL_KEY,
   scoutLabelKey,
@@ -216,8 +224,11 @@ export const SignalCard = ({
       suggestion.kind === SUGGESTION_KIND.CREATE_DEADLINE,
   );
 
-  const actions = isOpen && (canResolve || canChat) && (
+  const lawChange =
+    signal.evidence.kind === SIGNAL_KIND.LAW_CHANGE ? signal.evidence : null;
+  const actions = isOpen && (lawChange !== null || canResolve || canChat) && (
     <div className="flex flex-wrap items-center gap-1.5">
+      {lawChange !== null && <OpenAffectedSkill evidence={lawChange} />}
       {canResolve && taskSuggestion && (
         <ReviewDecisionActions
           applyingReason={t("docxReview.applyingReviewDecision")}
@@ -316,14 +327,7 @@ export const SignalCard = ({
       )}
     >
       <div className="flex items-start gap-2">
-        <span
-          aria-label={t(SEVERITY_LABEL_KEY[signal.severity])}
-          className={cn(
-            "mt-1.5 size-2 shrink-0 rounded-full",
-            SEVERITY_DOT_CLASS[signal.severity],
-          )}
-          role="img"
-        />
+        <SignalSeverityDot signal={signal} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <Button onClick={openEvidence} variant="plain">
             <span className="text-sm leading-5 font-medium text-balance wrap-anywhere hover:underline">
@@ -335,7 +339,11 @@ export const SignalCard = ({
             lines={3}
             render={<UserText as="p" />}
           >
-            {signal.summary}
+            {lawChange === null ? (
+              signal.summary
+            ) : (
+              <LawChangeSummary evidence={lawChange} />
+            )}
           </TruncatedText>
           <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <OriginChip
@@ -655,5 +663,19 @@ const DismissPopover = ({ disabled, onDismiss }: DismissPopoverProps) => {
         </PopoverPanel>
       </PopoverPopup>
     </Popover>
+  );
+};
+
+const SignalSeverityDot = ({ signal }: { signal: InboxSignal }) => {
+  const t = useTranslations();
+  return (
+    <span
+      aria-label={t(SEVERITY_LABEL_KEY[signal.severity])}
+      className={cn(
+        "mt-1.5 size-2 shrink-0 rounded-full",
+        SEVERITY_DOT_CLASS[signal.severity],
+      )}
+      role="img"
+    />
   );
 };

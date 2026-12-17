@@ -420,7 +420,7 @@ export const readVersionChangePayloads = async ({
 
 type ReadVersionBlocksBatchOptions<T> = Omit<ReadVersionAstOptions, "row"> & {
   rows: readonly LegislationVersionAstRow[];
-  select: (structure: VersionStructure) => T;
+  select: (structure: VersionStructure, row: LegislationVersionAstRow) => T;
 };
 
 /** Share one gated fallback query across every failed object read in the set. */
@@ -473,7 +473,7 @@ export const readVersionBlocksBatch = async <T>({
       });
       return {
         id: row.id,
-        value: select(versionStructure(ast)),
+        value: select(versionStructure(ast), row),
       };
     },
   });

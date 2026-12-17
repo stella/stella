@@ -1,15 +1,19 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
+
+import { STARTER_SKILLS } from "@stll/skills/starter-skills";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  agentSkillCitations,
   agentSkillProposals,
   agentSkillResources,
   agentSkills,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createSkillPackageTools } from "@/api/handlers/chat/tools/skill-package-tools";
+import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import createSkill from "@/api/handlers/skills/create";
 import createSkillFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
@@ -34,6 +38,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as lawReader from "@/api/lib/public-law-read-db";
 import { installSkill } from "@/api/lib/skills/install";
 import {
   createSkillPackageFetchContext,
@@ -46,10 +51,12 @@ import {
   skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
+import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   testTransaction,
+  transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -58,15 +65,18 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import { prepareSkillCitations } from "./citations";
 import { hashSkillPackageContent } from "./content-hash";
 
 let testDb: TestDatabase;
 let ids: TestIds;
+let corpus: Awaited<ReturnType<typeof seedSkillLawHistory>>;
 
 beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
+  corpus = await seedSkillLawHistory(testDb);
 });
 
 afterAll(async () => {
@@ -78,6 +88,7 @@ afterAll(async () => {
         inArray(agentSkills.userId, [ids.userA1, ids.userA2]),
       ),
     );
+  await corpus.cleanup();
   await releaseRlsFixture();
 });
 
@@ -149,11 +160,29 @@ const resultId = (result: unknown): SafeId<"agentSkill"> => {
   return panic(`Expected an id in ${JSON.stringify(result)}`);
 };
 
+const CITED_BODY = "Lhůta podle § 204/1 o. s. ř.";
+const REPLACEMENT = "Další pravidlo podle § 204/2 OSŘ.";
+
 const seedSkillWithResource = async () => {
   const skillId = await insertTestSkill(testDb, {
     organizationId: ids.orgA,
     userId: ids.userA1,
+    body: CITED_BODY,
   });
+  const prepared = await prepareSkillCitations(
+    CITED_BODY,
+    transactionScopedDb(testDb),
+  );
+  expect(prepared.rows).toHaveLength(1);
+  const revisionId = await latestTestSkillRevisionId(testDb, skillId);
+  await testDb.insert(agentSkillCitations).values(
+    prepared.rows.map((row) => ({
+      ...row,
+      organizationId: ids.orgA,
+      skillId,
+      revisionId,
+    })),
+  );
   expectOk(
     await createSkillResource.handler(
       context(createSkillResource.handler, {
@@ -172,7 +201,7 @@ const seedSkillWithResource = async () => {
 const skillEditTools = async (skillId: SafeId<"agentSkill">) => {
   const editSnapshot: ActiveEditableSkillContext = {
     binding: UNBOUND,
-    body: "Follow the fixture instructions.",
+    body: CITED_BODY,
     description: "Agent skill test fixture",
     displayName: "Fixture",
     documentedChatReads: [],
@@ -254,7 +283,7 @@ const MUTATION_PATHS = {
             scope: "private",
             name: "Created skill",
             description: "Created through the handler.",
-            body: "Created instructions.",
+            body: CITED_BODY,
           },
         }),
       ),
@@ -326,7 +355,7 @@ const MUTATION_PATHS = {
       organizationId: ids.orgA,
       skillId,
       baseRevisionId: await latestTestSkillRevisionId(testDb, skillId),
-      body: "Proposed instructions.",
+      body: REPLACEMENT,
       status: "proposed",
       authorId: ids.userA1,
     });
@@ -415,7 +444,7 @@ const MUTATION_PATHS = {
     await runSkillEditTool({
       skillId,
       toolName: "update-current-skill-body",
-      input: { content: "Edited from chat." },
+      input: { content: REPLACEMENT },
     });
     return skillId;
   },
@@ -442,15 +471,14 @@ const MUTATION_PATHS = {
   },
   "chat save_skill_package create": async () =>
     await savePackage({
-      skillMd: `---\nname: hashed-package-${Bun.randomUUIDv7()}\ndescription: Hashed.\n---\nBody.`,
+      skillMd: `---\nname: hashed-package-${Bun.randomUUIDv7()}\ndescription: Hashed.\n---\n${CITED_BODY}`,
       resources: [{ path: "references/a.md", content: "A." }],
     }),
   "chat save_skill_package update": async () => {
     const skillId = await seedSkillWithResource();
     return await savePackage({
       skillId,
-      skillMd:
-        "---\nname: hashed-update\ndescription: Updated.\n---\nNew body.",
+      skillMd: `---\nname: hashed-update\ndescription: Updated.\n---\n${REPLACEMENT}`,
       resources: [
         { path: "references/checklist.md", content: "Replaced." },
         { path: "references/added.md", content: "Added." },
@@ -460,12 +488,51 @@ const MUTATION_PATHS = {
 } as const satisfies Record<string, () => Promise<SafeId<"agentSkill">>>;
 
 describe("skill content hash", () => {
-  for (const [path, mutate] of Object.entries(MUTATION_PATHS)) {
-    test(`${path} stores the hash of the content it leaves behind`, async () => {
-      const skillId = await mutate();
-      await expectFreshHash(skillId);
-    });
-  }
+  test("membership seeding has no citations requiring external reads inside its transaction", () => {
+    for (const skill of STARTER_SKILLS) {
+      expect(locateLawCitations(skill.body)).toEqual([]);
+    }
+  });
+  test.each(Object.entries(MUTATION_PATHS))(
+    "%s keeps the hash and citations of the current content",
+    async (_path, mutate) => {
+      // Route the public reader to the same isolated corpus as this writer.
+      const read = spyOn(lawReader, "publicLawReadDb").mockImplementation(
+        transactionScopedDb(testDb),
+      );
+      try {
+        const skillId = await mutate();
+        await expectFreshHash(skillId);
+        const [skill] = await testDb
+          .select({ body: agentSkills.body })
+          .from(agentSkills)
+          .where(eq(agentSkills.id, skillId));
+        const body = skill?.body ?? panic("Missing current body");
+        const { rows } = await prepareSkillCitations(
+          body,
+          transactionScopedDb(testDb),
+        );
+        if (body.includes("§ 204/")) {
+          expect(rows).toHaveLength(1);
+        }
+        const revisionId = await latestTestSkillRevisionId(testDb, skillId);
+        const citations = await testDb
+          .select()
+          .from(agentSkillCitations)
+          .where(eq(agentSkillCitations.skillId, skillId));
+        expect(citations.map(({ id: _id, ...row }) => row)).toEqual(
+          rows.map((row) => ({
+            ...row,
+            skillId,
+            revisionId,
+            organizationId: ids.orgA,
+          })),
+        );
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
 
   test("a URL-imported skill edited locally no longer matches its upstream package", async () => {
     const name = `edited-upstream-${Bun.randomUUIDv7().slice(-12)}`;

@@ -263,6 +263,11 @@
     "filter": {
       "mine": "Man piešķirtās"
     },
+    "lawChange": {
+      "affected": "Grozījumi skar {count, plural, zero {# fragmentu} one {# fragmentu} other {# fragmentus}} prasmē “<bdi>{skillName}</bdi>”",
+      "openSkill": "Atvērt prasmi",
+      "transitional": "Pārejas noteikumi"
+    },
     "origin": {
       "manual": "Kolēģis",
       "model": "AI",
@@ -272,6 +277,7 @@
     "scout": {
       "documentDeadlines": "Dokumenta termiņi",
       "documentReview": "Pārbaude pēc playbook",
+      "lawChange": "Likuma grozījumi",
       "manualRequest": "Pieprasījums",
       "workAttention": "Darba uzraudzība"
     },
