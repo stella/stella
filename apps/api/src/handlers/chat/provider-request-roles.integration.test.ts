@@ -677,6 +677,7 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "handlers/search/ai.ts": "search",
   "handlers/templates/prefill.ts": "templates",
   "handlers/time-entries/polish-narrative.ts": "time entries",
+  "lib/agent-skills/law-proposal-draft.ts": "scheduled skill proposals",
   "lib/ai-change-summary.ts": "document change summaries",
   "lib/case-law/research-answer-runner.ts": "case-law research",
   "lib/document-review/parties.ts": "document review",

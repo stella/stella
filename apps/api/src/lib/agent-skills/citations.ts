@@ -73,32 +73,55 @@ export const prepareSkillCitations = async (
   body: string,
   legislationDb: LegislationReadDb = legislationPublicReadDb,
 ): Promise<PreparedCitations> => {
+  const result = (await prepareSkillCitationBatch([body], legislationDb)).get(
+    body,
+  );
+  if (!result) {
+    panic("Expected prepared skill body");
+  }
+  return result;
+};
+
+export const prepareSkillCitationBatch = async (
+  bodies: readonly string[],
+  legislationDb: LegislationReadDb,
+) => {
   const addresses = new Map<string, number>();
   const works: Target[] = [];
-  const mentions: { target: Target; position: number; passage: string }[] = [];
-  const result: PreparedCitations = { body, rows: [], unresolved: 0 };
-  for (const [index, line] of body.split("\n").entries()) {
-    for (const { start, target } of locateLawCitations(line)) {
-      if (target === undefined) {
-        result.unresolved += 1;
-        continue;
+  const mentions: {
+    target: Target;
+    position: number;
+    result: PreparedCitations;
+    passage: string;
+  }[] = [];
+  const prepared = new Map<string, PreparedCitations>();
+  for (const body of new Set(bodies)) {
+    const result: PreparedCitations = { body, rows: [], unresolved: 0 };
+    for (const [index, line] of body.split("\n").entries()) {
+      for (const { start, target } of locateLawCitations(line)) {
+        if (target === undefined) {
+          result.unresolved += 1;
+          continue;
+        }
+        const key = JSON.stringify([target.country, target.eli, target.asOf]);
+        let position = addresses.get(key);
+        if (position === undefined) {
+          position = works.length;
+          addresses.set(key, position);
+          works.push(target);
+        }
+        mentions.push({
+          target,
+          result,
+          position,
+          passage: `L${String(index + 1)}:${String(start + 1)}`,
+        });
       }
-      const key = JSON.stringify([target.country, target.eli, target.asOf]);
-      let position = addresses.get(key);
-      if (position === undefined) {
-        position = works.length;
-        addresses.set(key, position);
-        works.push(target);
-      }
-      mentions.push({
-        target,
-        position,
-        passage: `L${String(index + 1)}:${String(start + 1)}`,
-      });
     }
+    prepared.set(body, result);
   }
   if (!mentions.length) {
-    return result;
+    return prepared;
   }
   const rows = await resolveStatuteExpressionBatch(
     works,
@@ -123,7 +146,7 @@ export const prepareSkillCitations = async (
     documents.set(row.id, document);
   }
   const readings = await readSkillProvisionBatch(documents, legislationDb);
-  for (const { position, target, passage } of mentions) {
+  for (const { position, target, passage, result } of mentions) {
     const row = expressions.get(position);
     const reading = row && readings.get(row.id)?.get(target.anchor);
     const pin = row && reading && readCitation(target, row, reading);
@@ -133,7 +156,7 @@ export const prepareSkillCitations = async (
     }
     result.rows.push({ ...pin, passage });
   }
-  return result;
+  return prepared;
 };
 
 // Even a dense 80k-character body must stay below Postgres's bind limit.
@@ -170,17 +193,30 @@ export const rewriteSkillCitations = async (
     if (revision === undefined || revision.body !== prepared.body) {
       panic("Skill citations require the revision of the prepared body");
     }
-    for (const batch of chunk(prepared.rows, CITATIONS_PER_INSERT)) {
-      await tx.insert(agentSkillCitations).values(
-        batch.map((row) => ({
-          ...row,
-          organizationId,
-          skillId,
-          revisionId: revision.id,
-        })),
-      );
-    }
+    await insertSkillCitationRows(
+      tx,
+      prepared.rows.map((row) => ({
+        ...row,
+        organizationId,
+        skillId,
+        revisionId: revision.id,
+      })),
+    );
   }
+  logSkillCitations(prepared);
+};
+
+export const insertSkillCitationRows = async (
+  tx: Transaction,
+  rows: (typeof agentSkillCitations.$inferInsert)[],
+) => {
+  // audit: skip - revision-bound projections are derived from the audited skill body.
+  for (const batch of chunk(rows, CITATIONS_PER_INSERT)) {
+    await tx.insert(agentSkillCitations).values(batch);
+  }
+};
+
+export const logSkillCitations = (prepared: PreparedCitations) => {
   if (prepared.unresolved > 0 || prepared.rows.length > 0) {
     const dated = prepared.rows.filter((row) => row.kind === "dated").length;
     logger.info("skill.citations_extracted", {

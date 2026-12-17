@@ -78,6 +78,15 @@ describe("converted backfill entrypoints wire operator input to the gated runtim
       },
     },
     {
+      entrypoint: "skill-citations",
+      args: ["--apply", "--limit", "456"],
+      expected: {
+        name: "skill-citations",
+        tableName: "agent_skill_citations",
+        initialSize: 8,
+      },
+    },
+    {
       entrypoint: "document-structure",
       args: [],
       expected: {
@@ -172,6 +181,17 @@ describe("converted backfill entrypoints wire operator input to the gated runtim
       }
     });
   }
+
+  test("skill citations require an explicit apply", () => {
+    const plan = backfillEntrypoints["skill-citations"];
+    expect(plan({ args: [] }).apply).toBe(false);
+    expect(() => plan({ args: ["--apply", "--dry-run"] })).toThrow(
+      "--apply contradicts --dry-run",
+    );
+    expect(() => plan({ args: ["--limit", "0"] })).toThrow(
+      "--limit requires a positive integer",
+    );
+  });
 
   test("invalid operator input fails before opening a gated runtime", () => {
     expect(() =>

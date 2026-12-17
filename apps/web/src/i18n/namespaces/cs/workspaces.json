@@ -265,6 +265,7 @@
     },
     "lawChange": {
       "affected": "Změna se týká {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v dovednosti <bdi>{skillName}</bdi>",
+      "openProposal": "Otevřít návrh",
       "openSkill": "Otevřít dovednost",
       "transitional": "Přechodná ustanovení"
     },

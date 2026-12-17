@@ -56,6 +56,7 @@ import type {
 } from "@/api/db/schema";
 import {
   agentSkillCitations as citations,
+  agentSkillProposals,
   agentSkills,
   billingArrangements,
   billingCodes,
@@ -6826,3 +6827,44 @@ export const lockSkillCitation = async (
       ),
     )
     .for("share");
+
+/** The skill precedes its proposals in both interactive and deferred decisions. */
+export const lockSkillProposal = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+) =>
+  (
+    await tx
+      .select()
+      .from(agentSkillProposals)
+      .where(predicate)
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+export const lockSkillForPublication = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+) =>
+  (
+    await tx
+      .select({ id: agentSkills.id, body: agentSkills.body })
+      .from(agentSkills)
+      .where(predicate)
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+export const lockSkillsForCitationBackfill = async (
+  tx: Transaction,
+  ids: SafeId<"agentSkill">[],
+) =>
+  await lockRowsForWrite({
+    table: agentSkills,
+    query: tx
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(inArray(agentSkills.id, ids))
+      .orderBy(asc(agentSkills.id))
+      .limit(ids.length),
+  });

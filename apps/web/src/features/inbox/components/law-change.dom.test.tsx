@@ -26,6 +26,7 @@ afterAll(async () => unregisterDomEnvironment());
 const wording = {
   kind: SIGNAL_KIND.LAW_CHANGE,
   provision: "§ 204/1 o. s. ř.",
+  proposalId: null,
   skillId: "00000000-0000-4000-8000-000000000204",
   skillName: "Odvolání",
   passageCount: 2,
@@ -94,4 +95,14 @@ test("undated evidence omits unavailable rows and isolates a skill name in Arabi
   expect(ui.queryByText(ar.billing.rates.effectiveFrom)).toBeNull();
   expect(ui.queryByText(ar.inbox.lawChange.transitional)).toBeNull();
   expect(ui.container.textContent).not.toContain("2027");
+});
+
+test("a drafted law change opens the exact proposal on the affected skill", () => {
+  const proposalId = "00000000-0000-4000-8000-000000000205";
+  const ui = showChange({ ...wording, proposalId }, "en");
+  expect(
+    ui
+      .getByRole("link", { name: en.inbox.lawChange.openProposal })
+      .getAttribute("href"),
+  ).toBe(`/knowledge/tools/skills/${wording.skillId}?proposalId=${proposalId}`);
 });

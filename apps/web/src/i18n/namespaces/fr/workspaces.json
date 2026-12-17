@@ -265,6 +265,7 @@
     },
     "lawChange": {
       "affected": "Concerne {count, plural, one {# passage} many {# passages} other {# passages}} de « <bdi>{skillName}</bdi> »",
+      "openProposal": "Ouvrir la proposition",
       "openSkill": "Ouvrir la compétence",
       "transitional": "Dispositions transitoires"
     },

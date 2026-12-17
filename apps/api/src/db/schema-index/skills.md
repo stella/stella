@@ -4,137 +4,154 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## agent_skills · `agentSkills` · skills.ts:36 · rls
+## agent_skills · `agentSkills` · skills.ts:37 · rls
 
 ```text
-agent_skills.id                  pUuid               pk,not null       skills.ts:39
-agent_skills.organization_id     safeOrganizationId  fk,not null       skills.ts:40
-agent_skills.user_id             text                fk,not null       skills.ts:43
-agent_skills.scope               text                not null          skills.ts:47
-agent_skills.origin              text                not null          skills.ts:48
-agent_skills.slug                varchar             not null          skills.ts:49
-agent_skills.name                varchar             not null          skills.ts:50
-agent_skills.description         text                not null          skills.ts:51
-agent_skills.version             varchar             null              skills.ts:52
-agent_skills.license             text                null              skills.ts:53
-agent_skills.compatibility       text                null              skills.ts:54
-agent_skills.metadata            jsonb               default,not null  skills.ts:55
-agent_skills.source_url          text                null              skills.ts:56
-agent_skills.content_hash        varchar             not null          skills.ts:57
-agent_skills.body                text                not null          skills.ts:58
-agent_skills.enabled             boolean             default,not null  skills.ts:59
-agent_skills.invocation          text                default,not null  skills.ts:60
-agent_skills.bound_workspace_id  safeWorkspaceId     fk,null           skills.ts:68  A skill bound to one matter, or to one client (every matter whose `client_id` it is), is readable and usable only there; at most one is set.
-agent_skills.bound_client_id     safeUuid            fk,null           skills.ts:69
-agent_skills.command             varchar             null              skills.ts:75  Optional slash-command handle.
-agent_skills.updated_by          text                fk,null           skills.ts:79  Who last edited the skill.
-agent_skills.created_at          timestamptz         default,not null  skills.ts:82
-agent_skills.updated_at          timestamptz         default,not null  skills.ts:84  The database advances this write base on every update, including file changes.
+agent_skills.id                  pUuid               pk,not null       skills.ts:40
+agent_skills.organization_id     safeOrganizationId  fk,not null       skills.ts:41
+agent_skills.user_id             text                fk,not null       skills.ts:44
+agent_skills.scope               text                not null          skills.ts:48
+agent_skills.origin              text                not null          skills.ts:49
+agent_skills.slug                varchar             not null          skills.ts:50
+agent_skills.name                varchar             not null          skills.ts:51
+agent_skills.description         text                not null          skills.ts:52
+agent_skills.version             varchar             null              skills.ts:53
+agent_skills.license             text                null              skills.ts:54
+agent_skills.compatibility       text                null              skills.ts:55
+agent_skills.metadata            jsonb               default,not null  skills.ts:56
+agent_skills.source_url          text                null              skills.ts:57
+agent_skills.content_hash        varchar             not null          skills.ts:58
+agent_skills.body                text                not null          skills.ts:59
+agent_skills.enabled             boolean             default,not null  skills.ts:60
+agent_skills.invocation          text                default,not null  skills.ts:61
+agent_skills.bound_workspace_id  safeWorkspaceId     fk,null           skills.ts:69  A skill bound to one matter, or to one client (every matter whose `client_id` it is), is readable and usable only there; at most one is set.
+agent_skills.bound_client_id     safeUuid            fk,null           skills.ts:70
+agent_skills.command             varchar             null              skills.ts:76  Optional slash-command handle.
+agent_skills.updated_by          text                fk,null           skills.ts:80  Who last edited the skill.
+agent_skills.created_at          timestamptz         default,not null  skills.ts:83
+agent_skills.updated_at          timestamptz         default,not null  skills.ts:85  The database advances this write base on every update, including file changes.
 ```
 
-## agent_skill_resources · `agentSkillResources` · skills.ts:164 · rls
+## agent_skill_resources · `agentSkillResources` · skills.ts:165 · rls
 
 ```text
-agent_skill_resources.id                   pUuid               pk,not null       skills.ts:167
-agent_skill_resources.organization_id      safeOrganizationId  fk,not null       skills.ts:168
-agent_skill_resources.skill_id             safeUuid            fk,not null       skills.ts:171
-agent_skill_resources.path                 varchar             not null          skills.ts:174
-agent_skill_resources.content              text                not null          skills.ts:178  The file's text: what models read and the editor shows.
-agent_skill_resources.size_bytes           integer             not null          skills.ts:179
-agent_skill_resources.original_s3_key      text                null              skills.ts:184  The file as it was uploaded or imported, byte for byte, in object storage; null for a file that was only ever text.
-agent_skill_resources.original_sha256      varchar             null              skills.ts:185
-agent_skill_resources.original_size_bytes  integer             null              skills.ts:186
-agent_skill_resources.original_media_type  text                null              skills.ts:187
-agent_skill_resources.created_at           timestamptz         default,not null  skills.ts:188
+agent_skill_resources.id                   pUuid               pk,not null       skills.ts:168
+agent_skill_resources.organization_id      safeOrganizationId  fk,not null       skills.ts:169
+agent_skill_resources.skill_id             safeUuid            fk,not null       skills.ts:172
+agent_skill_resources.path                 varchar             not null          skills.ts:175
+agent_skill_resources.content              text                not null          skills.ts:179  The file's text: what models read and the editor shows.
+agent_skill_resources.size_bytes           integer             not null          skills.ts:180
+agent_skill_resources.original_s3_key      text                null              skills.ts:185  The file as it was uploaded or imported, byte for byte, in object storage; null for a file that was only ever text.
+agent_skill_resources.original_sha256      varchar             null              skills.ts:186
+agent_skill_resources.original_size_bytes  integer             null              skills.ts:187
+agent_skill_resources.original_media_type  text                null              skills.ts:188
+agent_skill_resources.created_at           timestamptz         default,not null  skills.ts:189
 ```
 
-## agent_skill_revisions · `agentSkillRevisions` · skills.ts:218 · rls
+## agent_skill_revisions · `agentSkillRevisions` · skills.ts:219 · rls
 
 Immutable snapshots of a skill body.
 
 ```text
-agent_skill_revisions.id               pUuid               pk,not null       skills.ts:221
-agent_skill_revisions.organization_id  safeOrganizationId  fk,not null       skills.ts:222
-agent_skill_revisions.skill_id         safeUuid            fk,not null       skills.ts:225
-agent_skill_revisions.revision_number  integer             not null          skills.ts:228
-agent_skill_revisions.body             text                not null          skills.ts:229
-agent_skill_revisions.content_hash     varchar             not null          skills.ts:230
-agent_skill_revisions.created_by       text                fk,null           skills.ts:232  Null for system writes (seeding, installs) and after account deletion.
-agent_skill_revisions.created_at       timestamptz         default,not null  skills.ts:235
-agent_skill_revisions.updated_at       timestamptz         default,not null  skills.ts:236
+agent_skill_revisions.id               pUuid               pk,not null       skills.ts:222
+agent_skill_revisions.organization_id  safeOrganizationId  fk,not null       skills.ts:223
+agent_skill_revisions.skill_id         safeUuid            fk,not null       skills.ts:226
+agent_skill_revisions.revision_number  integer             not null          skills.ts:229
+agent_skill_revisions.body             text                not null          skills.ts:230
+agent_skill_revisions.content_hash     varchar             not null          skills.ts:231
+agent_skill_revisions.created_by       text                fk,null           skills.ts:233  Null for system writes (seeding, installs) and after account deletion.
+agent_skill_revisions.created_at       timestamptz         default,not null  skills.ts:236
+agent_skill_revisions.updated_at       timestamptz         default,not null  skills.ts:237
 ```
 
-## agent_skill_proposals · `agentSkillProposals` · skills.ts:280
+## agent_skill_proposals · `agentSkillProposals` · skills.ts:289
 
 A proposed body for a skill, branched from a base revision.
 
 ```text
-agent_skill_proposals.id                  pUuid               pk,not null       skills.ts:283
-agent_skill_proposals.organization_id     safeOrganizationId  fk,not null       skills.ts:284
-agent_skill_proposals.skill_id            safeUuid            fk,not null       skills.ts:287
-agent_skill_proposals.base_revision_id    safeUuid            fk,not null       skills.ts:290
-agent_skill_proposals.body                text                not null          skills.ts:292
-agent_skill_proposals.summary             text                default,not null  skills.ts:293
-agent_skill_proposals.status              text                default,not null  skills.ts:294
-agent_skill_proposals.author_id           text                fk,null           skills.ts:298
-agent_skill_proposals.reviewer_id         text                fk,null           skills.ts:301
-agent_skill_proposals.decided_at          timestamptz         null              skills.ts:304
-agent_skill_proposals.result_revision_id  safeUuid            fk,null           skills.ts:305
-agent_skill_proposals.created_at          timestamptz         default,not null  skills.ts:306
-agent_skill_proposals.updated_at          timestamptz         default,not null  skills.ts:308  The database advances this write base on every update.
+agent_skill_proposals.id                  pUuid               pk,not null       skills.ts:292
+agent_skill_proposals.organization_id     safeOrganizationId  fk,not null       skills.ts:293
+agent_skill_proposals.skill_id            safeUuid            fk,not null       skills.ts:296
+agent_skill_proposals.base_revision_id    safeUuid            fk,not null       skills.ts:299
+agent_skill_proposals.body                text                not null          skills.ts:301
+agent_skill_proposals.summary             text                default,not null  skills.ts:302
+agent_skill_proposals.status              text                default,not null  skills.ts:303
+agent_skill_proposals.author_id           text                fk,null           skills.ts:307
+agent_skill_proposals.reviewer_id         text                fk,null           skills.ts:310
+agent_skill_proposals.decided_at          timestamptz         null              skills.ts:313
+agent_skill_proposals.law_signal_id       safeUuid            fk,null           skills.ts:314
+agent_skill_proposals.law_country         varchar             null              skills.ts:315
+agent_skill_proposals.publish_at          date                null              skills.ts:316
+agent_skill_proposals.result_revision_id  safeUuid            fk,null           skills.ts:317
+agent_skill_proposals.created_at          timestamptz         default,not null  skills.ts:318
+agent_skill_proposals.updated_at          timestamptz         default,not null  skills.ts:320  The database advances this write base on every update.
 ```
 
-## agent_skill_comments · `agentSkillComments` · skills.ts:356
+## agent_skill_comments · `agentSkillComments` · skills.ts:377
 
 A comment anchored to a character range of one revision (or of a proposal's body when `proposalId` is set).
 
 ```text
-agent_skill_comments.id               pUuid               pk,not null       skills.ts:359
-agent_skill_comments.organization_id  safeOrganizationId  fk,not null       skills.ts:360
-agent_skill_comments.skill_id         safeUuid            fk,not null       skills.ts:363
-agent_skill_comments.revision_id      safeUuid            fk,not null       skills.ts:366
-agent_skill_comments.proposal_id      safeUuid            fk,null           skills.ts:369
-agent_skill_comments.range_start      integer             not null          skills.ts:373
-agent_skill_comments.range_end        integer             not null          skills.ts:374
-agent_skill_comments.anchor_text      text                not null          skills.ts:375
-agent_skill_comments.body             text                not null          skills.ts:376
-agent_skill_comments.author_id        text                fk,null           skills.ts:377
-agent_skill_comments.resolved_at      timestamptz         null              skills.ts:380
-agent_skill_comments.resolved_by      text                fk,null           skills.ts:381
-agent_skill_comments.created_at       timestamptz         default,not null  skills.ts:384
+agent_skill_comments.id               pUuid               pk,not null       skills.ts:380
+agent_skill_comments.organization_id  safeOrganizationId  fk,not null       skills.ts:381
+agent_skill_comments.skill_id         safeUuid            fk,not null       skills.ts:384
+agent_skill_comments.revision_id      safeUuid            fk,not null       skills.ts:387
+agent_skill_comments.proposal_id      safeUuid            fk,null           skills.ts:390
+agent_skill_comments.range_start      integer             not null          skills.ts:394
+agent_skill_comments.range_end        integer             not null          skills.ts:395
+agent_skill_comments.anchor_text      text                not null          skills.ts:396
+agent_skill_comments.body             text                not null          skills.ts:397
+agent_skill_comments.author_id        text                fk,null           skills.ts:398
+agent_skill_comments.resolved_at      timestamptz         null              skills.ts:401
+agent_skill_comments.resolved_by      text                fk,null           skills.ts:402
+agent_skill_comments.created_at       timestamptz         default,not null  skills.ts:405
 ```
 
-## agent_skill_original_cleanup_requests · `agentSkillOriginalCleanupRequests` · skills.ts:414 · rls
+## agent_skill_original_cleanup_requests · `agentSkillOriginalCleanupRequests` · skills.ts:435 · rls
 
 Skill file originals to erase from object storage: recorded by triggers on `agent_skill_resources` in the transaction that deletes a row or drops its original,…
 
 ```text
-agent_skill_original_cleanup_requests.id               pUuid               pk,default,not null  skills.ts:417
-agent_skill_original_cleanup_requests.organization_id  safeOrganizationId  not null             skills.ts:420
-agent_skill_original_cleanup_requests.s3_keys          text                array,not null       skills.ts:421
-agent_skill_original_cleanup_requests.attempts         integer             default,not null     skills.ts:423  Erasures that failed; each one backs the next try off.
-agent_skill_original_cleanup_requests.next_attempt_at  timestamptz         default,not null     skills.ts:425  When the cleanup task may next try.
-agent_skill_original_cleanup_requests.last_error       text                null                 skills.ts:427  Why the last attempt did not erase the objects.
-agent_skill_original_cleanup_requests.created_at       timestamptz         default,not null     skills.ts:428
+agent_skill_original_cleanup_requests.id               pUuid               pk,default,not null  skills.ts:438
+agent_skill_original_cleanup_requests.organization_id  safeOrganizationId  not null             skills.ts:441
+agent_skill_original_cleanup_requests.s3_keys          text                array,not null       skills.ts:442
+agent_skill_original_cleanup_requests.attempts         integer             default,not null     skills.ts:444  Erasures that failed; each one backs the next try off.
+agent_skill_original_cleanup_requests.next_attempt_at  timestamptz         default,not null     skills.ts:446  When the cleanup task may next try.
+agent_skill_original_cleanup_requests.last_error       text                null                 skills.ts:448  Why the last attempt did not erase the objects.
+agent_skill_original_cleanup_requests.created_at       timestamptz         default,not null     skills.ts:449
 ```
 
-## agent_skill_citations · `agentSkillCitations` · skills.ts:500 · rls
+## agent_skill_citations · `agentSkillCitations` · skills.ts:521 · rls
 
 The citations of the active body only.
 
 ```text
-agent_skill_citations.id               uuid                pk,default,not null  skills.ts:503
-agent_skill_citations.organization_id  safeOrganizationId  fk,not null          skills.ts:504
-agent_skill_citations.skill_id         safeUuid            fk,not null          skills.ts:505
-agent_skill_citations.revision_id      safeUuid            fk,not null          skills.ts:506
-agent_skill_citations.country          varchar             not null             skills.ts:507
-agent_skill_citations.eli              varchar             not null             skills.ts:508
-agent_skill_citations.anchor           text                not null             skills.ts:509
-agent_skill_citations.provision        text                not null             skills.ts:510
-agent_skill_citations.passage          text                not null             skills.ts:511
-agent_skill_citations.document_id      safeUuid            not null             skills.ts:512
-agent_skill_citations.kind             text                not null             skills.ts:513
-agent_skill_citations.applied_version  date                null                 skills.ts:514
-agent_skill_citations.snapshot_hash    varchar             null                 skills.ts:515
-agent_skill_citations.snapshot_text    text                null                 skills.ts:516
+agent_skill_citations.id               uuid                pk,default,not null  skills.ts:524
+agent_skill_citations.organization_id  safeOrganizationId  fk,not null          skills.ts:525
+agent_skill_citations.skill_id         safeUuid            fk,not null          skills.ts:526
+agent_skill_citations.revision_id      safeUuid            fk,not null          skills.ts:527
+agent_skill_citations.country          varchar             not null             skills.ts:528
+agent_skill_citations.eli              varchar             not null             skills.ts:529
+agent_skill_citations.anchor           text                not null             skills.ts:530
+agent_skill_citations.provision        text                not null             skills.ts:531
+agent_skill_citations.passage          text                not null             skills.ts:532
+agent_skill_citations.document_id      safeUuid            not null             skills.ts:533
+agent_skill_citations.kind             text                not null             skills.ts:534
+agent_skill_citations.applied_version  date                null                 skills.ts:535
+agent_skill_citations.snapshot_hash    varchar             null                 skills.ts:536
+agent_skill_citations.snapshot_text    text                null                 skills.ts:537
+```
+
+## agent_skill_law_jobs · `agentSkillLawJobs` · skills.ts:573 · rls
+
+A signal waits for its draft, then only dated proposals need a wake-up.
+
+```text
+agent_skill_law_jobs.signal_id        safeUuid            pk,fk,not null    skills.ts:576
+agent_skill_law_jobs.organization_id  safeOrganizationId  fk,not null       skills.ts:577
+agent_skill_law_jobs.skill_id         safeUuid            fk,not null       skills.ts:578
+agent_skill_law_jobs.citation_id      uuid                not null          skills.ts:579
+agent_skill_law_jobs.proposal_id      safeUuid            fk,null           skills.ts:580
+agent_skill_law_jobs.run_at           timestamptz         default,not null  skills.ts:584
+agent_skill_law_jobs.attempts         integer             default,not null  skills.ts:585
 ```

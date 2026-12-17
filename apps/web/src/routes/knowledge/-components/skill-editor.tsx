@@ -78,7 +78,10 @@ import {
   type SerializedSaveContext,
 } from "@/components/inspector/skill-history/serialized-save";
 import { SkillBodyWorkspace } from "@/components/inspector/skill-history/skill-body-workspace";
-import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
+import type {
+  SkillEditAccess,
+  SkillProposalNavigation,
+} from "@/components/inspector/skill-history/skill-history.logic";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
 import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import {
@@ -158,6 +161,7 @@ const resolveSkillEditorTab = (
   activeTab === "monitor" && !canViewMonitor ? "configure" : activeTab;
 
 type SkillEditorProps = {
+  proposalNavigation?: SkillProposalNavigation | undefined;
   skillId: string;
 };
 
@@ -198,7 +202,7 @@ const useSkillDraft = (
   return { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure };
 };
 
-export function SkillEditor({ skillId }: SkillEditorProps) {
+export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
   const locale = useFormattingLocale();
@@ -1042,6 +1046,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
               hasData={detail.data !== undefined}
               isLoading={detail.isLoading}
               onAdoptBody={adoptBody}
+              proposalNavigation={proposalNavigation}
               onPersistBody={persistBody}
               onRestoreBody={restoreBody}
               skillId={skillId}
@@ -1160,6 +1165,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 }
 
 type SkillInstructionsCardProps = {
+  proposalNavigation: SkillProposalNavigation | undefined;
   bodyContent: string;
   description: ReactNode;
   error: Error | null;
@@ -1172,6 +1178,7 @@ type SkillInstructionsCardProps = {
 };
 
 function SkillInstructionsCard({
+  proposalNavigation,
   bodyContent,
   description,
   error,
@@ -1199,6 +1206,7 @@ function SkillInstructionsCard({
             key={skillId}
             liveMarkdown={toEditorMarkdown(bodyContent)}
             onAdoptBody={onAdoptBody}
+            proposalNavigation={proposalNavigation}
             onPersistBody={onPersistBody}
             onRestoreBody={onRestoreBody}
             skillId={skillId}

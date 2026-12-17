@@ -1,0 +1,179 @@
+import { describe, expect, test } from "bun:test";
+
+import { toSafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
+
+import {
+  draftSkillLawProposal,
+  type GenerateLawRevision,
+} from "./law-proposal-draft";
+
+const citation = "§ 204/1 o. s. ř.";
+const original = `Lhůta činí 15 dnů podle ${citation}`;
+const revised = `Lhůta činí 30 dnů podle ${citation}`;
+const summary = "Lhůta pro odvolání byla prodloužena.";
+const input = {
+  organizationId: toSafeId<"organization">("org-appeal"),
+  userId: toSafeId<"user">("reviewer"),
+  body: original,
+  passages: [`L1:${String(original.indexOf("§") + 1)}`],
+  evidence: {
+    provision: citation,
+    previously: "Odvolání se podává do patnácti dnů.",
+    now: "Odvolání se podává do třiceti dnů.",
+    inForce: "2099-01-01",
+    transitional: null,
+  },
+};
+
+const answer =
+  (object: unknown): GenerateLawRevision =>
+  async () =>
+    await Promise.resolve(object);
+
+describe("proposals prompted by a change in the law", () => {
+  test("only cited lines reach generation and change, once per line, in document order", async () => {
+    const transitional =
+      "Dříve zahájená řízení se dokončí\npodle dosavadních předpisů.";
+    const lines = [
+      "---",
+      `description: ${citation}`,
+      "---",
+      citation,
+      "Zkontroluj podpis.",
+      original,
+      "",
+    ];
+    const body = lines.join("\r\n");
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        body,
+        passages: [
+          `L6:${String(original.indexOf("§") + 1)}`,
+          "L4:1",
+          "L4:1",
+          "L2:14",
+        ],
+        evidence: { ...input.evidence, transitional },
+      },
+      async ({ prompt, organizationId, userId }) => {
+        expect(organizationId).toBe(input.organizationId);
+        expect(userId).toBe(input.userId);
+        expect(prompt).toBe(
+          JSON.stringify({
+            provision: citation,
+            previously: input.evidence.previously,
+            now: input.evidence.now,
+            inForce: input.evidence.inForce,
+            lines: [citation, original],
+          }),
+        );
+        return await Promise.resolve({
+          replacements: [revised, revised],
+          summary,
+        });
+      },
+    );
+    expect(result.unwrap("valid proposal")).toEqual({
+      body: lines
+        .with(3, `${revised} “${transitional}”`)
+        .with(5, revised)
+        .join("\r\n"),
+      summary,
+      execution: null,
+    });
+  });
+
+  test("an undated amendment supplies no date or transitional text", async () => {
+    const result = await draftSkillLawProposal(
+      { ...input, evidence: { ...input.evidence, inForce: null } },
+      answer({ replacements: [revised], summary }),
+    );
+    expect(result.unwrap("undated proposal").body).toBe(revised);
+  });
+
+  test("invalid, stale and frontmatter anchors never reach generation", async () => {
+    const body = ["---", citation, "---", citation, "§ 204/2 OSŘ"].join("\n");
+    let calls = 0;
+    const generate = async () => {
+      calls += 1;
+      return await Promise.resolve({ replacements: [revised], summary });
+    };
+    for (const passage of [
+      "L2:1",
+      "L4:9",
+      "L5:1",
+      "L6:1",
+      "L0:1",
+      "4",
+      "L4:0",
+    ]) {
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          body,
+          passages: passage === "L2:1" ? [passage] : ["L4:1", passage],
+        },
+        generate,
+      );
+      expect(result).toMatchObject({ error: { reason: "stale_passage" } });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("the model cannot change citation targets, add lines, or exceed the proposal limits", async () => {
+    for (const malformed of [
+      null,
+      { replacements: [revised], summary, transitional: "Nové pravidlo" },
+      { replacements: [revised, original], summary },
+      { replacements: ["Bez odkazu."], summary },
+      { replacements: [revised.replace("204/1", "204/2")], summary },
+      { replacements: [`${revised}\nDalší krok.`], summary },
+      { replacements: [revised], summary: " " },
+      {
+        replacements: [revised],
+        summary: "a".repeat(LIMITS.agentSkillProposalSummaryMaxChars + 1),
+      },
+      { replacements: [revised], summary: 7 },
+      { replacements: [revised], summary: "\0" },
+    ]) {
+      const result = await draftSkillLawProposal(input, answer(malformed));
+      expect(result).toMatchObject({ error: { reason: "invalid_output" } });
+    }
+    const overflow = await draftSkillLawProposal(
+      {
+        ...input,
+        evidence: {
+          ...input.evidence,
+          transitional: "a".repeat(LIMITS.agentSkillBodyMaxChars),
+        },
+      },
+      answer({ replacements: [revised], summary }),
+    );
+    expect(overflow).toMatchObject({ error: { reason: "invalid_output" } });
+  });
+
+  test("unchanged, failed and cancelled runs produce separate outcomes", async () => {
+    const unchanged = await draftSkillLawProposal(
+      input,
+      answer({ replacements: [original], summary }),
+    );
+    expect(unchanged).toMatchObject({ error: { reason: "unchanged" } });
+
+    const failed = await draftSkillLawProposal(input, async () => {
+      throw new TypeError("Completion unavailable");
+    });
+    expect(failed).toMatchObject({ error: { reason: "generation_failed" } });
+
+    const controller = new AbortController();
+    const cancelled = await draftSkillLawProposal(
+      { ...input, signal: controller.signal },
+      async () => {
+        controller.abort();
+        return await Promise.resolve({ replacements: [revised], summary });
+      },
+    );
+    expect(cancelled).toMatchObject({ error: { reason: "cancelled" } });
+  });
+});

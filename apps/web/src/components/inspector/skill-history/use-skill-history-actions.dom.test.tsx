@@ -73,6 +73,8 @@ test.each([403, 404, 409, 500])(
         await result.current.createProposal();
         await result.current.reviewProposal({
           proposalId: "proposal",
+          baseIsCurrent: true,
+          lawSignalId: null,
           decision: "accepted",
         });
       });
@@ -97,6 +99,7 @@ test.each([403, 404, 409, 500])(
 test.each([
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+    null,
     {
       title: messages.skillHistory.reviewAlreadyDecided,
       description: messages.skillHistory.reviewAlreadyDecidedDescription,
@@ -104,6 +107,15 @@ test.each([
   ],
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    "law-signal",
+    {
+      title: messages.common.outOfDate,
+      description: messages.skillHistory.reviewAlreadyDecidedDescription,
+    },
+  ],
+  [
+    SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    null,
     {
       title: messages.skillHistory.reviewBaseChanged,
       description: messages.skillHistory.reviewBaseChangedDescription,
@@ -111,14 +123,15 @@ test.each([
   ],
   [
     SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.notSubmitted,
+    null,
     {
       title: messages.skillHistory.reviewNotSubmitted,
       description: messages.skillHistory.reviewNotSubmittedDescription,
     },
   ],
 ])(
-  "a review refused with %s refetches the proposal and says what changed",
-  async (code, notice) => {
+  "a review refused with %s for signal %s refetches the proposal and says what changed",
+  async (code, lawSignalId, notice) => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -154,7 +167,9 @@ test.each([
       await act(async () => {
         decided = await result.current.reviewProposal({
           proposalId: "proposal",
-          decision: "accepted",
+          baseIsCurrent: true,
+          lawSignalId,
+          decision: lawSignalId === null ? "accepted" : "scheduled",
         });
       });
       expect(decided).toBe(false);

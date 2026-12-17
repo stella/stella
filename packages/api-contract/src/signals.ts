@@ -143,6 +143,7 @@ export type SignalEvidence =
     }
   | {
       kind: typeof SIGNAL_KIND.LAW_CHANGE;
+      proposalId: string | null;
       skillId: string;
       skillName: string;
       provision: string;
