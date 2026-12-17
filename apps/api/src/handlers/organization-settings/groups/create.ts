@@ -8,7 +8,15 @@ import { groupBody, groupFields, groupWrite, groupWriteError } from "./common";
 
 const createGroup = createSafeRootHandler(
   {
-    ...groupWrite,
+    effect: "write",
+    permissions: groupWrite.permissions,
+    realtime: groupWrite.realtime,
+    accountAccess: groupWrite.accountAccess,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "The organization and name key unique index serializes duplicate names for a single group insert.",
+    },
     contract: "patch",
     mcp: {
       type: "capability",

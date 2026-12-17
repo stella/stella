@@ -16,7 +16,47 @@ import {
   decodePaginationCursor,
   encodePaginationCursor,
 } from "@/api/lib/pagination";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
+
+type GroupRow = typeof groups.$inferSelect;
+type InternalGroupColumn =
+  | "organizationId" // Scoped by the session.
+  | "nameKey" // Used only for ordering and pagination.
+  | "createdBy" // Audit metadata stays internal.
+  | "createdAt"
+  | "updatedAt";
+
+const projectGroup = ({
+  id,
+  name,
+  description,
+  userIds,
+}: Pick<GroupRow, "id" | "name" | "description"> & { userIds: string[] }) => ({
+  id,
+  name,
+  description,
+  userIds,
+});
+
+type GroupFields = Omit<ReturnType<typeof projectGroup>, "userIds">;
+true satisfies UnprojectedColumns<
+  GroupRow,
+  GroupFields,
+  InternalGroupColumn
+> extends never
+  ? true
+  : never;
+true satisfies UnbackedProjectionKeys<
+  GroupRow,
+  GroupFields,
+  InternalGroupColumn
+> extends never
+  ? true
+  : never;
 
 const listGroups = createSafeRootHandler(
   {
@@ -96,12 +136,7 @@ const listGroups = createSafeRootHandler(
       cursorForItem: (group) => encodePaginationCursor([group.nameKey]),
     });
     return Result.ok({
-      groups: page.items.map(({ id, name, description, userIds }) => ({
-        id,
-        name,
-        description,
-        userIds,
-      })),
+      groups: page.items.map(projectGroup),
       nextCursor: page.nextCursor,
     });
   },

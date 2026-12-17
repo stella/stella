@@ -20,16 +20,10 @@ import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 export const groupWrite = {
-  effect: "write",
   permissions: { organizationGroup: ["update"] },
   realtime: organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),
   accountAccess: ACCOUNT_ACCESS.standard,
-  aggregateMutation: {
-    type: "independent",
-    reason:
-      "Each change affects one group or one membership. Organization-scoped foreign keys and unique indexes enforce membership and name uniqueness atomically.",
-  },
-} satisfies Omit<HandlerConfig, "description" | "mcp" | "contract">;
+} satisfies Omit<HandlerConfig, "effect" | "description" | "mcp" | "contract">;
 
 const groupId = resourceIdSchema("organizationGroup");
 export const groupParams = v.strictObject({ groupId });

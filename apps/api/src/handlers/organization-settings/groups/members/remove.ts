@@ -12,7 +12,15 @@ import { groupWrite, membershipParams } from "../common";
 
 const removeGroupMember = createSafeRootHandler(
   {
-    ...groupWrite,
+    effect: "write",
+    permissions: groupWrite.permissions,
+    realtime: groupWrite.realtime,
+    accountAccess: groupWrite.accountAccess,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "One membership is deleted by group and user ID without a read of aggregate state.",
+    },
     contract: "patch",
     mcp: {
       type: "capability",

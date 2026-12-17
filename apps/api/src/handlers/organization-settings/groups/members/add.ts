@@ -22,7 +22,15 @@ const missingMember = () =>
 
 const addGroupMember = createSafeRootHandler(
   {
-    ...groupWrite,
+    effect: "write",
+    permissions: groupWrite.permissions,
+    realtime: groupWrite.realtime,
+    accountAccess: groupWrite.accountAccess,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "The group and member keys constrain a single membership insert and the primary key prevents duplicates.",
+    },
     contract: "patch",
     mcp: {
       type: "capability",

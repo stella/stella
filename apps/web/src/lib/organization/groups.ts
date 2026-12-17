@@ -30,28 +30,40 @@ const sendGroupCommand = async (command: GroupCommand) => {
         ),
     );
   }
-  const group = api["organization-settings"].groups({
-    groupId: toSafeId<"organizationGroup">(command.groupId),
-  });
   switch (command.type) {
     case "rename":
       return invokeCapability(
         "organization-settings.groups.update",
         async (request) =>
-          unwrapApiResponse(await group.patch({ name: command.name }, request)),
+          unwrapApiResponse(
+            await api["organization-settings"]
+              .groups({
+                groupId: toSafeId<"organizationGroup">(command.groupId),
+              })
+              .patch({ name: command.name }, request),
+          ),
       );
     case "delete":
       return invokeCapability(
         "organization-settings.groups.delete",
         async (request) =>
-          unwrapApiResponse(await group.delete(undefined, request)),
+          unwrapApiResponse(
+            await api["organization-settings"]
+              .groups({
+                groupId: toSafeId<"organizationGroup">(command.groupId),
+              })
+              .delete(undefined, request),
+          ),
       );
     case "addMember":
       return invokeCapability(
         "organization-settings.groups.members.add",
         async (request) =>
           unwrapApiResponse(
-            await group
+            await api["organization-settings"]
+              .groups({
+                groupId: toSafeId<"organizationGroup">(command.groupId),
+              })
               .members({ userId: command.userId })
               .put(undefined, request),
           ),
@@ -61,7 +73,10 @@ const sendGroupCommand = async (command: GroupCommand) => {
         "organization-settings.groups.members.remove",
         async (request) =>
           unwrapApiResponse(
-            await group
+            await api["organization-settings"]
+              .groups({
+                groupId: toSafeId<"organizationGroup">(command.groupId),
+              })
               .members({ userId: command.userId })
               .delete(undefined, request),
           ),
@@ -75,14 +90,13 @@ const sendGroupCommand = async (command: GroupCommand) => {
 export const useManageOrganizationGroups = () => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const mutationFn = resourceMutation({
-    mutation: "manageOrganizationGroups",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: sendGroupCommand,
-  });
   return useMutation({
-    mutationFn,
+    mutationFn: resourceMutation({
+      mutation: "manageOrganizationGroups",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: sendGroupCommand,
+    }),
     onError: (error) => {
       if (
         APIError.is(error) &&

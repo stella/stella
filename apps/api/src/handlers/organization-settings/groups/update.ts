@@ -16,7 +16,15 @@ import {
 
 const updateGroup = createSafeRootHandler(
   {
-    ...groupWrite,
+    effect: "write",
+    permissions: groupWrite.permissions,
+    realtime: groupWrite.realtime,
+    accountAccess: groupWrite.accountAccess,
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "A single group row is updated and the organization and name key unique index enforces uniqueness.",
+    },
     contract: "patch",
     mcp: {
       type: "capability",
