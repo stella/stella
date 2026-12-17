@@ -672,14 +672,14 @@ const createDocument = async ({
       return Result.ok();
     });
     // A refusal or a rejection leaves the object unreferenced; once the rows
-    // that reference it are prepared, the release does nothing. A rejection
-    // leaves through this block, so `created` is read only once it settled.
-    try {
-      await creating;
-    } finally {
-      await releaseUnreferencedObject();
-    }
-    const created = await creating;
+    // that reference it are prepared, the release does nothing.
+    const created = await (async () => {
+      try {
+        return await creating;
+      } finally {
+        await releaseUnreferencedObject();
+      }
+    })();
     if (created.isErr()) {
       return Result.err(created.error);
     }

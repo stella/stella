@@ -239,6 +239,11 @@ export const removeWorkspaceMemberHandler = async function* ({
   // member rows so concurrent removals serialize.
   const txResult = yield* Result.await(
     resultTx(safeDb, async (tx) => {
+      // One answer for a missing workspace, member or row: a non-member
+      // learns nothing about which.
+      const memberNotFound = Result.err(
+        new HandlerError({ status: 404, message: "Member not found" }),
+      );
       const authorityRows = await tx
         .select({ organizationId: workspaces.organizationId })
         .from(workspaces)
@@ -246,9 +251,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         .limit(1);
       const authority = authorityRows.at(0);
       if (!authority) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Member not found" }),
-        );
+        return memberNotFound;
       }
       await lockChatOwnerStoredContentTransitionOnTx(tx, {
         organizationId: authority.organizationId,
@@ -268,9 +271,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       const workspace = workspaceRows.at(0);
 
       if (!workspace) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Member not found" }),
-        );
+        return memberNotFound;
       }
 
       const lockedRows = await tx
@@ -285,9 +286,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       // Check membership before the count guard so a non-member
       // gets 404, not 400 "last member".
       if (!lockedRows.some((r) => r.userId === userId)) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Member not found" }),
-        );
+        return memberNotFound;
       }
 
       if (lockedRows.length <= 1) {
@@ -371,9 +370,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       const deleted = deleteResult.at(0);
 
       if (!deleted) {
-        return Result.err(
-          new HandlerError({ status: 404, message: "Member not found" }),
-        );
+        return memberNotFound;
       }
 
       await tx
