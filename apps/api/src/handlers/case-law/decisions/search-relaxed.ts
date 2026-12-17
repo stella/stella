@@ -44,8 +44,11 @@ import type { ReadSharedKeys } from "./search-shared-keyed-reads";
 /** Decisions the relaxed scan must leave out: everything the strict page showed. */
 export type RelaxedExclusions = {
   ids: ReadonlySet<string>;
-  /** A language sibling of a shown decision is the same judgment. */
-  languageGroupKeys: ReadonlySet<string>;
+  /**
+   * The works of the shown decisions (`workGroupKeySql`): another version of
+   * one is the same judgment. A decision that stands alone is left out by id.
+   */
+  workGroupKeys: ReadonlySet<string>;
 };
 
 type QueryTerm = { type: string; value: string };

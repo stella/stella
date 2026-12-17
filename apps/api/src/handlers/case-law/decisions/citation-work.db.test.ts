@@ -12,7 +12,7 @@
  */
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -22,6 +22,7 @@ import {
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
+  publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import {
@@ -45,6 +46,7 @@ import {
 import {
   DECISION_WORK_MANIFESTATIONS_MAX,
   readDecisionWork,
+  workGroupKeySql,
 } from "@/api/lib/case-law/decision-work";
 import {
   listPublicDecisionLanguageAlternates,
@@ -731,15 +733,30 @@ const expectOneWorkRule = async (languages: readonly string[]) => {
       languageGroupKeys: [languageGroupKey],
     });
     for (const id of ids) {
-      const [work, detail] = await withSubject(id, async (subject) => [
-        await readDecisionWork(subject.tx, id),
-        await listPublicDecisionLanguageAlternates({
-          tx: subject.tx,
-          decisionId: id,
-          languageGroupKey,
-          countries: subject.countries,
-        }),
-      ]);
+      const [work, detail, searchFold] = await withSubject(
+        id,
+        async (subject) =>
+          [
+            await readDecisionWork(subject.tx, id),
+            await listPublicDecisionLanguageAlternates({
+              tx: subject.tx,
+              decisionId: id,
+              languageGroupKey,
+              countries: subject.countries,
+            }),
+            await subject.tx
+              .select({
+                key: workGroupKeySql({
+                  id: publishedCaseLawDecisions.id,
+                  languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+                  language: publishedCaseLawDecisions.language,
+                }),
+              })
+              .from(publishedCaseLawDecisions)
+              .where(eq(publishedCaseLawDecisions.id, id))
+              .limit(1),
+          ] as const,
+      );
       const sorted = (offered: readonly { id: string }[]) =>
         offered.map((version) => version.id).toSorted();
       expect({
@@ -750,11 +767,14 @@ const expectOneWorkRule = async (languages: readonly string[]) => {
             : [...work.manifestationIds].toSorted(),
         page: sorted(page.alternatesFor({ id, languageGroupKey })),
         detail: sorted(detail),
+        // Search folds a row into the work it is a version of, else not at all.
+        searchFold: searchFold.map(({ key }) => key),
       }).toEqual({
         id,
         work: expectedFor(id),
         page: expectedFor(id),
         detail: expectedFor(id),
+        searchFold: [versions.includes(id) ? languageGroupKey : null],
       });
     }
   } finally {

@@ -26,8 +26,11 @@
  * member reads the same citations. A group holding more public rows than
  * `DECISION_WORK_MANIFESTATIONS_MAX` is treated as malformed: each of its rows
  * stands alone, which keeps the read bounded without picking a subset.
- * `groupWorkVersionsSql` is the rule; the citation reads here and the language
- * versions a page offers (`language-alternates.ts`) both read it.
+ * `isWorkVersionSql` states the rule for one row and `groupWorkVersionsSql`
+ * for a whole group: the citation reads here and the language versions a page
+ * offers (`language-alternates.ts`) read the group form, the search fold
+ * (`workGroupKeySql`) the row form, and `citation-work.db.test.ts` binds both
+ * to one oracle.
  *
  * **Which citation rows are one citation.** Each version of the citing
  * judgment carries its own rows for the same references. An edge's identity is
@@ -105,20 +108,79 @@ export const normalizedDecisionLanguageSql = (language: SQLWrapper): SQL =>
   sql`replace(lower(${language}), '_', '-')`;
 
 /**
- * The public rows of the group `languageGroupKey` names (an expression, which
- * may name a column of the enclosing statement), each with `is_version`:
- * whether it is a version of the group's multilingual work. It is when the
+ * The public rows (published, from a redistributable source) of the group
+ * `languageGroupKey` names, under the alias `as`: the FROM and WHERE of a
+ * read over them.
+ */
+const publicGroupRowsSql = (as: string, languageGroupKey: SQLWrapper): SQL => {
+  const row = sql.identifier(as);
+  const source = sql.identifier(`${as}_source`);
+  return sql`
+        FROM ${publishedCaseLawDecisions} ${row}
+        JOIN ${caseLawSources} ${source}
+          ON ${source}.id = ${row}.source_id
+         AND ${redistributableCaseLawSourceFor(sql`${source}.descriptor`)}
+       WHERE ${row}.language_group_key = ${languageGroupKey}`;
+};
+
+type WorkVersionRow = {
+  id: SQLWrapper;
+  languageGroupKey: SQLWrapper;
+  language: SQLWrapper;
+};
+
+/**
+ * Whether a public row is a version of its group's multilingual work: its
  * group holds at most `DECISION_WORK_MANIFESTATIONS_MAX` public rows and no
  * other of them holds its language. Every language of a work occurring once
  * is what makes the members one equivalence class, so a row reading its own
  * group and a page reading many groups agree on every member.
  *
- * The group read is bounded without an order: it fetches one row past the
- * ceiling, and a group that fills it is treated as malformed whichever rows
- * came back, so the answer never depends on which subset the scan returned.
- * Rows a reader may not show (another country, a language no route spells)
- * still count here: they are members of the group whether or not a page
- * shows them.
+ * Asked of one row by two bounded probes of the group index, and never by a
+ * read that sorts the group, so a search can ask it of every candidate and a
+ * facet of every match. The size probe runs first and fetches one row past
+ * the ceiling: a group that fills it is malformed whichever rows came back,
+ * so the answer never depends on which subset the scan returned. Rows a
+ * reader may not show (another country, a language no route spells) still
+ * count: they are members of the group whether or not a page shows them.
+ */
+export const isWorkVersionSql = ({
+  id,
+  languageGroupKey,
+  language,
+}: WorkVersionRow): SQL<boolean> => sql<boolean>`CASE
+    WHEN ${languageGroupKey} IS NULL THEN false
+    WHEN ${groupOverflowsSql(languageGroupKey)} THEN false
+    ELSE NOT ${holdsNamesakeSql({ id, languageGroupKey, language })}
+  END`;
+
+/** Whether the group holds more public rows than one work may span. */
+const groupOverflowsSql = (languageGroupKey: SQLWrapper): SQL<boolean> =>
+  sql<boolean>`EXISTS (
+      SELECT 1 ${publicGroupRowsSql("work_overflow", languageGroupKey)}
+      OFFSET ${DECISION_WORK_MANIFESTATIONS_MAX}
+    )`;
+
+/** Whether another public row of the group holds the row's language. */
+const holdsNamesakeSql = ({
+  id,
+  languageGroupKey,
+  language,
+}: WorkVersionRow): SQL<boolean> => sql<boolean>`EXISTS (
+      SELECT 1 ${publicGroupRowsSql("work_namesake", languageGroupKey)}
+         AND work_namesake.id <> ${id}
+         AND ${normalizedDecisionLanguageSql(sql`work_namesake.language`)}
+           = ${normalizedDecisionLanguageSql(language)}
+    )`;
+
+/**
+ * The public rows of the group `languageGroupKey` names (an expression, which
+ * may name a column of the enclosing statement), each with `is_version`:
+ * `isWorkVersionSql`, read for the whole group at once. The read is bounded
+ * without an order, one row past the ceiling: a group that fills it has
+ * overflowed, and otherwise it holds the whole group, so counting a language
+ * among its rows is probing the group for a namesake. Kept a count rather
+ * than a probe per row so a read of a group costs one pass over it.
  */
 export const groupWorkVersionsSql = (languageGroupKey: SQLWrapper): SQL => sql`
   SELECT bounded_group.id,
@@ -128,13 +190,20 @@ export const groupWorkVersionsSql = (languageGroupKey: SQLWrapper): SQL => sql`
     FROM (
       SELECT group_row.id,
              ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS language
-        FROM ${publishedCaseLawDecisions} group_row
-        JOIN ${caseLawSources} group_row_source
-          ON group_row_source.id = group_row.source_id
-         AND ${redistributableCaseLawSourceFor(sql`group_row_source.descriptor`)}
-       WHERE group_row.language_group_key = ${languageGroupKey}
+        ${publicGroupRowsSql("group_row", languageGroupKey)}
        LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
     ) bounded_group`;
+
+/**
+ * The key that folds a public row with the other versions of its work: its
+ * language group key when it is one of them (`isWorkVersionSql`), else NULL,
+ * so the row stands alone. Search folds versions, builds the tokens that keep
+ * a judgment off later pages and counts judgments by this, never by the raw
+ * key, which also groups distinct decisions of one docket.
+ */
+export const workGroupKeySql = (row: WorkVersionRow): SQL<string | null> =>
+  sql<string | null>`CASE WHEN ${isWorkVersionSql(row)}
+    THEN ${row.languageGroupKey} END`;
 
 /**
  * The ids of every version of the work `decisionId` belongs to, the decision

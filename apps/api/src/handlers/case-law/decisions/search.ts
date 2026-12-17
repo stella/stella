@@ -178,6 +178,10 @@ import {
 } from "@/api/lib/case-law/decision-type-filter-sql";
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
 import {
+  isWorkVersionSql,
+  workGroupKeySql,
+} from "@/api/lib/case-law/decision-work";
+import {
   CASE_LAW_FILTER_SCOPE_BASIS,
   readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
@@ -1184,6 +1188,15 @@ export const caseLawSearchPlan = ({
     ) cb
   `;
 
+  // The work a matched row folds into, for every read below that counts or
+  // folds judgments: the raw group key also groups distinct decisions of one
+  // docket.
+  const dWorkGroupKey = workGroupKeySql({
+    id: sql.raw("d.id"),
+    languageGroupKey: sql.raw("d.language_group_key"),
+    language: sql.raw("d.language"),
+  });
+
   // Every matched language version, scored once. The page and the total both
   // read this set, so the representative rule below sees exactly what the
   // page does. `citation_authority` is carried out of the lateral rather than
@@ -1194,7 +1207,7 @@ export const caseLawSearchPlan = ({
     matched AS (
       SELECT
         d.id AS decision_id,
-        d.language_group_key,
+        ${dWorkGroupKey} AS work_group_key,
         ${match === "any" ? ftsSearch.coverage : sql`0`} AS term_coverage,
         ${sortKeyExpr} AS sort_key,
         cb.cnt AS citation_count,
@@ -1209,12 +1222,14 @@ export const caseLawSearchPlan = ({
   // A judgment matched in several languages is one result. Its representative
   // is its first matched version in the request's order, id as the tie-break:
   // a property of the row and the query, not of the page, so the keyset cursor
-  // stays valid across pages.
+  // stays valid across pages. Versions are those of one work
+  // (`workGroupKeySql`); a decision that stands alone has no key and no
+  // sibling.
   const representativeFilter = sql`
       NOT EXISTS (
         SELECT 1
         FROM matched sibling
-        WHERE sibling.language_group_key = m.language_group_key
+        WHERE sibling.work_group_key = m.work_group_key
           AND ${
             match === "any"
               ? sql`(sibling.term_coverage, sibling.sort_key, sibling.decision_id) > (m.term_coverage, m.sort_key, m.decision_id)`
@@ -1289,7 +1304,7 @@ export const caseLawSearchPlan = ({
   // contributes one to its court however many versions matched. The language
   // facet is per version by definition, and a version is itself a decision.
   const judgmentCountSql = sql`
-    count(distinct coalesce(d.language_group_key, d.id::text))::int
+    count(distinct coalesce(${dWorkGroupKey}, d.id::text))::int
   `;
 
   // Every facet is cross-filtered: it applies the request's other filters and
@@ -1368,7 +1383,7 @@ export const caseLawSearchPlan = ({
 
   const sourceFacetQuery = sql`
     WITH source_matches AS NOT MATERIALIZED (
-      SELECT d.id, d.source_id, d.language_group_key
+      SELECT d.id, d.source_id, d.language_group_key, d.language
       ${facetFrom}
       WHERE ${matchPredicate}
         ${courtFilter}
@@ -1394,6 +1409,17 @@ export const caseLawSearchPlan = ({
             WHERE sibling.source_id = matched.source_id
               AND sibling.language_group_key = matched.language_group_key
               AND sibling.id < matched.id
+              -- One work: both rows are versions of it.
+              AND ${isWorkVersionSql({
+                id: sql.raw("matched.id"),
+                languageGroupKey: sql.raw("matched.language_group_key"),
+                language: sql.raw("matched.language"),
+              })}
+              AND ${isWorkVersionSql({
+                id: sql.raw("sibling.id"),
+                languageGroupKey: sql.raw("sibling.language_group_key"),
+                language: sql.raw("sibling.language"),
+              })}
             -- Preserve the indexed sibling probe instead of flattening it
             -- into an anti-join that reads the entire matching set.
             LIMIT 1 OFFSET 0
@@ -2443,7 +2469,7 @@ const partitionProvisionRecords = async <
  * What blending a candidate needs, and nothing else. A request reads this for
  * every candidate the scan reaches — a few hundred of them — so every column
  * here is paid for a couple of hundred times to serve a page of ten. The
- * authority and the deciding court drive the blend, the group key folds the
+ * authority and the deciding court drive the blend, the work key folds the
  * language versions of one judgment. SQL evaluates eligibility for every
  * candidate so rehydration can account for exclusions before ranking.
  *
@@ -2485,7 +2511,12 @@ export const unresolvedCandidateDecisionRowsStatement = (
       country: publishedCaseLawDecisions.country,
       // A directory court is ranked by its id, not by its name.
       courtId: publishedCaseLawDecisions.courtId,
-      languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+      // Folds the versions of one work, and only those (`workGroupKeySql`).
+      workGroupKey: workGroupKeySql({
+        id: publishedCaseLawDecisions.id,
+        languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+        language: publishedCaseLawDecisions.language,
+      }).as("work_group_key"),
       // The copy a page's snippet and anchor are read from.
       appliedRevision:
         caseLawCorpusAppliedRevision(generation).as("applied_revision"),
@@ -2600,6 +2631,12 @@ export const servableCandidateRevisionsStatement = (
         sql<ProvisionLinkReadOutcome | null>`${provisionOutcomeForRow(body, undefined)}`.as(
           "provision_outcome",
         ),
+      // The index stores the raw group key; the fold reads the work's.
+      workGroupKey: workGroupKeySql({
+        id: publishedCaseLawDecisions.id,
+        languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
+        language: publishedCaseLawDecisions.language,
+      }).as("work_group_key"),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -2648,6 +2685,7 @@ export const servableCandidateRevisionsQuery = async (
                 appliedGeneration: row.appliedGeneration,
                 instance: row.instance,
                 provisionOutcome: row.provisionOutcome,
+                workGroupKey: row.workGroupKey,
               },
       };
     }),
@@ -3330,7 +3368,7 @@ const rehydrateAdmitting = async (
     });
     const { representatives, groupTokenById } = collapseByLanguageGroup(
       ranked,
-      (hitId) => byId.get(hitId)?.languageGroupKey ?? null,
+      (hitId) => byId.get(hitId)?.workGroupKey ?? null,
     );
 
     // No context travels with the ranking: what a page displays is read once
@@ -5559,8 +5597,8 @@ const answerCorpusIndexSearch = async (
               ranked: ranking.ranked.filter(
                 (hit) =>
                   !relaxed.omit.ids.has(hit.id) &&
-                  !relaxed.omit.languageGroupKeys.has(
-                    hydrated.get(hit.id)?.languageGroupKey ?? "",
+                  !relaxed.omit.workGroupKeys.has(
+                    hydrated.get(hit.id)?.workGroupKey ?? "",
                   ),
               ),
             };
@@ -5976,9 +6014,9 @@ const answerCorpusIndexSearch = async (
         signal: stepSignal,
         omit: {
           ids: new Set(pageRanked.map((hit) => hit.id)),
-          languageGroupKeys: new Set(
+          workGroupKeys: new Set(
             pageRanked.flatMap((hit) => {
-              const key = hydrated.get(hit.id)?.languageGroupKey;
+              const key = hydrated.get(hit.id)?.workGroupKey;
               return key === null || key === undefined ? [] : [key];
             }),
           ),

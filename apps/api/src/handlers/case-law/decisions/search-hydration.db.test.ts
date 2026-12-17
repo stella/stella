@@ -727,7 +727,7 @@ test("the blend read carries what ranking and the fold need, and nothing a card 
       "courtId",
       "id",
       "instance",
-      "languageGroupKey",
+      "workGroupKey",
     ]);
   }
 });
@@ -1285,7 +1285,32 @@ test("a short strict page is topped up with new partial matches only, after the 
       String(sparePartialId),
     ]);
     expect(twoSlots.result.paginationOutcome).toEqual({ type: "complete" });
+
+    // In one language, the strict hit's group sibling is another decision of
+    // its docket, not a version of it: the top-up leaves out the strict hit
+    // alone and shows the sibling among the partial matches.
+    await db
+      .update(caseLawDecisions)
+      .set({ language: "cs" })
+      .where(eq(caseLawDecisions.id, slovakId));
+    const docket = await search(false, 5);
+    expect(
+      docket.result.hits.map(({ decisionId, match }) => ({
+        decisionId,
+        match,
+      })),
+    ).toEqual([
+      { decisionId: String(czechId), match: "all_terms" },
+      { decisionId: String(slovakId), match: "some_terms" },
+      { decisionId: String(projectedId), match: "some_terms" },
+      { decisionId: String(sparePartialId), match: "some_terms" },
+    ]);
+    expect(docket.result.paginationOutcome).toEqual({ type: "complete" });
   } finally {
+    await db
+      .update(caseLawDecisions)
+      .set({ language: "sk" })
+      .where(eq(caseLawDecisions.id, slovakId));
     fakeEngine.restore();
     resetPublicCaseLawConfigForTesting();
     await db.delete(corpusIndexProjectionStates).where(
@@ -1656,6 +1681,87 @@ test("a Postgres description alone reads its counts and no page", async () => {
   } finally {
     executedStatements.length = 0;
     resetPublicCaseLawConfigForTesting();
+  }
+});
+
+test("Postgres folds the versions of one work and counts one docket's same-language decisions apart", async () => {
+  const db = drizzle({ client });
+  const word = "docketfoldword";
+  const row = (language: string, languageGroupKey: string) => ({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    caseNumber: "31 Cdo 5/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language,
+    languageGroupKey,
+    contentHash: `hash-${language}-${languageGroupKey}`,
+    fulltext: word,
+    metadata: {},
+  });
+  // One docket's two Czech decisions; one judgment in Czech and Slovak.
+  const docket = [row("cs", "pg-docket"), row("cs", "pg-docket")];
+  const work = [row("cs", "pg-work"), row("sk", "pg-work")];
+  const fixtures = [...docket, ...work];
+  const ids = fixtures.map(({ id }) => id);
+  await db.insert(caseLawDecisions).values(fixtures);
+  await db.insert(caseLawSearchDocuments).values(
+    fixtures.map(({ id, language }) => ({
+      decisionId: id,
+      language,
+      regconfig: "simple",
+      searchableText: word,
+      tsv: sql`to_tsvector('simple', ${word})`,
+    })),
+  );
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    const body = {
+      country: "CZE",
+      query: word,
+      facets: ["court" as const],
+    };
+    // One result a page, by cursor, to the end.
+    const shown: string[] = [];
+    let cursor: string | null | undefined;
+    for (const _page of fixtures) {
+      if (cursor === null) {
+        break;
+      }
+      const answered = await searchPostgresDecisions(
+        { ...body, limit: 1, ...(cursor === undefined ? {} : { cursor }) },
+        caseLawDb,
+      );
+      if (!("hits" in answered)) {
+        panic("Expected a successful Postgres search");
+      }
+      shown.push(...answered.hits.map(({ decisionId }) => decisionId));
+      cursor = answered.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    const whole = await searchPostgresDecisions(
+      { ...body, limit: 10 },
+      caseLawDb,
+    );
+    if (!("hits" in whole)) {
+      panic("Expected a successful Postgres search");
+    }
+
+    // Both docket decisions, and one version of the work.
+    expect(shown.toSorted()).toEqual(
+      whole.hits.map(({ decisionId }) => decisionId).toSorted(),
+    );
+    expect(shown.filter((id) => docket.some((d) => d.id === id))).toHaveLength(
+      2,
+    );
+    expect(shown.filter((id) => work.some((w) => w.id === id))).toHaveLength(1);
+    expect(whole.total).toEqual({ type: "exact", count: 3 });
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+    await db
+      .delete(caseLawSearchDocuments)
+      .where(inArray(caseLawSearchDocuments.decisionId, ids));
+    await db.delete(caseLawDecisions).where(inArray(caseLawDecisions.id, ids));
   }
 });
 

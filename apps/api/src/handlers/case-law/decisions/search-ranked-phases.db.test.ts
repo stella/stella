@@ -68,8 +68,10 @@ import { RANKED_PARTIAL_START } from "./search-telemetry";
  * two phases are separate scans under one cursor. The fake engine answers
  * each scan by evaluating its filter against the planted decisions, so a
  * filter built wrong answers wrong. Each run plants which words a decision
- * holds, its score and its language group; a judgment's versions share a
- * group and the search shows one of them, in whichever phase holds its best.
+ * holds, its score, its language and its language group. A group's rows in
+ * distinct languages are versions of one judgment, and the search shows one
+ * of them, in whichever phase holds its best; two rows of one language in a
+ * group (one docket's distinct decisions) are judgments of their own.
  */
 const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v11;
 const GENERATION = MANIFEST.generation;
@@ -81,8 +83,10 @@ const POOL = 10;
 const ENGINE = fakeCorpusQueryEngine(MANIFEST.engine.indexConfig);
 /** A fixed instant: nothing here compares it with the clock. */
 const APPLIED_AT = new Date("2026-01-15T00:00:00Z");
-/** Each version of one judgment is in a language of its own. */
-const LANGUAGES = ["cs", "en", "de", "fr", "sk"] as const;
+/** The languages a planted decision is in. */
+const LANGUAGES = ["cs", "en", "de"] as const;
+
+type Language = (typeof LANGUAGES)[number];
 
 /** Which of the query's words a planted decision holds. */
 const HELD = {
@@ -98,7 +102,8 @@ type Planted = {
   id: SafeId<"caseLawDecision">;
   held: Held;
   score: number;
-  /** The judgment the decision is a version of; null for one of its own. */
+  language: Language;
+  /** The language group the decision is stored under; null for none. */
   group: number | null;
 };
 
@@ -131,12 +136,14 @@ const ceilingModel: readonly Planted[] = Array.from(
           id: createSafeId<"caseLawDecision">(),
           held: "both",
           score: CEILING_FULL - index,
+          language: "cs",
           group: CEILING_GROUP_START + index,
         }
       : {
           id: createSafeId<"caseLawDecision">(),
           held: partialHeld(index),
           score: CEILING_FULL + index,
+          language: "cs",
           group: null,
         },
 );
@@ -327,27 +334,20 @@ let planted: readonly Planted[] = [];
 
 /**
  * Plants a model: each pool decision it names holds its words, scores and
- * belongs to its group, in the database and on its opening passage alike;
- * every other pool decision is in no group and the engine never returns it.
+ * is stored in its language and group, in the database and on its opening
+ * passage alike; every other pool decision is in no group and the engine
+ * never returns it.
  */
 const plant = async (model: readonly Planted[]) => {
   const byId = new Map(model.map((decision) => [decision.id, decision]));
-  const versions = new Map<string, number>();
   for (const id of poolIds) {
     const decision = byId.get(id);
-    const key = decision === undefined ? null : groupKeyOf(decision);
-    const version = key === null ? 0 : (versions.get(key) ?? 0);
-    if (key !== null) {
-      versions.set(key, version + 1);
-    }
     // db-await-in-loop: one fixture row each, with its own group and language.
     await db
       .update(caseLawDecisions)
       .set({
-        languageGroupKey: key,
-        language:
-          LANGUAGES.at(version % LANGUAGES.length) ??
-          panic("No language for a version"),
+        languageGroupKey: decision === undefined ? null : groupKeyOf(decision),
+        language: decision?.language ?? "cs",
       })
       .where(eq(caseLawDecisions.id, id));
   }
@@ -572,15 +572,34 @@ const walk = async (
 const idsOf = (pages: readonly Answered[]) =>
   pages.flatMap(({ hits }) => hits.map(({ decisionId }) => decisionId));
 
+/**
+ * The judgment a planted decision is: its group, when no other row stored
+ * under that group shares its language (a version of one multilingual work),
+ * else the decision alone. The pool's groups hold only the model's rows.
+ */
+const judgmentOf = (model: readonly Planted[]) => (decision: Planted) => {
+  const key = groupKeyOf(decision);
+  const namesake = model.some(
+    (other) =>
+      other.id !== decision.id &&
+      groupKeyOf(other) === key &&
+      other.language === decision.language,
+  );
+  return key === null || namesake ? decision.id : key;
+};
+
 /** The best-scoring version of each judgment, in score order. */
-const versionsShown = (decisions: readonly Planted[]): Planted[] => {
+const versionsShown = (
+  decisions: readonly Planted[],
+  judgment: (decision: Planted) => string,
+): Planted[] => {
   const seen = new Set<string>();
   return decisions.filter((decision) => {
-    const judgment = groupKeyOf(decision) ?? decision.id;
-    if (seen.has(judgment)) {
+    const shown = judgment(decision);
+    if (seen.has(shown)) {
       return false;
     }
-    seen.add(judgment);
+    seen.add(shown);
     return true;
   });
 };
@@ -591,19 +610,22 @@ const versionsShown = (decisions: readonly Planted[]): Planted[] => {
  * version holding some; each phase by score.
  */
 const expectedOf = (model: readonly Planted[], strict: boolean): string[] => {
+  const judgment = judgmentOf(model);
   const byScore = model.toSorted((left, right) => right.score - left.score);
-  const full = versionsShown(byScore.filter(({ held }) => held === "both"));
-  const fullJudgments = new Set(
-    full.map((decision) => groupKeyOf(decision) ?? decision.id),
+  const full = versionsShown(
+    byScore.filter(({ held }) => held === "both"),
+    judgment,
   );
+  const fullJudgments = new Set(full.map(judgment));
   const partial = strict
     ? []
     : versionsShown(
         byScore.filter(
           (decision) =>
             (decision.held === "first" || decision.held === "second") &&
-            !fullJudgments.has(groupKeyOf(decision) ?? decision.id),
+            !fullJudgments.has(judgment(decision)),
         ),
+        judgment,
       );
   return [...full, ...partial].map(({ id }) => id);
 };
@@ -648,6 +670,7 @@ const separateModel: Planted[] = Array.from(
     id: plantedId(index),
     held: index < FULL ? "both" : partialHeld(index),
     score: index < FULL ? 10 - index : 100 - index,
+    language: "cs",
     group: null,
   }),
 );
@@ -666,10 +689,39 @@ const translated = {
   otherPartial: plantedId(3),
 };
 const translatedModel: Planted[] = [
-  { id: translated.full, held: "both", score: 10, group: 1 },
-  { id: translated.partial, held: "first", score: 100, group: 1 },
-  { id: translated.otherFull, held: "both", score: 5, group: null },
-  { id: translated.otherPartial, held: "second", score: 50, group: null },
+  { id: translated.full, held: "both", score: 10, language: "cs", group: 1 },
+  {
+    id: translated.partial,
+    held: "first",
+    score: 100,
+    language: "en",
+    group: 1,
+  },
+  {
+    id: translated.otherFull,
+    held: "both",
+    score: 5,
+    language: "cs",
+    group: null,
+  },
+  {
+    id: translated.otherPartial,
+    held: "second",
+    score: 50,
+    language: "cs",
+    group: null,
+  },
+];
+
+/**
+ * Two decisions of one docket, stored under one group in one language: the
+ * first holds every word, the second only some and scores higher. Neither is
+ * a version of the other, so both are results.
+ */
+const docket = { first: plantedId(0), second: plantedId(1) };
+const docketModel = (secondHeld: Held): Planted[] => [
+  { id: docket.first, held: "both", score: 10, language: "cs", group: 1 },
+  { id: docket.second, held: secondHeld, score: 100, language: "cs", group: 1 },
 ];
 
 describe("a ranked search over decisions a partial match outscores", () => {
@@ -796,11 +848,16 @@ describe("a judgment whose versions fall on both sides of the phase boundary", (
   });
 });
 
-/** Planted decisions: words held, distinct scores, and shared groups. */
+/**
+ * Planted decisions: words held, distinct scores, shared groups, and
+ * languages that make a group's rows versions of one judgment or one
+ * docket's distinct decisions.
+ */
 const models = fc
   .array(
     fc.record({
       held: fc.constantFrom<Held>("both", "first", "second", "none"),
+      language: fc.constantFrom(...LANGUAGES),
       group: fc.option(fc.integer({ min: 0, max: 2 }), { nil: null }),
     }),
     { maxLength: POOL },
@@ -819,6 +876,43 @@ const models = fc
         })),
       ),
   );
+
+describe("two decisions of one docket in one language", () => {
+  // Limit 1 pages each alone, 2 shows both on the first page.
+  test.each([1, 2])(
+    "are each a result when one holds only some of the words (limit %i)",
+    async (limit) => {
+      await plant(docketModel("first"));
+      const pages = await walk({ limit });
+
+      expect(
+        pages.flatMap(({ hits }) =>
+          hits.map(({ decisionId, match }) => [decisionId, match]),
+        ),
+      ).toEqual([
+        [docket.first, "all_terms"],
+        [docket.second, "some_terms"],
+      ]);
+      expect(pages.map(({ paginationOutcome }) => paginationOutcome)).toEqual(
+        pages.map(() => SEARCH_PAGINATION_COMPLETE),
+      );
+      await expectModelPages(docketModel("first"), { limit, strict: false });
+    },
+  );
+
+  test.each([1, 2])(
+    "are each a result when both hold every word (limit %i)",
+    async (limit) => {
+      await plant(docketModel("both"));
+
+      expect(idsOf(await walk({ limit }))).toEqual([
+        docket.second,
+        docket.first,
+      ]);
+      await expectModelPages(docketModel("both"), { limit, strict: false });
+    },
+  );
+});
 
 describe("any planted mix", () => {
   // timeout: each run is a cursor walk and its offset pages against PGlite.
