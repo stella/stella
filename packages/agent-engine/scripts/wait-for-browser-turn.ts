@@ -17,17 +17,16 @@ export const waitForBrowserTurn = async <T>({
   probe: () => T | undefined;
 }): Promise<T> => {
   let turn: ReturnType<typeof beginBrowserTurn> | undefined;
+  // Check again on settlement in case a child reported after the last probe.
   return await waitForWithBudget(
     ({ remainingMs }) => {
       if (turn === undefined) {
         turn = beginBrowserTurn(file, Math.floor(remainingMs()));
         start();
       }
-      const result = probe();
-      // A child can report the timeout and finish between two probes.
       turn.check();
-      return result;
+      return probe();
     },
     { description, timeoutMs },
-  );
+  ).finally(() => turn?.check());
 };
