@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
@@ -14,18 +15,21 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
+import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
 const renameSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
 
 const renameSkillResourceBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   oldPath: v.pipe(
     v.string(),
     v.minLength(1),
@@ -42,6 +46,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
+    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
     "Move one file of an agent skill to a new path, leaving its content " +
     "untouched. A path identical to " +
     "the old one, a path already used by another file in the same skill, and " +
@@ -89,6 +94,7 @@ const renameSkillResource = createSafeRootHandler(
       loadManagedSkill({
         safeDb,
         skillId: params.skillId,
+        expectedUpdatedAt: body.expectedUpdatedAt,
         organizationId: session.activeOrganizationId,
         memberRole,
         userId: user.id,
@@ -143,19 +149,32 @@ const renameSkillResource = createSafeRootHandler(
       );
     }
 
-    yield* Result.await(
-      safeDb(
+    const updatedAt = yield* Result.await(
+      abortableTx(
+        safeDb,
         async (tx) =>
           await withAggregateSavepoint(tx, async (innerTx) => {
             const lockedSkill = await lockSkillForResourceWrite(
               innerTx,
               params.skillId,
             );
+            const conflict = skillConflict(
+              lockedSkill.updatedAt,
+              body.expectedUpdatedAt,
+            );
+            if (conflict) {
+              abortTransaction(conflict);
+            }
+
             await innerTx
               .update(agentSkillResources)
               .set({ path: newPath })
               .where(eq(agentSkillResources.id, existing.id));
-            await refreshSkillContentHash(innerTx, lockedSkill, user.id);
+            const nextBase = await refreshSkillContentHash(
+              innerTx,
+              lockedSkill,
+              user.id,
+            );
 
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.UPDATE,
@@ -173,11 +192,13 @@ const renameSkillResource = createSafeRootHandler(
                 newPath,
               },
             });
+            return nextBase;
           }),
       ),
     );
 
     return Result.ok({
+      updatedAt,
       id: existing.id,
       skillId: params.skillId,
       path: newPath,

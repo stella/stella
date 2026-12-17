@@ -76,6 +76,11 @@ const LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH = nodePath.join(
   "20261109180000_list_generation_fact_details",
   "migration.sql",
 );
+const SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261217001305_skill_write_timestamps",
+  "migration.sql",
+);
 const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20260827080000_agent_skill_revisions",
@@ -628,6 +633,10 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   for (const statement of statements) {
     await db.execute(sql.raw(statement));
   }
+  await installPgliteMigration({
+    db,
+    migrationPath: SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH,
+  });
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({
     db,

@@ -55,6 +55,7 @@ const tab = {
   resourcePath: "notes.txt",
   mimeType: "text/plain",
   content: "Original notes",
+  updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies InstalledSkillResourceTab;
 
 const mount = () => {
@@ -84,6 +85,7 @@ const mount = () => {
       boundWorkspaceId: null,
       body: "Instructions",
       command: null,
+      updatedAt: tab.updatedAt,
       createdAt: "2026-01-01T00:00:00.000Z",
       resources: [],
     },
@@ -158,7 +160,11 @@ test.each([403, 404, 409, 500])(
         {
           path: "/v1/skills/skill/resources",
           method: "PATCH",
-          body: { path: "notes.txt", content: "Updated notes" },
+          body: {
+            expectedUpdatedAt: tab.updatedAt,
+            path: "notes.txt",
+            content: "Updated notes",
+          },
         },
       ]);
       expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({

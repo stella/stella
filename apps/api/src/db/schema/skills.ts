@@ -70,16 +70,14 @@ export const agentSkills = p.pgTable(
     // unique per (org, user). Null means "no command" and never
     // collides.
     command: p.varchar({ length: 50 }),
-    // Who last changed the skill, written with `updated_at` by every
-    // person's edit (`libraryEdit` in lib/library/last-editor.ts). Null when
+    // Who last edited the skill. Null when
     // no person is known: system writes (starter seeding) and older rows
     // history cannot attribute.
     updatedBy: p.text("updated_by").references(() => user.id, {
       onDelete: "set null",
     }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    // Set only by a person's edit, together with `updatedBy`: no automatic
-    // update stamp, so a system write leaves the time a list shows alone.
+    // The database advances this write base on every update, including file changes.
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
@@ -300,10 +298,8 @@ export const agentSkillProposals = p.pgTable(
     decidedAt: timestamptz("decided_at"),
     resultRevisionId: safeUuid<"agentSkillRevision">("result_revision_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at")
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    // The database advances this write base on every update.
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
     p.check(

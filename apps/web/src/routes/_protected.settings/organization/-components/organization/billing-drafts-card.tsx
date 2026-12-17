@@ -64,7 +64,11 @@ type KnowledgeFile = Extract<
   >,
   { items: unknown }
 >["items"][number];
-type KnowledgeSave = { file: KnowledgeFile; source: string };
+type KnowledgeSave = {
+  file: KnowledgeFile;
+  source: string;
+  expectedUpdatedAt: string;
+};
 
 const useBillingDraftsQueries = ({
   activeOrganizationId,
@@ -192,6 +196,8 @@ export const BillingDraftsCard = () => {
     cursor,
     editingId: editing?.id,
   });
+  const [draftBase, setDraftBase] = useState<typeof editor.data>();
+  const snapshot = draftBase ?? editor.data;
   const mutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
@@ -221,12 +227,15 @@ export const BillingDraftsCard = () => {
       type: "handler",
       handlerId: "skills.resources.update",
     },
-    mutationFn: async ({ file, source }: KnowledgeSave) =>
+    mutationFn: async ({ file, source, expectedUpdatedAt }: KnowledgeSave) =>
       await invokeCapability("skills.resources.update", async (request) =>
         unwrapApiResponse(
           await api
             .skills({ skillId: file.skillId })
-            .resources.patch({ path: file.path, content: source }, request),
+            .resources.patch(
+              { path: file.path, content: source, expectedUpdatedAt },
+              request,
+            ),
         ),
       ),
     invalidate: billingDraftKeys.all(),
@@ -344,6 +353,7 @@ export const BillingDraftsCard = () => {
             mutationPending={mutation.isPending}
             savePending={save.isPending}
             onEdit={() => {
+              setDraftBase(undefined);
               setEditing(file);
               setContent(undefined);
             }}
@@ -399,10 +409,10 @@ export const BillingDraftsCard = () => {
           )}
         </div>
       )}
-      {editing && editor.data && (
+      {editing && snapshot && (
         <BillingKnowledgeEditor
           canEdit={canEdit}
-          content={content ?? editor.data.content}
+          content={content ?? snapshot.content}
           editorHandle={editorHandle}
           editorRevision={editorRevision}
           file={editing}
@@ -411,10 +421,18 @@ export const BillingDraftsCard = () => {
             setEditing(null);
             setContent(undefined);
           }}
-          onContentChange={setContent}
+          onContentChange={(value) => {
+            setDraftBase(snapshot);
+            setContent(value);
+          }}
           onSave={(source) => {
+            setDraftBase(snapshot);
             setContent(source);
-            save.mutate({ file: editing, source });
+            save.mutate({
+              file: { ...editing, path: snapshot.path },
+              source,
+              expectedUpdatedAt: snapshot.updatedAt,
+            });
           }}
         />
       )}

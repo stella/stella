@@ -40,6 +40,7 @@ import {
   handlerFailure,
   insertTestSkill,
   latestTestSkillRevisionId,
+  skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -153,7 +154,11 @@ const seedSkillWithResource = async () => {
   expectOk(
     await createSkillResource.handler(
       context(createSkillResource.handler, {
-        body: { path: "references/checklist.md", content: "Check one." },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          path: "references/checklist.md",
+          content: "Check one.",
+        },
         params: { skillId },
       }),
     ),
@@ -161,7 +166,7 @@ const seedSkillWithResource = async () => {
   return skillId;
 };
 
-const skillEditTools = (skillId: SafeId<"agentSkill">) =>
+const skillEditTools = async (skillId: SafeId<"agentSkill">) =>
   createSkillTools({
     bindingScope: NO_SKILL_BINDING_SCOPE,
     activeSkillContext: {
@@ -171,6 +176,7 @@ const skillEditTools = (skillId: SafeId<"agentSkill">) =>
       displayName: "Fixture",
       documentedChatReads: [],
       editable: true,
+      updatedAt: await skillBase(testDb, skillId),
       excludedChatTools: [],
       id: skillId,
       origin: "authored",
@@ -196,7 +202,7 @@ const runSkillEditTool = async ({
   skillId: SafeId<"agentSkill">;
   toolName: string;
 }) => {
-  const tools: Record<string, unknown> = { ...skillEditTools(skillId) };
+  const tools: Record<string, unknown> = { ...(await skillEditTools(skillId)) };
   const tool = asTestExecutable<Record<string, string>, unknown>(
     tools[toolName],
   );
@@ -273,7 +279,10 @@ const MUTATION_PATHS = {
     expectOk(
       await updateSkill.handler(
         context(updateSkill.handler, {
-          body: { body: "Edited instructions." },
+          body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
+            body: "Edited instructions.",
+          },
           params: { skillId },
         }),
       ),
@@ -286,6 +295,7 @@ const MUTATION_PATHS = {
       await updateSkill.handler(
         context(updateSkill.handler, {
           body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
             name: "Renamed skill",
             description: "Edited description.",
             version: "2.0.0",
@@ -324,7 +334,11 @@ const MUTATION_PATHS = {
     expectOk(
       await updateSkillResource.handler(
         context(updateSkillResource.handler, {
-          body: { path: "references/checklist.md", content: "Check two." },
+          body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
+            path: "references/checklist.md",
+            content: "Check two.",
+          },
           params: { skillId },
         }),
       ),
@@ -337,6 +351,7 @@ const MUTATION_PATHS = {
       await renameSkillResource.handler(
         context(renameSkillResource.handler, {
           body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
             oldPath: "references/checklist.md",
             newPath: "references/renamed.md",
           },
@@ -351,7 +366,10 @@ const MUTATION_PATHS = {
     expectOk(
       await deleteSkillResource.handler(
         context(deleteSkillResource.handler, {
-          body: { path: "references/checklist.md" },
+          body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
+            path: "references/checklist.md",
+          },
           params: { skillId },
         }),
       ),
@@ -364,6 +382,7 @@ const MUTATION_PATHS = {
       await uploadSkillResource.handler(
         context(uploadSkillResource.handler, {
           body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
             path: "references/uploaded.md",
             file: new File(["Uploaded knowledge."], "uploaded.md", {
               type: "text/markdown",
@@ -476,7 +495,11 @@ describe("skill content hash", () => {
     expectOk(
       await createSkillResource.handler(
         context(createSkillResource.handler, {
-          body: { path: "references/local.md", content: "Local addition." },
+          body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
+            path: "references/local.md",
+            content: "Local addition.",
+          },
           params: { skillId },
         }),
       ),
@@ -489,4 +512,105 @@ describe("skill content hash", () => {
       expect(reimported.error.status).toBe(409);
     }
   });
+});
+
+test("a stale resource edit preserves the first writer's file", async () => {
+  const skillId = await seedSkillWithResource();
+  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const path = "references/checklist.md";
+  const write = async (content: string) =>
+    updateSkillResource.handler(
+      context(updateSkillResource.handler, {
+        params: { skillId },
+        body: { path, content, expectedUpdatedAt },
+      }),
+    );
+  expectOk(await write("First revision."));
+  expect(handlerFailure(await write("Second revision."))).toMatchObject({
+    code: 409,
+    refusal: "version_conflict",
+  });
+  const params = { skillId };
+  const staleWrites = [
+    await createSkillResource.handler(
+      context(createSkillResource.handler, {
+        params,
+        body: {
+          expectedUpdatedAt,
+          path: "references/outline.md",
+          content: "Outline.",
+        },
+      }),
+    ),
+    await renameSkillResource.handler(
+      context(renameSkillResource.handler, {
+        params,
+        body: {
+          expectedUpdatedAt,
+          oldPath: path,
+          newPath: "references/terms.md",
+        },
+      }),
+    ),
+    await deleteSkillResource.handler(
+      context(deleteSkillResource.handler, {
+        params,
+        body: { expectedUpdatedAt, path },
+      }),
+    ),
+    await uploadSkillResource.handler(
+      context(uploadSkillResource.handler, {
+        params,
+        body: {
+          expectedUpdatedAt,
+          path: "references/terms.md",
+          file: new File(["Terms."], "terms.md", { type: "text/markdown" }),
+        },
+      }),
+    ),
+  ];
+  for (const result of staleWrites) {
+    expect(handlerFailure(result)).toMatchObject({
+      code: 409,
+      refusal: "version_conflict",
+    });
+  }
+  const files = await testDb
+    .select({
+      path: agentSkillResources.path,
+      content: agentSkillResources.content,
+    })
+    .from(agentSkillResources)
+    .where(eq(agentSkillResources.skillId, skillId));
+  expect(files).toEqual([{ path, content: "First revision." }]);
+});
+
+test("a chat turn advances its own snapshot and refuses edits after an external write", async () => {
+  const skillId = await seedSkillWithResource();
+  const tools: Record<string, unknown> = await skillEditTools(skillId);
+  const tool = asTestExecutable<Record<string, string>, unknown>(
+    tools["update-current-skill-body"],
+  );
+  const execute =
+    tool?.execute ?? panic("Expected the current skill body tool");
+  await execute({ content: "First draft." });
+  await execute({ content: "Second draft." });
+  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  expectOk(
+    await updateSkill.handler(
+      context(updateSkill.handler, {
+        params: { skillId },
+        body: { body: "External edit.", expectedUpdatedAt },
+      }),
+    ),
+  );
+  const stale = await Result.tryPromise(async () =>
+    execute({ content: "Third draft." }),
+  );
+  expect(stale).toMatchObject({ error: { cause: { kind: "invalid-input" } } });
+  const [skill] = await testDb
+    .select({ body: agentSkills.body })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  expect(skill?.body).toBe("External edit.");
 });

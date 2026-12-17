@@ -32,9 +32,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/playbooks/update.ts",
   "apps/api/src/handlers/properties/update.ts",
   "apps/api/src/handlers/rates/arrangement/update.ts",
-  "apps/api/src/handlers/skills/proposals/update.ts",
-  "apps/api/src/handlers/skills/resources/update.ts",
-  "apps/api/src/handlers/skills/update.ts",
   "apps/api/src/handlers/style-sets/from-editor/update.ts",
   "apps/api/src/handlers/style-sets/replace.ts",
   "apps/api/src/handlers/tasks/update.ts",
@@ -71,6 +68,7 @@ type WritePreconditionArgs =
       type: "updatedAt";
       field: "expectedUpdatedAt";
       storedUpdatedAt: Date;
+      recovery?: "editor";
       expectedUpdatedAt: string;
       resource: string;
     }

@@ -5,6 +5,7 @@ import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { parseSkillFile } from "@stll/skills/frontmatter";
 
+import { abortTransaction } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
@@ -33,7 +34,6 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { libraryEdit } from "@/api/lib/library/last-editor";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import { parseSkillFiles } from "@/api/lib/skills/skill-package";
@@ -94,7 +94,15 @@ const loadSavedSkillPackage = async (
   },
 ): Promise<Result<SavedSkillPackage, HandlerError>> => {
   if (lock) {
-    await lockSkillForResourceWrite(tx, skillId);
+    const locked = await Result.tryPromise(async () =>
+      lockSkillForResourceWrite(tx, skillId),
+    );
+    if (locked.isErr()) {
+      if (HandlerError.is(locked.error.cause)) {
+        return Result.err(locked.error.cause);
+      }
+      abortTransaction(locked.error.cause);
+    }
   }
   const rows = await tx
     .select({
@@ -337,7 +345,7 @@ export const writeSavedSkillPackage = async ({
             .set({
               ...fields?.columns,
               contentHash,
-              ...libraryEdit(access.userId),
+              updatedBy: access.userId,
             })
             .where(eq(agentSkills.id, saved.skill.id));
 

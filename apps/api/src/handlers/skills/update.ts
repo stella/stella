@@ -1,8 +1,8 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortTransaction } from "@/api/db/safe-db";
 import {
   AGENT_SKILL_COMMAND_PATTERN,
   type AgentSkillInvocation,
@@ -10,7 +10,10 @@ import {
   RESERVED_AGENT_SKILL_COMMANDS,
 } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { requireSkillManager } from "@/api/handlers/skills/managed-skill";
+import {
+  loadManagedSkill,
+  requireSkillManager,
+} from "@/api/handlers/skills/managed-skill";
 import { tSkillInvocation } from "@/api/handlers/skills/skill-invocation-schema";
 import { uniqueSlug } from "@/api/handlers/skills/slug";
 import type { SkillSlug } from "@/api/handlers/skills/slug";
@@ -22,17 +25,23 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
-import { libraryEdit } from "@/api/lib/library/last-editor";
+import {
+  withAggregateRowQuery,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import { PG_ERROR } from "@/api/lib/pg-error";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateSkillParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
 
 const updateSkillBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   enabled: v.optional(v.boolean()),
   invocation: v.optional(tSkillInvocation()),
   name: v.optional(displayNameSchema({ maxLength: 64 })),
@@ -64,11 +73,10 @@ const updateSkillBodySchema = v.object({
 const config = {
   effect: "write",
   contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/skills/update.ts",
-  },
+  aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   description:
+    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
     "Change an agent skill: enable or disable it, set its invocation (`auto`: " +
     "the assistant may use it on its own; `manual`: only when the user " +
     "invokes it), or edit its name, description, instruction body, version, " +
@@ -252,78 +260,49 @@ const updateSkill = createSafeRootHandler(
 
     yield* validateRequestedCommand(body.command);
 
-    // Read, decide, and write under one row lock: the diff, the audit's old
-    // values, and the content hash all derive from the row being replaced.
-    // Every refusal is decided before the first write, so returning it
-    // commits nothing.
-    const updateResult = await abortableTx(
-      safeDb,
-      async (tx): Promise<Result<void, HandlerError>> => {
-        const existingRows = await tx
-          .select({
-            id: agentSkills.id,
-            scope: agentSkills.scope,
-            userId: agentSkills.userId,
-            boundClientId: agentSkills.boundClientId,
-            boundWorkspaceId: agentSkills.boundWorkspaceId,
-            enabled: agentSkills.enabled,
-            invocation: agentSkills.invocation,
-            slug: agentSkills.slug,
-            name: agentSkills.name,
-            description: agentSkills.description,
-            body: agentSkills.body,
-            version: agentSkills.version,
-            origin: agentSkills.origin,
-            command: agentSkills.command,
-          })
-          .from(agentSkills)
-          .where(
-            and(
-              eq(agentSkills.id, params.skillId),
-              eq(agentSkills.organizationId, session.activeOrganizationId),
-            ),
-          )
-          .limit(1)
-          .for("update");
-        const existing = existingRows.at(0);
+    // A readable skill can be hidden by the write policy on FOR UPDATE.
+    const visible = yield* Result.await(
+      loadManagedSkill({
+        safeDb,
+        skillId: params.skillId,
+        organizationId: session.activeOrganizationId,
+        memberRole,
+        userId: user.id,
+        action: "edit",
+      }),
+    );
+    if (hasMetadataEdit) {
+      yield* requireEditableSkillOrigin(visible.origin);
+    }
+    const outcome = yield* Result.await(
+      safeDb(async (tx) => {
+        const acquisition = await withAggregateRowQuery({
+          aggregate: "agentSkill",
+          id: {
+            id: params.skillId,
+            organizationId: session.activeOrganizationId,
+          },
+          tx,
+          mode: "update",
+          select: (lockTx) => lockTx.select().from(agentSkills),
+        });
+        const existing = acquisition.rows.at(0);
         if (!existing) {
-          // The row lock follows the write policy, so a skill the caller can
-          // read but not manage is missing here; refuse it as the handler would.
-          const visibleRows = await tx
-            .select({
-              boundClientId: agentSkills.boundClientId,
-              boundWorkspaceId: agentSkills.boundWorkspaceId,
-              scope: agentSkills.scope,
-              userId: agentSkills.userId,
-            })
-            .from(agentSkills)
-            .where(
-              and(
-                eq(agentSkills.id, params.skillId),
-                eq(agentSkills.organizationId, session.activeOrganizationId),
-              ),
-            )
-            .limit(1);
-          const visible = visibleRows.at(0);
-          if (!visible) {
-            return Result.err(
-              new HandlerError({ status: 404, message: "Skill not found" }),
-            );
-          }
-          const refused = requireSkillManager({
-            skill: visible,
-            memberRole,
-            userId: user.id,
-            action: "edit",
-          });
-          if (Result.isError(refused)) {
-            return refused;
-          }
-          panic(
-            "skills.update: the write policy hid a skill the caller manages",
+          return Result.err(
+            new HandlerError({ status: 404, message: "Skill not found" }),
           );
         }
-
+        const conflict = enforceWritePrecondition({
+          type: "updatedAt",
+          field: "expectedUpdatedAt",
+          storedUpdatedAt: existing.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          resource: "Skill",
+          recovery: "editor",
+        });
+        if (conflict) {
+          return Result.err(conflict);
+        }
         const manager = requireSkillManager({
           skill: existing,
           memberRole,
@@ -342,7 +321,7 @@ const updateSkill = createSafeRootHandler(
 
         const { updates, changes } = buildSkillUpdateDiff(body, existing);
         if (Object.keys(updates).length === 0) {
-          return Result.ok(undefined);
+          return Result.ok(existing.updatedAt);
         }
 
         if (
@@ -362,54 +341,57 @@ const updateSkill = createSafeRootHandler(
           invocation: invocationSetting,
           ...edits
         } = updates;
-        if (Object.keys(edits).length > 0) {
-          await tx
-            .update(agentSkills)
-            .set({ ...updates, ...libraryEdit(user.id) })
-            .where(eq(agentSkills.id, params.skillId));
-        } else {
-          // last-editor: none - enabling, disabling or choosing how the skill runs is a setting, not an edit of it
-          await tx
-            .update(agentSkills)
-            .set({ enabled: enabledSetting, invocation: invocationSetting })
-            .where(eq(agentSkills.id, params.skillId));
-        }
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-          resourceId: params.skillId,
-          changes,
-          metadata: { slug: updates.slug ?? existing.slug },
-        });
-        return Result.ok(undefined);
-      },
-    );
-    if (Result.isError(updateResult)) {
-      if (
-        DatabaseError.is(updateResult.error) &&
-        updateResult.error.code === PG_ERROR.UNIQUE_VIOLATION
-      ) {
-        if (typeof body.command === "string") {
-          return Result.err(
-            new HandlerError({
-              status: 409,
-              message: `A skill with command "/${body.command}" already exists`,
-            }),
-          );
-        }
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            message: "A skill with the same name already exists",
+        const written = await Result.tryPromise(async () =>
+          withAggregateSavepoint(tx, async (innerTx) => {
+            const rows =
+              Object.keys(edits).length > 0
+                ? await innerTx
+                    .update(agentSkills)
+                    .set({ ...updates, updatedBy: user.id })
+                    .where(eq(agentSkills.id, params.skillId))
+                    .returning({ updatedAt: agentSkills.updatedAt })
+                : // last-editor: none - enabling, disabling or choosing how the skill runs is a setting, not an edit of it
+                  await innerTx
+                    .update(agentSkills)
+                    .set({
+                      enabled: enabledSetting,
+                      invocation: invocationSetting,
+                    })
+                    .where(eq(agentSkills.id, params.skillId))
+                    .returning({ updatedAt: agentSkills.updatedAt });
+            await recordAuditEvent(innerTx, {
+              action: AUDIT_ACTION.UPDATE,
+              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+              resourceId: params.skillId,
+              changes,
+              metadata: { slug: updates.slug ?? existing.slug },
+            });
+            return (
+              rows.at(0)?.updatedAt ??
+              panic("Locked skill disappeared during update")
+            );
           }),
         );
-      }
-      return Result.err(updateResult.error);
-    }
-    yield* updateResult.value;
-
-    return Result.ok({ id: params.skillId });
+        if (
+          written.isErr() &&
+          !isPgError(written.error.cause, PG_ERROR.UNIQUE_VIOLATION)
+        ) {
+          abortTransaction(written.error.cause);
+        }
+        return written.mapError(
+          () =>
+            new HandlerError({
+              status: 409,
+              message:
+                typeof body.command === "string"
+                  ? `A skill with command "/${body.command}" already exists`
+                  : "A skill with the same name already exists",
+            }),
+        );
+      }),
+    );
+    const updatedAt = yield* outcome;
+    return Result.ok({ id: params.skillId, updatedAt });
   },
 );
 

@@ -24,6 +24,7 @@ Object.defineProperties(document, {
   queryCommandValue: { value: () => "", configurable: true, writable: true },
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { contentDir } = await import("@stll/ui/use-content-dir");
 const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
@@ -43,6 +44,9 @@ const { organizationOptions } = await import("@/lib/organization/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const markdown = await import("@stll/markdown-editor");
+const { acknowledgeSkillFile } =
+  await import("@/components/inspector/skill-history/use-skill-writes");
 const { SkillEditor } = await import("./skill-editor");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
@@ -92,6 +96,7 @@ const skillDetail = (
     ...binding,
     body: "Instructions",
     command: null,
+    updatedAt: "2026-01-01T00:00:00.000Z",
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
@@ -223,7 +228,10 @@ const mount = ({
             patches.push({ method: request.method, pathname, body });
             if (patchStatus !== 200) {
               return Response.json(
-                { message: "Refused" },
+                {
+                  message: "Refused",
+                  ...(patchStatus === 409 ? { code: "version_conflict" } : {}),
+                },
                 { status: patchStatus },
               );
             }
@@ -273,17 +281,18 @@ const openViewSelect = async () => {
   });
 };
 
-const openSettings = async () => {
+const selectView = async (name: string) => {
   await openViewSelect();
-  const option = await screen.findByRole("option", {
-    name: messages.knowledge.agentSkills.howItRuns,
-  });
+  const option = await screen.findByRole("option", { name });
   await act(async () => {
     fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
     fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+const openSettings = async () =>
+  selectView(messages.knowledge.agentSkills.howItRuns);
 
 const invocationControl = () =>
   screen.getByRole("combobox", {
@@ -301,6 +310,27 @@ const choose = async (optionName: string) => {
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+test("only file saves based on this editor advance its write timestamp", async () => {
+  const { patches } = mount();
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.001Z",
+  });
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "2026-01-01T00:00:00.002Z",
+    updatedAt: "2026-01-01T00:00:00.003Z",
+  });
+  await openSettings();
+  await choose(messages.knowledge.agentSkills.invocationManual);
+  await waitFor(() => {
+    expect(patches.at(0)?.body).toMatchObject({
+      expectedUpdatedAt: "2026-01-01T00:00:00.001Z",
+    });
+  });
+});
 
 test("the invocation control shows the skill's current setting", async () => {
   mount();
@@ -323,7 +353,10 @@ test("choosing only when invoked saves the manual invocation", async () => {
       {
         method: "PATCH",
         pathname: `/v1/skills/${SKILL_ID}`,
-        body: { invocation: "manual" },
+        body: {
+          invocation: "manual",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     ]);
   });
@@ -458,4 +491,61 @@ test("suggesting improvements with AI available sends the request", async () => 
       `/v1/skills/${SKILL_ID}/proposals/suggest-improvements`,
     ]);
   });
+});
+
+test("a stale save leaves the typed description available for reconciliation", async () => {
+  const { patches } = mount({ patchStatus: 409 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const text = "Apply the negotiated notice period.";
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      messages.errors.apiCodes.versionConflict,
+    ),
+  );
+  expect(patches.at(0)?.body).toEqual({
+    description: text,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  expect(screen.getByDisplayValue(text)).toBe(input);
+});
+
+test("an autosave conflict keeps the local instructions through a remount", async () => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label, onMarkdownChange }) => (
+      <textarea
+        dir={contentDir(value)}
+        aria-label={label}
+        value={value}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
+      />
+    ),
+  );
+  try {
+    const { patches } = mount({ patchStatus: 409 });
+    const text = "Keep the original termination notice.";
+    fireEvent.change(
+      screen.getByRole("textbox", { name: messages.markdownEditor.rawLabel }),
+      { target: { value: text } },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        messages.errors.apiCodes.versionConflict,
+      ),
+    );
+    expect(patches.at(0)?.body).toEqual({
+      body: text,
+      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(screen.getByDisplayValue(text)).toBeTruthy();
+    await openSettings();
+    expect(screen.queryByDisplayValue(text)).toBeNull();
+    await selectView(messages.organization.aiConfig.configure);
+    expect(await screen.findByDisplayValue(text)).toBeTruthy();
+  } finally {
+    editor.mockRestore();
+  }
 });
