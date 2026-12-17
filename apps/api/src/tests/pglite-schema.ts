@@ -78,7 +78,7 @@ const LIST_GENERATION_FACT_DETAILS_MIGRATION_PATH = nodePath.join(
 );
 const SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261217001305_skill_write_timestamps",
+  "20261217121611_skill_write_timestamps",
   "migration.sql",
 );
 const AGENT_SKILL_REVISIONS_MIGRATION_PATH = nodePath.join(
