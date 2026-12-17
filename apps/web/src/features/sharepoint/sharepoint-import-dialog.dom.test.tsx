@@ -32,7 +32,7 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SharepointImportDialog } = await import("./sharepoint-import-dialog");
-const { SHAREPOINT_LINK_READ, sharepointLinkOptions } =
+const { SHAREPOINT_LINK_READ, sharepointKeys, sharepointLinkOptions } =
   await import("./sharepoint-queries");
 
 // Unmounting inside act lets the tooltip popups opened by the clicks settle.
@@ -456,6 +456,35 @@ test("the ticked default is no change: an untouched dialog closes at once", asyn
   await screen.findByRole("button", { name: picker.myOneDrive });
   fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
 
+  await waitFor(() => expect(server.closes).toEqual([false]));
+});
+
+test("a policy refresh leaves an untouched picker clean", async () => {
+  const enabledCapabilities: Microsoft365Capability[] = ["files.read"];
+  const server = mount({
+    connection: { status: "connected" },
+    sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+    enabledCapabilities,
+  });
+  await screen.findByRole("button", { name: picker.myOneDrive });
+  const queryKey = sharepointKeys.connection({
+    organizationId: "organization-fixture",
+    userId: "user",
+  });
+  enabledCapabilities.push("files.readwrite");
+  await act(async () => {
+    await server.queryClient.refetchQueries(
+      {
+        queryKey,
+        exact: true,
+      },
+      { throwOnError: true },
+    );
+  });
+  expect(server.queryClient.getQueryData(queryKey)).toMatchObject({
+    enabledCapabilities: ["files.read", "files.readwrite"],
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.cancel }));
   await waitFor(() => expect(server.closes).toEqual([false]));
 });
 

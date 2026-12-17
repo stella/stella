@@ -417,7 +417,8 @@ const SharepointBrowser = ({
   const [selection, setSelection] = useState<readonly SharepointSelectedFile[]>(
     [],
   );
-  const [mode, setMode] = useState(defaultMode);
+  const [openingMode] = useState(defaultMode);
+  const [mode, setMode] = useState(openingMode);
   const full = selection.length >= SHAREPOINT_IMPORT_MAX_ITEMS;
 
   // How many picked files have settled while an import runs in rounds.
@@ -543,7 +544,7 @@ const SharepointBrowser = ({
   return (
     <>
       {/* Picked files and the keep-up-to-date choice are lost on close. */}
-      <DialogFormState dirty={selection.length > 0 || mode !== defaultMode} />
+      <DialogFormState dirty={selection.length > 0 || mode !== openingMode} />
       <DialogPanel className="flex min-h-80 flex-col gap-3">
         <SharepointBreadcrumb location={location} onNavigate={setLocation} />
         <SharepointLocationList
