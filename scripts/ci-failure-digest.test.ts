@@ -143,6 +143,7 @@ test("bun test failures keep their error and repository location", () => {
     {
       message:
         "@stll/api: (fail) math > adds (apps/api/src/math.test.ts:12) -- error: expect(received).toBe(expected)",
+      signal: "assertion",
       ...location,
     },
     { message: "Expected: 3", ...location },
@@ -616,6 +617,89 @@ const record = (index: number): FailureRecord => ({
     { message: "100% broken\nsecond", file: "apps/a,b.ts", line: index + 1 },
   ],
   tests: [],
+});
+
+test("the digest keeps a timeout beside independent failures without blaming the next test", () => {
+  const lines = failureLines([
+    "src/example.test.ts:",
+    "unrelated progress",
+    "(fail) stalled [30000.51ms]",
+    "  ^ this test timed out after 30000ms.",
+    "error: expect(received).toBe(expected)",
+    "(fail) second",
+  ]);
+  expect(lines.at(0)?.message).toContain("this test timed out after 30000ms.");
+  expect(lines.at(1)?.message).toContain("expect(received)");
+  const failure = { ...record(0), lines };
+  const digest = digestFile([failure]);
+  expect(digest.failures.at(0)?.signals).toEqual(["deadline", "assertion"]);
+  expect(summaryMarkdown([failure])).toContain("Inspect phase timings");
+  expect(summaryMarkdown([failure])).toContain("Compare the observed result");
+});
+
+test("registry setup failures remain visible alongside compiler errors", () => {
+  for (const reason of [
+    'Error response from daemon: Head "https://registry.example/v2/tool/manifests/one": unauthorized: denied',
+    "Registry authentication failed for registry.example/tool:one",
+    `Error response from daemon: Head "https://registry.example/v2/tool/manifests/${"v".repeat(MAX_LINE_WIDTH)}": unauthorized: denied`,
+  ]) {
+    const lines = failureLines([`##[error]${reason}`]);
+    expect(classify("Set up Docker Buildx", lines)).toBe("infra");
+    const mixed = failureLines([
+      `##[error]${reason}`,
+      "src/x.ts(2,1): error TS2322: Type mismatch.",
+    ]);
+    const failure = {
+      ...record(0),
+      kind: classify("Build", mixed),
+      lines: mixed,
+    };
+    expect(failure.kind).toBe("typecheck");
+    expect(digestFile([failure]).failures.at(0)?.signals).toEqual([
+      "compiler",
+      "infrastructure",
+    ]);
+  }
+});
+
+test("diagnostic terms in a test name are inconclusive", () => {
+  const lines = failureLines([
+    "(fail) timeout and retry [1500ms]",
+    "(fail) AssertionError: displayed",
+    "(fail) helper -- TimeoutError: label",
+  ]);
+  expect(digestFile([{ ...record(0), lines }]).failures.at(0)?.signals).toEqual(
+    [],
+  );
+});
+
+test("interleaved timeouts preserve scoped assertions and their frames", () => {
+  const lines = failureLines([
+    "@stll/api:test: error: expect(received).toBe(expected)",
+    "@stll/api:test:     at check (apps/api/src/a.test.ts:12:8)",
+    "@stll/api:test: (fail) check",
+    "@stll/web:test: (pass) other",
+    "@stll/api:test:   ^ this test timed out after 30000ms.",
+  ]);
+  expect(lines.at(0)).toMatchObject({
+    file: "apps/api/src/a.test.ts",
+    line: 12,
+  });
+  const digest = digestFile([{ ...record(0), lines }]);
+  expect(digest.failures.at(0)?.signals).toEqual(["assertion", "deadline"]);
+  const read = parseDigestFile(digest);
+  expect(summaryMarkdown(read?.failures ?? [])).toEqual(
+    summaryMarkdown(digest.failures),
+  );
+});
+
+test("a scoped process deadline survives extraction", () => {
+  const lines = failureLines([
+    "@stll/api:test: error: over budget: still running after 2 min",
+  ]);
+  expect(digestFile([{ ...record(0), lines }]).failures.at(0)?.signals).toEqual(
+    ["deadline"],
+  );
 });
 
 test("annotations escape workflow command syntax and respect the step cap", () => {

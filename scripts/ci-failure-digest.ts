@@ -67,6 +67,7 @@ const FAILURE_KINDS = [
 export type FailureKind = (typeof FAILURE_KINDS)[number];
 
 export type FailureLine = {
+  readonly signal?: Signal;
   readonly message: string;
   readonly file?: string;
   readonly line?: number;
@@ -92,6 +93,63 @@ export type FailureRecord = {
   readonly tests: readonly FailedTest[];
 };
 
+// Evidence can coexist. An elapsed deadline alone cannot establish flakiness.
+const BUN_TIMEOUT = /^\^ this test timed out after [\d.]+ms\.$/u;
+const DEADLINE_EXIT =
+  /^(?:TimeoutError:|(?:error: )?over budget: still running after )/u;
+const REGISTRY_FAILURE =
+  /^(?:Registry authentication failed for \S+|Error response from daemon: (?:Head|Get) "https:\/\/[^"]+\/manifests\/[^"]+": (?:unauthorized:|toomanyrequests:))/u;
+const SIGNALS = {
+  infrastructure: "Check the runner, service and registry diagnostics",
+  deadline: "Inspect phase timings and the last completed operation",
+  assertion: "Compare the observed result with the expected contract",
+  compiler: "Trace the diagnostic to the producing type",
+} as const;
+type Signal = keyof typeof SIGNALS;
+
+const diagnosticSignal = (text: string): Signal | undefined => {
+  if (isInfraFailure(text)) {
+    return "infrastructure";
+  }
+  if (
+    BUN_TIMEOUT.test(text) ||
+    DEADLINE_EXIT.test(text) ||
+    text.includes(EVENT_LOOP_BLOCKED_MARKER)
+  ) {
+    return "deadline";
+  }
+  if (/^(?:(?:error|Error): expect\(received\)|AssertionError:)/u.test(text)) {
+    return "assertion";
+  }
+  if (/(?:\berror|:\d+) TS\d{4,5}:/u.test(text)) {
+    return "compiler";
+  }
+  return undefined;
+};
+
+const failureSignals = ({ kind, lines }: FailureRecord) => {
+  const signals = new Set<Signal>();
+  if (kind === "infra") {
+    signals.add("infrastructure");
+  }
+  for (const { message, signal } of lines) {
+    const text = withoutErrorCommand(message)
+      .trim()
+      .replace(
+        /^(?:@[\w.-]+\/[\w.-]+|[\w.-]+): (?=\(fail\) |error: |TimeoutError:|AssertionError:|over budget: )/u,
+        "",
+      );
+    // A formatted test name can contain arbitrary diagnostic-looking text.
+    const evidence =
+      signal ??
+      (text.startsWith("(fail) ") ? undefined : diagnosticSignal(text));
+    if (evidence) {
+      signals.add(evidence);
+    }
+  }
+  return [...signals];
+};
+
 export const DIGEST_VERSION = 1;
 /** The run artifact holding the digest, and the job that writes it. */
 export const DIGEST_ARTIFACT = "ci-failures";
@@ -103,7 +161,9 @@ export type DigestFile = {
   readonly version: typeof DIGEST_VERSION;
   readonly run_id: string | null;
   readonly run_attempt: string | null;
-  readonly failures: readonly FailureRecord[];
+  readonly failures: readonly (FailureRecord & {
+    readonly signals: readonly Signal[];
+  })[];
   /** Jobs that were cancelled without a failed step: never a cause. */
   readonly cancelled: readonly CancelledJob[];
 };
@@ -116,7 +176,10 @@ export const digestFile = (
   version: DIGEST_VERSION,
   run_id: env["GITHUB_RUN_ID"] ?? null,
   run_attempt: env["GITHUB_RUN_ATTEMPT"] ?? null,
-  failures,
+  failures: failures.map((failure) => ({
+    ...failure,
+    signals: failureSignals(failure),
+  })),
   cancelled,
 });
 
@@ -522,6 +585,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const failures: PrintedFailure[] = [];
   // Turbo interleaves packages, so each scope keeps its own pending block.
   const pending = new Map<string, string[]>();
+  const precedingFailure = new Map<string, string[]>();
   const currentFile = new Map<string, string>();
   const runs = new Map<string, number>();
   // Scopes whose current run is printing Bun's closing failure list.
@@ -568,6 +632,13 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
     return true;
   };
   for (const [index, { text, scope }] of lines.entries()) {
+    // Bun prints the timeout immediately after the failure in the same scope.
+    const previous = precedingFailure.get(scope);
+    precedingFailure.delete(scope);
+    if (previous && BUN_TIMEOUT.test(text.trim())) {
+      previous.unshift(text.trim());
+      continue;
+    }
     if (readFileChange(scope, text)) {
       continue;
     }
@@ -575,6 +646,8 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
     if (result) {
       if (result[1] === "fail") {
         const block = cleanDetail(pending.get(scope) ?? []);
+        const detail = block.filter((item) => !isStackFrame(item));
+        precedingFailure.set(scope, detail);
         const frame = firstFrame(block);
         const source = currentFile.get(scope);
         const file = frame?.path ?? source;
@@ -584,7 +657,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
           ...(source === undefined ? {} : { source }),
           ...(file === undefined ? {} : { file: shortPath(file) }),
           ...(frame === undefined ? {} : { line: Number(frame.line) }),
-          detail: block.filter((detail) => !isStackFrame(detail)),
+          detail,
         });
       }
       pending.set(scope, []);
@@ -862,9 +935,11 @@ const headline = (failure: TestFailure): string => {
 const testFailureLine = (failure: TestFailure): FailureLine => {
   const prefix = failure.scope === "" ? "" : `${failure.scope}: `;
   const reason = headline(failure);
+  const signal = diagnosticSignal(reason);
   const title = `${prefix}(fail) ${failure.name}${where(failure)}`;
   const message = `${title}${reason === "" ? "" : ` -- ${reason}`}`;
   return {
+    ...(signal && { signal }),
     message: truncate(
       message.length > MAX_LINE_WIDTH && reason !== ""
         ? `${prefix}(fail) ${reason} -- ${failure.name}${where(failure)}`
@@ -945,7 +1020,9 @@ const ERROR_COMMAND = "##[error]";
 // Typed infrastructure annotations: detector crashes, installer stalls and
 // signals, and an E2E stack whose image pulls were rate limited.
 const INSTALL_INFRA_FAILURE =
-  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal)|e2e-stack-rate-limited)\b/u;
+  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal)|registry-pull|e2e-stack-rate-limited)\b/u;
+const isInfraFailure = (message: string) =>
+  INSTALL_INFRA_FAILURE.test(message) || REGISTRY_FAILURE.test(message);
 const GENERIC_PROCESS_EXIT =
   /^(?:Error:\s*)?Process completed with exit code \d+\.?$/u;
 // The installer prints this status after its typed signal/stall annotation.
@@ -1069,8 +1146,9 @@ const testDetail = (failure: TestFailure): string[] => {
   }
   // A headline ending in `:` already carries its continuation line.
   const skip = failure.detail.at(index)?.trimEnd().endsWith(":") ? 2 : 1;
-  return failure.detail
-    .slice(index + skip)
+  const timeout = failure.detail.at(0);
+  const extra = timeout && BUN_TIMEOUT.test(timeout) ? [timeout] : [];
+  return [...extra, ...failure.detail.slice(index + skip)]
     .filter(
       (text) =>
         !SOURCE_EXCERPT.test(text) &&
@@ -1203,13 +1281,24 @@ const causeLines = ({
   readonly logged: readonly LogLine[];
   readonly limit: number;
 }): FailureLine[] => {
-  const lines = logged.filter(({ text }) => !EXIT_MARKER.test(text));
-  const installFailures = dedupe(
+  const lines = logged
+    .filter(({ text }) => !EXIT_MARKER.test(text))
+    .map((line) => {
+      const message = withoutErrorCommand(line.text);
+      // Keep the registry classification even when a long manifest URL
+      // would push the response status beyond the digest width.
+      if (
+        REGISTRY_FAILURE.test(message) &&
+        !REGISTRY_FAILURE.test(truncate(message))
+      ) {
+        return { ...line, text: `kind=infra class=registry-pull ${message}` };
+      }
+      return line;
+    });
+  const infraFailures = dedupe(
     lines.flatMap(({ text }) => {
       const message = withoutErrorCommand(text);
-      return INSTALL_INFRA_FAILURE.test(message)
-        ? [{ message: truncate(message) }]
-        : [];
+      return isInfraFailure(message) ? [{ message: truncate(message) }] : [];
     }),
   );
   const extractors = [
@@ -1291,20 +1380,20 @@ const causeLines = ({
   for (const extract of extractors) {
     const found = dedupe(extract());
     if (found.length > 0) {
-      if (installFailures.length === 0) {
+      if (infraFailures.length === 0) {
         return found.slice(0, limit);
       }
-      // Specific compiler/test extraction must retain the installer evidence too.
+      // Specific compiler/test extraction must retain infrastructure evidence too.
       // Reserve room for both, keeping code evidence first if the limit is small.
       const independent = found.filter(
         ({ message }) =>
-          !INSTALL_INFRA_FAILURE.test(message) &&
+          !isInfraFailure(message) &&
           !GENERIC_PROCESS_EXIT.test(message) &&
           !INSTALL_SIGNAL_EXIT.test(message),
       );
       return dedupe([
-        ...independent.slice(0, Math.max(1, limit - installFailures.length)),
-        ...installFailures,
+        ...independent.slice(0, Math.max(1, limit - infraFailures.length)),
+        ...infraFailures,
       ]).slice(0, limit);
     }
   }
@@ -1326,10 +1415,7 @@ export const classify = (
         !GENERIC_PROCESS_EXIT.test(message) &&
         !INSTALL_SIGNAL_EXIT.test(message),
     );
-  if (
-    substantive.length > 0 &&
-    substantive.every((message) => INSTALL_INFRA_FAILURE.test(message))
-  ) {
+  if (substantive.length > 0 && substantive.every(isInfraFailure)) {
     return "infra";
   }
   if (/ratchet/u.test(name) || /\bratchet\b/iu.test(text)) {
@@ -1753,7 +1839,10 @@ export const summaryMarkdown = (
   const sections = records.map((record) => {
     const lines = record.lines.map(({ message }) => fence(message)).join("\n");
     const link = record.url === "" ? "" : ` ([log](${record.url}))`;
-    return `**${escapeMarkdown(record.job)} / ${escapeMarkdown(record.step)}** \`${record.kind}\`${link}\n\n\`\`\`text\n${lines}\n\`\`\`\n`;
+    const guidance = failureSignals(record)
+      .map((signal) => `- ${SIGNALS[signal]}`)
+      .join("\n");
+    return `**${escapeMarkdown(record.job)} / ${escapeMarkdown(record.step)}** \`${record.kind}\`${link}${guidance ? `\n\n${guidance}` : ""}\n\n\`\`\`text\n${lines}\n\`\`\`\n`;
   });
   if (records.length === 0) {
     sections.push("No failed step in this run's jobs.\n");
@@ -1934,15 +2023,20 @@ const testFailureTail = (
 
 const isString = (value: unknown): value is string => typeof value === "string";
 
+const isSignal = (value: unknown): value is Signal =>
+  typeof value === "string" && Object.hasOwn(SIGNALS, value);
+
 const parseLine = (value: unknown): FailureLine[] => {
   if (!isRecord(value) || !isString(value["message"])) {
     return [];
   }
   const file = value["file"];
   const line = value["line"];
+  const signal = value["signal"];
   return [
     {
       message: value["message"],
+      ...(isSignal(signal) && { signal }),
       ...(isString(file) ? { file } : {}),
       ...(typeof line === "number" ? { line } : {}),
     },
