@@ -139,7 +139,7 @@ true satisfies CaseLawSearchPaginationOutcome extends (typeof PAGE_STOPS)[number
 
 test("a merged answer keeps one of its own stops, repeatable only when every part is", () => {
   assertProperty(
-    "merged search outcome: own stop, momentary over repeatable",
+    "a merged answer keeps one of its own stops, repeatable only when every part is",
     fc.property(
       fc.array(fc.constantFrom(...PAGE_STOPS), { maxLength: 6 }),
       (parts) => {

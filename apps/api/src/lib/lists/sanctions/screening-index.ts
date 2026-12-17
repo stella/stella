@@ -195,7 +195,7 @@ type CacheProps = {
 };
 
 /** The edition an index was built from, as a screening reports it. */
-export type SanctionsIndexedEdition = {
+type SanctionsIndexedEdition = {
   editionId: SanctionsActiveEdition["id"];
   publishedAt: string;
   verifiedAt: string;

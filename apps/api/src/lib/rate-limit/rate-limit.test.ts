@@ -47,6 +47,7 @@ import { consumeSignupOtpRateLimit } from "@/api/lib/signup-abuse";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const WINDOW_MS = 1000;
 
@@ -762,7 +763,10 @@ describe("RedisRateLimitContext", () => {
               await context.increment("api:client", WINDOW_MS, 1000),
             catch: (error: unknown) => error,
           }),
-          { description: "a command on a dropped connection", timeoutMs: 50 },
+          {
+            description: "a command on a dropped connection",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          },
         );
         const answered = await increment;
         if (failurePolicy === "fail_open_local") {

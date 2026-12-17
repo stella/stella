@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { SANCTIONS_SOURCES } from "@stll/sanctions";
 import type { SanctionsEntry } from "@stll/sanctions";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
+import { waitFor } from "@stll/test-kit";
 
 import {
   sanctionsEditionEntries,
@@ -23,6 +24,11 @@ import {
   SANCTIONS_SOURCE_CONFIG,
   sanctionsSourceIds,
 } from "@/api/lib/lists/sanctions/source-config";
+import {
+  closeRateLimitStore,
+  connectRateLimitStore,
+  RedisRateLimitContext,
+} from "@/api/lib/rate-limit/redis-context";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { ORGANIZATION_DELETION_FOR_TEST_SQL } from "@/api/tests/helpers/organization-deletion";
 import { serveForTest } from "@/api/tests/helpers/test-server";
@@ -39,9 +45,6 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
     const now = new Date();
     setSystemTime(now);
     const counters = new Map<string, number>();
-    const connected = spyOn(RedisClient.prototype, "connect").mockResolvedValue(
-      undefined,
-    );
     const send = spyOn(RedisClient.prototype, "send").mockImplementation(
       async (command, args) => {
         if (command !== "EVAL") {
@@ -53,7 +56,17 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
         return [count, 60_000];
       },
     );
+    // The server opens the limiter store before it serves, and no request
+    // waits for that connect: start from the opened store. The connection is
+    // real; its commands answer from `counters`.
+    closeRateLimitStore();
+    connectRateLimitStore();
+    const probe = new RedisRateLimitContext({ failurePolicy: "fail_closed" });
     try {
+      await waitFor(
+        () => (probe.storeStatus() === "ready" ? true : undefined),
+        { description: "the startup connect completes" },
+      );
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db, sql: owner } = openClient();
         const snapshots = await db.select().from(sanctionsSources);
@@ -323,7 +336,8 @@ describe.skipIf(!runPostgresTests)("production sanctions mount", () => {
     } finally {
       await sharedSanctionsMatcherPool.close();
       send.mockRestore();
-      connected.mockRestore();
+      probe.kill();
+      closeRateLimitStore();
       setSystemTime();
     }
   }, 120_000);

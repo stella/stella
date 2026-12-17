@@ -458,9 +458,14 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Opens the request latency scope itself, with the tool's own budget.",
   },
   {
-    site: "apps/api/src/mcp/tools.ts#budgetMs",
+    site: "apps/api/src/mcp/tool-handler-call.ts#statementBudgetMs",
     path: "off-request",
     why: "Opens the public-read scope itself; transport waits inside it are declared at their own sites.",
+  },
+  {
+    site: "apps/api/src/mcp/tool-handler-call.ts#mcpToolLatencyBudgetMs(toolName)",
+    path: "off-request",
+    why: "Opens the request latency scope itself, with the tool's own budget, for an entry point that opened none.",
   },
   {
     site: "apps/api/src/mcp/static-cli-metadata.ts#DOCUMENT_COMPARE_REQUEST_TIMEOUT_MS",
