@@ -1116,6 +1116,41 @@ describe("worktree helpers", () => {
     );
   });
 
+  test("worktree retries reuse unchanged example copies and preserve local edits", () => {
+    const currentRoot = createTempDir();
+    const options = {
+      currentRoot,
+      isWorktree: true,
+      mainRoot: createTempDir(),
+    };
+    const api = path.resolve(currentRoot, "apps/api/.env");
+    const web = path.resolve(currentRoot, "apps/web/.env");
+    for (const target of [api, web]) {
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(`${target}.example`, "DEFAULT=1\n");
+    }
+
+    expect(ensureWorktreeEnvLinks(options)).toMatchObject({
+      status: "ok",
+      value: 2,
+    });
+    expect(ensureWorktreeEnvLinks(options)).toMatchObject({
+      status: "ok",
+      value: 0,
+    });
+    for (const target of [api, web]) {
+      expect(lstatSync(target).isFile()).toBe(true);
+      expect(readFileSync(target, "utf-8")).toBe("DEFAULT=1\n");
+    }
+
+    writeFileSync(web, "LOCAL=1\n");
+    expect(ensureWorktreeEnvLinks(options)).toMatchObject({
+      status: "error",
+      error: { message: expect.stringContaining(web) },
+    });
+    expect(readFileSync(web, "utf-8")).toBe("LOCAL=1\n");
+  });
+
   test("surfaces symlink failure without writing a copied env file", () => {
     const mainRoot = createTempDir();
     const worktreeRoot = createTempDir();
