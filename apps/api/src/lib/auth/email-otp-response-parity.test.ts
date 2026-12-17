@@ -68,7 +68,8 @@ const createScheduledAuth = async (
                   path: ctx?.path ?? "",
                 },
                 {
-                  accountExists: async () => accountState !== "unknown",
+                  findAccount: async () =>
+                    accountState === "unknown" ? undefined : { locale: "it" },
                   rateLimitMode: NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.enforced,
                   rateLimitContext: {
                     increment: async () => ({
