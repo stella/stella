@@ -1201,6 +1201,13 @@ describe("policy coverage", () => {
     for (const table of orgOnlyTables) {
       const tablePolicies = policies.filter((p) => p.table_name === table);
       const cmds = new Set(tablePolicies.map((p) => p.command));
+      if (table === "agent_skill_citations") {
+        expect(cmds).toEqual(new Set(["r", "a", "d"]));
+        expect(
+          privilegesForTable(await fetchStellaTablePrivileges(testDb), table),
+        ).toEqual(["DELETE", "INSERT", "SELECT"]);
+        continue;
+      }
       if (SELECT_ONLY.has(table)) {
         // A restrictive policy only narrows access, so the permissive set
         // alone decides which commands the application role may run.
