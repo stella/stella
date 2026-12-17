@@ -25,6 +25,7 @@ CREATE TABLE agent_skill_law_jobs (
 CREATE INDEX agent_skill_law_jobs_due_idx ON agent_skill_law_jobs (run_at,signal_id);--> statement-breakpoint
 CREATE INDEX agent_skill_law_jobs_skill_idx ON agent_skill_law_jobs (skill_id,organization_id);--> statement-breakpoint
 CREATE INDEX agent_skill_law_jobs_proposal_idx ON agent_skill_law_jobs (proposal_id);--> statement-breakpoint
+REVOKE ALL PRIVILEGES ON TABLE agent_skill_law_jobs FROM stella;--> statement-breakpoint
 ALTER TABLE agent_skill_law_jobs ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE agent_skill_law_jobs FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY agent_skill_law_jobs_owner ON agent_skill_law_jobs FOR ALL TO PUBLIC
