@@ -6,14 +6,13 @@ import {
   DESKTOP_DICTATION_CLEANUP_STYLES,
   desktopDictationCleanupRequestSchema,
   desktopDictationCleanupResponseSchema,
-} from "@stll/api-contract/desktop-dictation-cleanup";
-import plausibilityCases from "@stll/api-contract/desktop-dictation-cleanup.plausibility";
-
+} from "./desktop-dictation-cleanup";
+import plausibilityCases from "./desktop-dictation-cleanup.plausibility.json";
 import {
   acceptDictationCleanup,
   buildDictationCleanupPrompt,
   DICTATION_CLEANUP_SYSTEM_PROMPT,
-} from "./cleanup-model";
+} from "./dictation-cleanup-model";
 
 test("breaks drop their placeholder fields and empty text is dropped", () => {
   const accepted = acceptDictationCleanup(

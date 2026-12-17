@@ -10440,14 +10440,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/dictation/cleanup-model.test.ts": {
-      "peakMb": 232,
-      "baselineMb": 232,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-3"
-      }
-    },
     "src/handlers/dictation/cleanup-models.test.ts": {
       "peakMb": 350,
       "baselineMb": 225,
