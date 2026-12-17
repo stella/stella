@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { once } from "node:events";
 import type { Writable } from "node:stream";
 
@@ -114,7 +115,7 @@ export const pollHttpStartup = async ({
   const requestSignal = AbortSignal.any([signal, transport.signal]);
   const progress = { pending: false, ready: false };
   const probe = async () => {
-    try {
+    const responseCheck = await Result.tryPromise(async () => {
       state = "waiting for headers";
       const response = await request({ signal: requestSignal, timeout: false });
       state = `HTTP ${String(response.status)}`;
@@ -132,16 +133,15 @@ export const pollHttpStartup = async ({
           body += decoder.decode(chunk, { stream: true });
         }
       }
-      const failure = await validate(response, body + decoder.decode());
-      if (failure) {
-        state = failure;
-      } else {
-        progress.ready = true;
-      }
-    } catch (error) {
-      state = error instanceof Error ? error.message : String(error);
-    } finally {
-      progress.pending = false;
+      return validate(response, body + decoder.decode());
+    });
+    progress.pending = false;
+    if (responseCheck.isErr()) {
+      state = responseCheck.error.message;
+    } else if (responseCheck.value) {
+      state = responseCheck.value;
+    } else {
+      progress.ready = true;
     }
   };
   while (true) {
