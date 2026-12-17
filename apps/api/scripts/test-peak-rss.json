@@ -30816,14 +30816,6 @@
         "job": "measure-3"
       }
     },
-    "src/mcp/auth-signing-algorithm.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-1"
-      }
-    },
     "src/mcp/auth.test.ts": {
       "peakMb": 226,
       "baselineMb": 226,

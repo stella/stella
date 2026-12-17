@@ -169,7 +169,7 @@ beforeAll(async () => {
   ids = fixture.ids;
   const upload = createUploadRunOutput({
     verifyToken: async (token) => {
-      const claims = token === undefined ? undefined : tokens.get(token);
+      const claims = tokens.get(token);
       if (token === VERIFIER_DOWN) {
         throw new Error("The key set could not be fetched");
       }
