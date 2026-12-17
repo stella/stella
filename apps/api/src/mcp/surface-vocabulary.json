@@ -792,6 +792,7 @@
       "search.results.list.body.updatedFrom": "a bound on when a result last changed, an ISO date-time",
       "search.results.list.body.updatedTo": "a bound on when a result last changed, an ISO date-time",
       "signals.snoozes.create.body.until": "the moment a snooze ends, an ISO date-time",
+      "skills.proposals.base.update.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.proposals.update.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.resources.create.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.resources.delete.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",

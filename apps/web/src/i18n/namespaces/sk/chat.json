@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Prijať a prepísať novšie úpravy",
     "backToCurrent": "Späť na aktuálne znenie",
     "basedOnCurrent": "Vychádza z aktuálnej revízie",
     "clearComparison": "Zrušiť porovnanie",
@@ -1284,7 +1283,7 @@
     "reviewAlreadyDecided": "O tomto návrhu zmeny už rozhodol niekto iný",
     "reviewAlreadyDecidedDescription": "Teraz sa zobrazuje jeho aktuálny stav.",
     "reviewBaseChanged": "Zručnosť sa zmenila, kým ste tento návrh zmeny posudzovali",
-    "reviewBaseChangedDescription": "Skontrolujte novšie úpravy a potom návrh prijmite znova, aby ste ich prepísali.",
+    "reviewBaseChangedDescription": "Aktualizujte návrh na aktuálne znenie a pred prijatím skontrolujte novšie úpravy.",
     "reviewNotSubmitted": "Autor si tento návrh zmeny vzal späť na úpravy",
     "reviewNotSubmittedDescription": "Posúdiť ho budete môcť, keď ho znova odošle.",
     "revisionLabel": "Revízia {number} · {author} · {date}",
@@ -1300,7 +1299,8 @@
     "suggestImprovements": "Navrhnúť vylepšenia",
     "suggestingImprovements": "Navrhujem…",
     "summaryLabel": "Zhrnutie",
-    "summaryPlaceholder": "Čo sa mení?"
+    "summaryPlaceholder": "Čo sa mení?",
+    "updateToCurrent": "Aktualizovať na aktuálne znenie"
   },
   "webSearch": {
     "settings": {

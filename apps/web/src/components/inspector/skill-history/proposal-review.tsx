@@ -75,7 +75,6 @@ export const ProposalReview = ({
       .reviewProposal({
         proposalId,
         decision,
-        baseIsCurrent: proposal.baseIsCurrent,
         lawSignalId: proposal.lawSignalId,
       })
       .finally(() => setDeciding(false));
@@ -104,6 +103,12 @@ export const ProposalReview = ({
           deciding={deciding}
           proposal={proposal}
           isAuthor={isAuthor}
+          onUpdateToCurrent={() => {
+            detached(
+              actions.updateProposalToCurrent(proposalId),
+              "skill-history.update-proposal-base",
+            );
+          }}
           onDecide={(decision) => {
             detached(decide(decision), "skill-history.review");
           }}

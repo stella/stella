@@ -1114,6 +1114,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "PUT /v1/sharepoint/access-policy": "crud",
   "PUT /v1/sharepoint/capabilities": "crud",
   "PUT /v1/sharepoint/enablement": "crud",
+  "PUT /v1/skills/:skillId/proposals/:proposalId/base": "crud",
   "PUT /v1/style-sets": "crud",
   "PUT /v1/style-sets/editor": "crud",
   "PUT /v1/tasks/:workspaceId": "crud",
