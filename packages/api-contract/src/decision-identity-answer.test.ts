@@ -52,7 +52,7 @@ describe("a docket narrowed to the kind its citation names", () => {
     ).toEqual({
       status: "unique",
       decision: judgment,
-      basis: "identifier",
+      basis: "kind",
     });
   });
 
@@ -79,7 +79,7 @@ describe("a docket narrowed to the kind its citation names", () => {
         ...complete,
         statedKind: "opinion",
       }),
-    ).toEqual({ status: "unique", decision: opinion, basis: "identifier" });
+    ).toEqual({ status: "unique", decision: opinion, basis: "kind" });
   });
 
   test("several court decisions under the number stay a choice", () => {
@@ -128,7 +128,7 @@ describe("a docket narrowed to the kind its citation names", () => {
         ...complete,
         statedKind: "judgment",
       }),
-    ).toEqual({ status: "unique", decision: order, basis: "identifier" });
+    ).toEqual({ status: "unique", decision: order, basis: "kind" });
     expect(
       resolveDecisionIdentity(bare, [judgment, order], {
         ...complete,
@@ -147,7 +147,7 @@ describe("a docket narrowed to the kind its citation names", () => {
         ...complete,
         statedKind: "order",
       }),
-    ).toEqual({ status: "unique", decision: order, basis: "identifier" });
+    ).toEqual({ status: "unique", decision: order, basis: "kind" });
   });
 
   test("a decision of unknown kind is never dropped for its kind", () => {
@@ -156,7 +156,7 @@ describe("a docket narrowed to the kind its citation names", () => {
       {
         status: "unique",
         decision: unknown,
-        basis: "identifier",
+        basis: "kind",
       },
     );
     // A stated kind cannot rule it out either: its kind is unrecorded, not
@@ -172,7 +172,7 @@ describe("a docket narrowed to the kind its citation names", () => {
         ...complete,
         statedKind: "order",
       }),
-    ).toEqual({ status: "unique", decision: unknown, basis: "identifier" });
+    ).toEqual({ status: "unique", decision: unknown, basis: "kind" });
   });
 
   test("a court's own opinion is its decision where none is cited by name", () => {
@@ -189,6 +189,40 @@ describe("a docket narrowed to the kind its citation names", () => {
         identifier: docketOf("Cpjn 23/2016", "CZE"),
       }),
     ).toEqual({ type: "decision", decision: plenary, match: "only_held" });
+  });
+
+  test("the one decision of the kind named in a file holding others is never the case's only one", () => {
+    const answered = resolveDecisionIdentity(bare, [judgment, order], {
+      ...complete,
+      statedKind: "judgment",
+    });
+    expect(
+      decisionIdentityAnswer(answered, {
+        constrained: false,
+        identifier: bare,
+      }),
+    ).toEqual({ type: "decision", decision: judgment, match: "only_of_kind" });
+  });
+
+  test("a file cut past its exact holders is cut for a bare number, not for a sheet", () => {
+    const fileCut = {
+      exactIdentityRead: DECISION_IDENTITY_READ.FILE_TRUNCATED,
+    } as const;
+    expect(
+      resolveDecisionIdentity(bare, [judgment], {
+        ...fileCut,
+        statedKind: "judgment",
+      }),
+    ).toEqual({
+      status: "ambiguous",
+      candidates: [judgment],
+      reason: "candidate_limit",
+    });
+    const onSheet = docketOf("3 Afs 41/2008 - 98", "CZE");
+    const sheeted = hit("sheeted", "3 Afs 41/2008 - 98", "judgment");
+    expect(
+      resolveDecisionIdentity(onSheet, [sheeted], fileCut).status,
+    ).not.toBe("ambiguous");
   });
 
   test("a read cut short offers what it read of the kind named", () => {
@@ -225,9 +259,33 @@ describe("the answer a resolution gives a reader", () => {
   test("one decision is it, whatever the reader named", () => {
     for (const resolution of [
       { status: "unique", decision: a, basis: "docket" },
-      { status: "incomplete_identifier", decision: a, missing: ["sheet"] },
+      {
+        status: "incomplete_identifier",
+        decision: a,
+        missing: ["sheet"],
+        basis: "docket",
+      },
     ] as const) {
       expect(answers(resolution)).toEqual([held, held, exact, exact]);
+    }
+  });
+
+  test("one decision of the kind named is that, never the case's only one", () => {
+    const ofKind = {
+      type: "decision",
+      decision: a,
+      match: "only_of_kind",
+    } as const;
+    for (const resolution of [
+      { status: "unique", decision: a, basis: "kind" },
+      {
+        status: "incomplete_identifier",
+        decision: a,
+        missing: ["sheet"],
+        basis: "kind",
+      },
+    ] as const) {
+      expect(answers(resolution)).toEqual([ofKind, ofKind, ofKind, ofKind]);
     }
   });
 
