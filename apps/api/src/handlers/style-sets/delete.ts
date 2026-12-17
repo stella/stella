@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { styleSets } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -32,7 +32,7 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, params, recordAuditEvent }) {
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext(${params.styleSetId}))`,
         );
@@ -48,14 +48,16 @@ export default createSafeRootHandler(
           },
         });
         if (!existing) {
-          throw new HandlerError({
-            status: 404,
-            message: "Style set not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Style set not found",
+            }),
+          );
         }
 
         if (existing.deletedAt) {
-          return;
+          return Result.ok();
         }
 
         // The row is the durable cleanup request: it retains the exact current
@@ -81,6 +83,8 @@ export default createSafeRootHandler(
             deleted: { old: { name: existing.name }, new: null },
           },
         });
+
+        return Result.ok();
       }),
     );
     return Result.ok({});
