@@ -1254,6 +1254,113 @@ describe("compat search reaching the public corpus", () => {
     });
   });
 
+  test("a first tier that ends on a full page still offers the rest a page", async () => {
+    await withCorpus(async () => {
+      answerFullQuotas();
+      const ended = { nextCursor: null };
+      const decisions = searchDecisionsHandlerMock.getMockImplementation();
+      const statutes = searchLegislationHandlerMock.getMockImplementation();
+      if (decisions === undefined || statutes === undefined) {
+        throw new Error("the full-quota corpus has no implementation");
+      }
+      searchDecisionsHandlerMock.mockImplementation(
+        async (options: unknown) => ({
+          ...(await decisions(options)),
+          ...ended,
+        }),
+      );
+      searchLegislationHandlerMock.mockImplementation(
+        async (input: unknown) => ({
+          ...(await statutes(input)),
+          ...ended,
+        }),
+      );
+      const payload = await run({
+        context: createContext({ practiceJurisdictions: czechPractice }),
+        mode: "law",
+        call: async (callContext) =>
+          await mcpToolHandler(
+            LAW_COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "promlčení" }, context: callContext }),
+      });
+
+      // Every asked country has ended, yet the rest was never asked: the
+      // cursor stays, and its page asks them.
+      expect(decisionCountriesAsked().toSorted()).toEqual(["CZE", "EU"]);
+      expect(payload.jurisdictionsNotSearched?.caseLaw).toEqual(
+        caseLawRestForCzechia,
+      );
+      expect(payload.nextCursor).toEqual(expect.any(String));
+    });
+  });
+
+  test("a widened page numbers each country by its admitted position", async () => {
+    const recording = installRecordingLogger();
+    const [slowCountry] = caseLawRestForCzechia;
+    if (slowCountry === undefined) {
+      throw new Error(
+        "the corpus admits no case-law country beyond CZE and EU",
+      );
+    }
+    let nowMs = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+    try {
+      await withCorpus(async () => {
+        // The first tier answers thin, so the rest runs as a second round in
+        // the same call; only the slow country writes a phrasing record.
+        searchDecisionsHandlerMock.mockImplementation(
+          async ({ body }: { body: unknown }) => {
+            const { country } = asTestRaw<{ country: string }>(body);
+            if (country === slowCountry) {
+              await Result.tryPromise({
+                try: async () =>
+                  await runTracedCaseLawSearch({
+                    country,
+                    observer: "unobserved",
+                    run: async () => {
+                      throw new Error("stopped");
+                    },
+                  }),
+                catch: (cause) => cause,
+              });
+              await new Promise<void>((resolve) => {
+                setImmediate(resolve);
+              });
+              nowMs += 50;
+            }
+            return {
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              hits: country === decisionHit.country ? [decisionHit] : [],
+              nextCursor: null,
+            };
+          },
+        );
+        await run({
+          context: createContext({ practiceJurisdictions: czechPractice }),
+          mode: "law",
+          call: async (callContext) =>
+            await mcpToolHandler(
+              LAW_COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "promlčení" }, context: callContext }),
+        });
+      });
+    } finally {
+      clock.mockRestore();
+      recording.restore();
+    }
+
+    const calls = recording.records.filter(
+      ({ message }) => message === "case_law.search_call.completed",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls.at(0)?.attributes).toMatchObject({
+      slowestCountry: slowCountry,
+      slowestPhrasingIndex: PUBLIC_CASE_LAW_COUNTRIES.indexOf(slowCountry),
+    });
+  });
+
   test("a country an earlier page widened to is asked on every later page", async () => {
     await withCorpus(async () => {
       answerFullQuotas();

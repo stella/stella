@@ -269,9 +269,11 @@ const searchDecisions = async ({
   const handler =
     context.testDependencies?.searchDecisionsHandler ??
     defaultSearchDecisionsHandler;
-  // Each country is a phrasing record of the call, by its position here, so
-  // the call's record names the slowest one.
-  const positions: readonly (string | undefined)[] = countries;
+  // Each country is a phrasing record of the call, by its position in the
+  // admitted list, so the call's record names the slowest one. The admitted
+  // order, not this round's: a page that widens asks a second round in the
+  // same call, and its countries must not reuse the first round's numbers.
+  const positions: readonly (string | undefined)[] = PUBLIC_CASE_LAW_COUNTRIES;
   const search: typeof handler = async (options) =>
     await timeCaseLawSearchPhrasing({
       index: positions.indexOf(options.body.country),
