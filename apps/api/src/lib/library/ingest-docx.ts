@@ -268,6 +268,7 @@ const resolveSectionSplitLevel = (
   resolveHeading: ReturnType<typeof createDocxHeadingResolver>,
 ): HeadingLevel => {
   let hasLevel2Heading = false;
+  let hasProvisionHeading = false;
   let level3HeadingCount = 0;
   for (const item of topLevelItems) {
     if (item.type !== "paragraph") {
@@ -281,11 +282,20 @@ const resolveSectionSplitLevel = (
       hasLevel2Heading = true;
       break;
     }
+    const text = plainTextOf(
+      extractDocxParagraphInlines(item, [], new Map()),
+    ).trim();
+    if (isLegalProvisionHeadingText(text)) {
+      hasProvisionHeading = true;
+      break;
+    }
     if (resolved.level === 3) {
       level3HeadingCount += 1;
     }
   }
-  return !hasLevel2Heading && level3HeadingCount >= 2 ? 3 : 2;
+  return !hasLevel2Heading && !hasProvisionHeading && level3HeadingCount >= 2
+    ? 3
+    : 2;
 };
 
 export const ingestDocxDocument = (

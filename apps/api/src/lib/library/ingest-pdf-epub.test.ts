@@ -96,7 +96,7 @@ describe("ingestPdfPages paragraph and heading segmentation", () => {
     const res = ingestPdfPages([
       {
         pageNumber: 1,
-        text: "1. Introduction\n \nFirst para-\ngraph text.\n \n72 Author, op. cit. sub 6\n \nArticle 2 15 business fall outside scope",
+        text: "1. Introduction\n \nFirst para-\ngraph text with - 500 EUR.\n \n72 Author, op. cit. sub 6\n \nArticle 2 15 business fall outside scope",
         lineBoxes: [],
       },
     ]);
@@ -111,7 +111,9 @@ describe("ingestPdfPages paragraph and heading segmentation", () => {
         "paragraph",
         "paragraph",
       ]);
-      expect(blocks.at(1)?.plainText).toBe("First paragraph text.");
+      expect(blocks.at(1)?.plainText).toBe(
+        "First paragraph text with - 500 EUR.",
+      );
     }
   });
 });

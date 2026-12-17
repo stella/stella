@@ -30,7 +30,7 @@ export class IngestPdfError extends TaggedError("IngestPdfError")<{
 
 const NUMBERED_HEADING_PATTERN = /^\d+(?:\.\d+){0,2}\.\s+[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]/u;
 const RUNNING_HEADER_PROSE_PATTERN =
-  /^(?:article|section|čl\.|§)\s*\d+[a-z]?\s+\d+\s+[a-záčďéěíňóřšťúůýž]/u;
+  /^(?:[Aa]rticle|[Ss]ection|[Čč]l\.|§)\s*\d+[a-z]?\s+\d+\s+\p{Ll}/u;
 
 const detectHeadingLevel = (line: string): HeadingLevel | null => {
   const trimmed = line.trim();
@@ -72,11 +72,11 @@ const splitPageIntoBlocks = (
     .split(/\n[ \t]*\n/u)
     .map((chunk) =>
       chunk
+        .replaceAll(/(\p{L})-[ \t]*\n[ \t]*(\p{L})/gu, "$1$2")
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line.length > 0)
-        .join(" ")
-        .replaceAll(/-\s+/gu, ""),
+        .join(" "),
     )
     .filter((chunk) => chunk.length > 0);
 
