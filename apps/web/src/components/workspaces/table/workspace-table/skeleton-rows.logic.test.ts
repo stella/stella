@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  SKELETON_ROW_KEYS,
-  tableSkeletonRowCount,
-} from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
+import { SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
+
+import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
 
 describe("table skeleton rows", () => {
   test("stands in for the page without unbounded placeholder DOM", () => {

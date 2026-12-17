@@ -224,19 +224,18 @@ export const ChatPromptImproveButton = ({
   );
 };
 
-const PLAIN_TEXT_NODE_NAMES = [
-  "doc",
-  "hardBreak",
-  "paragraph",
-  "text",
-] as const;
-
 const isPlainTextDraft = (
   editor: NonNullable<ChatEditorController["editor"]>,
 ): boolean => {
+  const { doc, schema } = editor.state;
   let isPlainText = true;
-  editor.state.doc.descendants((node) => {
-    if (!PLAIN_TEXT_NODE_NAMES.some((name) => name === node.type.name)) {
+  doc.descendants((node) => {
+    if (
+      !node.isText &&
+      node.type !== schema.topNodeType &&
+      node.type !== schema.nodes["hardBreak"] &&
+      node.type !== schema.nodes["paragraph"]
+    ) {
       isPlainText = false;
       return false;
     }
