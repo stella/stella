@@ -438,7 +438,7 @@ const AppScreen = ({ controls, snapshot }: ScreenProps) => {
           description={
             snapshot.destination === "cloud"
               ? dictationT("cleanup.descriptionCloud")
-              : dictationT("cleanup.description")
+              : `${dictationT("cleanup.description")} ${dictationT("cleanupPlace.cloudDescription")}`
           }
           onChange={(enabled) => {
             void controls.setCleanup(enabled);

@@ -4894,11 +4894,13 @@ mod tests {
           namespace: CAPTURE_NAMESPACE.into(),
           expires_at: self.expiry,
           enabled: std::collections::HashSet::from([DesktopFeature::ActivityTimeline]),
+          ai_use: Default::default(),
         },
         ServerRead::Denied => AccountDecision::Answered {
           namespace: CAPTURE_NAMESPACE.into(),
           expires_at: self.expiry,
           enabled: std::collections::HashSet::new(),
+          ai_use: Default::default(),
         },
         ServerRead::CredentialRefused => AccountDecision::ReconnectNeeded {
           namespace: Some(CAPTURE_NAMESPACE.into()),

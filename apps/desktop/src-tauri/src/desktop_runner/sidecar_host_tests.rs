@@ -24,7 +24,7 @@ use super::sidecar_host::{
   skill_folders_within,
 };
 use super::tests::{Connection, Gateway, Setup};
-use crate::harness_sidecar::tests::Fixture;
+use crate::harness_sidecar::tests::{Fixture, NEVER_COOLED};
 use crate::harness_sidecar::{HarnessLaunchSettings, HarnessSidecar, SkillFolderRef};
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
@@ -64,10 +64,32 @@ struct FakeHarnesses {
   /// Whether the member linked any folder; a report of them reaches the API
   /// on its own, between the messages other tests wait for.
   folders_linked: bool,
+  claude_code: Arc<Mutex<Option<ClaudeRelease>>>,
+}
+
+/// An installed Claude Code release.
+#[derive(Clone)]
+struct ClaudeRelease {
+  /// How many hold it in place.
+  held: Arc<tokio::sync::watch::Sender<usize>>,
+  /// Runs whenever the host looks for it.
+  looked_for: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl LocalHarnesses for FakeHarnesses {
   fn installed(&self, harness: Harness) -> Option<InstalledHarness> {
+    if harness == Harness::ClaudeCode {
+      let release = self.claude_code.lock().unwrap().clone()?;
+      (release.looked_for)();
+      release.held.send_modify(|held| *held += 1);
+      return Some(InstalledHarness {
+        version: "2.1.300".to_owned(),
+        executable: self.root.join("harness/claude"),
+        config_dir: self.root.join("harness-home/claude"),
+        tool_path: Vec::new(),
+        lease: Box::new(Held(release.held)),
+      });
+    }
     (harness == Harness::Codex).then(|| InstalledHarness {
       version: VERSION.to_owned(),
       executable: self.root.join("harness/codex"),
@@ -233,6 +255,7 @@ fn chatgpt_credentials(grants: &Arc<Grants>) -> HarnessCredentials {
 struct Place {
   fixture: Fixture,
   settled: Arc<Mutex<Option<InstallSettled>>>,
+  claude_code: Arc<Mutex<Option<ClaudeRelease>>>,
 }
 
 impl Place {
@@ -240,6 +263,7 @@ impl Place {
     let place = Self {
       fixture: Fixture::new(),
       settled: Arc::default(),
+      claude_code: Arc::default(),
     };
     place.probe_answers(&ready());
     place
@@ -303,6 +327,7 @@ impl Place {
         credentials,
         settled: Arc::clone(&self.settled),
         folders_linked,
+        claude_code: Arc::clone(&self.claude_code),
       }),
       Arc::new(SharedJournal::default()),
     )
@@ -1034,6 +1059,142 @@ fn an_install_that_ends_is_probed_and_reported_without_waiting_for_the_interval(
     place.install_settles();
     let changed = status(&mut connection, "needs_login").await;
     assert_eq!(changed["harness"]["version"], VERSION);
+    runner.stop().await;
+  });
+  stop_holders(&place);
+}
+
+/// A process can still warm up once its release was let go, as after a cleanup
+/// that was skipped meanwhile, so the holder hears of every end.
+#[test]
+fn ending_the_waiting_claude_code_reaches_the_holder_without_a_held_release() {
+  let place = Place::new();
+  run(async {
+    let host = place.host(None, Duration::from_secs(3600));
+    let setup = setup(&host);
+    let gateway = Gateway::bind().await;
+    let runner = setup.start(&gateway);
+    let _connection = connect(&gateway, &[], "ready").await;
+    host_shows(&host, "Claude Code is reported", || {
+      host.claude_code_report().is_some()
+    })
+    .await;
+    for _end in 0..2 {
+      let before = place.received("dictation.cool").len();
+      host.cool_dictation();
+      until("the holder is told to end it", || {
+        place.received("dictation.cool").len() > before
+      })
+      .await;
+    }
+    runner.stop().await;
+  });
+  stop_holders(&place);
+}
+
+/// When the waiting Claude Code is ended, next to a start of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+  Before,
+  /// While it is checked whether one is wanted, after what it checks was read.
+  InTheCheck,
+  /// After the check, before the start is sent.
+  AfterTheCheck,
+  AfterTheStart,
+}
+
+/// Ending it decides over a start that was checked before: the start is not
+/// sent, or the end follows it. Either way nothing holds the release.
+#[test]
+fn a_claude_code_ended_while_one_starts_does_not_wait() {
+  const IDLE: Duration = Duration::from_secs(300);
+  let place = Place::new();
+  run(async {
+    let host = place.host(None, Duration::from_secs(3600));
+    let setup = setup(&host);
+    let gateway = Gateway::bind().await;
+    let runner = setup.start(&gateway);
+    let _connection = connect(&gateway, &[], "ready").await;
+    host_shows(&host, "Claude Code is reported", || {
+      host.claude_code_report().is_some()
+    })
+    .await;
+
+    for ended in [
+      Ended::Before,
+      Ended::InTheCheck,
+      Ended::AfterTheCheck,
+      Ended::AfterTheStart,
+    ] {
+      let held = Arc::new(tokio::sync::watch::channel(0).0);
+      let ending = host.clone();
+      *place.claude_code.lock().unwrap() = Some(ClaudeRelease {
+        held: Arc::clone(&held),
+        looked_for: Arc::new(move || {
+          if ended == Ended::AfterTheCheck {
+            ending.cool_dictation();
+          }
+        }),
+      });
+      let sent = || {
+        place
+          .fixture
+          .received()
+          .iter()
+          .filter_map(|message| match message["type"].as_str() {
+            Some("dictation.warm") => Some("warm"),
+            Some("dictation.cool") => Some("cool"),
+            _ => None,
+          })
+          .collect::<Vec<_>>()
+      };
+      let before = sent().len();
+
+      if ended == Ended::Before {
+        host.cool_dictation();
+      }
+      host.warm_dictation(IDLE, || {
+        if ended == Ended::InTheCheck {
+          host.cool_dictation();
+        }
+        Some("account-a".to_owned())
+      });
+      if ended == Ended::AfterTheStart {
+        host.cool_dictation();
+      }
+
+      let (expected, holds): (&[&str], usize) = match ended {
+        Ended::Before => (&["cool", "warm"], 1),
+        Ended::InTheCheck | Ended::AfterTheCheck => (&["cool"], 0),
+        Ended::AfterTheStart => (&["warm", "cool"], 0),
+      };
+      assert_eq!(*held.borrow(), holds, "{ended:?}");
+      // Answered after everything sent before it was read.
+      *place.claude_code.lock().unwrap() = None;
+      host.cool_dictation_and_wait(WAIT).await;
+      assert_eq!(sent()[before..sent().len() - 1], *expected, "{ended:?}");
+      assert_eq!(*held.borrow(), 0, "{ended:?}");
+    }
+    runner.stop().await;
+  });
+  stop_holders(&place);
+}
+
+/// A removal goes on without an answer, and not before it was given time.
+#[test]
+fn the_exit_of_the_waiting_claude_code_is_waited_for_only_so_long() {
+  let place = Place::new();
+  run(async {
+    let host = place.host(None, Duration::from_secs(3600));
+    let setup = setup(&host);
+    let gateway = Gateway::bind().await;
+    let runner = setup.start(&gateway);
+    let _connection = connect(&gateway, &[], "ready").await;
+    std::fs::write(place.fixture.root.join(NEVER_COOLED), "").unwrap();
+    let waited = host.cool_dictation_and_wait(Duration::from_millis(50));
+    tokio::time::timeout(WAIT, waited)
+      .await
+      .expect("the wait is bounded");
     runner.stop().await;
   });
   stop_holders(&place);

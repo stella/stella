@@ -59,12 +59,12 @@ import {
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { resolveCredentialMemberAuthorization } from "@/api/lib/auth";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import { mayUseAI } from "@/api/lib/auth/ai-use-permission";
 import { checkRestrictedAccountOperation } from "@/api/lib/auth/review-account";
 import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
-import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { readVocabularyHandler } from "@/api/lib/workspaces/vocabulary/read";
 
@@ -212,7 +212,7 @@ const authorizeDictation = async (
         }),
       );
     }
-    if (!hasMemberPermission(account.memberRole, { chat: ["create"] })) {
+    if (!mayUseAI(account.memberRole)) {
       return Result.err(
         new HandlerError({ status: 403, message: "AI use is not permitted" }),
       );

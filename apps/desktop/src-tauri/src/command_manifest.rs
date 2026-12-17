@@ -48,6 +48,7 @@ macro_rules! with_stella_commands {
       dictation::dictation_set_translate_to => "dictation_set_translate_to",
       dictation::dictation_set_cleanup_instructions => "dictation_set_cleanup_instructions",
       dictation::dictation_set_cleanup_model => "dictation_set_cleanup_model",
+      dictation::dictation_set_cleanup_place => "dictation_set_cleanup_place",
       dictation::dictation_get_cleanup_models => "dictation_get_cleanup_models",
       dictation::dictation_set_citation_form => "dictation_set_citation_form",
       dictation::dictation_set_sounds => "dictation_set_sounds",

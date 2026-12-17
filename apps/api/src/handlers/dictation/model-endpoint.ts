@@ -25,12 +25,12 @@ import {
   type SafeHandlerGenerator,
   type SafeHandlerLogContext,
 } from "@/api/lib/api-handlers";
+import { mayUseAI } from "@/api/lib/auth/ai-use-permission";
 import type { MemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
-import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -278,7 +278,7 @@ export const runDesktopDictationModelAction = async function* <
       new HandlerError({ status: 403, message: "Dictation is unavailable" }),
     );
   }
-  if (!hasMemberPermission(account.memberRole, { chat: ["create"] })) {
+  if (!mayUseAI(account.memberRole)) {
     return Result.err(
       new HandlerError({ status: 403, message: "AI use is not permitted" }),
     );

@@ -121,6 +121,10 @@ pub async fn harness_remove(
   harness: ManagedHarness,
 ) -> Result<(), HarnessCommandError> {
   let installation = installation(&app, &gates)?;
+  if harness == ManagedHarness::ClaudeCode {
+    // One that waits for a dictation would hold the release in place.
+    crate::dictation_local_cleanup::cool_and_wait(&app).await;
+  }
   Ok(installation.remove(harness).await?)
 }
 

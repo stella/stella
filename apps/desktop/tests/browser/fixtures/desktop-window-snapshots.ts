@@ -143,6 +143,9 @@ export const SETTINGS_DICTATION = {
   learnFromEdits: "off",
   learnFromEditsSeconds: 30,
   translateTo: null,
+  cleanupPlace: "automatic",
+  cleanupComputerMiss: "notOffered",
+  cleanupFallback: null,
   whileDictating: "lower",
   whileDictatingOffered: ["nothing", "lower", "pause"],
 } as const satisfies DictationSettingSnapshot;

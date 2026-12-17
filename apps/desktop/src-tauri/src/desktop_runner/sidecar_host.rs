@@ -37,13 +37,13 @@ use std::{
   collections::{HashMap, HashSet},
   num::NonZeroU32,
   path::PathBuf,
-  sync::{Arc, Mutex, MutexGuard, PoisonError},
+  sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
   time::{Duration, SystemTime},
 };
 
 use futures_util::future::BoxFuture;
 use serde_json::json;
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use super::harness::{
@@ -53,11 +53,11 @@ use super::harness::{
 use super::journal::SharedJournal;
 use super::run_folders;
 use crate::harness_sidecar::{
-  self, BackgroundTasks, DiffOutcome, HarnessLaunchSettings, HarnessProbe,
-  HarnessProcess, HarnessSidecar, KeptReport, RestoreOutcome, ResumeError,
-  SidecarCompletionStart, SidecarDelivery, SidecarFolderDiff, SidecarFolderRestore,
-  SidecarRunOutput, SidecarRunSession, SidecarRunStart, SidecarSettings,
-  SkillFolderRef,
+  self, BackgroundTasks, DictatedJson, DictationOutcome, DictationWarm, DiffOutcome,
+  HarnessLaunchSettings, HarnessProbe, HarnessProcess, HarnessSidecar, KeptReport,
+  ProbeError, RestoreOutcome, ResumeError, SidecarCompletionStart, SidecarDelivery,
+  SidecarFolderDiff, SidecarFolderRestore, SidecarRunOutput, SidecarRunSession,
+  SidecarRunStart, SidecarSettings, SkillFolderRef,
 };
 use crate::local_linked_folders::LinkedFolderRefusal;
 use crate::runner_protocol::{
@@ -191,6 +191,18 @@ struct HostRun {
   _awake: crate::keep_awake::WorkHold,
 }
 
+/// The Claude Code that waits for a dictation, as this host last asked for it.
+/// Starting and ending one is sent to the holder under this lock, so the
+/// holder hears of them in the order they were decided here.
+#[derive(Default)]
+struct DictationSlot {
+  /// Moves with every end. Whoever starts a process checked first whether it
+  /// is wanted; one that ended meanwhile says the answer is out of date.
+  ends: u64,
+  /// Keeps the release in place that the process runs from.
+  lease: Option<Arc<dyn Send + Sync>>,
+}
+
 struct Shared {
   settings: HostSettings,
   /// Where kept harness processes' background counts go, for the runner
@@ -204,6 +216,7 @@ struct Shared {
   linked_folders: Mutex<Vec<LinkedFolderReport>>,
   /// Asks for the linked folders to be looked at again now.
   linked_folders_changed: Notify,
+  dictation: Mutex<DictationSlot>,
   changes: watch::Sender<u64>,
   refresh: Notify,
   runs: Mutex<HashMap<String, HostRun>>,
@@ -234,6 +247,20 @@ struct Shared {
 #[derive(Clone)]
 pub(crate) struct SidecarHarnessHost {
   shared: Arc<Shared>,
+}
+
+/// Lets go of the release once a cleanup in it ended, however it did.
+struct DictationLease<'a> {
+  shared: &'a Shared,
+  held: Option<Arc<dyn Send + Sync>>,
+}
+
+impl Drop for DictationLease<'_> {
+  fn drop(&mut self) {
+    if let Some(lease) = self.held.take() {
+      self.shared.release_dictation(&lease);
+    }
+  }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -285,6 +312,7 @@ impl SidecarHarnessHost {
         cache: Mutex::new(Vec::new()),
         linked_folders: Mutex::new(Vec::new()),
         linked_folders_changed: Notify::new(),
+        dictation: Mutex::default(),
         changes: watch::channel(0).0,
         refresh: Notify::new(),
         runs: Mutex::new(HashMap::new()),
@@ -377,9 +405,16 @@ impl Shared {
         true
       }
     };
+    let usable = cache.iter().any(|(id, held)| {
+      *id == harness && matches!(held.report, HarnessReport::Ready(_))
+    });
     drop(cache);
     #[cfg(all(test, unix))]
     self.observed_changed();
+    if harness == Harness::ClaudeCode && !usable {
+      // Signed out, removed or out of its plan's allowance.
+      self.cool_dictation(None);
+    }
     if changed {
       self
         .changes
@@ -400,6 +435,45 @@ impl Shared {
     self
       .changes
       .send_modify(|version| *version = version.wrapping_add(1));
+  }
+
+  fn cool_dictation(&self, ended: Option<oneshot::Sender<()>>) {
+    self.end_waiting(&mut locked(&self.dictation), ended);
+  }
+
+  /// Always tells the holder, which does nothing without a process: the
+  /// lease can be gone while one still warms up, as after a cleanup that was
+  /// skipped meanwhile. `ended` hears once the process has exited, or is
+  /// dropped when nobody can say.
+  fn end_waiting(&self, slot: &mut DictationSlot, ended: Option<oneshot::Sender<()>>) {
+    slot.ends = slot.ends.wrapping_add(1);
+    slot.lease = None;
+    if let Some(sidecar) = self.sidecar()
+      && let Err(error) = sidecar.cool_dictation(ended)
+    {
+      // It ends after its idle wait.
+      tracing::warn!(target: LOG_TARGET, ?error, "the waiting Claude Code was not ended");
+    }
+  }
+
+  /// Let go of the release, unless a later dictation holds it again.
+  fn release_dictation(&self, lease: &Arc<dyn Send + Sync>) {
+    locked(&self.dictation)
+      .lease
+      .take_if(|held| Arc::ptr_eq(held, lease));
+  }
+
+  /// End the process `lease` was taken for, unless it ended or was asked for
+  /// again since.
+  fn end_idle_dictation(&self, lease: &Weak<dyn Send + Sync>) {
+    let mut slot = locked(&self.dictation);
+    if slot
+      .lease
+      .as_ref()
+      .is_some_and(|held| Weak::ptr_eq(&Arc::downgrade(held), lease))
+    {
+      self.end_waiting(&mut slot, None);
+    }
   }
 
   fn workspace(&self, folder_id: Uuid) -> PathBuf {
@@ -1675,7 +1749,7 @@ impl HarnessReports for SidecarHarnessHost {
   }
 
   fn changes(&self) -> Option<watch::Receiver<u64>> {
-    Some(self.shared.changes.subscribe())
+    Some(self.report_changes())
   }
 
   fn linked_folders(&self) -> Vec<LinkedFolderReport> {
@@ -1688,6 +1762,106 @@ impl SidecarHarnessHost {
   /// first probe answered.
   pub(crate) fn report(&self, harness: Harness) -> Option<HarnessReport> {
     self.shared.cached(harness).map(|cached| cached.report)
+  }
+
+  /// Claude Code's report, which says whether it can clean a dictation up.
+  pub(crate) fn claude_code_report(&self) -> Option<HarnessReport> {
+    self.report(Harness::ClaudeCode)
+  }
+
+  /// Changes whenever a harness's report may have changed.
+  pub(crate) fn report_changes(&self) -> watch::Receiver<u64> {
+    self.shared.changes.subscribe()
+  }
+
+  /// Have a Claude Code warm for the next dictation's cleanup, waiting at most
+  /// `idle` for the account `wanted_for` names, if it names one. A process
+  /// that was ended since `wanted_for` began to look is not started again.
+  /// Reads files: not for a thread that records.
+  pub(crate) fn warm_dictation(
+    &self,
+    idle: Duration,
+    wanted_for: impl FnOnce() -> Option<String>,
+  ) {
+    let shared = &self.shared;
+    let ends = locked(&shared.dictation).ends;
+    let Some(owner) = wanted_for() else {
+      return;
+    };
+    let (Some(sidecar), Some(installed)) = (
+      shared.sidecar(),
+      shared.harnesses.installed(Harness::ClaudeCode),
+    ) else {
+      return;
+    };
+    let credentials = shared
+      .cached(Harness::ClaudeCode)
+      .and_then(|cached| cached.credentials);
+    let warm = DictationWarm {
+      harness: Harness::ClaudeCode,
+      executable: installed.executable.to_string_lossy().into_owned(),
+      config_dir: installed.config_dir.to_string_lossy().into_owned(),
+      launch: credentials.map(|held| held.settings).unwrap_or_default(),
+      owner,
+      idle_ms: u64::try_from(idle.as_millis()).unwrap_or(u64::MAX),
+    };
+    let lease: Arc<dyn Send + Sync> = Arc::new(installed.lease);
+    // The slot alone keeps the release: it goes the moment the process ends.
+    let waiting = Arc::downgrade(&lease);
+    {
+      let mut slot = locked(&shared.dictation);
+      if slot.ends != ends {
+        return;
+      }
+      if let Err(error) = sidecar.warm_dictation(warm) {
+        tracing::warn!(target: LOG_TARGET, ?error, "no Claude Code was started for a dictation");
+        return;
+      }
+      slot.lease = Some(lease);
+    }
+    let shared = Arc::clone(shared);
+    tauri::async_runtime::spawn(async move {
+      tokio::time::sleep(idle).await; // kit-allow: as long as the holder keeps the process waiting
+      // The holder counts its own wait, from later on and perhaps through the
+      // computer's sleep, so the process ends with its release here.
+      shared.end_idle_dictation(&waiting);
+    });
+  }
+
+  /// End the Claude Code that waits for a dictation.
+  pub(crate) fn cool_dictation(&self) {
+    self.shared.cool_dictation(None);
+  }
+
+  /// End the Claude Code that waits for a dictation and wait until it has
+  /// exited, at most `limit`: Windows removes no executable that still runs.
+  pub(crate) async fn cool_dictation_and_wait(&self, limit: Duration) {
+    let (ended, exited) = oneshot::channel();
+    self.shared.cool_dictation(Some(ended));
+    // An error means that no holder can say so.
+    if tokio::time::timeout(limit, exited).await.is_err() {
+      tracing::warn!(target: LOG_TARGET, "the waiting Claude Code did not exit in time");
+    }
+  }
+
+  /// Clean up one dictation of `owner` in the Claude Code that waits for
+  /// them, which ends with it or with the future.
+  pub(crate) async fn clean_up_dictation(
+    &self,
+    owner: String,
+    request: DictatedJson,
+  ) -> Result<DictationOutcome, ProbeError> {
+    let sidecar = self.shared.sidecar().ok_or(ProbeError::SidecarDown)?;
+    let mut lease = DictationLease {
+      shared: &self.shared,
+      held: locked(&self.shared.dictation).lease.clone(),
+    };
+    let outcome = sidecar.clean_up_dictation(owner, request).await;
+    if matches!(outcome, Ok(DictationOutcome::Failed { warm: false, .. })) {
+      // None was warm: one may still be starting, for the next dictation.
+      lease.held = None;
+    }
+    outcome
   }
 
   /// Probe the harness now and answer what this probe found. The cache

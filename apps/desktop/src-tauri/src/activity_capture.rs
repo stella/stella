@@ -1466,6 +1466,7 @@ mod tests {
           namespace: NAMESPACE.into(),
           expires_at: now + chrono::Duration::days(30),
           enabled: std::collections::HashSet::from([DesktopFeature::ActivityTimeline]),
+          ai_use: Default::default(),
         },
       )
       .unwrap();
