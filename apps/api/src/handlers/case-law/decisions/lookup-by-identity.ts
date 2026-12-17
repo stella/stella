@@ -78,6 +78,7 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import { unretiredDecisionSql } from "@/api/lib/case-law/decision-alias";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
@@ -1031,6 +1032,9 @@ export const lookupDecisionsByIdentity = async ({
         and(
           anyOf([readCondition(firstRead), ...laterReads.map(readCondition)]),
           redistributableCaseLawSourceFor(caseLawSources.descriptor),
+          // A copy retired into its canonical decision is that decision,
+          // never a second candidate beside it.
+          unretiredDecisionSql(publishedCaseLawDecisions.id),
         ),
       )
       // Court, then date, then id: the candidates a caller has to choose
