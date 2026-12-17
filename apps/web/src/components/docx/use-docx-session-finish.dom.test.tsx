@@ -57,7 +57,7 @@ const renderDesktopSession = (
   };
   const { result } = renderHook(
     () => {
-      const { finishAfterCheckpoints, flushPendingChanges } =
+      const { finishAfterCheckpoints, flushPendingChanges, isClosing } =
         useDocxCheckpointAutosave({
           editorRef,
           hasSessionChangesRef,
@@ -84,7 +84,7 @@ const renderDesktopSession = (
         previewFile: null,
         setAutosaveStatus: () => {},
       });
-      return { ...finish, flushPendingChanges };
+      return { ...finish, flushPendingChanges, isClosing };
     },
     { wrapper },
   );
@@ -230,6 +230,7 @@ test("leaving waits for an autosave still serializing, then checkpoints the late
     expect(save).toHaveBeenCalledTimes(1);
     serializing.resolve(original);
     await sent.promise;
+    expect(result.current.isClosing).toBe(true);
     expect(writes).toEqual([original, latest]);
 
     const handoff = result.current.flushPendingChanges();
@@ -298,11 +299,13 @@ test("a handoff waiting on an unsuccessful close still saves its checkpoint", as
   await act(async () => {
     const leaving = result.current.handleFinalize();
     await started.promise;
+    expect(result.current.isClosing).toBe(true);
     const handoff = result.current.flushPendingChanges();
     expect(save).toHaveBeenCalledTimes(1);
     release.resolve(false);
     expect(await leaving).toBe(false);
     await handoff;
   });
+  expect(result.current.isClosing).toBe(false);
   expect(save).toHaveBeenCalledTimes(2);
 });

@@ -1,5 +1,6 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { useDebouncedCallback } from "use-debounce";
 
@@ -118,6 +119,7 @@ export const useDocxCheckpointAutosave = ({
     onError: reportCheckpointSaveError,
   });
   const lastCheckpoint = useRef<Promise<void> | null>(null);
+  const [isClosing, setIsClosing] = useState(false);
   const closing = useRef<Promise<boolean> | null>(null);
   const triggerCheckpointSave = useCallback(async () => {
     if (closing.current && (await closing.current)) {
@@ -164,7 +166,14 @@ export const useDocxCheckpointAutosave = ({
     }
     clearQueuedChangeCheckpoint();
     const pending = lastCheckpoint.current ?? Promise.resolve();
-    const result = pending.then(finish);
+    const result = pending.then(async () => {
+      // Commit the input lock before the editor snapshots its final bytes.
+      // The session enters its saving state only after that upload finishes.
+      if (!isCollaborativeEditing) {
+        flushSync(() => setIsClosing(true));
+      }
+      return await finish();
+    });
     closing.current = result;
     try {
       const finished = await result;
@@ -174,6 +183,7 @@ export const useDocxCheckpointAutosave = ({
       return finished;
     } finally {
       closing.current = null;
+      setIsClosing(false);
     }
   };
 
@@ -238,5 +248,10 @@ export const useDocxCheckpointAutosave = ({
     setAutosaveStatus,
   ]);
 
-  return { finishAfterCheckpoints, flushPendingChanges, handleChange };
+  return {
+    finishAfterCheckpoints,
+    flushPendingChanges,
+    handleChange,
+    isClosing,
+  };
 };
