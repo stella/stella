@@ -367,11 +367,15 @@ const PARSE_BATCH_LINES = 2000;
  */
 export const parseExpansionDictionaryOffLoop = async (
   text: string,
+  signal: AbortSignal,
 ): Promise<ParsedExpansionDictionary> => {
   const acc = newParseAccumulator();
   const lines = text.split("\n");
 
+  // Checked between batches, so a parse past its caller's deadline stops
+  // holding the loop instead of finishing work nobody will read.
   const parseFrom = async (start: number): Promise<void> => {
+    signal.throwIfAborted();
     const end = Math.min(start + PARSE_BATCH_LINES, lines.length);
     for (let index = start; index < end; index += 1) {
       parseLine(lines[index] ?? "", acc);

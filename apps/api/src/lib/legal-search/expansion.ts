@@ -11,6 +11,7 @@ import {
   morphologyDictionaryKey,
   morphologyDictionaryPointerKey,
   NO_EXPANSION_DICTIONARY_IDENTITY,
+  type ParsedExpansionDictionary,
   parseExpansionDictionaryOffLoop,
   unpackExpansionForms,
 } from "@stll/legal-morphology/dictionary";
@@ -43,6 +44,7 @@ import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { detached } from "@/api/lib/analytics/capture";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import {
   corpusFreeTextClause,
@@ -245,9 +247,31 @@ const readDictionaryPayload = async (
   return { contentHash, payload, status: "read" };
 };
 
-const loadDictionary = async (
+/** Parses a read payload: the off-loop parser, or one a test stalls. */
+type DictionaryParse = (
+  payload: string,
+  signal: AbortSignal,
+) => Promise<ParsedExpansionDictionary>;
+
+/** How the process reads a dictionary: its whole-load bound and its parser. */
+type DictionaryReadPolicy = {
+  boundMs: number;
+  parse: DictionaryParse;
+};
+
+const PROCESS_READ_POLICY = {
+  boundMs: DICTIONARY_RESOLVE_TIMEOUT_MS,
+  parse: parseExpansionDictionaryOffLoop,
+} as const satisfies DictionaryReadPolicy;
+
+type LoadDictionaryOptions = {
+  deadline: AbortSignal;
+  parse: DictionaryParse;
+};
+
+const loadDictionaryWithin = async (
   language: MorphologyLanguage,
-  deadline: AbortSignal,
+  { deadline, parse }: LoadDictionaryOptions,
 ): Promise<DictionaryLoad> => {
   const resident = lastLoaded.get(language);
   const read = await Result.tryPromise({
@@ -282,8 +306,10 @@ const loadDictionary = async (
     return UNAVAILABLE;
   }
 
-  const { collidedKeys, entries, skippedLines } =
-    await parseExpansionDictionaryOffLoop(read.value.payload);
+  const { collidedKeys, entries, skippedLines } = await parse(
+    read.value.payload,
+    deadline,
+  );
   if (entries.size === 0) {
     logger.warn(DICTIONARY_UNAVAILABLE, {
       language,
@@ -312,6 +338,41 @@ const loadDictionary = async (
     dictionaryHash: shortHash(read.value.contentHash),
   });
   return { contentHash: read.value.contentHash, entries, status: "loaded" };
+};
+
+/**
+ * A dictionary load with one deadline over all of it: the reads, the
+ * decompression, the hash and the parse. Past the deadline it answers
+ * unavailable whatever the work is still doing, so neither a stalled store nor
+ * a stalled parse can keep a warm-up, and the `/started` it holds, waiting.
+ * The late work's answer is dropped; the parse stops at its next batch.
+ */
+const loadDictionary = async (
+  language: MorphologyLanguage,
+  options: LoadDictionaryOptions,
+): Promise<DictionaryLoad> => {
+  const { deadline } = options;
+  const { promise: expired, resolve } = Promise.withResolvers<DictionaryLoad>();
+  const expire = () => {
+    logger.warn(DICTIONARY_UNAVAILABLE, {
+      language,
+      reason: "deadline_exceeded",
+    });
+    resolve(UNAVAILABLE);
+  };
+  if (deadline.aborted) {
+    expire();
+  } else {
+    deadline.addEventListener("abort", expire, { once: true });
+  }
+  try {
+    return await Promise.race([
+      loadDictionaryWithin(language, options),
+      expired,
+    ]);
+  } finally {
+    deadline.removeEventListener("abort", expire);
+  }
 };
 
 /** The last payload that parsed, per language; a failed refresh falls back here. */
@@ -368,14 +429,15 @@ const settleDictionaryLoad = (
  */
 const readDictionaryAsProcess = async (
   language: MorphologyLanguage,
+  { boundMs, parse }: DictionaryReadPolicy,
 ): Promise<void> => {
   try {
     settleDictionaryLoad(
       language,
-      await loadDictionary(
-        language,
-        AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
-      ),
+      await loadDictionary(language, {
+        deadline: AbortSignal.timeout(boundMs),
+        parse,
+      }),
     );
   } finally {
     // `finally`, not a trailing statement: a leaked marker would pin the
@@ -388,17 +450,20 @@ const readDictionaryAsProcess = async (
  * Read a language's pointer in the background when it is due: a loaded
  * dictionary on the slow cycle, one with nothing to serve on the fast one, so
  * neither a rebuild, a rollback, an outage nor a recovery needs a deploy. The
- * read belongs to the process: it runs under its own bound, no request awaits
- * it, and only its settled answer is kept.
+ * read belongs to the process: a search only makes it due, so it starts in
+ * the process scope, under its own bound and none of that search's
+ * cancellation; no request awaits it, and only its settled answer is kept.
  */
 const recheckWhenDue = (language: MorphologyLanguage): void => {
   if (rechecking.has(language) || (recheckAt.get(language) ?? 0) > nowMs()) {
     return;
   }
   rechecking.add(language);
-  detached(async () => {
-    await readDictionaryAsProcess(language);
-  }, "legal-search.expansion-dictionary-refresh");
+  runInProcessScope(() => {
+    detached(async () => {
+      await readDictionaryAsProcess(language, PROCESS_READ_POLICY);
+    }, "legal-search.expansion-dictionary-refresh");
+  });
 };
 
 /** The languages a deployment can expand, for the shadow-mode invariant. */
@@ -422,12 +487,16 @@ export const expansionWarmupState = (): ExpansionWarmupState => warmupState;
  *
  * A search never loads a dictionary: on a fresh replica every concurrent
  * search would otherwise start or await the same multi-megabyte read. `/started`
- * holds traffic while this runs; each read is under the resolve bound, so it
- * settles loaded or unavailable within that bound, and an unavailable one is
- * retried by the background recheck on its fast cycle. A search that still
- * comes first answers unexpanded and says so (`dictionary_warming`).
+ * holds traffic while this runs; each load, parse included, is under the
+ * resolve bound, so it settles loaded or unavailable within that bound, and an
+ * unavailable one is retried by the background recheck on its fast cycle. A
+ * search that still comes first answers unexpanded and says so
+ * (`dictionary_warming`). `policy` is the process's own outside tests.
  */
-export const startExpansionWarmup = (mode: QueryExpansionMode): void => {
+export const startExpansionWarmup = (
+  mode: QueryExpansionMode,
+  policy: DictionaryReadPolicy = PROCESS_READ_POLICY,
+): void => {
   if (mode === "off" || warmupState !== "not_started") {
     return;
   }
@@ -435,15 +504,19 @@ export const startExpansionWarmup = (mode: QueryExpansionMode): void => {
   for (const language of PUBLISHED_EXPANSION_LANGUAGES) {
     rechecking.add(language);
   }
-  detached(async () => {
-    try {
-      await Promise.all(
-        PUBLISHED_EXPANSION_LANGUAGES.map(readDictionaryAsProcess),
-      );
-    } finally {
-      warmupState = "settled";
-    }
-  }, "legal-search.expansion-dictionary-warmup");
+  runInProcessScope(() => {
+    detached(async () => {
+      try {
+        await Promise.all(
+          PUBLISHED_EXPANSION_LANGUAGES.map(
+            async (language) => await readDictionaryAsProcess(language, policy),
+          ),
+        );
+      } finally {
+        warmupState = "settled";
+      }
+    }, "legal-search.expansion-dictionary-warmup");
+  });
 };
 
 /**
@@ -470,10 +543,10 @@ export const probeExpansionDictionary = async (
     resident === undefined
       ? settleDictionaryLoad(
           language,
-          await loadDictionary(
-            language,
-            AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
-          ),
+          await loadDictionary(language, {
+            deadline: AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
+            parse: parseExpansionDictionaryOffLoop,
+          }),
         )
       : ({ ...resident, status: "loaded" } as const);
   switch (dictionary.status) {

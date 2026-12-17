@@ -74,6 +74,31 @@ const CONTEXT_STORES = {
 
 type ContextStoreId = keyof typeof CONTEXT_STORES;
 
+type ScopeExit = <R>(fn: () => R) => R;
+
+/** How to leave each request store made so far, in creation order. */
+const requestStoreExits: ScopeExit[] = [];
+
 /** A new store under its listed id; the one way the API makes one. */
-export const contextStore = <T>(_id: ContextStoreId): AsyncLocalStorage<T> =>
-  new AsyncLocalStorage<T>();
+export const contextStore = <T>(id: ContextStoreId): AsyncLocalStorage<T> => {
+  const store = new AsyncLocalStorage<T>();
+  if (CONTEXT_STORES[id] === REQUEST) {
+    requestStoreExits.push((fn) => store.exit(fn));
+  }
+  return store;
+};
+
+/**
+ * Run `fn` in the process scope: outside every request store the API made,
+ * so work the process owns (a refresh a request happened to make due) reads
+ * no request's budget, cancellation or admission, and no request's scope
+ * waits for it.
+ */
+export const runInProcessScope = <R>(fn: () => R): R => {
+  let run = fn;
+  for (const exit of requestStoreExits) {
+    const inner = run;
+    run = () => exit(inner);
+  }
+  return run();
+};
