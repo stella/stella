@@ -17,6 +17,8 @@ import {
   sanctionsEditionEntries,
   sanctionsEntryPayloads,
 } from "@/api/db/schema";
+import { detached } from "@/api/lib/analytics/capture";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import type { SanctionsSourceFreshness } from "@/api/lib/lists/sanctions/freshness";
 import type { SanctionsReadDb } from "@/api/lib/lists/sanctions/read-db";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -31,9 +33,9 @@ const ENTRY_PAGE_SIZE = 2000;
 
 /**
  * How long a failed load is remembered. A stored edition that cannot be read
- * fails the same way on the next request, and re-reading a whole edition per
- * screening would put that cost on every check. The list stays unavailable in
- * the meantime, as it would be anyway.
+ * fails the same way on the next build, and re-reading a whole edition per
+ * screening would put that cost on every check. Screenings meanwhile use the
+ * last built index, or answer the list unavailable when there is none.
  */
 export const SANCTIONS_INDEX_FAILURE_MEMO_MS = 60_000;
 
@@ -41,10 +43,12 @@ export type SanctionsActiveEdition = NonNullable<
   SanctionsSourceFreshness["edition"]
 >;
 
-/** The edition could not be read in full; the caller reports the list unavailable. */
-type SanctionsIndexLoadError = { code: "load-failed" };
-
-type IndexResult = Result<ScreeningIndex, SanctionsIndexLoadError>;
+/**
+ * No index to screen: the source's first build is running (`warming`), or its
+ * edition could not be read in full (`load-failed`). The caller reports the
+ * list unavailable for that reason.
+ */
+type SanctionsIndexLookupError = { code: "warming" | "load-failed" };
 
 type LoadStage = "read-failed" | "short-read" | "build-failed";
 
@@ -126,10 +130,7 @@ type BuildSanctionsIndex = (
   lists: readonly ParsedList[],
 ) => ScreeningIndex | Promise<ScreeningIndex>;
 
-type LoadIndexProps = {
-  db: SanctionsReadDb;
-  source: SanctionsSource;
-  edition: SanctionsActiveEdition;
+type LoadIndexProps = Pick<CacheProps, "db" | "source" | "edition"> & {
   build: BuildSanctionsIndex;
 };
 
@@ -189,18 +190,42 @@ type CacheProps = {
   db: SanctionsReadDb;
   source: SanctionsSource;
   edition: SanctionsActiveEdition;
+  /** When the source last confirmed `edition` current at its publisher. */
+  verifiedAt: string;
 };
+
+/** The edition an index was built from, as a screening reports it. */
+export type SanctionsIndexedEdition = {
+  editionId: SanctionsActiveEdition["id"];
+  publishedAt: string;
+  verifiedAt: string;
+};
+
+type IndexLookup = Result<
+  { index: ScreeningIndex; edition: SanctionsIndexedEdition },
+  SanctionsIndexLookupError
+>;
 
 export type SanctionsIndexCache = {
   /**
-   * The index of one source's active edition, kept once built. Never rejects:
-   * a load that fails for any reason is a `load-failed` error.
+   * The source's last built index, never a wait. When it predates `edition`,
+   * or no index is built yet, this starts the process's build of `edition`;
+   * the answer names the edition the index was built from. With nothing
+   * built, a source answers `warming` while its build runs and `load-failed`
+   * while a failed load is remembered.
    */
-  get: (props: CacheProps) => Promise<IndexResult>;
+  get: (props: CacheProps) => IndexLookup;
   /**
-   * Build the index of a newly activated edition ahead of the next screening,
-   * for a source this process already screens against. A source it has not
-   * screened yet stays cold, so a process that never screens holds no index.
+   * For process work that must screen `edition` itself: waits for the
+   * process's build of it, starting it when none runs, and answers only from
+   * that edition's index.
+   */
+  getEdition: (props: CacheProps) => Promise<IndexLookup>;
+  /**
+   * Build a newly activated edition ahead of the next screening, for a source
+   * this process already screens against, and wait for that build. A source
+   * it has not screened yet stays cold, so a process that never screens holds
+   * no index.
    */
   refresh: (props: CacheProps) => Promise<void>;
 };
@@ -241,20 +266,42 @@ const observeLoadFailure: NonNullable<
 const buildGivingWay: BuildSanctionsIndex = async (lists) =>
   await buildScreeningIndexCooperatively(lists, createEventLoopSlicer());
 
+type SourceIndexState = {
+  built: { edition: SanctionsIndexedEdition; index: ScreeningIndex } | null;
+  /** The edition the process is building; at most one per source. */
+  building: SanctionsActiveEdition["id"] | null;
+  /** The newest edition noticed while a build ran; it is built next. */
+  next: CacheProps | null;
+  failed: { editionId: SanctionsActiveEdition["id"]; at: number } | null;
+  /** Process work waiting until an edition is no longer building or next. */
+  waiters: { editionId: SanctionsActiveEdition["id"]; wake: () => void }[];
+};
+
+const indexedEdition = ({
+  edition,
+  verifiedAt,
+}: Pick<CacheProps, "edition" | "verifiedAt">): SanctionsIndexedEdition => ({
+  editionId: edition.id,
+  publishedAt: edition.publishedAt,
+  verifiedAt,
+});
+
 /**
- * One screening index per source, keyed by the active edition it was built
- * from. Editions are immutable, so an index stays valid until the source
- * activates another edition; the next screening then replaces it.
+ * One screening index per source, replaced when the source activates a newer
+ * edition. Editions are immutable, so an index stays valid for the edition it
+ * names.
  *
- * Only built indexes are kept. A screening that finds none builds one under
- * its own read and deadline, never waiting on another caller's build, so
- * concurrent first screenings of an edition each build it; the newest edition
- * asked for keeps its index. `refresh` builds a new edition before screenings
- * meet it, so that cost falls on a process's first screenings only.
+ * Each source has at most one build, owned by the process and run outside
+ * every request scope. Whichever path first meets a new edition starts it:
+ * the scheduled refresh or a screening that reads the source's active
+ * edition. An edition met while a build runs is built after it, so a source
+ * holds at most one index and one build. A screening never waits for a build:
+ * it screens the last built index, which names its edition, or answers
+ * `warming` when there is none yet.
  *
- * A failed load is reported and remembered for `failureMemoMs`: screenings in
- * that window answer `load-failed` without re-reading the edition, and the
- * first one after it tries again.
+ * A failed load is reported and remembered for `failureMemoMs`: no build of
+ * that edition starts in that window, and the first screening after it starts
+ * one again.
  */
 export const createSanctionsIndexCache = ({
   build = buildGivingWay,
@@ -262,67 +309,145 @@ export const createSanctionsIndexCache = ({
   nowMs = () => Temporal.Now.instant().epochMilliseconds,
   reportFailure = observeLoadFailure,
 }: CreateSanctionsIndexCacheOptions = {}): SanctionsIndexCache => {
-  const bySource = new Map<
-    SanctionsSource,
-    { editionId: SanctionsActiveEdition["id"]; index: ScreeningIndex }
-  >();
-  // The edition each source's latest load asked for: an older edition's load
-  // that settles after it does not replace the newer index.
-  const requestedEdition = new Map<
-    SanctionsSource,
-    SanctionsActiveEdition["id"]
-  >();
-  const failedAt = new Map<
-    SanctionsSource,
-    { editionId: SanctionsActiveEdition["id"]; at: number }
-  >();
+  const sources = new Map<SanctionsSource, SourceIndexState>();
 
-  const start = async ({
-    db,
-    source,
-    edition,
-  }: CacheProps): Promise<IndexResult> => {
-    requestedEdition.set(source, edition.id);
-    const loaded = await loadIndex({ db, source, edition, build });
+  const stateOf = (source: SanctionsSource): SourceIndexState => {
+    const existing = sources.get(source);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created: SourceIndexState = {
+      built: null,
+      building: null,
+      next: null,
+      failed: null,
+      waiters: [],
+    };
+    sources.set(source, created);
+    return created;
+  };
+
+  const isPending = (
+    state: SourceIndexState,
+    editionId: SanctionsActiveEdition["id"],
+  ) => state.building === editionId || state.next?.edition.id === editionId;
+
+  const isRememberedFailure = (
+    state: SourceIndexState,
+    editionId: SanctionsActiveEdition["id"],
+  ) =>
+    state.failed?.editionId === editionId &&
+    nowMs() - state.failed.at < failureMemoMs;
+
+  const settle = (
+    state: SourceIndexState,
+    props: CacheProps,
+    loaded: Result<ScreeningIndex, SanctionsIndexLoadFailure>,
+  ) => {
+    const { source, edition } = props;
+    state.building = null;
     if (loaded.isErr()) {
-      failedAt.set(source, { editionId: edition.id, at: nowMs() });
+      state.failed = { editionId: edition.id, at: nowMs() };
       reportFailure(loaded.error, { source, editionId: edition.id });
-      return Result.err({ code: "load-failed" });
+    } else {
+      if (state.failed?.editionId === edition.id) {
+        state.failed = null;
+      }
+      state.built = { edition: indexedEdition(props), index: loaded.value };
     }
-    if (failedAt.get(source)?.editionId === edition.id) {
-      failedAt.delete(source);
+    const { next } = state;
+    state.next = null;
+    if (next !== null) {
+      notice(next);
     }
-    if (requestedEdition.get(source) === edition.id) {
-      bySource.set(source, { editionId: edition.id, index: loaded.value });
+    const waiting = state.waiters;
+    state.waiters = [];
+    for (const waiter of waiting) {
+      if (isPending(state, waiter.editionId)) {
+        state.waiters.push(waiter);
+      } else {
+        waiter.wake();
+      }
     }
-    return Result.ok(loaded.value);
+  };
+
+  /** Start the process's build of `props.edition`, unless it has one. */
+  const notice = (props: CacheProps): void => {
+    const state = stateOf(props.source);
+    const editionId = props.edition.id;
+    if (
+      state.built?.edition.editionId === editionId ||
+      state.building === editionId ||
+      isRememberedFailure(state, editionId)
+    ) {
+      return;
+    }
+    if (state.building !== null) {
+      state.next = props;
+      return;
+    }
+    state.building = editionId;
+    runInProcessScope(() => {
+      detached(async () => {
+        settle(state, props, await loadIndex({ ...props, build }));
+      }, "sanctions.index-build");
+    });
+  };
+
+  const settledBuild = async (props: CacheProps): Promise<void> => {
+    const state = stateOf(props.source);
+    if (!isPending(state, props.edition.id)) {
+      return;
+    }
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    state.waiters.push({
+      editionId: props.edition.id,
+      wake: () => {
+        resolve(undefined);
+      },
+    });
+    await promise;
+  };
+
+  const lookUp = (
+    props: CacheProps,
+    accepts: "last-built" | "this-edition",
+  ): IndexLookup => {
+    const state = stateOf(props.source);
+    const { built } = state;
+    if (built !== null && built.edition.editionId === props.edition.id) {
+      built.edition = indexedEdition(props);
+      return Result.ok(built);
+    }
+    if (built !== null && accepts === "last-built") {
+      return Result.ok(built);
+    }
+    return Result.err({
+      code: isRememberedFailure(state, props.edition.id)
+        ? "load-failed"
+        : "warming",
+    });
   };
 
   return {
-    get: async (props) => {
-      const { source, edition } = props;
-      const cached = bySource.get(source);
-      if (cached !== undefined && cached.editionId === edition.id) {
-        return Result.ok(cached.index);
-      }
-      const failure = failedAt.get(source);
-      if (
-        failure !== undefined &&
-        failure.editionId === edition.id &&
-        nowMs() - failure.at < failureMemoMs
-      ) {
-        return Result.err({ code: "load-failed" });
-      }
-      return await start(props);
+    get: (props) => {
+      notice(props);
+      return lookUp(props, "last-built");
+    },
+    getEdition: async (props) => {
+      notice(props);
+      await settledBuild(props);
+      return lookUp(props, "this-edition");
     },
     refresh: async (props) => {
-      const cached = bySource.get(props.source);
-      if (cached === undefined || cached.editionId === props.edition.id) {
+      const state = stateOf(props.source);
+      if (state.built === null && state.building === null) {
         return;
       }
-      // A failed rebuild is reported and remembered like any other; the next
-      // screening answers from the memo or tries again.
-      await start(props);
+      // A failed rebuild is reported and remembered like any other;
+      // screenings keep the last built index meanwhile.
+      notice(props);
+      await settledBuild(props);
     },
   };
 };

@@ -1377,6 +1377,7 @@ test(
                 subjects: [monitoringSubject(contact)],
                 practiceJurisdictions: [],
                 resultMode: "complete",
+                indexEdition: "active",
                 now,
               })
             ).at(0) ?? panic("Independent screening missing");
@@ -1689,6 +1690,7 @@ test(
             practiceJurisdictions: [],
             now: attemptNow,
             resultMode: "complete",
+            indexEdition: "active",
           })
         ).at(0) ?? panic("Source census screening missing");
       expect(expected.isOk()).toBe(true);
@@ -1992,6 +1994,7 @@ test(
           practiceJurisdictions: [],
           now: futureNow(),
           resultMode: "complete",
+          indexEdition: "active",
         })
       ).at(0) ?? panic("Invalid validation result missing");
     expect(validated.isErr()).toBe(true);
@@ -2432,9 +2435,11 @@ test(
         return buildScreeningIndex(lists);
       },
     });
-    const get = spyOn(sharedSanctionsIndexCache, "get").mockImplementation(
-      cache.get,
-    );
+    // Monitoring waits for the active edition's own index.
+    const getEdition = spyOn(
+      sharedSanctionsIndexCache,
+      "getEdition",
+    ).mockImplementation(cache.getEdition);
     try {
       const editions = new Map<
         SanctionsSource,
@@ -2553,7 +2558,7 @@ test(
               editionId,
             }),
         );
-        get.mockClear();
+        getEdition.mockClear();
         const buildCount = builds.length;
         expect(
           await advanceSanctionsMonitoringBackfill({
@@ -2564,7 +2569,9 @@ test(
             signal: new AbortController().signal,
           }),
         ).toBe("advanced");
-        expect(get.mock.calls.map(([props]) => props.source)).toEqual([source]);
+        expect(getEdition.mock.calls.map(([props]) => props.source)).toEqual([
+          source,
+        ]);
         expect(builds.slice(buildCount)).toEqual([source]);
         const prepared = await prepareMonitoringContacts({
           db: scoped,
@@ -2639,7 +2646,7 @@ test(
             .lists.map(({ source: listSource }) => listSource),
         ).toEqual([source]);
       }
-      get.mockClear();
+      getEdition.mockClear();
       expect(
         await drainSuccessfully({
           db: scoped,
@@ -2649,7 +2656,7 @@ test(
         }),
       ).toEqual({ claimed: 1, terminal: 1, hasMore: false });
       deepStrictEqual(
-        get.mock.calls.map(([props]) => props.source),
+        getEdition.mock.calls.map(([props]) => props.source),
         sources,
       );
       const coverage = await scoped(
@@ -2659,7 +2666,7 @@ test(
         sources.toSorted(),
       );
     } finally {
-      get.mockRestore();
+      getEdition.mockRestore();
       for (const row of previousSources) {
         await db
           .update(sanctionsSources)

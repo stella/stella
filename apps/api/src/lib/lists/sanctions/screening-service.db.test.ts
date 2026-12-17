@@ -31,12 +31,13 @@ import {
   createSanctionsIndexCache,
   SANCTIONS_INDEX_FAILURE_MEMO_MS,
 } from "@/api/lib/lists/sanctions/screening-index";
-import type { SanctionsActiveEdition } from "@/api/lib/lists/sanctions/screening-index";
+import type {
+  SanctionsActiveEdition,
+  SanctionsIndexCache,
+} from "@/api/lib/lists/sanctions/screening-index";
 import {
   SANCTIONS_MATCH_LIMIT,
   screenSanctionsSubject,
-  signedInScreening,
-  unavailableSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
 import type { SanctionsListOutcome } from "@/api/lib/lists/sanctions/screening-service";
 import {
@@ -52,6 +53,10 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import {
+  activeSanctionsIndexProps,
+  settleSanctionsIndexBuilds,
+} from "@/api/tests/helpers/sanctions-index-builds";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -290,6 +295,21 @@ const listOf = (
   return found;
 };
 
+type IndexCacheOptions = Parameters<typeof createSanctionsIndexCache>[0];
+
+const settleIndexBuilds = async (indexCache: SanctionsIndexCache) =>
+  await settleSanctionsIndexBuilds(indexCache, {
+    db: requestDb,
+    now: FRESH_NOW,
+  });
+
+/** A cache that has built every list's active edition, as a warm replica has. */
+const warmedIndexCache = async (options?: IndexCacheOptions) => {
+  const indexCache = createSanctionsIndexCache(options);
+  await settleIndexBuilds(indexCache);
+  return indexCache;
+};
+
 describe("sanctions screening service", () => {
   test(
     "answers clear only when every list answered, each naming its edition",
@@ -303,7 +323,7 @@ describe("sanctions screening service", () => {
         },
         practiceJurisdictions: [],
         now: FRESH_NOW,
-        indexCache: createSanctionsIndexCache(),
+        indexCache: await warmedIndexCache(),
       });
       const screening = result.unwrap();
       expect(screening.status).toBe("clear");
@@ -329,6 +349,38 @@ describe("sanctions screening service", () => {
     async () => {
       let turns = 0;
       const observedTurns: number[] = [];
+      const get: SanctionsIndexCache["get"] = ({
+        source,
+        edition,
+        verifiedAt,
+      }) => {
+        observedTurns.push(turns);
+        setImmediate(() => {
+          turns += 1;
+        });
+        return Result.ok({
+          index: buildScreeningIndex([
+            {
+              entries: entriesFor(source),
+              version: {
+                source,
+                publishedAt: edition.publishedAt,
+                fileId: edition.fileId,
+              },
+            },
+          ]),
+          edition: {
+            editionId: edition.id,
+            publishedAt: edition.publishedAt,
+            verifiedAt,
+          },
+        });
+      };
+      const indexCache = {
+        get,
+        getEdition: async (props) => get(props),
+        refresh: async () => {},
+      } satisfies SanctionsIndexCache;
       const result = await screenSanctionsSubject({
         db: requestDb,
         subject: {
@@ -338,27 +390,7 @@ describe("sanctions screening service", () => {
         },
         practiceJurisdictions: [],
         now: FRESH_NOW,
-        indexCache: {
-          get: async ({ source, edition }) => {
-            observedTurns.push(turns);
-            setImmediate(() => {
-              turns += 1;
-            });
-            return Result.ok(
-              buildScreeningIndex([
-                {
-                  entries: entriesFor(source),
-                  version: {
-                    source,
-                    publishedAt: edition.publishedAt,
-                    fileId: edition.fileId,
-                  },
-                },
-              ]),
-            );
-          },
-          refresh: async () => {},
-        },
+        indexCache,
       });
       expect(result.unwrap().status).toBe("clear");
       expect(observedTurns).toHaveLength(sanctionsSourceIds().length);
@@ -380,7 +412,7 @@ describe("sanctions screening service", () => {
         },
         practiceJurisdictions: ["CZ"],
         now: FRESH_NOW,
-        indexCache: createSanctionsIndexCache(),
+        indexCache: await warmedIndexCache(),
       });
       const screening = result.unwrap();
       expect(screening.status).toBe("possible-match");
@@ -430,7 +462,7 @@ describe("sanctions screening service", () => {
           },
           practiceJurisdictions: [],
           now: FRESH_NOW,
-          indexCache: createSanctionsIndexCache(),
+          indexCache: await warmedIndexCache(),
         });
         const un = listOf(result.unwrap().lists, "un");
         expect(un).toMatchObject({
@@ -474,7 +506,7 @@ describe("sanctions screening service", () => {
         },
         practiceJurisdictions: [],
         now: STALE_NOW,
-        indexCache: createSanctionsIndexCache(),
+        indexCache: await warmedIndexCache(),
       });
       const screening = result.unwrap();
       expect(screening.status).toBe("unavailable");
@@ -498,6 +530,7 @@ describe("sanctions screening service", () => {
   test(
     "makes a list whose edition cannot be read unavailable, and the rest still answer",
     async () => {
+      const healthy = await warmedIndexCache();
       const reports: Parameters<typeof reportSanctionsScreeningFailure>[0][] =
         [];
       const result = await screenSanctionsSubject({
@@ -513,11 +546,11 @@ describe("sanctions screening service", () => {
         practiceJurisdictions: [],
         now: FRESH_NOW,
         indexCache: {
-          get: async ({ source, ...props }) =>
-            source === "uk"
+          ...healthy,
+          get: (props) =>
+            props.source === "uk"
               ? Result.err({ code: "load-failed" })
-              : await createSanctionsIndexCache().get({ source, ...props }),
-          refresh: async () => {},
+              : healthy.get(props),
         },
       });
       const screening = result.unwrap();
@@ -544,42 +577,54 @@ describe("sanctions screening service", () => {
       };
       const indexCache = createSanctionsIndexCache();
       const run = async () =>
-        await screenSanctionsSubject({
-          db: countingDb,
-          subject: {
-            type: "organization",
-            name: "Blue Meadow Bakery",
-            identifiers: [],
-          },
-          practiceJurisdictions: [],
-          now: FRESH_NOW,
-          indexCache,
+        (
+          await screenSanctionsSubject({
+            db: countingDb,
+            subject: {
+              type: "organization",
+              name: "Blue Meadow Bakery",
+              identifiers: [],
+            },
+            practiceJurisdictions: [],
+            now: FRESH_NOW,
+            indexCache,
+          })
+        ).unwrap();
+      // A cold process answers at once and builds every list meanwhile.
+      const cold = await run();
+      for (const list of cold.lists) {
+        expect(list).toMatchObject({
+          status: "unavailable",
+          reason: "warming",
         });
-      await run();
-      const firstReads = reads;
-      await run();
-      // The second screening reads freshness only.
-      expect(reads - firstReads).toBe(1);
-      expect(firstReads).toBeGreaterThan(sanctionsSourceIds().length);
+      }
+      await settleIndexBuilds(indexCache);
+      const builtReads = reads;
+      expect(builtReads).toBeGreaterThan(sanctionsSourceIds().length);
+      const warm = await run();
+      expect(warm.status).toBe("clear");
+      // A warm screening reads freshness only.
+      expect(reads - builtReads).toBe(1);
     },
     DB_TEST_TIMEOUT_MS,
   );
 
-  // timeout: concurrent screenings build every list's index twice against PGlite.
+  // timeout: a cold process builds every list's index against PGlite.
   test(
-    "concurrent first screenings each build under their own read, and neither waits on the other",
+    "concurrent screenings on a cold process start one build per list and none waits on it",
     async () => {
-      const firstBuild = Promise.withResolvers<undefined>();
-      const firstBuildReached = Promise.withResolvers<undefined>();
-      let chBuilds = 0;
+      const chBuildHeld = Promise.withResolvers<undefined>();
+      const chBuildReached = Promise.withResolvers<undefined>();
+      const builds = new Map<SanctionsSource, number>();
       const indexCache = createSanctionsIndexCache({
         build: async (lists) => {
-          if (lists.at(0)?.version.source === "ch") {
-            chBuilds += 1;
-            if (chBuilds === 1) {
-              firstBuildReached.resolve(undefined);
-              await firstBuild.promise;
-            }
+          const source = lists.at(0)?.version.source;
+          if (source !== undefined) {
+            builds.set(source, (builds.get(source) ?? 0) + 1);
+          }
+          if (source === "ch") {
+            chBuildReached.resolve(undefined);
+            await chBuildHeld.promise;
           }
           return buildScreeningIndex(lists);
         },
@@ -599,18 +644,23 @@ describe("sanctions screening service", () => {
           })
         ).unwrap();
 
-      const held = run();
-      await firstBuildReached.promise;
-      // The second screening answers while the first one's build is held.
-      const second = await run();
-      expect(listOf(second.lists, "ch").status).toBe("clear");
-      expect(chBuilds).toBe(2);
+      // Every screening answers while the ch build is held.
+      const answered = await Promise.all(Array.from({ length: 10 }, run));
+      for (const screening of answered) {
+        expect(listOf(screening.lists, "ch")).toMatchObject({
+          status: "unavailable",
+          reason: "warming",
+          editionId: editionIds.get("ch"),
+        });
+      }
+      await chBuildReached.promise;
+      expect(builds.get("ch")).toBe(1);
 
-      firstBuild.resolve(undefined);
-      expect(listOf((await held).lists, "ch").status).toBe("clear");
-      // Once built, the index answers every later screening.
-      await run();
-      expect(chBuilds).toBe(2);
+      chBuildHeld.resolve(undefined);
+      await settleIndexBuilds(indexCache);
+      expect(listOf((await run()).lists, "ch").status).toBe("clear");
+      // One build per list, however many screenings met it cold.
+      expect([...builds.values()]).toEqual(sanctionsSourceIds().map(() => 1));
     },
     DB_TEST_TIMEOUT_MS,
   );
@@ -660,6 +710,10 @@ describe("sanctions screening service", () => {
           })
         ).unwrap();
 
+      // The first screening starts every build and answers at once.
+      expect(listOf((await run()).lists, "ch").reason).toBe("warming");
+      await settleIndexBuilds(indexCache);
+
       const first = await run();
       expect(first.status).toBe("unavailable");
       expect(listOf(first.lists, "ch")).toMatchObject({
@@ -685,9 +739,11 @@ describe("sanctions screening service", () => {
       // pause does not report it again.
       expect(screeningReports).toEqual([]);
 
-      // After it, the next screening tries again.
+      // After it, the next screening starts the build again.
       failing = false;
       clock += SANCTIONS_INDEX_FAILURE_MEMO_MS;
+      expect(listOf((await run()).lists, "ch").reason).toBe("warming");
+      await settleIndexBuilds(indexCache);
       const third = await run();
       expect(third.status).toBe("clear");
       expect(listOf(third.lists, "ch").status).toBe("clear");
@@ -699,9 +755,9 @@ describe("sanctions screening service", () => {
   );
 
   test(
-    "makes a list unavailable when its index read rejects outright, and the rest still answer",
+    "makes a list unavailable when its index lookup throws outright, and the rest still answer",
     async () => {
-      const healthy = createSanctionsIndexCache();
+      const healthy = await warmedIndexCache();
       const result = await screenSanctionsSubject({
         db: requestDb,
         subject: {
@@ -712,11 +768,11 @@ describe("sanctions screening service", () => {
         practiceJurisdictions: [],
         now: FRESH_NOW,
         indexCache: {
-          get: async (props) =>
+          ...healthy,
+          get: (props) =>
             props.source === "eu"
-              ? await Promise.reject(new Error("connection reset"))
-              : await healthy.get(props),
-          refresh: async () => {},
+              ? panic("The index cache failed")
+              : healthy.get(props),
         },
       });
       const screening = result.unwrap();
@@ -743,7 +799,7 @@ describe("sanctions screening service", () => {
           },
           practiceJurisdictions: [],
           now: FRESH_NOW,
-          indexCache: createSanctionsIndexCache(),
+          indexCache: await warmedIndexCache(),
         });
         const screening = result.unwrap();
         expect(listOf(screening.lists, "ch")).toMatchObject({
@@ -770,58 +826,52 @@ describe("sanctions screening service", () => {
       const held = await seedHeldEdition("uk");
       try {
         let builds = 0;
+        const heldBuild = Promise.withResolvers<undefined>();
         const indexCache = createSanctionsIndexCache({
-          build: (lists) => {
+          build: async (lists) => {
             builds += 1;
+            if (lists.at(0)?.version.publishedAt === held.publishedAt) {
+              await heldBuild.promise;
+            }
             return buildScreeningIndex(lists);
           },
         });
-        const freshness = await readSanctionsFreshness({
-          db: requestDb,
-          now: FRESH_NOW,
-        });
-        const active = (source: SanctionsSource) => {
-          const edition = freshness.find(
-            (sourceFreshness) => sourceFreshness.source === source,
-          )?.edition;
-          if (edition === null || edition === undefined) {
-            throw new Error(`No active ${source} edition`);
-          }
-          return edition;
-        };
+        const ukProps =
+          (
+            await activeSanctionsIndexProps({ db: requestDb, now: FRESH_NOW })
+          ).find(({ source }) => source === "uk") ??
+          panic("No active uk edition");
+        const heldProps = { ...ukProps, edition: held };
 
         // A list this process never screened stays cold.
-        await indexCache.refresh({
-          db: requestDb,
-          source: "uk",
-          edition: held,
-        });
+        await indexCache.refresh(heldProps);
         expect(builds).toBe(0);
 
-        await indexCache.get({
-          db: requestDb,
-          source: "uk",
-          edition: active("uk"),
-        });
+        await indexCache.getEdition(ukProps);
         expect(builds).toBe(1);
-        await indexCache.refresh({
-          db: requestDb,
-          source: "uk",
-          edition: held,
-        });
+
+        // A screening that meets the new edition starts its build and
+        // answers at once from the index it has, naming that edition.
+        const during = indexCache.get(heldProps);
+        expect(during.isOk() && during.value.edition.editionId).toBe(
+          ukProps.edition.id,
+        );
+        // The refresh waits for that build rather than start another.
+        const refreshed = indexCache.refresh(heldProps);
+        heldBuild.resolve(undefined);
+        await refreshed;
         expect(builds).toBe(2);
 
         // The next check of the new edition answers from the prepared index.
         let reads = 0;
-        const next = await indexCache.get({
+        const next = indexCache.get({
+          ...heldProps,
           db: async (fn) => {
             reads += 1;
             return await requestDb(fn);
           },
-          source: "uk",
-          edition: held,
         });
-        expect(next.isOk()).toBe(true);
+        expect(next.isOk() && next.value.edition.editionId).toBe(held.id);
         expect(reads).toBe(0);
         expect(builds).toBe(2);
       } finally {
@@ -841,7 +891,7 @@ describe("sanctions screening service", () => {
       subject: { type: "organization", name: "--- !!!", identifiers: [] },
       practiceJurisdictions: [],
       now: FRESH_NOW,
-      indexCache: createSanctionsIndexCache(),
+      indexCache: await warmedIndexCache(),
     });
     expect(result.isErr() && result.error.code).toBe("empty-query");
     expect(reads).toBe(0);
@@ -861,6 +911,8 @@ test(
       practiceJurisdictions: [],
       now: FRESH_NOW,
       resultMode: "complete",
+      indexCache: createSanctionsIndexCache(),
+      indexEdition: "active",
     });
     expect(screened.isOk()).toBe(true);
     if (screened.isErr()) {
@@ -2097,7 +2149,7 @@ test("freshness read fallback observes its cause before answering all lists unav
 
 test("work exhaustion reports its list and returns an incomplete screened result", async () => {
   const reports: Parameters<typeof reportSanctionsScreeningFailure>[0][] = [];
-  const healthy = createSanctionsIndexCache();
+  const healthy = await warmedIndexCache();
   const result = await screenSanctionsSubject({
     db: requestDb,
     subject: {
@@ -2111,21 +2163,23 @@ test("work exhaustion reports its list and returns an incomplete screened result
       reports.push(report);
     },
     indexCache: {
-      get: async (props) => {
-        const loaded = await healthy.get(props);
+      ...healthy,
+      get: (props) => {
+        const loaded = healthy.get(props);
         if (loaded.isErr() || props.source !== "eu") {
           return loaded;
         }
+        const built = loaded.value.index;
         const index = {
-          ...loaded.value,
+          ...built,
           names: {
-            ...loaded.value.names,
+            ...built.names,
             entities: {
-              nativeBytes: loaded.value.names.entities.nativeBytes,
-              postingCount: loaded.value.names.entities.postingCount,
-              toBytes: () => loaded.value.names.entities.toBytes(),
+              nativeBytes: built.names.entities.nativeBytes,
+              postingCount: built.names.entities.postingCount,
+              toBytes: () => built.names.entities.toBytes(),
               search: (query, params) => {
-                const exhausted = loaded.value.names.entities.search(query, {
+                const exhausted = built.names.entities.search(query, {
                   ...params,
                   maxCost: 0,
                 });
@@ -2145,9 +2199,8 @@ test("work exhaustion reports its list and returns an incomplete screened result
           { cutoff: DEFAULT_CUTOFF },
         );
         expect(reached.isErr() && reached.error.code).toBe("work-limit");
-        return Result.ok(index);
+        return Result.ok({ index, edition: loaded.value.edition });
       },
-      refresh: async () => {},
     },
   });
   const eu = listOf(result.unwrap().lists, "eu");
@@ -2467,27 +2520,3 @@ test.each(Object.values(boundaryFaults))(
     }
   },
 );
-
-test("signed-in screenings pass through every reason but warming, which is a defect", () => {
-  for (const reason of [
-    "not-loaded",
-    "load-failed",
-    "company-not-found",
-  ] as const) {
-    const screening = unavailableSanctionsScreening({
-      reason,
-      practiceJurisdictions: [],
-      now: FRESH_NOW,
-    });
-    expect(screening).toEqual(signedInScreening(screening));
-  }
-  expect(() =>
-    signedInScreening(
-      unavailableSanctionsScreening({
-        reason: "warming",
-        practiceJurisdictions: [],
-        now: FRESH_NOW,
-      }),
-    ),
-  ).toThrow("A signed-in sanctions screening reported a warming list");
-});

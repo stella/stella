@@ -221,6 +221,8 @@ const prepare = async (contact: typeof contacts.$inferSelect) => {
     now,
     indexCache,
     resultMode: "complete",
+    // As monitoring screens: against the active edition's own index.
+    indexEdition: "active",
   });
   if (screened.isErr()) {
     panic("Synthetic subject rejected");
