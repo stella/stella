@@ -17,6 +17,8 @@ const read = async ({ provision, queries }: ReadOptions) =>
       country: "USA",
       facets: [],
       provision,
+      sort: "relevance",
+      strict: false,
       ...(queries === undefined ? {} : { queries: [...queries] }),
     },
     context: asTestRaw<AuthorizedMcpRequestContext>({}),

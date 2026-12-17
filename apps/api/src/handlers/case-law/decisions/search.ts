@@ -5027,10 +5027,10 @@ const answerCorpusIndexSearch = async (
           routed.copies.map(({ id, revision }) => [id, revision]),
         );
         return await readDecisionsCitingKey({
-          aggregate: corpusEngineReads(
+          aggregateBatch: corpusEngineReads(
             serving.cluster,
             CORPUS_ENGINE_REQUEST_KIND.coverage,
-          ).aggregate,
+          ).aggregateBatch,
           observer,
           signal,
           indexId: route.indexId,

@@ -84,7 +84,8 @@ const COPIES = {
   siblingParagraph: copyCiting("42 U.S.C. § 2000e-2(b)"),
   baseSection: copyCiting("42 U.S.C. § 2000e"),
   longerSection: copyCiting("42 U.S.C. § 2000e-20"),
-  otherTitle: copyCiting("4 U.S.C. § 2000e-2(a)(1)"),
+  // The base section's number in a title whose list has no dashed 2000e-2.
+  otherTitle: copyCiting("4 U.S.C. § 2000e(a)(1)"),
   none: copyCiting(null),
   // Refreshed: the text served now cites the provision, or no longer does.
   citesNow: { ...copyCiting("29 U.S.C. § 794(a)"), epoch: 2n },
@@ -484,7 +485,7 @@ describe.skipIf(!runEngineTests)(
       ["42 U.S.C. § 2000e-2(a)(2)", []],
       ["42 U.S.C. § 2000e-2(A)", []],
       ["42 U.S.C. § 2000e", ["baseSection"]],
-      ["4 U.S.C. § 2000e-2", ["otherTitle"]],
+      ["4 U.S.C. § 2000e", ["otherTitle"]],
     ];
 
     for (const strict of [true, false]) {
