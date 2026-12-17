@@ -236,6 +236,7 @@ const withFixture = async (
   const url = fixture.toString();
   const controller = new AbortController();
   const clients: SQL[] = [];
+  let originalArtifacts: Set<string> | undefined;
   const reserveSession = async (
     open: (url: string) => Promise<OnlineMigrationConnection>,
   ) => {
@@ -267,6 +268,22 @@ const withFixture = async (
           return sessions.length === 0 || undefined;
         },
       });
+      // An interrupted concurrent rebuild can leave an invalid index
+      // behind. Preserve anything present before this fixture.
+      if (originalArtifacts !== undefined) {
+        for (const artifact of await artifacts(admin)) {
+          const base = artifact.name.replace(/_cc(?:new|old)[0-9]*$/u, "");
+          if (
+            !artifact.valid &&
+            !originalArtifacts.has(artifact.name) &&
+            SPACE_RECLAIM_INDEXES.some(
+              (target) => target.name.slice(0, 63 - "_ccnew".length) === base,
+            )
+          ) {
+            await admin`DROP INDEX public.${admin(artifact.name)}`;
+          }
+        }
+      }
     });
   };
   activeFixtures.add(close);
@@ -286,6 +303,10 @@ const withFixture = async (
       return client;
     };
     const owner = openFixtureClient();
+    originalArtifacts = new Set(
+      (await artifacts(owner)).map((entry) => entry.name),
+    );
+    controller.signal.throwIfAborted();
     await owner`DELETE FROM public.database_backfill_states WHERE name = ${UNIT}`;
     await work({
       owner,
@@ -772,14 +793,17 @@ describe.skipIf(!runPostgresMaintenanceTests)(
     });
 
     test("teardown releases an interrupted run's lane before its finally executes", async () => {
-      await withFixture(async ({ run }) => {
+      await withFixture(async ({ owner, openClient, run }) => {
+        await leaveRebuildLeftover(owner, openClient);
+        expect((await artifacts(owner)).length).toBeGreaterThan(0);
         let next: Awaited<ReturnType<typeof run>> | undefined;
         const held = await run({
           beforeQuery: async (query, params) => {
             if (isLoadFence(query, params)) {
               // The online lane is held and the first rebuild has not started.
               await closeActiveFixtures();
-              await withFixture(async ({ run: runNext }) => {
+              await withFixture(async ({ owner: nextOwner, run: runNext }) => {
+                expect(await artifacts(nextOwner)).toEqual([]);
                 next = await runNext({ dropRebuilds: true });
               });
             }
