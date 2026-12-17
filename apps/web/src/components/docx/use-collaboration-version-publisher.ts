@@ -57,7 +57,7 @@ const pendingPublicationOptions = (identity: PublicationIdentity) =>
   queryOptions({
     queryKey: publicationKeys.pending(identity),
     queryFn: createUuid,
-    staleTime: Infinity,
+    staleTime: "static",
   });
 
 type PrepareCollaborationPublicationOptions = {
@@ -220,7 +220,7 @@ export const useCollaborationVersionPublisher = ({
       workspaceId,
       publication: pendingPublication,
     });
-    const idempotencyKey = await queryClient.ensureQueryData(options);
+    const idempotencyKey = await queryClient.query(options);
     const clearPublication = () => {
       pendingCollaborationPublicationRef.current = null;
       if (queryClient.getQueryData(options.queryKey) === idempotencyKey) {
