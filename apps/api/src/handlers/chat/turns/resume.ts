@@ -18,9 +18,9 @@ import {
   resolveChatScope,
 } from "@/api/handlers/chat/chat-scope";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { readerRunReplay } from "@/api/handlers/chat/thread-shares/reader-view";
-import { loadSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
   HandlerConfig,

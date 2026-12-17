@@ -159,7 +159,9 @@ export const readerReplayChunk = async (
         if (!previous.length) {
           return message;
         }
-        const notices = previous.flatMap((id) => current.get(id) ?? []);
+        const notices = previous
+          .map((id) => current.get(id))
+          .filter((n) => n !== undefined);
         return {
           ...message,
           metadata: {

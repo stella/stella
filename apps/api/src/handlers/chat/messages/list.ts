@@ -37,6 +37,7 @@ import type {
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
+import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   chatThreadAccessColumns,
   chatThreadAccessOf,
@@ -53,7 +54,6 @@ import {
   isWebSearchAvailable,
 } from "@/api/handlers/chat/tools/chat-tools";
 import type { ChatMessage } from "@/api/handlers/chat/types";
-import { refreshSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { desc, eq } from "drizzle-orm";
 
 import { agentSkills, legislationWorkChanges } from "@/api/db/schema";
-import { loadSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
+import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   prepareSkillCitations,
   rewriteSkillCitations,

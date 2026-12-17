@@ -8,6 +8,10 @@ import {
   legislationWorkChanges,
   signals,
 } from "@/api/db/schema";
+import {
+  loadSkillLawNotices,
+  refreshSkillLawNotices,
+} from "@/api/handlers/chat/skill-law-notices";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
 import {
   prepareSkillCitations,
@@ -23,10 +27,6 @@ import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
 
-import {
-  loadSkillLawNotices,
-  refreshSkillLawNotices,
-} from "./chat-law-notices";
 import { runSkillLawProposal } from "./law-proposals";
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(

@@ -10,6 +10,7 @@ import {
   readerVisibleMessages,
 } from "@/api/handlers/chat/thread-shares/reader-view";
 import { createSafeId } from "@/api/lib/branded-types";
+import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 describe("what a reader of a shared thread receives", () => {
@@ -75,21 +76,27 @@ describe("what a reader of a shared thread receives", () => {
       ...event,
       metadata: { skillLawNotices: undefined },
     });
-    const message = {
-      id: "answer",
-      role: "assistant" as const,
-      content: "Answer",
-      metadata: { skillLawNotices: [notice] },
-    };
-    const snapshot = {
-      type: EventType.MESSAGES_SNAPSHOT as const,
-      messages: [message],
-    };
-    expect(
-      await readerReplayChunk(snapshot, async () => await Promise.resolve([])),
-    ).toEqual({
+    const snapshot = buildWireSnapshot([
+      {
+        id: "answer",
+        role: "assistant",
+        parts: [{ type: "text", content: "Answer" }],
+        metadata: { skillLawNotices: [notice] },
+      },
+    ]);
+    expect(snapshot.messages.at(0)?.metadata?.["skillLawNotices"]).toEqual([
+      notice,
+    ]);
+    const projected = await readerReplayChunk(
+      snapshot,
+      async () => await Promise.resolve([]),
+    );
+    expect(projected).toEqual({
       ...snapshot,
-      messages: [{ ...message, metadata: { skillLawNotices: undefined } }],
+      messages: snapshot.messages.map((message) => ({
+        ...message,
+        metadata: { ...message.metadata, skillLawNotices: undefined },
+      })),
     });
     expect(notice.review.proposalId).toBeDefined();
   });

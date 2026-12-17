@@ -165,9 +165,10 @@ export const refreshSkillLawNotices = async (
   messages: ClientMessage[],
 ): Promise<ClientMessage[]> => {
   const signalIds = new Set(
-    messages.flatMap(
-      (message) =>
-        message.metadata?.skillLawNotices?.map((n) => n.signalId) ?? [],
+    messages.flatMap((message) =>
+      message.metadata?.skillLawNotices
+        ? message.metadata.skillLawNotices.map((n) => n.signalId)
+        : [],
     ),
   );
   if (!signalIds.size) {
@@ -205,7 +206,9 @@ export const refreshSkillLawNotices = async (
     if (!previous) {
       return message;
     }
-    const notices = previous.flatMap((n) => byId.get(n.signalId) ?? []);
+    const notices = previous
+      .map((n) => byId.get(n.signalId))
+      .filter((n) => n !== undefined);
     return {
       ...message,
       metadata: {

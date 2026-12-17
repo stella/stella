@@ -233,6 +233,10 @@ import {
   historicalInstalledSkill,
 } from "@/api/handlers/chat/skill-history-binding";
 import {
+  loadSkillLawNotices,
+  type TurnLawNoticeOptions,
+} from "@/api/handlers/chat/skill-law-notices";
+import {
   hydrateMessages,
   localRunAttachmentsOf,
   streamChat,
@@ -330,10 +334,6 @@ import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
-import {
-  loadSkillLawNotices,
-  type TurnLawNoticeOptions,
-} from "@/api/lib/agent-skills/chat-law-notices";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -2625,7 +2625,10 @@ const resumedSkillIds = (
     return skillIds;
   }
   const answer = history.find((message) => message.id === messageId);
-  for (const part of answer?.parts ?? []) {
+  if (!answer) {
+    return skillIds;
+  }
+  for (const part of answer.parts) {
     if (
       part.type === "tool-call" &&
       part.name === SKILL_CONTENT_TOOL_NAME.load

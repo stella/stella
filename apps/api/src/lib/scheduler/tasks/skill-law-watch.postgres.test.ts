@@ -13,7 +13,7 @@ import {
   signals,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import { loadSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
+import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   prepareSkillCitations,
   rewriteSkillCitations,

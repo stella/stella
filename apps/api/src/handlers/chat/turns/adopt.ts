@@ -30,6 +30,7 @@ import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { adoptChatLocalRun } from "@/api/handlers/chat/local-run-plan";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
+import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   produceChatTurn,
   type StreamChatFinishEvent,
@@ -43,7 +44,6 @@ import {
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
-import { loadSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
