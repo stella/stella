@@ -2408,8 +2408,10 @@ export const servableCandidateRevisionsStatement = (
       id: publishedCaseLawDecisions.id,
       // Looked up, with a unique point read on id through the
       // search-candidate index, only for a court an instance-scoped row
-      // names; NULL otherwise. The read itself never names `metadata`, so it
-      // stays on the covering index.
+      // names; NULL otherwise. An unfiltered read never names `metadata`, so
+      // it stays on the covering index; a category, legal-sentence or docket
+      // filter reads the row and a provision adds its link probe, each no
+      // more than the wide read decides them with.
       instance: scopedDecisionInstanceLookupSql(
         "case_law_published_decisions",
         flattenCourtWeightEntries(courtWeights),

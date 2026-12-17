@@ -42,11 +42,6 @@ export default {
         path: "apps/api/src/handlers/case-law/decisions/search-hydration.db.test.ts",
         reason: "Verifies candidate eligibility with the public reader role.",
       },
-      {
-        path: "apps/api/src/handlers/case-law/decisions/search-rank-index-parity.db.test.ts",
-        reason:
-          "Compares the copy the keyed read serves with the one the index ranks.",
-      },
     ],
   },
 } as const satisfies OwnershipEntry;
