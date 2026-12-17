@@ -5,7 +5,6 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { READER_ANNOTATION_COLORS } from "@stll/api-contract/legal-reader-annotations";
 import type {
   ReaderAnnotationColor,
   ReaderAnnotationVisibility,
@@ -52,12 +51,15 @@ import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
+import { ZoomControls } from "@/components/inspector/zoom-controls";
 import { selectionAnchorsFrom } from "@/components/legal-reader/annotations/selection-anchor";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
+import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
 import {
   LibraryReaderInspector,
   type ReaderInspectorTab,
@@ -90,21 +92,7 @@ import { useLibraryNavStore } from "@/stores/knowledge/library-nav-store";
 
 const routeApi = getRouteApi("/knowledge/library_/$workId/$editionId");
 
-const COLOR_DOT_CLASSES: Record<ReaderAnnotationColor, string> = {
-  yellow: "bg-option-yellow",
-  green: "bg-option-green",
-  sky: "bg-option-sky",
-  violet: "bg-option-violet",
-  red: "bg-option-red",
-};
-
-type TextScale = "sm" | "md" | "lg";
-
-const TEXT_SCALE_CLASSES: Record<TextScale, string> = {
-  sm: "text-base leading-relaxed",
-  md: "text-lg leading-relaxed",
-  lg: "text-xl leading-relaxed",
-};
+type WebReaderTextScale = ReturnType<typeof useWebReaderTextScale>;
 
 const buildReaderTextPieces = (blocks: readonly Block[]): ReaderTextPiece[] =>
   blocks.flatMap((block) =>
@@ -183,30 +171,27 @@ const FloatingSelectionToolbar = ({
   return (
     <div
       className="bg-popover text-popover-foreground fixed z-50 -translate-x-1/2 rounded-md border shadow-lg"
+      onMouseDown={(event) => {
+        if (!(
+          event.target instanceof HTMLTextAreaElement ||
+          event.target instanceof HTMLInputElement
+        )) {
+          event.preventDefault();
+        }
+      }}
+      role="toolbar"
       style={{ top, left }}
+      tabIndex={-1}
     >
       <div className="flex items-center gap-1 px-2 py-1.5">
-        {READER_ANNOTATION_COLORS.map((color) => (
-          <Button
-            key={color}
-            aria-label={color}
-            disabled={isPending}
-            disabledReason={t("internalLibrary.importing")}
-            onClick={() => {
+        <MarkColorSwatches
+          onPick={(color) => {
+            if (!isPending) {
               onHighlight(color, visibility);
               onDismiss();
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <span
-              className={cn(
-                "border-foreground/20 size-4 rounded-full border",
-                COLOR_DOT_CLASSES[color],
-              )}
-            />
-          </Button>
-        ))}
+            }
+          }}
+        />
 
         <div className="bg-border mx-1 h-4 w-px" />
 
@@ -620,22 +605,6 @@ const LibraryReaderLeftRail = ({
   );
 };
 
-const TEXT_SCALE_LABELS: Record<TextScale, string> = {
-  sm: "A-",
-  md: "Aa",
-  lg: "A+",
-};
-
-const nextTextScale = (prev: TextScale): TextScale => {
-  if (prev === "sm") {
-    return "md";
-  }
-  if (prev === "md") {
-    return "lg";
-  }
-  return "sm";
-};
-
 const formatSectionPageLabel = (
   provenance: readonly {
     printedPage?: string | undefined;
@@ -680,7 +649,6 @@ const LibraryReaderHeader = ({
   showInspector,
   onToggleLeftRail,
   onOpenSearch,
-  onCycleTextScale,
   onToggleFocus,
   onToggleInspector,
 }: {
@@ -688,14 +656,13 @@ const LibraryReaderHeader = ({
   pageLabel: string | null;
   sectionPosition: number;
   totalSections: number;
-  textScale: TextScale;
+  textScale: WebReaderTextScale;
   showLeftRail: boolean;
   leftTab: "contents" | "search";
   focusMode: boolean;
   showInspector: boolean;
   onToggleLeftRail: () => void;
   onOpenSearch: () => void;
-  onCycleTextScale: () => void;
   onToggleFocus: () => void;
   onToggleInspector: () => void;
 }) => {
@@ -747,16 +714,13 @@ const LibraryReaderHeader = ({
             {t("internalLibrary.findAction")}
           </span>
         </Button>
-        <Button
-          aria-label={TEXT_SCALE_LABELS[textScale]}
-          onClick={onCycleTextScale}
-          size="xs"
-          variant="ghost"
-        >
-          <span className="font-serif text-xs font-semibold">
-            {TEXT_SCALE_LABELS[textScale]}
-          </span>
-        </Button>
+        <ZoomControls
+          atMax={textScale.atMax}
+          atMin={textScale.atMin}
+          level={textScale.level}
+          onReset={textScale.reset}
+          onZoom={textScale.zoom}
+        />
         <Button
           aria-label={t("internalLibrary.openReader")}
           onClick={onToggleFocus}
@@ -797,7 +761,7 @@ type SectionNavItem = {
 
 type LibraryReaderArticleProps = {
   articleRef: React.RefObject<HTMLElement | null>;
-  textScale: TextScale;
+  textScale: WebReaderTextScale;
   isLoading: boolean;
   sectionView: ReturnType<typeof queryView>;
   blocks: Block[];
@@ -852,10 +816,8 @@ const LibraryReaderArticle = ({
   return (
     <article
       ref={articleRef}
-      className={cn(
-        "flex flex-col gap-5 font-serif",
-        TEXT_SCALE_CLASSES[textScale],
-      )}
+      className="flex flex-col"
+      {...textScale.rootProps}
     >
       {blocks.map((block) => (
         <BlockRenderer
@@ -1358,7 +1320,7 @@ const MemberLibraryReaderPage = () => {
     useReaderPanesState();
   const [inspectorTab, setInspectorTab] = useState<ReaderInspectorTab>("notes");
   const [focusMode, setFocusMode] = useState(false);
-  const [textScale, setTextScale] = useState<TextScale>("md");
+  const textScale = useWebReaderTextScale();
 
   const [jumpQuery, setJumpQuery] = useState("");
   const [jumpIndex, setJumpIndex] = useState(0);
@@ -1525,7 +1487,6 @@ const MemberLibraryReaderPage = () => {
         editionLabel={edition.editionLabel}
         focusMode={focusMode}
         leftTab={leftTab}
-        onCycleTextScale={() => setTextScale(nextTextScale)}
         onOpenSearch={openLeftSearch}
         onToggleFocus={() => setFocusMode((prev) => !prev)}
         onToggleInspector={() => {
