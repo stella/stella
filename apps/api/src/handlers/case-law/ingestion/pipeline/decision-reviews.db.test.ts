@@ -22,7 +22,7 @@ import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 /** Every migration that gives the review table a column the writer sets. */
 const MIGRATIONS = [
   "../../../../../drizzle/20261116180000_case_law_decision_reviews/migration.sql",
-  "../../../../../drizzle/20261216010500_case_law_decision_review_unlinked_reason/migration.sql",
+  "../../../../../drizzle/20261217081340_case_law_decision_review_unlinked_reason/migration.sql",
 ];
 const REVIEWING = toSafeId<"caseLawDecision">(
   "019dd78d-2e0c-7000-955a-63d713b246ba",
