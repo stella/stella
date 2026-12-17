@@ -9,12 +9,14 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogFormState, DialogPanel } from "@stll/ui/dialog";
+import { ScrollArea } from "@stll/ui/scroll-area";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { queryView } from "@/lib/query-view.logic";
@@ -69,7 +71,15 @@ export const SharepointAccessWarningDialog = ({
             {t("sharepoint.accessWarning.description")}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {open && <SharepointMatterReaders workspaceId={workspaceId} />}
+        {/* The panel pads the list, loading and failure included, and
+            scrolls it between the fixed header and footer. */}
+        {open && (
+          <ScrollArea axis="vertical" scrollFade>
+            <AlertDialogPanel>
+              <SharepointMatterReaders workspaceId={workspaceId} />
+            </AlertDialogPanel>
+          </ScrollArea>
+        )}
         <AlertDialogFooter>
           <AlertDialogClose
             disabled={pending}
@@ -168,7 +178,9 @@ const SharepointMatterReaders = ({ workspaceId }: { workspaceId: string }) => {
           </p>
           <ul className="flex flex-col gap-1">
             {shown.map((reader) => (
-              <li key={reader.userId}>
+              // A long address wraps instead of widening the dialog past a
+              // narrow screen.
+              <li className="wrap-anywhere" key={reader.userId}>
                 <UserText className="font-medium">{reader.name}</UserText>{" "}
                 <UserText className="text-muted-foreground">
                   {reader.email}
