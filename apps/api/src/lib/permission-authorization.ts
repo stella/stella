@@ -18,9 +18,9 @@ import type { MemberRole } from "@/api/lib/member-roles";
 export type CredentialAuthority =
   { type: "session" } | { type: "attenuated"; permissions: PermissionInput };
 
-export const SESSION_CREDENTIAL = {
+export const SESSION_CREDENTIAL = Object.freeze({
   type: "session",
-} as const satisfies CredentialAuthority;
+} as const satisfies CredentialAuthority);
 
 const AUTHORITY = Symbol("member-authority");
 type MemberAuthorityData = {
@@ -31,7 +31,15 @@ type MemberAuthorityData = {
 class MemberAuthority {
   readonly #data: MemberAuthorityData;
   constructor(data: MemberAuthorityData) {
-    this.#data = data;
+    // A caller can keep the request object and its action arrays after a
+    // tool is approved. Only the explicit membership refresh changes scope.
+    this.#data = {
+      ...data,
+      credential:
+        data.credential.type === "session"
+          ? SESSION_CREDENTIAL
+          : structuredClone(data.credential),
+    };
   }
   [AUTHORITY](): MemberAuthorityData {
     return this.#data;
@@ -51,7 +59,7 @@ export const credentialPermissionsForContext = (
     case "session":
       return undefined;
     case "attenuated":
-      return credential.permissions;
+      return structuredClone(credential.permissions);
     default:
       credential satisfies never;
       return panic(`Unhandled credential: ${String(credential)}`);
