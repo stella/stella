@@ -58,6 +58,7 @@ describe("record ids", () => {
   test("anything else asks, in the caller's words when it has them", () => {
     expect(normalizeUuid("matter-42")).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"matter-42"',
       expected: "an id",
       hint: "Pass an id a previous call returned, or omit the property when not filtering by it.",

@@ -12,6 +12,7 @@ import { panic, Result } from "better-result";
  */
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   READER_ANNOTATION_BLOCK_ANCHOR_MAX_LENGTH,
   READER_ANNOTATION_BODY_MAX_LENGTH,
@@ -595,6 +596,7 @@ const handleCreateTool: TypedMcpToolHandler<
       issues: located.issues.map(({ code, message, passageIndex }) => ({
         path: `passages.${String(passageIndex)}`,
         message: `${code}: ${message}`,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
       })),
     });
   }

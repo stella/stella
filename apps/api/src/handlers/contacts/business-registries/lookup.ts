@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   type BusinessRegistryLookupDetail,
+  DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
 } from "@stll/api-contract";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -118,6 +119,7 @@ const querySchema = v.strictObject({
       v.union([v.literal(standardDetail), v.literal(fullDetail)]),
       v.description(LOOKUP_DETAIL_DESCRIPTION),
     ),
+    DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
   ),
 });
 

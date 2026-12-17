@@ -14,20 +14,20 @@ import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
-import { createUuid } from "@/lib/uuid";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 import { shouldReuseCollaborationPublication } from "./docx-browser-editor.logic";
+import { publicationAttempt } from "./folio-publication-attempt";
 import type {
   FolioCollaborationRoom,
   FolioCollaborationRoomState,
 } from "./use-folio-collaboration-room";
 
 type PendingCollaborationPublication = {
+  collaboration: FolioCollaborationRoom["collaboration"];
   documentMutationRevision: number;
   downloadUrl: string;
   generation: number;
-  idempotencyKey: string;
   roomId: string;
   sha256Hex: string;
 };
@@ -91,16 +91,17 @@ const prepareCollaborationPublication = async ({
 
   const checkpoint = checkpointResult.value.data;
   return {
+    collaboration: room.collaboration,
     documentMutationRevision: flushResult.value.documentMutationRevision,
     downloadUrl: checkpoint.downloadUrl,
     generation: checkpoint.generation,
-    idempotencyKey: createUuid(),
     roomId: room.roomId,
     sha256Hex: checkpoint.sha256Hex,
   };
 };
 
 type UseCollaborationVersionPublisherOptions = {
+  userId: string | null;
   collaborationSession: FolioCollaborationRoom | null;
   collaborationStatus: FolioCollaborationRoomState["status"];
   hasSessionChangesRef: RefObject<boolean>;
@@ -115,6 +116,7 @@ type UseCollaborationVersionPublisherOptions = {
  * so a retry does not mint a second checkpoint of the same state.
  */
 export const useCollaborationVersionPublisher = ({
+  userId,
   collaborationSession,
   collaborationStatus,
   hasSessionChangesRef,
@@ -134,6 +136,7 @@ export const useCollaborationVersionPublisher = ({
 
   const publishCollaborationVersion = async () => {
     if (
+      userId === null ||
       collaborationSession === null ||
       collaborationStatus !== "synced" ||
       isPublishingCollaborationVersion ||
@@ -148,18 +151,22 @@ export const useCollaborationVersionPublisher = ({
       isPublishingCollaborationVersionRef.current = false;
       setIsPublishingCollaborationVersion(false);
     };
+    // Publication itself can replace the file field before its response arrives.
+    // Mutation revisions belong to the live document, not that field.
     let pendingPublication = pendingCollaborationPublicationRef.current;
     if (
       pendingPublication !== null &&
-      !shouldReuseCollaborationPublication({
-        current: {
-          documentMutationRevision:
-            collaborationSession.getDocumentMutationRevision(),
-          generation: collaborationSession.generation,
-          roomId: collaborationSession.roomId,
-        },
-        pending: pendingPublication,
-      })
+      (pendingPublication.collaboration !==
+        collaborationSession.collaboration ||
+        !shouldReuseCollaborationPublication({
+          current: {
+            documentMutationRevision:
+              collaborationSession.getDocumentMutationRevision(),
+            generation: collaborationSession.generation,
+            roomId: collaborationSession.roomId,
+          },
+          pending: pendingPublication,
+        }))
     ) {
       pendingCollaborationPublicationRef.current = null;
       pendingPublication = null;
@@ -178,6 +185,18 @@ export const useCollaborationVersionPublisher = ({
       }
       pendingCollaborationPublicationRef.current = pendingPublication;
     }
+    const attempt = publicationAttempt({
+      queryClient,
+      userId,
+      workspaceId,
+      roomId: pendingPublication.roomId,
+      generation: pendingPublication.generation,
+      sha256Hex: pendingPublication.sha256Hex,
+    });
+    const clearPublication = () => {
+      pendingCollaborationPublicationRef.current = null;
+      attempt.settle();
+    };
     const publishResult = await Result.tryPromise(async () => {
       const entitiesApi = api.entities({
         workspaceId: toSafeId<"workspace">(workspaceId),
@@ -185,7 +204,7 @@ export const useCollaborationVersionPublisher = ({
       return entitiesApi["folio-collab-rooms"]["publish-version"].post({
         expectedGeneration: pendingPublication.generation,
         expectedSha256Hex: pendingPublication.sha256Hex,
-        idempotencyKey: pendingPublication.idempotencyKey,
+        idempotencyKey: attempt.key,
         roomId: toSafeId<"folioCollabRoom">(pendingPublication.roomId),
       });
     });
@@ -215,7 +234,7 @@ export const useCollaborationVersionPublisher = ({
         },
       });
       if (apiError.code === "folio_collab_base_version_changed") {
-        pendingCollaborationPublicationRef.current = null;
+        clearPublication();
         stellaToast.add({
           action: {
             label: t("folio.downloadCheckpoint"),
@@ -233,7 +252,7 @@ export const useCollaborationVersionPublisher = ({
         apiError.code === "folio_collab_checkpoint_changed" ||
         apiError.code === "folio_collab_idempotency_key_reused"
       ) {
-        pendingCollaborationPublicationRef.current = null;
+        clearPublication();
       }
       notifyUserError(
         toAPIError(publishResult.value.error),
@@ -243,7 +262,7 @@ export const useCollaborationVersionPublisher = ({
       return false;
     }
 
-    pendingCollaborationPublicationRef.current = null;
+    clearPublication();
     hasSessionChangesRef.current = false;
     await queryClient.invalidateQueries({
       queryKey: entitiesKeys.all(workspaceId),
@@ -259,14 +278,9 @@ export const useCollaborationVersionPublisher = ({
     return true;
   };
 
-  const discardPendingPublication = () => {
-    pendingCollaborationPublicationRef.current = null;
-  };
-
   return {
     canPublishCollaborationVersion:
       collaborationStatus === "synced" && !isPublishingCollaborationVersion,
-    discardPendingPublication,
     publishCollaborationVersion,
   };
 };

@@ -589,7 +589,11 @@ describe.each(CASES)("$tool selects records with ids and detail", (listed) => {
 
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "ids", message: 'detail "full" reads one record per call' },
+      {
+        path: "ids",
+        message: 'detail "full" reads one record per call',
+        reason: "conflict",
+      },
     ]);
     expect(error["hint"]).toContain("Read one id at a time");
   });
@@ -604,6 +608,7 @@ describe.each(CASES)("$tool selects records with ids and detail", (listed) => {
       {
         path: "detail",
         message: 'detail "full" reads one record and needs its id in ids',
+        reason: "missing",
       },
     ]);
   });
@@ -615,7 +620,11 @@ describe.each(CASES)("$tool selects records with ids and detail", (listed) => {
 
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "ids", message: "ids names at least one record" },
+      {
+        path: "ids",
+        message: "ids names at least one record",
+        reason: "out_of_range",
+      },
     ]);
   });
 

@@ -9,7 +9,10 @@ import {
   AGENT_INPUT_NORMALIZATION_KIND,
   COUNTRY_INPUT_MAX_CHARS,
 } from "@stll/agent-input";
-import { opaqueCursorMarker } from "@stll/api-contract/opaque-cursor";
+import {
+  issuedCursorCheck,
+  opaqueCursorMarker,
+} from "@stll/api-contract/opaque-cursor";
 
 import { LIMITS } from "@/api/lib/limits";
 import { isIssuablePaginationCursor } from "@/api/lib/pagination";
@@ -331,49 +334,43 @@ type CursorInputOptions = {
    * Which strings the encoder behind this property can have issued. Defaults
    * to the shared codecs' class. A surface paginated by something else (an
    * upstream decimal offset) passes its own, because reading its cursors
-   * against the shared class would call every one of them made up.
+   * against the shared class would refuse every one of them.
    */
   issuedBy?: (value: string) => boolean;
 };
 
-/**
- * A pagination cursor property, with a made-up value read as absence.
- *
- * A client that fills every declared property has to put something in
- * `cursor` on its first call, and what it puts there is a placeholder: `" "`,
- * `"0"`, `"start"`, `"__start__"`. Handing those to a decoder answers
- * `Invalid cursor` to a caller holding no cursor, so it invents another one
- * and the call never reaches a first page. A value outside the issued class
- * therefore means "no cursor", exactly as `null` and `""` do through
- * {@link nullAsAbsent}.
- *
- * A value inside the class still goes to the tool's own decoder and still
- * fails there when it does not decode: a truncated real cursor decodes to a
- * readable prefix, and silently restarting that caller at page one would
- * repeat a page it had already read.
- */
 const CONTINUATION_TOKEN_LENGTH = 32;
 
 /** The token of a read still running: lowercase hex, as the server issues it. */
 const isIssuedContinuationToken = (value: string): boolean =>
   value.length === CONTINUATION_TOKEN_LENGTH && /^[0-9a-f]+$/u.test(value);
 
-/**
- * The token a `status: "running"` answer carries. A value outside the class the
- * server issues reads as absent, like an invented cursor.
- */
+/** The token a `status: "running"` answer carries. */
 export const continuationTokenInput = v.optional(
   v.pipe(
     v.string(),
     v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(CONTINUATION_TOKEN_LENGTH),
     v.description('From a status "running" answer; collects that work.'),
-    v.transform((value: string) =>
-      isIssuedContinuationToken(value) ? value : undefined,
+    issuedCursorCheck(
+      isIssuedContinuationToken,
+      "This is no token a running answer carried. Omit it to start the " +
+        "search, or pass the token exactly as it was returned.",
     ),
   ),
 );
 
+/**
+ * A pagination cursor property.
+ *
+ * `null` and `""` are how a client that must send every declared property
+ * says it has no cursor, and read as absent through {@link nullAsAbsent}. Any
+ * other value is a cursor the caller means, so one outside the issued class
+ * (`"none"`, `"start"`, `" "`) is refused and told how to ask for the first
+ * page: reading it as absent would hand a paging caller page one again as if
+ * it were the next. A value inside the class goes to the tool's own decoder,
+ * which refuses a damaged one for the same reason.
+ */
 export const cursorInput = ({
   description,
   issuedBy = isIssuablePaginationCursor,
@@ -386,6 +383,10 @@ export const cursorInput = ({
       v.maxLength(maxLength, STALE_CURSOR_MESSAGE),
       v.description(description),
       opaqueCursorMarker<string>(),
-      v.transform((value: string) => (issuedBy(value) ? value : undefined)),
+      issuedCursorCheck(
+        issuedBy,
+        "This is no cursor a previous response returned. Omit it to start " +
+          "from the beginning, or pass the cursor exactly as it was returned.",
+      ),
     ),
   );

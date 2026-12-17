@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, getColumns, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { displayNameSchema } from "@stll/api-contract/display-name";
 import {
@@ -859,6 +860,7 @@ const requiredFieldsRejectionResult = (
     issues: missingFields.map((field) => ({
       path: `values.${field.path}`,
       message: describeMissingRequiredField(field),
+      reason: AGENT_INPUT_REFUSAL_REASON.missing,
     })),
     hint: "Ask the user for these values (they are required and not AI-fillable), then retry with them added to 'values'.",
   });
@@ -1021,7 +1023,13 @@ const gateTemplateFillCompletion = ({
     result: structuredErrorResult({
       code: "validation_error",
       message: `Template fill incomplete; ${describeFillShortfall(completion.blocking)}`,
-      issues: fillShortfallIssues(completion.blocking),
+      issues: fillShortfallIssues(completion.blocking).map(
+        ({ path, message }) => ({
+          path,
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.missing,
+        }),
+      ),
       hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and provide the missing values yourself (an undecided AI condition takes true or false under its path), or set completion_mode to allow_partial when an incomplete document is intentional.",
     }),
   };
@@ -1374,6 +1382,7 @@ const handleFillTemplateTool: McpToolHandler<
       issues: filled.inputRejection.keys.map((key) => ({
         path: `values.${key}`,
         message: "Value key does not match a template field",
+        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
       })),
       hint: "Call list_templates with ids and detail 'full' (CLI: template list --ids ID --detail full) and correct the value keys, or set allow_unused_values to true when the extra keys are intentional.",
     });
@@ -1593,6 +1602,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
         {
           path: invalidPath,
           message: "Field is not valid for the selected action",
+          reason: AGENT_INPUT_REFUSAL_REASON.conflict,
         },
       ],
     });
@@ -1601,7 +1611,13 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     return structuredErrorResult({
       code: "validation_error",
       message: "values must not contain null values",
-      issues: [{ path: "values", message: "Null values are not allowed" }],
+      issues: [
+        {
+          path: "values",
+          message: "Null values are not allowed",
+          reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
+        },
+      ],
     });
   }
 
@@ -1689,6 +1705,7 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             {
               path: "idempotency_key",
               message: "Reuse a key only for the same save operation",
+              reason: AGENT_INPUT_REFUSAL_REASON.conflict,
             },
           ],
         });
@@ -2124,7 +2141,11 @@ const decodeBase64Docx = (docxBase64: string): ResolvedTemplateDocx => {
         code: "validation_error",
         message: "Invalid input: docx_base64 is not valid base64",
         issues: [
-          { path: "docx_base64", message: "docx_base64 is not valid base64" },
+          {
+            path: "docx_base64",
+            message: "docx_base64 is not valid base64",
+            reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+          },
         ],
         hint: "Base64-encode the raw DOCX bytes and pass the result as 'docx_base64'.",
       }),
@@ -2177,6 +2198,7 @@ const downloadHostFileDocx = async ({
           {
             path: "file",
             message: "The attached file could not be downloaded",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
           },
         ],
         hint:
@@ -2191,7 +2213,13 @@ const downloadHostFileDocx = async ({
       result: structuredErrorResult({
         code: "validation_error",
         message: "The attached file is empty",
-        issues: [{ path: "file", message: "The attached file is empty" }],
+        issues: [
+          {
+            path: "file",
+            message: "The attached file is empty",
+            reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+          },
+        ],
       }),
     };
   }
@@ -2244,7 +2272,11 @@ const readCreateTemplateDocx = async ({
         code: "validation_error",
         message: "DOCX exceeds the maximum allowed size",
         issues: [
-          { path: issuePath, message: "DOCX exceeds the maximum allowed size" },
+          {
+            path: issuePath,
+            message: "DOCX exceeds the maximum allowed size",
+            reason: AGENT_INPUT_REFUSAL_REASON.tooLong,
+          },
         ],
         hint: `Upload a DOCX no larger than ${FILE_SIZE_LIMIT_BYTES.document} bytes.`,
       }),
@@ -2258,7 +2290,13 @@ const readCreateTemplateDocx = async ({
       result: structuredErrorResult({
         code: "validation_error",
         message: `Invalid DOCX file: ${validation.error}`,
-        issues: [{ path: issuePath, message: validation.error }],
+        issues: [
+          {
+            path: issuePath,
+            message: validation.error,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ],
         hint: DOCX_SOURCE_FAILURE_HINT[source.type][validation.reason],
       }),
     };
@@ -2294,6 +2332,7 @@ const readCreateTemplateDocx = async ({
         issues: rejection.issues.map(({ code, message }) => ({
           path: issuePath,
           message: `${code}: ${message}`,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         })),
       }),
     };
@@ -3017,7 +3056,12 @@ const templateFailureResult = (
         code: "validation_error",
         message: error.message,
         hint: error.hint,
-        issues: error.issues,
+        issues: error.issues?.map(({ code, path, message }) => ({
+          path,
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          ...(code === undefined ? {} : { code }),
+        })),
         retryable: error.retryable,
       });
     case 503:

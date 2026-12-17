@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   MCP_LIST_DETAIL_INPUT,
   MCP_LIST_DETAIL_LEVELS,
@@ -39,6 +41,7 @@ export const listDetailInput = () =>
       v.picklist(MCP_LIST_DETAIL_LEVELS),
       v.description("full: one id in ids"),
     ),
+    MCP_LIST_DETAIL_LEVELS[0],
   );
 
 /**
@@ -59,16 +62,24 @@ type ListSelection =
   | { ok: true; ids: readonly string[] | undefined; full: string | undefined }
   | { ok: false; refusal: ReturnType<typeof structuredErrorResult> };
 
-const refusal = (
-  path: string,
-  message: string,
-  hint: string,
-): ListSelection => ({
+type SelectionRefusalOptions = {
+  path: string;
+  message: string;
+  hint: string;
+  reason: AgentInputRefusalReason;
+};
+
+const refusal = ({
+  path,
+  message,
+  hint,
+  reason,
+}: SelectionRefusalOptions): ListSelection => ({
   ok: false,
   refusal: structuredErrorResult({
     code: "validation_error",
     message,
-    issues: [{ path, message }],
+    issues: [{ path, message, reason }],
     hint,
   }),
 });
@@ -92,45 +103,50 @@ export const resolveListSelection = ({
   // lowercase.
   const ids = listedIds?.map((id) => id.toLowerCase());
   if (ids?.length === 0) {
-    return refusal(
-      MCP_LIST_IDS_INPUT,
-      `${MCP_LIST_IDS_INPUT} names at least one record`,
-      `Pass at least one id, or omit ${MCP_LIST_IDS_INPUT} to list every record.`,
-    );
+    return refusal({
+      path: MCP_LIST_IDS_INPUT,
+      message: `${MCP_LIST_IDS_INPUT} names at least one record`,
+      hint: `Pass at least one id, or omit ${MCP_LIST_IDS_INPUT} to list every record.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    });
   }
   if (ids !== undefined && ids.length > LIMITS.mcpListPageSizeMax) {
     const most = String(LIMITS.mcpListPageSizeMax);
-    return refusal(
-      MCP_LIST_IDS_INPUT,
-      `${MCP_LIST_IDS_INPUT} names at most ${most} records`,
-      `Pass at most ${most} ids per call.`,
-    );
+    return refusal({
+      path: MCP_LIST_IDS_INPUT,
+      message: `${MCP_LIST_IDS_INPUT} names at most ${most} records`,
+      hint: `Pass at most ${most} ids per call.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    });
   }
   if (detail !== "full") {
     return { ok: true, ids, full: undefined };
   }
   if (cursor !== undefined) {
     // One record has no next page, and none of these records windows text.
-    return refusal(
-      "cursor",
-      `cursor continues a listing; ${MCP_LIST_DETAIL_INPUT} "full" reads one record`,
-      `Omit cursor, or omit ${MCP_LIST_DETAIL_INPUT} to continue the listing.`,
-    );
+    return refusal({
+      path: "cursor",
+      message: `cursor continues a listing; ${MCP_LIST_DETAIL_INPUT} "full" reads one record`,
+      hint: `Omit cursor, or omit ${MCP_LIST_DETAIL_INPUT} to continue the listing.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+    });
   }
   const id = ids?.at(0);
   if (ids === undefined || id === undefined) {
-    return refusal(
-      MCP_LIST_DETAIL_INPUT,
-      `${MCP_LIST_DETAIL_INPUT} "full" reads one record and needs its id in ${MCP_LIST_IDS_INPUT}`,
-      `Pass ${MCP_LIST_IDS_INPUT} with one id, or omit ${MCP_LIST_DETAIL_INPUT} to list.`,
-    );
+    return refusal({
+      path: MCP_LIST_DETAIL_INPUT,
+      message: `${MCP_LIST_DETAIL_INPUT} "full" reads one record and needs its id in ${MCP_LIST_IDS_INPUT}`,
+      hint: `Pass ${MCP_LIST_IDS_INPUT} with one id, or omit ${MCP_LIST_DETAIL_INPUT} to list.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.missing,
+    });
   }
   if (ids.length > 1) {
-    return refusal(
-      MCP_LIST_IDS_INPUT,
-      `${MCP_LIST_DETAIL_INPUT} "full" reads one record per call`,
-      `Read one id at a time: call once per id with ${MCP_LIST_DETAIL_INPUT} "full", or omit ${MCP_LIST_DETAIL_INPUT} for a summary of all of them.`,
-    );
+    return refusal({
+      path: MCP_LIST_IDS_INPUT,
+      message: `${MCP_LIST_DETAIL_INPUT} "full" reads one record per call`,
+      hint: `Read one id at a time: call once per id with ${MCP_LIST_DETAIL_INPUT} "full", or omit ${MCP_LIST_DETAIL_INPUT} for a summary of all of them.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+    });
   }
   return { ok: true, ids: [id], full: id };
 };
