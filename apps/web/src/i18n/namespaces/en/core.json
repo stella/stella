@@ -204,9 +204,7 @@
     "empty": "Empty",
     "emptyScreen": {
       "letUsKnowAt": "Let us know at",
-      "needHelp": "Need help?",
-      "orLetUsKnowAt": "or let us know at",
-      "viewDocumentation": "View documentation"
+      "needHelp": "Need help?"
     },
     "enterConfirmationPhrase": "Type the confirmation phrase.",
     "enterContactMethod": "Enter the contact details.",

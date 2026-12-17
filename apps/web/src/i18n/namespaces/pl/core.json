@@ -204,9 +204,7 @@
     "empty": "Puste",
     "emptyScreen": {
       "letUsKnowAt": "Napisz do nas na",
-      "needHelp": "Potrzebujesz pomocy?",
-      "orLetUsKnowAt": "albo napisz do nas na",
-      "viewDocumentation": "Zobacz dokumentację"
+      "needHelp": "Potrzebujesz pomocy?"
     },
     "enterConfirmationPhrase": "Wpisz tekst potwierdzenia.",
     "enterContactMethod": "Wprowadź dane kontaktowe.",
