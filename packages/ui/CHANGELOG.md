@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.120.0
+
+### Minor Changes
+
+- [#11481](https://github.com/stella/stella/pull/11481) [`26961a7`](https://github.com/stella/stella/commit/26961a758f775335a585179418f8f6c7215b2b0b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `SKELETON_ROW_KEYS` from `@stll/ui/skeleton` so loading lists can use the same stable row keys as table placeholders.
+
 ## 0.119.0
 
 ### Minor Changes
