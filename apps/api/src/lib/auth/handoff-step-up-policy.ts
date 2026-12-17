@@ -48,6 +48,7 @@ export const requiresHandoffStepUpForMetadata = ({
   permissions,
 }: HandoffAccessMetadata): boolean =>
   accountAccess === ACCOUNT_ACCESS.accountControl ||
+  permissions?.["organizationGroup"]?.includes("update") === true ||
   (permissions?.["organizationSettings"]?.length ?? 0) > 0 ||
   (permissions?.["member"]?.length ?? 0) > 0 ||
   (permissions?.["apiKey"]?.length ?? 0) > 0 ||

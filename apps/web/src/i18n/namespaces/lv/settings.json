@@ -887,6 +887,9 @@
         "title": "Dokumentu tipi"
       },
       "enterSlug": "Ievadiet organizācijas URL identifikatoru.",
+      "knowhowGroupNameTaken": "Grupa ar šādu nosaukumu jau pastāv.",
+      "knowhowGroups": "Zināšanu apmaiņas grupas",
+      "knowhowGroupsEmpty": "Vēl nav nevienas grupas.",
       "localRuns": {
         "description": "Visvairāk, ko tērzēšana drīkst darīt, nejautājot: programmēšanas aģents, kas palaiž tērzēšanu dalībnieka datorā, un darbības dalībnieka pārlūkā. Zemāks ierobežojums stājas spēkā ar katra dalībnieka nākamo ziņu; jau notiekoša palaišana saglabā savas atļaujas.",
         "title": "Tērzēšanas atļaujas",

@@ -27,6 +27,7 @@ describe("handoff sessions require recent account authentication", () => {
   test("a session opened from a web link is refused where the route's access is sensitive", () => {
     const sensitive = [
       { accountAccess: ACCOUNT_ACCESS.accountControl },
+      { permissions: { organizationGroup: ["update"] } },
       { permissions: { organizationSettings: ["update"] } },
       { permissions: { member: ["create"] } },
       { permissions: { apiKey: ["create"] } },
@@ -61,6 +62,7 @@ describe("handoff sessions require recent account authentication", () => {
       {},
       { accountAccess: ACCOUNT_ACCESS.standard },
       { permissions: { workspace: ["read"], entity: ["update"] } },
+      { permissions: { organizationGroup: ["read"] } },
       { permissions: { member: [] } },
     ]) {
       expect(

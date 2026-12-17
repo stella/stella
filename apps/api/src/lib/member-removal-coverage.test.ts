@@ -432,6 +432,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "organization_groups.created_by":
+    "Historical attribution for group creation.",
+  "organization_group_members.added_by":
+    "Historical attribution for roster changes.",
   "dictation_vocabulary_terms.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
   "legislation_matter_links.linked_by":
@@ -748,6 +752,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "Organization-scoped deletion identities outlive a matter removal.",
   "dictation_learned_fixes.user_id":
     "The person's own organization-scoped dictation spellings; they stay an organization member.",
+  "organization_group_members.organization_id":
+    "Organization groups outlive matter removal.",
+  "organization_group_members.user_id":
+    "Organization groups outlive matter removal.",
   "member.user_id": "Organization membership outlives a matter removal.",
   "contacts.originating_attorney_id":
     "Organization-level attorney; the person stays an organization member.",

@@ -386,6 +386,33 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/members/:memberId/billing",
     },
   ],
+  manageOrganizationGroups: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/groups",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/organization-settings/groups/:groupId",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/groups/:groupId",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/groups/:groupId/members/:userId",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/groups/:groupId/members/:userId",
+    },
+  ],
   updateOrganizationAiClientPolicy: [
     {
       type: "handler-route",

@@ -887,6 +887,9 @@
         "title": "Tipos de documentos"
       },
       "enterSlug": "Insira o identificador da organização na URL.",
+      "knowhowGroupNameTaken": "Já existe um grupo com esse nome.",
+      "knowhowGroups": "Grupos de compartilhamento de conhecimento",
+      "knowhowGroupsEmpty": "Ainda não há grupos.",
       "localRuns": {
         "description": "O máximo que o chat pode fazer sem perguntar: um agente de programação que executa um chat no computador de um membro e as ações no navegador de um membro. Um limite mais baixo vale a partir da próxima mensagem de cada membro; uma execução já em andamento mantém suas permissões.",
         "title": "Permissões do chat",

@@ -39,6 +39,10 @@ export const REVIEW_RESET_KEPT_TABLES = {
   audit_logs: "Audit trail: append-only, and it records the reset itself.",
   account_exports:
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
+  organization_groups:
+    "Organization roster settings are managed outside the review account.",
+  organization_group_members:
+    "Group assignments stay with the organization roster.",
   organization_settings: "Organization settings, not reviewer content.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:

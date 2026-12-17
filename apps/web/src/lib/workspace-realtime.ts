@@ -311,6 +311,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemberBillingAccess: {
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  manageOrganizationGroups: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // An owner or admin chooses who may connect AI assistants, or allows one
   // member; the organization's AI assistant settings refresh.
   updateOrganizationAiClientPolicy: {

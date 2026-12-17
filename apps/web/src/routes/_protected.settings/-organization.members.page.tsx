@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useSearch } from "@tanstack/react-router";
@@ -20,18 +20,24 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { roleOptions } from "@/lib/auth-queries";
+import { detached } from "@/lib/detached";
 import { organizationAiClientAccessOptions } from "@/lib/organization/ai-client-access";
+import { useManageOrganizationGroups } from "@/lib/organization/groups";
 import {
   useCancelInvitation,
   useInviteMember,
   useRemoveMember,
 } from "@/lib/organization/mutations";
-import { organizationOptions } from "@/lib/organization/queries";
+import {
+  organizationGroupsOptions,
+  organizationOptions,
+} from "@/lib/organization/queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp, MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
 import { MembersInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations";
 import { AiClientPolicySection } from "@/routes/_protected.settings/organization/-components/organization/ai-client-policy-section";
+import { KnowhowGroups } from "@/routes/_protected.settings/organization/-components/organization/knowhow-groups";
 import { OrganizationListToolbar } from "@/routes/_protected.settings/organization/-components/organization/list-toolbar";
 import { MemberAiClientAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-ai-client-access-cell";
 import { MemberBillingAccessCell } from "@/routes/_protected.settings/organization/-components/organization/member-billing-access-cell";
@@ -65,6 +71,18 @@ export const MembersPage = () => {
   const userId = routeApi.useRouteContext({
     select: (ctx) => ctx.user.id,
   });
+  const groupView = queryView(
+    useQuery(
+      organizationGroupsOptions({
+        organizationId: activeOrganizationId,
+        userId,
+      }),
+    ),
+  );
+  const canManageGroups = usePermissions({ organizationGroup: ["update"] });
+  const manageGroups = useManageOrganizationGroups();
+  const searchField = useRef<HTMLInputElement>(null);
+  const navigate = routeApi.useNavigate();
   const q = useSearch({
     from: "/_protected/settings/organization",
     select: (s) => s.q,
@@ -163,6 +181,30 @@ export const MembersPage = () => {
           <CircleHelpIcon aria-hidden="true" className="size-3.5" />
         </Tooltip>
       }
+      groups={
+        <>
+          <QueryViewFeedback view={groupView} />
+          {groupView.type === "items" && (
+            <KnowhowGroups
+              key={activeOrganizationId}
+              groups={groupView.items.groups}
+              members={data.members}
+              searchField={searchField}
+              query={q ?? ""}
+              onClearSearch={() =>
+                detached(
+                  navigate({
+                    to: "/settings/organization/members",
+                    search: (prev) => ({ ...prev, q: undefined }),
+                  }),
+                  "knowhow-groups.clear-search",
+                )
+              }
+              management={canManageGroups ? manageGroups : null}
+            />
+          )}
+        </>
+      }
       invitations={
         <MembersInvitations
           invitations={filteredInvitations}
@@ -195,7 +237,7 @@ export const MembersPage = () => {
           {label}
         </SortableHead>
       )}
-      toolbar={<OrganizationListToolbar />}
+      toolbar={<OrganizationListToolbar searchField={searchField} />}
     >
       {filteredMembers.map((member) => {
         const isSelf = member.userId === userId;

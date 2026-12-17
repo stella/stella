@@ -43,6 +43,7 @@ export const statements = {
   // todo: add better permissions for chat
   chat: ["create", "update", "delete"],
   organizationSettings: ["update"],
+  organizationGroup: ["read", "update"],
   auditLog: ["read"],
   // A copy of everything the organization stores, for backup and
   // portability. Management-only: the archive spans every client matter.
@@ -120,6 +121,7 @@ const externalStellaGrants = {
   billing: [],
   chat: [],
   organizationSettings: [],
+  organizationGroup: ["read"],
   auditLog: [],
   dataExport: [],
   agentSkill: [],
@@ -170,6 +172,7 @@ const memberStellaGrants = {
   billing: [],
   chat: ["create", "update", "delete"],
   organizationSettings: [],
+  organizationGroup: ["read"],
   auditLog: [],
   dataExport: [],
   agentSkill: ["create", "update", "delete", "propose", "comment"],
@@ -195,6 +198,7 @@ const managementStellaGrants = {
   rate: ["read", "create", "update", "delete"],
   billing: ["read"],
   organizationSettings: ["update"],
+  organizationGroup: ["read", "update"],
   auditLog: ["read"],
   dataExport: ["create", "read"],
   firmMemory: ["create", "update"],

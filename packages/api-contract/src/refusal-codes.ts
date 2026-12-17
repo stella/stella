@@ -109,6 +109,7 @@ import type {
 import type { ModelRunCapCode } from "./model-run-caps";
 import type { OAuthCallbackErrorCode } from "./oauth-callback-error";
 import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-create";
+import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
@@ -198,6 +199,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
+  | ValueOf<typeof ORGANIZATION_GROUP_ERROR>
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
   | ValueOf<typeof MATTER_DEADLINE_REFUSAL_CODE>
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>

@@ -44,6 +44,8 @@ const NON_BILLING_PERMISSIONS: readonly PermissionInput[] = [
   { rate: ["read"] },
   { rate: ["update"] },
   { organizationSettings: ["update"] },
+  { organizationGroup: ["read"] },
+  { organizationGroup: ["update"] },
   { auditLog: ["read"] },
   { dataExport: ["create"] },
   { dataExport: ["read"] },
