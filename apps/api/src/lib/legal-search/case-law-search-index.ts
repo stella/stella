@@ -23,6 +23,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resolveLocalFtsConfig } from "@/api/lib/case-law/local-case-law-config";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import {
@@ -121,6 +122,7 @@ export const recordSearchBackfillFailure = async (
   const row = await scopedDb(async (tx) => {
     // The success writer holds FOR SHARE through the projection and marker
     // delete. This lock serializes that commit with overlapping failures.
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const current = (
       await tx
         .select({
@@ -139,7 +141,6 @@ export const recordSearchBackfillFailure = async (
             publishedCaseLawDecisionFor(caseLawDecisions),
           ),
         )
-        .for("update", { of: caseLawDecisions })
         .limit(1)
     ).at(0);
     if (!current) {
@@ -332,6 +333,11 @@ export const indexDecision = async (
       if (projectionWriteScope.type === "shared") {
         await setCorpusBackfillStatementTimeout(tx);
       }
+      await lockCaseLawDecisionRows({
+        tx,
+        decisionIds: [decision.id],
+        strength: "share",
+      });
       const writableDecision = await tx
         .select({ id: caseLawDecisions.id })
         .from(caseLawDecisions)
@@ -341,7 +347,6 @@ export const indexDecision = async (
             publishedCaseLawDecisionFor(caseLawDecisions),
           ),
         )
-        .for("share")
         .limit(1);
       if (!writableDecision.at(0)) {
         // audit: skip — search index maintenance; rebuilds derived state

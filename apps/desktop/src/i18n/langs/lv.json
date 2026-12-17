@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čehiski vai slovakiski diktētas atsauces tiek rakstītas kā tiesību aktos: “paragraf dva odstavec jedna písmeno a” kļūst par “§ 2 odst. 1 písm. a)”.",
+      "description": "Diktētas atsauces tiek rakstītas kā tiesību aktos: “divdesmit piektā panta otrās daļas pirmais punkts” kļūst par “25. panta otrās daļas 1. punkts”.",
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
-      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam. Caur stella jūsu organizācijas AI pakalpojumu sniedzējam tiek nosūtīts tikai teksts, ne audio; stella to nesaglabā.",
+      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automātiski",
       "automaticDescription": "Izmanto jūsu organizācijas ātro modeli.",
+      "automaticDescriptionPlaced": "Mākonī izmanto jūsu organizācijas ātro modeli. Ja šeit izvēlaties modeli, opcija Automātiski vienmēr darbojas mākonī.",
       "chosenDescription": "Ja šim modelim vajag pārāk daudz laika, teksts tiek ievadīts bez labošanas.",
       "title": "AI modelis",
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
+    },
+    "cleanupPlace": {
+      "cloud": "Mākonis",
+      "cloudDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "computer": "Jūsu dators",
+      "computerDescription": "Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur Claude Code šajā datorā tiek nosūtīts jūsu Claude kontam. Ja Claude Code nevar izmantot vai tas aizņem pārāk ilgu laiku, tas viss caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
+      "lastInCloud": "Pēdējā labošana notika mākonī.",
+      "nowInCloud": "Pagaidām labošana notiek mākonī.",
+      "reason": {
+        "answerRefused": "Claude Code atbildi nevarēja izmantot.",
+        "failed": "Claude Code neatbildēja.",
+        "notConnected": "Claude Code šajā datorā nav instalēts vai nav pierakstījies.",
+        "notOffered": "Claude Code jūsu kontam nav pieejams.",
+        "notPermitted": "Jūsu loma organizācijā neietver AI, tāpēc diktētais teksts tiek ievadīts tāds, kāds tas tika atpazīts.",
+        "notReady": "Claude Code nebija laikus gatavs.",
+        "slower": "Mākonis atbildēja pirmais.",
+        "usageLimit": "Jūsu Claude plāns ir sasniedzis lietojuma limitu."
+      },
+      "title": "Darbojas"
     },
     "cleanupStyle": {
       "casual": {
@@ -1097,6 +1117,7 @@
     },
     "preview": {
       "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
+      "cleaningUpHint": "Nospiediet Esc, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",

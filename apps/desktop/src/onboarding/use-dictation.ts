@@ -6,6 +6,8 @@ import { Result } from "better-result";
 import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { useMountEffect } from "@stll/ui/effects";
 
+import { hasCleanupRoute } from "../mainview/DictationCleanupPlace";
+import type { DictationCleanupRoute } from "../mainview/DictationCleanupPlace";
 import { isCustomWords } from "../shared/custom-words";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isDictationAccess } from "../shared/dictation-access";
@@ -53,11 +55,11 @@ export const namedDictationFailure = (
 ): DictationFailure | null =>
   DICTATION_FAILURES.find((named) => named === failure) ?? null;
 
-export type DictationSnapshot = {
+export type DictationSnapshot = DictationCleanupRoute & {
   /** Setup goes on to dictation only while it is available. */
   access: DictationAccess;
-  /** Whether the transcribed text goes through stella to the organization's
-   *  AI provider before it is typed; on by default. */
+  /** Whether AI cleans the transcribed text up before it is typed; on by
+   *  default. */
   cleanup: boolean;
   /** Whether stella AI transcription can be chosen; otherwise the choice
    *  of where speech is transcribed is not offered. */
@@ -131,6 +133,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   isRecord(value) &&
   isDictationAccess(value["access"]) &&
   typeof value["cleanup"] === "boolean" &&
+  hasCleanupRoute(value) &&
   isDictationAccess(value["cloudAccess"]) &&
   (value["cloudModel"] === null || typeof value["cloudModel"] === "string") &&
   isCustomWords(value["customWords"]) &&

@@ -130,6 +130,7 @@ describe.serial("require-library-last-editor", () => {
         "export const b = [",
         "  tx.update(templates).set({ name: 'x', ...libraryEdit(editorId) }),",
         "  tx.update(schema.clauses).set({ title: 'x', updatedAt: new Date(), updatedBy: editorId }),",
+        "  tx.update(skillRows).set({ name: 'x', updatedBy: editorId }),",
         "  tx.update(templates).set(stamped).where(1),",
         "  tx.insert(clauses).values(rows.map((row) => ({ ...row, updatedBy: editorId }))),",
         "  tx.insert(clauses).values([{ title: 'x', updatedBy: editorId }]),",

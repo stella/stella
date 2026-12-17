@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/scheduler/tasks/skill-law-watch.ts",
+  "delta": 4,
+  "reason": "The eight-citation page reads each provision serially to bound corpus load. Each changed citation must lock its skill, count current passages across pages and publish under its own organization before the queue checkpoint commits."
+}

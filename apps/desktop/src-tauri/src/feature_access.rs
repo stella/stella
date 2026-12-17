@@ -7,7 +7,8 @@
 //! `enabled` (no account, a refusal, an unknown status) turns a feature off,
 //! and the gate records why: a refused credential (401) or a refused renewal
 //! of the saved link asks the member to reconnect, any other refusal means
-//! the feature is not available.
+//! the feature is not available. With them comes whether the member's role may
+//! use AI, which holds for AI this computer runs itself too.
 //!
 //! A read that could not happen (the network is down after a wake, the
 //! server failed or answered something unreadable, the Keychain did not
@@ -26,7 +27,7 @@ use tauri::{AppHandle, Manager};
 use crate::account::{
   self, AccountRequest, AccountState, BackgroundAccountError, LinkObservation,
 };
-use crate::feature_gate::{AccountDecision, DesktopFeature, FeatureGates};
+use crate::feature_gate::{AccountDecision, AiUse, DesktopFeature, FeatureGates};
 use crate::http_client::{DesktopHttpClient, HttpClientOptions};
 use crate::logging::{json_cause_logged, request_cause_logged};
 
@@ -53,8 +54,11 @@ fn contract() -> Contract {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Response {
   features: HashMap<String, Decision>,
+  /// Absent from an API that does not answer it: unknown.
+  ai_use: Option<Decision>,
 }
 
 #[derive(Deserialize)]
@@ -62,19 +66,29 @@ struct Decision {
   status: String,
 }
 
-/// The features the response enables. Unknown features and statuses are
-/// ignored, so they stay off.
-fn enabled_features(body: &[u8]) -> Result<HashSet<DesktopFeature>, String> {
+/// What the server answered for the account.
+#[derive(Debug, PartialEq, Eq)]
+struct Answer {
+  enabled: HashSet<DesktopFeature>,
+  ai_use: AiUse,
+}
+
+/// The features the response enables, and whether the role may use AI.
+/// Unknown features and statuses are ignored, so they stay off.
+fn answer(body: &[u8]) -> Result<Answer, String> {
   let response: Response = serde_json::from_slice(body)
     .map_err(json_cause_logged("feature access response is invalid"))?;
-  Ok(
-    response
+  Ok(Answer {
+    enabled: response
       .features
       .into_iter()
       .filter(|(_, decision)| decision.status == ENABLED_STATUS)
       .filter_map(|(id, _)| DesktopFeature::from_id(&id))
       .collect(),
-  )
+    ai_use: response.ai_use.map_or(AiUse::Unknown, |decision| {
+      AiUse::from_status(&decision.status)
+    }),
+  })
 }
 
 /// Why a read produced no list of features from the server.
@@ -140,9 +154,7 @@ fn signed_request(
   )
 }
 
-async fn fetch(
-  request: &AccountRequest,
-) -> Result<HashSet<DesktopFeature>, FetchFailure> {
+async fn fetch(request: &AccountRequest) -> Result<Answer, FetchFailure> {
   let mut response =
     signed_request(client().map_err(FetchFailure::Unreached)?, request)
       .map_err(|error| {
@@ -173,7 +185,7 @@ async fn fetch(
     }
     body.extend_from_slice(&chunk);
   }
-  enabled_features(&body).map_err(FetchFailure::Unreached)
+  answer(&body).map_err(FetchFailure::Unreached)
 }
 
 /// What one read tells about the account's features.
@@ -223,6 +235,7 @@ fn decision_for_failure(
           namespace,
           expires_at,
           enabled: HashSet::new(),
+          ai_use: AiUse::Unknown,
         },
         LinkObservation::ServerAccepted,
       ))
@@ -283,11 +296,12 @@ async fn current_decision(app: &AppHandle) -> Outcome {
   let fetched = fetch(&request).await;
   drop(request);
   let (decision, observation) = match fetched {
-    Ok(enabled) => (
+    Ok(Answer { enabled, ai_use }) => (
       AccountDecision::Answered {
         namespace,
         expires_at,
         enabled,
+        ai_use,
       },
       LinkObservation::ServerAccepted,
     ),
@@ -324,6 +338,8 @@ pub fn account_changed(
     .and_then(|gates| gates.invalidate());
   // A dictation model list read before the change is read again.
   crate::dictation_models::forget();
+  // Nothing waits for a dictation of an account that is gone.
+  crate::dictation_local_cleanup::cool(app);
   unload(app, previous_namespace);
   if let Some(gates) = app.try_state::<FeatureGates>() {
     gates.finish_account_change();
@@ -343,15 +359,21 @@ pub type FeatureChangeHandler =
 /// Called with the gates after every installed decision.
 pub type DecisionHandler = Arc<dyn Fn(&AppHandle, &FeatureGates) + Send + Sync>;
 
+/// Called when an installed decision changed whether the role may use AI.
+pub type AiUseHandler = Arc<dyn Fn(&AppHandle, AiUse) + Send + Sync>;
+
 /// Runs the refresh loop. `on_decision` is called after every installed
-/// decision and `on_change` with every feature whose state changed, both
-/// after the new decision is visible through [`FeatureGates`].
+/// decision, `on_ai_use` when that changed whether the role may use AI, and
+/// `on_change` with every feature whose state changed, all after the new
+/// decision is visible through [`FeatureGates`].
 pub fn start(
   app: AppHandle,
   on_decision: DecisionHandler,
+  on_ai_use: AiUseHandler,
   on_change: FeatureChangeHandler,
 ) {
   tauri::async_runtime::spawn(async move {
+    let mut ai_use = AiUse::Unknown;
     let mut interval = tokio::time::interval(REFRESH_INTERVAL);
     let mut wakes = crate::presence::subscribe_wakes();
     // Set while the last read could not happen: when to read again.
@@ -401,6 +423,11 @@ pub fn start(
       // Before any toggle is applied, so a decision is kept before the
       // process can end.
       on_decision(&app, gates.inner());
+      let answered = gates.ai_use();
+      if answered != ai_use {
+        ai_use = answered;
+        on_ai_use(&app, answered);
+      }
       for feature in changed {
         on_change(&app, feature, gates.is_enabled(feature));
       }
@@ -499,6 +526,7 @@ mod tests {
           namespace: "namespace".into(),
           expires_at,
           enabled: HashSet::new(),
+          ai_use: AiUse::Unknown,
         },
         LinkObservation::ServerAccepted
       ))
@@ -519,7 +547,7 @@ mod tests {
 
   #[test]
   fn only_an_explicit_enabled_status_turns_a_feature_on() {
-    let enabled = enabled_features(
+    let Answer { enabled, .. } = answer(
       br#"{"features":{"activity-timeline":{"status":"enabled"},"other":{"status":"enabled"}}}"#,
     )
     .unwrap();
@@ -531,12 +559,39 @@ mod tests {
       r#"{"features":{}}"#,
     ] {
       assert!(
-        enabled_features(body.as_bytes()).unwrap().is_empty(),
+        answer(body.as_bytes()).unwrap().enabled.is_empty(),
         "{body}"
       );
     }
-    assert!(enabled_features(b"{}").is_err());
-    assert!(enabled_features(b"not json").is_err());
+    assert!(answer(b"{}").is_err());
+    assert!(answer(b"not json").is_err());
+  }
+
+  #[test]
+  fn ai_use_is_known_only_from_a_status_the_contract_names() {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Statuses {
+      ai_use_statuses: Vec<String>,
+    }
+    let read = |ai_use: &str| {
+      answer(format!(r#"{{"features":{{}}{ai_use}}}"#).as_bytes())
+        .unwrap()
+        .ai_use
+    };
+    let statuses = serde_json::from_str::<Statuses>(CONTRACT)
+      .unwrap()
+      .ai_use_statuses;
+    assert_eq!(
+      statuses
+        .iter()
+        .map(|status| read(&format!(r#","aiUse":{{"status":"{status}"}}"#)))
+        .collect::<Vec<_>>(),
+      [AiUse::Permitted, AiUse::Withheld]
+    );
+    for unread in ["", r#","aiUse":null"#, r#","aiUse":{"status":"Permitted"}"#] {
+      assert_eq!(read(unread), AiUse::Unknown, "{unread}");
+    }
   }
 
   #[tokio::test]
@@ -594,7 +649,7 @@ mod tests {
         {
           Some("Bearer stella_dr_good") if signed => (
             StatusCode::OK,
-            r#"{"features":{"activity-timeline":{"status":"enabled"}}}"#,
+            r#"{"features":{"activity-timeline":{"status":"enabled"}},"aiUse":{"status":"withheld"}}"#,
           ),
           Some("Bearer stella_dr_denied") if signed => {
             (StatusCode::FORBIDDEN, "Not available")
@@ -635,7 +690,10 @@ mod tests {
       fetch(&AccountRequest::fixture(account("stella_dr_good")).await)
         .await
         .unwrap(),
-      HashSet::from([DesktopFeature::ActivityTimeline])
+      Answer {
+        enabled: HashSet::from([DesktopFeature::ActivityTimeline]),
+        ai_use: AiUse::Withheld,
+      }
     );
     assert!(matches!(
       fetch(&AccountRequest::fixture(account("stella_dr_bad")).await).await,

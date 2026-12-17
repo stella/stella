@@ -1,8 +1,5 @@
-import { readConstraintCompletion } from "./online-constraint-completion";
-import { validateOnlineConstraints } from "./online-ddl";
+import { constraintRepairs } from "./constraint-repairs";
 import type { OnlineConstraintValidation } from "./online-ddl";
-import type { OnlineRepair } from "./online-migration-connection";
-
 /**
  * Constraints that earlier migrations added NOT VALID and that no online step
  * validated. Each one admits every stored row already: it reads only columns
@@ -122,7 +119,6 @@ const EARLIER_NOT_VALID_CONSTRAINT_NAMES = {
     "scheduler_jobs_pause_finite_check",
   ],
   session: ["session_monitoring_principal_check"],
-  signals: ["signals_kind_check", "signals_kind_origin_check"],
   sso_provider: ["sso_provider_single_protocol_check"],
   style_sets: ["style_sets_scan_state_check"],
   template_versions: ["template_versions_scan_state_check"],
@@ -151,33 +147,7 @@ export const EARLIER_NOT_VALID_CONSTRAINTS = Object.entries(
   constraintNames.map((constraintName) => ({ tableName, constraintName })),
 ) satisfies readonly OnlineConstraintValidation[];
 
-/**
- * One repair per constraint, each read back from the catalog, so an
- * interrupted drain resumes at the first constraint still NOT VALID. Each
- * runs through the table gate with the lock `validateConstraint` picks: SHARE
- * UPDATE EXCLUSIVE for a CHECK or a foreign key between tables without forced
- * row security, so readers and writers keep going while it scans, and the
- * writer-blocking hold budget for the one foreign key whose referencing table
- * forces row security (`chat_local_run_step_contents_message_fk`).
- */
-export const EARLIER_NOT_VALID_CONSTRAINT_VALIDATIONS =
-  EARLIER_NOT_VALID_CONSTRAINTS.map(
-    (constraint) =>
-      ({
-        name: constraint.constraintName,
-        introducedBy: INTRODUCED_BY,
-        readCompletion: async (connection) =>
-          await readConstraintCompletion({
-            connection,
-            tableName: constraint.tableName,
-            constraintName: constraint.constraintName,
-            repairName: constraint.constraintName,
-          }),
-        repair: async (connection, tables) =>
-          await validateOnlineConstraints({
-            connection,
-            tables,
-            constraints: [constraint],
-          }),
-      }) satisfies OnlineRepair,
-  );
+export const EARLIER_NOT_VALID_CONSTRAINT_VALIDATIONS = constraintRepairs(
+  INTRODUCED_BY,
+  EARLIER_NOT_VALID_CONSTRAINTS,
+);

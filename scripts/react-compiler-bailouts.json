@@ -49,12 +49,6 @@
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
   },
-  "apps/web/src/components/docx/use-docx-checkpoint-autosave.ts::useDocxCheckpointAutosave": {
-    "memos": 5,
-    "reasons": [
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
-  },
   "apps/web/src/components/docx/use-docx-preview-file.ts::useDocxPreviewFile": {
     "memos": 0,
     "reasons": ["Cannot access refs during render"]

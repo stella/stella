@@ -16,6 +16,8 @@
  *     one `<job id>.log` per failed job. Prints `::error` annotations, writes
  *     the JSON digest and appends a short Markdown summary. Cancelled jobs
  *     without a failed step are listed apart: they are never a cause.
+ *   log-ids --jobs <jobs.json>
+ *     Lists failed jobs first, then a bounded sample of cancelled API shards.
  *   tail <test-output.log> [--summary <file>]
  *     Prints the failing tests of a test run (with their error lines) so a
  *     failing step's log ends with its failures, and appends them to the
@@ -84,7 +86,17 @@ export type FailedTest = {
   readonly name: string;
 };
 
-export type FailureRecord = {
+type UnfinishedApiBatch = {
+  readonly label: string;
+  readonly lane: number;
+  readonly files: readonly string[];
+};
+
+type BatchContext = {
+  readonly unfinishedApiBatches?: readonly UnfinishedApiBatch[];
+};
+
+export type FailureRecord = BatchContext & {
   readonly job: string;
   readonly step: string;
   readonly kind: FailureKind;
@@ -843,6 +855,65 @@ const eventLoopBlockLines = (lines: readonly LogLine[]): FailureLine[] => {
   });
 };
 
+// Starts stream immediately. A lane replays buffered Bun output before its
+// finish marker, so the last file header cannot identify a blocked test.
+const API_BATCH_START =
+  /^API batch start: ([\w-]+ batch \d+\/\d+); lane (\d+); PID \d+; files: (.+)$/u;
+const API_BATCH_END =
+  /^([\w-]+ batch \d+\/\d+) (?:finished in [\d.]+s with exit code -?\d+$|could not run: )/u;
+
+const batchContext = (rawLines: readonly string[]): BatchContext => {
+  const lanes = new Map<number, UnfinishedApiBatch>();
+  let replay = false;
+  for (const raw of rawLines) {
+    const { text, scope, task } = logLine(raw);
+    if (scope !== "" && (scope !== "@stll/api" || task !== "test")) {
+      continue;
+    }
+    if (scope === "@stll/api" && TURBO_TASK_START.test(text)) {
+      lanes.clear();
+      replay = text.startsWith("cache hit,");
+      continue;
+    }
+    if (replay) {
+      continue;
+    }
+    if (/^(?:Running \d+|Ran \d+ of \d+) API test batches in /u.test(text)) {
+      lanes.clear();
+      continue;
+    }
+    const start = API_BATCH_START.exec(text.replace(TIMESTAMP, ""));
+    if (start?.[1] && start[2] && start[3]) {
+      const lane = Number(start[2]);
+      if (Number.isSafeInteger(lane) && lane > 0) {
+        const files = start[3].split(", ");
+        // Never present a path cut by the scan budget as a complete file.
+        if (raw.length > MAX_SCAN_WIDTH) {
+          files.pop();
+          files.push("…");
+        }
+        lanes.set(lane, { label: start[1], lane, files });
+      }
+      continue;
+    }
+    const finished = API_BATCH_END.exec(text)?.[1];
+    if (finished !== undefined) {
+      for (const [lane, batch] of lanes) {
+        if (batch.label === finished) {
+          lanes.delete(lane);
+        }
+      }
+    }
+  }
+  return lanes.size === 0
+    ? {}
+    : {
+        unfinishedApiBatches: [...lanes.values()]
+          .toSorted((a, b) => a.lane - b.lane)
+          .slice(0, MAX_LINES_PER_STEP),
+      };
+};
+
 type InterruptedTask = {
   readonly scope: string;
   readonly task: string;
@@ -1246,12 +1317,20 @@ export const checkOutputLines = (
 export const failureLines = (
   rawLines: readonly string[],
   limit = MAX_LINES_PER_STEP,
+  context: BatchContext = {},
 ): FailureLine[] => {
   const logged = logLines(rawLines);
   const blocked = eventLoopBlockLines(logged);
-  const interrupted = interruptedTasks(logged).map((task) => ({
-    message: truncate(interruptedTaskLine(task)),
-  }));
+  const interrupted = interruptedTasks(logged)
+    .filter(
+      ({ scope, task }) =>
+        !context.unfinishedApiBatches ||
+        scope !== "@stll/api" ||
+        task !== "test",
+    )
+    .map((task) => ({
+      message: truncate(interruptedTaskLine(task)),
+    }));
   const causes = causeLines({ rawLines, logged, limit });
   if (blocked.length === 0 && interrupted.length === 0) {
     return causes;
@@ -1709,7 +1788,22 @@ const jobFailures = (job: ApiJob, log: string | undefined): FailureRecord[] => {
         };
       });
     }
-    const found = segment === undefined ? [] : failureLines(segment.lines);
+    const context =
+      segment !== undefined &&
+      (job.conclusion === "timed_out" || job.conclusion === "cancelled")
+        ? batchContext(segment.lines)
+        : {};
+    const found =
+      segment === undefined
+        ? []
+        : failureLines(segment.lines, MAX_LINES_PER_STEP, context);
+    if (context.unfinishedApiBatches && job.conclusion === "timed_out") {
+      found.unshift({
+        message: "Job timed out before all API batch finishes were logged.",
+        signal: "deadline",
+      });
+      found.splice(MAX_LINES_PER_STEP);
+    }
     const link = job.html_url ? ` See ${job.html_url}` : "";
     const missing =
       log === undefined
@@ -1720,6 +1814,7 @@ const jobFailures = (job: ApiJob, log: string | undefined): FailureRecord[] => {
       {
         job: job.name,
         step: step.name,
+        ...context,
         kind: classify(step.name, lines),
         url: job.html_url ?? "",
         lines,
@@ -1750,13 +1845,11 @@ export const buildDigest = ({
     : failed.flatMap((job) => jobFailures(job, logFor(job)));
 };
 
-export type CancelledJob = {
+export type CancelledJob = BatchContext & {
   readonly job: string;
   readonly url: string;
   /**
-   * `after-failure`: another job of the attempt failed, so fail-fast or the
-   * run's own cancellation stopped this one. `no-failure`: nothing failed;
-   * the attempt was superseded or cancelled by hand.
+   * A failure elsewhere does not establish why this job stopped.
    */
   readonly reason: "after-failure" | "no-failure";
 };
@@ -1765,13 +1858,24 @@ export type CancelledJob = {
  * Cancelled jobs without a failed step of their own. Checks list them as
  * failing, yet no step of theirs failed: they are never a cause.
  */
-export const cancelledJobs = (jobs: readonly ApiJob[]): CancelledJob[] => {
+export const cancelledJobs = (
+  jobs: readonly ApiJob[],
+  logFor?: DigestOptions["logFor"],
+): CancelledJob[] => {
   const reason = jobs.some((job) => job.conclusion !== null && isFailedJob(job))
     ? "after-failure"
     : "no-failure";
   return jobs
     .filter((job) => job.conclusion === "cancelled" && !isFailedJob(job))
-    .map((job) => ({ job: job.name, url: job.html_url ?? "", reason }));
+    .map((job) => {
+      const log = isCancelledApiShard(job) ? logFor?.(job) : undefined;
+      return {
+        job: job.name,
+        url: job.html_url ?? "",
+        reason,
+        ...(log === undefined ? {} : batchContext(log.split("\n"))),
+      };
+    });
 };
 
 // ---------------------------------------------------------------------------
@@ -1826,10 +1930,18 @@ export const escapeMarkdown = (value: string): string =>
   value.replaceAll(MARKDOWN_SPECIAL, "\\$&");
 
 const CANCELLED_REASON: Readonly<Record<CancelledJob["reason"], string>> = {
-  "after-failure":
-    "stopped after another job failed (fail-fast); none of their steps failed",
-  "no-failure":
-    "no job failed in this attempt; it was superseded or cancelled by hand",
+  "after-failure": "Another job failed in this attempt",
+  "no-failure": "No job failed in this attempt",
+};
+
+const batchSummary = ({ unfinishedApiBatches }: BatchContext) => {
+  if (!unfinishedApiBatches?.length) {
+    return "";
+  }
+  const lines = unfinishedApiBatches.map(({ label, lane, files }) =>
+    fence(`Lane ${lane} · ${label} · ${files.join(", ")}`),
+  );
+  return `\nAPI batches without a finish marker when logging stopped. The log does not establish a cause.\n\n\`\`\`text\n${lines.join("\n")}\n\`\`\`\n`;
 };
 
 export const summaryMarkdown = (
@@ -1842,7 +1954,7 @@ export const summaryMarkdown = (
     const guidance = failureSignals(record)
       .map((signal) => `- ${SIGNALS[signal]}`)
       .join("\n");
-    return `**${escapeMarkdown(record.job)} / ${escapeMarkdown(record.step)}** \`${record.kind}\`${link}${guidance ? `\n\n${guidance}` : ""}\n\n\`\`\`text\n${lines}\n\`\`\`\n`;
+    return `**${escapeMarkdown(record.job)} / ${escapeMarkdown(record.step)}** \`${record.kind}\`${link}${guidance ? `\n\n${guidance}` : ""}\n\n\`\`\`text\n${lines}\n\`\`\`\n${batchSummary(record)}`;
   });
   if (records.length === 0) {
     sections.push("No failed step in this run's jobs.\n");
@@ -1853,6 +1965,11 @@ export const summaryMarkdown = (
     sections.push(
       `**Cancelled, not failed** (${cancelled.length}): ${names}. ${CANCELLED_REASON[reason]}.\n`,
     );
+    for (const job of cancelled) {
+      if (job.unfinishedApiBatches) {
+        sections.push(`**${escapeMarkdown(job.job)}**\n${batchSummary(job)}`);
+      }
+    }
   }
   return `### Failure digest\n\n${sections.join("\n")}`;
 };
@@ -2046,6 +2163,29 @@ const parseLine = (value: unknown): FailureLine[] => {
 const isFailureKind = (value: unknown): value is FailureKind =>
   FAILURE_KINDS.some((kind) => kind === value);
 
+const parseBatchContext = (value: unknown): BatchContext => {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+  const unfinishedApiBatches = value
+    .slice(0, MAX_LINES_PER_STEP)
+    .flatMap((batch): UnfinishedApiBatch[] => {
+      if (
+        !isRecord(batch) ||
+        !isString(batch["label"]) ||
+        typeof batch["lane"] !== "number" ||
+        !Array.isArray(batch["files"]) ||
+        !batch["files"].every(isString)
+      ) {
+        return [];
+      }
+      return [
+        { label: batch["label"], lane: batch["lane"], files: batch["files"] },
+      ];
+    });
+  return unfinishedApiBatches.length > 0 ? { unfinishedApiBatches } : {};
+};
+
 /** The records and cancelled jobs of a `ci-failures.json` artifact. */
 export const parseDigestFile = (
   value: unknown,
@@ -2078,6 +2218,7 @@ export const parseDigestFile = (
         step: record["step"],
         kind: isFailureKind(kind) ? kind : "other",
         url: isString(record["url"]) ? record["url"] : "",
+        ...parseBatchContext(record["unfinishedApiBatches"]),
         lines: record["lines"].flatMap(parseLine),
         tests: [],
       },
@@ -2094,6 +2235,7 @@ export const parseDigestFile = (
           {
             job: job["job"],
             url: isString(job["url"]) ? job["url"] : "",
+            ...parseBatchContext(job["unfinishedApiBatches"]),
             reason: job["reason"],
           },
         ]
@@ -2112,6 +2254,19 @@ export const runIdOf = (value: string): string | undefined => {
 
 // The digest reads at most this many job logs, as the gate does.
 const MAX_FETCHED_LOGS = 20;
+const MAX_CANCELLED_API_LOGS = 3;
+
+const isCancelledApiShard = (job: ApiJob) =>
+  job.conclusion === "cancelled" &&
+  !isFailedJob(job) &&
+  /^ci-tests \(api-\d+\)$/u.test(job.name);
+
+// Keep the failure budget first. Cancelled API shards get spare slots only.
+const logJobs = (jobs: readonly ApiJob[]) =>
+  [
+    ...jobs.filter(isFailedJob),
+    ...jobs.filter(isCancelledApiShard).slice(0, MAX_CANCELLED_API_LOGS),
+  ].slice(0, MAX_FETCHED_LOGS);
 
 type Gh = (args: readonly string[]) => string | undefined;
 
@@ -2176,26 +2331,18 @@ export const showRun = (
     };
   }
   const jobs = parseJobs(JSON.parse(jobsJson));
-  const fetched = new Set(
-    jobs
-      .filter(isFailedJob)
-      .slice(0, MAX_FETCHED_LOGS)
-      .map(({ id }) => id),
-  );
-  const records = buildDigest({
-    jobs,
-    logFor: ({ id }) =>
-      fetched.has(id)
-        ? gh([
-            "api",
-            "--allow-escape-sequences",
-            `repos/${repo}/actions/jobs/${id}/logs`,
-          ])
-        : undefined,
-    gate: RESULT_GATE,
-  });
+  const fetched = new Set(logJobs(jobs).map(({ id }) => id));
+  const logFor = ({ id }: ApiJob) =>
+    fetched.has(id)
+      ? gh([
+          "api",
+          "--allow-escape-sequences",
+          `repos/${repo}/actions/jobs/${id}/logs`,
+        ])
+      : undefined;
+  const records = buildDigest({ jobs, logFor, gate: RESULT_GATE });
   return {
-    markdown: summaryMarkdown(records, cancelledJobs(jobs)),
+    markdown: summaryMarkdown(records, cancelledJobs(jobs, logFor)),
     source: "logs",
   };
 };
@@ -2213,6 +2360,7 @@ const flagValue = (
 
 const USAGE =
   "Usage: bun scripts/ci-failure-digest.ts digest --jobs <jobs.json> --logs <dir> --json <out.json> [--summary <file>] [--gate <job>]\n" +
+  "       bun scripts/ci-failure-digest.ts log-ids --jobs <jobs.json>\n" +
   "       bun scripts/ci-failure-digest.ts tail <test-output.log> [--summary <file>]\n" +
   "       bun scripts/ci-failure-digest.ts show <run id or URL> [--repo <owner/repo>]";
 
@@ -2272,6 +2420,18 @@ const main = (args: readonly string[]): number => {
     }
   }
   const jobsFile = flagValue(rest, "--jobs");
+  if (command === "log-ids" && jobsFile !== undefined) {
+    // The running gate has no downloadable log until it finishes.
+    const jobs = parseJobs(JSON.parse(readFileSync(jobsFile, "utf-8")));
+    for (const job of logJobs(
+      jobs.filter((candidate) => candidate.conclusion !== null),
+    )) {
+      process.stdout.write(
+        `${job.id} ${isFailedJob(job) ? "failure" : "optional"}\n`,
+      );
+    }
+    return 0;
+  }
   const logsDirectory = flagValue(rest, "--logs");
   const jsonFile = flagValue(rest, "--json");
   if (
@@ -2284,15 +2444,16 @@ const main = (args: readonly string[]): number => {
     return 2;
   }
   const jobs = parseJobs(JSON.parse(readFileSync(jobsFile, "utf-8")));
+  const logFor = ({ id }: ApiJob) => {
+    const file = path.join(logsDirectory, `${id}.log`);
+    return existsSync(file) ? readFileSync(file, "utf-8") : undefined;
+  };
   const records = buildDigest({
     jobs,
-    logFor: ({ id }) => {
-      const file = path.join(logsDirectory, `${id}.log`);
-      return existsSync(file) ? readFileSync(file, "utf-8") : undefined;
-    },
+    logFor,
     gate: flagValue(rest, "--gate") ?? RESULT_GATE,
   });
-  const cancelled = cancelledJobs(jobs);
+  const cancelled = cancelledJobs(jobs, logFor);
   writeFileSync(
     jsonFile,
     `${JSON.stringify(digestFile(records, process.env, cancelled), null, 2)}\n`,

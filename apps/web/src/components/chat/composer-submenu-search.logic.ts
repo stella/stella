@@ -1,13 +1,3 @@
-const MENU_NAVIGATION_KEYS = [
-  "Escape",
-  "ArrowDown",
-  "ArrowUp",
-  "Enter",
-] as const;
-
-export const isMenuNavigationKey = (key: string): boolean =>
-  MENU_NAVIGATION_KEYS.some((navigationKey) => navigationKey === key);
-
 const MENU_ITEM_ROLES = [
   "menuitem",
   "menuitemcheckbox",

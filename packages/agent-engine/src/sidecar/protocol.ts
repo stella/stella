@@ -5,6 +5,10 @@ import * as v from "valibot";
 import { AGENT_HARNESSES } from "@stll/api-contract/agent-harness";
 import { browserSiteGrantOriginsSchema } from "@stll/api-contract/browser-site-grants";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
+import {
+  desktopDictationCleanupRequestSchema,
+  desktopDictationCleanupResponseSchema,
+} from "@stll/api-contract/desktop-dictation-cleanup";
 import { desktopVersionSchema } from "@stll/api-contract/desktop-presence";
 import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
@@ -77,7 +81,7 @@ import {
  * `protocol.fixtures.json` holds valid and rejected examples of every message;
  * the desktop's serde types round-trip the same file.
  */
-export const SIDECAR_PROTOCOL = 12;
+export const SIDECAR_PROTOCOL = 13;
 
 /** How a run's turn continues the chat's native session (`run.start`). */
 export const SIDECAR_RUN_SESSION = {
@@ -121,6 +125,10 @@ export const SIDECAR_HOST_MESSAGE = {
   harnessProcessGranted: "harness.process_granted",
   folderRestore: "folder.restore",
   folderDiff: "folder.diff",
+  dictationWarm: "dictation.warm",
+  dictationCool: "dictation.cool",
+  dictationCleanUp: "dictation.clean_up",
+  dictationCancel: "dictation.cancel",
   drain: "drain",
   shutdown: "shutdown",
 } as const;
@@ -136,8 +144,28 @@ export const SIDECAR_MESSAGE = {
   folderDiffed: "folder.diffed",
   backgroundTasks: "background.tasks",
   runSessionLost: "run.session_lost",
+  dictationCooled: "dictation.cooled",
+  dictationCleaned: "dictation.cleaned",
   rejected: "rejected",
 } as const;
+
+/** Longest a warm Claude Code may wait for a dictation. */
+const SIDECAR_MAX_DICTATION_IDLE_MS = 60 * 60_000;
+
+/**
+ * Why a dictation was not cleaned up on this computer. `not_ready`: no Claude
+ * Code process waits warm. `answer_refused`: the answer failed the check every
+ * cleanup passes.
+ */
+export const SIDECAR_DICTATION_FAILURES = [
+  "not_ready",
+  "needs_login",
+  "usage_limit",
+  "answer_refused",
+  "failed",
+] as const;
+export type SidecarDictationFailure =
+  (typeof SIDECAR_DICTATION_FAILURES)[number];
 
 /** Why the sidecar refused a line from the host. */
 export const SIDECAR_REJECTIONS = [
@@ -213,6 +241,13 @@ const MAX_PID = 4_294_967_295;
 
 const runIdSchema = v.pipe(v.string(), v.uuid());
 const requestIdSchema = v.pipe(v.string(), v.uuid());
+/** The account and organization a dictation belongs to, opaque here: a
+ *  process started for one never cleans up for another. */
+const dictationOwnerSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(128),
+);
 const seqSchema = v.pipe(v.number(), v.integer(), v.minValue(1));
 /** A position in a run's messages; 0 is before the first. */
 const positionSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
@@ -581,6 +616,46 @@ export const sidecarHostMessageSchema = v.variant("type", [
     workspaceDir: absolutePathSchema,
     runId: runIdSchema,
   }),
+  /**
+   * Start Claude Code and give it one throwaway turn, so the next dictation's
+   * cleanup finds it warm. One process waits at most: a warm one that fits is
+   * kept. Nothing answers it; `dictation.clean_up` says what it found, and
+   * finds only a process started for its own `owner`.
+   */
+  v.strictObject({
+    type: v.literal(SIDECAR_HOST_MESSAGE.dictationWarm),
+    ...harnessLaunchEntries,
+    harness: v.literal("claude-code"),
+    owner: dictationOwnerSchema,
+    /** How long the process waits, warm, for a dictation; asked again, it
+     *  waits that long anew. */
+    idleMs: v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(1),
+      v.maxValue(SIDECAR_MAX_DICTATION_IDLE_MS),
+    ),
+  }),
+  /** End the waiting process; `dictation.cooled` answers once it exited. */
+  v.strictObject({
+    type: v.literal(SIDECAR_HOST_MESSAGE.dictationCool),
+    requestId: requestIdSchema,
+  }),
+  /**
+   * Clean up one dictation in the waiting process, which ends with it. One
+   * `dictation.cleaned` answers, at once when no process is warm.
+   */
+  v.strictObject({
+    type: v.literal(SIDECAR_HOST_MESSAGE.dictationCleanUp),
+    requestId: requestIdSchema,
+    owner: dictationOwnerSchema,
+    request: v.omit(desktopDictationCleanupRequestSchema, ["model"]),
+  }),
+  /** The cleanup is not needed any more: end its process, answer nothing. */
+  v.strictObject({
+    type: v.literal(SIDECAR_HOST_MESSAGE.dictationCancel),
+    requestId: requestIdSchema,
+  }),
   /** Take no new runs; exit once every held run is finished and acked. */
   v.object({ type: v.literal(SIDECAR_HOST_MESSAGE.drain) }),
   /** Stop every run and exit. */
@@ -599,6 +674,19 @@ export type SidecarCompletionStart = Extract<
 export type SidecarRunInput = Extract<
   SidecarHostMessage,
   { type: "run.input" }
+>;
+
+export type SidecarDictationOutcome = Extract<
+  SidecarMessage,
+  { type: "dictation.cleaned" }
+>["outcome"];
+export type SidecarDictationWarm = Extract<
+  SidecarHostMessage,
+  { type: "dictation.warm" }
+>;
+export type SidecarDictationCleanUp = Extract<
+  SidecarHostMessage,
+  { type: "dictation.clean_up" }
 >;
 
 export type SidecarFolderRestore = Extract<
@@ -774,6 +862,31 @@ export const sidecarMessageSchema = v.variant("type", [
     type: v.literal(SIDECAR_MESSAGE.runSessionLost),
     runId: runIdSchema,
     reason: sessionLossReasonSchema,
+  }),
+  /**
+   * The answer to `dictation.cool`: every Claude Code that ran for dictations
+   * when it arrived has exited, so its files can go.
+   */
+  v.strictObject({
+    type: v.literal(SIDECAR_MESSAGE.dictationCooled),
+    requestId: requestIdSchema,
+  }),
+  /** The answer to `dictation.clean_up`, checked as every cleanup is. */
+  v.strictObject({
+    type: v.literal(SIDECAR_MESSAGE.dictationCleaned),
+    requestId: requestIdSchema,
+    outcome: v.variant("type", [
+      v.strictObject({
+        type: v.literal("cleaned"),
+        ...desktopDictationCleanupResponseSchema.entries,
+      }),
+      v.strictObject({
+        type: v.literal("failed"),
+        reason: v.picklist(SIDECAR_DICTATION_FAILURES),
+        /** Whether a warm process took the dictation and failed at it. */
+        warm: v.boolean(),
+      }),
+    ]),
   }),
   v.object({
     type: v.literal(SIDECAR_MESSAGE.rejected),

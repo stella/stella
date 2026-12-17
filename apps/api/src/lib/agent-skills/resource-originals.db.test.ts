@@ -29,6 +29,7 @@ import { createCleanAgentSkillOriginalObjects } from "@/api/lib/scheduler/tasks/
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { installSkill } from "@/api/lib/skills/install";
 import { parseUploadedSkillPackage } from "@/api/lib/skills/skill-package";
+import { skillBase } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
@@ -209,6 +210,7 @@ describe("skill file originals", () => {
         user: { id: ids.userA1 },
         safeDb: memberSafeDb(),
         body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
           file: new File([PNG_BYTES], "seal.png", { type: "image/png" }),
           path: "assets/seal.png",
         },

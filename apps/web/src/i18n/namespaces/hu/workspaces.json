@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Nekem kiosztva"
     },
+    "lawChange": {
+      "affected": "A(z) „<bdi>{skillName}</bdi>” készség {count, plural, one {# szövegrészét} other {# szövegrészét}} érinti",
+      "openProposal": "Javaslat megnyitása",
+      "openSkill": "Készség megnyitása",
+      "transitional": "Átmeneti rendelkezések"
+    },
     "origin": {
       "manual": "Kolléga",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Határidők a dokumentumból",
       "documentReview": "Playbook-ellenőrzés",
+      "lawChange": "Jogszabályváltozás",
       "manualRequest": "Kérés",
       "workAttention": "Munkafigyelés"
     },

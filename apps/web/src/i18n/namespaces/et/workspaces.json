@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Mulle määratud"
     },
+    "lawChange": {
+      "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
+      "openProposal": "Ava ettepanek",
+      "openSkill": "Ava oskus",
+      "transitional": "Üleminekusätted"
+    },
     "origin": {
       "manual": "Kolleeg",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Dokumendi tähtajad",
       "documentReview": "Playbooki ülevaatus",
+      "lawChange": "Seadusemuudatus",
       "manualRequest": "Taotlus",
       "workAttention": "Töö jälgimine"
     },

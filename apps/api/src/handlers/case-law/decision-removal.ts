@@ -82,7 +82,7 @@ import {
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import {
-  lockCaseLawDecisionRows,
+  lockCaseLawDecisionRowsForRemoval,
   lockCaseLawFallbackIdentities,
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
@@ -557,7 +557,7 @@ export const removeErasedCaseLawDecisionTx = async (
     return refused("not-found");
   }
   await lockIdentityKeysTx(tx, identities);
-  await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
+  await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [decisionId] });
   const locked = await readIdentityKeysTx(tx, decisionId);
   if (locked === null) {
     return refused("not-found");

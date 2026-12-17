@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+      "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
-      "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui. Per stella jūsų organizacijos DI teikėjui siunčiamas tik tekstas, ne garsas; stella jo nesaugo.",
+      "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automatiškai",
       "automaticDescription": "Naudojamas greitasis jūsų organizacijos modelis.",
+      "automaticDescriptionPlaced": "Debesyje naudoja greitą jūsų organizacijos modelį. Jei čia pasirinksite modelį, parinktis „Automatiškai“ visada veiks debesyje.",
       "chosenDescription": "Jei šiam modeliui prireikia per daug laiko, tekstas įvedamas netaisytas.",
       "title": "DI modelis",
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
+    },
+    "cleanupPlace": {
+      "cloud": "Debesis",
+      "cloudDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "computer": "Jūsų kompiuteris",
+      "computerDescription": "Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per „Claude Code“ šiame kompiuteryje siunčiamas į jūsų paties „Claude“ paskyrą. Jei „Claude Code“ negalima naudoti arba tai trunka per ilgai, visa tai per stella siunčiama jūsų organizacijos DI teikėjui; stella to nesaugo.",
+      "lastInCloud": "Paskutinis taisymas atliktas debesyje.",
+      "nowInCloud": "Kol kas taisoma debesyje.",
+      "reason": {
+        "answerRefused": "„Claude Code“ atsakymo nepavyko panaudoti.",
+        "failed": "„Claude Code“ neatsakė.",
+        "notConnected": "„Claude Code“ šiame kompiuteryje neįdiegtas arba neprisijungta.",
+        "notOffered": "„Claude Code“ jūsų paskyrai nepasiekiamas.",
+        "notPermitted": "Jūsų vaidmuo organizacijoje neapima DI, todėl padiktuotas tekstas įvedamas toks, koks buvo atpažintas.",
+        "notReady": "„Claude Code“ nebuvo laiku parengtas.",
+        "slower": "Debesis atsakė pirmas.",
+        "usageLimit": "Jūsų „Claude“ planas pasiekė naudojimo limitą."
+      },
+      "title": "Kur veikia"
     },
     "cleanupStyle": {
       "casual": {
@@ -1097,6 +1117,7 @@
     },
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
+      "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",

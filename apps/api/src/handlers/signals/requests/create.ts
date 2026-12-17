@@ -176,7 +176,7 @@ const createRequest = createSafeRootHandler(
     const row = yield* yield* loadVisibleSignal({
       safeDb,
       organizationId,
-      canTriage: canTriageSignals(memberRole),
+      memberRole,
       signalId,
     });
     return Result.ok(serializeSignal(row));

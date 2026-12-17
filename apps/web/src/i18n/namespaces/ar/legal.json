@@ -906,6 +906,9 @@
       "newFolder": "مجلد جديد",
       "pdfPreviewSoon": "ستتوفر معاينة PDF بمجرد دعم موارد المهارات الثنائية.",
       "renameFile": "إعادة تسمية",
+      "resourceDownloadFailed": "تعذّر تنزيل الملف. حاول مرة أخرى.",
+      "resourceTooLong": "اختر ملفًا أصغر (بحد أقصى {limit, number} حرفًا).",
+      "resourceTypeMismatch": "اختر ملفًا نصيًا بترميز UTF-8 له نفس امتداد {name}.",
       "scopePrivate": "أنا فقط",
       "scopeTeam": "الجميع في الفريق",
       "selectSkillToImport": "اختر مهارة واحدة على الأقل.",
@@ -940,6 +943,7 @@
       "tabMonitor": "المراقبة",
       "uploadHelp": "استخدم ملف SKILL.md أو مجلد .zip/.skill يتضمن SKILL.md وموارد اختيارية للقراءة فقط.",
       "uploadPack": "رفع ملف .zip/.skill أو SKILL.md",
+      "uploadResourceVersion": "رفع إصدار جديد من {name}",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/path/to/skill",
       "version": "الإصدار: {version}"
     },

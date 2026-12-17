@@ -109,7 +109,7 @@ describe.skipIf(!enabled)("census query plans", () => {
         worstSlices: [{ slice: "2024-02", year: 2024, basis: "publication" }],
       });
     });
-  }, 120_000);
+  }, 600_000);
 
   // timeout: the fixture applies the complete migration chain to a fresh PostgreSQL cluster.
   test("each registered source retains an indexed range on a fresh census", async () => {
@@ -164,5 +164,5 @@ describe.skipIf(!enabled)("census query plans", () => {
         }
       });
     });
-  }, 120_000);
+  }, 600_000);
 });

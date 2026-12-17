@@ -30,7 +30,8 @@ use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
   dictation_audio::{level_dbfs, to_mono},
-  dictation_citations, dictation_cleanup,
+  dictation_citations,
+  dictation_cleanup::{self, CleanedUp},
   dictation_cloud::{self, CloudSession, Destination},
   dictation_context::{self, CleanupContext, Sharing},
   dictation_continuation,
@@ -41,6 +42,7 @@ use crate::{
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
+  dictation_local_cleanup,
   dictation_media::{self, MediaGuard},
   dictation_microphone::{self, Choice, InputDevice},
   dictation_pacing::Pacing,
@@ -121,9 +123,24 @@ struct Active {
   trace: Trace,
   /// How often the panel checks for a password field between results.
   password_watch: dictation_preview::PasswordWatch,
+  /// When cleanup on this computer was last asked to be ready for the end.
+  warmed: Option<Instant>,
 }
 
 impl Active {
+  /// Has cleanup on this computer ready for the end of the dictation, if it
+  /// began with cleanup on and cleanup is still on.
+  fn warm_up(&mut self, app: &AppHandle) {
+    if self.capture.cleanup {
+      self.warmed = Some(Instant::now());
+      let identifier = self
+        .focus
+        .as_ref()
+        .and_then(|target| target.identifier.clone());
+      dictation_local_cleanup::warm_up(app, identifier);
+    }
+  }
+
   /// Moves the press on towards a dictation that began, and begins it the
   /// one time the opening gets there.
   fn open(&mut self, app: &AppHandle, event: OpeningEvent) {
@@ -409,6 +426,7 @@ fn press(
         context,
         trace,
         password_watch: dictation_preview::PasswordWatch::default(),
+        warmed: None,
       })
     }
     Err(failure) => {
@@ -436,11 +454,13 @@ fn act(
     Action::Start => Some(active),
     Action::Confirm => {
       active.open(app, OpeningEvent::HoldReached);
+      active.warm_up(app);
       Some(active)
     }
     Action::Lock => {
       active.open(app, OpeningEvent::HoldReached);
       active.capture.keying = Keying::Locked;
+      active.warm_up(app);
       dictation_preview::lock(app, dictation::hold_key(app).named());
       Some(active)
     }
@@ -473,6 +493,12 @@ fn tick(
 ) -> Option<Active> {
   active.open(app, OpeningEvent::Listened);
   active.capture.listen();
+  if active
+    .warmed
+    .is_some_and(|warmed| warmed.elapsed() >= dictation_local_cleanup::REFRESH)
+  {
+    active.warm_up(app);
+  }
   if let Some(ended) = active.capture.recorder.ended() {
     // The key's gesture forgets it first, so the next press starts anew.
     dictation::ended_without_key(app, active.id);
@@ -934,7 +960,7 @@ fn finish(
     dictation_citations::write(text, dictation::citation_form(app), &language.speaker);
   let text = cited.as_str();
   let mut instruction_sent = false;
-  let ((cleaned, cleanup), cleanup_took) = dictation_trace::timed(|| {
+  let (cleaned_up, cleanup_took) = dictation_trace::timed(|| {
     if cleanup_enabled {
       let preferences = dictation::cleanup_preferences(app);
       let asked = match spoken
@@ -960,12 +986,18 @@ fn finish(
         &asked,
       )
     } else {
-      (None, Cleanup::Off)
+      CleanedUp::none(Cleanup::Off)
     }
   });
+  let CleanedUp {
+    segments: cleaned,
+    cleanup,
+    sides,
+  } = cleaned_up;
   Line::Cleanup {
     duration: cleanup_took,
     cleanup,
+    sides,
   }
   .log();
   let joining = dictation_continuation::Joining {
@@ -2508,6 +2540,7 @@ mod tests {
       Cleanup::Off,
       Cleanup::AppliedWithoutInstructions,
       Cleanup::Skipped,
+      Cleanup::SkippedBySpeaker,
       Cleanup::TimedOut,
       Cleanup::TooLong,
     ] {

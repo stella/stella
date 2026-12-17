@@ -14,6 +14,10 @@ import {
   skillBindingBodyFields,
 } from "@/api/handlers/skills/skill-binding";
 import { tSkillInvocation } from "@/api/handlers/skills/skill-invocation-schema";
+import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -174,6 +178,7 @@ const createSkill = createSafeRootHandler(
       version: null,
     });
 
+    const prepared = await prepareSkillCitations(body.body);
     const insertResult = await safeDb(async (tx) => {
       const rows = await tx
         .insert(agentSkills)
@@ -198,6 +203,12 @@ const createSkill = createSafeRootHandler(
 
       const row = rows.at(0);
       if (row) {
+        await rewriteSkillCitations(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId: row.id,
+          prepared,
+          operation: "create",
+        });
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.CREATE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,

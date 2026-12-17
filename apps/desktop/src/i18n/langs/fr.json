@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Les citations dictées en tchèque ou en slovaque s’écrivent comme dans les textes de loi : « paragraf dva odstavec jedna písmeno a » devient « § 2 odst. 1 písm. a) ».",
+      "description": "Les citations dictées s’écrivent comme dans les textes de loi : « article trois paragraphe deux point a » devient « article 3, paragraphe 2, point a) ».",
       "title": "Mettre en forme les citations juridiques"
     },
     "cleanup": {
-      "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail. Seul le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
+      "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "descriptionCloud": "stella AI corrige aussi les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",
       "title": "Corriger avec l’IA"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automatique",
       "automaticDescription": "Utilise le modèle rapide de votre organisation.",
+      "automaticDescriptionPlaced": "Dans le cloud, utilise le modèle rapide de votre organisation. Si vous choisissez un modèle ici, le mode Automatique s’exécute toujours dans le cloud.",
       "chosenDescription": "Si ce modèle met trop de temps, le texte est saisi sans correction.",
       "title": "Modèle d’IA",
       "withdrawn": "Le modèle choisi n’est plus disponible ; la correction utilise donc le mode automatique."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "Le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous ; stella ne le conserve pas.",
+      "computer": "Votre ordinateur",
+      "computerDescription": "Le texte, et non l’audio, est transmis à votre propre compte Claude via Claude Code sur cet ordinateur, avec vos mots personnalisés, vos instructions et ce que vous partagez ci-dessous. Si Claude Code est inutilisable ou met trop de temps, le tout est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
+      "lastInCloud": "La dernière correction a été faite dans le cloud.",
+      "nowInCloud": "Pour l’instant, la correction se fait dans le cloud.",
+      "reason": {
+        "answerRefused": "La réponse de Claude Code n’a pas pu être utilisée.",
+        "failed": "Claude Code n’a pas répondu.",
+        "notConnected": "Claude Code n’est pas installé ou pas connecté sur cet ordinateur.",
+        "notOffered": "Claude Code n’est pas disponible pour votre compte.",
+        "notPermitted": "Votre rôle dans l’organisation n’inclut pas l’IA ; les dictées sont donc saisies telles qu’elles sont reconnues.",
+        "notReady": "Claude Code n’était pas prêt à temps.",
+        "slower": "Le cloud a répondu en premier.",
+        "usageLimit": "Votre forfait Claude a atteint sa limite d’utilisation."
+      },
+      "title": "Exécution"
     },
     "cleanupStyle": {
       "casual": {
@@ -1097,6 +1117,7 @@
     },
     "preview": {
       "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
+      "cleaningUpHint": "Appuyez sur Échap pour saisir le texte tel qu’il a été reconnu.",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",

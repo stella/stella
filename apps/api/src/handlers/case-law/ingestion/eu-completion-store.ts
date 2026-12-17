@@ -339,6 +339,7 @@ const verifyWrittenTx = async (
   if (receipt.writtenAt === null) {
     return "retryable";
   }
+  await lockCaseLawDecisionRows({ tx, decisionIds: [receipt.decisionId] });
   const row = (
     await tx
       .select({
@@ -355,7 +356,6 @@ const verifyWrittenTx = async (
           euCompletionDecisionNotWithdrawn(),
         ),
       )
-      .for("update")
       .limit(1)
   ).at(0);
   if (
@@ -650,6 +650,7 @@ const createWriteMarkerOperations = ({ now }: StoreContext) => {
     if (!(await assertApprovalTx(tx, receipt))) {
       panic("Completion canonical write lacks enabled supervised approval");
     }
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const row = (
       await tx
         .select({
@@ -659,7 +660,6 @@ const createWriteMarkerOperations = ({ now }: StoreContext) => {
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     if (
@@ -1362,12 +1362,12 @@ const createPayloadOperations = ({ transaction, now }: StoreContext) => {
       if (!receiptIsActive(receipt) && receipt.status !== "failed") {
         return "waiting";
       }
+      await lockCaseLawDecisionRows({ tx, decisionIds: [receipt.decisionId] });
       const document = (
         await tx
           .select({ notWithdrawn: euCompletionDecisionNotWithdrawn() })
           .from(caseLawDecisions)
           .where(eq(caseLawDecisions.id, receipt.decisionId))
-          .for("update")
           .limit(1)
       ).at(0);
       const withdrawn = document?.notWithdrawn === false;

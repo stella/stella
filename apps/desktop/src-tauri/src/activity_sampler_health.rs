@@ -752,6 +752,7 @@ mod tests {
         } else {
           Default::default()
         },
+        ai_use: Default::default(),
       };
       assert!(gates.install(generation, answer).is_some());
       health.set_recording(Some((&generation, &namespace)), None, requested);

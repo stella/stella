@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Mir zugewiesen"
     },
+    "lawChange": {
+      "affected": "Betrifft {count, plural, one {# Passage} other {# Passagen}} im Skill „<bdi>{skillName}</bdi>“",
+      "openProposal": "Vorschlag öffnen",
+      "openSkill": "Skill öffnen",
+      "transitional": "Übergangsbestimmungen"
+    },
     "origin": {
       "manual": "Kollege",
       "model": "KI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Fristen aus Dokument",
       "documentReview": "Playbook-Prüfung",
+      "lawChange": "Gesetzesänderung",
       "manualRequest": "Anfrage",
       "workAttention": "Arbeitsüberwachung"
     },

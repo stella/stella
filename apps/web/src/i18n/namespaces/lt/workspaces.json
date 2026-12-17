@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Priskirta man"
     },
+    "lawChange": {
+      "affected": "Pakeitimas paliečia {count, plural, one {# ištrauką} few {# ištraukas} many {# ištraukos} other {# ištraukų}} įgūdyje „<bdi>{skillName}</bdi>“",
+      "openProposal": "Atverti pasiūlymą",
+      "openSkill": "Atverti įgūdį",
+      "transitional": "Pereinamosios nuostatos"
+    },
     "origin": {
       "manual": "Kolega",
       "model": "DI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Dokumento terminai",
       "documentReview": "Peržiūra pagal playbook",
+      "lawChange": "Įstatymo pakeitimas",
       "manualRequest": "Užklausa",
       "workAttention": "Darbo stebėsena"
     },

@@ -11,26 +11,16 @@ import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 
-import type {
-  PastedTextAttrs,
-  PastedTextSource,
-} from "@/components/chat-pasted-text-extension";
+import {
+  isPastedTextSource,
+  PASTED_TEXT_CHIP,
+} from "@/components/chat-pasted-text";
+import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";
 import {
   ChatAttachmentChip,
   ChatCommandChip,
 } from "@/components/chat/chat-draft-attachment-chips";
 import { ReferenceChip } from "@/components/references/reference-chip";
-
-const PASTED_TEXT_SOURCE_VALUES: readonly string[] = [
-  "paste",
-  "prompt",
-  "skill",
-  "command",
-];
-
-const isPastedTextSource = (value: unknown): value is PastedTextSource =>
-  typeof value === "string" &&
-  PASTED_TEXT_SOURCE_VALUES.some((source) => source === value);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -76,8 +66,9 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
     }
   };
 
+  const chip = PASTED_TEXT_CHIP[attrs.source];
   const fallbackLabel =
-    attrs.source === "prompt" || attrs.source === "skill"
+    chip === "reference"
       ? t("chat.pastedText.fromPromptFallback")
       : t("chat.pastedText.fromClipboard", {
           count: attrs.text.length,
@@ -87,9 +78,9 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
   // Reserved slash commands such as `/new` are action triggers, not
   // editable content, so they render as a static chip without the expand/edit
   // popover the other sources use.
-  if (attrs.source === "command") {
+  if (chip === "command") {
     return (
-      <NodeViewWrapper className="inline" data-source="command">
+      <NodeViewWrapper className="inline" data-source={attrs.source}>
         <span className="select-none" contentEditable={false}>
           <ChatCommandChip label={chipLabel} />
         </span>
@@ -97,7 +88,7 @@ export const ChatPastedTextNode = (props: NodeViewProps) => {
     );
   }
 
-  if (attrs.source === "paste") {
+  if (chip === "attachment") {
     return (
       <NodeViewWrapper
         className="inline"

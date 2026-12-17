@@ -35,8 +35,8 @@ import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
 import { claimSectionSlug } from "./section-slug";
 
-export const DEFAULT_MAX_BLOCKS_PER_SHARD = 200;
-export const DEFAULT_MAX_BYTES_PER_SHARD = 256 * 1024;
+export const DEFAULT_MAX_BLOCKS_PER_SHARD = 1000;
+export const DEFAULT_MAX_BYTES_PER_SHARD = 1024 * 1024;
 export const LIBRARY_DOCX_PROCESSOR_VERSION = 1;
 
 const OPENING_TITLE_MAX_LENGTH = 140;
@@ -244,6 +244,60 @@ const finalizeRawSections = ({
   return { sections, totalBlocks };
 };
 
+const clampHeadingLevel = (raw: number): HeadingLevel => {
+  if (raw <= 1) {
+    return 1;
+  }
+  if (raw === 2) {
+    return 2;
+  }
+  if (raw === 3) {
+    return 3;
+  }
+  if (raw === 4) {
+    return 4;
+  }
+  if (raw === 5) {
+    return 5;
+  }
+  return 6;
+};
+
+const resolveSectionSplitLevel = (
+  topLevelItems: readonly ReturnType<typeof flattenDocxBlockContent>[number][],
+  resolveHeading: ReturnType<typeof createDocxHeadingResolver>,
+): HeadingLevel => {
+  let hasLevel2Heading = false;
+  let hasProvisionHeading = false;
+  let level3HeadingCount = 0;
+  for (const item of topLevelItems) {
+    if (item.type !== "paragraph") {
+      continue;
+    }
+    const resolved = resolveHeading(item);
+    if (resolved.kind !== "heading") {
+      continue;
+    }
+    if (resolved.level === 2) {
+      hasLevel2Heading = true;
+      break;
+    }
+    const text = plainTextOf(
+      extractDocxParagraphInlines(item, [], new Map()),
+    ).trim();
+    if (isLegalProvisionHeadingText(text)) {
+      hasProvisionHeading = true;
+      break;
+    }
+    if (resolved.level === 3) {
+      level3HeadingCount += 1;
+    }
+  }
+  return !hasLevel2Heading && !hasProvisionHeading && level3HeadingCount >= 2
+    ? 3
+    : 2;
+};
+
 export const ingestDocxDocument = (
   document: DocxIngestionInput | FolioDocument,
   {
@@ -275,6 +329,10 @@ export const ingestDocxDocument = (
   );
   const topLevelItems = flattenDocxBlockContent(
     document.package.document.content,
+  );
+  const sectionSplitLevel = resolveSectionSplitLevel(
+    topLevelItems,
+    resolveHeading,
   );
 
   const warnings: string[] = [];
@@ -356,15 +414,19 @@ export const ingestDocxDocument = (
 
         if (headingLevel !== null) {
           sawExplicitOrImplicitHeading = true;
-          const headingBlock: Block = {
+          const isProvisionHeading = isLegalProvisionHeadingText(text);
+          const sectionLevel: HeadingLevel =
+            isProvisionHeading && headingLevel > 3 ? 3 : headingLevel;
+          const existing = rawSections.at(-1);
+          const provisionalBlock: Block = {
             id: anchorId,
             anchorId,
             type: "heading",
-            level: headingLevel,
+            level: sectionLevel,
             plainText: text,
             inlines,
           };
-          const headingBytes = estimateBlockBytes(headingBlock);
+          const headingBytes = estimateBlockBytes(provisionalBlock);
           if (headingBytes > maxBytesPerShard) {
             truncated = true;
             warnings.push(
@@ -372,15 +434,23 @@ export const ingestDocxDocument = (
             );
             continue;
           }
-          const existing = rawSections.at(-1);
-          const target =
-            headingLevel <= 2 ||
-            isLegalProvisionHeadingText(text) ||
+          const startsNewSection =
+            sectionLevel <= sectionSplitLevel ||
+            isProvisionHeading ||
             existing === undefined ||
             existing.blocks.length >= maxBlocksPerShard ||
-            existing.byteSize + headingBytes > maxBytesPerShard
-              ? startNewSection(text, headingLevel)
-              : existing;
+            existing.byteSize + headingBytes > maxBytesPerShard;
+          let renderedLevel: HeadingLevel = sectionLevel;
+          if (!startsNewSection && sectionLevel <= existing.headingLevel) {
+            renderedLevel = clampHeadingLevel(existing.headingLevel + 1);
+          }
+          const headingBlock: Block =
+            renderedLevel === provisionalBlock.level
+              ? provisionalBlock
+              : { ...provisionalBlock, level: renderedLevel };
+          const target = startsNewSection
+            ? startNewSection(text, sectionLevel)
+            : existing;
           target.blocks.push(headingBlock);
           target.byteSize += headingBytes;
           for (const ref of noteRefs) {

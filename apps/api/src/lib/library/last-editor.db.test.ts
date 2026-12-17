@@ -1,11 +1,10 @@
+import { Result } from "better-result";
 /**
  * A library item records the person who last changed it, and each library
  * list returns that person as a member of the listing organization: a person
  * from another organization, or one without a membership here, lists as
  * no one.
  */
-
-import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -36,6 +35,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { NonLibraryTable } from "@/api/lib/library/last-editor";
 import {
   insertTestSkill,
+  skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -251,7 +251,10 @@ describe("a person's change records them as the last editor", () => {
     await updateSkill.handler(
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
-        body: { description: "Edited by its owner" },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          description: "Edited by its owner",
+        },
       }),
     );
     expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA1);
@@ -273,7 +276,7 @@ test("raw SQL may name a state table, never a library table, as no library table
   expect(refused).toEqual([true, true, true, false]);
 });
 
-describe("a write no person makes leaves the updated time alone", () => {
+describe("library timestamps and editor attribution", () => {
   test.each([
     ["templates", templates],
     ["clauses", clauses],
@@ -284,23 +287,31 @@ describe("a write no person makes leaves the updated time alone", () => {
     expect(getTableColumns(table).updatedAt.onUpdateFn).toBeUndefined();
   });
 
-  test("a system write to a skill keeps the time its editor set", async () => {
+  test("a system write advances the skill base without changing its editor", async () => {
     const skillId = await seedSkill(ids.userA1, "private");
     const before = await editorOf(agentSkills, skillId);
     await testDb
       .update(agentSkills)
       .set({ enabled: false })
       .where(eq(agentSkills.id, skillId));
-    expect(await editorOf(agentSkills, skillId)).toEqual(before);
+    const after = await editorOf(agentSkills, skillId);
+    expect(after?.updatedBy).toBe(before?.updatedBy);
+    expect(after?.updatedAt.getTime()).toBeGreaterThan(
+      before?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
+    );
   });
 
-  test("switching a skill off or choosing how it runs is no edit of it", async () => {
+  test("skill settings and content changes each record the acting member", async () => {
     const skillId = await seedSkill(ids.userA2, "private");
     const before = await editorOf(agentSkills, skillId);
     await updateSkill.handler(
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
-        body: { enabled: false, invocation: "manual" },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          enabled: false,
+          invocation: "manual",
+        },
       }),
     );
     const [setting] = await testDb
@@ -311,18 +322,27 @@ describe("a write no person makes leaves the updated time alone", () => {
       .from(agentSkills)
       .where(eq(agentSkills.id, skillId));
     expect(setting).toEqual({ enabled: false, invocation: "manual" });
-    expect(await editorOf(agentSkills, skillId)).toEqual(before);
+    const configured = await editorOf(agentSkills, skillId);
+    expect(before?.updatedBy).toBe(ids.userA2);
+    expect(configured?.updatedBy).toBe(ids.userA1);
+    expect(configured?.updatedAt.getTime()).toBeGreaterThan(
+      before?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
+    );
 
     await updateSkill.handler(
       contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
-        body: { enabled: true, description: "Edited by its owner" },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          enabled: true,
+          description: "Edited by its owner",
+        },
       }),
     );
     const edited = await editorOf(agentSkills, skillId);
     expect(edited?.updatedBy).toBe(ids.userA1);
     expect(edited?.updatedAt.getTime()).toBeGreaterThan(
-      before?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
+      configured?.updatedAt.getTime() ?? Number.POSITIVE_INFINITY,
     );
   });
 });

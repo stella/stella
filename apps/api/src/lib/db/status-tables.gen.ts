@@ -334,6 +334,7 @@ export type StatusTable = keyof typeof WRITABLE_STATUS_COLUMNS;
 export const ENUM_COLUMNS = {
   account_audit_logs: ["event_type"],
   account_exports: ["kind"],
+  agent_skill_citations: ["kind"],
   agent_skills: ["invocation", "origin", "scope"],
   ai_execution_records: ["target"],
   ai_memories: ["kind", "scope", "source"],
@@ -351,6 +352,7 @@ export const ENUM_COLUMNS = {
   case_law_analysis_failures: ["code", "key_source"],
   case_law_browse_facet_counts: ["kind"],
   case_law_bulk_load_exceptions: ["kind", "line_file"],
+  case_law_bulk_load_shards: ["writes"],
   case_law_calendar_counts: ["granularity"],
   case_law_calendar_deltas: ["granularity"],
   case_law_citation_doctrine_reviews: ["doctrinal_treatment", "origin"],

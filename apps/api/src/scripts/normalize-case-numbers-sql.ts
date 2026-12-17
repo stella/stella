@@ -20,6 +20,7 @@ import {
   writeDecisionResolution,
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -75,6 +76,7 @@ export const normalizeSheetNumbersTx = async (
   if (batch.length === 0) {
     return { normalized: 0, reopened: 0 };
   }
+  await lockCaseLawDecisionRows({ tx, decisionIds: batch });
   const written = await writeDecisionResolution(
     tx,
     batch,

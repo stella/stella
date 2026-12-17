@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citações ditadas em tcheco ou eslovaco são escritas como na legislação: “paragraf dva odstavec jedna písmeno a” vira “§ 2 odst. 1 písm. a)”.",
+      "description": "Citações ditadas são escritas como na legislação: “artigo cinco parágrafo segundo inciso três” vira “art. 5º, § 2º, inciso III”.",
       "title": "Formatar citações legais"
     },
     "cleanup": {
-      "description": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail. Só o texto, não o áudio, é enviado pela stella ao provedor de IA da sua organização; a stella não o armazena.",
+      "description": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",
       "descriptionCloud": "A stella IA também corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",
       "title": "Revisar com IA"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automático",
       "automaticDescription": "Usa o modelo rápido da sua organização.",
+      "automaticDescriptionPlaced": "Na nuvem, usa o modelo rápido da sua organização. Se você escolher um modelo aqui, Automático sempre executa na nuvem.",
       "chosenDescription": "Se este modelo demorar demais, o texto é digitado sem revisão.",
       "title": "Modelo de IA",
       "withdrawn": "O modelo escolhido não está mais disponível, então a revisão usa o Automático."
+    },
+    "cleanupPlace": {
+      "cloud": "Nuvem",
+      "cloudDescription": "O texto, não o áudio, é enviado pela stella ao provedor de IA da sua organização, com suas palavras próprias, suas instruções e o que você compartilha abaixo; a stella não o armazena.",
+      "computer": "Seu computador",
+      "computerDescription": "O texto, não o áudio, vai para a sua própria conta do Claude pelo Claude Code neste computador, com suas palavras próprias, suas instruções e o que você compartilha abaixo. Se o Claude Code não puder ser usado ou demorar demais, tudo isso é enviado pela stella ao provedor de IA da sua organização; a stella não o armazena.",
+      "lastInCloud": "A última revisão foi feita na nuvem.",
+      "nowInCloud": "Por enquanto, a revisão é feita na nuvem.",
+      "reason": {
+        "answerRefused": "Não foi possível usar a resposta do Claude Code.",
+        "failed": "O Claude Code não respondeu.",
+        "notConnected": "O Claude Code não está instalado ou conectado neste computador.",
+        "notOffered": "O Claude Code não está disponível para a sua conta.",
+        "notPermitted": "Sua função na organização não inclui IA, por isso os ditados são digitados como foram reconhecidos.",
+        "notReady": "O Claude Code não ficou pronto a tempo.",
+        "slower": "A nuvem respondeu primeiro.",
+        "usageLimit": "Seu plano do Claude atingiu o limite de uso."
+      },
+      "title": "Executa em"
     },
     "cleanupStyle": {
       "casual": {
@@ -1097,6 +1117,7 @@
     },
     "preview": {
       "cancelAgain": "Pressione Esc novamente para descartar este ditado.",
+      "cleaningUpHint": "Pressione Esc para digitar o texto como foi reconhecido.",
       "finishing": "Finalizando…",
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",

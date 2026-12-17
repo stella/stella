@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citations dictated in Czech or Slovak are written as in legislation: “paragraf dva odstavec jedna písmeno a” becomes “§ 2 odst. 1 písm. a)”.",
+      "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
     },
     "cleanup": {
-      "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email. Only the text, not the audio, is sent through stella to your organization’s AI provider; stella does not store it.",
+      "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "descriptionCloud": "stella AI also fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "title": "Clean up with AI"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automatic",
       "automaticDescription": "Uses your organization’s fast model.",
+      "automaticDescriptionPlaced": "In the cloud, uses your organization’s fast model. If you choose a model here, Automatic always runs in the cloud.",
       "chosenDescription": "If this model takes too long, the text is typed without cleanup.",
       "title": "AI model",
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",
+      "computer": "Your computer",
+      "computerDescription": "The text, not the audio, goes to your own Claude account through Claude Code on this computer, with your custom words, your instructions and what you share below. If Claude Code cannot be used or takes too long, the same is sent through stella to your organization’s AI provider; stella does not store it.",
+      "lastInCloud": "The last cleanup ran in the cloud.",
+      "nowInCloud": "Cleanup runs in the cloud for now.",
+      "reason": {
+        "answerRefused": "The answer from Claude Code could not be used.",
+        "failed": "Claude Code did not respond.",
+        "notConnected": "Claude Code is not installed or not signed in on this computer.",
+        "notOffered": "Claude Code is not available for your account.",
+        "notPermitted": "Your role in the organization does not include AI, so dictations are typed as heard.",
+        "notReady": "Claude Code was not ready in time.",
+        "slower": "The cloud answered first.",
+        "usageLimit": "Your Claude plan has reached its usage limit."
+      },
+      "title": "Runs on"
     },
     "cleanupStyle": {
       "casual": {
@@ -1097,6 +1117,7 @@
     },
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
+      "cleaningUpHint": "Press Esc to type the text as heard.",
       "finishing": "Finishing…",
       "label": "What you have said so far",
       "listening": "Listening…",

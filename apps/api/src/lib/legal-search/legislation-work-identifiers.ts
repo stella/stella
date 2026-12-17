@@ -94,3 +94,23 @@ export const legislationWorkIdentifierCondition = async (
   );
   return sql`(${canonical} OR (${sql.join(targets, sql` OR `)}))`;
 };
+
+/** Resolve each canonical address and its publisher aliases inside a lateral
+ * lookup. The alias pair must match both source and ELI, just as above. */
+export const batchWorkIdentifierCondition = (
+  identifier: ReturnType<typeof sql>,
+) => sql`(
+ ${legislationDocuments.eli} = ANY(ARRAY(
+   SELECT ${identifier}
+   UNION ALL SELECT ${legislationWorkIdentifiers.eli} FROM ${legislationWorkIdentifiers}
+   WHERE ${legislationWorkIdentifiers.identifier} = ${identifier}
+ ))
+ AND EXISTS (
+   SELECT 1 WHERE ${legislationDocuments.eli} = ${identifier}
+   UNION ALL
+   SELECT 1 FROM ${legislationWorkIdentifiers}
+   WHERE ${legislationWorkIdentifiers.identifier} = ${identifier}
+     AND ${legislationWorkIdentifiers.sourceId} = ${legislationDocuments.sourceId}
+     AND ${legislationWorkIdentifiers.eli} = ${legislationDocuments.eli}
+ )
+)`;

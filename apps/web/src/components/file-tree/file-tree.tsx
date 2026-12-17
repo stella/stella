@@ -150,6 +150,7 @@ export type FileTreeProps = {
    * returns one, the field takes the row's place: a button cannot hold it.
    */
   renderRenameField?: (node: FileTreeNode) => ReactNode | null;
+  renderRow?: (node: FileTreeNode, row: ReactNode) => ReactNode;
   /** Trailing hover actions (rename, delete, new file…) for a row. */
   renderActions?: (node: FileTreeNode) => ReactNode;
   className?: string;
@@ -170,12 +171,13 @@ export const FileTree = ({
   renderName,
   renderRenameField,
   renderActions,
+  renderRow,
   className,
 }: FileTreeProps) => {
   const rows = flatten(nodes, expandedIds);
   return (
     <div className={cn("flex flex-col", className)}>
-      {rows.map(({ node, depth }) => {
+      {rows.map(({ node, depth }): ReactNode => {
         const isFolder = node.kind === "folder";
         const expanded = isFolder && expandedIds.has(node.id);
         const renameField = renderRenameField?.(node) ?? null;
@@ -193,7 +195,7 @@ export const FileTree = ({
             {content}
           </FileTreeNameCell>
         );
-        return (
+        const row = (
           <div
             className="group/row relative flex items-center"
             key={node.id}
@@ -224,12 +226,13 @@ export const FileTree = ({
               <span className={rowSurface}>{nameCell(renameField)}</span>
             )}
             {renderActions && (
-              <span className="invisible absolute end-1 flex gap-0.5 group-hover/row:visible pointer-coarse:visible">
+              <span className="invisible absolute end-1 flex gap-0.5 group-focus-within/row:visible group-hover/row:visible pointer-coarse:visible">
                 {renderActions(node)}
               </span>
             )}
           </div>
         );
+        return renderRow ? renderRow(node, row) : row;
       })}
     </div>
   );

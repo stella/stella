@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Přiřazené mně"
     },
+    "lawChange": {
+      "affected": "Změna se týká {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v dovednosti <bdi>{skillName}</bdi>",
+      "openProposal": "Otevřít návrh",
+      "openSkill": "Otevřít dovednost",
+      "transitional": "Přechodná ustanovení"
+    },
     "origin": {
       "manual": "Kolega",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Lhůty z dokumentu",
       "documentReview": "Kontrola podle playbooku",
+      "lawChange": "Změna zákona",
       "manualRequest": "Požadavek",
       "workAttention": "Sledování práce"
     },

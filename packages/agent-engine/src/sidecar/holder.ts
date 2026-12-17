@@ -395,6 +395,15 @@ export class Holder {
         this.host.handle(message);
         return;
       }
+      case "dictation.warm":
+        // A draining holder is about to exit; the next one warms up.
+        if (this.mode !== "draining") {
+          this.host.handle(message);
+        }
+        return;
+      case "dictation.cool":
+      case "dictation.clean_up":
+      case "dictation.cancel":
       case "harness.probe":
       case "harness.process_granted":
       case "run.input":
@@ -607,6 +616,7 @@ export class Holder {
     peer.status = "closed";
     if (this.current === peer) {
       this.current = null;
+      this.host.desktopClosed();
       this.settle();
     }
   }

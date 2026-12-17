@@ -25,8 +25,12 @@ use std::{
 };
 
 use crate::{
-  dictation::Failed, dictation_cloud::Destination, dictation_focus::Moved,
-  dictation_live::Tally, dictation_models::ListRead,
+  dictation::Failed,
+  dictation_cloud::Destination,
+  dictation_focus::Moved,
+  dictation_live::Tally,
+  dictation_local_cleanup::{End, LocalSkip, Missed, Run, Side},
+  dictation_models::ListRead,
 };
 
 /// Model ids come from the server's list: anything but these characters is
@@ -44,9 +48,38 @@ pub enum Cleanup {
   AppliedWithoutInstructions,
   /// Refused, failed or implausible: the transcript is typed.
   Skipped,
+  /// The speaker pressed Escape to have the transcript typed as heard.
+  SkippedBySpeaker,
   TimedOut,
   /// Longer than cleanup accepts: the transcript is typed.
   TooLong,
+}
+
+/// What this computer and stella AI each did for one cleanup, and which of
+/// them wrote the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupSides {
+  pub answered: Option<Side>,
+  pub computer: Run<LocalSkip>,
+  /// `None` when stella AI was not asked.
+  pub cloud: Option<CloudRun>,
+}
+
+/// stella AI's part: how long it ran, and whether it answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CloudRun {
+  pub took: Duration,
+  pub end: CloudEnd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudEnd {
+  Answered,
+  Failed,
+  TimedOut,
+  /// The other side answered first, the speaker skipped cleanup, or the time
+  /// ran out.
+  Stopped,
 }
 
 /// How a dictation ended.
@@ -89,6 +122,8 @@ pub enum Line {
   Cleanup {
     duration: Duration,
     cleanup: Cleanup,
+    /// What each side did; `None` when neither was asked.
+    sides: Option<CleanupSides>,
   },
   /// The text was ready until it was typed, or refused.
   Insert {
@@ -171,6 +206,37 @@ fn model_token(model: &str) -> String {
     .collect()
 }
 
+fn write_sides(f: &mut fmt::Formatter<'_>, sides: &CleanupSides) -> fmt::Result {
+  match sides.answered {
+    Some(side) => write!(f, " answered_by={side:?}")?,
+    None => write!(f, " answered_by=None")?,
+  }
+  let Run { took, end } = &sides.computer;
+  match end {
+    End::Failed(LocalSkip::NotChosen) => write!(f, " computer=NotChosen")?,
+    End::Failed(LocalSkip::Missed(Missed { reason, warm })) => write!(
+      f,
+      " computer={reason:?} computer_warm={warm} computer_ms={}",
+      millis(*took)
+    )?,
+    End::Answered => {
+      write!(
+        f,
+        " computer=Answered computer_warm=true computer_ms={}",
+        millis(*took)
+      )?;
+    }
+    // Whether a warm process had taken it is not known by then.
+    End::Stopped => write!(f, " computer=Stopped computer_ms={}", millis(*took))?,
+  }
+  match sides.cloud {
+    Some(CloudRun { took, end }) => {
+      write!(f, " cloud={end:?} cloud_ms={}", millis(took))
+    }
+    None => write!(f, " cloud=NotAsked"),
+  }
+}
+
 impl fmt::Display for Line {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
@@ -221,13 +287,14 @@ impl fmt::Display for Line {
           millis(tally.speech)
         )
       }
-      Self::Cleanup { cleanup, .. } => {
+      Self::Cleanup { cleanup, sides, .. } => {
         let on = !matches!(cleanup, Cleanup::Off);
         write!(
           f,
           " cleanup={} outcome={cleanup:?}",
           if on { "on" } else { "off" }
-        )
+        )?;
+        sides.as_ref().map_or(Ok(()), |sides| write_sides(f, sides))
       }
       Self::Insert {
         focus_read,
@@ -307,7 +374,7 @@ pub fn timed<T>(step: impl FnOnce() -> T) -> (T, Duration) {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::dictation::Failure;
+  use crate::{dictation::Failure, dictation_local_cleanup::LocalMiss};
 
   const fn ms(millis: u64) -> Duration {
     Duration::from_millis(millis)
@@ -379,6 +446,7 @@ mod tests {
     let off = Line::Cleanup {
       duration: Duration::ZERO,
       cleanup: Cleanup::Off,
+      sides: None,
     };
     assert_eq!(
       off.to_string(),
@@ -387,11 +455,87 @@ mod tests {
     let timed_out = Line::Cleanup {
       duration: ms(5_001),
       cleanup: Cleanup::TimedOut,
+      sides: None,
     };
     assert!(
       timed_out
         .to_string()
         .ends_with("duration_ms=5001 cleanup=on outcome=TimedOut")
+    );
+    let skipped = Line::Cleanup {
+      duration: ms(1_200),
+      cleanup: Cleanup::SkippedBySpeaker,
+      sides: None,
+    };
+    assert!(
+      skipped
+        .to_string()
+        .ends_with("duration_ms=1200 cleanup=on outcome=SkippedBySpeaker")
+    );
+  }
+
+  #[test]
+  fn cleanup_says_which_side_wrote_it_and_what_the_other_one_did() {
+    let line = |sides| {
+      Line::Cleanup {
+        duration: ms(2_400),
+        cleanup: Cleanup::Applied,
+        sides: Some(sides),
+      }
+      .to_string()
+    };
+    let here = line(CleanupSides {
+      answered: Some(Side::Computer),
+      computer: Run {
+        took: ms(2_400),
+        end: End::Answered,
+      },
+      cloud: Some(CloudRun {
+        took: ms(900),
+        end: CloudEnd::Stopped,
+      }),
+    });
+    assert!(here.ends_with(
+      "answered_by=Computer computer=Answered computer_warm=true \
+       computer_ms=2400 cloud=Stopped cloud_ms=900"
+    ));
+    let cold = line(CleanupSides {
+      answered: Some(Side::Cloud),
+      computer: Run {
+        took: ms(1),
+        end: End::Failed(LocalSkip::Missed(Missed::cold(LocalMiss::NotReady))),
+      },
+      cloud: Some(CloudRun {
+        took: ms(2_399),
+        end: CloudEnd::Answered,
+      }),
+    });
+    assert!(cold.ends_with(
+      "answered_by=Cloud computer=NotReady computer_warm=false \
+       computer_ms=1 cloud=Answered cloud_ms=2399"
+    ));
+    let skipped = line(CleanupSides {
+      answered: None,
+      computer: Run {
+        took: ms(0),
+        end: End::Stopped,
+      },
+      cloud: None,
+    });
+    assert!(
+      skipped
+        .ends_with("answered_by=None computer=Stopped computer_ms=0 cloud=NotAsked")
+    );
+    let cloud_chosen = line(CleanupSides {
+      answered: None,
+      computer: Run {
+        took: ms(0),
+        end: End::Failed(LocalSkip::NotChosen),
+      },
+      cloud: None,
+    });
+    assert!(
+      cloud_chosen.ends_with("answered_by=None computer=NotChosen cloud=NotAsked")
     );
   }
 

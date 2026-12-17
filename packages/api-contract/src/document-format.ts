@@ -15,7 +15,11 @@ import {
 import {
   EML_MIME_TYPE,
   isTnefFileName,
+  MARKDOWN_EXTENSIONS,
+  MARKDOWN_MIME_TYPE,
   MSG_MIME_TYPE,
+  PLAIN_TEXT_EXTENSIONS,
+  PLAIN_TEXT_MIME_TYPE,
   TNEF_MIME_ALIASES,
   TNEF_MIME_TYPE,
 } from "./mime-types";
@@ -268,16 +272,16 @@ const DOCUMENT_FORMATS: readonly RecognisedDocumentFormat[] = [
   {
     kind: "markdown",
     label: "MD",
-    mimeTypes: ["text/markdown"],
-    extensions: [".md", ".markdown"],
+    mimeTypes: [MARKDOWN_MIME_TYPE],
+    extensions: MARKDOWN_EXTENSIONS,
   },
 ];
 
 const PLAIN_TEXT: RecognisedDocumentFormat = {
   kind: "text",
   label: "TXT",
-  mimeTypes: ["text/plain"],
-  extensions: [".txt"],
+  mimeTypes: [PLAIN_TEXT_MIME_TYPE],
+  extensions: PLAIN_TEXT_EXTENSIONS,
 };
 
 /**
@@ -361,7 +365,7 @@ export const documentFormat = (
   if (byExtension !== undefined) {
     return formatOf(byExtension);
   }
-  if (media === "text/plain") {
+  if (media === PLAIN_TEXT_MIME_TYPE) {
     return formatOf(PLAIN_TEXT);
   }
   // A type outside the table still names its family: an image/avif picture

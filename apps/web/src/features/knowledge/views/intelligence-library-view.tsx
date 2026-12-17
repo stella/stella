@@ -470,6 +470,8 @@ type IntelligenceLibraryViewProps = {
   integrations: { connected: number } | null;
   /** Each shown kind's read status: its failure and its next batch. */
   statuses: Readonly<Record<LibraryKind, LibraryKindStatus>>;
+  /** Total books in the internal library, once loaded. */
+  booksCount?: number | null | undefined;
 };
 
 const SortDirectionMark = ({ desc }: { desc: boolean }) =>
@@ -486,6 +488,7 @@ const SortDirectionMark = ({ desc }: { desc: boolean }) =>
  * create action.
  */
 export const IntelligenceLibraryView = ({
+  booksCount = null,
   creatableKinds,
   integrations,
   kinds,
@@ -500,6 +503,8 @@ export const IntelligenceLibraryView = ({
 }: IntelligenceLibraryViewProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const booksCountLabel =
+    booksCount === null ? null : format.number(booksCount);
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const search: CollectionSearch = {
     query: toSearchQuery(query),
@@ -555,7 +560,7 @@ export const IntelligenceLibraryView = ({
                 label: (
                   <LibraryTabLabel
                     label={t("internalLibrary.title")}
-                    quietLabel={null}
+                    quietLabel={booksCountLabel}
                   />
                 ),
               },
@@ -664,7 +669,7 @@ export const IntelligenceLibraryView = ({
               >
                 <LibraryTabLabel
                   label={t("internalLibrary.title")}
-                  quietLabel={null}
+                  quietLabel={booksCountLabel}
                 />
               </TabsTab>
             </TabsList>
@@ -707,7 +712,7 @@ export const IntelligenceLibraryView = ({
               <MenuLinkItem render={<Link to="/knowledge/library" />}>
                 <LibraryTabLabel
                   label={t("internalLibrary.title")}
-                  quietLabel={null}
+                  quietLabel={booksCountLabel}
                 />
               </MenuLinkItem>
             </MenuPopup>

@@ -1,0 +1,8 @@
+{
+  "add-column": "Both queue cursor columns are nullable without defaults. Adding them updates only the catalog, with 1s lock and 5s statement timeouts.",
+  "add-constraint": "The signal checks widen the permitted values with NOT VALID, so neither replacement scans signals. The 1s lock and 5s statement timeouts bound the change.",
+  "create-policy": "The citation policies apply to a new empty table. The owner policy on legislation_work_changes changes catalog metadata without scanning the queue, under 1s lock and 5s statement timeouts.",
+  "create-table-references": "The empty citation table references indexed skill and revision identifiers. No child rows need validation and the parent locks are bounded by 1s lock and 5s statement timeouts.",
+  "create-trigger": "The statement trigger is installed on the empty citation table before it is visible to other transactions, under a 1s lock timeout.",
+  "row-level-security": "ENABLE and FORCE apply only to the new empty citation table in its creating transaction, under a 1s lock timeout."
+}

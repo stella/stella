@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/agent-skills/content-hash.ts",
+    "from": "586898a8c23423b50e8c4ede23976152ffe22b1591079cb131d3786a5e7b8b47",
+    "to": "8c1b0e9d097eaf434d8602af04120eab4f3d3e17573052f9b3887e5c25186d0e",
+    "reason": "The skill row lock now selects the timestamp to compare before a resource write. The predicate, lock mode and transaction are unchanged."
+  }
+]

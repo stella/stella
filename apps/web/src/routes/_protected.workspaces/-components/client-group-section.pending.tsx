@@ -33,11 +33,8 @@ const CLIENT_GROUP_CHEVRON_CLASS =
 /** The group's name. */
 export const CLIENT_GROUP_TITLE_CLASS = "text-sm font-semibold";
 
-/** The pill with how many matters the group holds. */
-export const CLIENT_GROUP_COUNT_CLASS = cn(
-  "bg-muted rounded-full px-1.5 py-0.5",
-  "text-muted-foreground text-3xs tabular-nums",
-);
+export const CLIENT_GROUP_COUNT_CLASS =
+  "text-muted-foreground text-xs tabular-nums";
 
 /** Placeholder groups while the matters load. */
 const CLIENT_GROUP_PENDING_KEYS = MATTER_CARD_PENDING_KEYS.slice(0, 2);

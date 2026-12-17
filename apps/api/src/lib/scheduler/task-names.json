@@ -3,6 +3,7 @@
     "actions.sweepCosts",
     "agentClients.backfillStorage",
     "agentSkills.cleanOriginalObjects",
+    "agentSkills.watchLawChanges",
     "audit.purgeSystemRuns",
     "auth.sweepRegistrations",
     "backfill.emitHeartbeat",

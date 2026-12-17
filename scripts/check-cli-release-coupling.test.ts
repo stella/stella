@@ -801,7 +801,7 @@ test("an advancing base does not turn an unchanged PR into a release", () => {
   }
 });
 
-const mergeGroupFixture = (tagged: "release" | "elsewhere") => {
+const mergeGroupFixture = (tagged: "release" | "elsewhere" | "none") => {
   const root = releasedTagFixture(tagged);
   const git = (...args: string[]) => {
     const result = spawnSync("git", args, {
@@ -834,7 +834,7 @@ const mergeGroupFixture = (tagged: "release" | "elsewhere") => {
       cwd: root,
     }).status,
   ).toBe(1);
-  // The full check must report pending changesets without contacting npm.
+  // Keep the fixture offline even if the guard falls through to npm.
   mkdirSync(path.join(root, "packages/cli"), { recursive: true });
   writeFileSync(
     path.join(root, "packages/cli/package.json"),
@@ -899,12 +899,12 @@ test("a pull request queued behind a release is not read as a release", () => {
     );
 
     // Main's tip predates the release, so measured from it the queued entry
-    // looks like the release and meets main's pending CLI changeset.
+    // looks like a version bump without its own final tag.
     const fromMain = runAgainst("fixture-main");
     expect(fromMain.exitCode).not.toBe(0);
     expect(
       `${fromMain.stdout.toString()}${fromMain.stderr.toString()}`,
-    ).toContain("pending changesets name @stll/cli");
+    ).toContain("Cannot verify final tag v0.9.48");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -939,7 +939,27 @@ test("a squash merge group fetches a PR head absent from the checkout", () => {
   }
 });
 
+test("the queue waits for the final tag even with no later CLI changes", () => {
+  const { root, env, git, prHead } = mergeGroupFixture("none");
+  try {
+    git("rm", ".changeset/pending.md");
+    git("commit", "-m", "fixture without a pending CLI change");
+    git("tag", "v0.9.48-rc.1", prHead);
+    const early = runBase(root, env);
+    expect(early.exitCode).toBe(1);
+    expect(early.stderr.toString()).toContain(
+      "Cannot verify final tag v0.9.48",
+    );
+    git("tag", "v0.9.48", prHead);
+    const finalized = runBase(root, env);
+    expect(finalized.exitCode, finalized.stderr.toString()).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 for (const failure of [
+  "head-after-tag",
   "unrelated-tag",
   "malformed-ref",
   "trailing-newline",
@@ -954,6 +974,12 @@ for (const failure of [
     );
     try {
       switch (failure) {
+        case "head-after-tag":
+          git("checkout", "--detach", "refs/tags/v0.9.48");
+          git("commit", "--allow-empty", "-m", "fixture later head");
+          git("push", "origin", "HEAD:refs/pull/123/head");
+          git("checkout", "merge-group");
+          break;
         case "unrelated-tag":
           break;
         case "malformed-ref":
@@ -980,7 +1006,7 @@ for (const failure of [
       const result = runBase(root, env);
       expect(result.exitCode, failure).toBe(1);
       expect(result.stderr.toString(), failure).toContain(
-        "pending changesets name @stll/cli",
+        "Cannot verify final tag v0.9.48",
       );
       expect(result.stdout.toString(), failure).not.toContain("already tagged");
     } finally {

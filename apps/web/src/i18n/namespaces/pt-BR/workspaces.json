@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Atribuídas a mim"
     },
+    "lawChange": {
+      "affected": "Afeta {count, plural, one {# trecho} many {# trechos} other {# trechos}} de “<bdi>{skillName}</bdi>”",
+      "openProposal": "Abrir proposta",
+      "openSkill": "Abrir habilidade",
+      "transitional": "Disposições transitórias"
+    },
     "origin": {
       "manual": "Colega",
       "model": "IA",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Prazos do documento",
       "documentReview": "Revisão por playbook",
+      "lawChange": "Alteração legislativa",
       "manualRequest": "Solicitação",
       "workAttention": "Monitoramento do trabalho"
     },

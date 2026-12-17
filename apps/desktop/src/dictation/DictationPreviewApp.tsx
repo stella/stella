@@ -27,9 +27,10 @@ const PREVIEW_LEVEL_EVENT = "dictation-preview-level";
 /** Mirrors `Stage` in `dictation_preview.rs`, each shown stage with the
  *  line that names it. */
 const STAGE_LABELS = {
-  finishing: "finishing",
-  listening: "listening",
-  locked: "locked",
+  cleaningUp: "transcribe.cleaned.running",
+  finishing: "dictation.preview.finishing",
+  listening: "dictation.preview.listening",
+  locked: "dictation.preview.locked",
 } as const;
 
 type PreviewStage = "hidden" | keyof typeof STAGE_LABELS;
@@ -43,6 +44,14 @@ const CANCEL_PROMPTS = {
 
 type CancelPrompt = keyof typeof CANCEL_PROMPTS;
 
+/** Mirrors `SkipKey` in `dictation_cleanup_skip.rs`. */
+const SKIP_KEYS = {
+  notTaken: "notTaken",
+  taken: "taken",
+} as const;
+
+type SkipKey = keyof typeof SKIP_KEYS;
+
 type PreviewSnapshot = {
   stage: PreviewStage;
   text: string;
@@ -51,6 +60,8 @@ type PreviewSnapshot = {
   finishKey: string | null;
   /** A long dictation's first cancel asks for a second. */
   cancel: CancelPrompt;
+  /** Whether Escape skips the cleanup that runs. */
+  skipKey: SkipKey;
 };
 
 const HIDDEN: PreviewSnapshot = {
@@ -59,6 +70,7 @@ const HIDDEN: PreviewSnapshot = {
   anchor: "top",
   finishKey: null,
   cancel: CANCEL_PROMPTS.hidden,
+  skipKey: SKIP_KEYS.notTaken,
 };
 
 const isPreviewStage = (value: unknown): value is PreviewStage =>
@@ -66,6 +78,9 @@ const isPreviewStage = (value: unknown): value is PreviewStage =>
 
 const isCancelPrompt = (value: unknown): value is CancelPrompt =>
   Object.keys(CANCEL_PROMPTS).includes(String(value));
+
+const isSkipKey = (value: unknown): value is SkipKey =>
+  Object.keys(SKIP_KEYS).includes(String(value));
 
 const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   typeof value === "object" &&
@@ -79,7 +94,9 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   "finishKey" in value &&
   (value.finishKey === null || typeof value.finishKey === "string") &&
   "cancel" in value &&
-  isCancelPrompt(value.cancel);
+  isCancelPrompt(value.cancel) &&
+  "skipKey" in value &&
+  isSkipKey(value.skipKey);
 
 const isPreviewLevel = (value: unknown): value is { loudness: number } =>
   typeof value === "object" &&
@@ -96,6 +113,7 @@ const dotScopePhaseFor = (stage: PreviewStage): DotScopePhase => {
     case "locked":
       return DOT_SCOPE_PHASES.listening;
     case "finishing":
+    case "cleaningUp":
       return DOT_SCOPE_PHASES.finishing;
     default: {
       stage satisfies never;
@@ -104,10 +122,20 @@ const dotScopePhaseFor = (stage: PreviewStage): DotScopePhase => {
   }
 };
 
-const isPreviewVisible = (snapshot: PreviewSnapshot): boolean =>
-  snapshot.cancel === CANCEL_PROMPTS.pressAgain ||
-  (snapshot.stage !== "hidden" &&
-    (snapshot.stage === "locked" || snapshot.text !== ""));
+/** Whether the stage shows before there is any text, as it says what the
+ *  speaker can press or waits for. Mirrors `visible` in `dictation_preview.rs`. */
+const STAGE_SHOWS_WITHOUT_TEXT = {
+  cleaningUp: true,
+  finishing: false,
+  hidden: false,
+  listening: false,
+  locked: true,
+} as const satisfies Record<PreviewStage, boolean>;
+
+const isPreviewVisible = ({ cancel, stage, text }: PreviewSnapshot): boolean =>
+  cancel === CANCEL_PROMPTS.pressAgain ||
+  STAGE_SHOWS_WITHOUT_TEXT[stage] ||
+  (stage !== "hidden" && text !== "");
 
 const acceptsPreviewLevel = (snapshot: PreviewSnapshot): boolean =>
   isPreviewVisible(snapshot) &&
@@ -129,11 +157,13 @@ const reportPreviewFailure = (
 /**
  * The running transcript under the status icon while the speaker holds the
  * dictation key, or while a hands-free dictation runs, with how to finish
- * it. It only shows: the native side keeps the window from taking focus or
- * clicks, places it, and hides it once the dictation ends.
+ * it; then that the text is cleaned up, with how to skip that where Escape is
+ * taken for it. It only shows: the native side keeps the window from taking
+ * focus or clicks, places it, and hides it once the dictation ends.
  */
 const DictationPreviewApp = () => {
   const t = useTranslations("dictation.preview");
+  const tStage = useTranslations();
   const [snapshot, setSnapshot] = useState<PreviewSnapshot>(HIDDEN);
   const loudnessRef = useRef(SILENT_DBFS);
 
@@ -202,53 +232,60 @@ const DictationPreviewApp = () => {
     false,
   );
 
-  const { cancel, finishKey, stage } = snapshot;
+  const { cancel, finishKey, skipKey, stage } = snapshot;
   const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
-  // A locked dictation shows how to finish before any text arrives, and a
-  // cancel to confirm shows even beside a password field.
+  // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"
       data-anchor={snapshot.anchor}
     >
-      {visible ? (
-        <section
-          aria-label={t("label")}
-          aria-live="polite"
-          className="bg-background/95 text-foreground w-full rounded-xl border px-3 py-2 shadow-lg backdrop-blur"
-        >
-          {stage === "hidden" ? null : (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-muted-foreground text-xs font-medium">
-                {t(STAGE_LABELS[stage])}
-              </p>
-              <DotScope
-                className="shrink-0"
-                loudnessRef={loudnessRef}
-                phase={dotScopePhaseFor(stage)}
-              />
-            </div>
-          )}
-          {asksToCancel ? (
-            <p className="text-destructive mt-0.5 text-xs font-medium">
-              {t("cancelAgain")}
-            </p>
-          ) : null}
-          {stage === "locked" && finishKey !== null && !asksToCancel ? (
-            <p className="text-muted-foreground mt-0.5 text-xs">
-              {t("lockedHint", { key: finishKey })}
-            </p>
-          ) : null}
-          <div
-            className="dictation-preview-text mt-1 text-sm leading-snug"
-            data-overflowing={overflowing}
-            ref={setTextBox}
+      {/* Mounted before there is anything to say, so the first stage shown is
+          announced too. */}
+      <div aria-live="polite" className="w-full">
+        {visible ? (
+          <section
+            aria-label={t("label")}
+            className="bg-background/95 text-foreground w-full rounded-xl border px-3 py-2 shadow-lg backdrop-blur"
           >
-            <p>{snapshot.text}</p>
-          </div>
-        </section>
-      ) : null}
+            {stage === "hidden" ? null : (
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-muted-foreground text-xs font-medium">
+                  {tStage(STAGE_LABELS[stage])}
+                </p>
+                <DotScope
+                  className="shrink-0"
+                  loudnessRef={loudnessRef}
+                  phase={dotScopePhaseFor(stage)}
+                />
+              </div>
+            )}
+            {asksToCancel ? (
+              <p className="text-destructive mt-0.5 text-xs font-medium">
+                {t("cancelAgain")}
+              </p>
+            ) : null}
+            {stage === "locked" && finishKey !== null && !asksToCancel ? (
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                {t("lockedHint", { key: finishKey })}
+              </p>
+            ) : null}
+            {stage === "cleaningUp" && skipKey === SKIP_KEYS.taken ? (
+              <p className="text-muted-foreground mt-0.5 text-xs">
+                {t("cleaningUpHint")}
+              </p>
+            ) : null}
+            <div
+              className="dictation-preview-text mt-1 text-sm leading-snug"
+              data-overflowing={overflowing}
+              ref={setTextBox}
+            >
+              <p>{snapshot.text}</p>
+            </div>
+          </section>
+        ) : null}
+      </div>
     </main>
   );
 };

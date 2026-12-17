@@ -33,6 +33,9 @@ export const ENUM_COLUMN_ROLES = {
   account_exports: {
     kind: ATTRIBUTE,
   },
+  agent_skill_citations: {
+    kind: ATTRIBUTE,
+  },
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
@@ -80,6 +83,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_bulk_load_exceptions: {
     kind: ATTRIBUTE,
     line_file: ATTRIBUTE,
+  },
+  case_law_bulk_load_shards: {
+    writes: ATTRIBUTE,
   },
   case_law_citation_doctrine_reviews: {
     doctrinal_treatment: ATTRIBUTE,

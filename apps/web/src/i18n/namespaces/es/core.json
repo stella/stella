@@ -204,9 +204,7 @@
     "empty": "Vacío",
     "emptyScreen": {
       "letUsKnowAt": "Escríbanos a",
-      "needHelp": "¿Necesita ayuda?",
-      "orLetUsKnowAt": "o escríbanos a",
-      "viewDocumentation": "Ver documentación"
+      "needHelp": "¿Necesita ayuda?"
     },
     "enterConfirmationPhrase": "Escriba la frase de confirmación.",
     "enterContactMethod": "Introduzca los datos de contacto.",

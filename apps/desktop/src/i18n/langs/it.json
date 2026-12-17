@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Le citazioni dettate in ceco o slovacco vengono scritte come nella legislazione: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
+      "description": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {
-      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Attraverso stella viene inviato al provider AI della tua organizzazione solo il testo, non l’audio; stella non lo conserva.",
+      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "title": "Pulisci con l’AI"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automatico",
       "automaticDescription": "Usa il modello veloce della tua organizzazione.",
+      "automaticDescriptionPlaced": "Nel cloud usa il modello veloce della tua organizzazione. Se scegli un modello qui, Automatico funziona sempre nel cloud.",
       "chosenDescription": "Se questo modello impiega troppo tempo, il testo viene digitato senza pulizia.",
       "title": "Modello AI",
       "withdrawn": "Il modello che hai scelto non è più disponibile, quindi la pulizia usa Automatico."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
+      "computer": "Il tuo computer",
+      "computerDescription": "Il testo, non l’audio, viene inviato al tuo account Claude tramite Claude Code su questo computer, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto. Se Claude Code non è utilizzabile o impiega troppo tempo, il tutto viene inviato attraverso stella al provider AI della tua organizzazione; stella non lo conserva.",
+      "lastInCloud": "L’ultima pulizia è stata eseguita nel cloud.",
+      "nowInCloud": "Per ora la pulizia viene eseguita nel cloud.",
+      "reason": {
+        "answerRefused": "La risposta di Claude Code non era utilizzabile.",
+        "failed": "Claude Code non ha risposto.",
+        "notConnected": "Claude Code non è installato su questo computer o non ha effettuato l’accesso.",
+        "notOffered": "Claude Code non è disponibile per il tuo account.",
+        "notPermitted": "Il tuo ruolo nell’organizzazione non include l’AI, quindi le dettature vengono inserite così come sono riconosciute.",
+        "notReady": "Claude Code non era pronto in tempo.",
+        "slower": "Il cloud ha risposto per primo.",
+        "usageLimit": "Il tuo piano Claude ha raggiunto il limite di utilizzo."
+      },
+      "title": "Esecuzione su"
     },
     "cleanupStyle": {
       "casual": {
@@ -1097,6 +1117,7 @@
     },
     "preview": {
       "cancelAgain": "Premi di nuovo Esc per scartare questa dettatura.",
+      "cleaningUpHint": "Premi Esc per inserire il testo così come è stato riconosciuto.",
       "finishing": "Completamento…",
       "label": "Ciò che hai detto finora",
       "listening": "In ascolto…",

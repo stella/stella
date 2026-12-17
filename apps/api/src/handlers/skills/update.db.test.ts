@@ -7,6 +7,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   handlerFailure,
   insertTestSkill,
+  skillBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import {
@@ -19,7 +20,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import updateSkill from "./update";
 
 type UpdateContext = Parameters<typeof updateSkill.handler>[0];
-type UpdateBody = UpdateContext["body"];
+type UpdateBody = Omit<UpdateContext["body"], "expectedUpdatedAt">;
 
 // The slug is also the MCP tool name suffix (`skill__<slug>`).
 const SKILL_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
@@ -41,23 +42,31 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const seedSkill = async () => {
+const seedSkill = async (updatedAt?: Date) => {
   const skillId = await insertTestSkill(testDb, {
     organizationId: ids.orgA,
     userId: ids.userAdmin,
     scope: "team",
+    edit: updatedAt ? { updatedAt, updatedBy: ids.userAdmin } : undefined,
   });
   skillIds.push(skillId);
   return skillId;
 };
 
-const update = async (skillId: SafeId<"agentSkill">, body: UpdateBody) =>
+const update = async (
+  skillId: SafeId<"agentSkill">,
+  body: UpdateBody,
+  base?: string,
+) =>
   await updateSkill.handler(
     skillHandlerContext<UpdateContext>({
       testDb,
       organizationId: ids.orgA,
       userId: ids.userAdmin,
-      body,
+      body: {
+        ...body,
+        expectedUpdatedAt: base ?? (await skillBase(testDb, skillId)),
+      },
       params: { skillId },
     }),
   );
@@ -69,6 +78,23 @@ const readSkill = async (skillId: SafeId<"agentSkill">) => {
     .where(eq(agentSkills.id, skillId));
   return row;
 };
+
+test("settings changes pair the new timestamp with the acting member", async () => {
+  const skillId = await seedSkill();
+  const before = await skillBase(testDb, skillId);
+  expect(
+    handlerFailure(await update(skillId, { enabled: false }, before)),
+  ).toBeNull();
+  const [row] = await testDb
+    .select({
+      updatedBy: agentSkills.updatedBy,
+      updatedAt: agentSkills.updatedAt,
+    })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, skillId));
+  expect(row?.updatedBy).toBe(ids.userAdmin);
+  expect(row?.updatedAt.toISOString()).not.toBe(before);
+});
 
 describe("renaming a skill", () => {
   test("derives a valid slug from the new name", async () => {
@@ -106,15 +132,60 @@ describe("renaming a skill", () => {
 });
 
 describe("concurrent skill edits", () => {
-  test("each edit reads the row it writes, so the content hash matches the final row", async () => {
+  test("every database update advances the wire base even when the clock is behind", async () => {
+    // Start ahead of the clock to exercise the one-millisecond floor deterministically.
+    const start = new Date("2099-01-01T00:00:00.000Z");
+    const skillId = await seedSkill(start);
+    const first = await testDb.transaction(async (tx) => {
+      const write = async (enabled: boolean) => {
+        const [row] = await tx
+          .update(agentSkills)
+          .set({ enabled, updatedAt: start })
+          .where(eq(agentSkills.id, skillId))
+          .returning({ updatedAt: agentSkills.updatedAt });
+        if (!row) {
+          throw new TypeError("Expected a skill");
+        }
+        return row.updatedAt;
+      };
+      const one = await write(false);
+      const two = await write(true);
+      expect(one.getTime()).toBe(start.getTime() + 1);
+      expect(two.getTime()).toBe(one.getTime() + 1);
+      return one;
+    });
+    const stale = await update(
+      skillId,
+      { enabled: false },
+      first.toISOString(),
+    );
+    expect(handlerFailure(stale)).toMatchObject({
+      code: 409,
+      refusal: "version_conflict",
+    });
+    expect(await skillBase(testDb, skillId)).toBe("2099-01-01T00:00:00.002Z");
+  });
+
+  test("two writers sharing a base cannot replace each other's instructions", async () => {
     const skillId = await seedSkill();
-
-    const results = await Promise.all([
-      update(skillId, { body: "Concurrently edited instructions." }),
-      update(skillId, { description: "Concurrently edited description." }),
-    ]);
-
-    expect(results.map(handlerFailure)).toEqual([null, null]);
+    const base = await skillBase(testDb, skillId);
+    const first = await update(
+      skillId,
+      { body: "Concurrently edited instructions." },
+      base,
+    );
+    expect(handlerFailure(first)).toBeNull();
+    expect(first).toMatchObject({
+      updatedAt: new Date(await skillBase(testDb, skillId)),
+    });
+    const second = await update(skillId, { body: "Another draft." }, base);
+    expect(handlerFailure(second)).toMatchObject({
+      code: 409,
+      refusal: "version_conflict",
+      message: expect.stringContaining(
+        "Keep a copy of your edits, reload the latest version",
+      ),
+    });
     const [row] = await testDb
       .select({
         body: agentSkills.body,
@@ -129,7 +200,7 @@ describe("concurrent skill edits", () => {
       .from(agentSkills)
       .where(eq(agentSkills.id, skillId));
     expect(row?.body).toBe("Concurrently edited instructions.");
-    expect(row?.description).toBe("Concurrently edited description.");
+
     expect(row?.contentHash).toBe(
       row ? hashSkillPackageContent({ ...row, resources: [] }) : undefined,
     );
@@ -144,7 +215,10 @@ describe("concurrent skill edits", () => {
         organizationId: ids.orgA,
         userId: ids.userA2,
         role: "member",
-        body: { description: "Unauthorised edit." },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          description: "Unauthorised edit.",
+        },
         params: { skillId },
       }),
     );

@@ -6,6 +6,7 @@ import {
   DESKTOP_FEATURE_IDS,
 } from "@stll/api-contract/desktop-feature-access";
 import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+import { roles } from "@stll/permissions";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -14,8 +15,13 @@ import { routes } from "@/api/http/route";
 import type { RouteEntry } from "@/api/http/route";
 import { toSafeId } from "@/api/lib/branded-types";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
+import { isMemberRole } from "@/api/lib/member-roles";
+import type { MemberRole } from "@/api/lib/member-roles";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
-import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  hasMemberPermission,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   claimFixtureDeviceProof,
@@ -28,6 +34,7 @@ import { desktopFeatureAccessRoute } from "./routes";
 
 const ORGANIZATION_ID = "org_test";
 const USER_ID = "user_test";
+const MEMBER_ROLES = Object.keys(roles).filter(isMemberRole);
 const MEMBER_EMAIL = "member@example.test";
 
 type Caller = { email: string; emailVerified: boolean } | null;
@@ -41,12 +48,14 @@ type ReadAsOptions = {
   organizationId?: string;
   /** The member's own enrolments, all in ORGANIZATION_ID. */
   enrolled?: readonly SelfServeFeatureId[];
+  memberRole?: MemberRole;
 };
 
 const readAs = async ({
   caller,
   organizationId = ORGANIZATION_ID,
   enrolled = ["time-billing", "activity-timeline"],
+  memberRole = "member",
 }: ReadAsOptions) => {
   const accountOrganizationId = toSafeId<"organization">(organizationId);
 
@@ -66,7 +75,7 @@ const readAs = async ({
         organizationId: accountOrganizationId,
         userId: toSafeId<"user">(USER_ID),
         keyId: "key_test",
-        memberRole: sessionMemberRole("member"),
+        memberRole: sessionMemberRole(memberRole),
         featureAccessSnapshot: buildFeatureAccessSnapshot({
           organizationId,
           userId: "user_test",
@@ -135,6 +144,7 @@ test("a member enrolled in time billing and the activity timeline sees it enable
       "desktop-dictation-retaining-models": { status: "enabled" },
       "local-agents": { status: "hidden" },
     },
+    aiUse: { status: "permitted" },
   });
 });
 
@@ -150,6 +160,7 @@ test("an enrolled member sees the feature enabled without reading identity again
       "desktop-dictation-retaining-models": { status: "enabled" },
       "local-agents": { status: "hidden" },
     },
+    aiUse: { status: "permitted" },
   });
 });
 
@@ -166,6 +177,7 @@ test("a member enrolled in the activity timeline without time billing sees it hi
       "desktop-dictation-retaining-models": { status: "enabled" },
       "local-agents": { status: "hidden" },
     },
+    aiUse: { status: "permitted" },
   });
 });
 
@@ -193,6 +205,7 @@ test("a granted member who did not turn the activity timeline on sees only dicta
       "desktop-dictation-retaining-models": { status: "enabled" },
       "local-agents": { status: "hidden" },
     },
+    aiUse: { status: "permitted" },
   });
 });
 
@@ -206,6 +219,7 @@ test("an unverified or deleted caller sees every feature hidden", async () => {
         "desktop-dictation-retaining-models": { status: "hidden" },
         "local-agents": { status: "hidden" },
       },
+      aiUse: { status: "permitted" },
     });
   }
 });
@@ -218,4 +232,24 @@ test("the response decides every desktop feature and nothing else", async () => 
   expect(
     isRecord(features) ? Object.keys(features).toSorted() : features,
   ).toEqual([...DESKTOP_FEATURE_IDS].toSorted());
+});
+
+test("the answer says for every role what the AI endpoints check", async () => {
+  const statuses = new Map<MemberRole, unknown>();
+  for (const memberRole of MEMBER_ROLES) {
+    const body: unknown = await readAs({
+      caller: { email: MEMBER_EMAIL, emailVerified: true },
+      memberRole,
+    });
+    statuses.set(memberRole, isRecord(body) ? body["aiUse"] : undefined);
+    expect(statuses.get(memberRole)).toEqual({
+      status: hasMemberPermission(sessionMemberRole(memberRole), {
+        chat: ["create"],
+      })
+        ? "permitted"
+        : "withheld",
+    });
+  }
+  expect(statuses.get("member")).toEqual({ status: "permitted" });
+  expect(statuses.get("external")).toEqual({ status: "withheld" });
 });

@@ -13,7 +13,9 @@ import {
   decisionSourceRedistributionFor,
   redistributableCaseLawSourceFor,
 } from "@/api/lib/case-law/redistribution-sql";
+import { lockCaseLawDecisionWalkPage } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   logSchedulerBackfillStatus,
   SCHEDULER_BACKFILL_IDS,
@@ -203,47 +205,69 @@ const walkBatch = async (
   // A policy change during the walk needs no restart: the trigger derives
   // each rewritten row from the policy current at that moment, and the walk
   // settles only the epoch it began at, so a newer one is walked again.
-  const page = v.parse(
-    v.object({
-      walked: v.number(),
-      last: v.nullable(v.string()),
-      rewritten: v.number(),
-    }),
-    executedRows(
-      await tx.execute(sql`
-        WITH page AS (
-          SELECT id
-          FROM case_law_decisions
-          WHERE source_id = ${walk.sourceId}::uuid
-            AND id > ${walk.after ?? NIL_UUID}::uuid
-          ORDER BY id
-          LIMIT ${size}
-        ),
-        policy AS (
-          SELECT ${decisionSourceRedistributionFor(sql.raw("source.descriptor"))} AS value
-          FROM case_law_sources AS source
-          WHERE source.id = ${walk.sourceId}::uuid
-        ),
-        rewritten AS (
-          UPDATE case_law_decisions AS decision
-          SET source_redistribution = policy.value
-          FROM page, policy
-          WHERE decision.id = page.id
-            AND decision.source_redistribution IS DISTINCT FROM policy.value
-          RETURNING 1
-        )
-        SELECT
-          (SELECT count(*) FROM page)::integer AS walked,
-          (SELECT id::text FROM page ORDER BY id DESC LIMIT 1) AS last,
-          (SELECT count(*) FROM rewritten)::integer AS rewritten
+  const policy = sql`(
+    SELECT ${decisionSourceRedistributionFor(sql.raw("source.descriptor"))}
+    FROM case_law_sources AS source
+    WHERE source.id = ${walk.sourceId}::uuid
+  )`;
+  const page = v
+    .parse(
+      v.array(v.object({ id: v.string(), differs: v.boolean() })),
+      executedRows(
+        await tx.execute(sql`
+        SELECT decision.id::text AS id,
+               decision.source_redistribution IS DISTINCT FROM ${policy} AS differs
+        FROM case_law_decisions AS decision
+        WHERE decision.source_id = ${walk.sourceId}::uuid
+          AND decision.id > ${walk.after ?? NIL_UUID}::uuid
+        ORDER BY decision.id
+        LIMIT ${size}
       `),
-    ).at(0),
-  );
-  if (page.walked === size && page.last !== null) {
+      ),
+    )
+    .map(({ id, differs }) => ({
+      id: brandPersistedCaseLawDecisionId(id),
+      differs,
+    }));
+  const locked = await lockCaseLawDecisionWalkPage({
+    tx,
+    page,
+    writes: ({ differs }) => differs,
+  });
+  // Another writer holds the first row to rewrite: the next run looks again.
+  if (locked.type === "held") {
     return {
-      walk: { ...walk, after: page.last },
+      walk,
+      phase: "waiting",
+      rewrittenDecisions: 0,
+      withdrawnDeclarations: 0,
+      withdrawnIdentifiers: 0,
+      reopenedCitations: 0,
+      queuedHosts: 0,
+    };
+  }
+  const walked = locked.rows;
+  const last = walked.at(-1);
+  const differing = walked.filter(({ differs }) => differs).map(({ id }) => id);
+  const rewritten =
+    differing.length === 0
+      ? 0
+      : executedRows(
+          await tx.execute(sql`
+            UPDATE case_law_decisions AS decision
+            SET source_redistribution = policy.value
+            FROM (SELECT ${policy} AS value) AS policy
+            WHERE decision.id = ANY(string_to_array(${differing.join(",")}, ',')::uuid[])
+              AND decision.source_redistribution IS DISTINCT FROM policy.value
+            RETURNING decision.id
+          `),
+        ).length;
+  const endsSource = page.length < size && walked.length === page.length;
+  if (!endsSource && last !== undefined) {
+    return {
+      walk: { ...walk, after: last.id },
       phase: "walked",
-      rewrittenDecisions: page.rewritten,
+      rewrittenDecisions: rewritten,
       withdrawnDeclarations: 0,
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
@@ -253,7 +277,7 @@ const walkBatch = async (
   return {
     walk: { ...walk, after: null, stage: "declarations" },
     phase: "walked",
-    rewrittenDecisions: page.rewritten,
+    rewrittenDecisions: rewritten,
     withdrawnDeclarations: 0,
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,

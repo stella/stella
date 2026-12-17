@@ -1,5 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 
+import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { caseLawDecisionIdentifiers } from "@/api/db/schema";
@@ -33,6 +34,9 @@ const knownIndependentClaims = sql`CASE
     AND ${caseLawDecisionIdentifiers.independentClaims} = ARRAY[${DECISION_IDENTIFIER_CLAIM.UNVERIFIED}]::varchar[]
   THEN ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}]::varchar[]
   ELSE ${caseLawDecisionIdentifiers.independentClaims} END`;
+
+/** Rows per insert: one statement binds at most 65,535 parameters. */
+const IDENTIFIER_INSERT_BATCH = 2000;
 
 type RefreshHostIdentifierOptions = {
   decisionId: SafeId<"caseLawDecision">;
@@ -81,54 +85,67 @@ export const reconcileHostIdentifierClaimsTx = async (
     );
 };
 
-/** Replace only the host's independent claim, preserving aliases and publisher posts. */
+/** Replace one decision's host claims ({@link refreshIdentifiersOfHostsTx}). */
 export const refreshHostDecisionIdentifiersTx = async (
   tx: IdentifierWriteTransaction,
-  { decisionId, identifiers }: RefreshHostIdentifierOptions,
+  host: RefreshHostIdentifierOptions,
 ): Promise<void> => {
+  await refreshIdentifiersOfHostsTx(tx, [host]);
+};
+
+/**
+ * Replace only each host's independent claim, preserving aliases and publisher
+ * posts: the same three statements for one decision or a chunk of them.
+ */
+export const refreshIdentifiersOfHostsTx = async (
+  tx: IdentifierWriteTransaction,
+  hosts: readonly RefreshHostIdentifierOptions[],
+): Promise<void> => {
+  if (hosts.length === 0) {
+    return;
+  }
   const hostClaim = DECISION_IDENTIFIER_CLAIM.HOST;
+  const decisionIds = hosts.map(({ decisionId }) => decisionId);
+  const claimed = hosts.flatMap(({ decisionId, identifiers }) =>
+    identifiers.map((identifier) => ({ decisionId, ...identifier })),
+  );
   await reconcileHostIdentifierClaimsTx(tx, {
-    decisionIds: [decisionId],
-    identifiers: identifiers.map((identifier) => ({
-      decisionId,
-      ...identifier,
-    })),
+    decisionIds,
+    identifiers: claimed,
   });
   // audit: skip — remove only identifiers that have no independent or attached owner
   await tx
     .delete(caseLawDecisionIdentifiers)
     .where(
       and(
-        eq(caseLawDecisionIdentifiers.decisionId, decisionId),
+        inArray(caseLawDecisionIdentifiers.decisionId, decisionIds),
         sql`cardinality(${caseLawDecisionIdentifiers.independentClaims}) = 0`,
         sql`NOT ${hasAttachmentClaim}`,
       ),
     );
-  if (identifiers.length === 0) {
-    return;
-  }
   const spelling = replayWrite(caseLawDecisionIdentifiers, {
     value: sql`excluded.value`,
   });
-  // audit: skip — canonical public decision identifier ownership
-  await tx
-    .insert(caseLawDecisionIdentifiers)
-    .values(
-      identifiers.map((identifier) => ({
-        decisionId,
-        ...identifier,
-        independentClaims: [hostClaim],
-      })),
-    )
-    .onConflictDoUpdate({
-      target: [
-        caseLawDecisionIdentifiers.decisionId,
-        caseLawDecisionIdentifiers.type,
-        caseLawDecisionIdentifiers.normalizedValue,
-      ],
-      set: spelling.set,
-      setWhere: spelling.setWhere,
-    });
+  for (const batch of chunkItems(claimed, IDENTIFIER_INSERT_BATCH)) {
+    // audit: skip — canonical public decision identifier ownership
+    await tx
+      .insert(caseLawDecisionIdentifiers)
+      .values(
+        batch.map((identifier) => ({
+          ...identifier,
+          independentClaims: [hostClaim],
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [
+          caseLawDecisionIdentifiers.decisionId,
+          caseLawDecisionIdentifiers.type,
+          caseLawDecisionIdentifiers.normalizedValue,
+        ],
+        set: spelling.set,
+        setWhere: spelling.setWhere,
+      });
+  }
 };
 
 type DeclareDecisionIdentifierOptions = RefreshHostIdentifierOptions & {

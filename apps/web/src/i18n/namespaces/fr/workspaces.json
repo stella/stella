@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Qui me sont attribuées"
     },
+    "lawChange": {
+      "affected": "Concerne {count, plural, one {# passage} many {# passages} other {# passages}} de « <bdi>{skillName}</bdi> »",
+      "openProposal": "Ouvrir la proposition",
+      "openSkill": "Ouvrir la compétence",
+      "transitional": "Dispositions transitoires"
+    },
     "origin": {
       "manual": "Collègue",
       "model": "IA",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Échéances du document",
       "documentReview": "Revue selon le playbook",
+      "lawChange": "Modification législative",
       "manualRequest": "Demande",
       "workAttention": "Suivi du travail"
     },

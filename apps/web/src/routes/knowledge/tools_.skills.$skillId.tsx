@@ -2,6 +2,10 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 
 import { classifyToolEntry } from "@/lib/knowledge/tool-entry";
 import { pageTitle } from "@/lib/page-title";
+import {
+  optionalUuidSearchSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 import { routePresentation } from "@/routes/-route-presentation";
 import { turnAwaySignedOutVisitor } from "@/routes/knowledge/-knowledge-member-route";
 import { ToolSkillPage } from "@/routes/knowledge/-member/tool-skill.page";
@@ -11,6 +15,7 @@ import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
 /** An organization's own skill, by its id. Without an account there is
  *  nothing here, and nothing is asked for. */
 export const Route = createFileRoute("/knowledge/tools_/skills/$skillId")({
+  validateSearch: routeSearchSchema({ proposalId: optionalUuidSearchSchema }),
   staticData: {
     presentation: routePresentation(
       { type: "knowledge-detail", detail: "skill" },

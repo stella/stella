@@ -67,6 +67,7 @@ mod dictation_audio;
 mod dictation_cancel_confirm;
 mod dictation_citations;
 mod dictation_cleanup;
+mod dictation_cleanup_skip;
 mod dictation_cloud;
 mod dictation_context;
 mod dictation_continuation;
@@ -86,6 +87,7 @@ mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;
+mod dictation_local_cleanup;
 mod dictation_media;
 mod dictation_microphone;
 mod dictation_model_download;
@@ -400,6 +402,7 @@ pub fn run() {
         feature_access::start(
           handle.clone(),
           Arc::new(activity_capture::decision_installed),
+          Arc::new(dictation_local_cleanup::ai_use_changed),
           Arc::new(move |app, feature, enabled| match feature {
             feature_gate::DesktopFeature::ActivityTimeline => {
               activity::apply_feature_gate(app, enabled);
@@ -430,6 +433,10 @@ pub fn run() {
               chatgpt_auth_commands::apply_feature_gate(app, enabled);
               desktop_runner::apply_feature_gate(app, enabled);
               claude_code_auth_commands::apply_feature_gate(app, enabled);
+              if !enabled {
+                dictation_local_cleanup::cool(app);
+              }
+              dictation::publish(app);
             }
           }),
         );
@@ -613,6 +620,7 @@ pub fn run() {
 
       presence::start(handle.clone());
       desktop_runner::watch_state(&handle);
+      dictation_local_cleanup::watch_wakes(&handle);
       keep_awake::watch_power_source();
 
       // Check for updates in the background after launch settles.

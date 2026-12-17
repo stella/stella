@@ -276,6 +276,13 @@
       "de",
       "fr"
     ],
+    "dictation.cleanupPlace.cloud": [
+      "cs",
+      "de",
+      "fr",
+      "it",
+      "sk"
+    ],
     "dictation.cleanupStyle.notes.title": [
       "fr"
     ],

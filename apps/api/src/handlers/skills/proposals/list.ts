@@ -57,6 +57,8 @@ const listSkillProposals = createSafeRootHandler(
           .select({
             id: agentSkillProposals.id,
             baseRevisionId: agentSkillProposals.baseRevisionId,
+            publishAt: agentSkillProposals.publishAt,
+            lawSignalId: agentSkillProposals.lawSignalId,
             summary: agentSkillProposals.summary,
             status: agentSkillProposals.status,
             authorId: agentSkillProposals.authorId,
@@ -85,6 +87,8 @@ const listSkillProposals = createSafeRootHandler(
         return rows.map((row) => ({
           id: row.id,
           baseRevisionId: row.baseRevisionId,
+          lawSignalId: row.lawSignalId,
+          publishAt: row.publishAt,
           baseIsCurrent: row.baseRevisionId === latestRevision.id,
           summary: row.summary,
           status: row.status,
