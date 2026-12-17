@@ -337,6 +337,12 @@ describe("SharePoint browse refusals", () => {
         retryAfterMs: undefined,
       }),
     ).toEqual({ type: "reconnect-required" });
+    expect(
+      sharepointBrowseRefusal({
+        code: SHAREPOINT_REFUSAL_CODE.accountRefused,
+        retryAfterMs: undefined,
+      }),
+    ).toEqual({ type: "account-refused" });
   });
 
   test("throttling rounds the advised wait up to whole seconds", () => {

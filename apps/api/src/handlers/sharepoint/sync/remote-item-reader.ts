@@ -144,6 +144,7 @@ export const readRemoteItemsOneByOne: RemoteItemReader = async ({
     }
     switch (code) {
       case SHAREPOINT_GRAPH_REFUSAL_CODE.reconnectRequired:
+      case SHAREPOINT_GRAPH_REFUSAL_CODE.accountRefused:
         return Result.err(read.error);
       case SHAREPOINT_GRAPH_REFUSAL_CODE.throttled:
         return Result.ok({

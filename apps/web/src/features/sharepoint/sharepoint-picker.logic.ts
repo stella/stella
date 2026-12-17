@@ -318,6 +318,7 @@ export const summarizeSharepointImport = (
 export type SharepointBrowseRefusal =
   | { type: "not-connected" }
   | { type: "reconnect-required" }
+  | { type: "account-refused" }
   | { type: "throttled"; retryAfterSeconds: number | null }
   | { type: "other" };
 
@@ -337,6 +338,8 @@ export const sharepointBrowseRefusal = ({
       return { type: "not-connected" };
     case SHAREPOINT_REFUSAL_CODE.reconnectRequired:
       return { type: "reconnect-required" };
+    case SHAREPOINT_REFUSAL_CODE.accountRefused:
+      return { type: "account-refused" };
     case SHAREPOINT_REFUSAL_CODE.throttled:
       return {
         type: "throttled",

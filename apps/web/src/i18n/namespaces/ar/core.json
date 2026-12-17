@@ -627,6 +627,7 @@
       "sellerLogoUploadUnavailable": "انتهت صلاحية رفع الشعار أو لم يصل كاملًا. ارفع الشعار مرة أخرى.",
       "sharepointAccessDenied": "رفضت Microsoft منح الوصول إلى هذا الموقع أو المكتبة أو الملف.",
       "sharepointAccessWarningUnconfirmed": "أكّد من سيتمكن من قراءة هذه الملفات، ثم حاول مرة أخرى.",
+      "sharepointAccountRefused": "لا يقبل SharePoint حساب Microsoft هذا. استشر مسؤول Microsoft 365.",
       "sharepointAlreadyLinked": "هذا المستند مرتبط بالفعل بملف في SharePoint أو OneDrive.",
       "sharepointConflictAwaitingPull": "نسخة SharePoint ليست في هذا المستند بعد. احفظ في SharePoint مرة أخرى بعد إغلاق الملف، أو انتظر التحديث التالي.",
       "sharepointConflictNotComparable": "يمكن مقارنة مستندات Word (DOCX) فقط. احتفظ بالنسختين، أو احتفظ بنسخة SharePoint.",

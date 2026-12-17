@@ -627,6 +627,7 @@
       "sellerLogoUploadUnavailable": "Il caricamento del logo è scaduto o non è arrivato integro. Carica di nuovo il logo.",
       "sharepointAccessDenied": "Microsoft ha negato l’accesso a questo sito, a questa raccolta o a questo file.",
       "sharepointAccessWarningUnconfirmed": "Conferma chi potrà leggere questi file, quindi riprova.",
+      "sharepointAccountRefused": "SharePoint non accetta questo account Microsoft. Contatta l’amministratore di Microsoft 365.",
       "sharepointAlreadyLinked": "Questo documento è già collegato a un file SharePoint o OneDrive.",
       "sharepointConflictAwaitingPull": "La versione di SharePoint non è ancora in questo documento. Salva di nuovo su SharePoint quando il file è chiuso, oppure attendi il prossimo aggiornamento.",
       "sharepointConflictNotComparable": "Si possono confrontare solo documenti Word (DOCX). Mantieni entrambe le versioni oppure mantieni la versione di SharePoint.",
