@@ -3928,6 +3928,80 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(filtered).toMatchObject({ decisionId: DECISION_ID, language: "pl" });
   });
 
+  test("search_case_law reads no decision as a version its own group does not list", async () => {
+    // One docket key holds two Czech decisions and a work in English and
+    // German. The Czech decisions are judgments of their own, even when a
+    // reader hands them the key's versions.
+    const FIRST_CZECH = "019dce0c-e98c-7000-a129-07b2b5486981";
+    const SECOND_CZECH = "019dce0c-e98c-7000-a129-07b2b5486982";
+    const ENGLISH = "019dce0c-e98c-7000-a129-07b2b5486983";
+    const GERMAN = "019dce0c-e98c-7000-a129-07b2b5486984";
+    const version = (language: string, id: string) => ({
+      caseNumber: "1 Cdo 1/2024",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      country: "CZE",
+      court: "Nejvyšší soud",
+      decisionDate: "2024-02-01",
+      id,
+      language,
+      slug: `docket-${language}`,
+    });
+    const keyVersions = [version("de", GERMAN), version("en", ENGLISH)];
+    searchDecisionsHandlerMock.mockImplementation(
+      async ({ body: { query } }: { body: { query: string } }) => ({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        facets: null,
+        hits: [
+          {
+            ...createCaseLawHit(
+              query === "first" ? FIRST_CZECH : SECOND_CZECH,
+              query,
+            ),
+            language: "cs",
+            languageAlternates: keyVersions,
+          },
+        ],
+        nextCursor: null,
+        total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 1),
+        queryUsed: query,
+        warnings: [],
+      }),
+    );
+    const payload = v.parse(
+      v.object({
+        results: v.array(
+          v.object({
+            decisionId: v.string(),
+            language: v.string(),
+            matchedQueries: v.array(v.number()),
+          }),
+        ),
+      }),
+      parseToolPayload(
+        await handleMcpToolCall({
+          args: {
+            country: "CZE",
+            queries: ["first", "second"],
+            preferred_language: "en",
+          },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      ),
+    );
+
+    expect(
+      payload.results.map(({ decisionId, language, matchedQueries }) => [
+        decisionId,
+        language,
+        matchedQueries,
+      ]),
+    ).toEqual([
+      [FIRST_CZECH, "cs", [0]],
+      [SECOND_CZECH, "cs", [1]],
+    ]);
+  });
+
   test("search_case_law carries a publisher link only through the link rule", async () => {
     const hitWith = (sourceUrl: string | null) => ({
       ...createCaseLawHit(DECISION_ID, "holding"),

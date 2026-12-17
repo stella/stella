@@ -794,9 +794,10 @@ export const listDecisionsHandler = async (
         courtTier: presentation.courtTier,
         country: decision.country,
         language: decision.language,
-        languageAlternates: alternatesByGroupKey.alternatesFor(
-          decision.languageGroupKey,
-        ),
+        languageAlternates: alternatesByGroupKey.alternatesFor({
+          id: decision.id,
+          languageGroupKey: decision.languageGroupKey,
+        }),
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
         decisionTypeKind: classifiedDecisionTypeKind(

@@ -25,11 +25,10 @@ import {
   FACET_COUNT_TYPE,
   isRepeatableSearchOutcome,
   orderCaseLawHits,
-  phaseCompletionWithoutCursor,
+  phaseCompletionOf,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
@@ -1598,7 +1597,10 @@ const presentPostgresSearchPage = async ({
       courtTier: presentation.courtTier,
       country: String(row["country"]),
       language: String(row["language"]),
-      languageAlternates: alternatesByGroupKey.alternatesFor(languageGroupKey),
+      languageAlternates: alternatesByGroupKey.alternatesFor({
+        id: String(row["decision_id"]),
+        languageGroupKey,
+      }),
       decisionDate: rawDecisionDate(row["decision_date"]),
       decisionType: toNullableString(row["decision_type"]),
       decisionTypeKind: classifiedDecisionTypeKind(
@@ -1920,16 +1922,15 @@ export const searchPostgresDecisions = async (
       total,
       nextCursor,
       // The partial statement pages no further than its first page, so a
-      // partial page with rows past it stopped short of its results.
+      // partial page with rows past it left partial matches unread.
       phases: {
         scan: SEARCH_PAGINATION_COMPLETE,
         partialMatches: relaxed
-          ? {
-              state: "finished",
-              outcome: hasMore
-                ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-                : SEARCH_PAGINATION_COMPLETE,
-            }
+          ? phaseCompletionOf({
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              nextCursor: null,
+              unshown: hitsResult.length - resultRows.length,
+            })
           : SEARCH_PHASE_NOT_DUE,
       },
       pageReach: SEARCH_PAGE_REACH.REACHED,
@@ -3757,9 +3758,10 @@ export const decisionHitsPage = ({
         courtTier: presentation.courtTier,
         country: row.country,
         language: row.language,
-        languageAlternates: alternatesByGroupKey.alternatesFor(
-          row.languageGroupKey,
-        ),
+        languageAlternates: alternatesByGroupKey.alternatesFor({
+          id: row.id,
+          languageGroupKey: row.languageGroupKey,
+        }),
         decisionDate: row.decisionDate,
         decisionType: row.decisionType,
         decisionTypeKind: classifiedDecisionTypeKind(
@@ -4486,8 +4488,9 @@ const topUpSignal = (
   signal === undefined ? stepSignal : AbortSignal.any([signal, stepSignal]);
 
 /**
- * The top-up's hits and how it ended. One that did not finish adds no hits and
- * is reported, and its state goes back to the caller, so a page short of its
+ * The top-up's hits and how it ended. One that could not run adds no hits and
+ * is reported; one that ran shows what fit and says whether it read every
+ * partial match. Either state goes back to the caller, so a page short of its
  * partial matches does not read as a complete one.
  */
 const settledRelaxedTopUp = <
@@ -4501,15 +4504,9 @@ const settledRelaxedTopUp = <
   }
   switch (outcome.type) {
     case "read":
-      // Its own scan's stop is the phase's: finished is not complete, and a
-      // read that showed nothing before its cursor did not finish.
-      if (outcome.value.completion.state === "skipped") {
-        reportCaseLawIncompleteAnswer({
-          surface: "search",
-          reason: "relaxed_top_up_skipped",
-          count: 1,
-        });
-      }
+      // Its own read's end is the phase's: finished is not complete, and a
+      // read that left matches unread did not finish. The page's outcome
+      // says so; nothing failed, so nothing is reported.
       return { value: outcome.value, completion: outcome.value.completion };
     case "degraded":
       // Its budget ran out, as a bounded optional step may: an incomplete
@@ -6085,10 +6082,14 @@ const answerCorpusIndexSearch = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop, its cursor dropped: a page cut at its
-      // exclusion budget, or one that read empty, is not the end of the
-      // partial matches.
-      completion: phaseCompletionWithoutCursor(relaxedPage.paginationOutcome),
+      // The relaxed scan's own stop, with what it would read next and the
+      // matches the free slots could not hold: either is partial matches
+      // left unread.
+      completion: phaseCompletionOf({
+        paginationOutcome: relaxedPage.paginationOutcome,
+        nextCursor: relaxedPage.nextCursor,
+        unshown: relaxedPage.pageRanked.length - ranked.length,
+      }),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page

@@ -40,6 +40,7 @@ import {
   listOutgoingDecisionCitations,
 } from "@/api/lib/case-law/decision-citations";
 import { readDecisionWork } from "@/api/lib/case-law/decision-work";
+import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -625,5 +626,55 @@ describe("decisions that are their work's only version", () => {
     expect(counts.get(DOCKET.first)?.count).toBe(1);
     expect(counts.get(DOCKET.second)?.count).toBe(2);
     expect(counts.get(DOCKET.english)?.count).toBe(0);
+  });
+});
+
+describe("the language versions a page offers", () => {
+  test("are each decision's own work, for every decision of the fixture", async () => {
+    const rows = await db
+      .select({
+        id: caseLawDecisions.id,
+        languageGroupKey: caseLawDecisions.languageGroupKey,
+      })
+      .from(caseLawDecisions);
+    const alternates = await readPublicDecisionLanguageAlternatesByGroup({
+      caseLawDb,
+      languageGroupKeys: [
+        ...new Set(
+          rows.flatMap(({ languageGroupKey }) =>
+            languageGroupKey === null ? [] : [languageGroupKey],
+          ),
+        ),
+      ],
+    });
+    // The docket's two Czech decisions and its English row are three works,
+    // so none offers another as its version.
+    expect(rows.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(Object.values(DOCKET)),
+    );
+    // A judgment held in two languages offers both.
+    expect(
+      alternates
+        .alternatesFor({
+          id: TWO_VERSION_CITER.cs,
+          languageGroupKey: TWO_VERSION_CITER_GROUP,
+        })
+        .map((alternate) => alternate.id),
+    ).toEqual([TWO_VERSION_CITER.cs, TWO_VERSION_CITER.de]);
+    for (const { id, languageGroupKey } of rows) {
+      const work = await withSubject(
+        id,
+        async (subject) => await readDecisionWork(subject.tx, id),
+      );
+      const offered = alternates
+        .alternatesFor({ id, languageGroupKey })
+        .map((alternate) => alternate.id);
+      expect([id, offered.toSorted()]).toEqual([
+        id,
+        work.manifestationIds.length < 2
+          ? []
+          : [...work.manifestationIds].toSorted(),
+      ]);
+    }
   });
 });

@@ -68,9 +68,10 @@ export const readPublicDecisionSummaries = async ({
     court: row.court,
     country: row.country,
     language: row.language,
-    languageAlternates: alternatesByGroupKey.alternatesFor(
-      row.languageGroupKey,
-    ),
+    languageAlternates: alternatesByGroupKey.alternatesFor({
+      id: row.id,
+      languageGroupKey: row.languageGroupKey,
+    }),
     decisionDate: row.decisionDate,
     decisionType: row.decisionType,
     sourceUrl: row.sourceUrl,

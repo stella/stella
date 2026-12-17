@@ -90,6 +90,7 @@ import {
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import {
+  caseLawJudgmentOf,
   hitInReadingLanguage,
   mcpCaseLawReadingLanguages,
 } from "@/api/mcp/case-law-reading-languages";
@@ -168,43 +169,6 @@ const matchGroup = (match: DecisionSearchMatch): number =>
   match === "all_terms" ? 0 : 1;
 
 /**
- * A hit's language group as the versions read for the group's key name it
- * (`languageAlternates`, one version per language, the same list on every
- * hit of the group), and whether that list names the hit itself.
- */
-const versionsOf = (hit: CaseLawSearchHit) => {
-  const ids = hit.languageAlternates.map(({ id }) => id);
-  const [first] = ids.toSorted();
-  return first === undefined
-    ? null
-    : { group: `language:${first}`, listed: ids.includes(hit.decisionId) };
-};
-
-/**
- * The judgment each hit on the pages is a version of, as the search folds
- * versions: by language group, where the group is unambiguous. A hit its
- * group's versions do not name shares a language with one they do: two
- * decisions in one language are not versions of one judgment, so every hit
- * of such a group, and every decision with no versions, is its own.
- */
-const judgmentsOf = (
-  pagesByQuery: readonly (readonly CaseLawSearchHit[])[],
-): ((hit: CaseLawSearchHit) => string) => {
-  const ambiguous = new Set(
-    pagesByQuery.flat().flatMap((hit) => {
-      const versions = versionsOf(hit);
-      return versions === null || versions.listed ? [] : [versions.group];
-    }),
-  );
-  return (hit) => {
-    const versions = versionsOf(hit);
-    return versions === null || ambiguous.has(versions.group)
-      ? `decision:${hit.decisionId}`
-      : versions.group;
-  };
-};
-
-/**
  * Merge one page per query into one page of distinct judgments: two
  * phrasings may each show another language version of the same one.
  *
@@ -226,11 +190,10 @@ const judgmentsOf = (
 export const mergeCaseLawSearchHits = (
   pagesByQuery: readonly (readonly CaseLawSearchHit[])[],
 ): readonly MergedCaseLawHit[] => {
-  const judgmentOf = judgmentsOf(pagesByQuery);
   const merged = new Map<string, MergedCaseLawHit>();
   for (const [queryIndex, hits] of pagesByQuery.entries()) {
     for (const [rank, hit] of hits.entries()) {
-      const judgment = judgmentOf(hit);
+      const judgment = caseLawJudgmentOf(hit).key;
       const seen = merged.get(judgment);
       if (seen === undefined) {
         merged.set(judgment, {

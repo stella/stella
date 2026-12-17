@@ -10,7 +10,7 @@ import {
   isMomentarySearchStop,
   isRepeatableSearchOutcome,
   mergedScanOutcome,
-  phaseCompletionWithoutCursor,
+  phaseCompletionOf,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
@@ -68,13 +68,49 @@ true satisfies SearchPaginationOutcome extends (typeof SCAN_STOPS)[number]
  * Every way the partial-match phase can end, its own stops included: what
  * each scan stop is once the phase's cursor is dropped.
  */
+/** A read that showed every match it found and keeps no cursor. */
+const readTo = (paginationOutcome: (typeof SCAN_STOPS)[number]) =>
+  phaseCompletionOf({ paginationOutcome, nextCursor: null, unshown: 0 });
+
 const PHASE_ENDS: readonly SearchPhaseCompletion[] = [
   SEARCH_PHASE_NOT_DUE,
-  ...SCAN_STOPS.map(phaseCompletionWithoutCursor),
+  ...SCAN_STOPS.map(readTo),
 ];
 
+test("a phase finishes only when its read reached its end and the page showed every match it found", () => {
+  assertProperty(
+    "a later phase that left matches unread never finishes",
+    fc.property(
+      fc.constantFrom(...SCAN_STOPS),
+      fc.option(fc.constant("cursor"), { nil: null }),
+      fc.nat({ max: 3 }),
+      (stop, nextCursor, unshown) => {
+        const completion = phaseCompletionOf({
+          paginationOutcome: stop,
+          nextCursor,
+          unshown,
+        });
+        const leftUnread =
+          nextCursor !== null ||
+          unshown > 0 ||
+          stop === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE;
+        expect(completion.state).toBe(leftUnread ? "skipped" : "finished");
+        // Whatever it left, the page never reads as the whole answer.
+        if (leftUnread) {
+          expect(
+            caseLawPageOutcome({
+              scan: SEARCH_PAGINATION_COMPLETE,
+              partialMatches: completion,
+            }),
+          ).toEqual(SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET);
+        }
+      },
+    ),
+  );
+});
+
 test("a phase that read nothing to show before its cursor, its cursor dropped, did not finish", () => {
-  expect(SCAN_STOPS.map(phaseCompletionWithoutCursor)).toEqual([
+  expect(SCAN_STOPS.map(readTo)).toEqual([
     { state: "finished", outcome: SEARCH_PAGINATION_COMPLETE },
     {
       state: "finished",

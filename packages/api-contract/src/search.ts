@@ -267,8 +267,9 @@ export const SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET = {
 
 /**
  * A case-law first page whose phase for decisions holding only some of the
- * words was due and did not finish. The page holds what the finished phases
- * found, which is not the whole answer: it never ends `complete`. No cursor
+ * words was due and did not read every such decision: it stopped short, or
+ * found more than the page had slots for. The page holds what the phases
+ * showed, which is not the whole answer: it never ends `complete`. No cursor
  * runs that first page again, which would repeat its hits: a search that
  * wants them is a narrower one.
  */
@@ -450,7 +451,7 @@ export type SearchPhaseState = (typeof SEARCH_PHASE_STATES)[number];
 /**
  * How a later phase's read stopped, as the page reports it. The page carries
  * no cursor of the phase's, so `empty_page`, which says only that a cursor
- * reads on, is not among them (`phaseCompletionWithoutCursor`).
+ * reads on, is not among them (`phaseCompletionOf`).
  */
 type SearchPhaseStop = Exclude<
   SearchPaginationOutcome,
@@ -467,15 +468,31 @@ export type SearchPhaseCompletion =
   | { readonly state: "finished"; readonly outcome: SearchPhaseStop }
   | { readonly state: "skipped" };
 
+/** What a later phase's read left behind it. */
+type PhaseRead<Cursor> = {
+  /** How the read stopped. */
+  paginationOutcome: SearchPaginationOutcome;
+  /** Where the read would go on; the page carries none of it. */
+  nextCursor: Cursor | null;
+  /** Matches the read found and the page had no slot for. */
+  unshown: number;
+};
+
 /**
- * A later phase's end, from its read's outcome once the read's cursor is
- * dropped: the one place a read's outcome leaves its cursor behind. A read
- * that found nothing to show before its cursor did not finish; any other
- * stop is the phase's own.
+ * A later phase's end, from its read and what the page showed of it: the one
+ * place a phase's read leaves its cursor and its spare matches behind. A read
+ * that would go on, held matches the page did not show, or found nothing to
+ * show before its cursor did not read every match, so the phase did not
+ * finish; any other stop is the phase's own.
  */
-export const phaseCompletionWithoutCursor = (
-  outcome: SearchPaginationOutcome,
-): SearchPhaseCompletion => {
+export const phaseCompletionOf = <Cursor>({
+  paginationOutcome: outcome,
+  nextCursor,
+  unshown,
+}: PhaseRead<Cursor>): SearchPhaseCompletion => {
+  if (nextCursor !== null || unshown > 0) {
+    return { state: "skipped" };
+  }
   if (outcome.type === SEARCH_PAGINATION_COMPLETE.type) {
     return { state: "finished", outcome };
   }

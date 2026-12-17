@@ -14,6 +14,7 @@ import {
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
+import { hitInReadingLanguage } from "./case-law-reading-languages";
 import {
   type CaseLawPhrasingCursor,
   mergeCaseLawSearchHits,
@@ -26,22 +27,35 @@ type Hit = Parameters<typeof mergeCaseLawSearchHits>[0][number][number];
 type Version = { id: string; language: string };
 
 /**
- * The versions sharing one language-group key, as the alternates read names
- * them: one per language (the smallest id), and none for a group with fewer
- * than two languages. Two decisions in one language under one key are two
- * judgments, and the list names only one of them.
+ * The versions of one work under a language-group key, as `decision-work.ts`
+ * defines it: the rows whose language no other row of the key holds, when
+ * there are two or more. Two decisions in one language under one key are two
+ * judgments, each a work of its own.
  */
-const alternatesOf = (
-  versions: readonly Version[],
-): Hit["languageAlternates"] => {
-  const named = [...Map.groupBy(versions, ({ language }) => language)].map(
-    ([, same]) =>
-      same.toSorted((left, right) => (left.id < right.id ? -1 : 1))[0] ??
-      panic("A language has a version"),
+const workOf = (group: readonly Version[]): readonly Version[] => {
+  const versions = [...Map.groupBy(group, ({ language }) => language)].flatMap(
+    ([, same]) => (same.length === 1 ? same : []),
   );
-  return named.length < 2
-    ? []
-    : named.map(({ id, language }) => ({
+  return versions.length < 2 ? [] : versions;
+};
+
+/**
+ * A hit's alternates: its work's versions when the hit is one of them. A
+ * reader that hands the key's list to every decision of the key (`perKey`)
+ * gives it to a decision the list does not name as well.
+ */
+const alternatesOf = ({
+  version,
+  group,
+  perKey,
+}: {
+  version: Version;
+  group: readonly Version[];
+  perKey: boolean;
+}): Hit["languageAlternates"] => {
+  const work = workOf(group);
+  return perKey || work.some(({ id }) => id === version.id)
+    ? work.map(({ id, language }) => ({
         caseNumber: `case ${id}`,
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "CZE",
@@ -50,56 +64,62 @@ const alternatesOf = (
         id,
         language,
         slug: `slug-${id}`,
-      }));
+      }))
+    : [];
 };
 
 type HitOfOptions = {
   version: Version;
   group: readonly Version[];
   match: DecisionSearchMatch;
+  perKey?: boolean;
 };
 
 const hitOf = ({
-  version: { id: decisionId, language },
+  version,
   group,
   match,
-}: HitOfOptions): Hit => ({
-  caseNumber: `case ${decisionId}`,
-  caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-  citationAuthority: 1,
-  citationCount: 0,
-  country: "CZE",
-  court: "Nejvyšší soud",
-  courtAbbreviation: "NS",
-  courtTier: "supreme",
-  anchorId: null,
-  createdAt: "2024-02-02T00:00:00.000Z",
-  identifiersOmitted: 0,
-  decisionDate: "2024-02-01",
-  decisionId,
-  decisionType: "judgment",
-  decisionTypeKind: "judgment",
-  ecli: null,
-  headline: decisionId,
-  textWithheldReason: null,
-  identifiers: [
-    {
-      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      value: `case ${decisionId}`,
-    },
-  ],
-  language,
-  languageAlternates: alternatesOf(group),
-  headnote: { type: "absent", reason: "not_published" },
-  keywords: null,
-  textAvailability: "available",
-  matchingPassages: 1,
-  match,
-  matchedTerms: [],
-  missingTerms: [],
-  slug: `slug-${decisionId}`,
-  sourceUrl: "https://example.test/decision",
-});
+  perKey = false,
+}: HitOfOptions): Hit => {
+  const { id: decisionId, language } = version;
+  return {
+    caseNumber: `case ${decisionId}`,
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    citationAuthority: 1,
+    citationCount: 0,
+    country: "CZE",
+    court: "Nejvyšší soud",
+    courtAbbreviation: "NS",
+    courtTier: "supreme",
+    anchorId: null,
+    createdAt: "2024-02-02T00:00:00.000Z",
+    identifiersOmitted: 0,
+    decisionDate: "2024-02-01",
+    decisionId,
+    decisionType: "judgment",
+    decisionTypeKind: "judgment",
+    ecli: null,
+    headline: decisionId,
+    textWithheldReason: null,
+    identifiers: [
+      {
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value: `case ${decisionId}`,
+      },
+    ],
+    language,
+    languageAlternates: alternatesOf({ version, group, perKey }),
+    headnote: { type: "absent", reason: "not_published" },
+    keywords: null,
+    textAvailability: "available",
+    matchingPassages: 1,
+    match,
+    matchedTerms: [],
+    missingTerms: [],
+    slug: `slug-${decisionId}`,
+    sourceUrl: "https://example.test/decision",
+  };
+};
 
 /**
  * Decisions under a few language-group keys. A key may hold two decisions in
@@ -108,9 +128,11 @@ const hitOf = ({
  */
 const corpus = fc
   .array(
+    // Up to four rows over three languages: one language twice beside a work
+    // in the other two is reachable.
     fc.array(fc.constantFrom("cs", "sk", "en"), {
       minLength: 1,
-      maxLength: 3,
+      maxLength: 4,
     }),
     { minLength: 1, maxLength: 4 },
   )
@@ -124,25 +146,15 @@ const corpus = fc
   );
 
 /**
- * The judgment a decision on the pages is, by the corpus: a key whose
- * decisions the pages show are each named among its versions is one
- * judgment; under any other key each decision is its own.
+ * The judgment a decision is, by the corpus: its key's work when it is one
+ * of the work's versions, else the decision alone.
  */
-const judgmentsOf = (
-  groups: readonly (readonly Version[])[],
-  shown: ReadonlySet<string>,
-) => {
+const judgmentsOf = (groups: readonly (readonly Version[])[]) => {
   const judgmentByDecision = new Map<string, string>();
   for (const [index, group] of groups.entries()) {
-    const named = new Set(alternatesOf(group).map(({ id }) => id));
-    const oneJudgment = group.every(
-      ({ id }) => named.has(id) || !shown.has(id),
-    );
+    const work = new Set(workOf(group).map(({ id }) => id));
     for (const { id } of group) {
-      judgmentByDecision.set(
-        id,
-        named.size > 0 && oneJudgment ? `group-${index}` : id,
-      );
+      judgmentByDecision.set(id, work.has(id) ? `group-${index}` : id);
     }
   }
   return (decisionId: string) =>
@@ -156,7 +168,10 @@ const judgmentsOf = (
  * judgments, may show another version or another decision of one key, and
  * one may return as a partial match a decision another returns as a full one.
  */
-const phrasingPagesOver = (groups: readonly (readonly Version[])[]) =>
+const phrasingPagesOver = (
+  groups: readonly (readonly Version[])[],
+  perKey: boolean,
+) =>
   fc.array(
     fc
       .uniqueArray(
@@ -175,26 +190,34 @@ const phrasingPagesOver = (groups: readonly (readonly Version[])[]) =>
           const group = groups[index] ?? panic("A pick names a group");
           const version =
             group[pick % group.length] ?? panic("A group has a version");
-          return hitOf({ version, group, match });
+          return hitOf({ version, group, match, perKey });
         }),
       ),
     { minLength: 1, maxLength: 5 },
   );
 
 describe("merging the pages of several phrasings", () => {
-  test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, and never folds two decisions of one language", () => {
+  test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, never folds two decisions of one language, and reads each as one of its own versions", () => {
     assertProperty(
       "merged case-law phrasings keep full matches first and each judgment once",
       fc.property(
         corpus.chain((groups) =>
-          fc.tuple(fc.constant(groups), phrasingPagesOver(groups)),
+          fc
+            .boolean()
+            .chain((perKey) =>
+              fc.tuple(
+                fc.constant(groups),
+                phrasingPagesOver(groups, perKey),
+                fc.option(fc.subarray(["en", "cs", "sk"]), { nil: null }),
+              ),
+            ),
         ),
-        ([groups, pages]) => {
+        ([groups, pages, readingLanguages]) => {
           const merged = mergeCaseLawSearchHits(pages);
           const shown = new Set(
             pages.flatMap((page) => page.map(({ decisionId }) => decisionId)),
           );
-          const judgmentOf = judgmentsOf(groups, shown);
+          const judgmentOf = judgmentsOf(groups);
           const judgments = merged.map(({ hit }) => judgmentOf(hit.decisionId));
 
           expect(new Set(judgments).size).toBe(judgments.length);
@@ -239,6 +262,17 @@ describe("merging the pages of several phrasings", () => {
                 : "some_terms",
             );
             expect(entry.hit.match).toBe(entry.match);
+          }
+          // Read in the caller's languages, each entry stands as a version
+          // of its own judgment, so no two entries become one result.
+          const shownAs = merged.map(
+            ({ hit }) => hitInReadingLanguage(hit, readingLanguages).decisionId,
+          );
+          expect(new Set(shownAs).size).toBe(shownAs.length);
+          for (const [index, { hit }] of merged.entries()) {
+            expect(judgmentOf(shownAs[index] ?? "")).toBe(
+              judgmentOf(hit.decisionId),
+            );
           }
         },
       ),

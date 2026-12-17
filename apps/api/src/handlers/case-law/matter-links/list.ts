@@ -111,9 +111,10 @@ export const listMatterLinksHandler = async ({
             court: row.court,
             country: row.country,
             language: row.language,
-            languageAlternates: alternatesByGroupKey.alternatesFor(
-              row.languageGroupKey,
-            ),
+            languageAlternates: alternatesByGroupKey.alternatesFor({
+              id: row.decisionId,
+              languageGroupKey: row.languageGroupKey,
+            }),
             decisionDate: row.decisionDate,
             decisionType: row.decisionType,
             citationCount: row.citationCount,

@@ -46,12 +46,15 @@ type PublicDecisionLanguageAlternateRow = PublicDecisionLanguageAlternate & {
 /**
  * The versions of a page of decisions, by language group. A decision with one
  * language, or none in the corpus, offers nothing to choose from: that is the
- * domain's empty state, not a missing invariant.
+ * domain's empty state, not a missing invariant. Neither does a decision its
+ * group's versions do not list: it shares its language with another decision
+ * of the group, so it is a judgment of its own (`decision-work.ts`).
  */
 export type PublicDecisionLanguageAlternatesByGroup = {
-  alternatesFor: (
-    languageGroupKey: string | null,
-  ) => readonly PublicDecisionLanguageAlternate[];
+  alternatesFor: (decision: {
+    id: string;
+    languageGroupKey: string | null;
+  }) => readonly PublicDecisionLanguageAlternate[];
 };
 
 const NO_ALTERNATES: readonly PublicDecisionLanguageAlternate[] = [];
@@ -61,9 +64,11 @@ const normalizedLanguageSql = sql<string>`replace(lower(${publishedCaseLawDecisi
 const ROUTE_LANGUAGE_PATTERN = "^[a-z]{2,3}(-[a-z0-9]{2,8})*$";
 
 /**
- * Every redistributable language version in the given groups: one row per
- * route-safe normalized language, at most
- * `caseLawLanguageAlternatesPerGroupMax` per group. Both bounds are applied
+ * Every redistributable language version in the given groups: the rows whose
+ * route-safe normalized language no other row of the group holds, at most
+ * `caseLawLanguageAlternatesPerGroupMax` per group. Two rows of one language
+ * in one group are two decisions (one docket key can hold several), so
+ * neither is a version of the others (`decision-work.ts`). Both bounds are applied
  * per group in the database, so a malformed or over-merged key can neither
  * make this public read unbounded nor starve the other groups on the page.
  */
@@ -86,10 +91,9 @@ export const readPublicDecisionLanguageAlternatesQuery =
           decisionDate: publishedCaseLawDecisions.decisionDate,
           language: publishedCaseLawDecisions.language,
           languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
-          languageRank: sql<number>`row_number() over (
+          languageVersions: sql<number>`count(*) over (
             partition by ${publishedCaseLawDecisions.languageGroupKey}, ${normalizedLanguageSql}
-            order by ${publishedCaseLawDecisions.id}
-          )`.as("language_rank"),
+          )`.as("language_versions"),
         })
         .from(publishedCaseLawDecisions)
         .innerJoin(
@@ -124,7 +128,7 @@ export const readPublicDecisionLanguageAlternatesQuery =
           )`.as("group_rank"),
         })
         .from(versions)
-        .where(eq(versions.languageRank, 1))
+        .where(eq(versions.languageVersions, 1))
         .as("capped");
       return await tx
         .select({
@@ -157,9 +161,9 @@ export const readPublicDecisionLanguageAlternatesQuery =
   );
 
 /**
- * Group the query's rows by language group. The query already yields one
- * version per route-safe language; a group with a single version is not a
- * multilingual decision and offers no alternates.
+ * Group the query's rows by language group. The query already yields only
+ * languages one row of the group holds; a group with a single such version
+ * is not a multilingual decision and offers no alternates.
  */
 const groupPublicDecisionLanguageAlternates = (
   rows: readonly PublicDecisionLanguageAlternateRow[],
@@ -182,12 +186,16 @@ const groupPublicDecisionLanguageAlternates = (
   }
 
   return {
-    alternatesFor: (languageGroupKey) => {
+    alternatesFor: ({ id, languageGroupKey }) => {
       if (languageGroupKey === null) {
         return NO_ALTERNATES;
       }
       const group = groups.get(languageGroupKey);
-      return group === undefined || group.length < 2 ? NO_ALTERNATES : group;
+      return group === undefined ||
+        group.length < 2 ||
+        !group.some((alternate) => alternate.id === id)
+        ? NO_ALTERNATES
+        : group;
     },
   };
 };
@@ -279,7 +287,7 @@ export const readPreferredLanguageVersionIds = async ({
     const version = preferredLanguageVersionId({
       id,
       language,
-      alternates: alternates.alternatesFor(languageGroupKey),
+      alternates: alternates.alternatesFor({ id, languageGroupKey }),
       preferred,
     });
     if (version !== undefined) {
