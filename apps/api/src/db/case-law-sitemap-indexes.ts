@@ -31,7 +31,7 @@ export const SITEMAP_MONTH_INDEX = {
  */
 export const SITEMAP_CONTENT_MONTH_INDEX = {
   name: "case_law_decisions_sitemap_content_month_published_flag_idx",
-  introducedBy: "20261216044550_case_law_sitemap_content_month_index",
+  introducedBy: "20261217111140_case_law_sitemap_content_month_index",
   tableName: "case_law_decisions",
   createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_sitemap_content_month_published_flag_idx" ON public."case_law_decisions" USING btree ("country", "decision_date", "source_id", "content_changed_at", "id", "language_group_key", "language") WHERE "published"`,
   definitionBody:
