@@ -7,6 +7,8 @@ import type { DocxEditorRef } from "@stll/folio-react";
 import { stellaToast } from "@stll/ui/toast";
 
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
+import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
+import type { SharepointPublishSync } from "@/features/sharepoint/sync/use-sharepoint-push-after-publish";
 import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -69,6 +71,12 @@ type UseDocxEditSessionOptions = {
   preservedLoadedBufferRef: RefObject<PreservedLoadedBuffer | null>;
   previewFile: DocxPreviewFile | null;
   propertyId: string;
+  /**
+   * Writes each saved version to the document's SharePoint file, as a
+   * co-editing room's published version is. Required, so an editor cannot
+   * leave a saved version behind.
+   */
+  sharepoint: Pick<SharepointPublishSync, "pushPublishedVersion">;
   workspaceId: string;
 };
 
@@ -87,6 +95,7 @@ export const useDocxEditSession = ({
   preservedLoadedBufferRef,
   previewFile,
   propertyId,
+  sharepoint,
   workspaceId,
 }: UseDocxEditSessionOptions) =>
   useEditSession({
@@ -114,6 +123,9 @@ export const useDocxEditSession = ({
             fieldId: result.fieldId,
           };
         }
+        // The session has ended, so a refused push has no room to leave. The
+        // push outlives the editor, which a save on leaving unmounts.
+        sharepoint.pushPublishedVersion(() => undefined);
         onSaved?.(result.fieldId);
       }
       finalizedBufferRef.current = null;
@@ -123,7 +135,7 @@ export const useDocxEditSession = ({
   });
 
 export type UseDocxSessionFinishOptions = {
-  clearQueuedChangeCheckpoint: () => void;
+  finishAfterCheckpoints: (finish: () => Promise<boolean>) => Promise<boolean>;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
@@ -136,7 +148,10 @@ export type UseDocxSessionFinishOptions = {
     EditSession,
     "cancel" | "finalize" | "isDirty" | "saveCheckpoint"
   >;
-  editorRef: RefObject<DocxEditorRef | null>;
+  editorRef: RefObject<Pick<
+    DocxEditorRef,
+    "save" | "hasPendingChanges"
+  > | null>;
   entityId: string;
   fieldId: string;
   /** Receives the saved bytes until the finalize callback takes them. */
@@ -155,7 +170,7 @@ export type UseDocxSessionFinishOptions = {
  * (a published version for a collaboration room), cancel leaves without one.
  */
 export const useDocxSessionFinish = ({
-  clearQueuedChangeCheckpoint,
+  finishAfterCheckpoints,
   collaboration,
   editSession,
   editorRef,
@@ -231,7 +246,7 @@ export const useDocxSessionFinish = ({
     return true;
   };
 
-  const handleFinalize = async () => {
+  const finalize = async () => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -249,12 +264,8 @@ export const useDocxSessionFinish = ({
     }
 
     if (isCollaborativeEditing) {
-      clearQueuedChangeCheckpoint();
       return await publishCollaborationVersion();
     }
-
-    // Save the final version before finalizing
-    clearQueuedChangeCheckpoint();
 
     const ref = editorRef.current;
     if (
@@ -319,11 +330,10 @@ export const useDocxSessionFinish = ({
     }
     finalizedBufferRef.current = buffer;
     hasSessionChangesRef.current = false;
-    return await finalizeActiveSession();
+    return await holdingSharepointSave(entityId, finalizeActiveSession)();
   };
 
-  const handleCancel = async () => {
-    clearQueuedChangeCheckpoint();
+  const cancel = async () => {
     if (!(await cancelActiveSession())) {
       return false;
     }
@@ -332,5 +342,8 @@ export const useDocxSessionFinish = ({
     return true;
   };
 
-  return { handleCancel, handleFinalize };
+  return {
+    handleCancel: async () => await finishAfterCheckpoints(cancel),
+    handleFinalize: async () => await finishAfterCheckpoints(finalize),
+  };
 };

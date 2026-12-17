@@ -204,9 +204,7 @@
     "empty": "Vazio",
     "emptyScreen": {
       "letUsKnowAt": "Deixe-nos saber em",
-      "needHelp": "Precisa de ajuda?",
-      "orLetUsKnowAt": "ou deixe-nos saber em",
-      "viewDocumentation": "Ver documentação"
+      "needHelp": "Precisa de ajuda?"
     },
     "enterConfirmationPhrase": "Digite a frase de confirmação.",
     "enterContactMethod": "Insira os dados de contato.",

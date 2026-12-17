@@ -210,6 +210,7 @@ describe("skills on a run on the member's computer", () => {
       description: "Active workflow description.",
       displayName: "NDA review",
       editable: true,
+      updatedAt: "2026-03-01T10:00:00.000Z",
       documentedChatReads: [],
       excludedChatTools: [],
       id: toSafeId<"agentSkill">("skill_active"),

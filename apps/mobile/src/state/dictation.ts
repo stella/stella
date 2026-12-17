@@ -6,6 +6,7 @@ import {
   DESKTOP_DICTATION_CLEANUP_LIMITS,
   DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
   desktopDictationCleanupResponseSchema,
+  dictationCleanupTimeLimitMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import type {
   DesktopDictationAppKind,
@@ -224,9 +225,6 @@ export const vocabularyTerms = (
 /** How a server from before a request field refuses it. */
 const UNPROCESSABLE_STATUS = 422;
 
-/** The phone gives up on cleanup sooner than on transcription: the raw text is there. */
-const CLEANUP_TIMEOUT_MS = 10_000;
-
 /**
  * Has stella AI fix recognition mistakes and turn spoken punctuation and
  * line breaks into typed ones, for a chat message. Only the text goes, never
@@ -280,7 +278,7 @@ export const cleanUpDictation = async ({
       path: "/v1/dictation/cleanup",
       body: { transcript, locale, context: { appKind }, ...asked },
       schema: desktopDictationCleanupResponseSchema,
-      timeoutMs: CLEANUP_TIMEOUT_MS,
+      timeoutMs: dictationCleanupTimeLimitMs(transcript),
     });
   const first = await request(writing);
   const cleaned =

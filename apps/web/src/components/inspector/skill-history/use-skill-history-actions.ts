@@ -17,7 +17,11 @@ import { toSafeId } from "@/lib/safe-id";
 
 import { createSerializedSaver } from "./serialized-save";
 import { proposalReviewRefusalNotice } from "./skill-history.logic";
-import type { SkillProposalStatus } from "./skill-history.logic";
+import type {
+  SkillProposalDecision,
+  SkillProposalStatus,
+} from "./skill-history.logic";
+import { useSkillWrites } from "./use-skill-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
 // comment survives the text moving on; it is capped server-side.
@@ -28,10 +32,13 @@ type AuthoringProposalStatus = Extract<
 >;
 
 type SkillHistoryActionsOptions = {
+  proposal?: { id: string; updatedAt: string } | undefined;
   organizationId: string;
   skillId: string;
   userId: string;
 };
+
+type RuleSubmission = { summary: string; submitRule: string };
 
 type AddCommentInput = {
   revisionId: string;
@@ -42,9 +49,9 @@ type AddCommentInput = {
 
 type ReviewProposalInput = {
   proposalId: string;
-  decision: "accepted" | "rejected";
-  /** Accept even though the skill changed since the proposal's base. */
-  allowStale?: boolean;
+  decision: SkillProposalDecision;
+  baseIsCurrent: boolean;
+  lawSignalId: string | null;
 };
 
 /** What a review decision, or a review that lost a race, may have changed. */
@@ -57,6 +64,31 @@ const reviewedProposalKeys = (
   knowledgeKeys.skills.revisions(organizationId, userId, skillId),
   knowledgeKeys.skills.detail(organizationId, userId, skillId),
 ];
+
+const useProposalPatch = (
+  { skillId, proposal }: SkillHistoryActionsOptions,
+  report: (error: Parameters<typeof toAPIError>[0]) => void,
+) => {
+  const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
+  const write = useSkillWrites(proposal?.id ?? skillId, proposal?.updatedAt);
+  return async (
+    proposalId: string,
+    patch:
+      | { body: string }
+      | { summary: string }
+      | { status: AuthoringProposalStatus },
+  ) =>
+    write(async (expectedUpdatedAt) => {
+      const response = await skill
+        .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
+        .patch({ ...patch, expectedUpdatedAt });
+      if (response.error) {
+        report(response.error);
+        return null;
+      }
+      return response.data;
+    });
+};
 
 /**
  * Every write the skill history surface makes: comments, proposals, and the
@@ -87,6 +119,16 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const invalidateComments = () => {
     invalidate(knowledgeKeys.skills.comments(organizationId, userId, skillId));
+  };
+  const invalidateProposal = (proposalId: string) => {
+    invalidate(
+      knowledgeKeys.skills.proposal(
+        organizationId,
+        userId,
+        skillId,
+        proposalId,
+      ),
+    );
   };
   const invalidateProposals = () => {
     invalidate(knowledgeKeys.skills.proposals(organizationId, userId, skillId));
@@ -146,11 +188,10 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
       submitIntent,
     });
 
-  /** Opens a draft branched from the current revision. Returns its id. */
-  const createProposal = async (): Promise<string | null> => {
+  const createProposal = async (change?: RuleSubmission) => {
     const response = await submitIntent.run({
       operation: `skills.proposals:${skillId}`,
-      body: {},
+      body: change ?? {},
       send: async (creationPayload) => skill.proposals.post(creationPayload),
     });
     if (response.error) {
@@ -161,27 +202,18 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return response.data.id;
   };
 
+  const patchProposal = useProposalPatch(options, report);
+
   // Authoring statuses only: a decision goes through `reviewProposal`.
   const setProposalStatus = async (
     proposalId: string,
     status: AuthoringProposalStatus,
   ) => {
-    const response = await skill
-      .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-      .patch({ status });
-    if (response.error) {
-      report(response.error);
+    if (!(await patchProposal(proposalId, { status }))) {
       return;
     }
     invalidateProposals();
-    invalidate(
-      knowledgeKeys.skills.proposal(
-        organizationId,
-        userId,
-        skillId,
-        proposalId,
-      ),
-    );
+    invalidateProposal(proposalId);
   };
 
   const deleteProposal = async (proposalId: string) => {
@@ -198,13 +230,19 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
   const reviewProposal = async ({
     proposalId,
     decision,
-    allowStale = false,
+    baseIsCurrent,
+    lawSignalId,
   }: ReviewProposalInput) => {
+    const allowStale =
+      decision === "accepted" && lawSignalId === null && !baseIsCurrent;
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
       .review.post({ decision, allowStale });
     const notice = response.error
-      ? proposalReviewRefusalNotice(toAPIError(response.error).code)
+      ? proposalReviewRefusalNotice(
+          toAPIError(response.error).code,
+          lawSignalId,
+        )
       : null;
     if (response.error && notice === null) {
       report(response.error);
@@ -227,30 +265,15 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const writeProposalBody = useLatestCallback(
     async (proposalId: string, body: string) => {
-      const response = await skill
-        .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-        .patch({ body });
-      if (response.error) {
-        report(response.error);
+      if (!(await patchProposal(proposalId, { body }))) {
         return;
       }
-      invalidate(
-        knowledgeKeys.skills.proposal(
-          organizationId,
-          userId,
-          skillId,
-          proposalId,
-        ),
-      );
+      invalidateProposal(proposalId);
     },
   );
   const writeProposalSummary = useLatestCallback(
     async (proposalId: string, summary: string) => {
-      const response = await skill
-        .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-        .patch({ summary });
-      if (response.error) {
-        report(response.error);
+      if (!(await patchProposal(proposalId, { summary }))) {
         return;
       }
       invalidateProposals();

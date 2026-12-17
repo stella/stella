@@ -27,7 +27,12 @@ export const templateIntentSearchSchema = routeSearchSchema({
 });
 
 /** A ready-made playbook's id: lowercase kebab-case, as the catalogue names it. */
-const STARTER_ID_PATTERN = /^[a-z][a-z0-9-]*$/u;
+const STARTER_ID_MAX_LENGTH = 64;
+const starterLinkIdSchema = v.pipe(
+  v.string(),
+  v.maxLength(STARTER_ID_MAX_LENGTH),
+  v.regex(/^[a-z][a-z0-9-]*$/u),
+);
 
 /**
  * Starting from a ready-made playbook, carried through sign-in in the
@@ -37,19 +42,14 @@ const STARTER_ID_PATTERN = /^[a-z][a-z0-9-]*$/u;
  */
 export const playbooksIntentSearchSchema = routeSearchSchema({
   intent: v.fallback(v.optional(v.picklist(["useStarter"])), undefined),
-  starter: v.fallback(
-    v.optional(
-      v.pipe(v.string(), v.maxLength(64), v.regex(STARTER_ID_PATTERN)),
-    ),
-    undefined,
-  ),
+  starter: v.fallback(v.optional(starterLinkIdSchema), undefined),
   /** A playbook to open on load, or `new` to start one. */
   playbook: v.fallback(v.optional(knowledgeItemLinkSchema), undefined),
 });
 
 /** The playbooks page, offering the ready-made playbook again. */
 export const starterIntentHref = (starterId: string): string =>
-  `/knowledge/playbooks?intent=useStarter&starter=${encodeURIComponent(starterId)}`;
+  `/knowledge/playbooks?intent=useStarter&starter=${encodeURIComponent(v.parse(starterLinkIdSchema, starterId))}`;
 
 /** A catalogue template's page, optionally naming the act to offer again. */
 export const catalogueTemplateHref = (

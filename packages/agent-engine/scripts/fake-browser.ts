@@ -17,6 +17,7 @@ import {
   encodeNativeMessage,
   nativeMessageReader,
 } from "../src/sidecar/browser/native-host";
+import { browserOperation } from "../src/sidecar/browser/turn-deadline";
 
 /**
  * The pieces of the local browser canary that stand in for the outside
@@ -348,27 +349,44 @@ export const startFakeExtension = ({
 
 type McpEndpoint = { url: string; token: string };
 
-const mcpCall = async (
-  endpoint: McpEndpoint,
-  id: number,
-  method: string,
-  params: object,
-): Promise<unknown> => {
-  const response = await fetch(endpoint.url, {
-    method: "POST",
-    headers: {
-      accept: "application/json, text/event-stream",
-      authorization: `Bearer ${endpoint.token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ id, jsonrpc: "2.0", method, params }),
-    // A first open starts the stella browser, which takes a while on a busy runner.
-    signal: AbortSignal.timeout(60_000),
-  });
-  const body: unknown = await response.json();
-  return typeof body === "object" && body !== null
-    ? Reflect.get(body, "result")
-    : undefined;
+export const mcpCall = async ({
+  endpoint,
+  id,
+  method,
+  params,
+  deadlineFile = process.env["FAKE_BROWSER_DEADLINE_FILE"],
+}: {
+  endpoint: McpEndpoint;
+  id: number;
+  method: string;
+  params: object;
+  deadlineFile?: string;
+}): Promise<unknown> => {
+  const tool =
+    "name" in params && typeof params.name === "string" ? params.name : method;
+  const budget =
+    deadlineFile === undefined || deadlineFile === ""
+      ? null
+      : browserOperation(deadlineFile, `MCP ${tool}`);
+  try {
+    const response = await fetch(endpoint.url, {
+      method: "POST",
+      headers: {
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${endpoint.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ id, jsonrpc: "2.0", method, params }),
+      // A first open starts the stella browser, which takes a while on a busy runner.
+      signal: budget?.signal ?? AbortSignal.timeout(60_000),
+    });
+    const body: unknown = await response.json();
+    return typeof body === "object" && body !== null
+      ? Reflect.get(body, "result")
+      : undefined;
+  } finally {
+    budget?.dispose();
+  }
 };
 
 const toolResultSchema = v.object({
@@ -447,18 +465,28 @@ const runFakeBrowserAgent = async ({
     if (!initialized.has(server)) {
       initialized.add(server);
       requestId += 1;
-      await mcpCall(endpoint, requestId, "initialize", {
-        capabilities: {},
-        clientInfo: { name: "fake-agent", version: "0" },
-        protocolVersion: "2025-06-18",
+      await mcpCall({
+        endpoint,
+        id: requestId,
+        method: "initialize",
+        params: {
+          capabilities: {},
+          clientInfo: { name: "fake-agent", version: "0" },
+          protocolVersion: "2025-06-18",
+        },
       });
     }
     requestId += 1;
     const result = v.parse(
       toolResultSchema,
-      await mcpCall(endpoint, requestId, "tools/call", {
-        arguments: args,
-        name: tool,
+      await mcpCall({
+        endpoint,
+        id: requestId,
+        method: "tools/call",
+        params: {
+          arguments: args,
+          name: tool,
+        },
       }),
     );
     const text = result.content.map((block) => block.text).join("");

@@ -2,34 +2,666 @@
   "forms": ["written", "as-dictated"],
   "defaultForm": "written",
   "languages": {
+    "en": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "alsoWritten": ["§§", "§"],
+          "spoken": ["section", "sections"],
+          "plurals": ["sections"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": null,
+          "alsoWritten": ["arts.", "art."],
+          "spoken": ["article", "articles"],
+          "plurals": ["articles"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "alsoWritten": ["sub-sections", "sub-section"],
+          "spoken": ["subsection", "subsections"],
+          "plurals": ["subsections"],
+          "leading": "chained",
+          "layout": { "type": "attached", "mark": "" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "alsoWritten": ["sub-sections", "sub-section"],
+          "spoken": ["subsection", "subsections"],
+          "plurals": ["subsections"],
+          "leading": "chained",
+          "layout": { "type": "attached", "mark": "" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["paragraph", "paragraphs"],
+          "plurals": ["paragraphs"],
+          "leading": "never",
+          "layout": { "type": "attached", "mark": "" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["paragraph", "paragraphs"],
+          "plurals": ["paragraphs"],
+          "leading": "never",
+          "layout": { "type": "attached", "mark": "" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "alsoWritten": ["sub-paragraphs", "sub-paragraph"],
+          "spoken": ["subparagraph", "subparagraphs"],
+          "plurals": ["subparagraphs"],
+          "leading": "never",
+          "layout": { "type": "attached", "mark": "" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "spoken"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": ["point", "points", "letter", "letters"],
+          "plurals": ["points", "letters"],
+          "leading": "never",
+          "layout": { "type": "attached", "mark": "" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["and", "or", "to"],
+      "determiners": [
+        "a",
+        "an",
+        "this",
+        "that",
+        "each",
+        "every",
+        "any",
+        "another",
+        "which",
+        "same",
+        "whole"
+      ],
+      "wordLetters": ["a", "i"],
+      "counted": [
+        "times",
+        "day",
+        "days",
+        "week",
+        "weeks",
+        "month",
+        "months",
+        "year",
+        "years",
+        "hour",
+        "hours",
+        "minutes",
+        "seconds",
+        "decades",
+        "pages",
+        "percent",
+        "dollars",
+        "euros",
+        "pounds",
+        "cents"
+      ],
+      "divisions": {
+        "spoken": [
+          "title",
+          "chapter",
+          "part",
+          "subpart",
+          "division",
+          "book",
+          "volume",
+          "annex",
+          "appendix",
+          "schedule",
+          "exhibit",
+          "attachment",
+          "page",
+          "sentence",
+          "clause",
+          "rule",
+          "recital",
+          "number",
+          "act",
+          "regulation",
+          "directive",
+          "decision",
+          "protocol",
+          "amendment"
+        ],
+        "counted": []
+      },
+      "fractions": {
+        "spoken": [
+          ["half"],
+          ["a", "half"],
+          ["a", "quarter"],
+          ["three", "quarters"]
+        ],
+        "counted": []
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "one": 1,
+          "two": 2,
+          "three": 3,
+          "four": 4,
+          "five": 5,
+          "six": 6,
+          "seven": 7,
+          "eight": 8,
+          "nine": 9
+        },
+        "teens": {
+          "ten": 10,
+          "eleven": 11,
+          "twelve": 12,
+          "thirteen": 13,
+          "fourteen": 14,
+          "fifteen": 15,
+          "sixteen": 16,
+          "seventeen": 17,
+          "eighteen": 18,
+          "nineteen": 19
+        },
+        "tens": {
+          "twenty": 20,
+          "thirty": 30,
+          "forty": 40,
+          "fifty": 50,
+          "sixty": 60,
+          "seventy": 70,
+          "eighty": 80,
+          "ninety": 90
+        },
+        "hundreds": { "hundred": 100 },
+        "thousands": ["thousand"],
+        "and": { "word": "and", "after": ["hundreds", "thousands"] }
+      }
+    },
+    "ar": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "spoken": [
+            "المادة",
+            "والمادة",
+            "بالمادة",
+            "للمادة",
+            "المادتين",
+            "المواد"
+          ],
+          "plurals": ["المادتين", "المواد"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["البند", "والبند", "بالبند", "للبند", "البندين", "البنود"],
+          "plurals": ["البندين", "البنود"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["البند", "والبند", "بالبند", "للبند", "البندين", "البنود"],
+          "plurals": ["البندين", "البنود"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": [
+            "الفقرة",
+            "والفقرة",
+            "بالفقرة",
+            "للفقرة",
+            "الفقرتين",
+            "الفقرات"
+          ],
+          "plurals": ["الفقرتين", "الفقرات"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": [
+            "الفقرة",
+            "والفقرة",
+            "بالفقرة",
+            "للفقرة",
+            "الفقرتين",
+            "الفقرات"
+          ],
+          "plurals": ["الفقرتين", "الفقرات"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": [
+            "الفقرة",
+            "والفقرة",
+            "بالفقرة",
+            "للفقرة",
+            "الفقرتين",
+            "الفقرات"
+          ],
+          "plurals": ["الفقرتين", "الفقرات"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": [
+            "الفقرة",
+            "والفقرة",
+            "بالفقرة",
+            "للفقرة",
+            "الفقرتين",
+            "الفقرات"
+          ],
+          "plurals": ["الفقرتين", "الفقرات"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["البند", "والبند", "بالبند", "للبند", "البندين", "البنود"],
+          "plurals": ["البندين", "البنود"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["البند", "والبند", "بالبند", "للبند", "البندين", "البنود"],
+          "plurals": ["البندين", "البنود"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "(",
+            "close": ")",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "links": ["من"],
+      "joiners": ["و", "أو", "إلى"],
+      "determiners": ["هذه", "هذا", "تلك", "ذلك", "كل"],
+      "wordLetters": ["و"],
+      "counted": [
+        "مرة",
+        "مرات",
+        "مرتين",
+        "يوم",
+        "يوما",
+        "يومًا",
+        "أيام",
+        "ايام",
+        "يومين",
+        "أسبوع",
+        "أسبوعا",
+        "أسبوعًا",
+        "أسابيع",
+        "أسبوعين",
+        "شهر",
+        "شهرا",
+        "شهرًا",
+        "أشهر",
+        "شهور",
+        "شهرين",
+        "سنة",
+        "سنوات",
+        "سنين",
+        "سنتين",
+        "عام",
+        "عاما",
+        "عامًا",
+        "أعوام",
+        "عامين",
+        "ساعة",
+        "ساعات",
+        "ساعتين",
+        "دقيقة",
+        "دقائق",
+        "صفحات",
+        "درهم",
+        "دراهم",
+        "دينار",
+        "دنانير",
+        "دولار",
+        "دولارات",
+        "ريال",
+        "ريالات",
+        "يورو"
+      ],
+      "divisions": {
+        "spoken": [
+          "باب",
+          "الباب",
+          "والباب",
+          "بالباب",
+          "للباب",
+          "فصل",
+          "الفصل",
+          "والفصل",
+          "بالفصل",
+          "للفصل",
+          "قسم",
+          "القسم",
+          "والقسم",
+          "بالقسم",
+          "للقسم",
+          "جزء",
+          "الجزء",
+          "والجزء",
+          "بالجزء",
+          "للجزء",
+          "كتاب",
+          "الكتاب",
+          "والكتاب",
+          "بالكتاب",
+          "للكتاب",
+          "ملحق",
+          "الملحق",
+          "والملحق",
+          "بالملحق",
+          "للملحق",
+          "مرفق",
+          "المرفق",
+          "والمرفق",
+          "بالمرفق",
+          "للمرفق",
+          "جدول",
+          "الجدول",
+          "والجدول",
+          "بالجدول",
+          "للجدول",
+          "الصفحة",
+          "والصفحة",
+          "بالصفحة",
+          "للصفحة",
+          "جملة",
+          "الجملة",
+          "والجملة",
+          "بالجملة",
+          "للجملة",
+          "قاعدة",
+          "القاعدة",
+          "والقاعدة",
+          "بالقاعدة",
+          "للقاعدة",
+          "قانون",
+          "القانون",
+          "والقانون",
+          "بالقانون",
+          "للقانون",
+          "مرسوم",
+          "المرسوم",
+          "والمرسوم",
+          "بالمرسوم",
+          "للمرسوم",
+          "قرار",
+          "القرار",
+          "والقرار",
+          "بالقرار",
+          "للقرار",
+          "لائحة",
+          "اللائحة",
+          "واللائحة",
+          "باللائحة",
+          "للائحة",
+          "توجيه",
+          "التوجيه",
+          "والتوجيه",
+          "بالتوجيه",
+          "للتوجيه",
+          "بروتوكول",
+          "البروتوكول",
+          "والبروتوكول",
+          "بالبروتوكول",
+          "للبروتوكول",
+          "رقم"
+        ],
+        "counted": ["صفحة"]
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {},
+        "teens": {},
+        "tens": {},
+        "hundreds": {},
+        "thousands": [],
+        "ordinals": {
+          "units": {
+            "الأولى": 1,
+            "الثانية": 2,
+            "الثالثة": 3,
+            "الرابعة": 4,
+            "الخامسة": 5,
+            "السادسة": 6,
+            "السابعة": 7,
+            "الثامنة": 8,
+            "التاسعة": 9,
+            "الأول": 1,
+            "الثاني": 2,
+            "الثالث": 3,
+            "الرابع": 4,
+            "الخامس": 5,
+            "السادس": 6,
+            "السابع": 7,
+            "الثامن": 8,
+            "التاسع": 9,
+            "الحادية": 1,
+            "الحادي": 1
+          },
+          "teens": { "العاشرة": 10, "العاشر": 10 },
+          "tens": {
+            "العشرون": 20,
+            "الثلاثون": 30,
+            "الأربعون": 40,
+            "الخمسون": 50,
+            "الستون": 60,
+            "السبعون": 70,
+            "الثمانون": 80,
+            "التسعون": 90,
+            "العشرين": 20,
+            "الثلاثين": 30,
+            "الأربعين": 40,
+            "الخمسين": 50,
+            "الستين": 60,
+            "السبعين": 70,
+            "الثمانين": 80,
+            "التسعين": 90
+          },
+          "tensAfterUnits": {
+            "عشرة": 10,
+            "عشر": 10,
+            "والعشرون": 20,
+            "والثلاثون": 30,
+            "والأربعون": 40,
+            "والخمسون": 50,
+            "والستون": 60,
+            "والسبعون": 70,
+            "والثمانون": 80,
+            "والتسعون": 90,
+            "والعشرين": 20,
+            "والثلاثين": 30,
+            "والأربعين": 40,
+            "والخمسين": 50,
+            "والستين": 60,
+            "والسبعين": 70,
+            "والثمانين": 80,
+            "والتسعين": 90
+          },
+          "endings": [""]
+        },
+        "leadingOnly": ["الحادية", "الحادي"],
+        "unread": ["بعد"]
+      }
+    },
     "cs": {
       "units": [
         {
           "rank": 0,
           "written": "§",
+          "spoken": ["paragraf", "paragrafu", "paragrafe", "paragrafem"],
           "leading": "written",
-          "designator": "number",
-          "spoken": ["paragraf", "paragrafu", "paragrafe", "paragrafem"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         },
         {
           "rank": 0,
           "written": "čl.",
+          "spoken": ["článek", "článku", "článkem"],
           "leading": "written",
-          "designator": "number",
-          "spoken": ["článek", "článku", "článkem"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         },
         {
           "rank": 1,
           "written": "odst.",
+          "spoken": ["odstavec", "odstavce", "odstavci", "odstavcem"],
           "leading": "spoken",
-          "designator": "number",
-          "spoken": ["odstavec", "odstavce", "odstavci", "odstavcem"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         },
         {
           "rank": 2,
           "written": "písm.",
-          "leading": "never",
-          "designator": "letter",
           "spoken": [
             "písmeno",
             "písmena",
@@ -37,18 +669,202 @@
             "písmenu",
             "písmeně",
             "písmenem"
-          ]
+          ],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
         },
         {
           "rank": 3,
           "written": null,
+          "spoken": ["bod", "bodu", "bodě", "bodem"],
           "leading": "spoken",
-          "designator": "number",
-          "spoken": ["bod", "bodu", "bodě", "bodem"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         }
       ],
+      "separator": " ",
       "joiners": ["a", "až", "nebo"],
+      "determiners": [
+        "tento",
+        "tohoto",
+        "tomuto",
+        "tomto",
+        "tímto",
+        "každý",
+        "každého",
+        "každém"
+      ],
+      "wordLetters": ["a", "i", "k", "o", "s", "u", "v", "z"],
+      "counted": [
+        "krát",
+        "den",
+        "dny",
+        "dní",
+        "dnů",
+        "dnům",
+        "dnech",
+        "týden",
+        "týdny",
+        "týdnů",
+        "týdnům",
+        "týdnech",
+        "měsíce",
+        "měsíců",
+        "měsícům",
+        "měsících",
+        "rok",
+        "roky",
+        "roků",
+        "rokům",
+        "let",
+        "letům",
+        "letech",
+        "léta",
+        "hodinu",
+        "hodina",
+        "hodiny",
+        "hodin",
+        "hodinám",
+        "hodinách",
+        "minutu",
+        "minuta",
+        "minuty",
+        "minut",
+        "minutám",
+        "minutách",
+        "vteřiny",
+        "vteřin",
+        "stran",
+        "stránek",
+        "stránkách",
+        "koruny",
+        "korun",
+        "korunách",
+        "eura",
+        "eur",
+        "procento",
+        "procenta",
+        "procent"
+      ],
+      "divisions": {
+        "spoken": [
+          "hlava",
+          "hlavy",
+          "hlavě",
+          "hlavu",
+          "hlavou",
+          "část",
+          "části",
+          "částí",
+          "kapitola",
+          "kapitoly",
+          "kapitole",
+          "kapitolu",
+          "kapitolou",
+          "díl",
+          "dílu",
+          "díle",
+          "dílem",
+          "oddíl",
+          "oddílu",
+          "oddíle",
+          "oddílem",
+          "pododdíl",
+          "pododdílu",
+          "pododdíle",
+          "pododdílem",
+          "kniha",
+          "knihy",
+          "knize",
+          "knihu",
+          "knihou",
+          "svazek",
+          "svazku",
+          "svazkem",
+          "příloha",
+          "přílohy",
+          "příloze",
+          "přílohu",
+          "přílohou",
+          "dodatek",
+          "dodatku",
+          "dodatkem",
+          "strana",
+          "strany",
+          "straně",
+          "stranu",
+          "stranou",
+          "stránka",
+          "stránce",
+          "stránku",
+          "stránkou",
+          "věta",
+          "věty",
+          "větě",
+          "větu",
+          "větou",
+          "pododstavec",
+          "pododstavce",
+          "pododstavci",
+          "pododstavcem",
+          "odrážka",
+          "odrážky",
+          "odrážce",
+          "odrážku",
+          "odrážkou",
+          "pravidlo",
+          "pravidla",
+          "pravidlu",
+          "pravidle",
+          "pravidlem",
+          "recitál",
+          "recitálu",
+          "recitálem",
+          "zákon",
+          "zákona",
+          "zákonu",
+          "zákoně",
+          "zákonem",
+          "vyhláška",
+          "vyhlášky",
+          "vyhlášce",
+          "vyhlášku",
+          "vyhláškou",
+          "nařízení",
+          "nařízením",
+          "směrnice",
+          "směrnici",
+          "směrnicí",
+          "rozhodnutí",
+          "rozhodnutím",
+          "smlouva",
+          "smlouvy",
+          "smlouvě",
+          "smlouvu",
+          "smlouvou",
+          "protokol",
+          "protokolu",
+          "protokolem"
+        ],
+        "counted": ["stránky"]
+      },
+      "fractions": {
+        "spoken": [["půl"], ["čtvrt"]],
+        "counted": ["roku", "dne", "týdne", "měsíce"]
+      },
       "act": {
+        "type": "numbered",
         "written": "č.",
         "spoken": ["číslo"],
         "slash": ["lomeno"],
@@ -67,26 +883,26 @@
           "nařízením",
           "sdělení",
           "sdělením"
+        ],
+        "collections": [
+          {
+            "written": "Sb. m. s.",
+            "spoken": [["sbírky", "mezinárodních", "smluv"]],
+            "fromYear": null,
+            "untilYear": null
+          },
+          {
+            "written": "Sb.",
+            "spoken": [
+              ["sbírky", "zákonů", "a", "mezinárodních", "smluv"],
+              ["sbírky", "zákonů"],
+              ["sbírky"]
+            ],
+            "fromYear": null,
+            "untilYear": null
+          }
         ]
       },
-      "collections": [
-        {
-          "written": "Sb. m. s.",
-          "spoken": [["sbírky", "mezinárodních", "smluv"]],
-          "fromYear": null,
-          "untilYear": null
-        },
-        {
-          "written": "Sb.",
-          "spoken": [
-            ["sbírky", "zákonů", "a", "mezinárodních", "smluv"],
-            ["sbírky", "zákonů"],
-            ["sbírky"]
-          ],
-          "fromYear": null,
-          "untilYear": null
-        }
-      ],
       "numbers": {
         "units": {
           "jedna": 1,
@@ -124,9 +940,2541 @@
           "osmdesát": 80,
           "devadesát": 90
         },
-        "hundreds": ["sto", "stě", "sta", "set"],
+        "hundreds": { "sto": 100, "stě": 100, "sta": 100, "set": 100 },
         "thousands": ["tisíc", "tisíce"],
         "inverter": "a"
+      }
+    },
+    "de": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "§",
+          "plural": "§§",
+          "alsoWritten": ["§§"],
+          "spoken": [
+            "paragraf",
+            "paragrafen",
+            "paragrafs",
+            "paragraph",
+            "paragraphen",
+            "paragraphs"
+          ],
+          "plurals": ["paragrafen", "paragraphen"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": null,
+          "alsoWritten": ["Art."],
+          "spoken": ["artikel", "artikels", "artikeln"],
+          "plurals": ["artikeln"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "alsoWritten": ["Abs."],
+          "spoken": ["absatz", "absatzes", "absatze", "absätze", "absätzen"],
+          "plurals": ["absätze", "absätzen"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["satz", "satzes", "satze", "sätze", "sätzen"],
+          "plurals": ["sätze", "sätzen"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "alsoWritten": ["Nr."],
+          "spoken": ["nummer", "nummern"],
+          "plurals": ["nummern"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 4,
+          "written": null,
+          "alsoWritten": ["Buchst.", "lit."],
+          "spoken": ["buchstabe", "buchstaben", "buchstabens"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": "",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 5,
+          "written": null,
+          "spoken": ["satz", "satzes", "satze", "sätze", "sätzen"],
+          "plurals": ["sätze", "sätzen"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["und", "oder", "bis"],
+      "determiners": [
+        "dieser",
+        "diese",
+        "dieses",
+        "diesem",
+        "diesen",
+        "jeder",
+        "jede",
+        "jedes",
+        "jedem",
+        "jeden",
+        "kein",
+        "keinem",
+        "keinen",
+        "ein",
+        "eine",
+        "eines",
+        "einem",
+        "einen"
+      ],
+      "counted": [
+        "mal",
+        "male",
+        "malen",
+        "tag",
+        "tage",
+        "tagen",
+        "woche",
+        "wochen",
+        "monat",
+        "monate",
+        "monaten",
+        "jahr",
+        "jahre",
+        "jahren",
+        "stunde",
+        "stunden",
+        "minute",
+        "minuten",
+        "sekunden",
+        "seiten",
+        "prozent",
+        "euro",
+        "euros",
+        "cent",
+        "kronen",
+        "franken",
+        "dollar"
+      ],
+      "divisions": {
+        "spoken": [
+          "titel",
+          "titels",
+          "kapitel",
+          "kapitels",
+          "teil",
+          "teils",
+          "teiles",
+          "buch",
+          "buchs",
+          "buches",
+          "abschnitt",
+          "abschnitts",
+          "abschnittes",
+          "unterabschnitt",
+          "unterabschnitts",
+          "band",
+          "bands",
+          "bandes",
+          "anhang",
+          "anhangs",
+          "anhanges",
+          "anlage",
+          "beilage",
+          "seite",
+          "unterabsatz",
+          "unterabsatzes",
+          "halbsatz",
+          "halbsatzes",
+          "ziffer",
+          "regel",
+          "erwägungsgrund",
+          "erwägungsgrunds",
+          "erwägungsgrundes",
+          "gesetz",
+          "gesetzes",
+          "verordnung",
+          "richtlinie",
+          "beschluss",
+          "beschlusses",
+          "protokoll",
+          "protokolls",
+          "zusatzprotokoll",
+          "zusatzprotokolls",
+          "vertrag",
+          "vertrags",
+          "vertrages"
+        ],
+        "counted": []
+      },
+      "fractions": {
+        "spoken": [
+          ["ein", "halb"],
+          ["ein", "halber"],
+          ["ein", "halbes"],
+          ["eine", "halbe"],
+          ["einen", "halben"],
+          ["einem", "halben"],
+          ["einer", "halben"]
+        ],
+        "counted": []
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "eins": 1,
+          "zwei": 2,
+          "drei": 3,
+          "vier": 4,
+          "fünf": 5,
+          "sechs": 6,
+          "sieben": 7,
+          "acht": 8,
+          "neun": 9,
+          "ein": 1
+        },
+        "teens": {
+          "zehn": 10,
+          "elf": 11,
+          "zwölf": 12,
+          "dreizehn": 13,
+          "vierzehn": 14,
+          "fünfzehn": 15,
+          "sechzehn": 16,
+          "siebzehn": 17,
+          "achtzehn": 18,
+          "neunzehn": 19
+        },
+        "tens": {
+          "zwanzig": 20,
+          "dreißig": 30,
+          "vierzig": 40,
+          "fünfzig": 50,
+          "sechzig": 60,
+          "siebzig": 70,
+          "achtzig": 80,
+          "neunzig": 90
+        },
+        "hundreds": { "hundert": 100 },
+        "thousands": ["tausend"],
+        "inverter": "und",
+        "leadingOnly": ["ein"]
+      }
+    },
+    "es": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "alsoWritten": ["arts.", "art."],
+          "spoken": ["artículo", "artículos"],
+          "plurals": ["artículos"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["apartado", "apartados"],
+          "plurals": ["apartados"],
+          "leading": "never",
+          "layout": { "type": "attached", "mark": "." },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["letra", "letras", "párrafo", "párrafos"],
+          "plurals": ["letras", "párrafos"],
+          "leading": "never",
+          "layout": { "type": "attached", "mark": "." },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["y", "e", "o", "u", "a"],
+      "determiners": [
+        "este",
+        "estos",
+        "ese",
+        "esos",
+        "cada",
+        "un",
+        "otro",
+        "algún",
+        "ningún"
+      ],
+      "wordLetters": ["a", "e", "o", "u", "y"],
+      "suffixes": { "words": ["bis", "ter", "quáter", "quater"], "mark": " " },
+      "counted": [
+        "veces",
+        "día",
+        "días",
+        "semana",
+        "semanas",
+        "mes",
+        "meses",
+        "año",
+        "años",
+        "hora",
+        "horas",
+        "minuto",
+        "minutos",
+        "segundos",
+        "páginas",
+        "euro",
+        "euros",
+        "pesos",
+        "dólares",
+        "céntimos"
+      ],
+      "divisions": {
+        "spoken": [
+          "título",
+          "capítulo",
+          "sección",
+          "subsección",
+          "parte",
+          "libro",
+          "tomo",
+          "volumen",
+          "anexo",
+          "apéndice",
+          "página",
+          "frase",
+          "considerando",
+          "regla",
+          "cláusula",
+          "disposición",
+          "inciso",
+          "punto",
+          "número",
+          "ley",
+          "decreto",
+          "reglamento",
+          "directiva",
+          "decisión",
+          "protocolo",
+          "enmienda"
+        ],
+        "counted": []
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "uno": 1,
+          "dos": 2,
+          "tres": 3,
+          "cuatro": 4,
+          "cinco": 5,
+          "seis": 6,
+          "siete": 7,
+          "ocho": 8,
+          "nueve": 9
+        },
+        "teens": {
+          "diez": 10,
+          "once": 11,
+          "doce": 12,
+          "trece": 13,
+          "catorce": 14,
+          "quince": 15,
+          "dieciséis": 16,
+          "diecisiete": 17,
+          "dieciocho": 18,
+          "diecinueve": 19,
+          "veintiuno": 21,
+          "veintidós": 22,
+          "veintitrés": 23,
+          "veinticuatro": 24,
+          "veinticinco": 25,
+          "veintiséis": 26,
+          "veintisiete": 27,
+          "veintiocho": 28,
+          "veintinueve": 29
+        },
+        "tens": {
+          "veinte": 20,
+          "treinta": 30,
+          "cuarenta": 40,
+          "cincuenta": 50,
+          "sesenta": 60,
+          "setenta": 70,
+          "ochenta": 80,
+          "noventa": 90
+        },
+        "hundreds": {
+          "cien": 100,
+          "ciento": 100,
+          "doscientos": 200,
+          "trescientos": 300,
+          "cuatrocientos": 400,
+          "quinientos": 500,
+          "seiscientos": 600,
+          "setecientos": 700,
+          "ochocientos": 800,
+          "novecientos": 900
+        },
+        "thousands": ["mil"],
+        "and": { "word": "y", "after": ["tens"] }
+      }
+    },
+    "et": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "§",
+          "alsoWritten": ["§§"],
+          "spoken": ["paragrahv", "paragrahvi"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-s",
+          "spoken": ["paragrahvis"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-st",
+          "spoken": ["paragrahvist"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-le",
+          "spoken": ["paragrahvile"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-ga",
+          "spoken": ["paragrahviga"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": null,
+          "spoken": [
+            "artikkel",
+            "artikli",
+            "artiklit",
+            "artiklis",
+            "artiklist",
+            "artiklile",
+            "artikliga"
+          ],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "alsoWritten": ["lg"],
+          "spoken": [
+            "lõige",
+            "lõike",
+            "lõiget",
+            "lõikes",
+            "lõikest",
+            "lõikele",
+            "lõikega",
+            "lõiked",
+            "lõigete",
+            "lõigetes"
+          ],
+          "plurals": ["lõiked", "lõigete", "lõigetes"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "alsoWritten": ["p"],
+          "spoken": [
+            "punkt",
+            "punkti",
+            "punktis",
+            "punktist",
+            "punktile",
+            "punktiga",
+            "punktid",
+            "punktide",
+            "punktides"
+          ],
+          "plurals": ["punktid", "punktide", "punktides"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "alsoWritten": ["p"],
+          "spoken": [
+            "punkt",
+            "punkti",
+            "punktis",
+            "punktist",
+            "punktile",
+            "punktiga",
+            "punktid",
+            "punktide",
+            "punktides"
+          ],
+          "plurals": ["punktid", "punktide", "punktides"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": "",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["ja", "või", "kuni"],
+      "determiners": ["see", "selle", "selles", "iga", "igas", "üks"],
+      "counted": [
+        "korda",
+        "korra",
+        "kord",
+        "päeva",
+        "päev",
+        "nädalat",
+        "nädala",
+        "nädal",
+        "kuud",
+        "kuu",
+        "aastat",
+        "aasta",
+        "tundi",
+        "tunni",
+        "tund",
+        "minutit",
+        "minuti",
+        "sekundit",
+        "eurot",
+        "euro",
+        "senti",
+        "protsenti"
+      ],
+      "divisions": {
+        "spoken": [
+          "peatükk",
+          "peatükki",
+          "peatüki",
+          "peatükis",
+          "peatükist",
+          "peatükile",
+          "peatükiga",
+          "osa",
+          "osas",
+          "osast",
+          "osale",
+          "osaga",
+          "jagu",
+          "jao",
+          "jaos",
+          "jaost",
+          "jaole",
+          "jaoga",
+          "jaotis",
+          "jaotist",
+          "jaotise",
+          "jaotises",
+          "jaotisest",
+          "jaotisele",
+          "jaotisega",
+          "raamat",
+          "raamatut",
+          "raamatu",
+          "raamatus",
+          "raamatust",
+          "raamatule",
+          "raamatuga",
+          "lisas",
+          "lisast",
+          "lisale",
+          "lisaga",
+          "lehekülg",
+          "leheküljel",
+          "leheküljelt",
+          "leheküljele",
+          "leheküljega",
+          "lauset",
+          "lause",
+          "lauses",
+          "lausest",
+          "lausele",
+          "lausega",
+          "reegel",
+          "reeglit",
+          "reegli",
+          "reeglis",
+          "reeglist",
+          "reeglile",
+          "reegliga",
+          "põhjendus",
+          "põhjendust",
+          "põhjenduse",
+          "põhjenduses",
+          "põhjendusest",
+          "põhjendusele",
+          "põhjendusega",
+          "seadus",
+          "seadust",
+          "seaduse",
+          "seaduses",
+          "seadusest",
+          "seadusele",
+          "seadusega",
+          "määrus",
+          "määrust",
+          "määruse",
+          "määruses",
+          "määrusest",
+          "määrusele",
+          "määrusega",
+          "direktiiv",
+          "direktiivi",
+          "direktiivis",
+          "direktiivist",
+          "direktiivile",
+          "direktiiviga",
+          "otsus",
+          "otsust",
+          "otsuse",
+          "otsuses",
+          "otsusest",
+          "otsusele",
+          "otsusega",
+          "protokoll",
+          "protokolli",
+          "protokollis",
+          "protokollist",
+          "protokollile",
+          "protokolliga",
+          "number",
+          "numbri",
+          "numbrit",
+          "numbriga"
+        ],
+        "counted": ["lehekülge", "lehekülje"]
+      },
+      "fractions": { "spoken": [["pool"]], "counted": [] },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "üks": 1,
+          "kaks": 2,
+          "kolm": 3,
+          "neli": 4,
+          "viis": 5,
+          "kuus": 6,
+          "seitse": 7,
+          "kaheksa": 8,
+          "üheksa": 9,
+          "ühe": 1,
+          "kahe": 2,
+          "kolme": 3,
+          "nelja": 4,
+          "viie": 5,
+          "kuue": 6,
+          "seitsme": 7
+        },
+        "teens": {
+          "kümme": 10,
+          "kümne": 10,
+          "üksteist": 11,
+          "kaksteist": 12,
+          "kolmteist": 13,
+          "neliteist": 14,
+          "viisteist": 15,
+          "kuusteist": 16,
+          "seitseteist": 17,
+          "kaheksateist": 18,
+          "üheksateist": 19,
+          "üheteistkümne": 11,
+          "kaheteistkümne": 12,
+          "kolmeteistkümne": 13,
+          "neljateistkümne": 14,
+          "viieteistkümne": 15,
+          "kuueteistkümne": 16,
+          "seitsmeteistkümne": 17,
+          "kaheksateistkümne": 18,
+          "üheksateistkümne": 19
+        },
+        "tens": {
+          "kakskümmend": 20,
+          "kolmkümmend": 30,
+          "nelikümmend": 40,
+          "viiskümmend": 50,
+          "kuuskümmend": 60,
+          "seitsekümmend": 70,
+          "kaheksakümmend": 80,
+          "üheksakümmend": 90,
+          "kahekümne": 20,
+          "kolmekümne": 30,
+          "neljakümne": 40,
+          "viiekümne": 50,
+          "kuuekümne": 60,
+          "seitsmekümne": 70,
+          "kaheksakümne": 80,
+          "üheksakümne": 90
+        },
+        "hundreds": { "sada": 100, "saja": 100 },
+        "thousands": ["tuhat", "tuhande"]
+      }
+    },
+    "fr": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "alsoWritten": ["arts.", "art."],
+          "spoken": ["article", "articles"],
+          "plurals": ["articles"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "ordinal", "suffix": "er", "upTo": 1 }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["paragraphe", "paragraphes"],
+          "plurals": ["paragraphes"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["alinéa", "alinéas"],
+          "plurals": ["alinéas"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "ordinal", "suffix": "er", "upTo": 1 }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": ["point", "points"],
+          "plurals": ["points"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": ["point", "points"],
+          "plurals": ["points"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 4,
+          "written": null,
+          "spoken": ["lettre", "lettres"],
+          "plurals": ["lettres"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": ", ",
+      "joiners": ["et", "ou", "à"],
+      "determiners": ["cet", "ces", "chaque", "un", "autre", "aucun", "quel"],
+      "wordLetters": ["a", "y"],
+      "suffixes": {
+        "words": [
+          "bis",
+          "ter",
+          "quater",
+          "quinquies",
+          "sexies",
+          "septies",
+          "octies",
+          "novies",
+          "decies"
+        ],
+        "mark": " "
+      },
+      "counted": [
+        "fois",
+        "jour",
+        "jours",
+        "semaine",
+        "semaines",
+        "mois",
+        "an",
+        "ans",
+        "année",
+        "années",
+        "heure",
+        "heures",
+        "minute",
+        "minutes",
+        "secondes",
+        "pages",
+        "euro",
+        "euros",
+        "francs",
+        "dollars",
+        "centimes",
+        "pourcent"
+      ],
+      "divisions": {
+        "spoken": [
+          "titre",
+          "chapitre",
+          "section",
+          "partie",
+          "livre",
+          "tome",
+          "volume",
+          "annexe",
+          "appendice",
+          "page",
+          "phrase",
+          "tiret",
+          "considérant",
+          "règle",
+          "clause",
+          "numéro",
+          "loi",
+          "décret",
+          "règlement",
+          "directive",
+          "décision",
+          "protocole",
+          "avenant"
+        ],
+        "counted": []
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "un": 1,
+          "deux": 2,
+          "trois": 3,
+          "quatre": 4,
+          "cinq": 5,
+          "six": 6,
+          "sept": 7,
+          "huit": 8,
+          "neuf": 9
+        },
+        "teens": {
+          "dix": 10,
+          "onze": 11,
+          "douze": 12,
+          "treize": 13,
+          "quatorze": 14,
+          "quinze": 15,
+          "seize": 16,
+          "dix-sept": 17,
+          "dix-huit": 18,
+          "dix-neuf": 19,
+          "soixante-et-onze": 71,
+          "soixante-douze": 72,
+          "soixante-treize": 73,
+          "soixante-quatorze": 74,
+          "soixante-quinze": 75,
+          "soixante-seize": 76,
+          "soixante-dix-sept": 77,
+          "soixante-dix-huit": 78,
+          "soixante-dix-neuf": 79,
+          "quatre-vingt-onze": 91,
+          "quatre-vingt-douze": 92,
+          "quatre-vingt-treize": 93,
+          "quatre-vingt-quatorze": 94,
+          "quatre-vingt-quinze": 95,
+          "quatre-vingt-seize": 96,
+          "quatre-vingt-dix-sept": 97,
+          "quatre-vingt-dix-huit": 98,
+          "quatre-vingt-dix-neuf": 99
+        },
+        "tens": {
+          "vingt": 20,
+          "trente": 30,
+          "quarante": 40,
+          "cinquante": 50,
+          "soixante": 60,
+          "soixante-dix": 70,
+          "quatre-vingts": 80,
+          "quatre-vingt": 80,
+          "quatre-vingt-dix": 90
+        },
+        "hundreds": { "cent": 100, "cents": 100 },
+        "thousands": ["mille"],
+        "and": { "word": "et", "after": ["tens"] },
+        "trailingOnly": ["un"],
+        "ordinals": {
+          "units": { "premier": 1 },
+          "teens": {},
+          "tens": {},
+          "endings": [""]
+        }
+      }
+    },
+    "hu": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "§",
+          "spoken": ["paragrafus"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-a",
+          "spoken": ["paragrafusa"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-át",
+          "spoken": ["paragrafusát"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-ának",
+          "spoken": ["paragrafusának"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-ában",
+          "spoken": ["paragrafusában"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-ára",
+          "spoken": ["paragrafusára"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-t",
+          "spoken": ["paragrafust"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-ban",
+          "spoken": ["paragrafusban"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-nak",
+          "spoken": ["paragrafusnak"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§-ra",
+          "spoken": ["paragrafusra"],
+          "leading": "written",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": null,
+          "spoken": [
+            "cikk",
+            "cikke",
+            "cikkét",
+            "cikkének",
+            "cikkében",
+            "cikkére",
+            "cikket",
+            "cikkben",
+            "cikknek",
+            "cikkre"
+          ],
+          "leading": "chained",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": [
+            "bekezdés",
+            "bekezdése",
+            "bekezdését",
+            "bekezdésének",
+            "bekezdésében",
+            "bekezdésére",
+            "bekezdést",
+            "bekezdésben",
+            "bekezdésnek",
+            "bekezdésre"
+          ],
+          "leading": "chained",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "(",
+            "close": ")",
+            "words": "digits",
+            "readMark": "."
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": [
+            "pont",
+            "pontja",
+            "pontját",
+            "pontjának",
+            "pontjában",
+            "pontjára",
+            "pontot",
+            "pontban",
+            "pontnak",
+            "pontra"
+          ],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["és", "vagy"],
+      "wordLetters": ["a"],
+      "counted": [
+        "alkalommal",
+        "alkalom",
+        "nap",
+        "napja",
+        "nappal",
+        "napon",
+        "hét",
+        "hete",
+        "héttel",
+        "héten",
+        "hónap",
+        "hónapja",
+        "hónappal",
+        "hónapon",
+        "év",
+        "éve",
+        "évvel",
+        "évig",
+        "óra",
+        "órája",
+        "órával",
+        "órán",
+        "perc",
+        "perce",
+        "perccel",
+        "oldal",
+        "oldalt",
+        "forint",
+        "forintot",
+        "euró",
+        "eurót",
+        "százalék"
+      ],
+      "divisions": { "spoken": [], "counted": [] },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "két": 2,
+          "három": 3,
+          "négy": 4,
+          "öt": 5,
+          "hat": 6,
+          "hét": 7,
+          "nyolc": 8,
+          "kilenc": 9
+        },
+        "teens": {},
+        "tens": {
+          "tizen": 10,
+          "huszon": 20,
+          "harminc": 30,
+          "negyven": 40,
+          "ötven": 50,
+          "hatvan": 60,
+          "hetven": 70,
+          "nyolcvan": 80,
+          "kilencven": 90
+        },
+        "hundreds": { "száz": 100 },
+        "thousands": ["ezer"],
+        "trailingOnly": ["egyedik", "kettedik"],
+        "ordinals": {
+          "units": {
+            "első": 1,
+            "második": 2,
+            "harmadik": 3,
+            "negyedik": 4,
+            "ötödik": 5,
+            "hatodik": 6,
+            "hetedik": 7,
+            "nyolcadik": 8,
+            "kilencedik": 9,
+            "egyedik": 1,
+            "kettedik": 2
+          },
+          "teens": { "tizedik": 10 },
+          "tens": {
+            "huszadik": 20,
+            "harmincadik": 30,
+            "negyvenedik": 40,
+            "ötvenedik": 50,
+            "hatvanadik": 60,
+            "hetvenedik": 70,
+            "nyolcvanadik": 80,
+            "kilencvenedik": 90
+          },
+          "hundreds": { "századik": 100 },
+          "endings": [""]
+        }
+      }
+    },
+    "it": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "alsoWritten": ["artt.", "art."],
+          "spoken": ["articolo", "articoli"],
+          "plurals": ["articoli"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["comma", "commi"],
+          "plurals": ["commi"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "alsoWritten": ["lett."],
+          "spoken": ["lettera", "lettere"],
+          "plurals": ["lettere"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": ["numero", "numeri"],
+          "plurals": ["numeri"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ")",
+            "words": "digits"
+          }
+        }
+      ],
+      "separator": ", ",
+      "joiners": ["e", "ed", "o", "a"],
+      "determiners": [
+        "questo",
+        "questi",
+        "quello",
+        "ogni",
+        "un",
+        "altro",
+        "nessun",
+        "ciascun"
+      ],
+      "wordLetters": ["a", "e", "i", "o"],
+      "suffixes": {
+        "words": [
+          "bis",
+          "ter",
+          "quater",
+          "quinquies",
+          "sexies",
+          "septies",
+          "octies",
+          "novies",
+          "decies"
+        ],
+        "mark": "-"
+      },
+      "counted": [
+        "volte",
+        "giorno",
+        "giorni",
+        "settimana",
+        "settimane",
+        "mese",
+        "mesi",
+        "anno",
+        "anni",
+        "ore",
+        "minuti",
+        "secondi",
+        "pagine",
+        "euro",
+        "dollari",
+        "centesimi"
+      ],
+      "divisions": {
+        "spoken": [
+          "titolo",
+          "capo",
+          "capitolo",
+          "sezione",
+          "parte",
+          "libro",
+          "tomo",
+          "volume",
+          "allegato",
+          "appendice",
+          "pagina",
+          "paragrafo",
+          "capoverso",
+          "periodo",
+          "frase",
+          "punto",
+          "considerando",
+          "regola",
+          "clausola",
+          "legge",
+          "decreto",
+          "regolamento",
+          "direttiva",
+          "decisione",
+          "protocollo"
+        ],
+        "counted": []
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "uno": 1,
+          "due": 2,
+          "tre": 3,
+          "quattro": 4,
+          "cinque": 5,
+          "sei": 6,
+          "sette": 7,
+          "otto": 8,
+          "nove": 9,
+          "tré": 3
+        },
+        "teens": {
+          "dieci": 10,
+          "undici": 11,
+          "dodici": 12,
+          "tredici": 13,
+          "quattordici": 14,
+          "quindici": 15,
+          "sedici": 16,
+          "diciassette": 17,
+          "diciotto": 18,
+          "diciannove": 19
+        },
+        "tens": {
+          "venti": 20,
+          "trenta": 30,
+          "quaranta": 40,
+          "cinquanta": 50,
+          "sessanta": 60,
+          "settanta": 70,
+          "ottanta": 80,
+          "novanta": 90,
+          "vent": 20,
+          "trent": 30,
+          "quarant": 40,
+          "cinquant": 50,
+          "sessant": 60,
+          "settant": 70,
+          "ottant": 80,
+          "novant": 90
+        },
+        "hundreds": { "cento": 100, "cent": 100 },
+        "thousands": ["mille", "mila"],
+        "leadingOnly": [
+          "vent",
+          "trent",
+          "quarant",
+          "cinquant",
+          "sessant",
+          "settant",
+          "ottant",
+          "novant",
+          "cent"
+        ],
+        "trailingOnly": ["mila"]
+      }
+    },
+    "lt": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "spoken": [
+            "straipsnis",
+            "straipsnio",
+            "straipsniui",
+            "straipsnį",
+            "straipsniu",
+            "straipsnyje",
+            "straipsniai",
+            "straipsnių",
+            "straipsniuose"
+          ],
+          "plurals": ["straipsniai", "straipsnių", "straipsniuose"],
+          "leading": "chained",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": [
+            "dalis",
+            "dalies",
+            "daliai",
+            "dalį",
+            "dalimi",
+            "dalyje",
+            "dalys",
+            "dalių",
+            "dalyse"
+          ],
+          "plurals": ["dalys", "dalių", "dalyse"],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": [
+            "punktas",
+            "punkto",
+            "punktui",
+            "punktą",
+            "punktu",
+            "punkte",
+            "punktai",
+            "punktų",
+            "punktuose"
+          ],
+          "plurals": ["punktai", "punktų", "punktuose"],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": [
+            "papunktis",
+            "papunkčio",
+            "papunkčiui",
+            "papunktį",
+            "papunkčiu",
+            "papunktyje",
+            "papunkčiai",
+            "papunkčių",
+            "papunkčiuose"
+          ],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": "",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["ir", "arba", "ar"],
+      "counted": [
+        "kartą",
+        "kartai",
+        "kartus",
+        "kartų",
+        "dieną",
+        "diena",
+        "dienos",
+        "dienas",
+        "dienų",
+        "savaitę",
+        "savaitė",
+        "savaitės",
+        "savaites",
+        "savaičių",
+        "mėnesį",
+        "mėnesiai",
+        "mėnesius",
+        "mėnesių",
+        "metai",
+        "metus",
+        "metų",
+        "valandą",
+        "valanda",
+        "valandos",
+        "valandas",
+        "valandų",
+        "minutę",
+        "minutės",
+        "minutes",
+        "minučių",
+        "puslapiai",
+        "puslapius",
+        "puslapių",
+        "eurai",
+        "eurus",
+        "eurų",
+        "procentai",
+        "procentus",
+        "procentų"
+      ],
+      "divisions": { "spoken": [], "counted": [] },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "du": 2,
+          "trys": 3,
+          "keturi": 4,
+          "penki": 5,
+          "šeši": 6,
+          "septyni": 7,
+          "aštuoni": 8,
+          "devyni": 9
+        },
+        "teens": {},
+        "tens": {
+          "dvidešimt": 20,
+          "trisdešimt": 30,
+          "keturiasdešimt": 40,
+          "penkiasdešimt": 50,
+          "šešiasdešimt": 60,
+          "septyniasdešimt": 70,
+          "aštuoniasdešimt": 80,
+          "devyniasdešimt": 90
+        },
+        "hundreds": { "šimtas": 100, "šimtai": 100 },
+        "thousands": ["tūkstantis", "tūkstančiai"],
+        "ordinals": {
+          "units": {
+            "pirm": 1,
+            "antr": 2,
+            "treči": 3,
+            "ketvirt": 4,
+            "penkt": 5,
+            "šešt": 6,
+            "septint": 7,
+            "aštunt": 8,
+            "devint": 9
+          },
+          "teens": {
+            "dešimt": 10,
+            "vienuolikt": 11,
+            "dvylikt": 12,
+            "trylikt": 13,
+            "keturiolikt": 14,
+            "penkiolikt": 15,
+            "šešiolikt": 16,
+            "septyniolikt": 17,
+            "aštuoniolikt": 18,
+            "devyniolikt": 19
+          },
+          "tens": {
+            "dvidešimt": 20,
+            "trisdešimt": 30,
+            "keturiasdešimt": 40,
+            "penkiasdešimt": 50,
+            "šešiasdešimt": 60,
+            "septyniasdešimt": 70,
+            "aštuoniasdešimt": 80,
+            "devyniasdešimt": 90
+          },
+          "endings": [
+            "as",
+            "o",
+            "am",
+            "ą",
+            "u",
+            "ame",
+            "a",
+            "os",
+            "ai",
+            "oje",
+            "oji",
+            "osios",
+            "ąją"
+          ]
+        }
+      }
+    },
+    "lv": {
+      "units": [
+        {
+          "rank": 0,
+          "written": null,
+          "spoken": [
+            "pants",
+            "panta",
+            "pantam",
+            "pantu",
+            "pantā",
+            "panti",
+            "pantos"
+          ],
+          "leading": "chained",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["daļa", "daļas", "daļai", "daļu", "daļā", "daļās"],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "kept"
+          }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": [
+            "punkts",
+            "punkta",
+            "punktam",
+            "punktu",
+            "punktā",
+            "punkti",
+            "punktos"
+          ],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": ".",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": [
+            "apakšpunkts",
+            "apakšpunkta",
+            "apakšpunktam",
+            "apakšpunktu",
+            "apakšpunktā",
+            "apakšpunkti",
+            "apakšpunktos"
+          ],
+          "leading": "never",
+          "layout": { "type": "label-last" },
+          "designator": {
+            "type": "letter",
+            "open": "\"",
+            "close": "\"",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["un", "vai"],
+      "counted": [
+        "reizes",
+        "reižu",
+        "diena",
+        "dienu",
+        "dienas",
+        "dienām",
+        "nedēļa",
+        "nedēļu",
+        "nedēļas",
+        "nedēļām",
+        "mēnesi",
+        "mēneši",
+        "mēnešus",
+        "mēnešu",
+        "mēnešiem",
+        "gads",
+        "gadu",
+        "gadi",
+        "gadus",
+        "gadiem",
+        "stunda",
+        "stundu",
+        "stundas",
+        "stundām",
+        "minūte",
+        "minūti",
+        "minūtes",
+        "minūšu",
+        "minūtēm",
+        "lappuses",
+        "lappušu",
+        "eiro",
+        "procenti",
+        "procentus",
+        "procentu"
+      ],
+      "divisions": { "spoken": [], "counted": [] },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "div": 2,
+          "trīs": 3,
+          "četr": 4,
+          "piec": 5,
+          "seš": 6,
+          "septiņ": 7,
+          "astoņ": 8,
+          "deviņ": 9
+        },
+        "teens": {},
+        "tens": {
+          "divdesmit": 20,
+          "trīsdesmit": 30,
+          "četrdesmit": 40,
+          "piecdesmit": 50,
+          "sešdesmit": 60,
+          "septiņdesmit": 70,
+          "astoņdesmit": 80,
+          "deviņdesmit": 90
+        },
+        "hundreds": { "simt": 100 },
+        "thousands": ["tūkstoš"],
+        "ordinals": {
+          "units": {
+            "pirm": 1,
+            "otr": 2,
+            "treš": 3,
+            "ceturt": 4,
+            "piekt": 5,
+            "sest": 6,
+            "septīt": 7,
+            "astot": 8,
+            "devīt": 9
+          },
+          "teens": {
+            "desmit": 10,
+            "vienpadsmit": 11,
+            "divpadsmit": 12,
+            "trīspadsmit": 13,
+            "četrpadsmit": 14,
+            "piecpadsmit": 15,
+            "sešpadsmit": 16,
+            "septiņpadsmit": 17,
+            "astoņpadsmit": 18,
+            "deviņpadsmit": 19
+          },
+          "tens": {
+            "divdesmit": 20,
+            "trīsdesmit": 30,
+            "četrdesmit": 40,
+            "piecdesmit": 50,
+            "sešdesmit": 60,
+            "septiņdesmit": 70,
+            "astoņdesmit": 80,
+            "deviņdesmit": 90
+          },
+          "endings": [
+            "ais",
+            "ā",
+            "ajam",
+            "o",
+            "ajā",
+            "ie",
+            "ās",
+            "ajai",
+            "ajās"
+          ]
+        }
+      }
+    },
+    "pl": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "art.",
+          "spoken": [
+            "artykuł",
+            "artykułu",
+            "artykułowi",
+            "artykułem",
+            "artykule",
+            "artykuły",
+            "artykułów",
+            "artykułach"
+          ],
+          "plurals": ["artykuły", "artykułów", "artykułach"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 0,
+          "written": "§",
+          "spoken": [
+            "paragraf",
+            "paragrafu",
+            "paragrafowi",
+            "paragrafem",
+            "paragrafie",
+            "paragrafy",
+            "paragrafów",
+            "paragrafach"
+          ],
+          "plurals": ["paragrafy", "paragrafów", "paragrafach"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": "§",
+          "spoken": [
+            "paragraf",
+            "paragrafu",
+            "paragrafowi",
+            "paragrafem",
+            "paragrafie",
+            "paragrafy",
+            "paragrafów",
+            "paragrafach"
+          ],
+          "plurals": ["paragrafy", "paragrafów", "paragrafach"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 1,
+          "written": "ust.",
+          "spoken": [
+            "ustęp",
+            "ustępu",
+            "ustępowi",
+            "ustępem",
+            "ustępie",
+            "ustępy",
+            "ustępów",
+            "ustępach"
+          ],
+          "plurals": ["ustępy", "ustępów", "ustępach"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 2,
+          "written": "pkt",
+          "spoken": [
+            "punkt",
+            "punktu",
+            "punktowi",
+            "punktem",
+            "punkcie",
+            "punkty",
+            "punktów",
+            "punktach"
+          ],
+          "plurals": ["punkty", "punktów", "punktach"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        },
+        {
+          "rank": 3,
+          "written": "lit.",
+          "spoken": [
+            "litera",
+            "litery",
+            "literze",
+            "literę",
+            "literą",
+            "literach"
+          ],
+          "plurals": ["literach"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": "",
+            "case": "lower"
+          }
+        }
+      ],
+      "separator": " ",
+      "joiners": ["i", "oraz", "lub", "albo", "do"],
+      "determiners": [
+        "ten",
+        "tego",
+        "temu",
+        "tym",
+        "każdy",
+        "każdego",
+        "każdym",
+        "żaden",
+        "jeden"
+      ],
+      "wordLetters": ["a", "i", "o", "u", "w", "z"],
+      "counted": [
+        "razy",
+        "dzień",
+        "dni",
+        "dniach",
+        "dniom",
+        "tydzień",
+        "tygodnie",
+        "tygodni",
+        "tygodniach",
+        "miesiąc",
+        "miesiące",
+        "miesięcy",
+        "miesiącach",
+        "miesiącom",
+        "rok",
+        "lata",
+        "lat",
+        "latach",
+        "latom",
+        "godzinę",
+        "godzina",
+        "godziny",
+        "godzin",
+        "godzinach",
+        "minutę",
+        "minuta",
+        "minuty",
+        "minut",
+        "minutach",
+        "sekundy",
+        "sekund",
+        "stron",
+        "złote",
+        "złotych",
+        "euro",
+        "procent",
+        "procenty",
+        "grosze",
+        "groszy"
+      ],
+      "divisions": {
+        "spoken": [
+          "tytuł",
+          "tytułu",
+          "tytułowi",
+          "tytułem",
+          "tytule",
+          "rozdział",
+          "rozdziału",
+          "rozdziałowi",
+          "rozdziałem",
+          "rozdziale",
+          "dział",
+          "działu",
+          "działowi",
+          "działem",
+          "dziale",
+          "oddział",
+          "oddziału",
+          "oddziałowi",
+          "oddziałem",
+          "oddziale",
+          "część",
+          "części",
+          "częścią",
+          "księga",
+          "księgi",
+          "księdze",
+          "księgę",
+          "księgą",
+          "tom",
+          "tomu",
+          "tomowi",
+          "tomem",
+          "tomie",
+          "załącznik",
+          "załącznika",
+          "załącznikowi",
+          "załącznikiem",
+          "załączniku",
+          "aneks",
+          "aneksu",
+          "aneksowi",
+          "aneksem",
+          "aneksie",
+          "strona",
+          "strony",
+          "stronie",
+          "stronę",
+          "stroną",
+          "zdanie",
+          "zdania",
+          "zdaniu",
+          "zdaniem",
+          "tiret",
+          "motyw",
+          "motywu",
+          "motywowi",
+          "motywem",
+          "motywie",
+          "reguła",
+          "reguły",
+          "regule",
+          "regułę",
+          "regułą",
+          "numer",
+          "numeru",
+          "numerowi",
+          "numerem",
+          "numerze",
+          "nr",
+          "ustawa",
+          "ustawy",
+          "ustawie",
+          "ustawę",
+          "ustawą",
+          "rozporządzenie",
+          "rozporządzenia",
+          "rozporządzeniu",
+          "rozporządzeniem",
+          "dyrektywa",
+          "dyrektywy",
+          "dyrektywie",
+          "dyrektywę",
+          "dyrektywą",
+          "decyzja",
+          "decyzji",
+          "decyzję",
+          "decyzją",
+          "umowa",
+          "umowy",
+          "umowie",
+          "umowę",
+          "umową",
+          "protokół",
+          "protokołu",
+          "protokołowi",
+          "protokołem",
+          "protokole"
+        ],
+        "counted": []
+      },
+      "fractions": {
+        "spoken": [["pół"]],
+        "counted": ["roku", "dnia", "tygodnia", "miesiąca"]
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "jeden": 1,
+          "dwa": 2,
+          "trzy": 3,
+          "cztery": 4,
+          "pięć": 5,
+          "sześć": 6,
+          "siedem": 7,
+          "osiem": 8,
+          "dziewięć": 9
+        },
+        "teens": {
+          "dziesięć": 10,
+          "jedenaście": 11,
+          "dwanaście": 12,
+          "trzynaście": 13,
+          "czternaście": 14,
+          "piętnaście": 15,
+          "szesnaście": 16,
+          "siedemnaście": 17,
+          "osiemnaście": 18,
+          "dziewiętnaście": 19
+        },
+        "tens": {
+          "dwadzieścia": 20,
+          "trzydzieści": 30,
+          "czterdzieści": 40,
+          "pięćdziesiąt": 50,
+          "sześćdziesiąt": 60,
+          "siedemdziesiąt": 70,
+          "osiemdziesiąt": 80,
+          "dziewięćdziesiąt": 90
+        },
+        "hundreds": {
+          "sto": 100,
+          "dwieście": 200,
+          "trzysta": 300,
+          "czterysta": 400,
+          "pięćset": 500,
+          "sześćset": 600,
+          "siedemset": 700,
+          "osiemset": 800,
+          "dziewięćset": 900
+        },
+        "thousands": ["tysiąc", "tysiące"],
+        "ordinals": {
+          "units": {
+            "pierwsz": 1,
+            "drug": 2,
+            "trzec": 3,
+            "czwart": 4,
+            "piąt": 5,
+            "szóst": 6,
+            "siódm": 7,
+            "ósm": 8,
+            "dziewiąt": 9
+          },
+          "teens": {
+            "dziesiąt": 10,
+            "jedenast": 11,
+            "dwunast": 12,
+            "trzynast": 13,
+            "czternast": 14,
+            "piętnast": 15,
+            "szesnast": 16,
+            "siedemnast": 17,
+            "osiemnast": 18,
+            "dziewiętnast": 19
+          },
+          "tens": {
+            "dwudziest": 20,
+            "trzydziest": 30,
+            "czterdziest": 40,
+            "pięćdziesiąt": 50,
+            "sześćdziesiąt": 60,
+            "siedemdziesiąt": 70,
+            "osiemdziesiąt": 80,
+            "dziewięćdziesiąt": 90
+          },
+          "endings": ["y", "ego", "emu", "ym", "i", "iego", "iemu", "im"]
+        }
+      }
+    },
+    "pt": {
+      "units": [
+        {
+          "rank": 0,
+          "written": "art.",
+          "plural": "arts.",
+          "alsoWritten": ["arts."],
+          "spoken": ["artigo", "artigos"],
+          "plurals": ["artigos"],
+          "leading": "written",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "ordinal", "suffix": "º", "upTo": 9 }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["caput"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "none" }
+        },
+        {
+          "rank": 1,
+          "written": null,
+          "spoken": ["parágrafo"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "word", "word": "único" }
+        },
+        {
+          "rank": 1,
+          "written": "§",
+          "plural": "§§",
+          "alsoWritten": ["§§"],
+          "spoken": ["parágrafo", "parágrafos"],
+          "plurals": ["parágrafos"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "ordinal", "suffix": "º", "upTo": 9 }
+        },
+        {
+          "rank": 2,
+          "written": null,
+          "spoken": ["inciso", "incisos"],
+          "plurals": ["incisos"],
+          "leading": "chained",
+          "layout": { "type": "label-first" },
+          "designator": { "type": "roman" }
+        },
+        {
+          "rank": 3,
+          "written": null,
+          "spoken": ["alínea", "alíneas"],
+          "plurals": ["alíneas"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "“",
+            "close": "”",
+            "case": "lower"
+          }
+        },
+        {
+          "rank": 4,
+          "written": null,
+          "spoken": ["item", "itens"],
+          "plurals": ["itens"],
+          "leading": "never",
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
+        }
+      ],
+      "separator": ", ",
+      "joiners": ["e", "ou", "a"],
+      "determiners": [
+        "este",
+        "estes",
+        "esse",
+        "esses",
+        "neste",
+        "nesse",
+        "deste",
+        "desse",
+        "cada",
+        "um",
+        "outro"
+      ],
+      "wordLetters": ["a", "e", "o"],
+      "counted": [
+        "vezes",
+        "dia",
+        "dias",
+        "semana",
+        "semanas",
+        "mês",
+        "meses",
+        "ano",
+        "anos",
+        "hora",
+        "horas",
+        "minuto",
+        "minutos",
+        "segundos",
+        "páginas",
+        "reais",
+        "euro",
+        "euros",
+        "dólares",
+        "centavos"
+      ],
+      "divisions": {
+        "spoken": [
+          "título",
+          "capítulo",
+          "seção",
+          "secção",
+          "subseção",
+          "subsecção",
+          "parte",
+          "livro",
+          "tomo",
+          "volume",
+          "anexo",
+          "apêndice",
+          "página",
+          "frase",
+          "período",
+          "considerando",
+          "regra",
+          "cláusula",
+          "ponto",
+          "número",
+          "lei",
+          "decreto",
+          "regulamento",
+          "diretiva",
+          "directiva",
+          "decisão",
+          "protocolo",
+          "emenda"
+        ],
+        "counted": []
+      },
+      "act": { "type": "none" },
+      "numbers": {
+        "units": {
+          "um": 1,
+          "dois": 2,
+          "três": 3,
+          "quatro": 4,
+          "cinco": 5,
+          "seis": 6,
+          "sete": 7,
+          "oito": 8,
+          "nove": 9
+        },
+        "teens": {
+          "dez": 10,
+          "onze": 11,
+          "doze": 12,
+          "treze": 13,
+          "catorze": 14,
+          "quinze": 15,
+          "dezesseis": 16,
+          "dezessete": 17,
+          "dezoito": 18,
+          "dezenove": 19,
+          "quatorze": 14,
+          "dezasseis": 16,
+          "dezassete": 17,
+          "dezanove": 19
+        },
+        "tens": {
+          "vinte": 20,
+          "trinta": 30,
+          "quarenta": 40,
+          "cinquenta": 50,
+          "sessenta": 60,
+          "setenta": 70,
+          "oitenta": 80,
+          "noventa": 90
+        },
+        "hundreds": {
+          "cem": 100,
+          "cento": 100,
+          "duzentos": 200,
+          "trezentos": 300,
+          "quatrocentos": 400,
+          "quinhentos": 500,
+          "seiscentos": 600,
+          "setecentos": 700,
+          "oitocentos": 800,
+          "novecentos": 900
+        },
+        "thousands": ["mil"],
+        "and": { "word": "e", "after": ["tens", "hundreds", "thousands"] },
+        "trailingOnly": ["um"],
+        "ordinals": {
+          "units": {
+            "primeiro": 1,
+            "segundo": 2,
+            "terceiro": 3,
+            "quarto": 4,
+            "quinto": 5,
+            "sexto": 6,
+            "sétimo": 7,
+            "oitavo": 8,
+            "nono": 9
+          },
+          "teens": {},
+          "tens": {},
+          "endings": [""]
+        }
       }
     },
     "sk": {
@@ -134,34 +3482,237 @@
         {
           "rank": 0,
           "written": "§",
+          "spoken": ["paragraf", "paragrafu", "paragrafe", "paragrafom"],
           "leading": "written",
-          "designator": "number",
-          "spoken": ["paragraf", "paragrafu", "paragrafe", "paragrafom"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         },
         {
           "rank": 0,
           "written": "čl.",
+          "spoken": ["článok", "článku", "článkom"],
           "leading": "written",
-          "designator": "number",
-          "spoken": ["článok", "článku", "článkom"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         },
         {
           "rank": 1,
           "written": "ods.",
+          "spoken": ["odsek", "odseku", "odsekom"],
           "leading": "spoken",
-          "designator": "number",
-          "spoken": ["odsek", "odseku", "odsekom"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "number",
+            "open": "",
+            "close": "",
+            "words": "digits"
+          }
         },
         {
           "rank": 2,
           "written": "písm.",
+          "spoken": ["písmeno", "písmena", "písmene", "písmenu", "písmenom"],
           "leading": "never",
-          "designator": "letter",
-          "spoken": ["písmeno", "písmena", "písmene", "písmenu", "písmenom"]
+          "layout": { "type": "label-first" },
+          "designator": {
+            "type": "letter",
+            "open": "",
+            "close": ")",
+            "case": "lower"
+          }
         }
       ],
+      "separator": " ",
       "joiners": ["a", "až", "alebo"],
+      "determiners": [
+        "tento",
+        "tohto",
+        "tomuto",
+        "tomto",
+        "týmto",
+        "každý",
+        "každého",
+        "každom"
+      ],
+      "wordLetters": ["a", "i", "k", "o", "s", "u", "v", "z"],
+      "counted": [
+        "krát",
+        "razy",
+        "ráz",
+        "deň",
+        "dni",
+        "dní",
+        "dňom",
+        "dňoch",
+        "týždeň",
+        "týždne",
+        "týždňov",
+        "týždňom",
+        "týždňoch",
+        "mesiace",
+        "mesiacov",
+        "mesiacom",
+        "mesiacoch",
+        "rok",
+        "roky",
+        "rokov",
+        "rokom",
+        "rokoch",
+        "hodinu",
+        "hodina",
+        "hodiny",
+        "hodín",
+        "hodinám",
+        "hodinách",
+        "minútu",
+        "minúta",
+        "minúty",
+        "minút",
+        "minútach",
+        "sekundy",
+        "sekúnd",
+        "strán",
+        "stránok",
+        "stránkach",
+        "koruny",
+        "korún",
+        "eurá",
+        "eur",
+        "percento",
+        "percentá",
+        "percent"
+      ],
+      "divisions": {
+        "spoken": [
+          "hlava",
+          "hlavy",
+          "hlave",
+          "hlavu",
+          "hlavou",
+          "časť",
+          "časti",
+          "časťou",
+          "kapitola",
+          "kapitoly",
+          "kapitole",
+          "kapitolu",
+          "kapitolou",
+          "diel",
+          "dielu",
+          "dieli",
+          "dielom",
+          "oddiel",
+          "oddielu",
+          "oddieli",
+          "oddielom",
+          "pododdiel",
+          "pododdielu",
+          "pododdieli",
+          "pododdielom",
+          "kniha",
+          "knihy",
+          "knihe",
+          "knihu",
+          "knihou",
+          "zväzok",
+          "zväzku",
+          "zväzkom",
+          "príloha",
+          "prílohy",
+          "prílohe",
+          "prílohu",
+          "prílohou",
+          "dodatok",
+          "dodatku",
+          "dodatkom",
+          "strana",
+          "strany",
+          "strane",
+          "stranu",
+          "stranou",
+          "stránka",
+          "stránke",
+          "stránku",
+          "stránkou",
+          "veta",
+          "vety",
+          "vete",
+          "vetu",
+          "vetou",
+          "bod",
+          "bodu",
+          "bode",
+          "bodom",
+          "pododsek",
+          "pododseku",
+          "pododsekom",
+          "odrážka",
+          "odrážky",
+          "odrážke",
+          "odrážku",
+          "odrážkou",
+          "pravidlo",
+          "pravidla",
+          "pravidlu",
+          "pravidle",
+          "pravidlom",
+          "recitál",
+          "recitálu",
+          "recitáli",
+          "recitálom",
+          "zákon",
+          "zákona",
+          "zákonu",
+          "zákone",
+          "zákonom",
+          "vyhláška",
+          "vyhlášky",
+          "vyhláške",
+          "vyhlášku",
+          "vyhláškou",
+          "nariadenie",
+          "nariadenia",
+          "nariadeniu",
+          "nariadení",
+          "nariadením",
+          "smernica",
+          "smernice",
+          "smernici",
+          "smernicu",
+          "smernicou",
+          "rozhodnutie",
+          "rozhodnutia",
+          "rozhodnutiu",
+          "rozhodnutí",
+          "rozhodnutím",
+          "zmluva",
+          "zmluvy",
+          "zmluve",
+          "zmluvu",
+          "zmluvou",
+          "protokol",
+          "protokolu",
+          "protokole",
+          "protokolom"
+        ],
+        "counted": ["stránky"]
+      },
+      "fractions": {
+        "spoken": [["pol"], ["štvrť"]],
+        "counted": ["roka", "dňa", "týždňa", "mesiaca"]
+      },
       "act": {
+        "type": "numbered",
         "written": "č.",
         "spoken": ["číslo"],
         "slash": ["lomeno", "lomené"],
@@ -183,22 +3734,22 @@
           "oznámenie",
           "oznámenia",
           "oznámením"
+        ],
+        "collections": [
+          {
+            "written": "Zb.",
+            "spoken": [["zbierky", "zákonov"], ["zbierky"]],
+            "fromYear": null,
+            "untilYear": 1992
+          },
+          {
+            "written": "Z. z.",
+            "spoken": [["zbierky", "zákonov"], ["zbierky"]],
+            "fromYear": 1993,
+            "untilYear": null
+          }
         ]
       },
-      "collections": [
-        {
-          "written": "Zb.",
-          "spoken": [["zbierky", "zákonov"], ["zbierky"]],
-          "fromYear": null,
-          "untilYear": 1992
-        },
-        {
-          "written": "Z. z.",
-          "spoken": [["zbierky", "zákonov"], ["zbierky"]],
-          "fromYear": 1993,
-          "untilYear": null
-        }
-      ],
       "numbers": {
         "units": {
           "jeden": 1,
@@ -236,9 +3787,8 @@
           "osemdesiat": 80,
           "deväťdesiat": 90
         },
-        "hundreds": ["sto"],
-        "thousands": ["tisíc"],
-        "inverter": null
+        "hundreds": { "sto": 100 },
+        "thousands": ["tisíc"]
       }
     }
   }

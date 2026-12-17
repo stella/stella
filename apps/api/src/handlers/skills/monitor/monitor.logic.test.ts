@@ -1,4 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+
+import {
+  SKILL_READ_OUTCOME,
+  SKILL_READ_SURFACE,
+} from "@/api/lib/agent-skills/skill-read-audit";
 
 import { aggregateSkillMonitor } from "./monitor.logic";
 
@@ -42,13 +50,6 @@ describe("aggregateSkillMonitor", () => {
           userId: "user-2",
         },
       ],
-      userProfiles: new Map([
-        ["user-1", { image: null, name: "Tereza Kovářová" }],
-        [
-          "user-2",
-          { image: "https://example.test/marek.png", name: "Marek Procházka" },
-        ],
-      ]),
       windowDays: 7,
     });
 
@@ -68,14 +69,64 @@ describe("aggregateSkillMonitor", () => {
       { errors: 1, path: "references/a.md", reads: 2 },
       { errors: 0, path: "references/unused.md", reads: 0 },
     ]);
-    expect(summary.activeUsers).toEqual([
-      {
-        id: "user-2",
-        image: "https://example.test/marek.png",
-        name: "Marek Procházka",
-        uses: 1,
-      },
-      { id: "user-1", image: null, name: "Tereza Kovářová", uses: 1 },
-    ]);
+  });
+
+  test("reports usage as counts without identifying any user", () => {
+    const now = new Date("2026-11-24T15:00:00.000Z");
+    assertProperty(
+      "reports usage as counts without identifying any user",
+      fc.property(
+        fc
+          .uniqueArray(fc.uuid(), { minLength: 1, maxLength: 8 })
+          .chain((userIds) =>
+            fc.array(
+              fc.record({
+                hourOffset: fc.integer({ min: 0, max: 6 * 24 }),
+                path: fc.constantFrom(null, "references/a.md"),
+                runId: fc.option(fc.uuid(), { nil: null }),
+                outcome: fc.constantFrom(
+                  SKILL_READ_OUTCOME.error,
+                  SKILL_READ_OUTCOME.success,
+                ),
+                surface: fc.constantFrom(
+                  SKILL_READ_SURFACE.chat,
+                  SKILL_READ_SURFACE.mcp,
+                ),
+                userId: fc.constantFrom(...userIds),
+              }),
+              { minLength: 1, maxLength: 30 },
+            ),
+          ),
+        (events) => {
+          const rows = events.map((event) => ({
+            createdAt: new Date(
+              now.getTime() - event.hourOffset * 60 * 60 * 1000,
+            ),
+            metadata: {
+              outcome: event.outcome,
+              path: event.path,
+              surface: event.surface,
+            },
+            runId: event.runId,
+            userId: event.userId,
+          }));
+          const summary = aggregateSkillMonitor({
+            now,
+            resourcePaths: ["references/a.md"],
+            rows,
+            windowDays: 7,
+          });
+
+          // The rows reach the aggregation, so their user ids are counted.
+          expect(summary.uniqueUsers).toBe(
+            new Set(rows.map((row) => row.userId)).size,
+          );
+          const serialized = JSON.stringify(summary);
+          for (const row of rows) {
+            expect(serialized).not.toContain(row.userId);
+          }
+        },
+      ),
+    );
   });
 });

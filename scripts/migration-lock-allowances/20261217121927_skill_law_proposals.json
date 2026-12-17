@@ -1,0 +1,8 @@
+{
+  "add-column": "The nullable metadata columns have no default and require no rewrite. The lock timeout is 1s and the statement timeout is 5s.",
+  "add-constraint": "NOT VALID enforces the widened checks and scoped signal reference for new writes without scanning old proposals. The lock timeout is 1s and statement timeout is 5s.",
+  "add-foreign-key": "The new nullable signal reference uses an indexed tenant key and NOT VALID to avoid scanning existing proposals. Lock acquisition is capped at 1s.",
+  "create-policy": "The worker policy attaches to a new empty queue in its creating transaction under a 1s lock timeout.",
+  "create-table-references": "The new empty queue references indexed signals, skills and proposals without scanning existing rows. Locks have a 1s timeout.",
+  "row-level-security": "ENABLE and FORCE affect only the new queue before it is visible to other transactions under a 1s lock timeout."
+}

@@ -204,9 +204,7 @@
     "empty": "Tukšs",
     "emptyScreen": {
       "letUsKnowAt": "Rakstiet mums uz",
-      "needHelp": "Nepieciešama palīdzība?",
-      "orLetUsKnowAt": "vai rakstiet mums uz",
-      "viewDocumentation": "Skatīt dokumentāciju"
+      "needHelp": "Nepieciešama palīdzība?"
     },
     "enterConfirmationPhrase": "Ievadiet apstiprinājuma frāzi.",
     "enterContactMethod": "Ievadiet kontaktinformāciju.",

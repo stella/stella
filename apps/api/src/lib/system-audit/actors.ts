@@ -208,6 +208,7 @@ export const TENANT_SYSTEM_ACTOR = {
   folioCollaborationRecovery: "system:folio-collaboration-recovery",
   sanctionsMonitoringDrain: "system:sanctions-monitoring-drain",
   sanctionsMonitoringBackfill: "system:sanctions-monitoring-backfill",
+  skillLawWatch: "system:skill-law-watch",
   memoryCurator: "system:memory-curator",
   memoryExtractor: "system:memory-extractor",
   usageProvider: "system:usage-provider",

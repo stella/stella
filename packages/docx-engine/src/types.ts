@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { isPlausibleLocale } from "@stll/agent-input";
 import { BUSINESS_REGISTRY_SLUGS } from "@stll/api-contract";
+import { TEMPLATE_INPUT_TYPES } from "@stll/api-contract/template-recipe";
 import {
   type BlockDirectiveKind,
   type ConditionNode,
@@ -292,13 +293,7 @@ type LoopAlias = { alias: string; path: string };
 
 // ── Custom XML Manifest ─────────────────────────────────
 
-export const INPUT_TYPES = [
-  "text",
-  "number",
-  "boolean",
-  "date",
-  "select",
-] as const;
+export const INPUT_TYPES = TEMPLATE_INPUT_TYPES;
 
 export type InputType = (typeof INPUT_TYPES)[number];
 

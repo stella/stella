@@ -15,6 +15,10 @@ import type { Transaction } from "@/api/db/types";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
+import {
   hashSkillPackageContent,
   skillContentHashAfter,
 } from "@/api/lib/agent-skills/content-hash";
@@ -327,6 +331,7 @@ export const installSkill = async (props: InstallSkillProps) => {
     return Result.err(authorization.error);
   }
 
+  const prepared = await prepareSkillCitations(parsed.body);
   const stored = await storeSkillResourceOriginals({
     files: binaryFiles,
     organizationId: session.activeOrganizationId,
@@ -502,6 +507,12 @@ export const installSkill = async (props: InstallSkillProps) => {
             return { type: "insert-failed" };
           }
 
+          await rewriteSkillCitations(innerTx, {
+            organizationId: session.activeOrganizationId,
+            skillId: row.id,
+            prepared,
+            operation: "create",
+          });
           await publishSkillResourceOriginals(innerTx, stored.value);
           const resourceRows = [
             ...parsed.resources.map(({ content, path, sizeBytes }) => ({

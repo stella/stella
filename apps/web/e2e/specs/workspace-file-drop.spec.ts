@@ -162,7 +162,7 @@ test.describe("workspace file drop", () => {
 
     await openFilesView(page, request, testWorkspace);
     await expect(
-      page.getByRole("heading", { name: "Upload your first documents" }),
+      page.getByRole("button", { name: "Upload your first documents" }),
     ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 
     const shellContent = page.locator('[data-slot="workspace-shell-content"]');

@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
-import type { SharepointSyncAvailability } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_SYNC_AVAILABILITY,
+  type SharepointSyncAvailability,
+} from "@stll/api-contract/sharepoint";
 import type { SharepointAccessPolicy } from "@stll/api-contract/sharepoint-access";
 
 import type { SharepointConnection } from "./sharepoint-queries";
@@ -95,6 +98,13 @@ export const sharepointConnectionState = (
   }
 };
 
+type SharepointEnabledAccess = Extract<
+  SharepointAccess,
+  { type: typeof SHAREPOINT_ACCESS.enabled }
+>;
+
+const FILE_READ_CAPABILITY = "files.read" satisfies Microsoft365Capability;
+
 const FILE_WRITE_CAPABILITY =
   "files.readwrite" satisfies Microsoft365Capability;
 
@@ -103,8 +113,8 @@ const FILE_WRITE_CAPABILITY =
  * reconnect keeps what the member granted before.
  */
 export const SHAREPOINT_FILE_GRANT = {
-  read: ["files.read"],
-  write: ["files.read", FILE_WRITE_CAPABILITY],
+  read: [FILE_READ_CAPABILITY],
+  write: [FILE_READ_CAPABILITY, FILE_WRITE_CAPABILITY],
 } as const satisfies Record<string, readonly Microsoft365Capability[]>;
 
 export type SharepointFileGrant =
@@ -114,6 +124,65 @@ export type SharepointFileGrant =
 export const sharepointWriteAllowed = (
   enabledCapabilities: readonly Microsoft365Capability[],
 ) => enabledCapabilities.includes(FILE_WRITE_CAPABILITY);
+
+/**
+ * Whether the organization offers its members saving files: it allows it, and
+ * the deployment keeps linked files up to date, which saving writes back to.
+ */
+const sharepointWriteOffered = ({
+  sync,
+  enabledCapabilities,
+}: Pick<SharepointEnabledAccess, "sync" | "enabledCapabilities">) =>
+  sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
+  sharepointWriteAllowed(enabledCapabilities);
+
+/**
+ * The organization's capabilities with saving files turned on or off; the
+ * others, calendar reading included, stay as they are. Reading files always
+ * stays on: an empty set turns SharePoint off and removes every connection.
+ */
+export const sharepointCapabilitiesWithFileWrite = ({
+  enabledCapabilities,
+  fileWrite,
+}: {
+  enabledCapabilities: readonly Microsoft365Capability[];
+  fileWrite: boolean;
+}): readonly [Microsoft365Capability, ...Microsoft365Capability[]] => {
+  const others = enabledCapabilities.filter(
+    (capability) =>
+      capability !== FILE_READ_CAPABILITY &&
+      capability !== FILE_WRITE_CAPABILITY,
+  );
+  return fileWrite
+    ? [FILE_READ_CAPABILITY, ...others, FILE_WRITE_CAPABILITY]
+    : [FILE_READ_CAPABILITY, ...others];
+};
+
+/**
+ * What to store once an administrator turned SharePoint on, read from the
+ * gate after the switch: saving files comes on with it where the deployment
+ * keeps linked files up to date. `null` when there is nothing to change.
+ * Only turning SharePoint on asks this, so an organization that already has
+ * it on keeps what it chose.
+ */
+export const sharepointCapabilitiesOnTurningOn = (access: SharepointAccess) => {
+  switch (access.type) {
+    case SHAREPOINT_ACCESS.unavailable:
+    case SHAREPOINT_ACCESS.disabled:
+      return null;
+    case SHAREPOINT_ACCESS.enabled:
+      return access.sync === SHAREPOINT_SYNC_AVAILABILITY.available &&
+        !sharepointWriteAllowed(access.enabledCapabilities)
+        ? sharepointCapabilitiesWithFileWrite({
+            enabledCapabilities: access.enabledCapabilities,
+            fileWrite: true,
+          })
+        : null;
+    default:
+      access satisfies never;
+      return panic("Unknown SharePoint gate");
+  }
+};
 
 /** Whether the member's own Microsoft grant writes files, or what is missing. */
 export const SHAREPOINT_WRITE_ACCESS = {
@@ -148,3 +217,18 @@ export const sharepointWriteAccess = (
       return panic("Unknown SharePoint connection state");
   }
 };
+
+/**
+ * Whether a member is connected without the grant to save files that their
+ * organization offers: their edits to synced files are not saved back until
+ * they give it. A member whose organization does not offer saving is never
+ * asked.
+ */
+export const sharepointWriteGrantMissing = (
+  access: Pick<SharepointEnabledAccess, "sync" | "enabledCapabilities"> & {
+    connection: Parameters<typeof sharepointWriteAccess>[0];
+  },
+) =>
+  sharepointWriteOffered(access) &&
+  sharepointWriteAccess(access.connection) ===
+    SHAREPOINT_WRITE_ACCESS.notGranted;

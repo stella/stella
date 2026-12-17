@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -28,7 +29,10 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
 import { SkillBodyToolbar } from "./skill-body-toolbar";
-import type { SkillCommentRow } from "./skill-history.logic";
+import type {
+  SkillCommentRow,
+  SkillProposalNavigation,
+} from "./skill-history.logic";
 import {
   canManageSkill,
   createMemberNameLookup,
@@ -58,7 +62,14 @@ const NO_ROWS: readonly never[] = [];
 const NO_EDITOR_COMMENTS: readonly MarkdownEditorComment[] = [];
 
 type SkillBodyWorkspaceProps = {
+  proposalNavigation?: SkillProposalNavigation | undefined;
   title?: string | undefined;
+  /**
+   * The skill's description. It is stored in the frontmatter the editor
+   * hides, but readers meet it as the opening of the instructions, so it
+   * sits above the body, and above a proposal under review.
+   */
+  description?: ReactNode;
   /**
    * Length of the frontmatter block the editor never shows. Comment offsets
    * are stored against the full stored body (what the server validates), so
@@ -85,7 +96,9 @@ type SkillBodyWorkspaceProps = {
  * it, which keeps the client's affordances in step with what the API allows.
  */
 export const SkillBodyWorkspace = ({
+  proposalNavigation,
   title,
+  description,
   skillId,
   frontmatterLength,
   liveMarkdown,
@@ -97,7 +110,24 @@ export const SkillBodyWorkspace = ({
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
   const { ensureAIAvailable } = useAIKeyGate();
-  const [mode, setMode] = useState<BodyMode>(LIVE_MODE);
+  // The full-page editor keeps the selection in the URL. Inspector tabs
+  // have no skill route and keep their selection local to the tab.
+  const [localMode, setLocalMode] = useState<BodyMode>(LIVE_MODE);
+  const mode: BodyMode =
+    proposalNavigation?.proposalId !== undefined
+      ? { type: "proposal", proposalId: proposalNavigation.proposalId }
+      : localMode;
+  const setMode = (next: BodyMode) => {
+    if (proposalNavigation !== undefined && next.type === "proposal") {
+      setLocalMode(LIVE_MODE);
+      proposalNavigation.select(next.proposalId);
+      return;
+    }
+    if (proposalNavigation?.proposalId !== undefined) {
+      proposalNavigation.select(undefined);
+    }
+    setLocalMode(next);
+  };
   // The engine reads its text once per mount, so a body replaced underneath it
   // (a restore, an accepted proposal) needs a fresh instance.
   const [editorGeneration, setEditorGeneration] = useState(0);
@@ -340,9 +370,11 @@ export const SkillBodyWorkspace = ({
           userId={user.id}
         />
       ) : null}
+      {/* Mounted in both modes: the description saves on blur, so a proposal
+          opening must not unmount it mid-edit. */}
+      {description}
       {mode.type === "proposal" ? (
         <ProposalReview
-          canManage={canManage}
           key={mode.proposalId}
           onClose={closeProposal}
           organizationId={organizationId}

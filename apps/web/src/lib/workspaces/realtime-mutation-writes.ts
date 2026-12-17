@@ -475,6 +475,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/organization-settings/desktop-ai-actions",
     },
   ],
+  setSharepointCapabilities: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/sharepoint/capabilities",
+    },
+  ],
   setSharepointAccessPolicy: [
     {
       type: "handler-route",

@@ -4,217 +4,219 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## legislation_sources · `legislationSources` · legislation.ts:171 · rls
+## legislation_sources · `legislationSources` · legislation.ts:172 · rls
 
 ```text
-legislation_sources.id                    pUuid        pk,not null       legislation.ts:174
-legislation_sources.adapter_key           varchar      not null          legislation.ts:175
-legislation_sources.name                  varchar      not null          legislation.ts:176
-legislation_sources.enabled               boolean      default,not null  legislation.ts:177
-legislation_sources.observation_order     bigint       default,not null  legislation.ts:179  Allocated before uploads so completion order cannot decide which observation wins.
-legislation_sources.sync_cursor           text         null              legislation.ts:183
-legislation_sources.last_sync_at          timestamptz  null              legislation.ts:184
-legislation_sources.config                jsonb        default,null      legislation.ts:185
-legislation_sources.descriptor            jsonb        null              legislation.ts:186
-legislation_sources.expression_namespace  varchar      null              legislation.ts:194  The prefix of every publisher expression id stored under this source (`<namespace>:<publisher id>`).
-legislation_sources.identity_mode         varchar      default,not null  legislation.ts:196  Selected before the first document; existing sources retain window identity.
-legislation_sources.created_at            timestamptz  default,not null  legislation.ts:207
-legislation_sources.updated_at            timestamptz  default,not null  legislation.ts:208
+legislation_sources.id                    pUuid        pk,not null       legislation.ts:175
+legislation_sources.adapter_key           varchar      not null          legislation.ts:176
+legislation_sources.name                  varchar      not null          legislation.ts:177
+legislation_sources.enabled               boolean      default,not null  legislation.ts:178
+legislation_sources.observation_order     bigint       default,not null  legislation.ts:180  Allocated before uploads so completion order cannot decide which observation wins.
+legislation_sources.sync_cursor           text         null              legislation.ts:184
+legislation_sources.last_sync_at          timestamptz  null              legislation.ts:185
+legislation_sources.config                jsonb        default,null      legislation.ts:186
+legislation_sources.descriptor            jsonb        null              legislation.ts:187
+legislation_sources.expression_namespace  varchar      null              legislation.ts:195  The prefix of every publisher expression id stored under this source (`<namespace>:<publisher id>`).
+legislation_sources.identity_mode         varchar      default,not null  legislation.ts:197  Selected before the first document; existing sources retain window identity.
+legislation_sources.created_at            timestamptz  default,not null  legislation.ts:208
+legislation_sources.updated_at            timestamptz  default,not null  legislation.ts:209
 ```
 
-## legislation_documents · `legislationDocuments` · legislation.ts:233 · rls
+## legislation_documents · `legislationDocuments` · legislation.ts:234 · rls
 
 ```text
-legislation_documents.id                              pUuid            pk,not null       legislation.ts:236
-legislation_documents.source_id                       safeUuid         fk,not null       legislation.ts:237
-legislation_documents.eli                             varchar          not null          legislation.ts:242  European Legislation Identifier / national statute id — the work key shared across consolidations.
-legislation_documents.title                           text             not null          legislation.ts:245  Official titles can enumerate every amended act and have no bounded maximum in the publisher's domain.
-legislation_documents.slug                            varchar          null              legislation.ts:253  The readable segment the public statute URL is addressed by, derived from the citation and the short title (`89-2012-sb-obcansky-zakonik`).
-legislation_documents.country                         varchar          not null          legislation.ts:254
-legislation_documents.language                        varchar          not null          legislation.ts:255
-legislation_documents.document_type                   varchar          null              legislation.ts:256
-legislation_documents.status                          varchar          default,not null  legislation.ts:257
-legislation_documents.effective_date                  date             null              legislation.ts:258
-legislation_documents.version_valid_from              date             null              legislation.ts:259
-legislation_documents.version_valid_to                date             null              legislation.ts:260
-legislation_documents.identity_mode                   varchar          default,not null  legislation.ts:262  Derived by the database from the source, so partial identity indexes cannot drift.
-legislation_documents.publisher_expression_id         varchar          null              legislation.ts:279  The publisher's own identity for this version, prefixed with the source's namespace.
-legislation_documents.expression_kind                 varchar          default,not null  legislation.ts:282
-legislation_documents.window_disposition              varchar          default,not null  legislation.ts:290  Whether the stored window can answer a point-in-time read.
-legislation_documents.window_disposition_basis        varchar          null              legislation.ts:298  Why the version carries its disposition; see the pairing CHECK.
-legislation_documents.wording_publication             jsonb            null              legislation.ts:307  When the latest wording this version incorporates was published, and which act published it; null where the source states no such evidence.
-legislation_documents.fulltext                        text             null              legislation.ts:310
-legislation_documents.sections                        jsonb            null              legislation.ts:311
-legislation_documents.document_ast                    jsonb            null              legislation.ts:312
-legislation_documents.source_url                      varchar          null              legislation.ts:313
-legislation_documents.document_url                    varchar          null              legislation.ts:314
-legislation_documents.metadata                        jsonb            default,null      legislation.ts:315
-legislation_documents.source_observation_order        bigint           default,not null  legislation.ts:317  Last accepted observation, including unchanged observations.
-legislation_documents.source_hash                     varchar          null              legislation.ts:321
-legislation_documents.source_raw_s3_key               varchar          null              legislation.ts:327  Where the publisher's response for this Expression is kept, so a later parser can be replayed without re-crawling.
-legislation_documents.source_raw_content_type         varchar          null              legislation.ts:328
-legislation_documents.citation_authority              doublePrecision  default,not null  legislation.ts:331  Reuse the corpus ranking signal (cross-reference authority); 0 until a legislation-specific signal is computed.
-legislation_documents.citation_count                  integer          default,not null  legislation.ts:335
-legislation_documents.citation_authority_computed_at  timestamptz      null              legislation.ts:337  Retained until the next schema release; remove with its case-law counterpart.
-legislation_documents.text_s3_key                     varchar          null              legislation.ts:338
-legislation_documents.normalized_s3_key               varchar          null              legislation.ts:339
-legislation_documents.ast_s3_key                      varchar          null              legislation.ts:340
-legislation_documents.content_hash                    varchar          null              legislation.ts:341
-legislation_documents.indexed_hash                    varchar          null              legislation.ts:343  The case-law twins' legislation counterparts; see that table.
-legislation_documents.indexed_generation              varchar          null              legislation.ts:344
-legislation_documents.indexed_at                      timestamptz      null              legislation.ts:345
-legislation_documents.projection_epoch                bigint           default,not null  legislation.ts:347  Monotonic order of the document's projection desired-state changes.
-legislation_documents.payload_revision                bigint           default,not null  legislation.ts:356  Advanced by the database whenever the payload or the version identity changes (migration `20260926150000_legislation_payload_revision`); a write that supplies…
-legislation_documents.change_summary                  jsonb            null              legislation.ts:367  What this consolidation changed against the eligible one before it, and the payload revisions of both it was computed from; null until computed.
-legislation_documents.created_at                      timestamptz      default,not null  legislation.ts:368
-legislation_documents.updated_at                      timestamptz      default,not null  legislation.ts:369
+legislation_documents.id                              pUuid            pk,not null       legislation.ts:237
+legislation_documents.source_id                       safeUuid         fk,not null       legislation.ts:238
+legislation_documents.eli                             varchar          not null          legislation.ts:243  European Legislation Identifier / national statute id — the work key shared across consolidations.
+legislation_documents.title                           text             not null          legislation.ts:246  Official titles can enumerate every amended act and have no bounded maximum in the publisher's domain.
+legislation_documents.slug                            varchar          null              legislation.ts:254  The readable segment the public statute URL is addressed by, derived from the citation and the short title (`89-2012-sb-obcansky-zakonik`).
+legislation_documents.country                         varchar          not null          legislation.ts:255
+legislation_documents.language                        varchar          not null          legislation.ts:256
+legislation_documents.document_type                   varchar          null              legislation.ts:257
+legislation_documents.status                          varchar          default,not null  legislation.ts:258
+legislation_documents.effective_date                  date             null              legislation.ts:259
+legislation_documents.version_valid_from              date             null              legislation.ts:260
+legislation_documents.version_valid_to                date             null              legislation.ts:261
+legislation_documents.identity_mode                   varchar          default,not null  legislation.ts:263  Derived by the database from the source, so partial identity indexes cannot drift.
+legislation_documents.publisher_expression_id         varchar          null              legislation.ts:280  The publisher's own identity for this version, prefixed with the source's namespace.
+legislation_documents.expression_kind                 varchar          default,not null  legislation.ts:283
+legislation_documents.window_disposition              varchar          default,not null  legislation.ts:291  Whether the stored window can answer a point-in-time read.
+legislation_documents.window_disposition_basis        varchar          null              legislation.ts:299  Why the version carries its disposition; see the pairing CHECK.
+legislation_documents.wording_publication             jsonb            null              legislation.ts:308  When the latest wording this version incorporates was published, and which act published it; null where the source states no such evidence.
+legislation_documents.fulltext                        text             null              legislation.ts:311
+legislation_documents.sections                        jsonb            null              legislation.ts:312
+legislation_documents.document_ast                    jsonb            null              legislation.ts:313
+legislation_documents.source_url                      varchar          null              legislation.ts:314
+legislation_documents.document_url                    varchar          null              legislation.ts:315
+legislation_documents.metadata                        jsonb            default,null      legislation.ts:316
+legislation_documents.source_observation_order        bigint           default,not null  legislation.ts:318  Last accepted observation, including unchanged observations.
+legislation_documents.source_hash                     varchar          null              legislation.ts:322
+legislation_documents.source_raw_s3_key               varchar          null              legislation.ts:328  Where the publisher's response for this Expression is kept, so a later parser can be replayed without re-crawling.
+legislation_documents.source_raw_content_type         varchar          null              legislation.ts:329
+legislation_documents.citation_authority              doublePrecision  default,not null  legislation.ts:332  Reuse the corpus ranking signal (cross-reference authority); 0 until a legislation-specific signal is computed.
+legislation_documents.citation_count                  integer          default,not null  legislation.ts:336
+legislation_documents.citation_authority_computed_at  timestamptz      null              legislation.ts:338  Retained until the next schema release; remove with its case-law counterpart.
+legislation_documents.text_s3_key                     varchar          null              legislation.ts:339
+legislation_documents.normalized_s3_key               varchar          null              legislation.ts:340
+legislation_documents.ast_s3_key                      varchar          null              legislation.ts:341
+legislation_documents.content_hash                    varchar          null              legislation.ts:342
+legislation_documents.indexed_hash                    varchar          null              legislation.ts:344  The case-law twins' legislation counterparts; see that table.
+legislation_documents.indexed_generation              varchar          null              legislation.ts:345
+legislation_documents.indexed_at                      timestamptz      null              legislation.ts:346
+legislation_documents.projection_epoch                bigint           default,not null  legislation.ts:348  Monotonic order of the document's projection desired-state changes.
+legislation_documents.payload_revision                bigint           default,not null  legislation.ts:357  Advanced by the database whenever the payload or the version identity changes (migration `20260926150000_legislation_payload_revision`); a write that supplies…
+legislation_documents.change_summary                  jsonb            null              legislation.ts:368  What this consolidation changed against the eligible one before it, and the payload revisions of both it was computed from; null until computed.
+legislation_documents.created_at                      timestamptz      default,not null  legislation.ts:369
+legislation_documents.updated_at                      timestamptz      default,not null  legislation.ts:370
 ```
 
-## legislation_matter_links · `legislationMatterLinks` · legislation.ts:586
+## legislation_matter_links · `legislationMatterLinks` · legislation.ts:587
 
 A reproducible provision version pinned to a tenant matter.
 
 ```text
-legislation_matter_links.id               pUuid            pk,not null       legislation.ts:589
-legislation_matter_links.document_id      safeUuid         fk,not null       legislation.ts:590
-legislation_matter_links.statute_id       varchar          not null          legislation.ts:591
-legislation_matter_links.provision_id     text             not null          legislation.ts:592
-legislation_matter_links.applied_version  date             not null          legislation.ts:593
-legislation_matter_links.jurisdiction     varchar          not null          legislation.ts:594
-legislation_matter_links.workspace_id     safeWorkspaceId  fk,not null       legislation.ts:595
-legislation_matter_links.linked_by        text             fk,not null       legislation.ts:598
-legislation_matter_links.created_at       timestamptz      default,not null  legislation.ts:602
+legislation_matter_links.id               pUuid            pk,not null       legislation.ts:590
+legislation_matter_links.document_id      safeUuid         fk,not null       legislation.ts:591
+legislation_matter_links.statute_id       varchar          not null          legislation.ts:592
+legislation_matter_links.provision_id     text             not null          legislation.ts:593
+legislation_matter_links.applied_version  date             not null          legislation.ts:594
+legislation_matter_links.jurisdiction     varchar          not null          legislation.ts:595
+legislation_matter_links.workspace_id     safeWorkspaceId  fk,not null       legislation.ts:596
+legislation_matter_links.linked_by        text             fk,not null       legislation.ts:599
+legislation_matter_links.created_at       timestamptz      default,not null  legislation.ts:603
 ```
 
-## legislation_work_identifiers · `legislationWorkIdentifiers` · legislation.ts:621 · rls
+## legislation_work_identifiers · `legislationWorkIdentifiers` · legislation.ts:622 · rls
 
 Publisher-stated aliases bound immutably to a source's language-neutral Work.
 
 ```text
-legislation_work_identifiers.source_id   safeUuid  fk,not null  legislation.ts:624
-legislation_work_identifiers.identifier  varchar   not null     legislation.ts:625
-legislation_work_identifiers.eli         varchar   not null     legislation.ts:626
+legislation_work_identifiers.source_id   safeUuid  fk,not null  legislation.ts:625
+legislation_work_identifiers.identifier  varchar   not null     legislation.ts:626
+legislation_work_identifiers.eli         varchar   not null     legislation.ts:627
 ```
 
-## legislation_work_names · `legislationWorkNames` · legislation.ts:692 · rls
+## legislation_work_names · `legislationWorkNames` · legislation.ts:693 · rls
 
 The names each stored legislation version's title states, for recognising a query that names an act.
 
 ```text
-legislation_work_names.id              pUuid        pk,not null       legislation.ts:695
-legislation_work_names.document_id     safeUuid     fk,not null       legislation.ts:697  The version whose stored title states the name.
-legislation_work_names.country         varchar      not null          legislation.ts:700
-legislation_work_names.official_title  text         null              legislation.ts:702  The title exactly as the publisher states it.
-legislation_work_names.derived_name    text         null              legislation.ts:704  A name derived from stored titles; see `derivation`.
-legislation_work_names.derivation      varchar      null              legislation.ts:705
-legislation_work_names.cited_key       varchar      null              legislation.ts:713  For `derived_from_citation`: the match key of the citation the name was written beside, resolved against `derived_title_citation` rows.
-legislation_work_names.match_key       varchar      null              legislation.ts:721  The name as a query is compared with it: case-folded word tokens joined by one space (`legislationNameMatchKey`).
-legislation_work_names.created_at      timestamptz  default,not null  legislation.ts:724
+legislation_work_names.id              pUuid        pk,not null       legislation.ts:696
+legislation_work_names.document_id     safeUuid     fk,not null       legislation.ts:698  The version whose stored title states the name.
+legislation_work_names.country         varchar      not null          legislation.ts:701
+legislation_work_names.official_title  text         null              legislation.ts:703  The title exactly as the publisher states it.
+legislation_work_names.derived_name    text         null              legislation.ts:705  A name derived from stored titles; see `derivation`.
+legislation_work_names.derivation      varchar      null              legislation.ts:706
+legislation_work_names.cited_key       varchar      null              legislation.ts:714  For `derived_from_citation`: the match key of the citation the name was written beside, resolved against `derived_title_citation` rows.
+legislation_work_names.match_key       varchar      null              legislation.ts:722  The name as a query is compared with it: case-folded word tokens joined by one space (`legislationNameMatchKey`).
+legislation_work_names.created_at      timestamptz  default,not null  legislation.ts:725
 ```
 
-## statute_sitemap_shards · `statuteSitemapShards` · legislation.ts:763 · rls
+## statute_sitemap_shards · `statuteSitemapShards` · legislation.ts:764 · rls
 
 Public statute sitemap index, replaced as one snapshot by the scheduler.
 
 ```text
-statute_sitemap_shards.country      varchar      not null  legislation.ts:766
-statute_sitemap_shards.bucket       varchar      not null  legislation.ts:767
-statute_sitemap_shards.total        integer      not null  legislation.ts:768
-statute_sitemap_shards.lastmod      varchar      not null  legislation.ts:769
-statute_sitemap_shards.body         text         null      legislation.ts:771  The shard read's items as one JSON array, or null: read live.
-statute_sitemap_shards.body_format  varchar      null      legislation.ts:773  The statement the body was built by (`statuteSitemapBodyFormat`).
-statute_sitemap_shards.rendered_at  timestamptz  null      legislation.ts:775  When the refresh that built the body started.
+statute_sitemap_shards.country      varchar      not null  legislation.ts:767
+statute_sitemap_shards.bucket       varchar      not null  legislation.ts:768
+statute_sitemap_shards.total        integer      not null  legislation.ts:769
+statute_sitemap_shards.lastmod      varchar      not null  legislation.ts:770
+statute_sitemap_shards.body         text         null      legislation.ts:772  The shard read's items as one JSON array, or null: read live.
+statute_sitemap_shards.body_format  varchar      null      legislation.ts:774  The statement the body was built by (`statuteSitemapBodyFormat`).
+statute_sitemap_shards.rendered_at  timestamptz  null      legislation.ts:776  When the refresh that built the body started.
 ```
 
-## legislation_facet_counts · `legislationFacetCounts` · legislation.ts:798 · rls
+## legislation_facet_counts · `legislationFacetCounts` · legislation.ts:799 · rls
 
 Works per kind of act, per jurisdiction and source, replaced as one snapshot by the scheduler.
 
 ```text
-legislation_facet_counts.country        varchar   not null     legislation.ts:801
-legislation_facet_counts.source_id      safeUuid  fk,not null  legislation.ts:802
-legislation_facet_counts.document_type  varchar   not null     legislation.ts:805
-legislation_facet_counts.works          integer   not null     legislation.ts:806
+legislation_facet_counts.country        varchar   not null     legislation.ts:802
+legislation_facet_counts.source_id      safeUuid  fk,not null  legislation.ts:803
+legislation_facet_counts.document_type  varchar   not null     legislation.ts:806
+legislation_facet_counts.works          integer   not null     legislation.ts:807
 ```
 
-## legislation_facet_refreshes · `legislationFacetRefreshes` · legislation.ts:839 · rls
+## legislation_facet_refreshes · `legislationFacetRefreshes` · legislation.ts:840 · rls
 
 When the statute facet snapshot last completed: one row, no source data.
 
 ```text
-legislation_facet_refreshes.singleton     boolean      pk,default,not null  legislation.ts:842
-legislation_facet_refreshes.refreshed_at  timestamptz  not null             legislation.ts:843
+legislation_facet_refreshes.singleton     boolean      pk,default,not null  legislation.ts:843
+legislation_facet_refreshes.refreshed_at  timestamptz  not null             legislation.ts:844
 ```
 
-## legislation_work_changes · `legislationWorkChanges` · legislation.ts:863 · rls
+## legislation_work_changes · `legislationWorkChanges` · legislation.ts:866 · rls
 
 Works whose versions changed, one row per affected `(country, eli)`.
 
 ```text
-legislation_work_changes.id          bigint       pk,generated,not null  legislation.ts:866
-legislation_work_changes.country     varchar      not null               legislation.ts:870
-legislation_work_changes.eli         varchar      not null               legislation.ts:871
-legislation_work_changes.changed_at  timestamptz  default,not null       legislation.ts:872
+legislation_work_changes.id             bigint       pk,generated,not null  legislation.ts:869
+legislation_work_changes.country        varchar      not null               legislation.ts:873
+legislation_work_changes.eli            varchar      not null               legislation.ts:874
+legislation_work_changes.skill_cursor   uuid         null                   legislation.ts:875
+legislation_work_changes.skill_version  jsonb        null                   legislation.ts:876
+legislation_work_changes.changed_at     timestamptz  default,not null       legislation.ts:880
 ```
 
-## legislation_search_documents · `legislationSearchDocuments` · legislation.ts:887 · rls
+## legislation_search_documents · `legislationSearchDocuments` · legislation.ts:905 · rls
 
 ```text
-legislation_search_documents.document_id      safeUuid     pk,fk,not null    legislation.ts:890
-legislation_search_documents.title            text         default,not null  legislation.ts:893
-legislation_search_documents.searchable_text  text         default,not null  legislation.ts:894
-legislation_search_documents.language         varchar      null              legislation.ts:895
-legislation_search_documents.regconfig        varchar      default,not null  legislation.ts:896
-legislation_search_documents.tsv              tsvector     null              legislation.ts:897
-legislation_search_documents.updated_at       timestamptz  default,not null  legislation.ts:898
-legislation_search_documents.retry_after      timestamptz  null              legislation.ts:899
+legislation_search_documents.document_id      safeUuid     pk,fk,not null    legislation.ts:908
+legislation_search_documents.title            text         default,not null  legislation.ts:911
+legislation_search_documents.searchable_text  text         default,not null  legislation.ts:912
+legislation_search_documents.language         varchar      null              legislation.ts:913
+legislation_search_documents.regconfig        varchar      default,not null  legislation.ts:914
+legislation_search_documents.tsv              tsvector     null              legislation.ts:915
+legislation_search_documents.updated_at       timestamptz  default,not null  legislation.ts:916
+legislation_search_documents.retry_after      timestamptz  null              legislation.ts:917
 ```
 
-## legislation_index_jobs · `legislationIndexJobs` · legislation.ts:912 · rls
+## legislation_index_jobs · `legislationIndexJobs` · legislation.ts:930 · rls
 
 ```text
-legislation_index_jobs.id             pUuid        pk,not null       legislation.ts:915
-legislation_index_jobs.document_id    safeUuid     fk,null           legislation.ts:916
-legislation_index_jobs.generation     varchar      not null          legislation.ts:920
-legislation_index_jobs.operation      varchar      not null          legislation.ts:921
-legislation_index_jobs.status         varchar      not null          legislation.ts:925
-legislation_index_jobs.content_hash   varchar      null              legislation.ts:926
-legislation_index_jobs.error_message  varchar      null              legislation.ts:927
-legislation_index_jobs.detail         varchar      null              legislation.ts:929  Why a succeeded operation was performed; see the case-law twin.
-legislation_index_jobs.created_at     timestamptz  default,not null  legislation.ts:930
+legislation_index_jobs.id             pUuid        pk,not null       legislation.ts:933
+legislation_index_jobs.document_id    safeUuid     fk,null           legislation.ts:934
+legislation_index_jobs.generation     varchar      not null          legislation.ts:938
+legislation_index_jobs.operation      varchar      not null          legislation.ts:939
+legislation_index_jobs.status         varchar      not null          legislation.ts:943
+legislation_index_jobs.content_hash   varchar      null              legislation.ts:944
+legislation_index_jobs.error_message  varchar      null              legislation.ts:945
+legislation_index_jobs.detail         varchar      null              legislation.ts:947  Why a succeeded operation was performed; see the case-law twin.
+legislation_index_jobs.created_at     timestamptz  default,not null  legislation.ts:948
 ```
 
-## legislation_amendment_snapshots · `legislationAmendmentSnapshots` · legislation.ts:956 · rls
+## legislation_amendment_snapshots · `legislationAmendmentSnapshots` · legislation.ts:974 · rls
 
 Latest publisher observation of incoming amendments for one target Work.
 
 ```text
-legislation_amendment_snapshots.source_id          safeUuid     fk,not null  legislation.ts:959
-legislation_amendment_snapshots.target_eli         varchar      not null     legislation.ts:960
-legislation_amendment_snapshots.language           varchar      not null     legislation.ts:961
-legislation_amendment_snapshots.observed_at        timestamptz  not null     legislation.ts:962
-legislation_amendment_snapshots.coverage           jsonb        not null     legislation.ts:963
-legislation_amendment_snapshots.channel_snapshots  jsonb        null         legislation.ts:965  Independent channel watermarks; omitted by writers predating channels.
+legislation_amendment_snapshots.source_id          safeUuid     fk,not null  legislation.ts:977
+legislation_amendment_snapshots.target_eli         varchar      not null     legislation.ts:978
+legislation_amendment_snapshots.language           varchar      not null     legislation.ts:979
+legislation_amendment_snapshots.observed_at        timestamptz  not null     legislation.ts:980
+legislation_amendment_snapshots.coverage           jsonb        not null     legislation.ts:981
+legislation_amendment_snapshots.channel_snapshots  jsonb        null         legislation.ts:983  Independent channel watermarks; omitted by writers predating channels.
 ```
 
-## legislation_amendments · `legislationAmendments` · legislation.ts:986 · rls
+## legislation_amendments · `legislationAmendments` · legislation.ts:1004 · rls
 
 Publisher-stated provision effects, independent of consolidation windows.
 
 ```text
-legislation_amendments.source_id              safeUuid  fk,not null  legislation.ts:989
-legislation_amendments.target_eli             varchar   not null     legislation.ts:992
-legislation_amendments.language               varchar   not null     legislation.ts:993
-legislation_amendments.publisher_id           varchar   not null     legislation.ts:994
-legislation_amendments.amending_eli           varchar   not null     legislation.ts:995
-legislation_amendments.amending_title         text      null         legislation.ts:996
-legislation_amendments.amending_anchor        text      null         legislation.ts:997
-legislation_amendments.affected_anchor        text      not null     legislation.ts:998
-legislation_amendments.change_kind            text      not null     legislation.ts:999
-legislation_amendments.effective_type         text      not null     legislation.ts:1002
-legislation_amendments.effective_date         date      null         legislation.ts:1005
-legislation_amendments.effective_text         text      null         legislation.ts:1006
-legislation_amendments.effect_details         jsonb     null         legislation.ts:1008  Resolved publisher effect; compatibility date columns contain actual dates only.
-legislation_amendments.observations           jsonb     null         legislation.ts:1011  Latest source contributions, retained separately by publisher channel.
-legislation_amendments.publisher_instruction  text      null         legislation.ts:1012
+legislation_amendments.source_id              safeUuid  fk,not null  legislation.ts:1007
+legislation_amendments.target_eli             varchar   not null     legislation.ts:1010
+legislation_amendments.language               varchar   not null     legislation.ts:1011
+legislation_amendments.publisher_id           varchar   not null     legislation.ts:1012
+legislation_amendments.amending_eli           varchar   not null     legislation.ts:1013
+legislation_amendments.amending_title         text      null         legislation.ts:1014
+legislation_amendments.amending_anchor        text      null         legislation.ts:1015
+legislation_amendments.affected_anchor        text      not null     legislation.ts:1016
+legislation_amendments.change_kind            text      not null     legislation.ts:1017
+legislation_amendments.effective_type         text      not null     legislation.ts:1020
+legislation_amendments.effective_date         date      null         legislation.ts:1023
+legislation_amendments.effective_text         text      null         legislation.ts:1024
+legislation_amendments.effect_details         jsonb     null         legislation.ts:1026  Resolved publisher effect; compatibility date columns contain actual dates only.
+legislation_amendments.observations           jsonb     null         legislation.ts:1029  Latest source contributions, retained separately by publisher channel.
+legislation_amendments.publisher_instruction  text      null         legislation.ts:1030
 ```

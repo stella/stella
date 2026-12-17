@@ -4217,7 +4217,7 @@ test("Settings withdraws consent to stella AI drafts and sends nothing else", as
     page.getByText(enMessages.activity.billingDraftsGranted),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: enMessages.activity.billingDraftsWithdraw })
+    .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();
   await expect(
     page.getByText(enMessages.activity.billingDraftsRevoked),
@@ -4248,7 +4248,7 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
     enMessages.activity.aiDraftConsent.slice(0, 20),
   );
   await page
-    .getByRole("button", { name: enMessages.activity.aiDraftAllow })
+    .getByRole("switch", { name: enMessages.activity.billingDraftsTitle })
     .click();
   await expect(
     page.getByText(enMessages.activity.billingDraftsGranted),

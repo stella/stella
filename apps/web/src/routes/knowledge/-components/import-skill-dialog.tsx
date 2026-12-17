@@ -47,6 +47,7 @@ import {
   summarizeSkillImportFailures,
 } from "./import-skill-dialog.logic";
 import type { SkippedImportFile } from "./import-skill-dialog.logic";
+import type { SkillScope } from "./skill-availability.logic";
 
 const MAX_SELECTED_SKILLS = 20;
 /** What the file chooser offers: a skill pack or a bare markdown skill. */
@@ -55,8 +56,6 @@ const FIRST_STRONG_ISOLATE = String.fromCodePoint(8296);
 const POP_DIRECTIONAL_ISOLATE = String.fromCodePoint(8297);
 const isolateBidi = (value: string): string =>
   `${FIRST_STRONG_ISOLATE}${value}${POP_DIRECTIONAL_ISOLATE}`;
-
-type SkillScope = "team" | "private";
 
 type DiscoverResponse = Awaited<
   ReturnType<(typeof api.skills)["discover-url"]["post"]>

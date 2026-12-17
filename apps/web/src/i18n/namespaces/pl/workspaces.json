@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Przypisane mnie"
     },
+    "lawChange": {
+      "affected": "Zmiana dotyczy {count, plural, one {# fragmentu} few {# fragmentów} many {# fragmentów} other {# fragmentu}} w umiejętności „<bdi>{skillName}</bdi>”",
+      "openProposal": "Otwórz propozycję",
+      "openSkill": "Otwórz umiejętność",
+      "transitional": "Przepisy przejściowe"
+    },
     "origin": {
       "manual": "Współpracownik",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Terminy z dokumentu",
       "documentReview": "Przegląd wg playbooka",
+      "lawChange": "Zmiana prawa",
       "manualRequest": "Zgłoszenie",
       "workAttention": "Monitorowanie pracy"
     },
@@ -337,6 +344,10 @@
       "disableTitle": "Wyłączyć SharePoint i OneDrive?",
       "disabledToast": "Wyłączono SharePoint i OneDrive dla Twojej organizacji.",
       "enabledToast": "Włączono SharePoint i OneDrive dla Twojej organizacji.",
+      "fileWrite": {
+        "description": "Członkowie mogą zapisywać dokumenty w SharePoint i OneDrive, a zmiany w plikach aktualizowanych na bieżąco są tam również zapisywane. Następnie każdy członek raz ponownie łączy swoje konto Microsoft.",
+        "title": "Zezwalaj na zapisywanie w SharePoint i OneDrive"
+      },
       "toggleLabel": "Zezwalaj na SharePoint i OneDrive"
     },
     "askAdmin": "Wyłączone dla Twojej organizacji. Poproś administratora o włączenie.",
@@ -406,10 +417,13 @@
       },
       "open": "Otwórz w SharePoint lub OneDrive",
       "pulled": "Dodano wersję {versionNumber, number} z SharePoint lub OneDrive.",
+      "send": "Wyślij do SharePoint lub OneDrive",
+      "sent": "Bieżąca wersja zapisana w SharePoint lub OneDrive.",
       "status": {
         "accessLost": "Konto Microsoft, które aktualizuje ten dokument, nie może już otworzyć pliku.",
         "inSync": "Zsynchronizowany",
         "nobody": "Nie jest sprawdzany",
+        "notInSharepoint": "Bieżącej wersji nie ma jeszcze w SharePoint ani OneDrive.",
         "paused": "Wstrzymano do czasu ponownego połączenia Twojego konta Microsoft.",
         "pushBlocked": "Nowsza wersja nie została zapisana w SharePoint, ponieważ plik był zablokowany lub SharePoint był zajęty. Trzeba ją tam zapisać ponownie.",
         "pushRefused": "Plik zmienił się w SharePoint, a nowsza wersja stąd mogła nie zostać w nim zapisana. Sprawdzenie zmian dodaje plik z SharePoint jako najnowszą wersję.",
@@ -470,7 +484,11 @@
       "consent": "stella odczytuje w tle pliki aktualizowane na bieżąco za pomocą Twojego konta Microsoft, także podczas Twojej nieobecności.",
       "keepUpToDate": "Aktualizuj na bieżąco"
     },
-    "title": "SharePoint i OneDrive"
+    "title": "SharePoint i OneDrive",
+    "write": {
+      "allow": "Zezwól na zapisywanie",
+      "notGranted": "Twoje zmiany nie są zapisywane w SharePoint ani OneDrive, dopóki na to nie zezwolisz."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Jego zawartość nie odpowiada skrótowi podanemu w podpisie.",

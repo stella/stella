@@ -13,7 +13,6 @@ import { folioCollabRooms, workspaces } from "@/api/db/schema";
 import { createMockDatabase } from "@/api/db/sql-client";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createFileKey } from "@/api/lib/file-key";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
@@ -22,7 +21,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 
 type Row = Record<string, unknown>;
 type QueuedRows = Row[] | (() => Row[]);

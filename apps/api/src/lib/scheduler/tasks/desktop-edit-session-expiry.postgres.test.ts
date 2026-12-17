@@ -18,7 +18,7 @@ import {
   properties,
   workspaces,
 } from "@/api/db/schema";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import { reconcileBufferObjectCleanupIntents } from "@/api/lib/buffer-intent-reconciliation";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
@@ -46,7 +46,7 @@ const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const workerState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 
 workerState.beforeAll(() => {

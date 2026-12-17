@@ -6,6 +6,7 @@ import { UploadIcon } from "@stll/ui/icons";
 import { EmptyScreen } from "@/components/empty-screen";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
+import { SharepointFirstUseImportAction } from "@/features/sharepoint/sharepoint-first-use-import";
 import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-file-entities";
 
 /**
@@ -24,20 +25,21 @@ export const UploadDocumentsFirstUseScreen = ({
   return (
     <EmptyScreen
       description={t("emptyDocuments.description")}
-      primaryAction={{
-        label: t("uploadDocuments"),
-        icon: UploadIcon,
-        disabled: isPending,
-        onClick: () =>
-          openFilePicker({
-            multiple: true,
-            onPick: (files) => {
-              createFileEntities({ files, parentId: null });
-            },
-          }),
-        ...guideAnchor(GUIDE_ANCHORS.documentsUpload),
-      }}
-      title={t("emptyDocuments.title")}
+      secondaryAction={
+        <SharepointFirstUseImportAction workspaceId={workspaceId} />
+      }
+      label={t("emptyDocuments.title")}
+      icon={UploadIcon}
+      disabledReason={isPending ? t("files.uploading") : undefined}
+      onClick={() =>
+        openFilePicker({
+          multiple: true,
+          onPick: (files) => {
+            createFileEntities({ files, parentId: null });
+          },
+        })
+      }
+      {...guideAnchor(GUIDE_ANCHORS.documentsUpload)}
     />
   );
 };

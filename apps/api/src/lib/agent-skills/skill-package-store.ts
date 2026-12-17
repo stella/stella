@@ -5,6 +5,7 @@ import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { parseSkillFile } from "@stll/skills/frontmatter";
 
+import { abortTransaction } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
@@ -12,6 +13,10 @@ import type { Transaction } from "@/api/db/types";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
 import {
   lockSkillForResourceWrite,
   skillContentHashAfter,
@@ -28,12 +33,12 @@ import {
   type SkillPackageEntry,
   type SkillPackageResourceInput,
 } from "@/api/lib/agent-skills/skill-package-check";
+import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { libraryEdit } from "@/api/lib/library/last-editor";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { installSkill } from "@/api/lib/skills/install";
 import { parseSkillFiles } from "@/api/lib/skills/skill-package";
@@ -57,6 +62,8 @@ type StoredResource = {
 };
 
 type SavedSkill = {
+  updatedAt: Date;
+  body: string;
   id: SafeId<"agentSkill">;
   name: string;
   scope: AgentSkillScope;
@@ -94,10 +101,19 @@ const loadSavedSkillPackage = async (
   },
 ): Promise<Result<SavedSkillPackage, HandlerError>> => {
   if (lock) {
-    await lockSkillForResourceWrite(tx, skillId);
+    const locked = await Result.tryPromise(async () =>
+      lockSkillForResourceWrite(tx, skillId),
+    );
+    if (locked.isErr()) {
+      if (HandlerError.is(locked.error.cause)) {
+        return Result.err(locked.error.cause);
+      }
+      abortTransaction(locked.error.cause);
+    }
   }
   const rows = await tx
     .select({
+      updatedAt: agentSkills.updatedAt,
       body: agentSkills.body,
       boundClientId: agentSkills.boundClientId,
       boundWorkspaceId: agentSkills.boundWorkspaceId,
@@ -161,7 +177,9 @@ const loadSavedSkillPackage = async (
       id: skill.id,
       name: skill.name,
       scope: skill.scope,
+      updatedAt: skill.updatedAt,
       skillMd: renderSkillFile(skill),
+      body: skill.body,
       slug: skill.slug,
     },
   });
@@ -242,6 +260,8 @@ export type SkillPackageWriteOutcome =
   | { type: "rejected"; check: SkillPackageCheck }
   | {
       type: "saved";
+      updatedAt: Date;
+      body: string | undefined;
       check: SkillPackageCheck;
       created: string[];
       deleted: string[];
@@ -256,16 +276,23 @@ export type SkillPackageWriteOutcome =
  * diagnostic other than a missing reference stands.
  */
 export const writeSavedSkillPackage = async ({
+  expectedUpdatedAt,
   changes,
   recordAuditEvent,
   safeDb,
   ...access
 }: SkillAccess & {
+  expectedUpdatedAt: string | undefined;
   changes: SkillPackageChanges;
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
-}) =>
-  await safeDb(
+}) => {
+  const parsed =
+    changes.skillMd === undefined ? undefined : parseSkillFile(changes.skillMd);
+  const prepared = parsed?.isOk()
+    ? await prepareSkillCitations(parsed.value.body)
+    : undefined;
+  return await safeDb(
     async (tx) =>
       await withAggregateSavepoint(
         tx,
@@ -280,6 +307,15 @@ export const writeSavedSkillPackage = async ({
             return loaded;
           }
           const saved = loaded.value;
+          if (expectedUpdatedAt !== undefined) {
+            const conflict = skillConflict(
+              saved.skill.updatedAt,
+              expectedUpdatedAt,
+            );
+            if (conflict) {
+              return Result.err(conflict);
+            }
+          }
           const { check, deleted } = applyChanges(saved, changes);
           if (blockingSkillPackageDiagnostics(check).length > 0) {
             return Result.ok({ type: "rejected", check });
@@ -325,22 +361,30 @@ export const writeSavedSkillPackage = async ({
               );
           }
 
-          const fields = skillFieldsOf(changes.skillMd, saved.skill);
+          const fields = skillFieldsOf(parsed, saved.skill);
           // The hash covers the row and its resources and goes out in the
           // same row write: the revision trigger snapshots the row's hash.
           const contentHash = await skillContentHashAfter(innerTx, {
             patch: fields?.columns ?? {},
             skillId: saved.skill.id,
           });
-          await innerTx
+          const [written] = await innerTx
             .update(agentSkills)
             .set({
               ...fields?.columns,
               contentHash,
-              ...libraryEdit(access.userId),
+              updatedBy: access.userId,
             })
-            .where(eq(agentSkills.id, saved.skill.id));
+            .where(eq(agentSkills.id, saved.skill.id))
+            .returning({ updatedAt: agentSkills.updatedAt });
 
+          if (prepared !== undefined && prepared.body !== saved.skill.body) {
+            await rewriteSkillCitations(innerTx, {
+              organizationId: access.organizationId,
+              skillId: saved.skill.id,
+              prepared,
+            });
+          }
           await recordAuditEvent(innerTx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
@@ -363,6 +407,8 @@ export const writeSavedSkillPackage = async ({
           });
           return Result.ok({
             type: "saved",
+            updatedAt: written?.updatedAt ?? panic("Locked skill disappeared"),
+            body: fields?.columns.body,
             check,
             created,
             deleted,
@@ -376,17 +422,20 @@ export const writeSavedSkillPackage = async ({
         },
       ),
   );
+};
 
 /**
  * The stored columns a replacement SKILL.md sets. A name the stored one
  * already writes as (a display name and its slugified form) is no rename.
  * The slug stays: it is the skill's tool name, and references use it.
  */
-const skillFieldsOf = (skillMd: string | undefined, saved: SavedSkill) => {
-  if (skillMd === undefined) {
+const skillFieldsOf = (
+  parsed: ReturnType<typeof parseSkillFile> | undefined,
+  saved: SavedSkill,
+) => {
+  if (parsed === undefined) {
     return null;
   }
-  const parsed = parseSkillFile(skillMd);
   if (parsed.isErr()) {
     return panic("The package check refuses an unreadable SKILL.md first");
   }

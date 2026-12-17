@@ -119,6 +119,11 @@ export const ORGANIZATION_SECTIONS = [
         icon: ShieldCheckIcon,
       },
       {
+        to: "/settings/organization/connections",
+        labelKey: "settings.connections.title",
+        icon: PlugIcon,
+      },
+      {
         to: "/settings/organization/usage",
         labelKey: "admin.planAndUsage",
         icon: GaugeIcon,

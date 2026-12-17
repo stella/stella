@@ -23,6 +23,7 @@ import { RouteDocumentTitle } from "@/components/route-document-title";
 import { WorkflowServiceTierPromptProvider } from "@/components/workspaces/workflow-service-tier-prompt";
 import { WorkflowStartConfirmationPromptProvider } from "@/components/workspaces/workflow-start-confirmation-prompt";
 import { useWorkspaceChatMentionRegistration } from "@/features/chat/hooks/use-workspace-chat-mention-registration";
+import { SharepointFirstUseImportDialog } from "@/features/sharepoint/sharepoint-first-use-import";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
@@ -362,6 +363,11 @@ function ActiveMatterRoute() {
       />
       <ReportExportTracker workspaceId={workspaceId} />
       <MatterUploadAction workspaceId={workspaceId} />
+      {/* Outlives the empty matter's first-use screen. */}
+      <SharepointFirstUseImportDialog
+        key={`sharepoint-import-${workspaceId}`}
+        workspaceId={workspaceId}
+      />
       <WorkflowServiceTierPromptProvider>
         {content}
       </WorkflowServiceTierPromptProvider>

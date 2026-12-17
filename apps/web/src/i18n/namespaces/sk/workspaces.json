@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Priradené mne"
     },
+    "lawChange": {
+      "affected": "Zmena sa týka {count, plural, one {# pasáže} few {# pasáží} many {# pasáže} other {# pasáží}} v zručnosti <bdi>{skillName}</bdi>",
+      "openProposal": "Otvoriť návrh",
+      "openSkill": "Otvoriť zručnosť",
+      "transitional": "Prechodné ustanovenia"
+    },
     "origin": {
       "manual": "Kolega",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Lehoty z dokumentu",
       "documentReview": "Kontrola podľa playbooku",
+      "lawChange": "Zmena zákona",
       "manualRequest": "Požiadavka",
       "workAttention": "Sledovanie práce"
     },
@@ -337,6 +344,10 @@
       "disableTitle": "Vypnúť SharePoint a OneDrive?",
       "disabledToast": "SharePoint a OneDrive boli pre vašu organizáciu vypnuté.",
       "enabledToast": "SharePoint a OneDrive boli pre vašu organizáciu zapnuté.",
+      "fileWrite": {
+        "description": "Členovia môžu ukladať dokumenty do SharePointu a OneDrivu a úpravy súborov udržiavaných aktuálne sa ukladajú späť. Každý člen potom raz znova pripojí svoj účet Microsoft.",
+        "title": "Povoliť ukladanie do SharePointu a OneDrivu"
+      },
       "toggleLabel": "Povoliť SharePoint a OneDrive"
     },
     "askAdmin": "Pre vašu organizáciu vypnuté. Požiadajte správcu, aby funkciu zapol.",
@@ -406,10 +417,13 @@
       },
       "open": "Otvoriť v SharePointe alebo OneDrive",
       "pulled": "Verzia {versionNumber, number} pridaná zo SharePointu alebo OneDrive.",
+      "send": "Odoslať do SharePointu alebo OneDrive",
+      "sent": "Aktuálna verzia uložená do SharePointu alebo OneDrive.",
       "status": {
         "accessLost": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, už súbor nedokáže otvoriť.",
         "inSync": "Synchronizované",
         "nobody": "Nekontroluje sa",
+        "notInSharepoint": "Aktuálna verzia zatiaľ nie je v SharePointe ani OneDrive.",
         "paused": "Pozastavené, kým znova nepripojíte svoj účet Microsoft.",
         "pushBlocked": "Novšia verzia nebola uložená do SharePointu, pretože súbor bol zamknutý alebo bol SharePoint zaneprázdnený. Treba ju tam uložiť znova.",
         "pushRefused": "Súbor sa v SharePointe zmenil a novšia verzia odtiaľto doň možno nebola uložená. Kontrola zmien pridá súbor zo SharePointu ako najnovšiu verziu.",
@@ -470,7 +484,11 @@
       "consent": "Aplikácia stella číta súbory udržiavané aktuálne na pozadí pomocou vášho účtu Microsoft, aj keď ste preč.",
       "keepUpToDate": "Udržiavať aktuálne"
     },
-    "title": "SharePoint a OneDrive"
+    "title": "SharePoint a OneDrive",
+    "write": {
+      "allow": "Povoliť ukladanie",
+      "notGranted": "Vaše úpravy sa do SharePointu ani OneDrivu neukladajú, kým to nepovolíte."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Jeho obsah nezodpovedá odtlačku uvedenému v podpise.",

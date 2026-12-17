@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Drafts time entry descriptions once you allow it.",
     "billingDraftsTitle": "stella AI drafts",
     "billingDraftsUnavailable": "stella AI draft settings cannot be loaded right now.",
-    "billingDraftsWithdraw": "Withdraw consent",
     "billingDraftsWithdrawPending": "stella AI is off on this computer. Your withdrawal is sent to stella as soon as it can be reached.",
     "briefTouches": "Brief touches",
     "briefTouchesHint": "Matters recorded for less than {duration} are not suggested. Add one only if that time was work on it.",
@@ -814,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citations dictated in Czech or Slovak are written as in legislation: “paragraf dva odstavec jedna písmeno a” becomes “§ 2 odst. 1 písm. a)”.",
+      "description": "Citations you dictate are written the way legal texts write them: “section two subsection one paragraph a” becomes “section 2(1)(a)”.",
       "title": "Format legal citations"
     },
     "cleanup": {
-      "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email. Only the text, not the audio, is sent through stella to your organization’s AI provider; stella does not store it.",
+      "description": "Fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email. The text, not the audio, is sent through stella to your organization’s AI provider, with your custom words, your instructions and what you share below; stella does not store it.",
       "descriptionCloud": "stella AI also fixes recognition mistakes and spoken formatting such as “new line” or “bold”, and fits the text to the app, such as email.",
       "title": "Clean up with AI"
     },
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatic",
       "automaticDescription": "Uses your organization’s fast model.",
-      "chosenDescription": "If this model takes more than a few seconds, the text is typed without cleanup.",
+      "chosenDescription": "If this model takes too long, the text is typed without cleanup.",
       "title": "AI model",
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
     },
@@ -1098,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
+      "cleaningUpHint": "Press Esc to type the text as heard.",
       "finishing": "Finishing…",
       "label": "What you have said so far",
       "listening": "Listening…",

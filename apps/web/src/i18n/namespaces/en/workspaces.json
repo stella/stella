@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Assigned to me"
     },
+    "lawChange": {
+      "affected": "Affects {count, plural, one {# passage} other {# passages}} in <bdi>{skillName}</bdi>",
+      "openProposal": "Open proposal",
+      "openSkill": "Open skill",
+      "transitional": "Transitional provisions"
+    },
     "origin": {
       "manual": "Colleague",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Document deadlines",
       "documentReview": "Playbook review",
+      "lawChange": "Law change",
       "manualRequest": "Request",
       "workAttention": "Work monitoring"
     },
@@ -337,6 +344,10 @@
       "disableTitle": "Turn off SharePoint and OneDrive?",
       "disabledToast": "SharePoint and OneDrive turned off for your organization.",
       "enabledToast": "SharePoint and OneDrive turned on for your organization.",
+      "fileWrite": {
+        "description": "Members can save documents to SharePoint and OneDrive, and edits to files kept up to date are saved back. Each member then reconnects their Microsoft account once.",
+        "title": "Allow saving to SharePoint and OneDrive"
+      },
       "toggleLabel": "Allow SharePoint and OneDrive"
     },
     "askAdmin": "Turned off for your organization. Ask an admin to turn it on.",
@@ -406,10 +417,13 @@
       },
       "open": "Open in SharePoint or OneDrive",
       "pulled": "Version {versionNumber, number} added from SharePoint or OneDrive.",
+      "send": "Send to SharePoint or OneDrive",
+      "sent": "Current version saved to SharePoint or OneDrive.",
       "status": {
         "accessLost": "The Microsoft account that keeps this document up to date can no longer open the file.",
         "inSync": "In sync",
         "nobody": "Not checked",
+        "notInSharepoint": "The current version is not in SharePoint or OneDrive yet.",
         "paused": "Paused until you reconnect your Microsoft account.",
         "pushBlocked": "The newer version was not saved to SharePoint because the file was locked or SharePoint was busy. It needs to be saved there again.",
         "pushRefused": "The file changed in SharePoint, and the newer version here may not have been saved to it. Checking for changes adds SharePoint's file as the newest version.",
@@ -470,7 +484,11 @@
       "consent": "stella reads files kept up to date in the background with your Microsoft account, also while you are away.",
       "keepUpToDate": "Keep up to date"
     },
-    "title": "SharePoint and OneDrive"
+    "title": "SharePoint and OneDrive",
+    "write": {
+      "allow": "Allow saving",
+      "notGranted": "Your edits are not saved to SharePoint or OneDrive until you allow it."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Its contents do not match the digest stated in the signature.",

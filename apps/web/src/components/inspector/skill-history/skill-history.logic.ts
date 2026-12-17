@@ -7,8 +7,10 @@ import {
 
 import type { SkillResourceOrigin } from "@/components/inspector/inspector-store-types";
 import type { TranslationKey } from "@/i18n/types";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import type {
   skillCommentsOptions,
+  skillProposalOptions,
   skillProposalsOptions,
   skillRevisionsOptions,
 } from "@/lib/knowledge/queries";
@@ -24,6 +26,15 @@ export type SkillProposalSummary = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillProposalsOptions>["queryFn"]>>
 >["items"][number];
 
+export type SkillProposalDetail = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof skillProposalOptions>["queryFn"]>>
+>;
+
+export type SkillProposalNavigation = {
+  proposalId: string | undefined;
+  select: (proposalId: string | undefined) => void;
+};
+
 export type SkillCommentRow = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillCommentsOptions>["queryFn"]>>
 >["items"][number];
@@ -32,9 +43,14 @@ const NO_MEMBERS: readonly never[] = [];
 
 export type SkillProposalStatus = SkillProposalSummary["status"];
 
+export type SkillProposalDecision =
+  WebApiRoutes["skills"][":skillId"]["proposals"][":proposalId"]["review"]["post"]["body"]["decision"];
+
 export const PROPOSAL_STATUS_LABEL_KEY = {
   draft: "skillHistory.statusDraft",
   proposed: "skillHistory.statusProposed",
+  scheduled: "skillHistory.statusScheduled",
+  stale: "common.outOfDate",
   accepted: "skillHistory.statusAccepted",
   rejected: "skillHistory.statusRejected",
 } as const satisfies Record<SkillProposalStatus, TranslationKey>;
@@ -83,10 +99,23 @@ const isProposalReviewRefusal = (
  */
 export const proposalReviewRefusalNotice = (
   code: string | undefined,
-): ProposalReviewRefusalNotice | null =>
-  code !== undefined && isProposalReviewRefusal(code)
+  lawSignalId: string | null = null,
+): ProposalReviewRefusalNotice | null => {
+  // A changed law proposal or elapsed publication date cannot be forced
+  // through by accepting again. Only ordinary proposals have that option.
+  if (
+    code === SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged &&
+    lawSignalId !== null
+  ) {
+    return {
+      title: "common.outOfDate",
+      description: "skillHistory.reviewAlreadyDecidedDescription",
+    };
+  }
+  return code !== undefined && isProposalReviewRefusal(code)
     ? PROPOSAL_REVIEW_REFUSAL_NOTICE[code]
     : null;
+};
 
 // Bodies that ship with the product are replaced wholesale on update, so the
 // API refuses proposals against them.
@@ -110,12 +139,8 @@ type CanManageSkillOptions = {
   userId: string;
 };
 
-/**
- * Who may edit a skill directly and decide proposals on it. Mirrors the API's
- * `canManageSkill`: an org admin or owner for a team skill, the owner for a
- * private one. The server enforces the same rule; this only decides which
- * affordances are worth rendering.
- */
+/** The live editor checks the member role and the skill owner. Proposal
+ * decisions use the server's canReview, which also accounts for bindings. */
 export const canManageSkill = ({
   scope,
   ownerUserId,

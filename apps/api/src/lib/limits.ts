@@ -16,6 +16,7 @@ import {
   VIEW_SORTS_MAX,
   WORKSPACES_PER_ORGANIZATION_MAX,
 } from "@stll/api-contract";
+import { SKILL_PROPOSAL_SUMMARY_MAX_CHARS } from "@stll/api-contract/agent-skills";
 import { TIME_MINIMUM_UNIT_MINUTES } from "@stll/api-contract/billing";
 import {
   CASE_LAW_BROWSE_COURTS_MAX,
@@ -264,7 +265,7 @@ export const LIMITS = {
   agentSkillResourceModelContextMaxChars:
     SKILL_PACKAGE_LIMITS.resourceModelContextMaxChars,
   /** Prose a proposal author writes to explain the change. */
-  agentSkillProposalSummaryMaxChars: 2000,
+  agentSkillProposalSummaryMaxChars: SKILL_PROPOSAL_SUMMARY_MAX_CHARS,
   /** Quoted source a comment anchors to, kept so the comment can be
    *  re-anchored once the text moves on. */
   agentSkillCommentAnchorTextMaxChars: 2000,

@@ -290,7 +290,7 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
     };
     const normalized = normalizeObjectInputAtBoundary({
       access: "read",
-      schema: definition.inputSchema,
+      tool: definition,
       value: input,
     });
     expect(normalized.ok).toBe(true);
@@ -346,7 +346,7 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
             };
       const normalized = normalizeObjectInputAtBoundary({
         access: "read",
-        schema: definition.inputSchema,
+        tool: definition,
         value: input,
       });
       expect(normalized.ok).toBe(true);
@@ -570,7 +570,7 @@ describe("resolve_case_law_decision keeps its court promise", () => {
       ) ?? panic("resolve_case_law_decision is not registered");
     const normalized = normalizeObjectInputAtBoundary({
       access: "read",
-      schema: definition.inputSchema,
+      tool: definition,
       value: { country: "CZE", identifier },
     });
     if (!normalized.ok) {

@@ -1,6 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import {
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -24,8 +28,9 @@ Object.defineProperties(document, {
   queryCommandValue: { value: () => "", configurable: true, writable: true },
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { contentDir } = await import("@stll/ui/use-content-dir");
 const { stellaToast } = await import("@stll/ui/toast");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -43,6 +48,11 @@ const { organizationOptions } = await import("@/lib/organization/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const markdown = await import("@stll/markdown-editor");
+const { acknowledgeSkillFile, useSkillWrites } =
+  await import("@/components/inspector/skill-history/use-skill-writes");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { SkillEditor } = await import("./skill-editor");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
@@ -92,6 +102,7 @@ const skillDetail = (
     ...binding,
     body: "Instructions",
     command: null,
+    updatedAt: "2026-01-01T00:00:00.000Z",
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
@@ -123,6 +134,7 @@ afterEach(async () => {
       ).toBe(true);
     });
     cleanup();
+    useInspectorTabsStore.getState().closeAll();
   });
   for (const client of clients.splice(0)) {
     client.clear();
@@ -133,19 +145,32 @@ afterEach(async () => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
+const resource = {
+  id: toSafeId<"agentSkillResource">("019a0000-0000-7000-8000-000000000102"),
+  path: "references/metody/příloha.md",
+  content: "old",
+  sizeBytes: 3,
+};
 type MountOptions = {
+  withFile?: boolean;
+  withOriginal?: boolean;
+
   /** Owner of the private skill; another user cannot edit it. */
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  resourceConflict?: boolean;
   /** What the skill is bound to. */
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
 };
 
 const mount = ({
+  withFile = false,
+  withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  resourceConflict = false,
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
 }: MountOptions = {}) => {
@@ -184,7 +209,15 @@ const mount = ({
       features: { timeBilling: false },
     },
   );
-  let current = skillDetail(ownerUserId, "auto", binding);
+  let current: SkillDetail = {
+    ...skillDetail(ownerUserId, "auto", binding),
+    resources: withFile ? [resource] : [],
+  };
+  if (withOriginal) {
+    current.resources = [{ ...resource, originalMediaType: PDF_MIME_TYPE }];
+  }
+  const requests: PatchRequest[] = [];
+  const downloads: string[] = [];
   client.setQueryData(
     skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
     current,
@@ -217,13 +250,90 @@ const mount = ({
         if (request.method === "POST") {
           posts.push(pathname);
         }
+        if (
+          pathname === `/v1/skills/${SKILL_ID}/revisions` ||
+          pathname === `/v1/skills/${SKILL_ID}/proposals`
+        ) {
+          return Response.json({ items: [] });
+        }
+        if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
+          downloads.push(
+            new URL(request.url).searchParams.get("resourceId") ?? "",
+          );
+          return new Response(resource.content, {
+            headers: {
+              "content-type": MARKDOWN_MIME_TYPE,
+              "content-disposition":
+                "attachment; filename*=UTF-8''p%C5%99%C3%ADloha.md",
+            },
+          });
+        }
+        if (pathname.startsWith(`/v1/skills/${SKILL_ID}/resources`)) {
+          const form = pathname.endsWith("/upload")
+            ? await request.formData()
+            : undefined;
+          const body: unknown = form
+            ? {
+                path: form.get("path"),
+                expectedUpdatedAt: form.get("expectedUpdatedAt"),
+              }
+            : await request.json();
+          requests.push({ method: request.method, pathname, body });
+          if (resourceConflict) {
+            return Response.json(
+              { message: "Refused", code: "version_conflict" },
+              { status: 409 },
+            );
+          }
+          if (
+            typeof body === "object" &&
+            body !== null &&
+            "content" in body &&
+            typeof body.content === "string"
+          ) {
+            current = {
+              ...current,
+              resources: [{ ...resource, content: body.content }],
+            };
+          }
+          if (
+            typeof body === "object" &&
+            body !== null &&
+            "newPath" in body &&
+            typeof body.newPath === "string"
+          ) {
+            current = {
+              ...current,
+              resources: [
+                {
+                  ...(current.resources.at(0) ?? resource),
+                  path: body.newPath,
+                },
+              ],
+            };
+          }
+          current = {
+            ...current,
+            updatedAt: new Date(
+              Date.parse(current.updatedAt) + 1000,
+            ).toISOString(),
+          };
+          return Response.json({
+            ...current.resources[0],
+            skillId: SKILL_ID,
+            updatedAt: current.updatedAt,
+          });
+        }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
           if (request.method === "PATCH") {
             const body: unknown = await request.json();
             patches.push({ method: request.method, pathname, body });
             if (patchStatus !== 200) {
               return Response.json(
-                { message: "Refused" },
+                {
+                  message: "Refused",
+                  ...(patchStatus === 409 ? { code: "version_conflict" } : {}),
+                },
                 { status: patchStatus },
               );
             }
@@ -261,7 +371,7 @@ const mount = ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { patches, posts };
+  return { patches, posts, requests, downloads, client };
 };
 
 const openViewSelect = async () => {
@@ -273,17 +383,18 @@ const openViewSelect = async () => {
   });
 };
 
-const openSettings = async () => {
+const selectView = async (name: string) => {
   await openViewSelect();
-  const option = await screen.findByRole("option", {
-    name: messages.knowledge.agentSkills.howItRuns,
-  });
+  const option = await screen.findByRole("option", { name });
   await act(async () => {
     fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
     fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+const openSettings = async () =>
+  selectView(messages.knowledge.agentSkills.howItRuns);
 
 const invocationControl = () =>
   screen.getByRole("combobox", {
@@ -301,6 +412,66 @@ const choose = async (optionName: string) => {
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+test("file acknowledgements can precede the body response they follow", async () => {
+  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
+  await result.current(async (base) => {
+    expect(base).toBe("t0");
+    acknowledgeSkillFile({
+      skillId: SKILL_ID,
+      expectedUpdatedAt: "t1",
+      updatedAt: "t2",
+    });
+    return { updatedAt: "t1" };
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t2");
+    return null;
+  });
+});
+
+test("out-of-order file saves wait for their predecessor across editor saves", async () => {
+  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "t2",
+    updatedAt: "t3",
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t0");
+    return { updatedAt: "t1" };
+  });
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "t1",
+    updatedAt: "t2",
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t3");
+    return null;
+  });
+});
+
+test("only file saves based on this editor advance its write timestamp", async () => {
+  const { patches } = mount();
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.001Z",
+  });
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "2026-01-01T00:00:00.002Z",
+    updatedAt: "2026-01-01T00:00:00.003Z",
+  });
+  await openSettings();
+  await choose(messages.knowledge.agentSkills.invocationManual);
+  await waitFor(() => {
+    expect(patches.at(0)?.body).toMatchObject({
+      expectedUpdatedAt: "2026-01-01T00:00:00.001Z",
+    });
+  });
+});
 
 test("the invocation control shows the skill's current setting", async () => {
   mount();
@@ -323,7 +494,10 @@ test("choosing only when invoked saves the manual invocation", async () => {
       {
         method: "PATCH",
         pathname: `/v1/skills/${SKILL_ID}`,
-        body: { invocation: "manual" },
+        body: {
+          invocation: "manual",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     ]);
   });
@@ -458,4 +632,404 @@ test("suggesting improvements with AI available sends the request", async () => 
       `/v1/skills/${SKILL_ID}/proposals/suggest-improvements`,
     ]);
   });
+});
+
+const fileButton = () => screen.getByRole("button", { name: "příloha.md" });
+const uploadLabel = messages.fileDetail.uploadNewVersion;
+const openFileMenu = async () => {
+  fireEvent.contextMenu(fileButton());
+  return await screen.findByRole("menuitem", { name: uploadLabel });
+};
+
+test("right-click downloads the addressed resource under its UTF-8 name", async () => {
+  const { downloads } = mount({ withFile: true });
+  const names: string[] = [];
+  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    },
+  );
+  spies.push(click);
+  await openFileMenu();
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: messages.common.download }),
+  );
+  await waitFor(() => expect(names).toEqual(["příloha.md"]));
+  expect(downloads).toEqual([resource.id]);
+});
+
+test.each([
+  { key: "F10", shiftKey: true },
+  { key: "ContextMenu", shiftKey: false },
+])(
+  "a reader can download with $key but cannot replace or drag",
+  async (keys) => {
+    mount({ withFile: true, ownerUserId: "other" });
+    const button = fileButton();
+    expect(button.closest('[draggable="true"]')).toBeNull();
+    fireEvent.keyDown(button, keys);
+    await screen.findByRole("menuitem", { name: messages.common.download });
+    expect(screen.queryByRole("menuitem", { name: uploadLabel })).toBeNull();
+  },
+);
+
+const pick = (file: File) => {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) {
+    throw new Error("Missing file picker");
+  }
+  Object.defineProperty(input, "files", { value: [file] });
+  fireEvent.change(input);
+};
+
+test("the row action replaces text at the same path and shows the new version in the inspector", async () => {
+  const { requests, client } = mount({ withFile: true });
+  fireEvent.click(fileButton());
+  const row = fileButton().parentElement;
+  const more = row?.querySelector(
+    `button[aria-label="${messages.common.actions}"]`,
+  );
+  if (!more) {
+    throw new Error("Missing row button");
+  }
+  fireEvent.click(more);
+  fireEvent.click(await screen.findByRole("menuitem", { name: uploadLabel }));
+  pick(new File(["new"], "other.md"));
+  await waitFor(() =>
+    expect(requests).toEqual([
+      {
+        method: "PATCH",
+        pathname: `/v1/skills/${SKILL_ID}/resources`,
+        body: {
+          path: resource.path,
+          content: "new",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    ]),
+  );
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({
+        type: "skill-resource",
+        resourcePath: resource.path,
+        editorGeneration: 1,
+        updatedAt: "2026-01-01T00:00:01.000Z",
+        content: "new",
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      client.getQueryData(
+        skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+          .queryKey,
+      ),
+    ).toMatchObject({ resources: [{ content: "new" }] }),
+  );
+});
+
+test("a different file type is refused before a write", async () => {
+  const { requests } = mount({ withFile: true });
+  const toast = spyOn(stellaToast, "add").mockReturnValue("mismatch");
+  spies.push(toast);
+  fireEvent.click(await openFileMenu());
+  pick(new File(["content"], "report.pdf", { type: PDF_MIME_TYPE }));
+  await waitFor(() =>
+    expect(
+      toast.mock.calls.some(
+        ([options]) =>
+          typeof options.title === "string" &&
+          options.title.includes("příloha.md"),
+      ),
+    ).toBe(true),
+  );
+  expect(requests).toEqual([]);
+});
+
+const drag = (target: Element, ...files: File[]) => {
+  const transfer = {
+    types: files.length ? ["Files"] : [],
+    items: files.map((file) => ({
+      kind: "file",
+      type: file.type,
+      getAsFile: () => file,
+    })),
+    files,
+    getData: () => "",
+    setData: () => undefined,
+    setDragImage: () => undefined,
+    dropEffect: "none",
+    effectAllowed: "all",
+  };
+  const dispatch = (type: string, element: Element) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(event, {
+      dataTransfer: { value: transfer },
+      relatedTarget: { value: null },
+      clientX: { value: 1 },
+      clientY: { value: 1 },
+    });
+    act(() => {
+      element.dispatchEvent(event);
+    });
+  };
+  const source = files.length
+    ? null
+    : fileButton().closest('[draggable="true"]');
+  if (!files.length) {
+    if (!source) {
+      throw new Error("Missing drag source");
+    }
+    dispatch("dragstart", source);
+  }
+  dispatch("dragenter", target);
+  dispatch("dragover", target);
+  return () => {
+    dispatch("drop", target);
+    if (source) {
+      dispatch("dragend", source);
+    }
+  };
+};
+
+test.each(["references", "metody", "příloha.md"])(
+  "disk drop creates a file once in %s",
+  async (folder) => {
+    const { requests } = mount({ withFile: true });
+    const target =
+      folder === "references"
+        ? screen.getByText(messages.chat.composerMenu.context)
+        : screen.getByRole("button", { name: folder });
+    const drop = drag(target, new File(["new"], "new.md"));
+    if (folder === "metody") {
+      expect(target.closest(".ring-2")).not.toBeNull();
+    }
+    drop();
+    const path =
+      folder === "references"
+        ? "references/new.md"
+        : "references/metody/new.md";
+    await waitFor(() =>
+      expect(requests).toEqual([
+        {
+          method: "POST",
+          pathname: `/v1/skills/${SKILL_ID}/resources`,
+          body: {
+            path,
+            content: "new",
+            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      ]),
+    );
+  },
+);
+
+test("a mixed drop uses each saved timestamp in disk order", async () => {
+  const { requests } = mount({ withFile: true });
+  drag(
+    screen.getByRole("button", { name: "metody" }),
+    new File(["first"], "note.md"),
+    new File(["%PDF-"], "file.pdf", { type: PDF_MIME_TYPE }),
+    new File(["last"], "note.md"),
+  )();
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      {
+        path: "references/metody/note.md",
+        content: "first",
+        expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        path: "references/metody/file.pdf",
+        expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+      },
+      {
+        path: "references/metody/note-2.md",
+        content: "last",
+        expectedUpdatedAt: "2026-01-01T00:00:02.000Z",
+      },
+    ]),
+  );
+});
+
+test("a move after replacement uses the replacement timestamp", async () => {
+  const { requests } = mount({ withFile: true });
+  fireEvent.click(fileButton());
+  drag(fileButton(), new File(["new"], "příloha.md"))();
+  fireEvent.click(await screen.findByRole("button", { name: uploadLabel }));
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({ editorGeneration: 1, content: "new" }),
+    ),
+  );
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(requests.at(1)?.body).toEqual({
+      oldPath: resource.path,
+      newPath: "references/příloha.md",
+      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    }),
+  );
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({
+        resourcePath: "references/příloha.md",
+        content: "new",
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      }),
+    ),
+  );
+});
+
+test.each(["replace", "move", "drop"])(
+  "a stale %s leaves the inspector intact and stops the batch",
+  async (action) => {
+    const { requests } = mount({ withFile: true, resourceConflict: true });
+    fireEvent.click(fileButton());
+    if (action === "replace") {
+      drag(fileButton(), new File(["new"], "příloha.md"))();
+      fireEvent.click(await screen.findByRole("button", { name: uploadLabel }));
+    } else if (action === "move") {
+      drag(screen.getByRole("button", { name: "references" }))();
+    } else {
+      drag(
+        screen.getByRole("button", { name: "metody" }),
+        new File(["one"], "one.md"),
+        new File(["two"], "two.md"),
+      )();
+    }
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        messages.errors.apiCodes.versionConflict,
+      ),
+    );
+    expect(requests).toHaveLength(1);
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({
+        resourcePath: resource.path,
+        content: "old",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+  },
+);
+
+test("same-name drop offers replacement without creating a duplicate", async () => {
+  const { requests } = mount({ withFile: true });
+  drag(fileButton(), new File(["new"], "příloha.md"))();
+  const confirm = await screen.findByRole("button", { name: uploadLabel });
+  expect(requests).toEqual([]);
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(requests).toEqual([
+      {
+        method: "PATCH",
+        pathname: `/v1/skills/${SKILL_ID}/resources`,
+        body: {
+          path: resource.path,
+          content: "new",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    ]),
+  );
+});
+
+test("dragging an existing file to a folder moves it with rename", async () => {
+  const { requests } = mount({ withFile: true });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        pathname: `/v1/skills/${SKILL_ID}/resources/rename`,
+        body: {
+          oldPath: resource.path,
+          newPath: "references/příloha.md",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    ]),
+  );
+});
+
+test("a stored document under a Markdown path cannot be replaced with plain text", async () => {
+  const { requests } = mount({ withOriginal: true });
+  const toast = spyOn(stellaToast, "add").mockReturnValue("original");
+  spies.push(toast);
+  drag(fileButton(), new File(["new"], "příloha.md"))();
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.contextMenu(fileButton());
+  await screen.findByRole("menuitem", { name: messages.common.download });
+  expect(screen.queryByRole("menuitem", { name: uploadLabel })).toBeNull();
+  expect(requests).toEqual([]);
+});
+
+test("dropping a file in its own folder does not offer a move", () => {
+  const { requests } = mount({ withFile: true });
+  const parent = screen.getByRole("button", { name: "metody" });
+  const drop = drag(parent);
+  expect(parent.closest(".ring-2")).toBeNull();
+  drop();
+  expect(requests).toEqual([]);
+});
+
+test("a stale save leaves the typed description available for reconciliation", async () => {
+  const { patches } = mount({ patchStatus: 409 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const text = "Apply the negotiated notice period.";
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      messages.errors.apiCodes.versionConflict,
+    ),
+  );
+  expect(patches.at(0)?.body).toEqual({
+    description: text,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  expect(screen.getByDisplayValue(text)).toBe(input);
+});
+
+test("an autosave conflict keeps the local instructions through a remount", async () => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label, onMarkdownChange }) => (
+      <textarea
+        dir={contentDir(value)}
+        aria-label={label}
+        value={value}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
+      />
+    ),
+  );
+  try {
+    const { patches } = mount({ patchStatus: 409 });
+    const text = "Keep the original termination notice.";
+    fireEvent.change(
+      screen.getByRole("textbox", { name: messages.markdownEditor.rawLabel }),
+      { target: { value: text } },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        messages.errors.apiCodes.versionConflict,
+      ),
+    );
+    expect(patches.at(0)?.body).toEqual({
+      body: text,
+      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(screen.getByDisplayValue(text)).toBeTruthy();
+    await openSettings();
+    expect(screen.queryByDisplayValue(text)).toBeNull();
+    await selectView(messages.organization.aiConfig.configure);
+    expect(await screen.findByDisplayValue(text)).toBeTruthy();
+  } finally {
+    editor.mockRestore();
+  }
 });

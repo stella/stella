@@ -1,3 +1,4 @@
+import type { REGISTRY_BASE_RETURN_FIELDS } from "@stll/api-contract";
 import {
   type AresCompany,
   validateIco as validateAresIco,
@@ -555,6 +556,8 @@ const addAresCompanyTokens = (
   );
 };
 
+type LookupTokenValue = string | null | undefined;
+
 /** The [token] names the config UI offers, mapped onto hit fields. The
  *  baseline tokens come from the cross-registry hit (every registry); the
  *  switch adds and overrides per-registry tokens from the typed `details`
@@ -562,16 +565,20 @@ const addAresCompanyTokens = (
  *  a branch here. */
 const lookupTemplateTokens = (
   hit: BusinessRegistryHit,
-): Record<string, string | null | undefined> => {
-  const tokens = new Map<string, string | null | undefined>([
-    ["company name", hit.name],
-    ["legal form", hit.legalForm],
-    ["seat", hit.address?.city ?? null],
-    ["address", hit.address?.textAddress ?? null],
-    ["registry number", hit.id],
-    ["postal code", hit.address?.postalCode ?? null],
-    ["country", hit.address?.country ?? null],
-  ]);
+): Record<string, LookupTokenValue> => {
+  const base = {
+    "company name": hit.name,
+    "legal form": hit.legalForm,
+    seat: hit.address?.city ?? null,
+    address: hit.address?.textAddress ?? null,
+    "registry number": hit.id,
+    "postal code": hit.address?.postalCode ?? null,
+    country: hit.address?.country ?? null,
+  } satisfies Record<
+    (typeof REGISTRY_BASE_RETURN_FIELDS)[number],
+    LookupTokenValue
+  >;
+  const tokens = new Map<string, LookupTokenValue>(Object.entries(base));
   // Derived from the hit itself, not from `details`: the built-in ARES default
   // uses this token and must still render for a hit carrying no particulars.
   if (hit.registry === "ares") {

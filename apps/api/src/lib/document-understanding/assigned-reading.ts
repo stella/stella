@@ -4,9 +4,7 @@ import * as v from "valibot";
 
 import { documentProcessingRuns } from "@/api/db/schema";
 import type { RootDatabase, Transaction } from "@/api/db/types";
-import { getContentEncryptionMasterKey } from "@/api/env-content-encryption";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   type DocumentOcrPayload,
@@ -17,6 +15,7 @@ import {
   parseOcrPage,
   validateOcrResult,
 } from "@/api/lib/document-processing-ocr-result";
+import { assignedCipher } from "@/api/lib/document-understanding/assignment-cipher";
 import { LIMITS } from "@/api/lib/limits";
 
 type Run = typeof documentProcessingRuns.$inferSelect;
@@ -91,13 +90,11 @@ export const stageAssignedReading = async ({
   claim: string;
   reading: Reading;
 }) => {
-  if (!getContentEncryptionMasterKey()) {
-    panic("Missing document encryption key");
-  }
-  const { ciphertext, iv } = await encryptContent(
-    run.organizationId,
-    JSON.stringify({ generation, claim, runId: run.id, reading }),
-  );
+  const { ciphertext, iv } = await assignedCipher(
+    run,
+    generation,
+    "reading",
+  ).encrypt(JSON.stringify({ generation, claim, runId: run.id, reading }));
   // audit: skip - ephemeral encrypted assignment state consumed by the dispatcher
   await database.execute(sql`
  INSERT INTO extraction_dispatch.results (run_id, generation, claim_token, ciphertext, iv)
@@ -152,15 +149,10 @@ export const takeAssignedReading = async (
         .limit(1)
     ).at(0) ?? panic("Transferred document run unavailable");
   const iv = Buffer.from(transfer.nonce, "base64");
-  if (
-    iv.length !== 12 ||
-    iv.every((byte) => byte === 0) ||
-    !getContentEncryptionMasterKey()
-  ) {
+  if (iv.length !== 12 || iv.every((byte) => byte === 0)) {
     return panic("Encrypted reading required");
   }
-  const raw = await decryptContent(
-    run.organizationId,
+  const raw = await assignedCipher(run, generation, "reading").decrypt(
     Buffer.from(transfer.body, "base64"),
     iv,
   );

@@ -4,7 +4,11 @@ import * as v from "valibot";
 
 import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
-import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import {
+  canManageSkill,
+  loadVisibleSkill,
+} from "@/api/lib/agent-skills/access";
+import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -36,10 +40,10 @@ const config = {
 
 const getSkillProposal = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session }) {
+  async function* ({ params, safeDb, session, user, memberRole }) {
     const proposal = yield* Result.await(
       abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
@@ -49,6 +53,9 @@ const getSkillProposal = createSafeRootHandler(
             id: agentSkillProposals.id,
             skillId: agentSkillProposals.skillId,
             baseRevisionId: agentSkillProposals.baseRevisionId,
+            lawCountry: agentSkillProposals.lawCountry,
+            publishAt: agentSkillProposals.publishAt,
+            lawSignalId: agentSkillProposals.lawSignalId,
             body: agentSkillProposals.body,
             summary: agentSkillProposals.summary,
             status: agentSkillProposals.status,
@@ -89,7 +96,19 @@ const getSkillProposal = createSafeRootHandler(
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
-        return { ...row, baseIsCurrent: latest?.id === row.baseRevisionId };
+        const baseIsCurrent = latest?.id === row.baseRevisionId;
+        const canReview = canManageSkill({
+          skill,
+          userId: user.id,
+          memberRole,
+          spends: "update",
+        });
+        const canSchedule =
+          canReview &&
+          baseIsCurrent &&
+          row.status === "proposed" &&
+          publicationTiming(row, new Date()) === "future";
+        return { ...row, baseIsCurrent, canReview, canSchedule };
       }),
     );
 

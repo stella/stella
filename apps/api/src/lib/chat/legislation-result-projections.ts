@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   legalAnswerBasisSchema,
   wordingCheckSchema,
@@ -204,7 +205,11 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
         v.strictObject({
           index: v.number(),
           issues: v.array(
-            v.strictObject({ message: v.string(), path: v.string() }),
+            v.strictObject({
+              message: v.string(),
+              path: v.string(),
+              reason: v.picklist(Object.values(AGENT_INPUT_REFUSAL_REASON)),
+            }),
           ),
           message: v.string(),
           status: v.literal(PROVISION_STATUS.invalid),

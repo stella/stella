@@ -1007,12 +1007,6 @@ const EARLIER_NOT_VALID_ROWS = {
       `INSERT INTO scheduler_jobs (id, task, schedule, next_run_at, paused_by, paused_since, paused_until, pause_reason, consecutive_statement_timeouts, parked_reason, parked_release) VALUES ('fixture.hourly', 'fixture', '{"type":"interval","everyMs":3600000}', now(), 'operator', now(), now() + interval '1 day', 'Paused for maintenance', 3, 'statement-timeout', 'v1.0.0')`,
     ),
   session: (constraint) => noRowSeed("session", constraint, FIXTURE_SESSION),
-  signals: (constraint) =>
-    noRowSeed(
-      "signals",
-      constraint,
-      `INSERT INTO signals (id, organization_id, kind, origin, scout_key, severity, title, summary, subject, evidence, suggestions, dedupe_key) VALUES ('${ID}', 'org', 'request.submitted', 'manual', 'fixture', 'info', 'Signal', 'Summary', '{}', '{}', '[]', 'fixture')`,
-    ),
   sso_provider: (constraint) =>
     noRowSeed(
       "sso_provider",
@@ -1068,7 +1062,44 @@ const EARLIER_NOT_VALID_SEEDS = Object.fromEntries(
   }),
 );
 
+const signalSeed = (constraint: string) =>
+  noRowSeed(
+    "signals",
+    constraint,
+    `INSERT INTO signals (id, organization_id, kind, origin, scout_key, severity, title, summary, subject, evidence, suggestions, dedupe_key) VALUES ('${ID}', 'org', 'request.submitted', 'manual', 'fixture', 'info', 'Signal', 'Summary', '{}', '{}', '[]', 'fixture')`,
+  );
+const proposalSeed = (constraint: string) =>
+  noRowSeed(
+    "agent_skill_proposals",
+    constraint,
+    `INSERT INTO agent_skill_proposals (id, organization_id, skill_id, base_revision_id, body, author_id)
+ VALUES ('${ID_2}', 'org', '${ID}', (SELECT id FROM agent_skill_revisions WHERE skill_id = '${ID}' ORDER BY revision_number DESC LIMIT 1), 'Fixture', 'user')`,
+    {
+      scoped: true,
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+        await withFixtureAuthor(client, async (scoped) => {
+          await scoped.unsafe(LIBRARY_ITEM_INSERTS.agent_skills);
+        });
+      },
+    },
+  );
 const SEEDS = {
+  agent_skill_proposals_status_check: proposalSeed(
+    "agent_skill_proposals_status_check",
+  ),
+  agent_skill_proposals_decision_timing_check: proposalSeed(
+    "agent_skill_proposals_decision_timing_check",
+  ),
+  agent_skill_proposals_law_check: proposalSeed(
+    "agent_skill_proposals_law_check",
+  ),
+  agent_skill_proposals_law_signal_fk: proposalSeed(
+    "agent_skill_proposals_law_signal_fk",
+  ),
+
+  signals_kind_check: signalSeed("signals_kind_check"),
+  signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
   ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   ...EARLIER_NOT_VALID_SEEDS,

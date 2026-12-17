@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Navrhne popisy časových záznamů, jakmile to povolíte.",
     "billingDraftsTitle": "Návrhy stella AI",
     "billingDraftsUnavailable": "Nastavení návrhů stella AI se teď nepodařilo načíst.",
-    "billingDraftsWithdraw": "Odvolat souhlas",
     "billingDraftsWithdrawPending": "stella AI je na tomto počítači vypnutá. Odvolání se aplikaci stella odešle, jakmile bude dostupná.",
     "briefTouches": "Krátká nahlédnutí",
     "briefTouchesHint": "Spisy zaznamenané kratší dobu než {duration} se nenavrhují. Přidejte spis, jen pokud jste na něm v tu dobu pracovali.",
@@ -814,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
+      "description": "Nadiktované citace se zapíšou jako v právních předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
       "title": "Formátovat právní citace"
     },
     "cleanup": {
-      "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Přes aplikaci stella se poskytovateli AI vaší organizace odešle jen text, ne zvuk; stella ho neukládá.",
+      "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "title": "Upravit pomocí AI"
     },
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automaticky",
       "automaticDescription": "Použije rychlý model vaší organizace.",
-      "chosenDescription": "Když tento model potřebuje víc než pár sekund, text se napíše bez úpravy.",
+      "chosenDescription": "Když to tomuto modelu trvá příliš dlouho, text se napíše bez úpravy.",
       "title": "Model AI",
       "withdrawn": "Zvolený model už není k dispozici, úprava proto běží automaticky."
     },
@@ -1098,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Dalším stisknutím Esc tento diktát zahodíte.",
+      "cleaningUpHint": "Stisknutím Esc vložíte text tak, jak byl rozpoznán.",
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",

@@ -5,6 +5,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import exportSkill from "@/api/handlers/skills/export";
+import downloadResource from "@/api/handlers/skills/resources/download";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -21,6 +22,7 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
   const userId = mintAuthProviderId<"user">();
   const email = `${userId}@example.test`;
   const skillId = createSafeId<"agentSkill">();
+  const resourceId = createSafeId<"agentSkillResource">();
   const rlsDb = markRlsDatabase(db);
   const scopedDb = createScopedDb(rlsDb, [], organizationId, userId);
   const safeDb = createSafeDb(rlsDb, [], organizationId, userId);
@@ -77,6 +79,7 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
       });
       await tx.insert(agentSkillResources).values(
         Array.from({ length: size }, (_, index) => ({
+          id: index === 0 ? resourceId : createSafeId<"agentSkillResource">(),
           content: `Reference ${String(index)}\n`,
           organizationId,
           path: `references/ref-${String(index).padStart(4, "0")}.md`,
@@ -87,6 +90,7 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
     });
     return {
       cleanup,
+      resourceId,
       email,
       organizationId,
       recordAuditEvent,
@@ -104,6 +108,45 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
 type SkillExportFixture = Awaited<ReturnType<typeof seedSkillExportScaling>>;
 
 export const skillExportScalingScenarios = [
+  {
+    name: "skill file download",
+    definition: downloadResource,
+    expectedRows: 1,
+    // Reading one file by ID should cost the same as the skill grows.
+    measure: async (fixture: SkillExportFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await downloadResource.handler(
+          createTestHandlerContext<
+            Parameters<typeof downloadResource.handler>[0]
+          >({
+            audit: fixture.recordAuditEvent,
+            params: { skillId: fixture.skillId },
+            query: { resourceId: fixture.resourceId },
+            request: new Request(
+              `https://example.test/v1/skills/${fixture.skillId}/resources/download?resourceId=${fixture.resourceId}`,
+            ),
+            route: "/v1/skills/:skillId/resources/download",
+            safeDb: fixture.safeDb,
+            scopedDb: fixture.scopedDb,
+            session: { activeOrganizationId: fixture.organizationId },
+            user: { email: fixture.email, id: fixture.userId },
+          }),
+        );
+        if (!(response instanceof Response) || !response.ok) {
+          panic("Skill file scaling requires a successful download");
+        }
+        const content = await response.text();
+        if (content !== "Reference 0\n") {
+          panic("Expected the addressed skill file");
+        }
+        return {
+          rows: 1,
+          responseBytes: Buffer.byteLength(content),
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+        };
+      }),
+  },
   {
     name: "skill archive export",
     definition: exportSkill,

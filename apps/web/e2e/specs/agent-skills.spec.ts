@@ -133,8 +133,8 @@ test("a team skill is authored, used in chat, read by members, and removed", asy
     await expect(name).toBeEditable({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
-    await openSkillSettings(page);
-    await expect(page.getByText("Everyone in the team")).toBeVisible();
+    // The description sits in the instructions card, so it is committed
+    // before the settings view replaces that card.
     await commitSkillField({
       field: name,
       page,
@@ -147,6 +147,8 @@ test("a team skill is authored, used in chat, read by members, and removed", asy
       skillId: teamSkillId,
       value: teamSkillDescription,
     });
+    await openSkillSettings(page);
+    await expect(page.getByText("Everyone in the team")).toBeVisible();
 
     const enabled = page.waitForResponse(isSkillPatch(teamSkillId));
     await enableSkill.click();

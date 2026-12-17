@@ -185,17 +185,20 @@ export const hasCredentialAccount = async (
   userId: SafeId<"user">,
 ): Promise<boolean> => await hasAccountForProvider(userId, "credential");
 
-/** The id of the account registered under `email`, if one exists. */
-export const findAccountIdByEmail = async (
-  email: string,
-): Promise<string | undefined> => {
+/** Sign-in policy and email delivery share one pre-session account read. */
+export const findSignInAccountByEmail = async (email: string) => {
   const rows = await rootDb
-    .select({ id: user.id })
+    .select({ id: user.id, locale: user.locale })
     .from(user)
     .where(eq(user.email, email))
     .limit(1);
-  return rows.at(0)?.id;
+  return rows.at(0);
 };
+
+/** The id of the account registered under `email`, if one exists. */
+export const findAccountIdByEmail = async (
+  email: string,
+): Promise<string | undefined> => (await findSignInAccountByEmail(email))?.id;
 
 /**
  * The account an address names and whether it confirmed that address,

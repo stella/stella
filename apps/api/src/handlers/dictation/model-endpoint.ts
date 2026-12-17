@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import type * as v from "valibot";
 
+import type { ReasoningEffort } from "@stll/ai-catalog";
 import type { DesktopFeatureId } from "@stll/api-contract/desktop-feature-access";
 import { classifyFailure } from "@stll/errors";
 
@@ -79,6 +80,8 @@ type DictationAnswerOptions<
   modelId?: string | undefined;
   deadlineMs: number;
   outputTokenBudget: number;
+  /** The thinking effort where the task leaves it to the provider. */
+  reasoningEffortDefault?: ReasoningEffort | undefined;
   system: string;
   prompt: string;
   outputSchema: TSchema;
@@ -107,6 +110,7 @@ export const generateDictationAnswer = async <
   modelId,
   deadlineMs,
   outputTokenBudget,
+  reasoningEffortDefault,
   system,
   prompt,
   outputSchema,
@@ -171,6 +175,7 @@ export const generateDictationAnswer = async <
               prompt,
               outputSchema,
               outputTokenBudget,
+              reasoningEffortDefault,
             }),
         }),
       catch: (cause: unknown) => cause,

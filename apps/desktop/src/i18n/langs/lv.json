@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Sagatavos laika ierakstu aprakstus, tiklīdz to atļausiet.",
     "billingDraftsTitle": "stella AI melnraksti",
     "billingDraftsUnavailable": "stella AI melnrakstu iestatījumus pašlaik nevar ielādēt.",
-    "billingDraftsWithdraw": "Atsaukt piekrišanu",
     "billingDraftsWithdrawPending": "stella AI šajā datorā ir izslēgts. Atsaukums tiks nosūtīts lietotnei stella, tiklīdz tā būs sasniedzama.",
     "briefTouches": "Īsi skatītas lietas",
     "briefTouchesHint": "Lietas, kas ierakstītas īsāk par {duration}, netiek ieteiktas. Pievienojiet lietu tikai tad, ja šajā laikā strādājāt pie tās.",
@@ -814,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čehiski vai slovakiski diktētas atsauces tiek rakstītas kā tiesību aktos: “paragraf dva odstavec jedna písmeno a” kļūst par “§ 2 odst. 1 písm. a)”.",
+      "description": "Diktētas atsauces tiek rakstītas kā tiesību aktos: “divdesmit piektā panta otrās daļas pirmais punkts” kļūst par “25. panta otrās daļas 1. punkts”.",
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
-      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam. Caur stella jūsu organizācijas AI pakalpojumu sniedzējam tiek nosūtīts tikai teksts, ne audio; stella to nesaglabā.",
+      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam. Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI"
     },
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automātiski",
       "automaticDescription": "Izmanto jūsu organizācijas ātro modeli.",
-      "chosenDescription": "Ja šim modelim vajag vairāk par dažām sekundēm, teksts tiek ievadīts bez labošanas.",
+      "chosenDescription": "Ja šim modelim vajag pārāk daudz laika, teksts tiek ievadīts bez labošanas.",
       "title": "AI modelis",
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },
@@ -1098,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
+      "cleaningUpHint": "Nospiediet Esc, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",

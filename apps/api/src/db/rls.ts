@@ -2274,19 +2274,40 @@ const agentSkillChildVisibleCheck = (tableName: string) => sql`(
   )
 )`;
 
-const agentSkillResourceVisibleCheck = agentSkillChildVisibleCheck(
-  "agent_skill_resources",
-);
-
-const agentSkillResourceWriteCheck = sql`(
+const agentSkillChildWriteCheck = (table: string) => sql`(
   ${organizationCheck} AND EXISTS (
-    SELECT 1
-    FROM agent_skills s
+    SELECT 1 FROM agent_skills s
     WHERE s.id = skill_id
-      AND s.organization_id = agent_skill_resources.organization_id
+      AND s.organization_id = ${sql.raw(table)}.organization_id
       AND ${agentSkillWriteRule("s")}
   )
 )`;
+
+const agentSkillCitationOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_citations'::regclass)`;
+
+export const agentSkillCitationPolicies = () => [
+  p.pgPolicy("agent_skill_citation_owner", {
+    for: "all",
+    to: "public",
+    using: agentSkillCitationOwner,
+    withCheck: agentSkillCitationOwner,
+  }),
+  p.pgPolicy("agent_skill_citation_select", {
+    for: "select",
+    to: stella,
+    using: agentSkillChildVisibleCheck("agent_skill_citations"),
+  }),
+  p.pgPolicy("agent_skill_citation_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: agentSkillChildWriteCheck("agent_skill_citations"),
+  }),
+  p.pgPolicy("agent_skill_citation_delete", {
+    for: "delete",
+    to: stella,
+    using: agentSkillChildWriteCheck("agent_skill_citations"),
+  }),
+];
 
 export const agentSkillPolicies = () => [
   p.pgPolicy("agent_skill_select", {
@@ -2316,23 +2337,23 @@ export const agentSkillResourcePolicies = () => [
   p.pgPolicy("agent_skill_resource_select", {
     for: "select",
     to: stella,
-    using: agentSkillResourceVisibleCheck,
+    using: agentSkillChildVisibleCheck("agent_skill_resources"),
   }),
   p.pgPolicy("agent_skill_resource_insert", {
     for: "insert",
     to: stella,
-    withCheck: agentSkillResourceWriteCheck,
+    withCheck: agentSkillChildWriteCheck("agent_skill_resources"),
   }),
   p.pgPolicy("agent_skill_resource_update", {
     for: "update",
     to: stella,
-    using: agentSkillResourceWriteCheck,
-    withCheck: agentSkillResourceWriteCheck,
+    using: agentSkillChildWriteCheck("agent_skill_resources"),
+    withCheck: agentSkillChildWriteCheck("agent_skill_resources"),
   }),
   p.pgPolicy("agent_skill_resource_delete", {
     for: "delete",
     to: stella,
-    using: agentSkillResourceWriteCheck,
+    using: agentSkillChildWriteCheck("agent_skill_resources"),
   }),
 ];
 

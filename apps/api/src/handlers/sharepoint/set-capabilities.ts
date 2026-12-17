@@ -2,19 +2,33 @@ import { Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { microsoft365CapabilitySet } from "@stll/api-contract/microsoft365";
+import {
+  MICROSOFT365_CAPABILITIES,
+  microsoft365CapabilitySet,
+} from "@stll/api-contract/microsoft365";
 
 import { organizationSettings } from "@/api/db/schema";
 import { sharepointRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { capabilityEnabled } from "@/api/lib/auth/microsoft365/capabilities";
 import { lockSharepointPolicy } from "@/api/lib/db/sharepoint-policy-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { disableAndPurgeSharepointForOrg } from "@/api/lib/sharepoint-disable-purge";
 
-const requestBody = v.object({ capabilities: microsoft365CapabilitySet });
+const requestBody = v.pipe(
+  v.object({
+    capabilities: microsoft365CapabilitySet,
+    expectedCapabilities: v.optional(microsoft365CapabilitySet),
+  }),
+  // The separate purge operation cannot compare a policy in this transaction.
+  v.check(
+    ({ capabilities, expectedCapabilities }) =>
+      expectedCapabilities === undefined || capabilities.length > 0,
+  ),
+);
 
 const config = {
   effect: "write",
@@ -65,13 +79,25 @@ export const createSetSharepointCapabilities = (
       const filesReadEnabled = body.capabilities.includes("files.read");
       const calendarReadEnabled = body.capabilities.includes("calendar.read");
       const fileWriteEnabled = body.capabilities.includes("files.readwrite");
-      yield* Result.await(
+      const applied = yield* Result.await(
         safeDb(async (tx) => {
           const previous = await lockSharepointPolicy({
             tx,
             organizationId,
             recordAuditEvent,
           });
+
+          const expected = body.expectedCapabilities;
+          if (
+            expected !== undefined &&
+            MICROSOFT365_CAPABILITIES.some(
+              (capability) =>
+                capabilityEnabled(previous, capability) !==
+                expected.includes(capability),
+            )
+          ) {
+            return false;
+          }
 
           // The marker is local to scopedDb's transaction and bound to this
           // server-derived org. Old API tasks never set it; their file-off write
@@ -109,9 +135,18 @@ export const createSetSharepointCapabilities = (
               },
             },
           });
+          return true;
         }),
       );
-
+      if (!applied) {
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: "conflict",
+            message: "SharePoint settings changed. Refresh and try again.",
+          }),
+        );
+      }
       return Result.ok({ capabilities: body.capabilities });
     },
   );

@@ -1,8 +1,8 @@
 import { Result, TaggedError } from "better-result";
 
 import { dockerCommand, type DockerTarget } from "./dev-docker";
+import { startupWatch } from "./dev-readiness";
 
-const KEEPER_READY_TIMEOUT_MS = 120_000;
 const KEEPER_POLL_MS = 1000;
 
 class DockerKeeperError extends TaggedError("DockerKeeperError")<{
@@ -14,6 +14,7 @@ type EnsureDockerKeeperOptions = {
   label: string;
   dockerTarget: DockerTarget;
   run: (command: string[]) => boolean;
+  diagnostic?: () => string;
   now: () => number;
   sleep: (milliseconds: number) => Promise<void>;
 };
@@ -22,6 +23,7 @@ export const ensureDockerKeeper = async ({
   label,
   dockerTarget,
   run,
+  diagnostic,
   now,
   sleep,
 }: EnsureDockerKeeperOptions) => {
@@ -59,14 +61,23 @@ export const ensureDockerKeeper = async ({
       }),
     );
   }
-  const deadline = now() + KEEPER_READY_TIMEOUT_MS;
-  while (now() < deadline) {
+  const watch = startupWatch(now);
+  while (true) {
     const ready = execute(dockerCommand(dockerTarget, ["info"]).cmd);
     if (ready.isErr()) {
       return ready;
     }
     if (ready.value) {
       return Result.ok(undefined);
+    }
+    const lastLine = diagnostic?.() || "Docker unavailable";
+    const error = watch({
+      step: `Docker keeper ${label}`,
+      state: lastLine,
+      lastLine,
+    });
+    if (error) {
+      return Result.err(new DockerKeeperError({ message: error }));
     }
     const waited = await Result.tryPromise({
       try: async () => sleep(KEEPER_POLL_MS),
@@ -77,11 +88,6 @@ export const ensureDockerKeeper = async ({
       return waited;
     }
   }
-  return Result.err(
-    new DockerKeeperError({
-      message: `Docker keeper ${label} did not recover Docker within 120 seconds.`,
-    }),
-  );
 };
 
 type DockerKeeperCommandOptions = {

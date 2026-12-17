@@ -55,10 +55,16 @@ export const getMcpToolCallOutcome = (
   return result.isError === true ? "tool_error" : "ok";
 };
 
-/** The typed error envelope's code and the input paths it refused. */
+/**
+ * One refused input as the envelope states it. `reason` is read off the wire,
+ * so it stays `unknown` until a consumer checks it against the closed set.
+ */
+export type ToolErrorEnvelopeIssue = { path: string; reason: unknown };
+
+/** The typed error envelope's code and the inputs it refused. */
 export const readToolErrorEnvelope = (
   result: CallToolResult,
-): { code: string; issuePaths: string[] } | undefined => {
+): { code: string; issues: ToolErrorEnvelopeIssue[] } | undefined => {
   if (result.isError !== true || result.content.length !== 1) {
     return undefined;
   }
@@ -84,9 +90,9 @@ export const readToolErrorEnvelope = (
   const issues = Array.isArray(error["issues"]) ? error["issues"] : [];
   return {
     code: error["code"],
-    issuePaths: issues.flatMap((issue: unknown) =>
+    issues: issues.flatMap((issue: unknown) =>
       isRecord(issue) && typeof issue["path"] === "string"
-        ? [issue["path"]]
+        ? [{ path: issue["path"], reason: issue["reason"] }]
         : [],
     ),
   };

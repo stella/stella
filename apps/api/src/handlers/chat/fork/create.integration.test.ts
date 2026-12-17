@@ -24,7 +24,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import {
   createChatAttachmentPart,
   toPersistedChatMessageContentV3,
@@ -69,7 +69,7 @@ import getThreads from "../threads/list";
 import { createForkThread } from "./create";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 
 // Search indexing writes through the root (unscoped) database, which this
 // fixture deliberately does not stand up; the handler takes it as an injectable
@@ -1078,7 +1078,7 @@ test("a metered fork reports capacity refusal without creating a copy", async ()
     userId: ids.userA1,
   });
 
-  const priorWorkerFlag = envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
+  const priorWorkerFlag = envBase.FEATURE_FILE_USAGE_LIMITS;
   testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
   workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
   try {
@@ -1151,8 +1151,7 @@ test.each(["available", "inaccessible"])(
         testDb,
       );
 
-    const priorWorkerFlag =
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
+    const priorWorkerFlag = envBase.FEATURE_FILE_USAGE_LIMITS;
     testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
     workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
     try {
@@ -1301,8 +1300,7 @@ test.each([true, false])(
         testDb,
       );
 
-    const priorWorkerFlag =
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
+    const priorWorkerFlag = envBase.FEATURE_FILE_USAGE_LIMITS;
     testState.setConfig("FEATURE_FILE_USAGE_LIMITS", metered);
     workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", metered);
     const newThreadId = createSafeId<"chatThread">();

@@ -140,6 +140,16 @@ export const backfillEntrypoints = {
       after,
     });
   },
+  "skill-citations": (options: ParserOptions) => {
+    const { args, integer } = readArguments(options);
+    return withRuntime({
+      name: "skill-citations",
+      tableName: "agent_skill_citations",
+      initialSize: 8,
+      limit: integer("limit", 10_000),
+      apply: readApplyFlag(args),
+    });
+  },
   "document-structure": (options: ParserOptions) => {
     const { environment } = readArguments(options);
     const initialSize = Number(

@@ -35,6 +35,7 @@ import {
   collectEvidenceReferences,
   evidenceFieldInsertion,
   evidenceLabel,
+  isEvidenceTitle,
 } from "./evidence-reference";
 import type { EvidenceReference } from "./evidence-reference";
 
@@ -233,6 +234,7 @@ const EvidenceFilePicker = ({
         if (
           field?.content.type !== "file" ||
           !isFileDisplayable(field.content) ||
+          !isEvidenceTitle(field.content.fileName) ||
           (entity.entityId === entityId && field.id === currentFieldId)
         ) {
           return [];
@@ -279,7 +281,11 @@ const EvidenceFilePicker = ({
             },
           }),
       );
-      if (data.file === null || !isFileDisplayable(data.file)) {
+      if (
+        data.file === null ||
+        !isFileDisplayable(data.file) ||
+        !isEvidenceTitle(data.file.fileName)
+      ) {
         return Result.err(
           new EvidenceSourceUnavailableError({
             message: "The selected evidence source is unavailable",

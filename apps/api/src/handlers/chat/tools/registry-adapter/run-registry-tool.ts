@@ -443,7 +443,7 @@ export const executeRegistryRead = async ({
 
   const normalized = normalizeObjectInputAtBoundary({
     access: staticDefinition.access,
-    schema: staticDefinition.inputSchema,
+    tool: staticDefinition,
     value: args,
   });
   if (!normalized.ok) {

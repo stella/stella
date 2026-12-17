@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { randomInt } from "node:crypto";
 
+import { CONFIRMATION_OTP_LENGTH } from "@stll/api-contract/domain-schemas";
 import { Temporal } from "@stll/time";
 
 import { verification } from "@/api/db/auth-schema";
@@ -69,7 +70,10 @@ const confirmationOtpIdentifier = (
  * under the hood), so unlike `Uint32 % 900_000` it has no modulo bias.
  */
 export const generateSixDigitOtp = (): string =>
-  randomInt(100_000, 1_000_000).toString();
+  randomInt(
+    10 ** (CONFIRMATION_OTP_LENGTH - 1),
+    10 ** CONFIRMATION_OTP_LENGTH,
+  ).toString();
 
 type CreateConfirmationOtpParams = {
   purpose: ConfirmationOtpPurpose;

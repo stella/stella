@@ -53,10 +53,12 @@ import {
 import {
   checkProvisionPath,
   nominativeTitle,
+  provisionSectionOffsets,
   readSectionSubdivisions,
   renderProvisionAnchor,
   renderSubdivisionCitation,
   resolveActCitation,
+  resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
 import { todayFor } from "@stll/time";
 
@@ -389,6 +391,67 @@ const readWork = (work: WorkIdentifier, profile: LawProfile): CitedActRead => {
       collection: work.collection,
     }),
   };
+};
+
+/** A skill has no jurisdiction of its own. Never break ties by registry order. */
+export const locateLawCitations = (
+  line: string,
+  legalDay = (country: AdmittedProvisionJurisdiction) =>
+    todayFor(legalDayTimeZone(country)).toString(),
+) => {
+  // A new clause may put the work before the section. Keep its leading
+  // identifier out of the preceding resolution and retain line coordinates.
+  let offset = 0;
+  return line.split(";").flatMap((clause) => {
+    const base = offset;
+    offset += clause.length + 1;
+    return locateClauseCitations(clause, legalDay).map(({ start, target }) => ({
+      start: base + start,
+      target,
+    }));
+  });
+};
+
+const locateClauseCitations = (
+  line: string,
+  legalDay: (country: AdmittedProvisionJurisdiction) => string,
+) => {
+  const profiles = Object.values(LAW_PROFILES);
+  const offsets = Array.from(
+    new Set(
+      profiles.flatMap(({ citation }) =>
+        provisionSectionOffsets(line, citation),
+      ),
+    ),
+  ).toSorted((a, b) => a - b);
+  return offsets.map((start, index) => {
+    const end = offsets.at(index + 1) ?? line.length;
+    const matches = profiles.flatMap((profile) => {
+      const country = profile.citation.jurisdiction;
+      const asOf = legalDay(country);
+      const citation = resolveProvisionCitation({
+        text: line.slice(index === 0 ? 0 : start, end),
+        profile: profile.citation,
+        citedOn: asOf,
+      });
+      if (citation.status !== "resolved") {
+        return [];
+      }
+      const work = readWork(citation.work, profile);
+      return work.type === "work"
+        ? [
+            {
+              country,
+              asOf,
+              eli: work.eli,
+              anchor: citation.anchor,
+              provision: citation.citation,
+            },
+          ]
+        : [];
+    });
+    return { start, target: matches.length === 1 ? matches.at(0) : undefined };
+  });
 };
 
 /**

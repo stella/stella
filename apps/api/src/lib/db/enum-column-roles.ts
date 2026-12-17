@@ -33,6 +33,9 @@ export const ENUM_COLUMN_ROLES = {
   account_exports: {
     kind: ATTRIBUTE,
   },
+  agent_skill_citations: {
+    kind: ATTRIBUTE,
+  },
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,

@@ -64,6 +64,7 @@ import {
   readDevProcessGroups,
   stopDevProcessGroups,
 } from "./dev-process-groups";
+import { startupWatch } from "./dev-readiness";
 import { buildStackScriptStep } from "./dev-runner";
 import {
   DEV_STATE_DIR,
@@ -85,7 +86,7 @@ const AGENT_ENV_FILE = "agent.env";
 const STORAGE_STATE_PATH = ".playwright/storage-state.json";
 const AGENT_KEY_NAME = "local-agent";
 // A cold stack pulls images, installs dependencies, migrates and seeds.
-const UP_TIMEOUT_MS = 20 * 60_000;
+const UP_STALL_MS = 20 * 60_000;
 const DOWN_TIMEOUT_MS = 60_000;
 const DOWN_FORCE_TIMEOUT_MS = 2000;
 const POLL_INTERVAL_MS = 1000;
@@ -310,10 +311,12 @@ const waitForRunner = async ({ pid, root }: WaitForRunnerOptions) => {
   let printedLines = 0;
   let lastProgressAt = startedAt;
   let lastHeading = "starting";
-  while (Temporal.Now.instant().epochMilliseconds - startedAt < UP_TIMEOUT_MS) {
+  const watch = startupWatch(() => performance.now(), UP_STALL_MS);
+  while (true) {
     // Relay the runner's step headings, and a heartbeat during long steps
     // (the seed is silent for a while), so a caller sees where time goes.
-    const lines = readFileSync(logPath, "utf-8").split("\n");
+    const log = readFileSync(logPath, "utf-8");
+    const lines = log.split("\n");
     for (const line of lines.slice(printedLines, -1)) {
       if (line.startsWith("==> ")) {
         console.log(line);
@@ -345,17 +348,23 @@ const waitForRunner = async ({ pid, root }: WaitForRunnerOptions) => {
       }
       return runtime;
     }
-    if (!isRunnerProcess(pid, root)) {
+    const alive = isRunnerProcess(pid, root);
+    const error = watch({
+      step: `Dev runner (${lastHeading})`,
+      state: lastHeading,
+      output: log.length,
+      lastLine: log.trimEnd().split("\n").at(-1),
+      failure: alive ? undefined : "exited before it was ready",
+    });
+    if (error) {
       console.error(tailLog(root));
-      return fail("The dev runner exited before it was ready");
+      if (alive) {
+        stopRunner();
+      }
+      return fail(error);
     }
     await Bun.sleep(POLL_INTERVAL_MS);
   }
-  console.error(tailLog(root));
-  stopRunner();
-  return fail(
-    `The dev runner was not ready after ${String(UP_TIMEOUT_MS / 60_000)} minutes; stopped it`,
-  );
 };
 
 type StoredAgentKey = { apiUrl: string; id: string; key: string };

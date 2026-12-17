@@ -4,7 +4,14 @@ import type * as v from "valibot";
 import {
   desktopDictationCleanupRequestSchema,
   desktopDictationCleanupResponseSchema,
+  dictationCleanupApiDeadlineMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  acceptDictationCleanup,
+  buildDictationCleanupPrompt,
+  DICTATION_CLEANUP_SYSTEM_PROMPT,
+  dictationCleanupModelOutputSchema,
+} from "@stll/api-contract/dictation-cleanup-model";
 
 import {
   ACCOUNT_ACCESS,
@@ -16,12 +23,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 
-import {
-  acceptDictationCleanup,
-  buildDictationCleanupPrompt,
-  DICTATION_CLEANUP_SYSTEM_PROMPT,
-  dictationCleanupModelOutputSchema,
-} from "./cleanup-model";
 import { resolveDictationCleanupModel } from "./cleanup-models";
 import {
   type DesktopDictationGate,
@@ -31,9 +32,6 @@ import {
   runDesktopDictationModelAction,
 } from "./model-endpoint";
 
-/** The desktop stops waiting after about five seconds and types the raw
- *  transcript; a generation that outlives it would only spend usage. */
-const CLEANUP_DEADLINE_MS = 5000;
 const CLEANUP_OUTPUT_TOKENS = 8000;
 const ORGANIZATION_VOCABULARY_READ_FAILED = failureSink({
   event: "dictation.organization_vocabulary.read_failed",
@@ -105,8 +103,11 @@ export const cleanUpDictation = async ({
     failureName: "Dictation cleanup",
     task: "short-text",
     modelId: resolveDictationCleanupModel(model, options.caller.orgAIConfig),
-    deadlineMs: CLEANUP_DEADLINE_MS,
+    deadlineMs: dictationCleanupApiDeadlineMs(body.transcript),
     outputTokenBudget: CLEANUP_OUTPUT_TOKENS,
+    // The speaker is waiting: a model that would think at its own default
+    // gets the least effort that still resolves a spoken correction.
+    reasoningEffortDefault: "low",
     system: DICTATION_CLEANUP_SYSTEM_PROMPT,
     prompt: buildDictationCleanupPrompt(
       vocabulary === undefined ? asked : { ...asked, vocabulary },

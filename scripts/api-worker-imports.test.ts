@@ -207,12 +207,13 @@ launch(
 // or forward argv. Pin every unresolved site, including those outside the API.
 const packageLaunches = [
   "packages/agent-engine/scripts/build-sidecar.test.ts:59",
-  "packages/agent-engine/scripts/fake-browser.ts:149",
+  "packages/agent-engine/scripts/fake-browser.ts:150",
   "packages/agent-engine/scripts/fake-codex-app-server.ts:1806",
   "packages/agent-engine/src/harness/acp/antigravity.ts:424",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2711",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2860",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2886",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2811",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2984",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3127",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3153",
   "packages/agent-engine/src/harness/process-tree.ts:412",
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts:384",
   "packages/api-client/src/replay-contract.test.ts:31",
@@ -234,11 +235,11 @@ const packageLaunches = [
   "packages/sanctions/src/matcher-memory.test.ts:14",
   "packages/sanctions/src/process-peak-memory.test.ts:6",
   "packages/scripts/src/agent-local-runner.ts:364",
-  "packages/scripts/src/agent-session.ts:198",
-  "packages/scripts/src/agent-session.ts:525",
-  "packages/scripts/src/agent-session.ts:675",
-  "packages/scripts/src/agent-session.ts:744",
-  "packages/scripts/src/agent-session.ts:870",
+  "packages/scripts/src/agent-session.ts:199",
+  "packages/scripts/src/agent-session.ts:534",
+  "packages/scripts/src/agent-session.ts:684",
+  "packages/scripts/src/agent-session.ts:753",
+  "packages/scripts/src/agent-session.ts:879",
   "packages/scripts/src/api-typecheck-cache.test.ts:161",
   "packages/scripts/src/api-typecheck-cache.test.ts:738",
   "packages/scripts/src/api-typecheck-cache.test.ts:763",
@@ -257,10 +258,11 @@ const packageLaunches = [
   "packages/scripts/src/dev-docker.ts:558",
   "packages/scripts/src/dev-host-admission.ts:84",
   "packages/scripts/src/dev-process-groups.ts:274",
-  "packages/scripts/src/dev-runner.ts:1099",
-  "packages/scripts/src/dev-runner.ts:1668",
-  "packages/scripts/src/dev-runner.ts:1686",
-  "packages/scripts/src/dev-runner.ts:2379",
+  "packages/scripts/src/dev-runner.ts:1093",
+  "packages/scripts/src/dev-runner.ts:1163",
+  "packages/scripts/src/dev-runner.ts:1743",
+  "packages/scripts/src/dev-runner.ts:1761",
+  "packages/scripts/src/dev-runner.ts:2422",
   "packages/scripts/src/fixtures/dev-process-tree.ts:21",
   "packages/scripts/src/generated-artifact-format.ts:100",
   "packages/scripts/src/generated-artifact-format.ts:29",
@@ -276,7 +278,7 @@ const packageLaunches = [
   "packages/scripts/src/prepared-generated-sources.test.ts:636",
   "packages/scripts/src/require-billing-cap-crossings.test.ts:41",
   "packages/scripts/src/require-running-entry-guard.test.ts:41",
-  "packages/scripts/src/shared-test-postgres.test.ts:281",
+  "packages/scripts/src/shared-test-postgres.test.ts:295",
   "packages/scripts/src/test-event-loop-watchdog.test.ts:124",
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:57",
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:96",
@@ -620,12 +622,8 @@ const review = (reason: string, env: string[], ...files: string[]) => {
 };
 const database = ["env-base", "env-db-timeouts", "env-telemetry"];
 const gated = [...database, "env-db-load-gate"];
-const account = [
-  ...database,
-  "env",
-  "env-converter",
-  "env-document-processing-worker",
-];
+const account = [...database, "env", "env-converter"];
+const processing = [...account, "env-document-processing-worker"];
 const configuredTests = [
   {
     module: "tests/sharepoint/push-settlement-model.ts",
@@ -653,7 +651,7 @@ const configuredTests = [
   },
   {
     module: "tests/helpers/body-resolution-oracle-worker.ts",
-    env: [...account, "env-public-corpus"],
+    env: [...processing, "env-public-corpus"],
     site: "tests/helpers/body-resolution-oracle-run.ts:42",
     configuration: "preload",
   },
@@ -704,7 +702,7 @@ test("API test batches preload the local development environment", async () => {
 
 review(
   "Capability generation enumerates handlers with the API test setup",
-  [...account, "env-public-corpus", "env-db-load-gate"],
+  [...processing, "env-public-corpus", "env-db-load-gate"],
   "apps/api/scripts/generate-capability-runtime.ts",
   "apps/api/scripts/export-mcp-tool-registry.ts",
 );
@@ -747,12 +745,7 @@ review(
 );
 review(
   "Development stack starts the file derivative service",
-  [
-    ...database,
-    "env-document-processing-worker",
-    "env-converter",
-    "env-file-derivative-worker",
-  ],
+  [...database, "env-converter", "env-file-derivative-worker"],
   `${api}scripts/file-derivative-worker.ts`,
 );
 const smoke =
@@ -801,7 +794,7 @@ review(
 );
 review(
   "Image smoke supplies a minimal environment to trigger startup validation before serving requests",
-  [...account, "env-public-corpus", "env-db-load-gate"],
+  [...processing, "env-public-corpus", "env-db-load-gate"],
   `${api}server.ts`,
 );
 review(

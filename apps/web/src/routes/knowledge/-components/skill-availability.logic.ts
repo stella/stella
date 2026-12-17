@@ -1,8 +1,9 @@
 import { panic } from "better-result";
 
+import type { InstalledSkillListRow } from "@/lib/knowledge/queries";
 import { type SafeId, toSafeId } from "@/lib/safe-id";
 
-export type SkillScope = "team" | "private";
+export type SkillScope = InstalledSkillListRow["scope"];
 
 /**
  * Where a new skill can be used: everywhere its scope reaches, only in one

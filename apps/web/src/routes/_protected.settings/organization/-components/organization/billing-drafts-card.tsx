@@ -39,6 +39,10 @@ import {
   BillingDraftsCardFrame,
   BillingDraftsCardPending,
 } from "./billing-drafts-card.pending";
+import {
+  useBillingDraftSession,
+  useBillingDraftSnapshot,
+} from "./use-billing-draft-snapshot";
 
 /** Placeholder knowledge files while the list loads. */
 const KNOWLEDGE_FILE_ROWS_PENDING = [0, 1, 2] as const;
@@ -64,7 +68,11 @@ type KnowledgeFile = Extract<
   >,
   { items: unknown }
 >["items"][number];
-type KnowledgeSave = { file: KnowledgeFile; source: string };
+type KnowledgeSave = {
+  file: KnowledgeFile;
+  source: string;
+  expectedUpdatedAt: string;
+};
 
 const useBillingDraftsQueries = ({
   activeOrganizationId,
@@ -73,6 +81,7 @@ const useBillingDraftsQueries = ({
   search,
   cursor,
   editingId,
+  editingRevision,
 }: {
   activeOrganizationId: string;
   userId: string;
@@ -80,6 +89,7 @@ const useBillingDraftsQueries = ({
   search: SearchQuery;
   cursor: string | undefined;
   editingId: KnowledgeFile["id"] | undefined;
+  editingRevision: number;
 }) => {
   const config = useResourceQuery({
     resourceReads: {
@@ -152,7 +162,9 @@ const useBillingDraftsQueries = ({
       activeOrganizationId,
       userId,
       editingId,
+      editingRevision,
     ],
+    gcTime: 0,
     enabled: editingId !== undefined,
     queryFn: async ({ signal }) => {
       if (!editingId) {
@@ -180,7 +192,11 @@ export const BillingDraftsCard = () => {
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
   const [cursor, setCursor] = useState<string | undefined>();
-  const [editing, setEditing] = useState<KnowledgeFile | null>(null);
+  const {
+    file: editing,
+    open: setEditing,
+    revision: editingRevision,
+  } = useBillingDraftSession<KnowledgeFile>();
   const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
   const [editorRevision, setEditorRevision] = useState(0);
   const [content, setContent] = useState<string | undefined>();
@@ -191,6 +207,7 @@ export const BillingDraftsCard = () => {
     search: query,
     cursor,
     editingId: editing?.id,
+    editingRevision,
   });
   const mutation = useSettingsMutation({
     exceptionScope: {
@@ -221,12 +238,15 @@ export const BillingDraftsCard = () => {
       type: "handler",
       handlerId: "skills.resources.update",
     },
-    mutationFn: async ({ file, source }: KnowledgeSave) =>
+    mutationFn: async ({ file, source, expectedUpdatedAt }: KnowledgeSave) =>
       await invokeCapability("skills.resources.update", async (request) =>
         unwrapApiResponse(
           await api
             .skills({ skillId: file.skillId })
-            .resources.patch({ path: file.path, content: source }, request),
+            .resources.patch(
+              { path: file.path, content: source, expectedUpdatedAt },
+              request,
+            ),
         ),
       ),
     invalidate: billingDraftKeys.all(),
@@ -344,6 +364,9 @@ export const BillingDraftsCard = () => {
             mutationPending={mutation.isPending}
             savePending={save.isPending}
             onEdit={() => {
+              if (editing?.id === file.id) {
+                return;
+              }
               setEditing(file);
               setContent(undefined);
             }}
@@ -402,7 +425,9 @@ export const BillingDraftsCard = () => {
       {editing && editor.data && (
         <BillingKnowledgeEditor
           canEdit={canEdit}
-          content={content ?? editor.data.content}
+          key={editing.id}
+          initial={editor.data}
+          content={content}
           editorHandle={editorHandle}
           editorRevision={editorRevision}
           file={editing}
@@ -412,9 +437,13 @@ export const BillingDraftsCard = () => {
             setContent(undefined);
           }}
           onContentChange={setContent}
-          onSave={(source) => {
+          onSave={(source, snapshot) => {
             setContent(source);
-            save.mutate({ file: editing, source });
+            save.mutate({
+              file: { ...editing, path: snapshot.path },
+              source,
+              expectedUpdatedAt: snapshot.updatedAt,
+            });
           }}
         />
       )}
@@ -475,18 +504,23 @@ const BillingKnowledgeFileRow = ({
 
 type BillingKnowledgeEditorProps = {
   canEdit: boolean;
-  content: string;
+  initial: { path: string; content: string; updatedAt: string };
+  content: string | undefined;
   editorHandle: RefObject<MarkdownHybridEditorHandle | null>;
   editorRevision: number;
   file: KnowledgeFile;
   saving: boolean;
   onClose: () => void;
   onContentChange: (value: string) => void;
-  onSave: (source: string) => void;
+  onSave: (
+    source: string,
+    snapshot: BillingKnowledgeEditorProps["initial"],
+  ) => void;
 };
 
 const BillingKnowledgeEditor = ({
   canEdit,
+  initial,
   content,
   editorHandle,
   editorRevision,
@@ -496,6 +530,7 @@ const BillingKnowledgeEditor = ({
   onContentChange,
   onSave,
 }: BillingKnowledgeEditorProps) => {
+  const snapshot = useBillingDraftSnapshot(initial);
   const t = useTranslations();
   return (
     <div className="flex flex-col gap-3 rounded-md border p-3">
@@ -510,7 +545,7 @@ const BillingKnowledgeEditor = ({
       <MarkdownHybridEditor
         ref={editorHandle}
         key={`${file.id}:${editorRevision}`}
-        markdown={content}
+        markdown={content ?? snapshot.content}
         onMarkdownChange={onContentChange}
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
         label={t("markdownEditor.rawLabel")}
@@ -530,7 +565,7 @@ const BillingKnowledgeEditor = ({
             if (!editorHandle.current) {
               panic("Knowledge editor save requires a mounted editor");
             }
-            onSave(editorHandle.current.captureForSave());
+            onSave(editorHandle.current.captureForSave(), snapshot);
           }}
         >
           {t("common.save")}

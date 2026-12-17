@@ -55,6 +55,9 @@ import type {
   legislationSources,
 } from "@/api/db/schema";
 import {
+  agentSkillCitations as citations,
+  agentSkillProposals,
+  agentSkills,
   billingArrangements,
   billingCodes,
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
@@ -1200,6 +1203,8 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "memory"
       | "searchProjectionRepair"
       | "searchHistory"
+      | "agentSkill"
+      | "agentSkillProposal"
       | "savedSearch";
   }
 >;
@@ -1208,6 +1213,21 @@ const auxiliaryRowResource = (
   options: AuxiliaryRowIdentityOptions,
 ): RowResource => {
   switch (options.aggregate) {
+    case "agentSkill":
+      return byIdWithin(
+        "agent_skills",
+        options.id.id,
+        "organization_id",
+        options.id.organizationId,
+      );
+    case "agentSkillProposal":
+      return {
+        table: "agent_skill_proposals",
+        columns: ["id"],
+        values: [options.id.id],
+        scopeColumns: ["organization_id", "skill_id"],
+        scopeValues: [options.id.organizationId, options.id.skillId],
+      };
     case "savedSearch":
       return {
         table: "saved_searches",
@@ -1320,6 +1340,8 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "desktopMembership":
     case "memory":
     case "searchProjectionRepair":
+    case "agentSkill":
+    case "agentSkillProposal":
     case "savedSearch":
     case "searchHistory":
       return auxiliaryRowResource(options);
@@ -6780,3 +6802,69 @@ export const lockChatRunLogForAppend = async (
     .limit(1);
   return log;
 };
+
+/** Hold the citing skill and exact passage through publication. A coalesced
+ * save can replace the passages without changing the revision identity. */
+export const lockSkillCitation = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  citationId: string,
+) =>
+  await tx
+    .select({ name: agentSkills.name })
+    .from(agentSkills)
+    .innerJoin(
+      citations,
+      and(
+        eq(citations.skillId, agentSkills.id),
+        eq(citations.organizationId, agentSkills.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(citations.organizationId, organizationId),
+        eq(citations.id, citationId),
+      ),
+    )
+    .for("share");
+
+/** The skill precedes its proposals in both interactive and deferred decisions. */
+export const lockSkillProposal = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+) =>
+  (
+    await tx
+      .select()
+      .from(agentSkillProposals)
+      .where(predicate)
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+export const lockSkillForPublication = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+) =>
+  (
+    await tx
+      .select({ id: agentSkills.id, body: agentSkills.body })
+      .from(agentSkills)
+      .where(predicate)
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+export const lockSkillsForCitationBackfill = async (
+  tx: Transaction,
+  ids: SafeId<"agentSkill">[],
+) =>
+  await lockRowsForWrite({
+    table: agentSkills,
+    query: tx
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(inArray(agentSkills.id, ids))
+      .orderBy(asc(agentSkills.id))
+      .limit(ids.length),
+  });

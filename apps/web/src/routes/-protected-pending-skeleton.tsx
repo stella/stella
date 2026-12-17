@@ -20,7 +20,7 @@ import {
   SIDE_RAIL_WIDTH,
 } from "@stll/ui/inspector";
 import { inspectorPaneWidthCss } from "@stll/ui/pane-width";
-import { Skeleton } from "@stll/ui/skeleton";
+import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { useViewportWidth } from "@stll/ui/use-viewport-width";
@@ -89,7 +89,7 @@ const usePendingNavItems = (
     publicKnowledge: isPublicKnowledgeEnabled(),
   });
 };
-const PINNED_ROW_KEYS = ["a", "b", "c"] as const;
+const PINNED_ROW_KEYS = SKELETON_ROW_KEYS.slice(0, 3);
 
 // Static, SSR-safe placeholder for the client-only `_protected` subtree.
 // Chrome that needs no data renders for real (the logo, the primary nav

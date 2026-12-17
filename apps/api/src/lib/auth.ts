@@ -54,7 +54,7 @@ import {
   BILLING_ACCESS_MEMBER_FIELDS,
 } from "@stll/auth-model";
 import { errorOutputLogger } from "@stll/errors";
-import { isUiLocale } from "@stll/locales";
+import { isUiLocale, type UiLocale } from "@stll/locales";
 import { ac, assignableRoles, roles } from "@stll/permissions";
 import { RUNTIME_MODE, type RuntimeMode } from "@stll/runtime-mode";
 import { isUuid } from "@stll/uuid-codec";
@@ -375,7 +375,7 @@ import {
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 import {
   findAccountByAddress,
-  findAccountIdByEmail,
+  findSignInAccountByEmail,
   hasAccountForProvider,
   hasCredentialAccount,
 } from "@/api/lib/db/account-row";
@@ -422,7 +422,10 @@ import {
   sendOrganizationInvitation,
   sendOTPEmail,
 } from "@/api/lib/email/email";
-import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
+import {
+  type NormalizedEmail,
+  normalizeEmail,
+} from "@/api/lib/email/normalized-email";
 import {
   securityEmailKindForAlert,
   securityEmailOutcomeFromSend,
@@ -657,9 +660,6 @@ const isSignInEmailOtpBody = (body: unknown): body is SignInEmailOtpBody => {
   );
 };
 
-const authAccountExists = async (normalizedEmail: string): Promise<boolean> =>
-  (await findAccountIdByEmail(normalizedEmail)) !== undefined;
-
 export const NEW_ACCOUNT_OTP_RATE_LIMIT_MODE = {
   bypassed: "bypassed",
   enforced: "enforced",
@@ -678,6 +678,7 @@ type NewAccountEmailOtpAction =
       type: typeof NEW_ACCOUNT_EMAIL_OTP_ACTION.continue;
       /** Whether the same request for an address without an account sends too. */
       audience: SignInCodeAudience;
+      lang: UiLocale;
     }
   | { type: typeof NEW_ACCOUNT_EMAIL_OTP_ACTION.suppressOtp };
 
@@ -722,7 +723,9 @@ export const getEmailOtpMinimumResponseDuration = ({
     : 0;
 
 type NewAccountEmailOtpPolicyOptions = {
-  accountExists?: (normalizedEmail: string) => Promise<boolean>;
+  findAccount?: (
+    email: NormalizedEmail,
+  ) => Promise<{ locale: string | null } | undefined>;
   rateLimitMode?: NewAccountOtpRateLimitMode;
   rateLimitContext?: Pick<RateLimitContext, "increment">;
 };
@@ -750,21 +753,41 @@ export const getNewAccountEmailOtpAction = async (
     request?: Request | undefined;
   },
   {
-    accountExists = authAccountExists,
+    findAccount = findSignInAccountByEmail,
     rateLimitMode = env.E2E_DISABLE_AUTH_RATE_LIMIT
       ? NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.bypassed
       : NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.enforced,
     rateLimitContext,
   }: NewAccountEmailOtpPolicyOptions = {},
 ): Promise<NewAccountEmailOtpAction> => {
+  let lang = extractLangFromRequest(ctx.request);
   if (
-    rateLimitMode === NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.bypassed ||
     ctx.path !== SEND_VERIFICATION_OTP_PATH ||
     !isSignInEmailOtpBody(ctx.body)
   ) {
     return {
       type: NEW_ACCOUNT_EMAIL_OTP_ACTION.continue,
       audience: "any_address",
+      lang,
+    };
+  }
+
+  // Keep the lookup after the policy counters and inside the scheduled
+  // delivery. The language never enters the public response.
+  const accountExists = async (email: NormalizedEmail) => {
+    const account = await findAccount(email);
+    const locale = account?.locale;
+    if (isUiLocale(locale)) {
+      lang = locale;
+    }
+    return account !== undefined;
+  };
+  if (rateLimitMode === NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.bypassed) {
+    await accountExists(normalizeEmail(ctx.body.email));
+    return {
+      type: NEW_ACCOUNT_EMAIL_OTP_ACTION.continue,
+      audience: "any_address",
+      lang,
     };
   }
 
@@ -782,6 +805,7 @@ export const getNewAccountEmailOtpAction = async (
     case "allowed":
       return {
         type: NEW_ACCOUNT_EMAIL_OTP_ACTION.continue,
+        lang,
         audience:
           result.reason === "existing_account" &&
           result.newAccounts === "rate_limited"
@@ -794,6 +818,7 @@ export const getNewAccountEmailOtpAction = async (
       // Auth has verified the OTP and is about to create an account.
       return {
         type: NEW_ACCOUNT_EMAIL_OTP_ACTION.continue,
+        lang,
         audience: "any_address",
       };
     case "rate_limited":
@@ -3028,9 +3053,10 @@ export const createAuth = (
       // The after-hook on /get-session signs a `set-auth-jwt` response
       // header on every session resolution by reading the jwks table.
       // Nothing in the repo consumes that header: JWT issuance already
-      // goes through the disabled `/token` path above, and MCP bearer
-      // verification (mcp/auth.ts) hits the `/jwks` endpoint via its own
-      // client, unaffected by this flag. better-auth recommends disabling
+      // goes through the disabled `/token` path above, and bearer
+      // verification (lib/auth/oauth-token-verification.ts) reads this
+      // plugin's keys in process, unaffected by this flag. better-auth
+      // recommends disabling
       // it when running alongside an oauth provider plugin.
       jwt({
         disableSettingJwtHeader: true,
@@ -3071,9 +3097,10 @@ export const createAuth = (
                 request: ctx?.request,
               });
               let audience: SignInCodeAudience;
+              let lang: UiLocale;
               switch (newAccountOtpAction.type) {
                 case NEW_ACCOUNT_EMAIL_OTP_ACTION.continue:
-                  ({ audience } = newAccountOtpAction);
+                  ({ audience, lang } = newAccountOtpAction);
                   break;
                 case NEW_ACCOUNT_EMAIL_OTP_ACTION.suppressOtp:
                   // The endpoint still returns its ordinary success response.
@@ -3107,7 +3134,6 @@ export const createAuth = (
                 });
               }
 
-              const lang = extractLangFromRequest(ctx?.request);
               const outcome = await sendOTPEmail({ email, otp, type, lang });
               // Only the public code request is answered about its bounce.
               if (
@@ -4799,6 +4825,7 @@ const resolveAccessTokenIdentity = async ({
 }): Promise<IdentityResolution> => {
   const authenticated = await authenticateApiAccessToken(token, {
     reviewAccount: getReviewAccountConfig(),
+    authServer: getAuth,
   });
   if (Result.isError(authenticated)) {
     if (authenticated.error.reason === "unavailable") {
@@ -4892,6 +4919,7 @@ const resolveAccessTokenIdentity = async ({
         revalidate: async () => {
           const again = await authenticateApiAccessToken(token, {
             reviewAccount: getReviewAccountConfig(),
+            authServer: getAuth,
           });
           if (Result.isError(again)) {
             return again.error.reason === "rejected"

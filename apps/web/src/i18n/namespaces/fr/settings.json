@@ -822,6 +822,9 @@
         "ledes": "Facturation électronique (LEDES)",
         "title": "Brouillons de facturation par IA"
       },
+      "connections": {
+        "noneOffered": "SharePoint et OneDrive ne sont pas configurés pour cette installation. Demandez à la personne qui la gère de les configurer."
+      },
       "dataBoxes": {
         "description": "Les messages envoyés depuis ces boîtes sont classés comme sortants, ceux qui leur sont adressés comme entrants. Les modifications s’appliquent aussi aux messages déjà classés.",
         "invalid": "Un identifiant de boîte de données compte sept lettres ou chiffres.",

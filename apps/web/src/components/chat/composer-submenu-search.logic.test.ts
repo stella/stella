@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import { typedCharacter } from "@stll/ui/typed-character";
 
+import { isMenuNavigationKey } from "@/components/menu-input-keys";
+
 import {
-  isMenuNavigationKey,
   isTabPick,
   isTriggerErase,
   POPUP_KEY_ROUTE,
@@ -106,11 +107,15 @@ describe("routePopupKey", () => {
 
 describe("composer submenu search interactions", () => {
   test("keeps menu navigation keys available to the menu", () => {
-    for (const key of ["Escape", "ArrowDown", "ArrowUp", "Enter"]) {
-      expect(isMenuNavigationKey(key)).toBe(true);
+    for (const key of ["Escape", "ArrowDown", "ArrowUp"]) {
+      expect(isMenuNavigationKey(key, "menu")).toBe(true);
+      expect(isMenuNavigationKey(key, "field")).toBe(true);
     }
+    expect(isMenuNavigationKey("Enter", "menu")).toBe(true);
+    expect(isMenuNavigationKey("Enter", "field")).toBe(false);
     for (const key of ["a", " ", "Backspace", "Tab"]) {
-      expect(isMenuNavigationKey(key)).toBe(false);
+      expect(isMenuNavigationKey(key, "menu")).toBe(false);
+      expect(isMenuNavigationKey(key, "field")).toBe(false);
     }
   });
 

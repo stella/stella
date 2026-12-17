@@ -263,6 +263,12 @@
     "filter": {
       "mine": "Mulle määratud"
     },
+    "lawChange": {
+      "affected": "Muudatus puudutab oskuse „<bdi>{skillName}</bdi>“ {count, plural, one {# tekstilõiku} other {# tekstilõiku}}",
+      "openProposal": "Ava ettepanek",
+      "openSkill": "Ava oskus",
+      "transitional": "Üleminekusätted"
+    },
     "origin": {
       "manual": "Kolleeg",
       "model": "AI",
@@ -272,6 +278,7 @@
     "scout": {
       "documentDeadlines": "Dokumendi tähtajad",
       "documentReview": "Playbooki ülevaatus",
+      "lawChange": "Seadusemuudatus",
       "manualRequest": "Taotlus",
       "workAttention": "Töö jälgimine"
     },
@@ -337,6 +344,10 @@
       "disableTitle": "Lülitada SharePoint ja OneDrive välja?",
       "disabledToast": "SharePoint ja OneDrive lülitati teie organisatsiooni jaoks välja.",
       "enabledToast": "SharePoint ja OneDrive lülitati teie organisatsiooni jaoks sisse.",
+      "fileWrite": {
+        "description": "Liikmed saavad salvestada dokumente SharePointi ja OneDrive'i ning ajakohasena hoitavate failide muudatused salvestatakse ka sinna. Seejärel ühendab iga liige oma Microsofti konto ühe korra uuesti.",
+        "title": "Luba salvestamine SharePointi ja OneDrive'i"
+      },
       "toggleLabel": "Luba SharePoint ja OneDrive"
     },
     "askAdmin": "Teie organisatsioonile välja lülitatud. Paluge administraatoril see sisse lülitada.",
@@ -406,10 +417,13 @@
       },
       "open": "Ava SharePointis või OneDrive'is",
       "pulled": "Versioon {versionNumber, number} lisati SharePointist või OneDrive'ist.",
+      "send": "Saada SharePointi või OneDrive'i",
+      "sent": "Praegune versioon salvestati SharePointi või OneDrive'i.",
       "status": {
         "accessLost": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei saa faili enam avada.",
         "inSync": "Sünkroonis",
         "nobody": "Ei kontrollita",
+        "notInSharepoint": "Praegune versioon pole veel SharePointis ega OneDrive'is.",
         "paused": "Peatatud, kuni ühendate oma Microsofti konto uuesti.",
         "pushBlocked": "Uuemat versiooni ei salvestatud SharePointi, sest fail oli lukus või SharePoint oli hõivatud. See tuleb sinna uuesti salvestada.",
         "pushRefused": "Fail muutus SharePointis ja siinne uuem versioon ei pruugi olla sinna salvestatud. Muudatuste kontrollimine lisab SharePointi faili uusima versioonina.",
@@ -470,7 +484,11 @@
       "consent": "stella loeb ajakohasena hoitavaid faile taustal teie Microsofti kontoga, ka siis, kui te eemal olete.",
       "keepUpToDate": "Hoia ajakohasena"
     },
-    "title": "SharePoint ja OneDrive"
+    "title": "SharePoint ja OneDrive",
+    "write": {
+      "allow": "Luba salvestamine",
+      "notGranted": "Teie muudatusi ei salvestata SharePointi ega OneDrive'i enne, kui te selle lubate."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Selle sisu ei vasta allkirjas märgitud räsile.",

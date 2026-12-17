@@ -822,6 +822,9 @@
         "ledes": "Elektronikus számlázás (LEDES)",
         "title": "AI számlázási vázlatok"
       },
+      "connections": {
+        "noneOffered": "A SharePoint és a OneDrive nincs beállítva ehhez a telepítéshez. Kérje meg a telepítés üzemeltetőjét, hogy állítsa be őket."
+      },
       "dataBoxes": {
         "description": "Az ezekből az adatfiókokból küldött üzenetek kimenőként, a nekik küldöttek bejövőként kerülnek iktatásra. A módosítások a már iktatott üzenetekre is vonatkoznak.",
         "invalid": "Az adatfiók-azonosító hét betűből vagy számjegyből áll.",

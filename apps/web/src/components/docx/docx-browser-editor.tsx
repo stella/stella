@@ -203,7 +203,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     onBlockedUnlock,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
-    onSaved,
     onScrollTopChange,
     scaleOffset = 0,
     showActionBar = true,
@@ -250,23 +249,20 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     propertyId,
     workspaceId,
   });
-  const {
-    activeCollaboration,
-    collaborationSession,
-    collaborationState,
-    discardPendingPublication,
-  } = collaborationRuntime;
+  const { activeCollaboration, collaborationSession, collaborationState } =
+    collaborationRuntime;
 
   const editSession = useDocxEditSession({
     entityId,
     fieldId,
     finalizedBufferRef,
     onClose,
-    onSaved,
+    onSaved: props.onSaved,
     optimisticPreviewRef,
     preservedLoadedBufferRef,
     previewFile,
     propertyId,
+    sharepoint: props.sharepoint,
     workspaceId,
   });
   const { state } = editSession;
@@ -279,11 +275,10 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     finalizedBufferRef.current = null;
     lastEditingBufferRef.current = null;
     hasSessionChangesRef.current = false;
-    discardPendingPublication();
     preservedLoadedBufferRef.current = null;
     pendingEditRequestRef.current = false;
     resetCompatibility();
-  }, [discardPendingPublication, editTargetKey, fieldId, resetCompatibility]);
+  }, [editTargetKey, fieldId, resetCompatibility]);
 
   const opening = useDocxEditOpening({
     canUnlock,
@@ -328,21 +323,20 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
-  const { clearQueuedChangeCheckpoint, flushPendingChanges, handleChange } =
-    useDocxCheckpointAutosave({
-      editorRef,
-      hasSessionChangesRef,
-      isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
-      isUnlocked,
-      markDirty: editSession.markDirty,
-      saveCheckpoint: editSession.saveCheckpoint,
-      setAutosaveStatus,
-      timingSurface: DOCX_TIMING_SURFACE[surface],
-    });
-  const comments = useDocxComments(handleChange);
+  const autosave = useDocxCheckpointAutosave({
+    editorRef,
+    hasSessionChangesRef,
+    isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
+    isUnlocked,
+    markDirty: editSession.markDirty,
+    saveCheckpoint: editSession.saveCheckpoint,
+    setAutosaveStatus,
+    timingSurface: DOCX_TIMING_SURFACE[surface],
+  });
+  const comments = useDocxComments(autosave.handleChange);
 
   const { handleCancel, handleFinalize } = useDocxSessionFinish({
-    clearQueuedChangeCheckpoint,
+    finishAfterCheckpoints: autosave.finishAfterCheckpoints,
     collaboration: collaborationRuntime,
     editSession,
     editorRef,
@@ -364,7 +358,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     actionsRef,
     editSession,
     editorRef,
-    flushPendingChanges,
+    flushPendingChanges: autosave.flushPendingChanges,
     handleCancel,
     handleFinalize,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
@@ -430,6 +424,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     return loadingFallback;
   }
 
+  const canEdit = isUnlocked && !autosave.isClosing;
   const previewIdentity = previewFile.fileId;
   comments.resetCommentsForDocument(previewIdentity);
 
@@ -454,6 +449,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       {find.isOpen && <DocxFindBar find={find} />}
       {/* Folio editor with AI overlay */}
       <div
+        inert={autosave.isClosing}
         className="min-w-0 flex-1 overflow-hidden"
         // Auto-unlock on first click into the doc body — but only when we
         // can actually unlock. For locked older versions (canUnlock=false)
@@ -472,7 +468,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           entityId={entityId}
           fieldId={fieldId}
           fileName={previewFile.fileName}
-          isUnlocked={isUnlocked}
+          isUnlocked={canEdit}
           onDocxCommentsChange={comments.handleAiDocxCommentsChange}
           requestEditMode={requestEditMode}
           workspaceId={workspaceId}
@@ -491,7 +487,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             onCommentsChange={comments.handleEditorDocxCommentsChange}
             documentBuffer={editorBuffer}
             initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
-            mode={isUnlocked ? editorMode : "viewing"}
+            mode={canEdit ? editorMode : "viewing"}
             onModeChange={handleEditorModeChange}
             onCompatibilityChange={handleCompatibilityChange}
             {...view.editorProps}
@@ -502,7 +498,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             {...(activeCollaboration !== undefined
               ? { collaboration: activeCollaboration }
               : {})}
-            onChange={view.editorChange(isUnlocked ? handleChange : null)}
+            onChange={view.editorChange(
+              isUnlocked ? autosave.handleChange : null,
+            )}
             onReadonlyEditAttempt={opening.handleLockedEditAttempt}
             {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
             {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}

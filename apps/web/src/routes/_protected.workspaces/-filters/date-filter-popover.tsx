@@ -5,8 +5,11 @@ import { CheckIcon, XIcon } from "@stll/ui/icons";
 import { Separator } from "@stll/ui/separator";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
+import { keysOf } from "@/lib/arrays";
 import type { DateFilter, DateFilterPreset } from "@/lib/workspaces/types";
-import { DATE_FILTER_PRESETS } from "@/lib/workspaces/types";
+import { DATE_FILTER_LABEL_KEYS } from "@/lib/workspaces/types";
+
+const DATE_FILTER_PRESETS = keysOf(DATE_FILTER_LABEL_KEYS);
 
 type DateFilterPopoverProps = {
   value: DateFilter | undefined;
@@ -18,7 +21,6 @@ export const DateFilterPopover = ({
   onChange,
 }: DateFilterPopoverProps) => {
   const t = useTranslations();
-  const labels = useDatePresetLabels();
   const activePreset = value?.preset;
   const isCustom = activePreset === "custom";
 
@@ -43,7 +45,7 @@ export const DateFilterPopover = ({
             size="row"
             variant="ghost"
           >
-            <span>{labels[preset]}</span>
+            <span>{t(DATE_FILTER_LABEL_KEYS[preset])}</span>
             {active && <CheckIcon className="text-primary size-3.5" />}
           </Button>
         );
@@ -93,16 +95,4 @@ const buildCustom = (
     result.to = to;
   }
   return result;
-};
-
-const useDatePresetLabels = (): Record<DateFilterPreset, string> => {
-  const t = useTranslations();
-  return {
-    today: t("common.today"),
-    thisWeek: t("workspaces.filters.date.thisWeek"),
-    last7d: t("workspaces.filters.date.last7d"),
-    last30d: t("workspaces.filters.date.last30d"),
-    thisMonth: t("workspaces.filters.date.thisMonth"),
-    custom: t("workspaces.filters.date.custom"),
-  };
 };

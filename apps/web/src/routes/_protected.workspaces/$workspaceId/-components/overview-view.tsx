@@ -44,6 +44,7 @@ import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { getWeekStart, toISODate } from "@/components/workspaces/entity-utils";
 import { isTaskStatus } from "@/components/workspaces/tasks/task-detail-constants";
 import { useTaskStatusAction } from "@/components/workspaces/tasks/task-status-menu";
+import { SharepointFirstUseImportAction } from "@/features/sharepoint/sharepoint-first-use-import";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useTimeBillingRouteEnabled } from "@/hooks/use-time-billing-preview";
@@ -782,10 +783,16 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
       {!hasDocuments && (
         <OverviewSummary>
           {tWorkspaces("noDocuments")}
-          <Button size="sm" variant="outline" onClick={openUploadPicker}>
-            <UploadIcon />
-            {tWorkspaces("uploadDocuments")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <SharepointFirstUseImportAction
+              size="sm"
+              workspaceId={workspaceId}
+            />
+            <Button size="sm" variant="outline" onClick={openUploadPicker}>
+              <UploadIcon />
+              {tWorkspaces("uploadDocuments")}
+            </Button>
+          </div>
         </OverviewSummary>
       )}
 

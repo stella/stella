@@ -822,6 +822,9 @@
         "ledes": "Elektroniskie norēķini (LEDES)",
         "title": "AI norēķinu melnraksti"
       },
+      "connections": {
+        "noneOffered": "SharePoint un OneDrive šajā instalācijā nav iestatīti. Lūdziet instalācijas uzturētājam tos iestatīt."
+      },
       "dataBoxes": {
         "description": "Ziņas, kas nosūtītas no šīm pastkastēm, tiek reģistrētas kā izejošās, bet uz tām nosūtītās – kā ienākošās. Izmaiņas attiecas arī uz jau reģistrētajām ziņām.",
         "invalid": "Datu pastkastes ID ir septiņi burti vai cipari.",

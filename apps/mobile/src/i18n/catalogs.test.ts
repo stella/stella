@@ -5,6 +5,10 @@ import {
   findIcuError,
   findPlaceholderMismatch,
 } from "@stll/scripts/src/i18n-lint";
+import {
+  citationLanguagesOf,
+  writeCitations,
+} from "@stll/transcript/citations";
 
 import { CATALOGS } from "./catalogs";
 
@@ -29,6 +33,22 @@ const leaves = (catalog: Catalog, prefix = ""): Map<string, string> => {
 const english = leaves(CATALOGS.en);
 
 describe("mobile catalogues", () => {
+  test.each(UI_LOCALES)(
+    "%s shows a citation as its own rules write it",
+    (locale) => {
+      const hint = CATALOGS[locale].settings.dictationCitationsHint;
+      const [spoken = "", written, ...rest] = Array.from(
+        hint.matchAll(/[“„«] ?(.+?) ?[“”»]/gu),
+        ([, quoted]) => quoted,
+      );
+      expect(rest).toEqual([]);
+      expect(written).toBe(
+        writeCitations(spoken, citationLanguagesOf([locale])),
+      );
+      expect(written).not.toBe(spoken);
+    },
+  );
+
   test("ship exactly the shared UI locales", () => {
     expect(Object.keys(CATALOGS).toSorted()).toEqual(
       [...UI_LOCALES].toSorted(),

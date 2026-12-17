@@ -65,7 +65,57 @@ describe("file-derivative worker environment", () => {
     ).not.toBe(0);
   });
 
-  test("does not import the API environment", async () => {
+  test("renders a PDF thumbnail with the preview settings alone", () => {
+    const queueUrl = new URL("lib/file-derivative-queue.ts", import.meta.url)
+      .href;
+    const thumbnailUrl = new URL("lib/files/file-thumbnail.ts", import.meta.url)
+      .href;
+    // The renderer launches Bun and uses ps for memory accounting on macOS.
+    const result = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        `
+          import ${JSON.stringify(queueUrl)};
+          import { generateFileThumbnail } from ${JSON.stringify(thumbnailUrl)};
+          import { PDF } from "@libpdf/core";
+          const pdf = PDF.create();
+          pdf.addPage({ width: 600, height: 800 });
+          const result = await generateFileThumbnail({
+            bytes: await pdf.save(), mimeType: "application/pdf",
+          });
+          const thumbnail = result.unwrap();
+          const { width, height, format } = await new Bun.Image(thumbnail.webp).metadata();
+          console.log(JSON.stringify({
+            width, height, format,
+            placeholder: thumbnail.placeholder.startsWith("data:image/png;base64,"),
+          }));
+          process.exit(0);
+        `,
+      ],
+      cwd: nodePath.resolve(apiSourceRoot, ".."),
+      env: {
+        ...baseEnv,
+        PATH: process.env["PATH"],
+        FEATURE_FILE_USAGE_LIMITS: "true",
+      },
+      stderr: "pipe",
+      stdout: "pipe",
+      timeout: 15_000,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString().trim().split("\n").at(-1)).toBe(
+      JSON.stringify({
+        width: 384,
+        height: 512,
+        format: "webp",
+        placeholder: true,
+      }),
+    );
+  });
+
+  test("does not import API or document processing settings", async () => {
     const modules = await collectApiModuleGraph(
       nodePath.resolve(apiSourceRoot, "scripts/file-derivative-worker.ts"),
     );
@@ -73,5 +123,8 @@ describe("file-derivative worker environment", () => {
       nodePath.resolve(apiSourceRoot, "env-file-derivative-worker.ts"),
     );
     expect(modules).not.toContain(nodePath.resolve(apiSourceRoot, "env.ts"));
+    expect(modules).not.toContain(
+      nodePath.resolve(apiSourceRoot, "env-document-processing-worker.ts"),
+    );
   });
 });

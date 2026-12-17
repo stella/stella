@@ -99,7 +99,9 @@ import {
   CONTACT_COLUMNS,
   CONTACT_FILTERS,
   contactFilterButton,
+  CONTACTS_SEARCH_CLASS,
   CONTACTS_TOOLBAR_BUTTON_SIZE,
+  CONTACTS_TRANSFER_VARIANT,
   ContactsShell,
   ContactsSkeletonRows,
   ContactsTableFrame,
@@ -130,8 +132,7 @@ const ContactsSearchField = ({
       size={CONTACTS_TOOLBAR_BUTTON_SIZE}
       aria-label={t("contacts.search")}
       clearLabel={t("common.clearSearch")}
-      // The width the pending face reserves.
-      groupClassName="sm:max-w-sm"
+      groupClassName={CONTACTS_SEARCH_CLASS}
       maxLength={SEARCH_QUERY_MAX_LENGTH}
       onValueChange={onValueChange}
       placeholder={t("contacts.search")}
@@ -386,7 +387,7 @@ export function ContactsPage() {
                 icon={<UploadIcon />}
                 label={t("common.import")}
                 render={<Link to="/contacts/import" />}
-                variant="outline"
+                variant={CONTACTS_TRANSFER_VARIANT}
               />
             )}
             <ContactsToolbarButton
@@ -394,7 +395,7 @@ export function ContactsPage() {
               icon={<DownloadIcon />}
               label={t("workspaces.views.exportCsv")}
               onClick={exportCsv}
-              variant="outline"
+              variant={CONTACTS_TRANSFER_VARIANT}
             />
             {canCreateContact && (
               <>
@@ -442,12 +443,9 @@ export function ContactsPage() {
             canCreateContact ? (
               <EmptyScreen
                 description={tContacts("emptyDescription")}
-                primaryAction={{
-                  label: tContacts("newContact"),
-                  icon: PlusIcon,
-                  onClick: () => setCreateContactOpen(true),
-                }}
-                title={tContacts("emptyTitle")}
+                icon={PlusIcon}
+                label={tContacts("emptyTitle")}
+                onClick={() => setCreateContactOpen(true)}
               />
             ) : (
               tContacts("noContactsFound")

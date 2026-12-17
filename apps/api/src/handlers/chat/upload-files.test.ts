@@ -23,7 +23,6 @@ import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import {
   createChatAttachmentPart,
   toPersistableChatMessage,
@@ -50,7 +49,7 @@ import {
 } from "./upload-files";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 
 const fileBytes = new TextEncoder().encode("Jan Novak,Acme");
 const IMAGE_PNG_MIME_TYPE = "image/png";
@@ -789,8 +788,7 @@ describe("chat attachment hydration", () => {
       >({ transaction: async () => ({ status: reservationStatus }) });
       const settleIntents = mock(async () => Result.ok(undefined));
 
-      const priorWorkerFlag =
-        envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
+      const priorWorkerFlag = envBase.FEATURE_FILE_USAGE_LIMITS;
       testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
       workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
       try {

@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { AnalysisHeading } from "@stll/legal-ast/analysis";
 
 export type { AnalysisHeading } from "@stll/legal-ast/analysis";
@@ -6,23 +8,6 @@ export type { AnalysisHeading } from "@stll/legal-ast/analysis";
 //
 // Uses --option-* CSS variables from the design-system theme so colors
 // adapt to all theme palettes (neutral, nord, flexoki).
-
-/**
- * CSS variable name for a category's accent color.
- * Core categories get fixed assignments; non-standard ones
- * get a stable hash-based pick from the remaining palette.
- */
-
-const OPTION_VARS = [
-  "--option-blue",
-  "--option-amber",
-  "--option-violet",
-  "--option-emerald",
-  "--option-cyan",
-  "--option-orange",
-  "--option-indigo",
-  "--option-teal",
-] as const;
 
 type CoreAnalysisCategory =
   "facts" | "procedural-history" | "reasoning" | "holding";
@@ -33,6 +18,15 @@ const CORE_CATEGORY_VAR: Record<CoreAnalysisCategory, string> = {
   reasoning: "--option-violet",
   holding: "--option-emerald",
 };
+
+// Keep the core colors first in hash order so custom categories retain their colors.
+const OPTION_VARS = [
+  ...Object.values(CORE_CATEGORY_VAR),
+  "--option-cyan",
+  "--option-orange",
+  "--option-indigo",
+  "--option-teal",
+] as const;
 
 const isCoreAnalysisCategory = (key: string): key is CoreAnalysisCategory =>
   Object.hasOwn(CORE_CATEGORY_VAR, key);
@@ -55,8 +49,7 @@ export const getCategoryVar = (category: string): string => {
     return fixed;
   }
   const idx = hashString(category) % OPTION_VARS.length;
-  // idx is in [0, length); indexing is safe.
-  return OPTION_VARS[idx] ?? "";
+  return OPTION_VARS[idx] ?? panic("Missing analysis category color");
 };
 
 export type FlatAnalysisHeading = AnalysisHeading & {

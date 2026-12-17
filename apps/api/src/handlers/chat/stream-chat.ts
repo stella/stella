@@ -5991,24 +5991,22 @@ const restoreSnapshotToolArguments = ({
   restoreString: (text: string) => string;
   toolName: string;
 }): string => {
-  const visibleArguments = restoreString(argumentsText);
-  if (options.resolveAssistantToolInputRefs === undefined) {
-    return visibleArguments;
-  }
-
-  const parsed = Result.try((): unknown => JSON.parse(visibleArguments));
+  // Restore decoded strings so quotes and backslashes in a name stay data.
+  const parsed = Result.try((): unknown => JSON.parse(argumentsText));
   if (Result.isError(parsed)) {
-    return visibleArguments;
+    return restoreString(argumentsText);
   }
-  const declared = options.resolveAssistantToolInputRefs({
+  const resolved = transformToolCallInput({
+    boundary: options.boundary,
     input: parsed.value,
+    resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
+    resolveAssistantValueRefs: options.resolveAssistantValueRefs,
     toolName,
   });
-  const resolved = options.resolveAssistantValueRefs?.(declared) ?? declared;
   const serialized = Result.try(() => JSON.stringify(resolved));
   return Result.isOk(serialized) && typeof serialized.value === "string"
     ? serialized.value
-    : visibleArguments;
+    : restoreString(argumentsText);
 };
 
 /**
@@ -6039,19 +6037,12 @@ const restoreSnapshotMessages = <T extends object>(
     }
     const role = message["role"];
     const content = message["content"];
-    const toolCalls = message["toolCalls"];
-    if (Array.isArray(toolCalls)) {
-      for (const toolCall of toolCalls) {
-        if (!isRecord(toolCall) || !isRecord(toolCall["function"])) {
-          continue;
-        }
-        const toolCallId = toolCall["id"];
-        const toolName = toolCall["function"]["name"];
-        if (typeof toolCallId === "string" && typeof toolName === "string") {
-          options.toolNamesByCallId.set(toolCallId, toolName);
-        }
-      }
-    }
+    restoreSnapshotToolCalls({
+      toolCalls: message["toolCalls"],
+      options,
+      restoreString,
+      restoreValue,
+    });
     if (role === "activity") {
       message["content"] = restoreValue(content);
     } else if (role === "user" && Array.isArray(content)) {
@@ -6090,28 +6081,160 @@ const restoreSnapshotMessages = <T extends object>(
       restoreRecordProperty(message, "error", restoreValue);
     }
 
-    if (Array.isArray(toolCalls)) {
-      for (const toolCall of toolCalls) {
-        if (!isRecord(toolCall) || !isRecord(toolCall["function"])) {
-          continue;
-        }
-        const toolFunction = toolCall["function"];
-        const argumentsText = toolFunction["arguments"];
-        const toolName = toolFunction["name"];
-        if (typeof argumentsText === "string" && typeof toolName === "string") {
-          toolFunction["arguments"] = restoreSnapshotToolArguments({
-            argumentsText,
-            options,
-            restoreString,
-            toolName,
-          });
-        } else {
-          restoreRecordProperty(toolFunction, "arguments", restoreValue);
-        }
+    // The response's UI parts (`processPersistenceSnapshot`), which the client
+    // takes in place of `content` and `toolCalls`.
+    const parts = message["parts"];
+    if (role === "assistant" && Array.isArray(parts)) {
+      for (const part of parts) {
+        restoreSnapshotPart({ options, part, restoreString, restoreValue });
       }
     }
   }
   return restored;
+};
+
+type SnapshotPartType = UIMessage["parts"][number]["type"];
+
+type RestoreSnapshotPartContext = {
+  options: RestoreSnapshotMessagesOptions;
+  part: Record<string, unknown>;
+  restoreString: (text: string) => string;
+  restoreValue: (value: unknown) => unknown;
+};
+
+const restoreSnapshotToolCalls = ({
+  toolCalls,
+  options,
+  restoreString,
+  restoreValue,
+}: Omit<RestoreSnapshotPartContext, "part"> & { toolCalls: unknown }): void => {
+  if (!Array.isArray(toolCalls)) {
+    return;
+  }
+  for (const call of toolCalls) {
+    if (!isRecord(call) || !isRecord(call["function"])) {
+      continue;
+    }
+    const fn = call["function"];
+    const toolName = fn["name"];
+    if (typeof call["id"] === "string" && typeof toolName === "string") {
+      options.toolNamesByCallId.set(call["id"], toolName);
+    }
+    const argumentsText = fn["arguments"];
+    if (typeof argumentsText === "string" && typeof toolName === "string") {
+      fn["arguments"] = restoreSnapshotToolArguments({
+        argumentsText,
+        options,
+        restoreString,
+        toolName,
+      });
+    } else {
+      restoreRecordProperty(fn, "arguments", restoreValue);
+    }
+  }
+};
+
+const keepSnapshotPart = (): void => undefined;
+
+/**
+ * What each kind of UI part needs restored in a snapshot.
+ * `processPersistenceSnapshot` hands the client the response message with the
+ * persistence processor's parts, which hold the model's refs, and the client
+ * takes those parts as they are. Each part is restored as the event that
+ * built it is (`transformChunk`). Total, so a new part kind needs a decision.
+ */
+const SNAPSHOT_PART_RESTORERS = {
+  activity: ({ part, restoreValue }) => {
+    restoreRecordProperty(part, "content", restoreValue);
+  },
+  audio: keepSnapshotPart,
+  document: keepSnapshotPart,
+  image: keepSnapshotPart,
+  "structured-output": keepSnapshotPart,
+  subagent: keepSnapshotPart,
+  text: ({ part, restoreValue }) => {
+    restoreRecordProperty(part, "content", restoreValue);
+  },
+  thinking: ({ part, restoreValue }) => {
+    restoreRecordProperty(part, "content", restoreValue);
+  },
+  "tool-call": ({ options, part, restoreString }) => {
+    const toolName = part["name"];
+    if (typeof toolName !== "string") {
+      return;
+    }
+    if (typeof part["id"] === "string") {
+      options.toolNamesByCallId.set(part["id"], toolName);
+    }
+    if (part["input"] !== undefined) {
+      part["input"] = transformToolCallInput({
+        boundary: options.boundary,
+        input: part["input"],
+        resolveAssistantToolInputRefs: options.resolveAssistantToolInputRefs,
+        resolveAssistantValueRefs: options.resolveAssistantValueRefs,
+        toolName,
+      });
+    }
+    const argumentsText = part["arguments"];
+    if (typeof argumentsText === "string") {
+      part["arguments"] = restoreSnapshotToolArguments({
+        argumentsText,
+        options,
+        restoreString,
+        toolName,
+      });
+    }
+    if (part["output"] !== undefined) {
+      part["output"] = transformToolCallOutput({
+        boundary: options.boundary,
+        output: part["output"],
+        resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
+        resolveAssistantValueRefs: options.resolveAssistantValueRefs,
+        toolName,
+      });
+    }
+  },
+  "tool-result": ({ options, part, restoreValue }) => {
+    const content = part["content"];
+    const toolCallId = part["toolCallId"];
+    if (typeof content === "string" && typeof toolCallId === "string") {
+      part["content"] = transformToolResultContent({
+        boundary: options.boundary,
+        content,
+        metadata: part["metadata"],
+        lenientCollector: options.lenientCollector,
+        resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
+        resolveAssistantValueRefs: options.resolveAssistantValueRefs,
+        toolName: options.toolNamesByCallId.get(toolCallId),
+      }).content;
+    } else {
+      restoreRecordProperty(part, "content", restoreValue);
+    }
+    restoreRecordProperty(part, "error", restoreValue);
+  },
+  "ui-resource": keepSnapshotPart,
+  video: keepSnapshotPart,
+} as const satisfies Record<
+  SnapshotPartType,
+  (context: RestoreSnapshotPartContext) => void
+>;
+
+const isSnapshotPartType = (type: unknown): type is SnapshotPartType =>
+  typeof type === "string" && Object.hasOwn(SNAPSHOT_PART_RESTORERS, type);
+
+const restoreSnapshotPart = ({
+  part,
+  ...context
+}: Omit<RestoreSnapshotPartContext, "part"> & { part: unknown }): void => {
+  if (!isRecord(part)) {
+    return;
+  }
+  const type = part["type"];
+  if (isSnapshotPartType(type)) {
+    SNAPSHOT_PART_RESTORERS[type]({ ...context, part });
+    return;
+  }
+  panic(`A snapshot carries an unknown part kind: ${String(type)}`);
 };
 
 /** Restore interrupt display/application payloads without touching correlation

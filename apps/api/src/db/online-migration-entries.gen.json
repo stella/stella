@@ -420,6 +420,16 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-skill-law-proposals",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-skill-law-signals",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-system-audit-changed-ids-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -948,6 +958,19 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, COALESCE(shared_text_rule_epoch, 0), id) WHERE (redacted_at IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-sitemap-content-month-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_sitemap_content_month_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, decision_date, source_id, content_changed_at, id, language_group_key, language) WHERE published"
       }
     ]
   },
@@ -3303,6 +3326,16 @@
   },
   {
     "id": "repairs-sharepoint-push-attempt-create-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-skill-law-proposals",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-skill-law-signals",
     "lifecycle": "pending",
     "type": "repairs"
   },

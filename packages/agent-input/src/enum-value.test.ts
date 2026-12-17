@@ -61,8 +61,32 @@ const legacyNormalizeEnumValue = (
   const closest = allowed.find(
     (value) => legacyDistanceWithin(folded, value.trim().toLowerCase(), 1) <= 1,
   );
+  const words = input.toLowerCase().replaceAll(/[\s_.-]+/gu, "");
+  const sameWords =
+    words.length === 0
+      ? []
+      : allowed.filter(
+          (value) => value.toLowerCase().replaceAll(/[\s_.-]+/gu, "") === words,
+        );
+  if (sameWords.length === 1 && sameWords[0] !== undefined) {
+    return {
+      ok: true,
+      value: sameWords[0],
+      note: `Read ${JSON.stringify(input)} as ${JSON.stringify(sameWords[0])}.`,
+    };
+  }
+  if (sameWords.length > 1) {
+    return {
+      ok: false,
+      reason: "ambiguous",
+      received: JSON.stringify(input),
+      expected: "one of a closed set of values",
+      hint: `That names ${sameWords.map((value) => `"${value}"`).join(", ")}; send the one you mean.`,
+    };
+  }
   return {
     ok: false,
+    reason: "unrecognized",
     received: JSON.stringify(input),
     expected: "one of a closed set of values",
     hint:
@@ -91,12 +115,14 @@ describe("closed enum values", () => {
   test("keeps Czech name folding and inflection suggestions", () => {
     expect(normalizeEnumValue("Nováka", ["Novák"])).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"Nováka"',
       expected: "one of a closed set of values",
       hint: 'Did you mean "Novák"? The allowed values are "Novák".',
     });
     expect(normalizeEnumValue("Novákem", ["Novák"])).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"Novákem"',
       expected: "one of a closed set of values",
       hint: 'The allowed values are "Novák".',
@@ -106,6 +132,7 @@ describe("closed enum values", () => {
   test("names the first allowed value among equally close near misses", () => {
     expect(normalizeEnumValue("kra", ["krs", "krt"])).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"kra"',
       expected: "one of a closed set of values",
       hint: 'Did you mean "krs"? The allowed values are "krs", "krt".',
@@ -117,12 +144,14 @@ describe("closed enum values", () => {
       normalizeEnumValue("companies-house", ["krs", "ares", "orsr"]),
     ).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"companies-house"',
       expected: "one of a closed set of values",
       hint: 'The allowed values are "krs", "ares", "orsr".',
     });
     expect(normalizeEnumValue("anything", [])).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"anything"',
       expected: "one of a closed set of values",
       hint: "The allowed values are .",
@@ -132,12 +161,14 @@ describe("closed enum values", () => {
   test("suggests an astral enum value at one Unicode scalar edit", () => {
     expect(normalizeEnumValue("x", ["😀"])).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"x"',
       expected: "one of a closed set of values",
       hint: 'Did you mean "😀"? The allowed values are "😀".',
     });
     expect(normalizeEnumValue("žx😀", ["ž😀"])).toEqual({
       ok: false,
+      reason: "unrecognized",
       received: '"žx😀"',
       expected: "one of a closed set of values",
       hint: 'Did you mean "ž😀"? The allowed values are "ž😀".',

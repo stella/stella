@@ -13,6 +13,7 @@ import type { LegislationWordingPublication } from "@stll/api-contract/legislati
 import { STATUTE_SLUG_PATTERN } from "@stll/api-contract/statute-route";
 import type { StoredStatuteVersionChanges } from "@stll/api-contract/statute-version-changes";
 
+import type { SafeId } from "@/api/lib/branded-types";
 import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 import {
   LEGISLATION_AMENDMENT_CHANGE_KINDS,
@@ -854,6 +855,8 @@ export const legislationFacetRefreshes = p.pgTable(
   ],
 );
 
+const workChangeOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.legislation_work_changes'::regclass)`;
+
 /**
  * Works whose versions changed, one row per affected `(country, eli)`. Filled
  * only by triggers on `legislation_documents`: every insert and delete, and
@@ -869,10 +872,25 @@ export const legislationWorkChanges = p.pgTable(
       .generatedAlwaysAsIdentity({ name: "legislation_work_changes_id_seq" }),
     country: p.varchar({ length: 3 }).notNull(),
     eli: p.varchar({ length: 512 }).notNull(),
+    skillCursor: p.uuid("skill_cursor"),
+    skillVersion: jsonb("skill_version").$type<{
+      id: SafeId<"legislationDocument">;
+      opening: string;
+    }>(),
     changedAt: timestamptz("changed_at").defaultNow().notNull(),
   },
   () => [
     ...caseLawIngestionOnlyPolicies(),
+    p.pgPolicy("legislation_work_change_read", {
+      for: "select",
+      to: "public",
+      using: workChangeOwner,
+    }),
+    p.pgPolicy("legislation_work_change_consume", {
+      for: "delete",
+      to: "public",
+      using: workChangeOwner,
+    }),
     // Row security is forced on this table (migration
     // `20260926150000_legislation_payload_revision`), so owner-context writes
     // to legislation_documents need a policy to append; grants limit it.

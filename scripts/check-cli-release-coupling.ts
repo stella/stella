@@ -788,6 +788,18 @@ const main = (args: readonly string[]): number => {
     const landed = landedCommit();
     const released =
       landed === undefined ? undefined : releasedTagCommit(version, landed);
+    // Only the PR head ships. The queue tree can already contain CLI work
+    // for the next release, and merging early closes the staging retry path.
+    if (
+      process.env["GITHUB_EVENT_NAME"] === "merge_group" &&
+      STABLE_VERSION_PATTERN.test(version) &&
+      (released === undefined || released !== landed)
+    ) {
+      return report({
+        status: "blocked",
+        message: `Cannot verify final tag v${version} on the queued PR head. Keep the release PR open for staging and finalization. The tag workflow queues it automatically. If already finalized, check the tag and PR refs.`,
+      });
+    }
     if (released !== undefined) {
       return report({
         status: "not-a-release",

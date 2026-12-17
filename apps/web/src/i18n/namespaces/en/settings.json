@@ -822,6 +822,9 @@
         "ledes": "Electronic billing (LEDES)",
         "title": "AI billing drafts"
       },
+      "connections": {
+        "noneOffered": "SharePoint and OneDrive are not set up for this installation. Ask whoever runs it to set them up."
+      },
       "dataBoxes": {
         "description": "Messages sent from these boxes are filed as outgoing, messages sent to them as incoming. Changes also apply to messages already filed.",
         "invalid": "A data box ID has seven letters or digits.",

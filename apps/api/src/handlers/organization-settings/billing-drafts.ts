@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { and, eq, gt, ilike, inArray, like, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { API_STORABLE_INSTANT_CHECK } from "@stll/api-contract/api-date";
+
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { EDITABLE_AGENT_SKILL_ORIGINS } from "@/api/lib/agent-skills/origin";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -44,6 +46,13 @@ const knowledgeFilesResponseSchema = v.strictObject({
   ),
 });
 const knowledgeContentResponseSchema = v.strictObject({
+  updatedAt: v.pipe(
+    v.string(),
+    v.maxLength(30),
+    v.isoTimestamp(),
+    API_STORABLE_INSTANT_CHECK,
+  ),
+  path: knowledgeFileSchema.entries.path,
   content: v.pipe(v.string(), v.maxLength(LIMITS.agentSkillResourceMaxChars)),
 });
 
@@ -147,7 +156,11 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
     const rows = yield* Result.await(
       safeDb((tx) =>
         tx
-          .select({ content: agentSkillResources.content })
+          .select({
+            content: agentSkillResources.content,
+            updatedAt: agentSkills.updatedAt,
+            path: agentSkillResources.path,
+          })
           .from(agentSkillResources)
           .innerJoin(
             agentSkills,
@@ -174,6 +187,11 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
         new HandlerError({ status: 404, message: "Knowledge file not found" }),
       );
     }
-    return Result.ok(projectionPayload(knowledgeContentResponseSchema, file));
+    return Result.ok(
+      projectionPayload(knowledgeContentResponseSchema, {
+        ...file,
+        updatedAt: file.updatedAt.toISOString(),
+      }),
+    );
   },
 );

@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Redige le descrizioni delle registrazioni del tempo appena lo consenti.",
     "billingDraftsTitle": "Bozze di stella AI",
     "billingDraftsUnavailable": "Al momento non è possibile caricare le impostazioni delle bozze di stella AI.",
-    "billingDraftsWithdraw": "Revoca il consenso",
     "billingDraftsWithdrawPending": "stella AI è disattivata su questo computer. La revoca verrà inviata a stella non appena sarà raggiungibile.",
     "briefTouches": "Pratiche consultate brevemente",
     "briefTouchesHint": "Le pratiche registrate per meno di {duration} non vengono suggerite. Aggiungine una solo se quel tempo era dedicato a quella pratica.",
@@ -814,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Le citazioni dettate in ceco o slovacco vengono scritte come nella legislazione: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
+      "description": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {
-      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Attraverso stella viene inviato al provider AI della tua organizzazione solo il testo, non l’audio; stella non lo conserva.",
+      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "title": "Pulisci con l’AI"
     },
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatico",
       "automaticDescription": "Usa il modello veloce della tua organizzazione.",
-      "chosenDescription": "Se questo modello impiega più di qualche secondo, il testo viene digitato senza pulizia.",
+      "chosenDescription": "Se questo modello impiega troppo tempo, il testo viene digitato senza pulizia.",
       "title": "Modello AI",
       "withdrawn": "Il modello che hai scelto non è più disponibile, quindi la pulizia usa Automatico."
     },
@@ -1098,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Premi di nuovo Esc per scartare questa dettatura.",
+      "cleaningUpHint": "Premi Esc per inserire il testo così come è stato riconosciuto.",
       "finishing": "Completamento…",
       "label": "Ciò che hai detto finora",
       "listening": "In ascolto…",

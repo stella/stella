@@ -61,7 +61,6 @@
     "billingDraftsRevoked": "Entwirft Beschreibungen Ihrer Zeiteinträge, sobald Sie es erlauben.",
     "billingDraftsTitle": "Entwürfe mit stella KI",
     "billingDraftsUnavailable": "Die Einstellungen für Entwürfe mit stella KI können gerade nicht geladen werden.",
-    "billingDraftsWithdraw": "Einwilligung widerrufen",
     "billingDraftsWithdrawPending": "stella KI ist auf diesem Computer aus. Ihr Widerruf wird an stella gesendet, sobald es erreichbar ist.",
     "briefTouches": "Kurz geöffnete Akten",
     "briefTouchesHint": "Akten, die kürzer als {duration} aufgezeichnet wurden, werden nicht vorgeschlagen. Fügen Sie eine nur hinzu, wenn Sie in dieser Zeit daran gearbeitet haben.",
@@ -814,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
+      "description": "Diktierte Zitate werden wie in Rechtstexten geschrieben: Aus „Paragraf zwei Absatz eins Buchstabe a“ wird „§ 2 Absatz 1 Buchstabe a“.",
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
-      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Nur der Text, nicht der Ton, wird über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert ihn nicht.",
+      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten"
     },
@@ -831,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatisch",
       "automaticDescription": "Verwendet das schnelle Modell Ihrer Organisation.",
-      "chosenDescription": "Braucht dieses Modell länger als ein paar Sekunden, wird der Text ohne Überarbeitung eingegeben.",
+      "chosenDescription": "Braucht dieses Modell zu lange, wird der Text ohne Überarbeitung eingegeben.",
       "title": "KI-Modell",
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
     },
@@ -1098,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Drücken Sie erneut Esc, um dieses Diktat zu verwerfen.",
+      "cleaningUpHint": "Drücken Sie Esc, um den Text so einzufügen, wie er erkannt wurde.",
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",

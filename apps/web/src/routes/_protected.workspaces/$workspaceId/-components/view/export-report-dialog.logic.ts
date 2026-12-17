@@ -1,10 +1,26 @@
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 
+import type { TranslationKey } from "@/i18n/types";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import { keysOf } from "@/lib/arrays";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 
 export type ReportExportRequest =
   WebApiRoutes["workspaces"][":workspaceId"]["reports"]["export"]["post"]["body"];
+
+export type ReportFormat = NonNullable<ReportExportRequest["format"]>;
+
+const REPORT_FORMAT_LABEL_KEYS = {
+  docx: "workspaces.views.reportExport.formatDocx",
+  pdf: "workspaces.views.reportExport.formatPdf",
+} as const satisfies Record<ReportFormat, TranslationKey>;
+
+export const REPORT_FORMATS = keysOf(REPORT_FORMAT_LABEL_KEYS).map(
+  (format) => ({
+    format,
+    labelKey: REPORT_FORMAT_LABEL_KEYS[format],
+  }),
+);
 
 export type ReportExportSubmission =
   | { type: "ready" }

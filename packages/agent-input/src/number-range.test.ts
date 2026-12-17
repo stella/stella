@@ -40,6 +40,7 @@ describe("bounded counts", () => {
   test("a fraction asks when the count is whole", () => {
     expect(normalizeNumberInRange(12.5, PAGE_SIZE)).toEqual({
       ok: false,
+      reason: "out_of_range",
       received: "12.5",
       expected: "a whole number",
       hint: "Send a whole number from 1 to 100 as a JSON number.",

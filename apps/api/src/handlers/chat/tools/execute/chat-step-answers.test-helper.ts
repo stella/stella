@@ -645,7 +645,13 @@ export const STEP_ANSWER_SHAPES = {
               completeness: "unchecked",
             },
             index: 2,
-            issues: [{ message: "Expected an ELI", path: "eli" }],
+            issues: [
+              {
+                message: "Expected an ELI",
+                path: "eli",
+                reason: "unrecognized",
+              },
+            ],
             message: "The entry could not be read.",
           },
         ],
@@ -872,7 +878,13 @@ export const STEP_ANSWER_SHAPES = {
               completeness: "unchecked",
             },
             index: 0,
-            issues: [{ message: "Expected an ELI", path: "eli" }],
+            issues: [
+              {
+                message: "Expected an ELI",
+                path: "eli",
+                reason: "unrecognized",
+              },
+            ],
             message: "The entry could not be read.",
           },
         ],

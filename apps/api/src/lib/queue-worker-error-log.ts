@@ -1,6 +1,8 @@
 import { Temporal } from "@stll/time";
 
 import { connectionErrorFields } from "@/api/lib/errors/utils";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeShadow } from "@/api/lib/observability/failure-shadow";
 import { logger } from "@/api/lib/observability/logger";
 import {
   isRecoverableRedisPollError,
@@ -9,6 +11,30 @@ import {
   REDIS_REPLY_BACKOFF_MAX_MS,
   redisReplyReasonOf,
 } from "@/api/lib/redis-error-classification";
+
+// The release baseline groups by sink, class and code. Redis uses the same
+// code for access refusals and transient replies, so keep them distinct.
+const workerAccess = failureSink({
+  event: "queue.worker_access",
+  expected: [],
+});
+const workerError = failureSink({ event: "queue.worker_error", expected: [] });
+
+const reportWorkerError = (
+  event: string,
+  error: unknown,
+  attributes: Record<string, string>,
+): void => {
+  observeShadow({
+    error,
+    channel: "log_error",
+    sink:
+      redisReplyReasonOf(error) === "redis_access_denied"
+        ? workerAccess
+        : workerError,
+  });
+  logger.error(event, attributes);
+};
 
 /**
  * A BullMQ worker's `error` event fires once per failed blocking poll, and a
@@ -106,7 +132,7 @@ const createEpisodeTally = (
       logger.warn(event, attributes);
       return;
     }
-    logger.error(event, attributes);
+    reportWorkerError(event, error, attributes);
   };
 
   return (error: unknown): void => {
@@ -199,6 +225,9 @@ export const createQueueWorkerErrorLogger = (
       accessDenials(error);
       return;
     }
-    logger.error(event, { ...connectionErrorFields(error), ...fields });
+    reportWorkerError(event, error, {
+      ...connectionErrorFields(error),
+      ...fields,
+    });
   };
 };
