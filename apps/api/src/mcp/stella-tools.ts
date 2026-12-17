@@ -758,7 +758,8 @@ export const STELLA_TOOL_DEFINITIONS = [
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
       "reader/publisher URLs, metadata, textFields, citation summaries (top " +
       `citers limited to ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. " +
+      "appealReviews: not_read means check court records. doctrineCounts null: not read. " +
+      "More: read_case_law_citations. One id adds outline. " +
       "`include` selects fields; []: text/identity only.",
     inputSchema: readCaseLawDecisionArgsSchema,
     inputNormalization: {

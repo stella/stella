@@ -1876,11 +1876,12 @@ const topCitingItemsProjection = v.array(
 
 // A citing or cited decision as the summary names it: no row ids, and an id
 // only where another tool can act on it.
+// Null: none read, where some decisions that could hold one are not read.
 const doctrineCountsProjection = v.strictObject({
-  distinguishes: v.number(),
-  limits: v.number(),
-  not_stated: v.number(),
-  unread: v.number(),
+  distinguishes: v.nullable(v.number()),
+  limits: v.nullable(v.number()),
+  not_stated: v.nullable(v.number()),
+  unread: v.nullable(v.number()),
 } satisfies Record<DoctrineTreatment | "unread", v.GenericSchema>);
 const doctrineSummaryProjection = v.variant("status", [
   projectionBranch(v.strictObject({ status: v.literal("unavailable") })),
@@ -1889,7 +1890,7 @@ const doctrineSummaryProjection = v.variant("status", [
   projectionBranch(
     v.strictObject({
       status: v.literal("not_read"),
-      unread: v.number(),
+      unread: v.nullable(v.number()),
       capped: v.boolean(),
       candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
     }),

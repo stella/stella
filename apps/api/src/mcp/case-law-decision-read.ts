@@ -273,7 +273,8 @@ export const rankCitingDecisions = (
 /**
  * How a direction's citations treat the decision. A zero means "no citation
  * does that", so the counts stand only where some citation was read for it, or
- * where the direction is read in full and holds none.
+ * where the direction is read in full and holds none; and a zero is stated
+ * only where every decision that could hold such a citation is read.
  */
 const doctrineCountsOutput = (
   { doctrineSummary, summary }: DecisionCitationDigest,
@@ -282,17 +283,32 @@ const doctrineCountsOutput = (
   if (doctrineSummary.status === "unavailable") {
     return { status: "unavailable" as const };
   }
-  const { unread, ...read } = doctrineSummary.counts[direction];
+  const tracking = summary[`${direction}Tracking`];
+  const { distinguishes, limits, not_stated, unread } =
+    doctrineSummary.counts[direction];
   const window = {
     capped: doctrineSummary.capped[direction],
     candidateWindow: doctrineSummary.candidateWindow,
   };
-  const anyRead = Object.values(read).some((count) => count > 0);
-  const holdsNone =
-    unread === 0 && summary[`${direction}Tracking`] === "tracked";
-  return anyRead || holdsNone
-    ? { status: "available" as const, counts: { unread, ...read }, ...window }
-    : { status: "not_read" as const, unread, ...window };
+  const anyRead = distinguishes + limits + not_stated > 0;
+  const holdsNone = unread === 0 && tracking === "tracked";
+  if (!anyRead && !holdsNone) {
+    return {
+      status: "not_read" as const,
+      unread: trackedCitationCount(unread, tracking),
+      ...window,
+    };
+  }
+  return {
+    status: "available" as const,
+    counts: {
+      distinguishes: trackedCitationCount(distinguishes, tracking),
+      limits: trackedCitationCount(limits, tracking),
+      not_stated: trackedCitationCount(not_stated, tracking),
+      unread: trackedCitationCount(unread, tracking),
+    },
+    ...window,
+  };
 };
 
 export const citationSummaryOutput = (

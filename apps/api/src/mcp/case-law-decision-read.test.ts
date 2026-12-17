@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT } from "@stll/api-contract";
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import {
   PROVISION_CITATION_TYPE,
   type ProvisionCitation,
@@ -325,7 +326,7 @@ describe("citation summary", () => {
     const none = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
     const doctrineOf = (
       incoming: typeof none,
-      incomingTracking: "tracked" | "not_tracked" = "tracked",
+      incomingTracking: CitationTracking = "tracked",
     ) =>
       citationSummaryOutput(
         digestOf({
@@ -339,6 +340,40 @@ describe("citation summary", () => {
         }),
         appUrlOf,
       ).citedBy.doctrineCounts;
+
+    test("where some citers are not read, a zero per treatment is not stated", () => {
+      expect(
+        doctrineOf({ ...none, limits: 2, unread: 1 }, "partly_tracked"),
+      ).toMatchObject({
+        status: "available",
+        counts: { distinguishes: null, limits: 2, not_stated: null, unread: 1 },
+      });
+      expect(doctrineOf(none, "not_tracked")).toMatchObject({
+        status: "not_read",
+        unread: null,
+      });
+    });
+
+    test("each direction is judged by its own tracking", () => {
+      const output = citationSummaryOutput(
+        digestOf({
+          doctrineSummary: {
+            status: "available",
+            counts: { incoming: none, outgoing: none },
+            capped: { incoming: false, outgoing: false },
+            candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+          },
+          summary: {
+            ...digestOf().summary,
+            incomingTracking: "tracked",
+            outgoingTracking: "not_tracked",
+          },
+        }),
+        appUrlOf,
+      );
+      expect(output.citedBy.doctrineCounts.status).toBe("available");
+      expect(output.cites.doctrineCounts.status).toBe("not_read");
+    });
 
     test("no citation was read: the zeros are not stated as counts", () => {
       expect(doctrineOf({ ...none, unread: 4 })).toEqual({
