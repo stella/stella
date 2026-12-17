@@ -40,7 +40,7 @@ const ORIGINAL_READ_TIMEOUT_MS = 30_000;
  * `report.pdf` becomes `report.md`, or `report.pdf.md` when that is taken,
  * or the first free `report-2.md`, `report-3.md` and so on.
  */
-const exportedResourcePath = (
+export const exportedResourcePath = (
   path: string,
   taken: ReadonlySet<string>,
 ): string => {
@@ -282,6 +282,45 @@ export const readStoredSkillOriginal: SkillOriginalReader = async ({
     signal,
   });
 
+export const readVerifiedSkillOriginal = async (
+  original: SkillResourceOriginal,
+  organizationId: SafeId<"organization">,
+  readObject: SkillOriginalReader,
+): Promise<Result<Uint8Array<ArrayBuffer>, HandlerError>> => {
+  const read = await Result.tryPromise(
+    async () =>
+      await readObject({
+        key: original.s3Key,
+        organizationId,
+        signal: AbortSignal.timeout(ORIGINAL_READ_TIMEOUT_MS),
+      }),
+  );
+  if (Result.isError(read)) {
+    return Result.err(
+      new HandlerError({
+        status: 503,
+        code: "upstream_unavailable",
+        message: "A file of the skill could not be read. Retry the request.",
+        cause: read.error,
+      }),
+    );
+  }
+  const bytes = new Uint8Array(read.value);
+  if (
+    bytes.byteLength !== original.sizeBytes ||
+    sha256Hex(bytes) !== original.sha256
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 500,
+        code: "internal_error",
+        message: "A stored file of the skill no longer matches its record.",
+      }),
+    );
+  }
+  return Result.ok(bytes);
+};
+
 /**
  * The package source with every original's bytes in place, each checked
  * against the digest and size recorded when it was stored. An original that
@@ -299,37 +338,15 @@ export const withSkillOriginals = async ({
 }): Promise<Result<SkillPackageSource, HandlerError>> => {
   const originals: SkillArchiveEntry[] = [];
   for (const { original, path } of loaded.originals) {
-    const read = await Result.tryPromise(
-      async () =>
-        await readObject({
-          key: original.s3Key,
-          organizationId,
-          signal: AbortSignal.timeout(ORIGINAL_READ_TIMEOUT_MS),
-        }),
+    const result = await readVerifiedSkillOriginal(
+      original,
+      organizationId,
+      readObject,
     );
-    if (Result.isError(read)) {
-      return Result.err(
-        new HandlerError({
-          status: 503,
-          code: "upstream_unavailable",
-          message: "A file of the skill could not be read. Retry the export.",
-          cause: read.error,
-        }),
-      );
+    if (Result.isError(result)) {
+      return Result.err(result.error);
     }
-    const bytes = new Uint8Array(read.value);
-    if (
-      bytes.byteLength !== original.sizeBytes ||
-      sha256Hex(bytes) !== original.sha256
-    ) {
-      return Result.err(
-        new HandlerError({
-          status: 500,
-          code: "internal_error",
-          message: "A stored file of the skill no longer matches its record.",
-        }),
-      );
-    }
+    const bytes = result.value;
     originals.push({ bytes, path });
   }
   return Result.ok({

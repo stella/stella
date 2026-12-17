@@ -906,6 +906,9 @@
       "newFolder": "Nový priečinok",
       "pdfPreviewSoon": "Náhľad PDF bude dostupný, keď budú podporované binárne zdroje zručností.",
       "renameFile": "Premenovať",
+      "resourceDownloadFailed": "Súbor sa nepodarilo stiahnuť. Skúste to znova.",
+      "resourceTooLong": "Vyberte menší súbor (najviac {limit, number} znakov).",
+      "resourceTypeMismatch": "Vyberte textový súbor v kódovaní UTF-8 s rovnakou príponou ako {name}.",
       "scopePrivate": "Iba ja",
       "scopeTeam": "Všetci v tíme",
       "selectSkillToImport": "Vyberte aspoň jednu zručnosť.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Sledovanie",
       "uploadHelp": "Použite súbor SKILL.md alebo priečinok .zip/.skill obsahujúci SKILL.md a voliteľné zdroje iba na čítanie.",
       "uploadPack": "Nahrať .zip/.skill alebo SKILL.md",
+      "uploadResourceVersion": "Nahrať novú verziu súboru {name}",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/cesta/k/zrucnosti",
       "version": "Verzia: {version}"
     },

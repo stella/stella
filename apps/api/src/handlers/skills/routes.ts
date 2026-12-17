@@ -26,6 +26,7 @@ import suggestSkillImprovements from "@/api/handlers/skills/proposals/suggest-im
 import updateSkillProposal from "@/api/handlers/skills/proposals/update";
 import createSkillResource from "@/api/handlers/skills/resources/create";
 import deleteSkillResource from "@/api/handlers/skills/resources/delete";
+import downloadSkillResource from "@/api/handlers/skills/resources/download";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import rewriteSkillResource from "@/api/handlers/skills/resources/rewrite";
 import updateSkillResource from "@/api/handlers/skills/resources/update";
@@ -64,6 +65,7 @@ export const skillsRoute = mount(
         POST: createSkillResource,
         DELETE: deleteSkillResource,
       },
+      "/:skillId/resources/download": { GET: downloadSkillResource },
       "/:skillId/resources/rename": { POST: renameSkillResource },
       "/:skillId/resources/upload": { POST: uploadSkillResource },
       "/:skillId/resources/rewrite": { POST: rewriteSkillResource },

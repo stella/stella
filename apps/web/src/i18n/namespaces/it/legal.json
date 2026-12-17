@@ -906,6 +906,9 @@
       "newFolder": "Nuova cartella",
       "pdfPreviewSoon": "L’anteprima PDF sarà disponibile quando le risorse binarie delle skill saranno supportate.",
       "renameFile": "Rinomina",
+      "resourceDownloadFailed": "Impossibile scaricare il file. Riprova.",
+      "resourceTooLong": "Scegli un file più piccolo (massimo {limit, number} caratteri).",
+      "resourceTypeMismatch": "Scegli un file di testo UTF-8 con la stessa estensione di {name}.",
       "scopePrivate": "Solo io",
       "scopeTeam": "Tutti nel team",
       "selectSkillToImport": "Seleziona almeno una skill.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Monitoraggio",
       "uploadHelp": "Usa un file SKILL.md o una cartella .zip/.skill contenente SKILL.md e risorse facoltative in sola lettura.",
       "uploadPack": "Carica .zip/.skill o SKILL.md",
+      "uploadResourceVersion": "Carica una nuova versione di {name}",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/path/to/skill",
       "version": "Versione: {version}"
     },

@@ -97,6 +97,7 @@ const getSkill = createSafeRootHandler(
           .select({
             id: agentSkillResources.id,
             path: agentSkillResources.path,
+            originalMediaType: agentSkillResources.originalMediaType,
             sizeBytes: agentSkillResources.sizeBytes,
             content: agentSkillResources.content,
           })

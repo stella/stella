@@ -906,6 +906,9 @@
       "newFolder": "Nová složka",
       "pdfPreviewSoon": "Náhled PDF bude k dispozici, jakmile budou podporovány binární zdroje dovedností.",
       "renameFile": "Přejmenovat",
+      "resourceDownloadFailed": "Soubor se nepodařilo stáhnout. Zkuste to znovu.",
+      "resourceTooLong": "Vyberte menší soubor (nejvýše {limit, number} znaků).",
+      "resourceTypeMismatch": "Vyberte textový soubor v kódování UTF-8 se stejnou příponou jako {name}.",
       "scopePrivate": "Jen já",
       "scopeTeam": "Všichni v týmu",
       "selectSkillToImport": "Vyberte alespoň jednu dovednost.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Sledování",
       "uploadHelp": "Použijte soubor SKILL.md nebo složku .zip/.skill obsahující SKILL.md a volitelné zdroje jen pro čtení.",
       "uploadPack": "Nahrát .zip/.skill nebo SKILL.md",
+      "uploadResourceVersion": "Nahrát novou verzi souboru {name}",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/cesta/k/dovednosti",
       "version": "Verze: {version}"
     },

@@ -34,7 +34,7 @@ type AgentSkillResponseRow = Pick<
 
 type AgentSkillResourceResponseRow = Pick<
   typeof agentSkillResources.$inferSelect,
-  "id" | "path" | "sizeBytes" | "content"
+  "id" | "path" | "sizeBytes" | "content" | "originalMediaType"
 >;
 
 export const toAgentSkillResponse = (
@@ -61,12 +61,15 @@ export const toAgentSkillResponse = (
   boundWorkspaceId: skill.boundWorkspaceId,
   createdAt: skill.createdAt,
   updatedAt: skill.updatedAt,
-  resources: resources.map(({ id, path, sizeBytes, content }) => ({
-    id,
-    path,
-    sizeBytes,
-    content,
-  })),
+  resources: resources.map(
+    ({ id, path, sizeBytes, content, originalMediaType }) => ({
+      ...(originalMediaType === null ? {} : { originalMediaType }),
+      id,
+      path,
+      sizeBytes,
+      content,
+    }),
+  ),
 });
 
 type AgentSkillRevisionResponseRow = Pick<
@@ -142,10 +145,7 @@ const UNPROJECTED_AGENT_SKILL_RESOURCE_COLUMNS = [
   "skillId",
   // Written together with the skill; the skill's own timestamps date it.
   "createdAt",
-  // The stored original's object and digest stay server-side: the export
-  // hands back its bytes, and a binary file's `content` already says what
-  // it is.
-  "originalMediaType",
+  // Only the format of a stored original is needed to gate text replacement.
   "originalS3Key",
   "originalSha256",
   "originalSizeBytes",

@@ -906,6 +906,9 @@
       "newFolder": "Naujas aplankas",
       "pdfPreviewSoon": "PDF peržiūra bus galima, kai bus palaikomi dvejetainiai įgūdžių ištekliai.",
       "renameFile": "Pervadinti",
+      "resourceDownloadFailed": "Nepavyko atsisiųsti failo. Bandykite dar kartą.",
+      "resourceTooLong": "Pasirinkite mažesnį failą (iki {limit, number} simbolių).",
+      "resourceTypeMismatch": "Pasirinkite UTF-8 tekstinį failą su tokiu pačiu plėtiniu kaip {name}.",
       "scopePrivate": "Tik man",
       "scopeTeam": "Visiems komandoje",
       "selectSkillToImport": "Pasirinkite bent vieną įgūdį.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Stebėjimas",
       "uploadHelp": "Naudokite SKILL.md failą arba .zip/.skill aplanką su SKILL.md ir pasirinktiniais tik skaitymui skirtais ištekliais.",
       "uploadPack": "Įkelti .zip/.skill arba SKILL.md",
+      "uploadResourceVersion": "Įkelti naują failo {name} versiją",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/kelias/iki/igudzio",
       "version": "Versija: {version}"
     },

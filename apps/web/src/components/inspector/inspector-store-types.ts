@@ -162,6 +162,8 @@ type SkillResourceTabFields = {
   skillName: string;
   target: "body" | "resource";
   resourcePath: string;
+  /** Only a wholesale replacement should remount the Markdown editor. */
+  editorGeneration?: number | undefined;
   mimeType: string;
   content: string;
 };
@@ -436,6 +438,7 @@ type InspectorTabsActions = {
     tabId: SkillResourceTabId,
     content: string,
     updatedAt?: string,
+    replacement?: { skillId: string },
   ) => void;
   openChat: (args: {
     id?: ChatThreadId;
