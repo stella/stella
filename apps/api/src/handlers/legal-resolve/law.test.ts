@@ -1030,6 +1030,27 @@ describe("provision citations in skill prose", () => {
     ]);
   });
 
+  test("each clause keeps its own leading act and absolute offset", () => {
+    const line =
+      "Zákon č. 99/1963 Sb., § 204 odst. 1; zákon č. 89/2012 Sb., § 205 odst. 1";
+    expect(locateLawCitations(line, legalDay)).toMatchObject([
+      {
+        start: line.indexOf("§"),
+        target: {
+          eli: "https://www.e-sbirka.cz/eli/cz/sb/1963/99",
+          anchor: "par_204-odst_1",
+        },
+      },
+      {
+        start: line.lastIndexOf("§"),
+        target: {
+          eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+          anchor: "par_205-odst_1",
+        },
+      },
+    ]);
+  });
+
   test("an unresolved mention does not borrow a later act", () => {
     const mentions = locateLawCitations(
       "§ 77 neznámého předpisu; § 204/1 OSŘ; § 204/1 OSŘ",

@@ -8,7 +8,10 @@ import { agentSkillCitations } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import { resolveStatuteExpressionBatch } from "@/api/handlers/legislation/by-eli";
-import { readSkillProvisionBatch } from "@/api/lib/agent-skills/law-history";
+import {
+  type ProvisionReading,
+  readSkillProvisionBatch,
+} from "@/api/lib/agent-skills/law-history";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -28,27 +31,37 @@ type Expression = Awaited<
 const readCitation = (
   { country, anchor, provision }: Target,
   { id: documentId, eli, versionValidFrom }: Expression,
-  text: string,
+  reading: ProvisionReading,
 ) => {
   const identity = { country, eli, anchor, provision, documentId };
-  return versionValidFrom === null
-    ? {
-        ...identity,
-        kind: "undated" as const,
-        appliedVersion: null,
-        snapshotText: text,
-        snapshotHash: sha256Hex(text),
-      }
-    : {
-        ...identity,
-        kind: "dated" as const,
-        appliedVersion: versionValidFrom,
-        snapshotText: null,
-        snapshotHash: null,
-      };
+  if (reading.type === "absent") {
+    return null;
+  }
+  // A dated expression is itself the baseline. Its structure may become
+  // readable on a later work change, without having to resave the skill.
+  if (versionValidFrom !== null) {
+    return {
+      ...identity,
+      kind: "dated" as const,
+      appliedVersion: versionValidFrom,
+      snapshotText: null,
+      snapshotHash: null,
+    };
+  }
+  // An undated source has no historical baseline to recover later.
+  if (reading.type !== "found") {
+    return null;
+  }
+  return {
+    ...identity,
+    kind: "undated" as const,
+    appliedVersion: null,
+    snapshotText: reading.text,
+    snapshotHash: sha256Hex(reading.text),
+  };
 };
 
-type Citation = ReturnType<typeof readCitation>;
+type Citation = NonNullable<ReturnType<typeof readCitation>>;
 type PreparedCitations = {
   body: string;
   rows: (Citation & { passage: string })[];
@@ -109,15 +122,16 @@ export const prepareSkillCitations = async (
     document.anchors.add(target.anchor);
     documents.set(row.id, document);
   }
-  const texts = await readSkillProvisionBatch(documents, legislationDb);
+  const readings = await readSkillProvisionBatch(documents, legislationDb);
   for (const { position, target, passage } of mentions) {
     const row = expressions.get(position);
-    const text = row && texts.get(row.id)?.get(target.anchor);
-    if (!row || text === undefined) {
+    const reading = row && readings.get(row.id)?.get(target.anchor);
+    const pin = row && reading && readCitation(target, row, reading);
+    if (!pin) {
       result.unresolved += 1;
       continue;
     }
-    result.rows.push({ ...readCitation(target, row, text), passage });
+    result.rows.push({ ...pin, passage });
   }
   return result;
 };

@@ -16,7 +16,12 @@ const PREVIOUS =
   "(1) Odvolání se podává do patnácti dnů od doručení rozhodnutí.";
 const NEXT = "(1) Odvolání se podává do třiceti dnů od doručení rozhodnutí.";
 
-type Publication = { from?: string | null; text?: string; other?: string };
+type Publication = {
+  structure?: "blocks" | "plain";
+  from?: string | null;
+  text?: string;
+  other?: string;
+};
 
 /** Invented wording for isolated databases. The writer closes windows and enqueues changes. */
 export const seedSkillLawHistory = async (
@@ -46,6 +51,7 @@ export const seedSkillLawHistory = async (
   const publish = async ({
     from = kind === "dated" ? "2099-01-01" : null,
     text = NEXT,
+    structure = "blocks",
     other = "(2) Opožděné odvolání soud odmítne.",
   }: Publication = {}) => {
     const ast = {
@@ -99,7 +105,7 @@ export const seedSkillLawHistory = async (
               ? `${NAMESPACE}:work:${eli}`
               : `${NAMESPACE}:${eli}/${from}`,
         },
-        ast,
+        ast: structure === "blocks" ? ast : { ...ast, blocks: [] },
         fulltext,
         rawHash: sha256Hex(fulltext),
       },

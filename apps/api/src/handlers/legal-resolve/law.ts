@@ -399,6 +399,23 @@ export const locateLawCitations = (
   legalDay = (country: AdmittedProvisionJurisdiction) =>
     todayFor(legalDayTimeZone(country)).toString(),
 ) => {
+  // A new clause may put the work before the section. Keep its leading
+  // identifier out of the preceding resolution and retain line coordinates.
+  let offset = 0;
+  return line.split(";").flatMap((clause) => {
+    const base = offset;
+    offset += clause.length + 1;
+    return locateClauseCitations(clause, legalDay).map(({ start, target }) => ({
+      start: base + start,
+      target,
+    }));
+  });
+};
+
+const locateClauseCitations = (
+  line: string,
+  legalDay: (country: AdmittedProvisionJurisdiction) => string,
+) => {
   const profiles = Object.values(LAW_PROFILES);
   const offsets = Array.from(
     new Set(

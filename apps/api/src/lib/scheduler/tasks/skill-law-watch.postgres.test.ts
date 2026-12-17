@@ -102,7 +102,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 inserted: 0,
                 acknowledged: 1,
               });
-              await history.publish();
+              const expression = await history.publish();
               expect(await processLatest()).toMatchObject({
                 inserted: 1,
                 acknowledged: 1,
@@ -141,6 +141,31 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 passageCount: 2,
                 previously: history.previously,
                 inForce: kind === "dated" ? "2099-01-01" : null,
+              });
+              const corrected = "(1) Odvolání se podává do dvaceti dnů.";
+              expect(await history.publish({ text: corrected })).toBe(
+                expression,
+              );
+              expect(await processLatest()).toMatchObject({
+                inserted: 1,
+                acknowledged: 1,
+              });
+              await db
+                .insert(legislationWorkChanges)
+                .values({ country: "CZE", eli: history.eli });
+              expect(await processLatest()).toMatchObject({
+                inserted: 0,
+                acknowledged: 1,
+              });
+              const revisions = await owner.scopedDb((tx) =>
+                tx
+                  .select({ evidence: signals.evidence })
+                  .from(signals)
+                  .where(visible("owner")),
+              );
+              expect(revisions).toHaveLength(2);
+              expect(revisions).toContainEqual({
+                evidence: expect.objectContaining({ now: corrected }),
               });
               await owner.scopedDb((tx) =>
                 tx.delete(agentSkills).where(eq(agentSkills.id, skillId)),

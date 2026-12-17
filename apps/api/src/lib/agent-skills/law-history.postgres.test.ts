@@ -36,6 +36,47 @@ const withHistory = async (
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "skill citations and provision wording",
   () => {
+    test.each(["dated", "undated"] as const)(
+      "%s work without blocks needs a recoverable baseline",
+      async (kind) => {
+        await withHistory(kind, async (history, legislationDb) => {
+          const from = history.appliedVersion;
+          expect(
+            await history.publish({
+              from,
+              structure: "plain",
+              text: "Plain text only.",
+            }),
+          ).toBe(history.documentId);
+          const body = "§ 204/1 o. s. ř.";
+          const prepared = await prepareSkillCitations(body, legislationDb);
+          if (kind === "undated") {
+            expect(prepared).toEqual({ body, rows: [], unresolved: 1 });
+            return;
+          }
+          expect(prepared.unresolved).toBe(0);
+          const pin = prepared.rows.at(0) ?? panic("Missing dated pin");
+          expect(pin).toMatchObject({
+            kind,
+            documentId: history.documentId,
+            appliedVersion: from,
+            anchor: history.anchor,
+            snapshotText: null,
+            snapshotHash: null,
+          });
+          expect(
+            await history.publish({ from, text: history.previously }),
+          ).toBe(history.documentId);
+          await history.publish();
+          expect(
+            (await readSkillLawChanges(pin, legislationDb)).unwrap().items,
+          ).toMatchObject([
+            { previously: history.previously, inForce: "2099-01-01" },
+          ]);
+        });
+      },
+    );
+
     test("one batch resolves distinct paragraphs and repeated mentions", async () => {
       await withHistory("undated", async (history, legislationDb) => {
         let reads = 0;
@@ -101,7 +142,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
 
         const now = "(1) Odvolání se podává do dvaceti dnů.";
         const inForce = legalDayFromToday("CZE", 40);
-        const versionKey = await publish({ from: inForce, text: now });
+        const versionId = await publish({ from: inForce, text: now });
+        const versionKey = sha256Hex(JSON.stringify([versionId, inForce, now]));
         await publish({
           from: legalDayFromToday("CZE", 80),
           text: now,
@@ -109,11 +151,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         });
         const expected = Result.ok({
           items: [{ previously, now, inForce, versionKey, transitional: null }],
-          next: { id: versionKey, opening: inForce },
+          next: { id: versionId, opening: inForce },
         });
         expect(
           await readSkillLawChanges(citation, legislationDb, {
-            id: versionKey,
+            id: versionId,
             opening: inForce,
           }),
         ).toEqual(Result.ok({ items: [], next: null }));
@@ -145,9 +187,16 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           },
           legislationDb,
         );
-        expect(result.unwrap().items.map((item) => item.versionKey)).toEqual([
-          current,
-        ]);
+        const [change] = result.unwrap().items;
+        expect(change?.versionKey).toBe(
+          sha256Hex(
+            JSON.stringify([
+              current,
+              legalDayFromToday("CZE", -1),
+              change?.now,
+            ]),
+          ),
+        );
       });
     });
 

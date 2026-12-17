@@ -76,6 +76,8 @@ const provisionWording = (
   return { type: "found", text } as const;
 };
 
+export type ProvisionReading = ReturnType<typeof provisionWording>;
+
 /** Decode each selected document once, even when many sections of the same
  * statute are cited. Keep only the requested wordings after the read. */
 export const readSkillProvisionBatch = async (
@@ -93,14 +95,11 @@ export const readSkillProvisionBatch = async (
     select: (structure, { id }) => {
       const document = documents.get(id) ?? panic("Unknown cited document");
       const scheme = statuteAnchorSchemeFor(document.country);
-      const texts = new Map<string, string>();
+      const readings = new Map<string, ProvisionReading>();
       for (const anchor of document.anchors) {
-        const reading = provisionWording(structure, scheme, anchor);
-        if (reading.type === "found") {
-          texts.set(anchor, reading.text);
-        }
+        readings.set(anchor, provisionWording(structure, scheme, anchor));
       }
-      return texts;
+      return readings;
     },
   });
   return new Map(versions.map(({ id, value }) => [id, value]));
@@ -353,7 +352,9 @@ export const readSkillLawChanges = async (
         now: next.text,
         inForce: last.opening,
         transitional: null,
-        versionKey: id,
+        // A publisher may correct a consolidation in place. Changes to
+        // unrelated paragraphs must not produce another notification.
+        versionKey: sha256Hex(JSON.stringify([id, last.opening, wording])),
       });
     }
     previous = wording;
