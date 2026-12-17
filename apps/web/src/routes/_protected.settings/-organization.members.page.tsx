@@ -71,14 +71,13 @@ export const MembersPage = () => {
   const userId = routeApi.useRouteContext({
     select: (ctx) => ctx.user.id,
   });
-  const groupView = queryView(
-    useQuery(
-      organizationGroupsOptions({
-        organizationId: activeOrganizationId,
-        userId,
-      }),
-    ),
+  const groupQuery = useQuery(
+    organizationGroupsOptions({
+      organizationId: activeOrganizationId,
+      userId,
+    }),
   );
+  const groupView = queryView(groupQuery);
   const canManageGroups = usePermissions({ organizationGroup: ["update"] });
   const manageGroups = useManageOrganizationGroups();
   const searchField = useRef<HTMLInputElement>(null);
@@ -188,6 +187,10 @@ export const MembersPage = () => {
             <KnowhowGroups
               key={activeOrganizationId}
               groups={groupView.items.groups}
+              rosterReady={
+                groupQuery.fetchStatus === "idle" &&
+                groupView.refetchError === undefined
+              }
               members={data.members}
               searchField={searchField}
               query={q ?? ""}

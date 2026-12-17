@@ -38,6 +38,8 @@ import {
   invoiceLines,
   invoicePayments,
   invoices,
+  organizationGroupMembers,
+  organizationGroups,
   organizationSettings,
   outboundActions,
   playbookDefinitions,
@@ -960,6 +962,20 @@ describe("review organization seed and reset", () => {
 
   test("reset removes what the reviewer added, reseeds, and leaves other organizations alone", async () => {
     const actor = actorFor(fixture.reviewOrgId, fixture.reviewUserId);
+    const groupId = createSafeId<"organizationGroup">();
+    await testDb.insert(organizationGroups).values({
+      id: groupId,
+      organizationId: fixture.reviewOrgId,
+      name: "Review team",
+      nameKey: "review team",
+      createdBy: fixture.reviewUserId,
+    });
+    await testDb.insert(organizationGroupMembers).values({
+      groupId,
+      organizationId: fixture.reviewOrgId,
+      userId: fixture.reviewUserId,
+      addedBy: fixture.reviewUserId,
+    });
     let extraContactId = createSafeId<"contact">();
     const extraMatterId = createSafeId<"workspace">();
     const contact = await Result.gen(() =>
@@ -1110,6 +1126,19 @@ describe("review organization seed and reset", () => {
       templates: SAMPLE_COUNTS.templates,
       playbooks: SAMPLE_COUNTS.playbooks,
     });
+    expect(report.swept.get("organization_groups")).toBe(1);
+    expect(
+      await testDb.$count(
+        organizationGroups,
+        eq(organizationGroups.id, groupId),
+      ),
+    ).toBe(0);
+    expect(
+      await testDb.$count(
+        organizationGroupMembers,
+        eq(organizationGroupMembers.groupId, groupId),
+      ),
+    ).toBe(0);
     expect(report.swept.get("chat_threads")).toBe(1);
     expect(report.swept.get("saved_searches")).toBe(1);
     // The invoice's lines go with it.

@@ -1,15 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { getAnalytics } from "@/lib/analytics/provider";
-import { roleOptions } from "@/lib/auth-queries";
-import {
-  organizationGroupsOptions,
-  organizationOptions,
-} from "@/lib/organization/queries";
 import { pageTitle } from "@/lib/page-title";
-import { ensureRouteQueryData, prefetchRouteQuery } from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
 
+import { loadOrganizationMembers } from "./-organization.members.loader";
 import { MembersPage } from "./-organization.members.page";
 import { MembersPending } from "./-organization.members.pending";
 
@@ -23,32 +17,8 @@ export const Route = createFileRoute(
       to: "/settings/organization/members",
     }),
   },
-  loader: async ({ context }) => {
-    // The groups section can retry independently of the member directory.
-    await Promise.all([
-      ensureRouteQueryData(
-        context.queryClient,
-        organizationOptions(context.user.activeOrganizationId),
-      ),
-      ensureRouteQueryData(context.queryClient, roleOptions),
-      prefetchRouteQuery(
-        context.queryClient,
-        organizationGroupsOptions({
-          organizationId: context.user.activeOrganizationId,
-          userId: context.user.id,
-        }),
-        (error) =>
-          getAnalytics().captureError(error, {
-            fingerprintKey: "organization.groups.loader:failure",
-            scope: {
-              type: "request",
-              method: "GET",
-              routeTemplate: "/_protected/settings/organization/members",
-            },
-          }),
-      ),
-    ]);
-  },
+  loader: ({ context }) =>
+    loadOrganizationMembers(context.queryClient, context.user),
   component: MembersPage,
   pendingComponent: MembersPending,
   head: () => ({ meta: [{ title: pageTitle("common.members") }] }),

@@ -40,11 +40,12 @@ const group = {
 } satisfies OrganizationGroup;
 
 const renderGroups = (commands: GroupCommand[] | null, query = "") => {
-  render(
+  const view = (rosterReady: boolean) => (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <TooltipProvider>
         <KnowhowGroups
           groups={[group]}
+          rosterReady={rosterReady}
           members={members}
           searchField={{ current: null }}
           query={query}
@@ -61,13 +62,17 @@ const renderGroups = (commands: GroupCommand[] | null, query = "") => {
           }
         />
       </TooltipProvider>
-    </IntlProvider>,
+    </IntlProvider>
   );
-  return within(
-    screen.getByRole("region", {
-      name: messages.settings.organization.knowhowGroups,
-    }),
-  );
+  const ui = render(view(true));
+  return {
+    setRosterReady: (ready: boolean) => ui.rerender(view(ready)),
+    ...within(
+      screen.getByRole("region", {
+        name: messages.settings.organization.knowhowGroups,
+      }),
+    ),
+  };
 };
 
 test("the read-only list shows group names and counts without management actions", () => {
@@ -177,4 +182,20 @@ test("a group search miss offers to clear the directory search", () => {
   expect(
     section.queryByText(messages.settings.organization.knowhowGroupsEmpty),
   ).toBeNull();
+});
+
+test("a second click while a successful add refreshes the roster does not resend it", () => {
+  const commands: GroupCommand[] = [];
+  const section = renderGroups(commands);
+  fireEvent.click(
+    section.getByRole("button", { name: messages.common.members }),
+  );
+  const checkbox = section.getByRole("checkbox", { name: /Karel/u });
+  fireEvent.click(checkbox);
+  // The write has settled but the query still holds the old roster.
+  section.setRosterReady(false);
+  fireEvent.click(checkbox);
+  expect(commands).toEqual([
+    { type: "addMember", groupId: group.id, userId: "karel" },
+  ]);
 });

@@ -131,10 +131,12 @@ const GroupNameForm = ({
 
 const GroupMembers = ({
   group,
+  rosterReady,
   members,
   management,
 }: {
   group: OrganizationGroup;
+  rosterReady: boolean;
   members: readonly Member[];
   management: Management;
 }) => {
@@ -168,7 +170,7 @@ const GroupMembers = ({
             <Checkbox
               id={`group-member-${userId}`}
               checked={included.has(userId)}
-              disabled={management.isPending}
+              disabled={management.isPending || !rosterReady}
               onCheckedChange={(checked) =>
                 management.mutate({
                   type: checked ? "addMember" : "removeMember",
@@ -211,6 +213,7 @@ type Editor =
 
 export const KnowhowGroups = ({
   groups,
+  rosterReady,
   members,
   management,
   onClearSearch,
@@ -218,6 +221,7 @@ export const KnowhowGroups = ({
   query,
 }: {
   groups: readonly OrganizationGroup[];
+  rosterReady: boolean;
   members: readonly Member[];
   management: Management | null;
   query: string;
@@ -327,6 +331,7 @@ export const KnowhowGroups = ({
                 expanded && (
                   <GroupMembers
                     group={group}
+                    rosterReady={rosterReady}
                     members={members}
                     management={management}
                   />

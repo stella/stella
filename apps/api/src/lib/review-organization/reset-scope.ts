@@ -39,10 +39,6 @@ export const REVIEW_RESET_KEPT_TABLES = {
   audit_logs: "Audit trail: append-only, and it records the reset itself.",
   account_exports:
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
-  organization_groups:
-    "Organization roster settings are managed outside the review account.",
-  organization_group_members:
-    "Group assignments stay with the organization roster.",
   organization_settings: "Organization settings, not reviewer content.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
@@ -233,6 +229,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "number_series_counters",
   "office_file_evidence",
   "organization_data_exports",
+  "organization_groups", // Group memberships cascade with their group.
   "pending_uploads",
   "playbook_definition_versions",
   "playbook_definitions",
@@ -288,6 +285,8 @@ export const REVIEW_RESET_CLEARED_TABLES = [
  */
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
+    // Clear both independent anonymization lists in one owner statement.
+    ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [
