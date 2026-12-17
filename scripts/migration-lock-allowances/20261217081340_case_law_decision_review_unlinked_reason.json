@@ -1,0 +1,4 @@
+{
+  "add-column": "The new column is nullable text with no default, so adding it rewrites no review; it takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "Both unlinked reason checks are added NOT VALID, so they scan no review; they take their brief lock under a one-second lock timeout and a five-second statement timeout."
+}
