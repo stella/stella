@@ -173,7 +173,6 @@ test("only workspaces the Tailwind rules lint wait for the Tailwind cache", asyn
   }
 });
 
-// timeout: A cold checkout compiles the design system and runs two separate oxlint processes.
 test("cold file lint isolates one design system and cleans up even on failure", async () => {
   const empty = await mkdtemp(path.join(tmpdir(), "cold-lint-"));
   const env = { ...process.env, OXLINT_TAILWINDCSS_CACHE_DIR: empty };
@@ -211,4 +210,4 @@ test("cold file lint isolates one design system and cleans up even on failure", 
   } finally {
     await rm(empty, { recursive: true, force: true });
   }
-}, 30_000);
+});
