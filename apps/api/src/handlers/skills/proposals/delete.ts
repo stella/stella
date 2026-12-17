@@ -1,19 +1,15 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { loadWritableProposal } from "@/api/lib/agent-skills/proposal-access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteSkillProposalParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -51,60 +47,17 @@ const deleteSkillProposal = createSafeRootHandler(
   }) {
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
-        const loaded = await loadVisibleSkill(tx, {
+        const loaded = await loadWritableProposal(tx, {
           skillId: params.skillId,
+          proposalId: params.proposalId,
           organizationId: session.activeOrganizationId,
+          userId: user.id,
+          memberRole,
         });
         if (loaded.isErr()) {
           return Result.err(loaded.error);
         }
-        const skill = loaded.value;
-
-        const rows = await tx
-          .select({
-            id: agentSkillProposals.id,
-            status: agentSkillProposals.status,
-            authorId: agentSkillProposals.authorId,
-          })
-          .from(agentSkillProposals)
-          .where(
-            and(
-              eq(agentSkillProposals.id, params.proposalId),
-              eq(agentSkillProposals.skillId, params.skillId),
-              eq(
-                agentSkillProposals.organizationId,
-                session.activeOrganizationId,
-              ),
-            ),
-          )
-          .limit(1)
-          // Locks the proposal, not the skill: its author may be a member who
-          // cannot write the skill row. Deciding locks the same row, so a
-          // concurrent decide cannot land between this read and the write.
-          .for("update");
-
-        const existing = rows.at(0);
-        if (!existing) {
-          return Result.err(
-            new HandlerError({
-              status: 404,
-              message: "Proposal not found",
-            }),
-          );
-        }
-        if (
-          existing.authorId !== user.id &&
-          !canManageSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-            spends: "update",
-          })
-        ) {
-          return Result.err(
-            new HandlerError({ status: 403, message: "Forbidden" }),
-          );
-        }
+        const existing = loaded.value;
 
         await tx
           .delete(agentSkillProposals)

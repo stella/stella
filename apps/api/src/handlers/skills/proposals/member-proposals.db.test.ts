@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { desc, eq } from "drizzle-orm";
 
+import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -194,6 +195,44 @@ describe("a member's own proposal on a team skill", () => {
     );
 
     expect(await proposalRow(proposalId)).toEqual([]);
+  });
+});
+
+describe("a proposal deleted before the write", () => {
+  test("answers its not-found code to an edit and to a second deletion", async () => {
+    const { skillId, proposalId } = await insertTeamSkillWithProposal();
+    const context = {
+      scopedDb: NO_DB,
+      audit: auditRecorderDouble(),
+      memberRole: sessionMemberRole("member"),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      safeDb: memberSafeDb(),
+      params: { skillId, proposalId },
+    };
+    await deleteSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof deleteSkillProposal.handler>[0]
+      >(context),
+    );
+
+    const edited = await updateSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof updateSkillProposal.handler>[0]
+      >({ ...context, body: { body: "Revised proposal" } }),
+    );
+    const deletedAgain = await deleteSkillProposal.handler(
+      createTestHandlerContext<
+        Parameters<typeof deleteSkillProposal.handler>[0]
+      >(context),
+    );
+
+    for (const result of [edited, deletedAgain]) {
+      expect(handlerFailure(result)).toMatchObject({
+        code: 404,
+        refusal: SKILL_PROPOSAL_NOT_FOUND_CODE,
+      });
+    }
   });
 });
 

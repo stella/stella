@@ -666,6 +666,7 @@
       "skillFromChatLocalRunThread": "See vestlus töötab teie arvutis, seega ei looda sellest pilves oskust.",
       "skillFromChatThreadNotFound": "Seda vestlust ei leitud.",
       "skillFromChatWithdrawn": "Selle vestluse sisu on tagasi võetud, seega ei saa sellest oskust luua.",
+      "skillProposalNotFound": "See muudatusettepanek on kustutatud või teil pole enam juurdepääsu selle oskusele.",
       "skillSourceUnreachable": "Oskuse allikat ei saanud laadida. Kontrollige, kas link viitab avalikule GitHubi hoidlale, või proovige hiljem uuesti.",
       "ssoAlreadyReviewed": "See taotlus on juba kinnitatud või tagasi lükatud.",
       "ssoDomainAlreadyExists": "See domeen on juba lisatud.",

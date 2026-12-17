@@ -10,5 +10,12 @@
     "from": "7796b4fb382f2e8e4130dc97867162fe71f2aef5060d23da16651bb1bae65a91",
     "to": "3ed730135931c53b4ca83c793c43e2dd3c2e8291255c0e58bcf523ff2957825b",
     "reason": "The backfill command opens its transaction through transactionResult, which rolls back on a typed refusal; same transaction boundary, same rows, no additional acquisition."
+  },
+  {
+    "file": "apps/api/src/lib/agent-skills/proposal-access.ts",
+    "fromFile": "apps/api/src/handlers/skills/proposals/update.ts",
+    "from": "36f08e3b77a9da436377b39acad466d1730db655c777a3297f5e9a9584b0cab7",
+    "to": "83e24e71629f4de9d859350b25a60fa3a5139992c3831789bd22c006d5312c00",
+    "reason": "Proposal update and delete take the proposal row lock through loadWritableProposal, after the same skill read as before; one acquisition replaces the two handler copies."
   }
 ]

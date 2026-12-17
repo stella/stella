@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
+
 import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -108,7 +110,7 @@ const updateSkillProposal = createSafeRootHandler(
         organizationId: session.activeOrganizationId,
         memberRole,
         userId: user.id,
-        notFoundCode: "not_found",
+        notFoundCode: SKILL_PROPOSAL_NOT_FOUND_CODE,
       }),
     );
     const outcome = yield* Result.await(
@@ -127,7 +129,11 @@ const updateSkillProposal = createSafeRootHandler(
         const existing = acquisition.rows.at(0);
         if (!existing) {
           return Result.err(
-            new HandlerError({ status: 404, message: "Proposal not found" }),
+            new HandlerError({
+              status: 404,
+              code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+              message: "Proposal not found",
+            }),
           );
         }
         const conflict = enforceWritePrecondition({
