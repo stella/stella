@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { SHAREPOINT_LINK_PUSH_RESULT } from "@stll/api-contract/sharepoint";
 import { stellaToast } from "@stll/ui/toast";
 
 import { SHAREPOINT_ACCESS } from "@/features/sharepoint/sharepoint-access.logic";
@@ -51,7 +52,9 @@ export type SharepointPublishSync = {
 
 type PushVersionOptions = {
   onConflict: () => void;
-  onPushed?: () => void;
+  onResult?: (
+    result: (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT],
+  ) => void;
 };
 
 /**
@@ -111,7 +114,7 @@ export const useSharepointPushAfterPublish = (
 
   const pushVersionNow = async ({
     onConflict,
-    onPushed,
+    onResult,
   }: PushVersionOptions) => {
     if (member === null) {
       return;
@@ -151,7 +154,7 @@ export const useSharepointPushAfterPublish = (
       return;
     }
     if (Result.isOk(pushed.value)) {
-      onPushed?.();
+      onResult?.(pushed.value.value.result);
       return;
     }
     const refusal = pushed.value.error;
@@ -204,11 +207,25 @@ export const useSharepointPushAfterPublish = (
       detached(
         pushVersion({
           onConflict: () => setConflictOpen(true),
-          onPushed: () => {
-            stellaToast.add({
-              type: "success",
-              title: t("sharepoint.link.sent"),
-            });
+          onResult: (result) => {
+            switch (result) {
+              case SHAREPOINT_LINK_PUSH_RESULT.pushed:
+              case SHAREPOINT_LINK_PUSH_RESULT.inSync:
+                stellaToast.add({
+                  type: "success",
+                  title: t("sharepoint.link.sent"),
+                });
+                return;
+              case SHAREPOINT_LINK_PUSH_RESULT.superseded:
+                stellaToast.add({
+                  type: "warning",
+                  title: t("sharepoint.conflict.notSavedTitle"),
+                });
+                return;
+              default:
+                result satisfies never;
+                panic("Unhandled SharePoint push result");
+            }
           },
         }),
         "sharepoint.send-current-version",

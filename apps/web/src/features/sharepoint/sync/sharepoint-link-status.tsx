@@ -275,6 +275,7 @@ const SharepointLinkSection = ({
       sharepointPushPlan({
         sync: access.sync,
         connection: access.connection,
+        enabledCapabilities: access.enabledCapabilities,
         linkMode: link.mode,
       }) === SHAREPOINT_PUSH_PLAN.push,
   });

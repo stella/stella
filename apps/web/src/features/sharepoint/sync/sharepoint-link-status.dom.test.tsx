@@ -6,6 +6,7 @@ import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_KEEPER,
+  SHAREPOINT_LINK_PUSH_RESULT,
   SHAREPOINT_LINK_SYNC_RESULT,
   SHAREPOINT_REFUSAL_CODE,
   SHAREPOINT_SYNC_AVAILABILITY,
@@ -94,6 +95,8 @@ const mount = (
     currentFileName = FILE_NAME,
     accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
     granted = ["files.read", "files.readwrite"],
+    enabledCapabilities = ["files.read", "files.readwrite"],
+    pushResult = SHAREPOINT_LINK_PUSH_RESULT.pushed,
     role = "member",
     currentVersionId = CURRENT_VERSION,
     conflicts = [],
@@ -106,6 +109,8 @@ const mount = (
     accessPolicy?: SharepointAccessPolicy;
     /** The viewer's own Microsoft grant. */
     granted?: Microsoft365Capability[];
+    enabledCapabilities?: Microsoft365Capability[];
+    pushResult?: (typeof SHAREPOINT_LINK_PUSH_RESULT)[keyof typeof SHAREPOINT_LINK_PUSH_RESULT];
     /** An external user may read the document but not edit it. */
     role?: "member" | "external";
   } = {},
@@ -131,7 +136,7 @@ const mount = (
             lastUsedAt: null,
             createdAt: "2026-10-01T09:00:00Z",
           },
-          enabledCapabilities: ["files.read", "files.readwrite"],
+          enabledCapabilities,
           sync: SHAREPOINT_SYNC_AVAILABILITY.available,
           accessPolicy,
         });
@@ -197,12 +202,13 @@ const mount = (
             { status: 409 },
           );
         }
-        // Every write here leaves the link kept by the viewer.
-        current = linkOf(VIEWER);
         if (pathname.endsWith("/push")) {
-          current = linkOf(VIEWER, currentVersionId);
-          return Response.json({ result: "pushed", link: current });
+          if (pushResult !== SHAREPOINT_LINK_PUSH_RESULT.superseded) {
+            current = linkOf(VIEWER, currentVersionId);
+          }
+          return Response.json({ result: pushResult, link: current });
         }
+        current = linkOf(VIEWER);
         return pathname.endsWith("/sync")
           ? Response.json({
               result: SHAREPOINT_LINK_SYNC_RESULT.inSync,
@@ -384,6 +390,7 @@ test("a version uploaded here says it is not in SharePoint yet, and sends it on 
     expect(await screen.findByText(notInSharepoint)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: link.send }));
 
+    await waitFor(() => expect(toasts.mock.calls).toHaveLength(1));
     expect(await screen.findByText(link.status.inSync)).toBeDefined();
     expect(server.writes).toEqual([
       {
@@ -399,6 +406,37 @@ test("a version uploaded here says it is not in SharePoint yet, and sends it on 
   } finally {
     toasts.mockRestore();
   }
+});
+
+test("a superseded send warns and leaves the unsent version available", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    mount(linkOf(VIEWER), {
+      currentVersionId: UPLOADED_VERSION,
+      pushResult: SHAREPOINT_LINK_PUSH_RESULT.superseded,
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: link.send }));
+
+    await waitFor(() => expect(toasts.mock.calls).toHaveLength(1));
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      { type: "warning", title: messages.sharepoint.conflict.notSavedTitle },
+    ]);
+    expect(await screen.findByText(notInSharepoint)).toBeDefined();
+    expect(screen.getByRole("button", { name: link.send })).toBeDefined();
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("an earlier grant cannot offer send after the organization disables writes", async () => {
+  mount(linkOf(VIEWER), {
+    currentVersionId: UPLOADED_VERSION,
+    enabledCapabilities: ["files.read"],
+  });
+
+  expect(await screen.findByText(notInSharepoint)).toBeDefined();
+  expect(screen.queryByRole("button", { name: link.send })).toBeNull();
 });
 
 test("another member's link offers the send too", async () => {
