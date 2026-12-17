@@ -1,25 +1,19 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import {
-  SKILL_PROPOSAL_NOT_FOUND_CODE,
-  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
-} from "@stll/api-contract";
+import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
 
-import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-write-access";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
@@ -59,13 +53,6 @@ const config = {
   },
 } satisfies HandlerConfig;
 
-const proposalNotFound = () =>
-  new HandlerError({
-    status: 404,
-    code: SKILL_PROPOSAL_NOT_FOUND_CODE,
-    message: "Proposal not found",
-  });
-
 const updateSkillProposalBase = createSafeRootHandler(
   config,
   async function* ({
@@ -77,17 +64,19 @@ const updateSkillProposalBase = createSafeRootHandler(
     session,
     user,
   }) {
-    const updated = yield* Result.await(
-      resultTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
-
-        // Locks the proposal, not the skill: its author may be a member who
-        // cannot write the skill row. Reviewing locks the same row, so a
-        // decision cannot land between this read and the write.
-        const lock = await withAggregateLock({
+    const skill = yield* Result.await(
+      authorizeProposalWrite({
+        safeDb,
+        params,
+        organizationId: session.activeOrganizationId,
+        memberRole,
+        userId: user.id,
+        notFoundCode: SKILL_PROPOSAL_NOT_FOUND_CODE,
+      }),
+    );
+    const outcome = yield* Result.await(
+      safeDb(async (tx) => {
+        const acquisition = await withAggregateRowQuery({
           aggregate: "agentSkillProposal",
           id: {
             id: params.proposalId,
@@ -96,30 +85,33 @@ const updateSkillProposalBase = createSafeRootHandler(
           },
           mode: "update",
           tx,
+          select: (lockTx) => lockTx.select().from(agentSkillProposals),
         });
-        if (lock.status !== "locked") {
-          return Result.err(proposalNotFound());
-        }
-
-        const rows = await tx
-          .select({
-            id: agentSkillProposals.id,
-            updatedAt: agentSkillProposals.updatedAt,
-            decidedAt: agentSkillProposals.decidedAt,
-            authorId: agentSkillProposals.authorId,
-            baseRevisionId: agentSkillProposals.baseRevisionId,
-          })
-          .from(agentSkillProposals)
-          .where(
-            and(
-              eq(agentSkillProposals.id, params.proposalId),
-              eq(agentSkillProposals.skillId, params.skillId),
-            ),
-          )
-          .limit(1);
-        const proposal = rows.at(0);
+        const proposal = acquisition.rows.at(0);
         if (!proposal) {
-          return Result.err(proposalNotFound());
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+              message: "Proposal not found",
+            }),
+          );
+        }
+        const conflict = enforceWritePrecondition({
+          type: "updatedAt",
+          field: "expectedUpdatedAt",
+          storedUpdatedAt: proposal.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          resource: "Proposal",
+          recovery: "editor",
+          terminal: {
+            finalizedAt: proposal.decidedAt,
+            code: "skill_proposal_already_decided",
+            message: "Proposal has already been decided",
+          },
+        });
+        if (conflict) {
+          return Result.err(conflict);
         }
 
         if (
@@ -135,23 +127,6 @@ const updateSkillProposalBase = createSafeRootHandler(
             new HandlerError({ status: 403, message: "Forbidden" }),
           );
         }
-        const conflict = enforceWritePrecondition({
-          type: "updatedAt",
-          field: "expectedUpdatedAt",
-          storedUpdatedAt: proposal.updatedAt,
-          expectedUpdatedAt: body.expectedUpdatedAt,
-          resource: "Proposal",
-          recovery: "editor",
-          terminal: {
-            finalizedAt: proposal.decidedAt,
-            code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
-            message: "Proposal has already been decided",
-          },
-        });
-        if (conflict) {
-          return Result.err(conflict);
-        }
-
         const currentRevision = await loadLatestSkillRevision(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
@@ -194,6 +169,7 @@ const updateSkillProposalBase = createSafeRootHandler(
       }),
     );
 
+    const updated = yield* outcome;
     return Result.ok(updated);
   },
 );
