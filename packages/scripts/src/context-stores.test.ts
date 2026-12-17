@@ -5,9 +5,11 @@ import path from "node:path";
 
 import { isTestFile } from "../../../.oxlint-plugins/utils";
 import { type Node, parseSource, walk } from "./syntax-tree";
+import { workspaceSources } from "./workspace-source-files.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
-const API_SOURCE = path.join(REPO_ROOT, "apps/api/src");
+const API_SOURCE_DIR = "apps/api/src/";
+const PACKAGE_SOURCE = /\.(?:ts|tsx|mts|cts)$/u;
 const API_MANIFEST = path.join(REPO_ROOT, "apps/api/package.json");
 
 /** The module that lists every store and is the only one to make one. */
@@ -256,21 +258,25 @@ const workspaceManifest = (file: string) => {
   };
 };
 
-/** Every source the API process runs, by its path from the repository root. */
+/**
+ * Every source the API process runs, by its path from the repository root.
+ * Git owns the inventory, so a submodule's checkout or a build output never
+ * changes what the check reads.
+ */
 const runSources = function* (): Generator<{
   file: string;
   origin: StoreOrigin;
 }> {
-  for (const file of new Bun.Glob("**/*.ts").scanSync({ cwd: API_SOURCE })) {
-    yield { file: path.join("apps/api/src", file), origin: STORE_ORIGINS.api };
-  }
-  for (const dir of inProcessPackageDirs()) {
-    for (const file of new Bun.Glob("**/*.{ts,tsx,mts,cts}").scanSync({
-      cwd: path.join(REPO_ROOT, dir),
-    })) {
-      if (!file.split(path.sep).includes("node_modules") && !isTestFile(file)) {
-        yield { file: path.join(dir, file), origin: STORE_ORIGINS.package };
-      }
+  const packageDirs = inProcessPackageDirs().map((dir) => `${dir}/`);
+  for (const file of workspaceSources(REPO_ROOT)) {
+    if (file.startsWith(API_SOURCE_DIR) && file.endsWith(".ts")) {
+      yield { file, origin: STORE_ORIGINS.api };
+    } else if (
+      packageDirs.some((dir) => file.startsWith(dir)) &&
+      PACKAGE_SOURCE.test(file) &&
+      !isTestFile(file)
+    ) {
+      yield { file, origin: STORE_ORIGINS.package };
     }
   }
 };
