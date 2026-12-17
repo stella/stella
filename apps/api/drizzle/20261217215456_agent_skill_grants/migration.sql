@@ -57,7 +57,7 @@ CREATE TRIGGER agent_skill_grants_check_scope BEFORE INSERT OR UPDATE ON agent_s
   FOR EACH ROW EXECUTE FUNCTION check_agent_skill_grant_scope();--> statement-breakpoint
 -- stella-migration-safety: reviewed security-definer - Only skill insert and scope transition triggers call this fixed-path function. The application cannot write grants or execute the function directly.
 CREATE FUNCTION seed_agent_skill_grants() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.scope = 'private' THEN
     DELETE FROM public.agent_skill_grants
