@@ -59,7 +59,7 @@ import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import {
   flagInteger,
   flagUuid,
-  hasFlag,
+  optionalFlagValue,
   readApplyFlag,
   rejectUnknownFlags,
   requiredFlagValue,
@@ -97,9 +97,11 @@ const sourceId = brandPersistedCaseLawSourceId(
   flagUuid({ name: "source-id", usage: USAGE }) ??
     panic(`--source-id is required. ${USAGE}`),
 );
-const statedWrites = hasFlag("writes")
-  ? requiredFlagValue({ name: "writes", usage: USAGE })
-  : "insert";
+const statedWrites = optionalFlagValue({
+  fallback: "insert",
+  name: "writes",
+  usage: USAGE,
+});
 const writes =
   CASE_LAW_BULK_LOAD_WRITES.find((known) => known === statedWrites) ??
   panic(`--writes is insert or replace, not ${statedWrites}. ${USAGE}`);
