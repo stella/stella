@@ -18,6 +18,7 @@ import { AUTH_REJECTION_BODY, getAuth } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
@@ -151,13 +152,30 @@ test("mounted member and matter routes recheck the same signed session after eac
   const other = await createFirm();
   const workspaceId = createSafeId<"workspace">();
   const name = "Assigned matter";
-  await db.insert(workspaces).values({
-    id: workspaceId,
-    organizationId,
-    name,
-    reference: "AM-1",
-    visibility: MATTER_VISIBILITY.assignedOnly,
-    status: "active",
+  // Keep a second owner assigned throughout. Restricted matters must have
+  // an internal steward at commit, including when the caller leaves the firm.
+  const steward = await signInHuman(
+    `route-steward-${Bun.randomUUIDv7()}@stella.dev`,
+  );
+  await db.transaction(async (tx) => {
+    await tx.insert(member).values({
+      id: mintAuthProviderIdValue(),
+      organizationId,
+      userId: steward.userId,
+      role: "owner",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+    await tx.insert(workspaces).values({
+      id: workspaceId,
+      organizationId,
+      name,
+      reference: "AM-1",
+      visibility: MATTER_VISIBILITY.assignedOnly,
+      status: "active",
+    });
+    await tx
+      .insert(workspaceMembers)
+      .values({ workspaceId, userId: steward.userId });
   });
   const cookie = owner.cookieHeader();
   const caller = { cookie, workspaceId };
