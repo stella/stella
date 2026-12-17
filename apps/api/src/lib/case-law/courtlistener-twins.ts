@@ -13,9 +13,12 @@
  * sampling noise neither refuses a copy nor admits a distinct opinion.
  * Orders too short to shingle carry no textual evidence, so
  * they match only on equal text, equal date, both caption sides and two
- * different publishers. Either way each text must name a distinctive party
- * of its own caption: a text naming none (an order formula, an order list)
- * is shared by every case on its page and cannot prove which case it is.
+ * different publishers. An order formula or an order list is shared by every
+ * case on its page, so where the text could be such a page (a short order,
+ * a text with fewer prose words than a shingled text needs, or copies filed
+ * on different days) each text must also name a distinctive party of its own
+ * caption. A long opinion contained in its copy, filed on the same day in the
+ * same court, is one text of one case whether or not it repeats the caption.
  * Every refusal is typed so an audit can count each class.
  *
  * Only this module creates a `ProvenTwinGroup`; code that retires decisions
@@ -31,6 +34,7 @@ import { Temporal } from "@stll/time";
 
 import {
   estimateSimilarity,
+  MIN_WORDS,
   minHashSeeds,
   minHashSketch,
   shingleTexts,
@@ -38,7 +42,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 2;
+export const TWIN_DETECTOR_VERSION = 3;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -73,6 +77,16 @@ export const TWIN_THRESHOLDS = {
   maxGroupSize: 3,
   /** Copies whose text sizes are this close are ranked by publisher. */
   canonicalLengthTolerance: 0.1,
+  /**
+   * Prose words (letters only, at least 3) a long text needs before its
+   * text alone can prove its case without naming a party. Below it the text
+   * is an order formula or an order list: citations, docket numbers and a
+   * disposition that every case on its page shares. The bound is the shingle
+   * minimum, the size under which a text already counts as too short to
+   * carry textual evidence; numbers and reporter abbreviations do not count
+   * towards it because they name no case.
+   */
+  orderProseWords: MIN_WORDS,
 } as const;
 
 export type TwinTextFingerprint =
@@ -98,15 +112,19 @@ class TwinShingles {
   readonly #textDigest: string;
   /** The text's words in caption-token form, to see whether it names its case. */
   readonly #words: ReadonlySet<string>;
+  /** Words of letters only, at least 3: what an order list has little of. */
+  readonly #proseWords: number;
 
   constructor(
     shingles: ReadonlySet<string>,
     textDigest: string,
     words: ReadonlySet<string>,
+    proseWords: number,
   ) {
     this.#shingles = shingles;
     this.#textDigest = textDigest;
     this.#words = words;
+    this.#proseWords = proseWords;
     Object.freeze(this);
   }
 
@@ -127,6 +145,11 @@ class TwinShingles {
   /** True when the text names a distinctive party of `caption`. */
   namesPartyOf(caption: Caption | null): boolean {
     return namesItsCase(caption, this.#words);
+  }
+
+  /** True when the text has too little prose to be more than an order. */
+  get isOrderSized(): boolean {
+    return this.#proseWords < TWIN_THRESHOLDS.orderProseWords;
   }
 
   /** Share of this set's shingles found in `other`. */
@@ -150,8 +173,16 @@ export const twinShingles = (text: string): TwinShingles | null => {
     return null;
   }
   const words = foldedWords(text);
-  return new TwinShingles(shingles, textDigestOf(words), nameForms(words));
+  return new TwinShingles(
+    shingles,
+    textDigestOf(words),
+    nameForms(words),
+    words.filter((word) => PROSE_WORD.test(word)).length,
+  );
 };
+
+/** A word that can carry prose: letters only, at least 3 of them. */
+const PROSE_WORD = /^\p{L}{3,}$/u;
 
 /**
  * The caller's source of exact shingles: the same text the cluster's
@@ -795,9 +826,16 @@ const longTextVerdict = (
   if (!((counted.containmentExact ?? 0) >= required)) {
     return refuse("distinct-text", counted);
   }
+  // A contained opinion filed the same day is its case's own text. An order
+  // formula or list, or copies filed apart, could be another case's page.
+  const ownText =
+    base.dateGapDays === 0 &&
+    !leftShingles.isOrderSized &&
+    !rightShingles.isOrderSized;
   if (
-    !leftShingles.namesPartyOf(left.prepared.caption) ||
-    !rightShingles.namesPartyOf(right.prepared.caption)
+    !ownText &&
+    (!leftShingles.namesPartyOf(left.prepared.caption) ||
+      !rightShingles.namesPartyOf(right.prepared.caption))
   ) {
     return refuse("text-names-no-party", counted);
   }

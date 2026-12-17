@@ -358,19 +358,32 @@ describe("compareTwinCandidates", () => {
       reason: "text-names-no-party",
     });
     expect(long(named).kind).toBe("twin");
+    // Copies filed on different days could be two cases' pages: an opinion
+    // that names no party proves nothing there either.
     const unnamed = opinion(5, 900).replace("metropolitan ", "");
-    expect(long(unnamed)).toMatchObject({ reason: "text-names-no-party" });
+    const drifted = (first: string, second: string) =>
+      compareTwinCandidates(
+        cluster("1", { text: first }),
+        cluster("2", {
+          dateFiled: "1997-12-01",
+          publisherSource: "U",
+          text: second,
+        }),
+      );
+    expect(drifted(unnamed, unnamed)).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    expect(
+      drifted(`Metropolitan ${unnamed}`, `Metropolitan ${unnamed}`).kind,
+    ).toBe("twin");
     // Both texts are checked: a named copy cannot vouch for an unnamed one.
     for (const [first, second] of [
       [`Metropolitan ${unnamed}`, unnamed],
       [unnamed, `Metropolitan ${unnamed}`],
     ] as const) {
-      expect(
-        compareTwinCandidates(
-          cluster("1", { text: first }),
-          cluster("2", { publisherSource: "U", text: second }),
-        ),
-      ).toMatchObject({ reason: "text-names-no-party" });
+      expect(drifted(first, second)).toMatchObject({
+        reason: "text-names-no-party",
+      });
     }
     // Words every caption of a kind shares name no case.
     expect(
@@ -401,6 +414,7 @@ describe("compareTwinCandidates", () => {
         cluster("1", { caseName: "State v. Doe", text: `State ${unnamed}` }),
         cluster("2", {
           caseName: "State v. Doe",
+          dateFiled: "1997-12-01",
           publisherSource: "U",
           text: `State ${unnamed}`,
         }),
@@ -419,6 +433,54 @@ describe("compareTwinCandidates", () => {
       reason: "text-names-no-party",
     });
     expect(short("Steenburgh v. House. Appeal dismissed.").kind).toBe("twin");
+  });
+
+  test("a long opinion filed the same day proves its case without naming a party", () => {
+    const unnamed = opinion(5, 900).replace("metropolitan ", "");
+    const sameDay = (first: string, second: string, publisherSource = "U") =>
+      compareTwinCandidates(
+        cluster("1", { text: first }),
+        cluster("2", { publisherSource, text: second }),
+      );
+    // Identical, contained, and one publisher's two clusters of one text.
+    expect(sameDay(unnamed, unnamed)).toMatchObject({
+      evidence: { containmentExact: 1 },
+      kind: "twin",
+    });
+    expect(sameDay(unnamed, firstWords(unnamed, 800))).toMatchObject({
+      evidence: { containmentExact: 1 },
+      kind: "twin",
+    });
+    expect(sameDay(unnamed, unnamed, "R").kind).toBe("twin");
+  });
+
+  test("an order list stays an order below the prose-word bound, same day or not", () => {
+    // An order list: citations and a disposition, 4 prose words.
+    const list = `${Array.from(
+      { length: 14 },
+      (_, index) => `531 U.S. ${String(1080 + index)};`,
+    ).join(" ")} Petitions for rehearing denied.`;
+    const withProse = (words: number) =>
+      `${list}${" denied".repeat(words - 4)}`;
+    const sameSource = (text: string) =>
+      compareTwinCandidates(
+        cluster("1", { publisherSource: "U", text }),
+        cluster("2", { publisherSource: "U", text }),
+      );
+    expect(twinTextFingerprint(list).kind).toBe("long");
+    expect(sameSource(list)).toMatchObject({
+      evidence: { containmentExact: 1, sameSource: true },
+      reason: "text-names-no-party",
+    });
+    const bound = TWIN_THRESHOLDS.orderProseWords;
+    expect(sameSource(withProse(bound - 1))).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    expect(sameSource(withProse(bound)).kind).toBe("twin");
+    // Numbers and one- or two-letter abbreviations are not prose.
+    expect(
+      sameSource(`${list}${" 531 U.S. 1080 N.Y. 2d".repeat(bound)}`),
+    ).toMatchObject({ reason: "text-names-no-party" });
   });
 
   // A text, and a cut and edited copy of it: [seed, length, every, cut].
