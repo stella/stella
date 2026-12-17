@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import {
   desktopDictationCleanupRequestSchema,
   desktopDictationCleanupResponseSchema,
+  dictationCleanupApiDeadlineMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 
 import {
@@ -31,9 +32,6 @@ import {
   runDesktopDictationModelAction,
 } from "./model-endpoint";
 
-/** The desktop stops waiting after about five seconds and types the raw
- *  transcript; a generation that outlives it would only spend usage. */
-const CLEANUP_DEADLINE_MS = 5000;
 const CLEANUP_OUTPUT_TOKENS = 8000;
 const ORGANIZATION_VOCABULARY_READ_FAILED = failureSink({
   event: "dictation.organization_vocabulary.read_failed",
@@ -105,7 +103,7 @@ export const cleanUpDictation = async ({
     failureName: "Dictation cleanup",
     task: "short-text",
     modelId: resolveDictationCleanupModel(model, options.caller.orgAIConfig),
-    deadlineMs: CLEANUP_DEADLINE_MS,
+    deadlineMs: dictationCleanupApiDeadlineMs(body.transcript),
     outputTokenBudget: CLEANUP_OUTPUT_TOKENS,
     system: DICTATION_CLEANUP_SYSTEM_PROMPT,
     prompt: buildDictationCleanupPrompt(

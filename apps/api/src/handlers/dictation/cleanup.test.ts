@@ -5,6 +5,7 @@ import * as v from "valibot";
 import {
   DESKTOP_DICTATION_CLEANUP_LIMITS,
   desktopDictationCleanupResponseSchema,
+  dictationCleanupApiDeadlineMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 
 import { HttpStatusResponse } from "@/api/http/status";
@@ -128,6 +129,18 @@ test("a linked desktop gets the model's segments for its transcript text", async
     transcript: TRANSCRIPT,
   });
   expect(limit.mock.calls.at(0)?.[0]).toMatchObject({ operation: "cleanup" });
+});
+
+test("the model gets the time the contract allows this transcript", async () => {
+  const paragraph = "nájemce uhradí nájemné do patnáctého dne měsíce ".repeat(
+    12,
+  );
+  for (const transcript of [TRANSCRIPT, paragraph]) {
+    const { calls } = await exercise({ input: { transcript } });
+    expect(calls.at(0)?.deadlineMs).toBe(
+      dictationCleanupApiDeadlineMs(transcript),
+    );
+  }
 });
 
 test("the organization's words the transcript mentions follow the speaker's own", async () => {
