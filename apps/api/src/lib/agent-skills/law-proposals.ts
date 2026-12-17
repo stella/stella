@@ -37,6 +37,7 @@ import {
   lockSkillProposal,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import { SKILL_PROPOSAL_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { derivedAiLegislationVersion } from "@/api/lib/legal-search/legislation-redistribution";
@@ -269,17 +270,20 @@ const draftAuthor = async (
   if (await mayEdit(job, author)) {
     return author;
   }
-  const candidates = await db
-    .select({ userId: member.userId })
-    .from(member)
-    .where(
-      and(
-        eq(member.organizationId, job.organizationId),
-        inArray(member.role, [...ORGANIZATION_MANAGEMENT_ROLES]),
-      ),
-    )
-    .orderBy(asc(member.id))
-    .limit(MAX_DRAFT_ATTEMPTS);
+  // Each attempt tries one manager. No more candidates can be reached within the retry budget.
+  const { rows: candidates } = await readCapped(
+    db
+      .select({ userId: member.userId })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, job.organizationId),
+          inArray(member.role, [...ORGANIZATION_MANAGEMENT_ROLES]),
+        ),
+      )
+      .orderBy(asc(member.id)),
+    MAX_DRAFT_ATTEMPTS,
+  );
   const candidate = candidates.at(
     (job.attempts - 1) % Math.max(1, candidates.length),
   );
