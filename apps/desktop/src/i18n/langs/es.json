@@ -817,7 +817,7 @@
       "title": "Dar formato a las citas legales"
     },
     "cleanup": {
-      "description": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo. Solo el texto, no el audio, se envía a través de stella al proveedor de IA de tu organización; stella no lo guarda.",
+      "description": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo. El texto, no el audio, se envía a través de stella al proveedor de IA de tu organización, junto con tus palabras propias, tus instrucciones y lo que compartas más abajo; stella no lo guarda.",
       "descriptionCloud": "stella IA también corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
       "title": "Corregir con IA"
     },
@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Pulse Esc de nuevo para descartar este dictado.",
+      "cleaningUpHint": "Pulse Esc para escribir el texto tal como se ha reconocido.",
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
       "listening": "Escuchando…",

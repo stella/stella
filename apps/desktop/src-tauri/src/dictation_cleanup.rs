@@ -25,11 +25,16 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+use tokio::sync::oneshot;
 
 use crate::{
   account::{self, AccountRequest, AccountState},
+  dictation,
+  dictation_cleanup_skip::{CleanupId, SkipKeyReport, Skipped, Waited, wait_for},
   dictation_context::CleanupContext,
   dictation_format::{self, AppClass, Segment, Stroke},
+  dictation_gesture::CleanupClaim,
+  dictation_preview,
   dictation_trace::Cleanup,
   feature_gate::{DesktopFeature, FeatureGates},
   http_client::{DesktopHttpClient, HttpClientOptions},
@@ -1172,10 +1177,7 @@ pub(crate) async fn send_recording_cleanup(
 pub(crate) async fn dictation_account(
   app: &AppHandle,
 ) -> Result<AccountRequest, String> {
-  let (_, namespace) = app
-    .try_state::<FeatureGates>()
-    .and_then(|gates| gates.account_binding(DesktopFeature::Dictation))
-    .ok_or(UNAVAILABLE)?;
+  let namespace = enabled_account(app).ok_or(UNAVAILABLE)?;
   let accounts = app.try_state::<AccountState>().ok_or(UNAVAILABLE)?;
   let account = account::request_account(&accounts)
     .await?
@@ -1184,6 +1186,15 @@ pub(crate) async fn dictation_account(
     return Err(UNAVAILABLE.to_string());
   }
   Ok(account)
+}
+
+/// The account the server enabled dictation for, as last read; none means
+/// that no request can start.
+fn enabled_account(app: &AppHandle) -> Option<String> {
+  app
+    .try_state::<FeatureGates>()
+    .and_then(|gates| gates.account_binding(DesktopFeature::Dictation))
+    .map(|(_, namespace)| namespace)
 }
 
 async fn request(
@@ -1226,6 +1237,39 @@ async fn request(
   }
 }
 
+/// While this lives, the panel says that cleanup runs, and Escape skips it
+/// where it can be taken. Dropping it ends both, so neither outlives the
+/// request, however that ends.
+struct Waiting<'a> {
+  app: &'a AppHandle,
+  claim: Option<CleanupClaim>,
+}
+
+impl<'a> Waiting<'a> {
+  fn begin(app: &'a AppHandle) -> (Self, Skipped) {
+    let id = CleanupId::next();
+    dictation_preview::clean_up(app, id);
+    let panel = app.clone();
+    let report =
+      SkipKeyReport::new(move |key| dictation_preview::skip_key(&panel, id, key));
+    // With no listener to take Escape the receiver's other end is gone, and
+    // the wait is for the answer alone.
+    let (claim, skipped) = dictation::claim_escape_for_cleanup(app, report)
+      .map_or_else(
+        || (None, oneshot::channel().1),
+        |(claim, skipped)| (Some(claim), skipped),
+      );
+    (Self { app, claim }, skipped)
+  }
+}
+
+impl Drop for Waiting<'_> {
+  fn drop(&mut self) {
+    drop(self.claim.take());
+    dictation_preview::cleaned_up(self.app);
+  }
+}
+
 /// Runs `future` on the shared runtime from a plain thread, for at most
 /// `limit`. The timer is built inside the runtime: created on the calling
 /// thread, which has no runtime of its own, it would panic.
@@ -1240,7 +1284,8 @@ pub(crate) fn bounded<T>(
 }
 
 /// The cleaned segments, or `None` whenever the raw transcript should be
-/// typed instead. Blocks the dictation thread for at most [`time_limit`]. The
+/// typed instead. Blocks the dictation thread for at most [`time_limit`], and
+/// until the speaker presses Escape to have the transcript at once. The
 /// plausibility check measures the answer against the transcript alone, so
 /// nothing from `context` can be typed; `form` says how to write it.
 ///
@@ -1257,8 +1302,16 @@ pub fn clean_up(
   if transcript.chars().count() > contract().max_transcript_length {
     return (None, Cleanup::TooLong);
   }
-  match bounded(
+  // Reading the account may wait for another request, so the panel shows
+  // before it, but never for a request that cannot start.
+  if enabled_account(app).is_none() {
+    tracing::info!("dictation cleanup has no account; typing the transcript");
+    return (None, Cleanup::Skipped);
+  }
+  let (_waiting, skipped) = Waiting::begin(app);
+  let waited = tauri::async_runtime::block_on(wait_for(
     time_limit(transcript),
+    skipped,
     request(
       app,
       transcript,
@@ -1268,13 +1321,18 @@ pub fn clean_up(
       form,
       preferences,
     ),
-  ) {
-    Some(Ok((segments, cleanup))) => (Some(segments), cleanup),
-    Some(Err(Failure::Failed(error))) => {
+  ));
+  match waited {
+    Waited::Answered(Ok((segments, cleanup))) => (Some(segments), cleanup),
+    Waited::Skipped => {
+      tracing::info!("dictation cleanup skipped by the speaker; typing the transcript");
+      (None, Cleanup::SkippedBySpeaker)
+    }
+    Waited::Answered(Err(Failure::Failed(error))) => {
       tracing::info!(%error, "dictation cleanup skipped; typing the transcript");
       (None, Cleanup::Skipped)
     }
-    Some(Err(Failure::TimedOut)) | None => {
+    Waited::Answered(Err(Failure::TimedOut)) | Waited::TimedOut => {
       tracing::info!("dictation cleanup timed out; typing the transcript");
       (None, Cleanup::TimedOut)
     }

@@ -817,7 +817,7 @@
       "title": "Formatēt atsauces uz tiesību aktiem"
     },
     "cleanup": {
-      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam. Caur stella jūsu organizācijas AI pakalpojumu sniedzējam tiek nosūtīts tikai teksts, ne audio; stella to nesaglabā.",
+      "description": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam. Teksts, ne audio, kopā ar saviem vārdiem, jūsu norādījumiem un to, ko kopīgojat tālāk, caur stella tiek nosūtīts jūsu organizācijas AI pakalpojumu sniedzējam; stella to nesaglabā.",
       "descriptionCloud": "stella AI arī izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda” vai “treknraksts”, un pielāgo tekstu lietotnei, piemēram, e-pastam.",
       "title": "Labot ar AI"
     },
@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
+      "cleaningUpHint": "Nospiediet Esc, lai ievadītu tekstu tādu, kāds tas tika atpazīts.",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",

@@ -817,7 +817,7 @@
       "title": "Jogszabályi hivatkozások formázása"
     },
     "cleanup": {
-      "description": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez. Csak a szöveg – nem a hang – kerül a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához; a stella nem tárolja.",
+      "description": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez. A szöveg – nem a hang – a saját szavakkal, az utasításaival és az alább megosztottakkal együtt a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához kerül; a stella nem tárolja.",
       "descriptionCloud": "A stella AI emellett kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
       "title": "Javítás AI-jal"
     },
@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "A diktálás elvetéséhez nyomja meg újra az Esc billentyűt.",
+      "cleaningUpHint": "A felismert szöveg változatlan beírásához nyomja meg az Esc billentyűt.",
       "finishing": "Befejezés…",
       "label": "Az eddig diktált szöveg",
       "listening": "Figyelés…",
