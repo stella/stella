@@ -1610,13 +1610,6 @@
     "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
   },
   {
-    "file": "packages/scripts/src/dev-runner.ts",
-    "function": "module/waitForHttpReadiness/pollUntilReady",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
     "file": "packages/scripts/src/model-catalog-upstream.ts",
     "function": "module/fetchJson",
     "kind": "total-timeout-body",
