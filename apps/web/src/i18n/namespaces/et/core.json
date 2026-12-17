@@ -204,9 +204,7 @@
     "empty": "Tühi",
     "emptyScreen": {
       "letUsKnowAt": "Andke meile teada aadressil",
-      "needHelp": "Vajate abi?",
-      "orLetUsKnowAt": "või andke meile teada aadressil",
-      "viewDocumentation": "Vaata dokumentatsiooni"
+      "needHelp": "Vajate abi?"
     },
     "enterConfirmationPhrase": "Sisestage kinnitustekst.",
     "enterContactMethod": "Sisestage kontaktandmed.",

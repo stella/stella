@@ -29,16 +29,10 @@ fi
 gh_retry=${GH_RETRY_SCRIPT:?GH_RETRY_SCRIPT must name scripts/gh-retry.sh}
 
 mkdir -p "$out"
-# The same jobs the digest reports: failed, timed out, or cancelled with a
-# failed step. At most 20 logs.
-ids=$(jq -r '
-  [.[].jobs[]
-    | select(.conclusion == "failure" or .conclusion == "timed_out"
-      or (.conclusion == "cancelled" and any(.steps[]?; .conclusion == "failure")))
-    | .id]
-  | .[:20][]' "$jobs")
+# Keep the gate and the local digest on the same job selection and budget.
+ids=$(bun "$(dirname "$0")/ci-failure-digest.ts" log-ids --jobs "$jobs")
 
-for id in $ids; do
+while read -r id priority; do
   [[ "$id" =~ ^[0-9]+$ ]] || continue
   for ((attempt = 1; ; attempt += 1)); do
     if bash "$gh_retry" api --allow-escape-sequences "repos/$repo/actions/jobs/$id/logs" > "$out/$id.log" &&
@@ -46,11 +40,11 @@ for id in $ids; do
       break
     fi
     rm -f "$out/$id.log"
-    if ((attempt >= attempts)); then
-      echo "Log of job $id unavailable after $attempts attempts."
+    if [[ "$priority" == optional ]] || ((attempt >= attempts)); then
+      echo "Log of job $id unavailable after $attempt attempts."
       break
     fi
     echo "Log of job $id not available yet (attempt $attempt/$attempts); retrying in ${delay}s."
     sleep "$delay"
   done
-done
+done <<< "$ids"

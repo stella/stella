@@ -5,7 +5,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { canTriageSignals, listSignalsHandler } from "@/api/lib/signals/read";
+import { listSignalsHandler } from "@/api/lib/signals/read";
 
 const config = {
   effect: "unverified",
@@ -54,7 +54,7 @@ const listSignals = createSafeRootHandler(
       safeDb,
       organizationId: session.activeOrganizationId,
       userId: user.id,
-      canTriage: canTriageSignals(memberRole),
+      memberRole,
       workspaceFilter,
       query,
     });

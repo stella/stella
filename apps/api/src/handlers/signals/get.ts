@@ -3,11 +3,7 @@ import { Result } from "better-result";
 import { signalParamsSchema } from "@/api/handlers/signals/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import {
-  canTriageSignals,
-  loadVisibleSignal,
-  serializeSignal,
-} from "@/api/lib/signals/read";
+import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 
 const config = {
   effect: "unverified",
@@ -33,7 +29,7 @@ const getSignal = createSafeRootHandler(
     const row = yield* yield* loadVisibleSignal({
       safeDb,
       organizationId: session.activeOrganizationId,
-      canTriage: canTriageSignals(memberRole),
+      memberRole,
       signalId: params.signalId,
     });
     return Result.ok(serializeSignal(row));

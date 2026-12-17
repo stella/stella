@@ -19,6 +19,10 @@ import { uniqueSlug } from "@/api/handlers/skills/slug";
 import type { SkillSlug } from "@/api/handlers/skills/slug";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
+import {
+  prepareSkillCitations,
+  rewriteSkillCitations,
+} from "@/api/lib/agent-skills/citations";
 import { skillContentHashAfter } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -274,6 +278,10 @@ const updateSkill = createSafeRootHandler(
     if (hasMetadataEdit) {
       yield* requireEditableSkillOrigin(visible.origin);
     }
+    const prepared =
+      body.body === undefined
+        ? undefined
+        : await prepareSkillCitations(body.body);
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const acquisition = await withAggregateRowQuery({
@@ -343,6 +351,13 @@ const updateSkill = createSafeRootHandler(
               .set({ ...updates, updatedBy: user.id })
               .where(eq(agentSkills.id, params.skillId))
               .returning({ updatedAt: agentSkills.updatedAt });
+            if (updates.body !== undefined && prepared !== undefined) {
+              await rewriteSkillCitations(innerTx, {
+                organizationId: session.activeOrganizationId,
+                skillId: params.skillId,
+                prepared,
+              });
+            }
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.UPDATE,
               resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,

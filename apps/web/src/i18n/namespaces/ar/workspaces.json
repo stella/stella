@@ -263,6 +263,11 @@
     "filter": {
       "mine": "المُسندة إليّ"
     },
+    "lawChange": {
+      "affected": "يؤثر التعديل في {count, plural, zero {# مقطع} one {مقطع واحد} two {مقطعين} few {# مقاطع} many {# مقطعًا} other {# مقطع}} من مهارة «<bdi>{skillName}</bdi>»",
+      "openSkill": "فتح المهارة",
+      "transitional": "أحكام انتقالية"
+    },
     "origin": {
       "manual": "زميل",
       "model": "ذكاء اصطناعي",
@@ -272,6 +277,7 @@
     "scout": {
       "documentDeadlines": "مواعيد من المستند",
       "documentReview": "مراجعة وفق الدليل",
+      "lawChange": "تعديل تشريعي",
       "manualRequest": "طلب",
       "workAttention": "متابعة العمل"
     },

@@ -10,7 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { TRUNCATED_BATCH_OUTPUT } from "../packages/scripts/src/test-batch-output-markers";
+import {
+  apiBatchFinish,
+  apiProcessStart,
+  TRUNCATED_BATCH_OUTPUT,
+} from "../packages/scripts/src/test-batch-output-markers";
 import {
   EVENT_LOOP_BLOCKED_MARKER as WATCHDOG_MARKER,
   eventLoopBlockedMessage,
@@ -1884,6 +1888,128 @@ const RUNNING_GATE = apiJob(4, RESULT_GATE, null, [
   { name: "Evaluate CI outcome", number: 3, conclusion: "failure" },
 ]);
 
+const apiStart = (label: string, lane: number, files: readonly string[]) =>
+  `@stll/api:test: ${apiProcessStart({
+    startedAt: "2026-10-12T10:00:12.123Z",
+    identity: { kind: "batch", lane, label, files },
+    pid: 123,
+  })}`;
+
+const apiFinish = (label: string, exitCode: number) =>
+  `@stll/api:test: ${apiBatchFinish({ label, elapsedSeconds: "1.2", exitCode })}`;
+
+test("unmatched API starts survive interleaving and a digest round trip without naming a failing test", () => {
+  const first = apiStart("db batch 1/4", 1, ["src/first.db.test.ts"]);
+  const second = apiStart("regular batch 1/4", 2, [
+    "src/a.test.ts",
+    "src/b.test.ts",
+  ]);
+  for (const starts of [
+    [first, second],
+    [second, first],
+  ]) {
+    const log = runStep(12, "test", [
+      "@stll/api:test: cache miss, executing 1",
+      ...starts,
+      apiFinish("db batch 1/4", 0),
+      apiStart("module-mock batch 2/4", 1, ["src/mocked.test.ts"]),
+      apiFinish("db batch 1/4", 0),
+      apiFinish("regular batch 1/4", 0).replace("@stll/api", "@stll/web"),
+      "@stll/api:test: Running 2 shared-process API test files (regular batch 1/4)",
+      "@stll/api:test: ::group::src/b.test.ts:",
+    ]).join("\n");
+    const expected = [
+      {
+        label: "module-mock batch 2/4",
+        lane: 1,
+        files: ["src/mocked.test.ts"],
+      },
+      {
+        label: "regular batch 1/4",
+        lane: 2,
+        files: ["src/a.test.ts", "src/b.test.ts"],
+      },
+    ];
+    const jobs = [apiJob(1, "ci-tests (api-1)", "timed_out", [])];
+    const failures = buildDigest({ jobs, logFor: () => log });
+    expect(failures.at(0)?.unfinishedApiBatches).toEqual(expected);
+    expect(failures.at(0)?.tests).toEqual([]);
+    const digest = digestFile(failures, {});
+    expect(digest.failures.at(0)?.signals).toContain("deadline");
+    const summary = summaryMarkdown(failures);
+    expect(summary).toContain(
+      "Lane 2 · regular batch 1/4 · src/a.test.ts, src/b.test.ts",
+    );
+    expect(summary).not.toContain("was still running");
+    expect(summaryMarkdown(parseDigestFile(digest)?.failures ?? [])).toBe(
+      summary,
+    );
+
+    const cancelled = cancelledJobs(
+      [{ ...CANCELLED_SHARD, steps: [] }],
+      () => log,
+    );
+    expect(cancelled.at(0)?.unfinishedApiBatches).toEqual(expected);
+    const artifact = digestFile([], {}, cancelled);
+    expect(artifact.failures).toEqual([]);
+    expect(parseDigestFile(artifact)?.cancelled).toEqual(cancelled);
+    expect(summaryMarkdown([], cancelled)).toContain(
+      "The log does not establish a cause",
+    );
+  }
+});
+
+test("finished, cached, superseded and unrelated batches leave no open lanes", () => {
+  const label = "heavy-db batch 1/1";
+  const start = apiStart(label, 1, ["src/file.test.ts"]);
+  for (const lines of [
+    [start, apiFinish(label, 0)],
+    [start, apiFinish(label, 124)],
+    [start, "@stll/api:test: heavy-db batch 1/1 could not run: stopped"],
+    [
+      start,
+      "@stll/api:test: Ran 1 of 1 API test batches in 2.0s (1 lane); 0 failed",
+    ],
+    [
+      start,
+      apiStart("regular batch 2/4", 1, ["src/a.test.ts"]),
+      apiFinish("regular batch 2/4", 0),
+    ],
+    ["@stll/api:test: cache hit, replaying logs 2", start],
+    [start.replace("@stll/api", "@stll/web")],
+  ]) {
+    expect(cancelledJobs([CANCELLED_SHARD], () => lines.join("\n"))).toEqual(
+      cancelledJobs([CANCELLED_SHARD]),
+    );
+  }
+  expect(
+    buildDigest({
+      jobs: [{ ...CANCELLED_SHARD, conclusion: "success" }],
+      logFor: () => start,
+    }),
+  ).toEqual([]);
+});
+
+test("cancelled API log sampling reserves space for failures and skips retries", () => {
+  const shards = Array.from({ length: 5 }, (_, i) =>
+    apiJob(10 + i, `ci-tests (api-${i})`, "cancelled", []),
+  );
+  const { directory, result, read } = fetchLogs([
+    { jobs: [...shards, POLICY_FAILURE] },
+  ]);
+  try {
+    expect(result.exitCode).toBe(0);
+    expect(read("calls")?.trim().split("\n")).toEqual(
+      [1, 10, 11, 12].map(
+        (id) =>
+          `api --allow-escape-sequences repos/o/r/actions/jobs/${id}/logs`,
+      ),
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("cancelled jobs are listed apart and the gate never restates other failures", () => {
   const jobs = parseJobs([
     { jobs: [POLICY_FAILURE, CANCELLED_SHARD, MASKED_FAILURE, RUNNING_GATE] },
@@ -1923,7 +2049,7 @@ test("cancelled jobs are listed apart and the gate never restates other failures
   ]);
   const summary = summaryMarkdown(records, cancelled);
   expect(summary).toContain(
-    "**Cancelled, not failed** (1): ci-tests (api-3). stopped after another job failed",
+    "**Cancelled, not failed** (1): ci-tests (api-3). Another job failed in this attempt",
   );
   expect(summary).not.toContain("**ci-tests (api-3) /");
 });
@@ -2012,6 +2138,10 @@ test("show prints a run's digest from its artifact, else from its job logs", () 
       ]),
     );
     writeFileSync(path.join(logs, "11.log"), JOB_LOG);
+    writeFileSync(
+      path.join(logs, "2.log"),
+      apiStart("db batch 2/4", 2, ["src/matter.db.test.ts"]),
+    );
     const show = (artifact?: string) =>
       Bun.spawnSync(
         [
@@ -2049,10 +2179,11 @@ test("show prints a run's digest from its artifact, else from its job logs", () 
       "**Cancelled, not failed** (1): ci-tests (api-3).",
     );
     expect(markdown).not.toContain(`${RESULT_GATE} /`);
-    // Only failed jobs' logs are fetched, and the gate's is never needed.
+    // A cancelled API shard can supply progress even without a failed step.
     const calls = readFileSync(path.join(directory, "calls"), "utf-8");
     expect(calls).toContain("repos/o/r/actions/jobs/11/logs");
-    expect(calls).not.toContain("repos/o/r/actions/jobs/2/logs");
+    expect(calls).toContain("repos/o/r/actions/jobs/2/logs");
+    expect(markdown).toContain("Lane 2 · db batch 2/4 · src/matter.db.test.ts");
 
     const artifact = path.join(directory, "artifact.json");
     const failures = [record(0)];

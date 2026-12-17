@@ -32,10 +32,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
-import {
-  canTriageSignals,
-  listVisibleSignalsByIds,
-} from "@/api/lib/signals/read";
+import { listVisibleSignalsByIds } from "@/api/lib/signals/read";
 import { signalViewSchema } from "@/api/lib/signals/view-schema";
 import {
   listAtRiskEntityIds,
@@ -155,7 +152,7 @@ const listRows = createSafeRootHandler(
         ? null
         : {
             organizationId,
-            canTriage: canTriageSignals(memberRole),
+            memberRole,
             view: body.inboxView,
             now,
           };

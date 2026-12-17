@@ -1,4 +1,9 @@
-import type { BrowserContext, Page, WebSocketRoute } from "@playwright/test";
+import type {
+  BrowserContext,
+  Page,
+  WebSocket,
+  WebSocketRoute,
+} from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -44,15 +49,16 @@ const publicationReceipt = v.object({
 const readDocumentText = async (page: Page) =>
   (await page.locator(".layout-run-text").allTextContents()).join("");
 
+const roomOrigin = new URL(
+  process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002",
+).origin;
+
 const controlRoomTransport = async (page: Page) => {
-  const endpoint = new URL(
-    process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002",
-  );
   const resume = Promise.withResolvers<undefined>();
   let paused = false;
   let current: { client: WebSocketRoute; server: WebSocketRoute } | undefined;
   await page.routeWebSocket(
-    (url) => url.origin === endpoint.origin,
+    (url) => url.origin === roomOrigin,
     async (client) => {
       if (paused) {
         await resume.promise;
@@ -180,7 +186,12 @@ test.describe("lockless DOCX collaboration", () => {
       (await readOrganizationSession(collaboratorContext.request)).user.id,
     ).toBe(member.userId);
     const collaboratorPage = await collaboratorContext.newPage();
-    const memberTransport = await controlRoomTransport(collaboratorPage);
+    const ownerSockets: WebSocket[] = [];
+    page.on("websocket", (socket) => {
+      if (new URL(socket.url()).origin === roomOrigin) {
+        ownerSockets.push(socket);
+      }
+    });
     let stopTrackingCollaborator = browserErrors.trackPage(collaboratorPage);
 
     try {
@@ -290,25 +301,36 @@ test.describe("lockless DOCX collaboration", () => {
 
       const matter = `/workspaces/${testWorkspace.id}`;
       const entity = `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`;
-      await test.step("revoke access and reconnect the still-open member editor", async () => {
+      const ownerToken = "OWNER_EDIT";
+      await test.step("the server rechecks membership while both editors stay open", async () => {
+        await expectCollaborativeDocumentReady({
+          page: collaboratorPage,
+          expectedText: whilePublishingToken,
+        });
+        const ownerSocket =
+          ownerSockets.at(-1) ?? panic("Owner did not join the room");
+        expect(ownerSocket.isClosed()).toBe(false);
         const beforeRevocation = await readDocumentText(page);
         expect(await readDocumentText(collaboratorPage)).toBe(beforeRevocation);
         expect(await apiStatus(member.api, entity)).toBe(200);
-        const removed = await apiDeleteStatus(
-          request,
-          `${matter}/members/${member.userId}`,
+        // The matter event stream normally navigates away on its own 404.
+        // Delay only its reconnect so the room socket has to enforce access.
+        const closed = Promise.withResolvers<undefined>();
+        collaboratorPage.once("close", () => closed.resolve(undefined));
+        await collaboratorPage.route(
+          (url) => url.pathname.endsWith(`${matter}/events`),
+          async () => await closed.promise,
         );
+        const [denial, removed] = await Promise.all([
+          collaboratorPage.waitForResponse(
+            (response) =>
+              response.request().method() === "POST" &&
+              response.url().endsWith("/folio-collab-rooms/join"),
+            { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+          ),
+          apiDeleteStatus(request, `${matter}/members/${member.userId}`),
+        ]);
         expect(removed.status).toBe(200);
-        // Prompt reauthentication without waiting for the periodic room heartbeat.
-        const deniedJoin = collaboratorPage.waitForResponse(
-          (response) =>
-            response.request().method() === "POST" &&
-            response.url().endsWith("/folio-collab-rooms/join"),
-          { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
-        );
-        await memberTransport.disconnect();
-        memberTransport.reconnect();
-        const denial = await deniedJoin;
         expect([403, 404]).toContain(denial.status());
         if (denial.status() === 403) {
           browserErrors.expectCaptured(
@@ -343,6 +365,15 @@ test.describe("lockless DOCX collaboration", () => {
         });
         expect(await readDocumentText(collaboratorPage)).toBe(beforeRevocation);
         expect(await readDocumentText(page)).toBe(beforeRevocation);
+        await page.locator(".layout-run-text").first().click();
+        await page.keyboard.press("Control+End");
+        await page.keyboard.insertText(ownerToken);
+        await expectCollaborativeDocumentReady({
+          page,
+          expectedText: ownerToken,
+        });
+        expect(ownerSocket.isClosed()).toBe(false);
+        expect(await readDocumentText(collaboratorPage)).toBe(beforeRevocation);
       });
       stopTrackingCollaborator();
       await collaboratorContext.close();
@@ -353,7 +384,7 @@ test.describe("lockless DOCX collaboration", () => {
       });
       await page.reload({ timeout: 90_000, waitUntil: "commit" });
       await expectCollaborativeDocumentReady({
-        expectedText: whilePublishingToken,
+        expectedText: ownerToken,
         page,
       });
       const publishedFileField = await currentFile();
@@ -375,7 +406,7 @@ test.describe("lockless DOCX collaboration", () => {
       const transport = await controlRoomTransport(rejoinedPage);
       await openCollaborativeDocument({
         entityId: uploaded.entityId,
-        expectedText: whilePublishingToken,
+        expectedText: ownerToken,
         fieldId: publishedFileField.id,
         page: rejoinedPage,
         viewId: testWorkspace.viewId,
@@ -384,9 +415,11 @@ test.describe("lockless DOCX collaboration", () => {
 
       const beforeDisconnect = await readDocumentText(page);
       expect(await readDocumentText(rejoinedPage)).toBe(beforeDisconnect);
-      expect(beforeDisconnect.replace(whilePublishingToken, "")).toBe(
-        beforePublication,
-      );
+      expect(
+        beforeDisconnect
+          .replace(ownerToken, "")
+          .replace(whilePublishingToken, ""),
+      ).toBe(beforePublication);
       const secondToken = "RECOVERED_EDIT";
       const onlineToken = "CONNECTED_EDIT";
       await test.step("isolate one editor while both keep typing", async () => {

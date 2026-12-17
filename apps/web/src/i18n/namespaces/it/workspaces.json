@@ -263,6 +263,11 @@
     "filter": {
       "mine": "Assegnati a me"
     },
+    "lawChange": {
+      "affected": "Riguarda {count, plural, one {# passaggio} many {# passaggi} other {# passaggi}} di «<bdi>{skillName}</bdi>»",
+      "openSkill": "Apri skill",
+      "transitional": "Disposizioni transitorie"
+    },
     "origin": {
       "manual": "Collega",
       "model": "AI",
@@ -272,6 +277,7 @@
     "scout": {
       "documentDeadlines": "Scadenze dei documenti",
       "documentReview": "Revisione con playbook",
+      "lawChange": "Modifica legislativa",
       "manualRequest": "Richiesta",
       "workAttention": "Monitoraggio del lavoro"
     },

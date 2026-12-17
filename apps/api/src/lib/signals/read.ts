@@ -2,7 +2,11 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { SIGNAL_STATUS, SIGNAL_VIEW } from "@stll/api-contract/signals";
+import {
+  SIGNAL_KIND,
+  SIGNAL_STATUS,
+  SIGNAL_VIEW,
+} from "@stll/api-contract/signals";
 import type {
   SignalOrigin,
   SignalSeverity,
@@ -11,8 +15,9 @@ import type {
 
 import { member, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { signals, workspaces } from "@/api/db/schema";
+import { agentSkills, signals, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { canManageSkill } from "@/api/lib/agent-skills/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -31,18 +36,19 @@ import { brandPersistedSignalId } from "@/api/lib/safe-id-boundaries";
 export const canTriageSignals = (memberRole: AuthorizedMemberRole): boolean =>
   hasMemberPermission(memberRole, { signal: ["triage"] });
 
-/**
- * Visibility: a scoped signal is visible when its workspace is visible
- * (the `workspaces` table is RLS-filtered to the caller's membership, so
- * the correlated EXISTS is the authorization); an unscoped one only to
- * members holding the triage permission.
- */
-const signalVisibilityCondition = (canTriage: boolean): SQL => {
+/** A law signal follows live skill management rights, including on the
+ * first page, cursor lookups, badge counts and transition proofs. */
+const signalVisibilityCondition = (memberRole: AuthorizedMemberRole): SQL => {
   const scopedVisible = sql`exists (select 1 from ${workspaces} w where w.id = ${signals.workspaceId})`;
-  if (!canTriage) {
-    return scopedVisible;
-  }
-  return sql`(${isNull(signals.workspaceId)} or ${scopedVisible})`;
+  const ordinary = canTriageSignals(memberRole)
+    ? sql`(${isNull(signals.workspaceId)} or ${scopedVisible})`
+    : scopedVisible;
+  return sql`CASE WHEN ${signals.kind} = ${SIGNAL_KIND.LAW_CHANGE} THEN EXISTS (
+    SELECT 1 FROM ${agentSkills}
+    WHERE ${agentSkills.organizationId} = ${signals.organizationId}
+      AND ${agentSkills.id} = (${signals.evidence}->>'skillId')::uuid
+      AND ${canManageSkill({ type: "query", memberRole, spends: "update" })}
+  ) ELSE ${ordinary} END`;
 };
 
 const viewCondition = (view: SignalView, now: Date): SQL | undefined => {
@@ -74,7 +80,7 @@ const viewCondition = (view: SignalView, now: Date): SQL | undefined => {
 
 type SignalListAccessOptions = {
   organizationId: SafeId<"organization">;
-  canTriage: boolean;
+  memberRole: AuthorizedMemberRole;
   view: SignalView;
   now: Date;
 };
@@ -87,13 +93,13 @@ type SignalListAccessOptions = {
  */
 export const signalListConditions = ({
   organizationId,
-  canTriage,
+  memberRole,
   view,
   now,
 }: SignalListAccessOptions): SQL =>
   and(
     eq(signals.organizationId, organizationId),
-    signalVisibilityCondition(canTriage),
+    signalVisibilityCondition(memberRole),
     viewCondition(view, now),
   ) ?? panic("Signal list conditions compiled to nothing");
 
@@ -174,7 +180,7 @@ type ListSignalsProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
-  canTriage: boolean;
+  memberRole: AuthorizedMemberRole;
   /** Already validated through `getWorkspaceAccess`; null = no filter. */
   workspaceFilter: SafeId<"workspace"> | null;
   query: {
@@ -191,7 +197,7 @@ export const listSignalsHandler = async function* ({
   safeDb,
   organizationId,
   userId,
-  canTriage,
+  memberRole,
   workspaceFilter,
   query,
 }: ListSignalsProps) {
@@ -202,7 +208,7 @@ export const listSignalsHandler = async function* ({
   const conditions: (SQL | undefined)[] = [
     signalListConditions({
       organizationId,
-      canTriage,
+      memberRole,
       view: query.view ?? SIGNAL_VIEW.OPEN,
       now,
     }),
@@ -236,7 +242,7 @@ export const listSignalsHandler = async function* ({
             and(
               eq(signals.id, cursor),
               eq(signals.organizationId, organizationId),
-              signalVisibilityCondition(canTriage),
+              signalVisibilityCondition(memberRole),
             ),
           )
           .limit(1),
@@ -278,14 +284,14 @@ export const listSignalsHandler = async function* ({
 type SelectVisibleSignalOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
-  canTriage: boolean;
+  memberRole: AuthorizedMemberRole;
   signalId: SafeId<"signal">;
 };
 
 export const selectVisibleSignalInTransaction = ({
   tx,
   organizationId,
-  canTriage,
+  memberRole,
   signalId,
 }: SelectVisibleSignalOptions) =>
   selectSignals(tx, organizationId)
@@ -293,7 +299,7 @@ export const selectVisibleSignalInTransaction = ({
       and(
         eq(signals.id, signalId),
         eq(signals.organizationId, organizationId),
-        signalVisibilityCondition(canTriage),
+        signalVisibilityCondition(memberRole),
       ),
     )
     .limit(1);
@@ -301,7 +307,7 @@ export const selectVisibleSignalInTransaction = ({
 type GetSignalProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
-  canTriage: boolean;
+  memberRole: AuthorizedMemberRole;
   signalId: SafeId<"signal">;
 };
 
@@ -312,7 +318,7 @@ type GetSignalProps = {
 export const loadVisibleSignal = async function* ({
   safeDb,
   organizationId,
-  canTriage,
+  memberRole,
   signalId,
 }: GetSignalProps) {
   const rows = yield* Result.await(
@@ -320,7 +326,7 @@ export const loadVisibleSignal = async function* ({
       selectVisibleSignalInTransaction({
         tx,
         organizationId,
-        canTriage,
+        memberRole,
         signalId,
       }),
     ),

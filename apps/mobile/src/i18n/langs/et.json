@@ -1020,7 +1020,7 @@
     "dictationBuiltInMicrophone": "Kasuta alati iPhone’i mikrofoni",
     "dictationBuiltInMicrophoneHint": "Salvestab iPhone’i mikrofoniga ka siis, kui AirPodsid või auto on ühendatud, nii et need mängivad edasi täies kvaliteedis ega lülitu kõnerežiimi.",
     "dictationCitations": "Õigusviidete vormindamine",
-    "dictationCitationsHint": "Tšehhi või slovaki keeles dikteeritud viited kirjutatakse nagu õigusaktides: „paragraf dva odstavec jedna písmeno a“ asemel tuleb „§ 2 odst. 1 písm. a)“.",
+    "dictationCitationsHint": "Dikteeritud viited kirjutatakse nagu õigusaktides: „paragrahvi kaks lõike üks punkt kolm“ asemel tuleb „§ 2 lõike 1 punkt 3“.",
     "dictationCleanup": "Paranda tehisintellektiga",
     "dictationCleanupHint": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“. Ainult tekst, mitte heli, läheb stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei talleta.",
     "dictationEnabled": "Dikteerimine selles seadmes",

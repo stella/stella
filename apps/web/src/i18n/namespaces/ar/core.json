@@ -204,9 +204,7 @@
     "empty": "فارغ",
     "emptyScreen": {
       "letUsKnowAt": "أخبرنا عبر",
-      "needHelp": "هل تحتاج إلى مساعدة؟",
-      "orLetUsKnowAt": "أو أخبرنا عبر",
-      "viewDocumentation": "عرض التوثيق"
+      "needHelp": "هل تحتاج إلى مساعدة؟"
     },
     "enterConfirmationPhrase": "يرجى إدخال عبارة التأكيد.",
     "enterContactMethod": "يرجى إدخال بيانات الاتصال.",

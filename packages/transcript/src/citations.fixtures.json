@@ -228,16 +228,16 @@
     "expected": "§\u00a02 odstavec 1"
   },
   {
-    "name": "Czech and Slovak together apply only the section and the letter they share",
+    "name": "with Czech and Slovak the reading that covers more writes the citation",
     "text": "paragraf dva odstavec 1 a článku 3",
     "languages": ["cs", "sk"],
-    "expected": "§\u00a02 odstavec 1 a čl.\u00a03"
+    "expected": "§\u00a02 odst.\u00a01 a čl.\u00a03"
   },
   {
-    "name": "Czech and Slovak together leave the collection as spoken",
+    "name": "with Czech and Slovak the collection tells the act's language",
     "text": "zákon číslo 89 lomeno 2012 sbírky",
     "languages": ["cs", "sk"],
-    "expected": "zákon č.\u00a089/2012 sbírky"
+    "expected": "zákon č.\u00a089/2012 Sb."
   },
   {
     "name": "no language changes nothing",
@@ -280,5 +280,1289 @@
     "text": "Pošlu smlouvu zítra, odstavce upravím.",
     "languages": ["cs"],
     "expected": "Pošlu smlouvu zítra, odstavce upravím."
+  },
+  {
+    "name": "with Czech and Slovak a Slovak subsection is written in Slovak",
+    "text": "paragraf 2 odsek 1",
+    "languages": ["cs", "sk"],
+    "expected": "§\u00a02 ods.\u00a01"
+  },
+  {
+    "name": "a determiner before a Czech section makes it prose",
+    "text": "v tomto paragrafu dva soudci chybí",
+    "languages": ["cs"],
+    "expected": "v tomto paragrafu dva soudci chybí"
+  },
+  {
+    "name": "Czech units with commas between them",
+    "text": "podle paragrafu 2, odstavce 1, písmene b",
+    "languages": ["cs"],
+    "expected": "podle §\u00a02 odst.\u00a01 písm.\u00a0b)"
+  },
+  {
+    "name": "an English citation in digits",
+    "text": "under section 2 subsection 1 paragraph a of the Act",
+    "languages": ["en"],
+    "expected": "under section\u00a02(1)(a) of the Act"
+  },
+  {
+    "name": "an English citation in words",
+    "text": "section two subsection one paragraph a",
+    "languages": ["en"],
+    "expected": "section\u00a02(1)(a)"
+  },
+  {
+    "name": "an English article, paragraph and point",
+    "text": "Article 6 paragraph 1 point a applies",
+    "languages": ["en"],
+    "expected": "Article\u00a06(1)(a) applies"
+  },
+  {
+    "name": "English plurals and a list",
+    "text": "sections 2, 3 and 5 and Article 5 paragraphs 2 and 3",
+    "languages": ["en"],
+    "expected": "sections\u00a02, 3 and 5 and Article\u00a05(2) and (3)"
+  },
+  {
+    "name": "an English number over a hundred in words",
+    "text": "section one hundred and twenty-one subsection two",
+    "languages": ["en"],
+    "expected": "section\u00a0121(2)"
+  },
+  {
+    "name": "an English sub-paragraph keeps the case of its letter",
+    "text": "section 2, subsection (1), paragraph (a), sub-paragraph B",
+    "languages": ["en"],
+    "expected": "section\u00a02(1)(a)(B)"
+  },
+  {
+    "name": "brackets already written may be either unit, so nothing joins them",
+    "text": "section 2(1) paragraph a",
+    "languages": ["en"],
+    "expected": "section\u00a02(1) paragraph a"
+  },
+  {
+    "name": "an English subsection leading a citation keeps its word",
+    "text": "in subsection 1 paragraph b",
+    "languages": ["en"],
+    "expected": "in subsection\u00a0(1)(b)"
+  },
+  {
+    "name": "English prose stays",
+    "text": "This section says the point one is missing, and paragraph two of the letter is long.",
+    "languages": ["en"],
+    "expected": "This section says the point one is missing, and paragraph two of the letter is long."
+  },
+  {
+    "name": "a count after an English unit stays",
+    "text": "In this section two people are named in a two-year plan.",
+    "languages": ["en"],
+    "expected": "In this section two people are named in a two-year plan."
+  },
+  {
+    "name": "a hyphenated word is no section number",
+    "text": "the section two-thirds down",
+    "languages": ["en"],
+    "expected": "the section two-thirds down"
+  },
+  {
+    "name": "a German citation in digits",
+    "text": "nach Paragraf 1 Absatz 2 Nummer 1 Buchstabe a",
+    "languages": ["de"],
+    "expected": "nach §\u00a01 Absatz\u00a02 Nummer\u00a01 Buchstabe\u00a0a"
+  },
+  {
+    "name": "a German citation in words",
+    "text": "Artikel sechs Absatz eins Buchstabe f",
+    "languages": ["de"],
+    "expected": "Artikel\u00a06 Absatz\u00a01 Buchstabe\u00a0f"
+  },
+  {
+    "name": "German case forms keep their words",
+    "text": "des Paragrafen 23 des Absatzes 2, gemäß Paragraph 23 Absatzes 2 Satz 1",
+    "languages": ["de"],
+    "expected": "des §\u00a023 des Absatzes 2, gemäß §\u00a023 Absatzes\u00a02 Satz\u00a01"
+  },
+  {
+    "name": "several German sections double the sign",
+    "text": "die Paragrafen 8, 9, 20 und 22",
+    "languages": ["de"],
+    "expected": "die §§\u00a08, 9, 20 und 22"
+  },
+  {
+    "name": "a German compound number",
+    "text": "Paragraf zweihundertdreiundvierzig",
+    "languages": ["de"],
+    "expected": "§\u00a0243"
+  },
+  {
+    "name": "German abbreviations stay as written",
+    "text": "§ 5 Abs. 2 Nr. 3",
+    "languages": ["de"],
+    "expected": "§\u00a05 Abs.\u00a02 Nr.\u00a03"
+  },
+  {
+    "name": "German prose stays",
+    "text": "Der Artikel beschreibt zwei Fälle, dieser Absatz einen und der Buchstabe a fehlt.",
+    "languages": ["de"],
+    "expected": "Der Artikel beschreibt zwei Fälle, dieser Absatz einen und der Buchstabe a fehlt."
+  },
+  {
+    "name": "a French citation in digits",
+    "text": "l'article 3 paragraphe 1 point a",
+    "languages": ["fr"],
+    "expected": "l'article\u00a03, paragraphe\u00a01, point\u00a0a)"
+  },
+  {
+    "name": "a French citation in words",
+    "text": "article vingt et un, alinéa premier",
+    "languages": ["fr"],
+    "expected": "article\u00a021, alinéa\u00a01er"
+  },
+  {
+    "name": "the first French article",
+    "text": "Article premier et article 1 bis",
+    "languages": ["fr"],
+    "expected": "Article\u00a01er et article\u00a01 bis"
+  },
+  {
+    "name": "French seventies and nineties",
+    "text": "article soixante-douze paragraphe quatre-vingt-onze",
+    "languages": ["fr"],
+    "expected": "article\u00a072, paragraphe\u00a091"
+  },
+  {
+    "name": "French plurals joined",
+    "text": "les articles 5 et 6, aux alinéas 2 et 3 de la loi, articles 5 à 7 alinéas 2 et 3",
+    "languages": ["fr"],
+    "expected": "les articles\u00a05 et 6, aux alinéas 2 et 3 de la loi, articles\u00a05 à 7, alinéas\u00a02 et 3"
+  },
+  {
+    "name": "French prose stays",
+    "text": "Dans cet article un auteur décrit le point d'accès; l'alinéa est court.",
+    "languages": ["fr"],
+    "expected": "Dans cet article un auteur décrit le point d'accès; l'alinéa est court."
+  },
+  {
+    "name": "an Italian citation in digits",
+    "text": "articolo 1 comma 2 lettera b",
+    "languages": ["it"],
+    "expected": "articolo\u00a01, comma\u00a02, lettera\u00a0b)"
+  },
+  {
+    "name": "an Italian citation in words",
+    "text": "dell'articolo ventitré, comma due",
+    "languages": ["it"],
+    "expected": "dell'articolo\u00a023, comma\u00a02"
+  },
+  {
+    "name": "an Italian article with its Latin suffix",
+    "text": "articolo 2 bis comma 3",
+    "languages": ["it"],
+    "expected": "articolo\u00a02-bis, comma\u00a03"
+  },
+  {
+    "name": "Italian plurals joined",
+    "text": "agli articoli 5 e 6, commi 2 e 3",
+    "languages": ["it"],
+    "expected": "agli articoli\u00a05 e 6, commi\u00a02 e 3"
+  },
+  {
+    "name": "Italian prose stays",
+    "text": "Questo articolo descrive un comma e la lettera a un amico.",
+    "languages": ["it"],
+    "expected": "Questo articolo descrive un comma e la lettera a un amico."
+  },
+  {
+    "name": "a Spanish citation in digits",
+    "text": "el artículo 6 apartado 2 letra a",
+    "languages": ["es"],
+    "expected": "el artículo\u00a06.2.a)"
+  },
+  {
+    "name": "a Spanish citation in words",
+    "text": "artículo treinta y ocho apartado cuatro",
+    "languages": ["es"],
+    "expected": "artículo\u00a038.4"
+  },
+  {
+    "name": "a Spanish subsection already joined",
+    "text": "artículo 6.2 letra a",
+    "languages": ["es"],
+    "expected": "artículo\u00a06.2.a)"
+  },
+  {
+    "name": "Spanish plurals joined",
+    "text": "los artículos 5 y 6, artículo 6 apartados 2 y 3",
+    "languages": ["es"],
+    "expected": "los artículos\u00a05 y 6, artículo\u00a06.2 y 3"
+  },
+  {
+    "name": "a Spanish article with its Latin suffix",
+    "text": "artículo 31 bis apartado 1",
+    "languages": ["es"],
+    "expected": "artículo\u00a031 bis.1"
+  },
+  {
+    "name": "Spanish prose stays",
+    "text": "Este artículo describe el apartado y la letra a del contrato.",
+    "languages": ["es"],
+    "expected": "Este artículo describe el apartado y la letra a del contrato."
+  },
+  {
+    "name": "a Polish citation in digits",
+    "text": "zgodnie z artykułem 5 ustęp 2 punkt 3 litera a",
+    "languages": ["pl"],
+    "expected": "zgodnie z art.\u00a05 ust.\u00a02 pkt\u00a03 lit.\u00a0a"
+  },
+  {
+    "name": "a Polish citation in words and cases",
+    "text": "w artykule sto dwudziestym trzecim ustępie drugim",
+    "languages": ["pl"],
+    "expected": "w art.\u00a0123 ust.\u00a02"
+  },
+  {
+    "name": "a Polish code numbers its paragraphs under an article",
+    "text": "artykuł 98 paragraf 1",
+    "languages": ["pl"],
+    "expected": "art.\u00a098 §\u00a01"
+  },
+  {
+    "name": "two Polish sections side by side stay two",
+    "text": "§ 5, § 7",
+    "languages": ["pl"],
+    "expected": "§\u00a05, §\u00a07"
+  },
+  {
+    "name": "a Polish regulation starts with its paragraph",
+    "text": "paragraf 1 punkt 3 litera b",
+    "languages": ["pl"],
+    "expected": "§\u00a01 pkt\u00a03 lit.\u00a0b"
+  },
+  {
+    "name": "Polish units joined",
+    "text": "artykuły 5 i 6 oraz punkty 2 i 3 umowy",
+    "languages": ["pl"],
+    "expected": "art.\u00a05 i 6 oraz punkty 2 i 3 umowy"
+  },
+  {
+    "name": "Polish prose stays",
+    "text": "Ten artykuł opisuje punkt drugi programu i ustęp o karach.",
+    "languages": ["pl"],
+    "expected": "Ten artykuł opisuje punkt drugi programu i ustęp o karach."
+  },
+  {
+    "name": "a Brazilian citation in digits",
+    "text": "do artigo 5, parágrafo 2, inciso 2, alínea a",
+    "languages": ["pt-BR"],
+    "expected": "do art.\u00a05º, §\u00a02º, inciso\u00a0II, alínea\u00a0“a”"
+  },
+  {
+    "name": "a Brazilian citation in words",
+    "text": "artigo vinte e um parágrafo primeiro inciso quatro",
+    "languages": ["pt-BR"],
+    "expected": "art.\u00a021, §\u00a01º, inciso\u00a0IV"
+  },
+  {
+    "name": "a Brazilian caput and sole paragraph",
+    "text": "artigo 84 caput inciso IV e artigo 12 parágrafo único",
+    "languages": ["pt-BR"],
+    "expected": "art.\u00a084, caput, inciso\u00a0IV e art.\u00a012, parágrafo\u00a0único"
+  },
+  {
+    "name": "Brazilian plurals joined",
+    "text": "artigos 51 e 52, artigo 9 parágrafos 2 e 3",
+    "languages": ["pt-BR"],
+    "expected": "arts.\u00a051 e 52, art.\u00a09º, §§\u00a02º e 3º"
+  },
+  {
+    "name": "Brazilian prose stays",
+    "text": "Este artigo descreve um parágrafo e o item da lista.",
+    "languages": ["pt-BR"],
+    "expected": "Este artigo descreve um parágrafo e o item da lista."
+  },
+  {
+    "name": "an Estonian citation in digits",
+    "text": "vastavalt paragrahvi 13 lõike 1 punktis 4",
+    "languages": ["et"],
+    "expected": "vastavalt §\u00a013 lõike\u00a01 punktis\u00a04"
+  },
+  {
+    "name": "an Estonian citation in words",
+    "text": "paragrahv kakskümmend üks lõige kaks",
+    "languages": ["et"],
+    "expected": "§\u00a021 lõige\u00a02"
+  },
+  {
+    "name": "an Estonian case ending stays on the sign",
+    "text": "paragrahvis 50 lõike 2 punkti a",
+    "languages": ["et"],
+    "expected": "§-s\u00a050 lõike\u00a02 punkti\u00a0a"
+  },
+  {
+    "name": "Estonian sections joined",
+    "text": "paragrahvid ja paragrahvi 5 ja 6",
+    "languages": ["et"],
+    "expected": "paragrahvid ja §\u00a05 ja 6"
+  },
+  {
+    "name": "Estonian prose stays",
+    "text": "See paragrahv sätestab korra ja punkt on selge.",
+    "languages": ["et"],
+    "expected": "See paragrahv sätestab korra ja punkt on selge."
+  },
+  {
+    "name": "a Hungarian citation in digits",
+    "text": "az 5. paragrafus 2. bekezdés a pontja",
+    "languages": ["hu"],
+    "expected": "az 5.\u00a0§ (2)\u00a0bekezdés a)\u00a0pontja"
+  },
+  {
+    "name": "a Hungarian citation in words",
+    "text": "ötödik paragrafus második bekezdés b pont",
+    "languages": ["hu"],
+    "expected": "5.\u00a0§ (2)\u00a0bekezdés b)\u00a0pont"
+  },
+  {
+    "name": "a Hungarian case ending follows the sign",
+    "text": "a huszonharmadik paragrafusának első bekezdésében",
+    "languages": ["hu"],
+    "expected": "a 23.\u00a0§-ának (1)\u00a0bekezdésében"
+  },
+  {
+    "name": "Hungarian subsections joined",
+    "text": "az 5. § (2) és (3) bekezdése",
+    "languages": ["hu"],
+    "expected": "az 5.\u00a0§ (2) és (3)\u00a0bekezdése"
+  },
+  {
+    "name": "a Hungarian section with a letter",
+    "text": "5/A. § 1. bekezdés",
+    "languages": ["hu"],
+    "expected": "5/A.\u00a0§ (1)\u00a0bekezdés"
+  },
+  {
+    "name": "Hungarian prose stays",
+    "text": "A törvény 5 paragrafusból áll, és 5 paragrafus új; a pont után szünet van.",
+    "languages": ["hu"],
+    "expected": "A törvény 5 paragrafusból áll, és 5 paragrafus új; a pont után szünet van."
+  },
+  {
+    "name": "a Lithuanian citation in digits",
+    "text": "5 straipsnio 2 dalies 3 punkto a papunktis",
+    "languages": ["lt"],
+    "expected": "5\u00a0straipsnio 2\u00a0dalies 3\u00a0punkto a\u00a0papunktis"
+  },
+  {
+    "name": "a Lithuanian citation in words",
+    "text": "dvidešimt pirmo straipsnio antroje dalyje",
+    "languages": ["lt"],
+    "expected": "21\u00a0straipsnio 2\u00a0dalyje"
+  },
+  {
+    "name": "Lithuanian subsections joined",
+    "text": "6 straipsnio 1 ir 2 dalys",
+    "languages": ["lt"],
+    "expected": "6\u00a0straipsnio 1 ir 2\u00a0dalys"
+  },
+  {
+    "name": "Lithuanian prose stays",
+    "text": "Šis straipsnis apibrėžia dvi dalis, o trys punktai ir 5 straipsniai liko.",
+    "languages": ["lt"],
+    "expected": "Šis straipsnis apibrėžia dvi dalis, o trys punktai ir 5 straipsniai liko."
+  },
+  {
+    "name": "a Latvian citation in digits",
+    "text": "113. panta pirmās daļas 1. punkta e apakšpunktā",
+    "languages": ["lv"],
+    "expected": "113.\u00a0panta pirmās daļas 1.\u00a0punkta \"e\"\u00a0apakšpunktā"
+  },
+  {
+    "name": "a Latvian citation in words",
+    "text": "divdesmit piektā panta otrajā daļā",
+    "languages": ["lv"],
+    "expected": "25.\u00a0panta otrajā daļā"
+  },
+  {
+    "name": "Latvian points joined",
+    "text": "5. panta 1. un 2. punkts",
+    "languages": ["lv"],
+    "expected": "5.\u00a0panta 1. un 2.\u00a0punkts"
+  },
+  {
+    "name": "Latvian prose stays",
+    "text": "Šis pants nosaka divas daļas un 5 punkti ir skaidri.",
+    "languages": ["lv"],
+    "expected": "Šis pants nosaka divas daļas un 5 punkti ir skaidri."
+  },
+  {
+    "name": "an Arabic citation in digits",
+    "text": "الفقرة أ من البند 2 من المادة 3",
+    "languages": ["ar"],
+    "expected": "الفقرة\u00a0(أ) من البند\u00a0(2) من المادة\u00a0(3)"
+  },
+  {
+    "name": "an Arabic citation in words",
+    "text": "وفقا للبند الثاني من المادة الثالثة والعشرين",
+    "languages": ["ar"],
+    "expected": "وفقا للبند\u00a0(2) من المادة\u00a0(23)"
+  },
+  {
+    "name": "Arabic articles joined",
+    "text": "المواد 5 و 6",
+    "languages": ["ar"],
+    "expected": "المواد\u00a0(5) و (6)"
+  },
+  {
+    "name": "Arabic-Indic digits stay",
+    "text": "المادة ٣",
+    "languages": ["ar"],
+    "expected": "المادة\u00a0(٣)"
+  },
+  {
+    "name": "an Arabic number over a hundred in words stays",
+    "text": "المادة الخامسة بعد المائة",
+    "languages": ["ar"],
+    "expected": "المادة الخامسة بعد المائة"
+  },
+  {
+    "name": "Arabic prose stays",
+    "text": "هذه المادة تنص على البند الأول",
+    "languages": ["ar"],
+    "expected": "هذه المادة تنص على البند الأول"
+  },
+  {
+    "name": "an Arabic comma keeps two citations apart",
+    "text": "المادة الخامسة عشرة، الفقرة ب من المادة 7",
+    "languages": ["ar"],
+    "expected": "المادة\u00a0(15)، الفقرة\u00a0(ب) من المادة\u00a0(7)"
+  },
+  {
+    "name": "a lone unit that is English prose stays for a German speaker too",
+    "text": "paragraph 2 says",
+    "languages": ["en", "de"],
+    "expected": "paragraph 2 says"
+  },
+  {
+    "name": "a longer German reading of the same word is written",
+    "text": "Paragraph 823 Absatz 1",
+    "languages": ["en", "de"],
+    "expected": "§\u00a0823 Absatz\u00a01"
+  },
+  {
+    "name": "the second half of a hyphenated unit is no unit",
+    "text": "sub-section 1 applies",
+    "languages": ["en"],
+    "expected": "sub-section 1 applies"
+  },
+  {
+    "name": "a full stop before another language's section sign ends the number",
+    "text": "viz bod 5. § 2 odstavec 1",
+    "languages": ["cs", "hu"],
+    "expected": "viz bod 5. §\u00a02 odst.\u00a01"
+  },
+  {
+    "name": "a number before another language's section sign stays apart",
+    "text": "z roku 2012 § 5 odstavec 1",
+    "languages": ["cs", "hu"],
+    "expected": "z roku 2012 §\u00a05 odst.\u00a01"
+  },
+  {
+    "name": "equal readings that differ stay as spoken",
+    "text": "article 1",
+    "languages": ["en", "fr"],
+    "expected": "article 1"
+  },
+  {
+    "name": "equal readings that agree are written",
+    "text": "article 5",
+    "languages": ["en", "fr"],
+    "expected": "article\u00a05"
+  },
+  {
+    "name": "the longer reading of two languages writes the citation",
+    "text": "article 1 paragraph 2, article 1 paragraphe 2",
+    "languages": ["en", "fr"],
+    "expected": "article\u00a01(2), article\u00a01er, paragraphe\u00a02"
+  },
+  {
+    "name": "a speaker's two languages in one dictation",
+    "text": "section 2 subsection 1 and paragraf 2 odstavec 1",
+    "languages": ["en", "cs"],
+    "expected": "section\u00a02(1) and §\u00a02 odst.\u00a01"
+  },
+  {
+    "name": "a count after an English unit is no citation, 1",
+    "text": "I read an article two weeks ago.",
+    "languages": ["en"],
+    "expected": "I read an article two weeks ago."
+  },
+  {
+    "name": "a count after an English unit is no citation, 2",
+    "text": "She cited the article three times, then article two or three pages long.",
+    "languages": ["en"],
+    "expected": "She cited the article three times, then article two or three pages long."
+  },
+  {
+    "name": "a count after an English unit is no citation, 3",
+    "text": "He paid for section five hundred dollars.",
+    "languages": ["en"],
+    "expected": "He paid for section five hundred dollars."
+  },
+  {
+    "name": "a count after a German unit is no citation, 1",
+    "text": "Ich habe den Artikel drei Mal gelesen.",
+    "languages": ["de"],
+    "expected": "Ich habe den Artikel drei Mal gelesen."
+  },
+  {
+    "name": "a count after a German unit is no citation, 2",
+    "text": "Er hat den Artikel zwei Wochen später gelesen.",
+    "languages": ["de"],
+    "expected": "Er hat den Artikel zwei Wochen später gelesen."
+  },
+  {
+    "name": "a count after a French unit is no citation, 1",
+    "text": "J'ai lu l'article trois fois.",
+    "languages": ["fr"],
+    "expected": "J'ai lu l'article trois fois."
+  },
+  {
+    "name": "a count after a French unit is no citation, 2",
+    "text": "Il a publié l'article deux ans après.",
+    "languages": ["fr"],
+    "expected": "Il a publié l'article deux ans après."
+  },
+  {
+    "name": "a count after a Spanish unit is no citation, 1",
+    "text": "el artículo dos veces citado",
+    "languages": ["es"],
+    "expected": "el artículo dos veces citado"
+  },
+  {
+    "name": "a count after a Spanish unit is no citation, 2",
+    "text": "Publicó el artículo tres días después.",
+    "languages": ["es"],
+    "expected": "Publicó el artículo tres días después."
+  },
+  {
+    "name": "a count after an Italian unit is no citation, 1",
+    "text": "Ho letto l'articolo due volte.",
+    "languages": ["it"],
+    "expected": "Ho letto l'articolo due volte."
+  },
+  {
+    "name": "a count after an Italian unit is no citation, 2",
+    "text": "Ha scritto l'articolo tre anni fa.",
+    "languages": ["it"],
+    "expected": "Ha scritto l'articolo tre anni fa."
+  },
+  {
+    "name": "a count after a Brazilian unit is no citation, 1",
+    "text": "publicou o artigo dois anos depois",
+    "languages": ["pt-BR"],
+    "expected": "publicou o artigo dois anos depois"
+  },
+  {
+    "name": "a count after a Brazilian unit is no citation, 2",
+    "text": "Li o artigo três vezes.",
+    "languages": ["pt-BR"],
+    "expected": "Li o artigo três vezes."
+  },
+  {
+    "name": "a count after a Czech unit is no citation, 1",
+    "text": "paragraf dva roky platil",
+    "languages": ["cs"],
+    "expected": "paragraf dva roky platil"
+  },
+  {
+    "name": "a count after a Czech unit is no citation, 2",
+    "text": "Četl jsem článek třikrát a ten článek dva a půl roku starý.",
+    "languages": ["cs"],
+    "expected": "Četl jsem článek třikrát a ten článek dva a půl roku starý."
+  },
+  {
+    "name": "a count after a Czech unit is no citation, 3",
+    "text": "Ten článek pět let nikdo nečetl.",
+    "languages": ["cs"],
+    "expected": "Ten článek pět let nikdo nečetl."
+  },
+  {
+    "name": "a count after a Slovak unit is no citation, 1",
+    "text": "článok dva roky platil",
+    "languages": ["sk"],
+    "expected": "článok dva roky platil"
+  },
+  {
+    "name": "a count after a Slovak unit is no citation, 2",
+    "text": "Napísal článok tri dni pred lehotou.",
+    "languages": ["sk"],
+    "expected": "Napísal článok tri dni pred lehotou."
+  },
+  {
+    "name": "a count after a Polish unit is no citation, 1",
+    "text": "kupiłem artykuł dwa dni temu",
+    "languages": ["pl"],
+    "expected": "kupiłem artykuł dwa dni temu"
+  },
+  {
+    "name": "a count after a Polish unit is no citation, 2",
+    "text": "napisał artykuł trzy lata temu",
+    "languages": ["pl"],
+    "expected": "napisał artykuł trzy lata temu"
+  },
+  {
+    "name": "a count after an Estonian unit is no citation, 1",
+    "text": "Ta luges paragrahvi kaks korda.",
+    "languages": ["et"],
+    "expected": "Ta luges paragrahvi kaks korda."
+  },
+  {
+    "name": "a count after an Estonian unit is no citation, 2",
+    "text": "Paragrahv kolm aastat kehtis.",
+    "languages": ["et"],
+    "expected": "Paragrahv kolm aastat kehtis."
+  },
+  {
+    "name": "a count after a Hungarian unit is no citation, 1",
+    "text": "Két cikk jelent meg három nap alatt.",
+    "languages": ["hu"],
+    "expected": "Két cikk jelent meg három nap alatt."
+  },
+  {
+    "name": "a count after a Hungarian unit is no citation, 2",
+    "text": "Öt paragrafus két évvel később változott.",
+    "languages": ["hu"],
+    "expected": "Öt paragrafus két évvel később változott."
+  },
+  {
+    "name": "a count after a Lithuanian unit is no citation, 1",
+    "text": "Du straipsniai parašyti prieš tris dienas.",
+    "languages": ["lt"],
+    "expected": "Du straipsniai parašyti prieš tris dienas."
+  },
+  {
+    "name": "a count after a Lithuanian unit is no citation, 2",
+    "text": "Straipsnis dvi dienas galiojo.",
+    "languages": ["lt"],
+    "expected": "Straipsnis dvi dienas galiojo."
+  },
+  {
+    "name": "a count after a Latvian unit is no citation, 1",
+    "text": "Divi panti mainīti pirms trim dienām.",
+    "languages": ["lv"],
+    "expected": "Divi panti mainīti pirms trim dienām."
+  },
+  {
+    "name": "a count after a Latvian unit is no citation, 2",
+    "text": "Pants divus gadus bija spēkā.",
+    "languages": ["lv"],
+    "expected": "Pants divus gadus bija spēkā."
+  },
+  {
+    "name": "a count after an Arabic unit is no citation, 1",
+    "text": "نشر المادة الأولى مرة أمس",
+    "languages": ["ar"],
+    "expected": "نشر المادة الأولى مرة أمس"
+  },
+  {
+    "name": "a count after an Arabic unit is no citation, 2",
+    "text": "قرأ المادة الثانية مرات كثيرة",
+    "languages": ["ar"],
+    "expected": "قرأ المادة الثانية مرات كثيرة"
+  },
+  {
+    "name": "a count in one of the speaker's languages is no citation in another",
+    "text": "paragraf dva roky platil",
+    "languages": ["cs", "pl"],
+    "expected": "paragraf dva roky platil"
+  },
+  {
+    "name": "an English number in words before another noun is a citation",
+    "text": "article five of the treaty",
+    "languages": ["en"],
+    "expected": "article\u00a05 of the treaty"
+  },
+  {
+    "name": "a Polish number in words before another noun is a citation",
+    "text": "artykuł piąty ustawy",
+    "languages": ["pl"],
+    "expected": "art.\u00a05 ustawy"
+  },
+  {
+    "name": "the parties a Czech article names are not its pages",
+    "text": "podle článku pět strany sjednávají",
+    "languages": ["cs"],
+    "expected": "podle čl.\u00a05 strany sjednávají"
+  },
+  {
+    "name": "a longer English citation counts nothing after it",
+    "text": "section two subsection three days",
+    "languages": ["en"],
+    "expected": "section\u00a02(3) days"
+  },
+  {
+    "name": "an English number in digits counts a noun too",
+    "text": "the article 2 weeks ago",
+    "languages": ["en"],
+    "expected": "the article 2 weeks ago"
+  },
+  {
+    "name": "a Polish number in digits counts a noun too",
+    "text": "artykuł 2 dni temu",
+    "languages": ["pl"],
+    "expected": "artykuł 2 dni temu"
+  },
+  {
+    "name": "an English number in digits before another noun is a citation",
+    "text": "article 5 of the treaty",
+    "languages": ["en"],
+    "expected": "article\u00a05 of the treaty"
+  },
+  {
+    "name": "a Czech fraction joined to the number counts its noun",
+    "text": "Ten paragraf dva a půl roku platil a článek 2 a půl dne čekal.",
+    "languages": ["cs"],
+    "expected": "Ten paragraf dva a půl roku platil a článek 2 a půl dne čekal."
+  },
+  {
+    "name": "an English fraction joined to the number counts its noun",
+    "text": "I read article two and a half weeks ago.",
+    "languages": ["en"],
+    "expected": "I read article two and a half weeks ago."
+  },
+  {
+    "name": "a Czech fraction with no joiner belongs to the next words",
+    "text": "paragraf dva půl roku platil",
+    "languages": ["cs"],
+    "expected": "§\u00a02 půl roku platil"
+  },
+  {
+    "name": "a number joined to a lower one counts its noun",
+    "text": "the article three or two weeks ago",
+    "languages": ["en"],
+    "expected": "the article three or two weeks ago"
+  },
+  {
+    "name": "a joiner before another noun ends the citation",
+    "text": "See article five and pages 10 to 12",
+    "languages": ["en"],
+    "expected": "See article\u00a05 and pages 10 to 12"
+  },
+  {
+    "name": "an Italian article before \"now\" is a citation",
+    "text": "l'articolo due ora vigente",
+    "languages": ["it"],
+    "expected": "l'articolo\u00a02 ora vigente"
+  },
+  {
+    "name": "Hungarian cardinals count their sections",
+    "text": "A szerződésből két paragrafus hiányzik, a bíróság három paragrafust törölt.",
+    "languages": ["hu"],
+    "expected": "A szerződésből két paragrafus hiányzik, a bíróság három paragrafust törölt."
+  },
+  {
+    "name": "Hungarian cardinals count sections and subsections",
+    "text": "két paragrafus három bekezdés és 2 paragrafus 3 bekezdés",
+    "languages": ["hu"],
+    "expected": "két paragrafus három bekezdés és 2 paragrafus 3 bekezdés"
+  },
+  {
+    "name": "a Hungarian ordinal after a cardinal is the section's",
+    "text": "két és második paragrafus",
+    "languages": ["hu"],
+    "expected": "két és 2.\u00a0§"
+  },
+  {
+    "name": "Lithuanian cardinals count articles and points",
+    "text": "Trys straipsniai trys punktai, 3 straipsniai, 3 punktai",
+    "languages": ["lt"],
+    "expected": "Trys straipsniai trys punktai, 3 straipsniai, 3 punktai"
+  },
+  {
+    "name": "one Lithuanian number before a plural counts it, two name each",
+    "text": "2 straipsnių 3 punktai; 2 ir 3 straipsnių 1 ir 2 dalys",
+    "languages": ["lt"],
+    "expected": "2 straipsnių 3 punktai; 2 ir 3\u00a0straipsnių 1 ir 2\u00a0dalys"
+  },
+  {
+    "name": "Latvian cardinals count articles and points",
+    "text": "Divi panti, trīs punkti, 2 panti, 3 punkti",
+    "languages": ["lv"],
+    "expected": "Divi panti, trīs punkti, 2 panti, 3 punkti"
+  },
+  {
+    "name": "Estonian numbers count sections and points",
+    "text": "kolm paragrahvi viis punkti",
+    "languages": ["et"],
+    "expected": "kolm paragrahvi viis punkti"
+  },
+  {
+    "name": "English numbers count sections and paragraphs",
+    "text": "Two sections three paragraphs, 2 sections 3 paragraphs and two sections three subsections two paragraphs",
+    "languages": ["en"],
+    "expected": "Two sections three paragraphs, 2 sections 3 paragraphs and two sections three subsections two paragraphs"
+  },
+  {
+    "name": "German numbers count sections and subsections",
+    "text": "zwei Paragrafen drei Absätze",
+    "languages": ["de"],
+    "expected": "zwei Paragrafen drei Absätze"
+  },
+  {
+    "name": "Polish numbers count articles and points",
+    "text": "dwa artykuły trzy punkty",
+    "languages": ["pl"],
+    "expected": "dwa artykuły trzy punkty"
+  },
+  {
+    "name": "French numbers count articles and paragraphs",
+    "text": "deux articles trois alinéas",
+    "languages": ["fr"],
+    "expected": "deux articles trois alinéas"
+  },
+  {
+    "name": "Spanish numbers count articles and subsections",
+    "text": "dos artículos tres apartados",
+    "languages": ["es"],
+    "expected": "dos artículos tres apartados"
+  },
+  {
+    "name": "Italian numbers count articles and paragraphs",
+    "text": "due articoli tre commi",
+    "languages": ["it"],
+    "expected": "due articoli tre commi"
+  },
+  {
+    "name": "Brazilian numbers count articles and items",
+    "text": "dois artigos três incisos",
+    "languages": ["pt-BR"],
+    "expected": "dois artigos três incisos"
+  },
+  {
+    "name": "Czech numbers count sections and subsections",
+    "text": "tři paragrafy dva odstavce",
+    "languages": ["cs"],
+    "expected": "tři paragrafy dva odstavce"
+  },
+  {
+    "name": "Slovak numbers count articles and subsections",
+    "text": "tri články dva odseky",
+    "languages": ["sk"],
+    "expected": "tri články dva odseky"
+  },
+  {
+    "name": "a count of English units in a row",
+    "text": "two articles three sections four paragraphs, two sections two people and 3 articles 2 weeks",
+    "languages": ["en"],
+    "expected": "two articles three sections four paragraphs, two sections two people and 3 articles 2 weeks"
+  },
+  {
+    "name": "a count of Czech and Polish units in a row",
+    "text": "dva články tři paragrafy čtyři odstavce; 3 paragrafy 2 věty; tři paragrafy 2 věty",
+    "languages": ["cs", "pl"],
+    "expected": "dva články tři paragrafy čtyři odstavce; 3 paragrafy 2 věty; tři paragrafy 2 věty"
+  },
+  {
+    "name": "a count of Polish units in a row",
+    "text": "dwa paragrafy trzy artykuły cztery punkty; 3 paragrafy 2 zdania",
+    "languages": ["pl"],
+    "expected": "dwa paragrafy trzy artykuły cztery punkty; 3 paragrafy 2 zdania"
+  },
+  {
+    "name": "a range of English numbers counts too",
+    "text": "2-3 articles 4 sections",
+    "languages": ["en"],
+    "expected": "2-3 articles 4 sections"
+  },
+  {
+    "name": "an English number before a unit counts it once the citation has ended",
+    "text": "Section 5 has two articles three pages long; article 5 two sections 3",
+    "languages": ["en"],
+    "expected": "Section\u00a05 has two articles three pages long; article\u00a05 two sections 3"
+  },
+  {
+    "name": "two English units side by side each keep their number",
+    "text": "article 5 section 2",
+    "languages": ["en"],
+    "expected": "article\u00a05 section\u00a02"
+  },
+  {
+    "name": "the end of a date or a time counts no Czech article",
+    "text": "dne 10. 3. 2012 článek 5; v 10:30 článek 5; dva tisíce dvanáct článek 5",
+    "languages": ["cs"],
+    "expected": "dne 10. 3. 2012 čl.\u00a05; v 10:30 čl.\u00a05; dva tisíce dvanáct čl.\u00a05"
+  },
+  {
+    "name": "a number that ends a Czech act's citation counts nothing",
+    "text": "č. 89/2012 Sb. § 2; č. 89/2012 Sb. paragraf 2",
+    "languages": ["cs"],
+    "expected": "č.\u00a089/2012 Sb. §\u00a02; č.\u00a089/2012 Sb. §\u00a02"
+  },
+  {
+    "name": "an act number not written leaves the Czech article a citation",
+    "text": "2016/679 článek 5; směrnice číslo 95 lomeno 46 článek 5; smlouva č. 3 článek 5",
+    "languages": ["cs"],
+    "expected": "2016/679 čl.\u00a05; směrnice číslo 95 lomeno 46 čl.\u00a05; smlouva č. 3 čl.\u00a05"
+  },
+  {
+    "name": "a number of a lower Czech unit does not count the article",
+    "text": "podle odstavce 2 článku 5; odstavce 2 a 3 článku 5; v tomto článku 2 odstavce 3",
+    "languages": ["cs"],
+    "expected": "podle odstavce 2 čl.\u00a05; odstavce 2 a 3 čl.\u00a05; v tomto článku 2 odstavce 3"
+  },
+  {
+    "name": "a number of a unit one language knows counts nothing in the other",
+    "text": "bodu 2 článku 5",
+    "languages": ["cs", "sk"],
+    "expected": "bodu 2 čl.\u00a05"
+  },
+  {
+    "name": "a Polish ordinal before a unit does not count it",
+    "text": "w zdaniu drugim artykułu 5",
+    "languages": ["pl"],
+    "expected": "w zdaniu drugim art.\u00a05"
+  },
+  {
+    "name": "a French ordinal before a unit does not count it",
+    "text": "chapitre premier article 5",
+    "languages": ["fr"],
+    "expected": "chapitre premier article\u00a05"
+  },
+  {
+    "name": "a Brazilian ordinal before a unit does not count it",
+    "text": "título segundo artigo 5",
+    "languages": ["pt-BR"],
+    "expected": "título segundo art.\u00a05º"
+  },
+  {
+    "name": "an Arabic ordinal before a unit does not count it",
+    "text": "الباب الثاني المادة 5",
+    "languages": ["ar"],
+    "expected": "الباب الثاني المادة\u00a0(5)"
+  },
+  {
+    "name": "the number of an English division does not count the unit after it",
+    "text": "title 17 section 107; title seventeen section one hundred seven; chapter three article five; on page 12 section 5 says; exhibit a section 2; rule one section two",
+    "languages": ["en"],
+    "expected": "title 17 section\u00a0107; title seventeen section\u00a0107; chapter three article\u00a05; on page 12 section\u00a05 says; exhibit a section\u00a02; rule one section\u00a02"
+  },
+  {
+    "name": "the number of a Czech division does not count the unit after it",
+    "text": "příloha 1 článek 2; kapitola tři článek pět; strana 12 paragraf 5; paragraf 5 věta 2 článek 3; směrnice 93/13 článek 5",
+    "languages": ["cs"],
+    "expected": "příloha 1 čl.\u00a02; kapitola tři čl.\u00a05; strana 12 §\u00a05; §\u00a05 věta 2 čl.\u00a03; směrnice 93/13 čl.\u00a05"
+  },
+  {
+    "name": "the number of a Slovak division does not count the unit after it",
+    "text": "príloha 1 článok 2; kapitola tri článok päť; podľa bodu 2 článku 5",
+    "languages": ["sk"],
+    "expected": "príloha 1 čl.\u00a02; kapitola tri čl.\u00a05; podľa bodu 2 čl.\u00a05"
+  },
+  {
+    "name": "the number of a German division does not count the unit after it",
+    "text": "Kapitel 3 Artikel 5; Anhang eins Artikel zwei; Seite 12 Paragraf 5",
+    "languages": ["de"],
+    "expected": "Kapitel 3 Artikel\u00a05; Anhang eins Artikel\u00a02; Seite 12 §\u00a05"
+  },
+  {
+    "name": "the number of a Polish division does not count the unit after it",
+    "text": "rozdział jeden artykuł dwa; załącznik nr 1 artykuł 2; zdanie 2 artykułu 5",
+    "languages": ["pl"],
+    "expected": "rozdział jeden art.\u00a02; załącznik nr 1 art.\u00a02; zdanie 2 art.\u00a05"
+  },
+  {
+    "name": "the number of a Spanish division does not count the unit after it",
+    "text": "anexo 1 artículo 2; capítulo tres artículo cinco",
+    "languages": ["es"],
+    "expected": "anexo 1 artículo\u00a02; capítulo tres artículo\u00a05"
+  },
+  {
+    "name": "the number of a French division does not count the unit after it",
+    "text": "annexe 1 article 2; chapitre un article deux",
+    "languages": ["fr"],
+    "expected": "annexe 1 article\u00a02; chapitre un article\u00a02"
+  },
+  {
+    "name": "the number of an Italian division does not count the unit after it",
+    "text": "allegato 1 articolo 2; capo tre articolo cinque",
+    "languages": ["it"],
+    "expected": "allegato 1 articolo\u00a02; capo tre articolo\u00a05"
+  },
+  {
+    "name": "the number of a Brazilian division does not count the unit after it",
+    "text": "anexo 1 artigo 2; capítulo um artigo dois",
+    "languages": ["pt-BR"],
+    "expected": "anexo 1 art.\u00a02º; capítulo um art.\u00a02º"
+  },
+  {
+    "name": "the number of an Estonian division does not count the unit after it",
+    "text": "lisas 1 paragrahv 2; peatükk kolm paragrahv viis",
+    "languages": ["et"],
+    "expected": "lisas 1 §\u00a02; peatükk kolm §\u00a05"
+  },
+  {
+    "name": "the number of an Arabic division does not count the unit after it",
+    "text": "الفصل 3 المادة 5; الصفحة 12 المادة الثانية",
+    "languages": ["ar"],
+    "expected": "الفصل 3 المادة\u00a0(5); الصفحة 12 المادة\u00a0(2)"
+  },
+  {
+    "name": "the number of a Hungarian division does not count the unit after it",
+    "text": "3. fejezet 5. cikk (2) bekezdés; 12. oldal 5. §",
+    "languages": ["hu"],
+    "expected": "3. fejezet 5.\u00a0cikk (2)\u00a0bekezdés; 12. oldal 5.\u00a0§"
+  },
+  {
+    "name": "the number of a Lithuanian division does not count the unit after it",
+    "text": "3 skyriaus 5 straipsnio 2 dalis",
+    "languages": ["lt"],
+    "expected": "3 skyriaus 5\u00a0straipsnio 2\u00a0dalis"
+  },
+  {
+    "name": "the number of a Latvian division does not count the unit after it",
+    "text": "3. nodaļas 5. panta pirmā daļa",
+    "languages": ["lv"],
+    "expected": "3. nodaļas 5.\u00a0panta pirmā daļa"
+  },
+  {
+    "name": "several English divisions own no number",
+    "text": "chapters three sections, chapters three sections 5 and two chapters 3 sections 4 people",
+    "languages": ["en"],
+    "expected": "chapters three sections, chapters three sections 5 and two chapters 3 sections 4 people"
+  },
+  {
+    "name": "counted Czech divisions own no number",
+    "text": "tři kapitoly dva paragrafu 5 a 3 stránky 2 článku 5; článek dva stránky dlouhý",
+    "languages": ["cs"],
+    "expected": "tři kapitoly dva paragrafu 5 a 3 stránky 2 článku 5; článek dva stránky dlouhý"
+  },
+  {
+    "name": "counted German divisions own no number",
+    "text": "drei Kapitel 2 Artikel 4 Anlagen",
+    "languages": ["de"],
+    "expected": "drei Kapitel 2 Artikel 4 Anlagen"
+  },
+  {
+    "name": "an English plural with one number after another number is counted",
+    "text": "book 2 sections 3 paragraphs; schedule 2 articles 3 sections",
+    "languages": ["en"],
+    "expected": "book 2 sections 3 paragraphs; schedule 2 articles 3 sections"
+  },
+  {
+    "name": "a Spanish plural with one number after another number is counted",
+    "text": "considerando dos artículos tres párrafos",
+    "languages": ["es"],
+    "expected": "considerando dos artículos tres párrafos"
+  },
+  {
+    "name": "a Brazilian plural with one number after another number is counted",
+    "text": "considerando dois artigos três parágrafos",
+    "languages": ["pt-BR"],
+    "expected": "considerando dois artigos três parágrafos"
+  },
+  {
+    "name": "a French plural with one number after another number is counted",
+    "text": "considérant deux articles trois paragraphes",
+    "languages": ["fr"],
+    "expected": "considérant deux articles trois paragraphes"
+  },
+  {
+    "name": "an Italian plural with one number after another number is counted",
+    "text": "considerando due articoli tre commi",
+    "languages": ["it"],
+    "expected": "considerando due articoli tre commi"
+  },
+  {
+    "name": "a Polish plural with one number after another number is counted",
+    "text": "zdaniem 2 artykuły 3 ustępy",
+    "languages": ["pl"],
+    "expected": "zdaniem 2 artykuły 3 ustępy"
+  },
+  {
+    "name": "a German plural with one number after another number is counted",
+    "text": "Anhang 2 Paragrafen 3 Absätze",
+    "languages": ["de"],
+    "expected": "Anhang 2 Paragrafen 3 Absätze"
+  },
+  {
+    "name": "an English plural after a division names several",
+    "text": "title 17 sections 107 and 108; chapter 2 articles 3 and 4; book 2 sections 3-5; title 17 section 107",
+    "languages": ["en"],
+    "expected": "title 17 sections\u00a0107 and 108; chapter 2 articles\u00a03 and 4; book 2 sections\u00a03-5; title 17 section\u00a0107"
+  },
+  {
+    "name": "an Estonian verb owns no number",
+    "text": "lisa 2 paragrahvi 3 lõiget; lisas 2 paragrahv 5",
+    "languages": ["et"],
+    "expected": "lisa 2 paragrahvi 3 lõiget; lisas 2 §\u00a05"
+  },
+  {
+    "name": "an English decimal or grouped number counts the unit after it",
+    "text": "2.5 articles 3 sections; 1,500 articles 2 sections; 1,500,000 articles 2 sections",
+    "languages": ["en"],
+    "expected": "2.5 articles 3 sections; 1,500 articles 2 sections; 1,500,000 articles 2 sections"
+  },
+  {
+    "name": "a number after a Portuguese number sign is the law's",
+    "text": "Lei nº 10.406 artigo 1; Lei n.º 10.406 artigo 1; Decreto-Lei Nº 2.848 artigo 121",
+    "languages": ["pt-BR"],
+    "expected": "Lei nº 10.406 art.\u00a01º; Lei n.º 10.406 art.\u00a01º; Decreto-Lei Nº 2.848 art.\u00a0121"
+  },
+  {
+    "name": "a number after a French number sign is the law's",
+    "text": "loi n° 78-17 article 6; loi nº 78-17 article 6; loi n° 12 article 6",
+    "languages": ["fr"],
+    "expected": "loi n° 78-17 article\u00a06; loi nº 78-17 article\u00a06; loi n° 12 article\u00a06"
+  },
+  {
+    "name": "a number after the numero character is a label",
+    "text": "Regulation № 44 article 5",
+    "languages": ["en"],
+    "expected": "Regulation № 44 article\u00a05"
+  },
+  {
+    "name": "a dotted number that is no amount is a regulation's",
+    "text": "29 CFR 1910.1200 section 3",
+    "languages": ["en"],
+    "expected": "29 CFR 1910.1200 section\u00a03"
+  },
+  {
+    "name": "a list is read by any of the speaker's languages",
+    "text": "chapter 2 articles 3 and 4; chapitre 2 articles 3 et 4; book 2 articles 3 sections",
+    "languages": ["en", "fr"],
+    "expected": "chapter 2 articles\u00a03 and 4; chapitre 2 articles\u00a03 et 4; book 2 articles 3 sections"
+  },
+  {
+    "name": "a Czech decimal or grouped number counts the unit after it",
+    "text": "2,5 článku 3 paragrafy",
+    "languages": ["cs"],
+    "expected": "2,5 článku 3 paragrafy"
+  },
+  {
+    "name": "a Czech or Polish decimal or grouped number counts the unit after it",
+    "text": "2,5 článku 3 paragrafy",
+    "languages": ["cs", "pl"],
+    "expected": "2,5 článku 3 paragrafy"
+  },
+  {
+    "name": "a German decimal or grouped number counts the unit after it",
+    "text": "1,5 Paragrafen 2 Absätze; 1.500 Artikel 2 Absätze",
+    "languages": ["de"],
+    "expected": "1,5 Paragrafen 2 Absätze; 1.500 Artikel 2 Absätze"
+  },
+  {
+    "name": "a Polish decimal or grouped number counts the unit after it",
+    "text": "2,5 artykułu 3 ustępy",
+    "languages": ["pl"],
+    "expected": "2,5 artykułu 3 ustępy"
+  },
+  {
+    "name": "a Czech date with its year counts nothing",
+    "text": "1.5.2024 článek 5; 1.5.2024 článku 3",
+    "languages": ["cs"],
+    "expected": "1.5.2024 čl.\u00a05; 1.5.2024 čl.\u00a03"
+  },
+  {
+    "name": "a Brazilian range takes the mark at both ends or neither",
+    "text": "artigo 1-3; artigos 8-12; artigo 1 a 3; artigo 5-A; art. 1º-3",
+    "languages": ["pt-BR"],
+    "expected": "art.\u00a01º-3º; art.\u00a08-12; arts.\u00a01º a 3º; art.\u00a05º-A; art.\u00a01º-3º"
+  },
+  {
+    "name": "a French range takes the mark at neither end",
+    "text": "article 1-3; articles 1 à 3",
+    "languages": ["fr"],
+    "expected": "article\u00a01-3; articles\u00a01er à 3"
+  },
+  {
+    "name": "a Lithuanian range before its units names them",
+    "text": "1-3 straipsnių pirma dalis",
+    "languages": ["lt"],
+    "expected": "1-3\u00a0straipsnių 1\u00a0dalis"
+  },
+  {
+    "name": "a Latvian range before its units names them",
+    "text": "1-3 panta pirmā daļa, 1.-3. panta 2. punkts",
+    "languages": ["lv"],
+    "expected": "1-3.\u00a0panta pirmā daļa, 1.-3.\u00a0panta 2.\u00a0punkts"
+  },
+  {
+    "name": "a Hungarian range before its units names them",
+    "text": "1-3 paragrafus, 1–3. paragrafus",
+    "languages": ["hu"],
+    "expected": "1-3.\u00a0§, 1–3.\u00a0§"
+  },
+  {
+    "name": "a year before a Czech section does not count it",
+    "text": "v roce 2012 paragraf 5 odstavec první",
+    "languages": ["cs"],
+    "expected": "v roce 2012 §\u00a05 odstavec první"
+  },
+  {
+    "name": "a Spanish ordinal after its unit leaves the article a citation",
+    "text": "artículo cinco párrafo segundo",
+    "languages": ["es"],
+    "expected": "artículo\u00a05 párrafo segundo"
+  },
+  {
+    "name": "a number that ends a citation is no determiner of the next",
+    "text": "artykuł jeden artykuł jeden",
+    "languages": ["pl"],
+    "expected": "art.\u00a01 art.\u00a01"
+  },
+  {
+    "name": "an Arabic number with its hamza written apart",
+    "text": "الفقرة الا\u0654ولى من المادة الثانية",
+    "languages": ["ar"],
+    "expected": "الفقرة\u00a0(1) من المادة\u00a0(2)"
+  },
+  {
+    "name": "an Arabic number with a vowel mark it is not spelled with stays",
+    "text": "المادة الأولى\u0670",
+    "languages": ["ar"],
+    "expected": "المادة الأولى\u0670"
+  },
+  {
+    "name": "a circled letter or a Roman numeral sign is no letter",
+    "text": "section 2 paragraph ⓐ and section 2 paragraph Ⅰ",
+    "languages": ["en"],
+    "expected": "section\u00a02 paragraph ⓐ and section\u00a02 paragraph Ⅰ"
+  },
+  {
+    "name": "a letter outside the basic plane runs on from a number",
+    "text": "section 2\ud835\udc1a and section 2 paragraph \ud835\udc1a",
+    "languages": ["en"],
+    "expected": "section 2\ud835\udc1a and section\u00a02(\ud835\udc1a)"
+  },
+  {
+    "name": "an accent after a number runs on from it",
+    "text": "section 2 subsection 1\u0345",
+    "languages": ["en"],
+    "expected": "section\u00a02 subsection 1\u0345"
+  },
+  {
+    "name": "a German sentence under a number",
+    "text": "Paragraf 1 Absatz 2 Nummer 1 Satz 2",
+    "languages": ["de"],
+    "expected": "§\u00a01 Absatz\u00a02 Nummer\u00a01 Satz\u00a02"
+  },
+  {
+    "name": "a German number under a sentence",
+    "text": "Paragraf 1 Absatz 2 Satz 1 Nummer 2 Buchstabe a",
+    "languages": ["de"],
+    "expected": "§\u00a01 Absatz\u00a02 Satz\u00a01 Nummer\u00a02 Buchstabe\u00a0a"
+  },
+  {
+    "name": "a German sentence under a letter",
+    "text": "Artikel 3 Nummer 2 Buchstabe b Satz 1",
+    "languages": ["de"],
+    "expected": "Artikel\u00a03 Nummer\u00a02 Buchstabe\u00a0b Satz\u00a01"
+  },
+  {
+    "name": "two German sentences side by side stay two",
+    "text": "Paragraf 1 Satz 1, Satz 2",
+    "languages": ["de"],
+    "expected": "§\u00a01 Satz\u00a01, Satz 2"
   }
 ]

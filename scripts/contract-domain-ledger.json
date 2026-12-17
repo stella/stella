@@ -4,20 +4,8 @@
     "reason": "Existing MENU_ITEM_ROLES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/chat/tool-approval-summary.ts::READER_ANNOTATION_EDIT_TOOL_NAMES::domain:[\"delete_reader_annotation\",\"update_reader_annotation\"]::1",
-    "reason": "Existing READER_ANNOTATION_EDIT_TOOL_NAMES domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/components/inspector/inspector-route-boundary.test.ts::SHARED_INSPECTOR_MODULE_DIRS::domain:[\"components/inspector\",\"features/chat\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/templates/registry-format-config.ts::REGISTRY_BASE_RETURN_FIELDS::domain:[\"company name\",\"legal form\",\"seat\",\"address\",\"registry number\",\"postal code\",\"country\"]::1",
-    "reason": "Existing REGISTRY_BASE_RETURN_FIELDS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/templates/template-field-manifest.ts::INPUT_TYPES::domain:[\"text\",\"number\",\"boolean\",\"date\",\"select\"]::1",
-    "reason": "Existing INPUT_TYPES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/features/case-law/citation-format.ts::INDIGOBOOK_MONTHS::domain:[\"Jan.\",\"Feb.\",\"Mar.\",\"Apr.\",\"May\",\"June\",\"July\",\"Aug.\",\"Sept.\",\"Oct.\",\"Nov.\",\"Dec.\"]::1",
@@ -26,10 +14,6 @@
   {
     "id": "apps/web/src/features/case-law/citation-format.ts::POLISH_GENITIVE_MONTHS::domain:[\"stycznia\",\"lutego\",\"marca\",\"kwietnia\",\"maja\",\"czerwca\",\"lipca\",\"sierpnia\",\"września\",\"października\",\"listopada\",\"grudnia\"]::1",
     "reason": "Existing POLISH_GENITIVE_MONTHS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/case-law/queries/citations.ts::CITATION_DIRECTIONS::domain:[\"incoming\",\"outgoing\"]::1",
-    "reason": "Existing CITATION_DIRECTIONS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/features/guides/guide-engine.ts::PRESERVED_TARGET_ATTRIBUTES::domain:[\"aria-controls\",\"aria-expanded\",\"aria-haspopup\"]::1",
@@ -44,16 +28,8 @@
     "reason": "Existing WEB_VITALS_CONTEXT_KEYS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/lib/consts.ts::MARKDOWN_EXTENSIONS::domain:[\".md\",\".markdown\"]::1",
-    "reason": "Existing MARKDOWN_EXTENSIONS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/lib/hotkeys.ts::SHORTCUT_CONTEXTS::domain:[\"global\",\"workspace\",\"pdf\"]::1",
     "reason": "Existing SHORTCUT_CONTEXTS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/prompts/types.ts::PROMPT_SCOPES::domain:[\"team\",\"private\"]::1",
-    "reason": "Existing PROMPT_SCOPES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/lib/timezones.ts::COMMON_TIMEZONES::domain:[\"Pacific/Midway\",\"Pacific/Honolulu\",\"America/Anchorage\",\"America/Los_Angeles\",\"America/Denver\",\"America/Chicago\",\"America/New_York\",\"America/Halifax\",\"America/Sao_Paulo\",\"Atlantic/South_Georgia\",\"Atlantic/Azores\",\"UTC\",\"Europe/London\",\"Europe/Paris\",\"Europe/Berlin\",\"Europe/Prague\",\"Europe/Bratislava\",\"Europe/Warsaw\",\"Europe/Budapest\",\"Europe/Vilnius\",\"Europe/Riga\",\"Europe/Tallinn\",\"Europe/Helsinki\",\"Europe/Bucharest\",\"Europe/Athens\",\"Europe/Istanbul\",\"Europe/Moscow\",\"Asia/Dubai\",\"Asia/Karachi\",\"Asia/Kolkata\",\"Asia/Dhaka\",\"Asia/Bangkok\",\"Asia/Shanghai\",\"Asia/Hong_Kong\",\"Asia/Singapore\",\"Asia/Tokyo\",\"Asia/Seoul\",\"Australia/Sydney\",\"Pacific/Auckland\"]::1",

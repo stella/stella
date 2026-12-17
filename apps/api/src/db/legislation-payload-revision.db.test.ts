@@ -702,9 +702,10 @@ describe("work changes", () => {
    * superuser, which bypasses row security even when forced, so the owner
    * here is a plain role that owns both tables.
    */
-  test("the owner can still append changes but cannot read them through row security", async () => {
+  test("the owner reads and consumes changes while appends require their own policy", async () => {
     const owner = "legislation_payload_revision_owner";
     let ownerReads: unknown[] = [];
+    let consumed: unknown[] = [];
     let recorded: unknown[] = [];
     let withoutAppendPolicy = "";
 
@@ -733,7 +734,11 @@ describe("work changes", () => {
           .update(legislationDocuments)
           .set(PAYLOAD_INPUT_CHANGES.content_hash)
           .where(eq(legislationDocuments.id, DOCUMENT_ID));
-        ownerReads = await tx.select().from(legislationWorkChanges);
+        const key = {
+          country: legislationWorkChanges.country,
+          eli: legislationWorkChanges.eli,
+        };
+        ownerReads = await tx.select(key).from(legislationWorkChanges);
         await tx.execute(sql`RESET ROLE`);
         recorded = await tx
           .select({
@@ -742,6 +747,12 @@ describe("work changes", () => {
           })
           .from(legislationWorkChanges);
 
+        await tx.execute(sql.raw(`SET LOCAL ROLE ${owner}`));
+        consumed = await tx
+          .delete(legislationWorkChanges)
+          .where(sql`true`)
+          .returning(key);
+        await tx.execute(sql`RESET ROLE`);
         withoutAppendPolicy = await rejectionMessage(
           tx.transaction(async (savepoint) => {
             await savepoint.execute(sql`
@@ -764,7 +775,8 @@ describe("work changes", () => {
       });
 
     expect(recorded).toEqual([BASE_KEY]);
-    expect(ownerReads).toEqual([]);
+    expect(ownerReads).toEqual([BASE_KEY]);
+    expect(consumed).toEqual([BASE_KEY]);
     expect(withoutAppendPolicy).toContain("row-level security");
   });
 });

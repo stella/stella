@@ -8,7 +8,7 @@ import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { entities, signals } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { canTriageSignals, signalListConditions } from "@/api/lib/signals/read";
+import { signalListConditions } from "@/api/lib/signals/read";
 import { dueAssignedTaskCondition } from "@/api/lib/tasks/assigned";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
 
@@ -53,7 +53,7 @@ const countInbox = createSafeRootHandler(
               signals,
               signalListConditions({
                 organizationId,
-                canTriage: canTriageSignals(memberRole),
+                memberRole,
                 view: SIGNAL_VIEW.OPEN,
                 now: new Date(),
               }),

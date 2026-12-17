@@ -483,6 +483,22 @@ const findSection = (
   return found;
 };
 
+/** Offsets in the original prose, before whitespace normalization. */
+export const sectionOffsetsWithProfile = (
+  text: string,
+  profile: ReadableProfile,
+) =>
+  compiledFor(profile).sections.flatMap(({ pattern }) =>
+    Array.from(
+      text.matchAll(
+        pattern.global
+          ? pattern
+          : new RegExp(pattern.source, `${pattern.flags}g`),
+      ),
+      (match) => match.index,
+    ),
+  );
+
 const compile = (profile: ReadableProfile): CompiledResolver => ({
   profile,
   sections: sectionPatterns(profile),

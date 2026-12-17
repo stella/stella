@@ -263,6 +263,11 @@
     "filter": {
       "mine": "Assigned to me"
     },
+    "lawChange": {
+      "affected": "Affects {count, plural, one {# passage} other {# passages}} in <bdi>{skillName}</bdi>",
+      "openSkill": "Open skill",
+      "transitional": "Transitional provisions"
+    },
     "origin": {
       "manual": "Colleague",
       "model": "AI",
@@ -272,6 +277,7 @@
     "scout": {
       "documentDeadlines": "Document deadlines",
       "documentReview": "Playbook review",
+      "lawChange": "Law change",
       "manualRequest": "Request",
       "workAttention": "Work monitoring"
     },

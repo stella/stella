@@ -766,7 +766,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       | { type: "replace"; path: string },
   ) => {
     if (!canEditContent) {
-      return;
+      return null;
     }
     if (file.size > SKILL_RESOURCE_UPLOAD_MAX_BYTES) {
       notifyUserProblem(
@@ -775,7 +775,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           maxSize: `${String(SKILL_RESOURCE_UPLOAD_MAX_BYTES / (1024 * 1024))} MB`,
         }),
       );
-      return;
+      return null;
     }
     let path: string;
     const binary = isBinaryUpload(file);
@@ -790,7 +790,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         !SKILL_RESOURCE_PATH_PATTERN.test(reserved.path)
       ) {
         notifyUserProblem("expected", tSkills("invalidPath"));
-        return;
+        return null;
       }
       path = reserved.path;
       if (binary || isKnownBinaryResourcePath(path)) {
@@ -814,7 +814,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         extensionOf(fileName) !== extensionOf(file.name))
     ) {
       mismatch();
-      return;
+      return null;
     }
     const read = await Result.tryPromise(async () =>
       new TextDecoder("utf-8", { fatal: true }).decode(
@@ -827,7 +827,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       read.value.startsWith("%PDF-")
     ) {
       mismatch();
-      return;
+      return null;
     }
     if (read.value.length > SKILL_PACKAGE_LIMITS.resourceMaxChars) {
       notifyUserProblem(
@@ -836,12 +836,12 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           limit: SKILL_PACKAGE_LIMITS.resourceMaxChars,
         }),
       );
-      return;
+      return null;
     }
     const payload = { path, content: read.value };
     if (target.type === "replace") {
       replaceResource.mutate(payload);
-      return;
+      return null;
     }
     return Result.tryPromise(async () => {
       await createResource.mutateAsync(payload);
@@ -860,7 +860,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           folder,
         });
         if (
-          result &&
+          result !== null &&
           Result.isError(result) &&
           isVersionConflict(result.error.cause)
         ) {

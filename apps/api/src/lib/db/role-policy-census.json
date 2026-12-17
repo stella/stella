@@ -211,6 +211,46 @@
   },
   {
     "schema": "public",
+    "table": "agent_skill_citations",
+    "policy": "agent_skill_citation_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM agent_skills s\n  WHERE ((s.id = agent_skill_citations.skill_id) AND ((s.organization_id)::text = (agent_skill_citations.organization_id)::text) AND ((((s.scope = 'team'::text) AND ((EXISTS ( SELECT 1\n           FROM member m\n          WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND (m.role = ANY (ARRAY['owner'::text, 'admin'::text]))))) OR ((s.bound_workspace_id IS NOT NULL) AND (s.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))))) OR ((s.scope = 'private'::text) AND (s.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((s.bound_client_id IS NULL) OR (EXISTS ( SELECT 1\n           FROM member m\n          WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND (m.role = ANY (ARRAY['owner'::text, 'admin'::text])))))))) AND (((s.bound_workspace_id IS NULL) OR\n        CASE\n            WHEN (s.bound_workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n            ELSE (s.bound_workspace_id IN ( SELECT aw.authorized_workspace_id\n               FROM stella_authorized_workspaces aw))\n        END) AND ((s.bound_client_id IS NULL) OR (EXISTS ( SELECT 1\n           FROM workspaces bound_matter\n          WHERE (((bound_matter.organization_id)::text = (s.organization_id)::text) AND (bound_matter.client_id = s.bound_client_id) AND\n                CASE\n                    WHEN (bound_matter.id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n                    ELSE (bound_matter.id IN ( SELECT aw.authorized_workspace_id\n                       FROM stella_authorized_workspaces aw))\n                END))))))))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "agent_skill_citations",
+    "policy": "agent_skill_citation_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM agent_skills s\n  WHERE ((s.id = agent_skill_citations.skill_id) AND ((s.organization_id)::text = (agent_skill_citations.organization_id)::text) AND ((((s.scope = 'team'::text) AND ((EXISTS ( SELECT 1\n           FROM member m\n          WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND (m.role = ANY (ARRAY['owner'::text, 'admin'::text]))))) OR ((s.bound_workspace_id IS NOT NULL) AND (s.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))))) OR ((s.scope = 'private'::text) AND (s.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((s.bound_client_id IS NULL) OR (EXISTS ( SELECT 1\n           FROM member m\n          WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND (m.role = ANY (ARRAY['owner'::text, 'admin'::text])))))))) AND (((s.bound_workspace_id IS NULL) OR\n        CASE\n            WHEN (s.bound_workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n            ELSE (s.bound_workspace_id IN ( SELECT aw.authorized_workspace_id\n               FROM stella_authorized_workspaces aw))\n        END) AND ((s.bound_client_id IS NULL) OR (EXISTS ( SELECT 1\n           FROM workspaces bound_matter\n          WHERE (((bound_matter.organization_id)::text = (s.organization_id)::text) AND (bound_matter.client_id = s.bound_client_id) AND\n                CASE\n                    WHEN (bound_matter.id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n                    ELSE (bound_matter.id IN ( SELECT aw.authorized_workspace_id\n                       FROM stella_authorized_workspaces aw))\n                END))))))))))"
+  },
+  {
+    "schema": "public",
+    "table": "agent_skill_citations",
+    "policy": "agent_skill_citation_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_citations'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_citations'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "agent_skill_citations",
+    "policy": "agent_skill_citation_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM agent_skills s\n  WHERE ((s.id = agent_skill_citations.skill_id) AND ((s.organization_id)::text = (agent_skill_citations.organization_id)::text) AND ((s.scope = 'team'::text) OR (s.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))) AND (((s.bound_workspace_id IS NULL) OR\n        CASE\n            WHEN (s.bound_workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n            ELSE (s.bound_workspace_id IN ( SELECT aw.authorized_workspace_id\n               FROM stella_authorized_workspaces aw))\n        END) AND ((s.bound_client_id IS NULL) OR (EXISTS ( SELECT 1\n           FROM workspaces bound_matter\n          WHERE (((bound_matter.organization_id)::text = (s.organization_id)::text) AND (bound_matter.client_id = s.bound_client_id) AND\n                CASE\n                    WHEN (bound_matter.id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n                    ELSE (bound_matter.id IN ( SELECT aw.authorized_workspace_id\n                       FROM stella_authorized_workspaces aw))\n                END)))))))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "agent_skill_comments",
     "policy": "agent_skill_comment_delete",
     "command": "DELETE",
@@ -10778,6 +10818,26 @@
     "permissive": "PERMISSIVE",
     "using": null,
     "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "legislation_work_changes",
+    "policy": "legislation_work_change_consume",
+    "command": "DELETE",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('legislation_work_changes'::regclass)::oid)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "legislation_work_changes",
+    "policy": "legislation_work_change_read",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('legislation_work_changes'::regclass)::oid)))",
+    "withCheck": null
   },
   {
     "schema": "public",

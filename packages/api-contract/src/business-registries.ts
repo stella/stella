@@ -16,6 +16,17 @@ export const BUSINESS_REGISTRY_SLUGS = [
   "vies",
 ] as const;
 
+/** Cross-registry fields accepted by the lookup template renderer. */
+export const REGISTRY_BASE_RETURN_FIELDS = [
+  "company name",
+  "legal form",
+  "seat",
+  "address",
+  "registry number",
+  "postal code",
+  "country",
+] as const;
+
 export type BusinessRegistrySlug = (typeof BUSINESS_REGISTRY_SLUGS)[number];
 
 /**

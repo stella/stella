@@ -25,23 +25,21 @@ export const UploadDocumentsFirstUseScreen = ({
   return (
     <EmptyScreen
       description={t("emptyDocuments.description")}
-      primaryAction={{
-        label: t("uploadDocuments"),
-        icon: UploadIcon,
-        disabled: isPending,
-        onClick: () =>
-          openFilePicker({
-            multiple: true,
-            onPick: (files) => {
-              createFileEntities({ files, parentId: null });
-            },
-          }),
-        ...guideAnchor(GUIDE_ANCHORS.documentsUpload),
-      }}
       secondaryAction={
         <SharepointFirstUseImportAction workspaceId={workspaceId} />
       }
-      title={t("emptyDocuments.title")}
+      label={t("emptyDocuments.title")}
+      icon={UploadIcon}
+      disabledReason={isPending ? t("files.uploading") : undefined}
+      onClick={() =>
+        openFilePicker({
+          multiple: true,
+          onPick: (files) => {
+            createFileEntities({ files, parentId: null });
+          },
+        })
+      }
+      {...guideAnchor(GUIDE_ANCHORS.documentsUpload)}
     />
   );
 };

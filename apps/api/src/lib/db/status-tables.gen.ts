@@ -334,6 +334,7 @@ export type StatusTable = keyof typeof WRITABLE_STATUS_COLUMNS;
 export const ENUM_COLUMNS = {
   account_audit_logs: ["event_type"],
   account_exports: ["kind"],
+  agent_skill_citations: ["kind"],
   agent_skills: ["invocation", "origin", "scope"],
   ai_execution_records: ["target"],
   ai_memories: ["kind", "scope", "source"],
