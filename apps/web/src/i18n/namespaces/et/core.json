@@ -627,6 +627,7 @@
       "sellerLogoUploadUnavailable": "Logo üleslaadimine aegus või fail ei jõudnud tervikuna kohale. Laadige logo uuesti üles.",
       "sharepointAccessDenied": "Microsoft keelas juurdepääsu sellele saidile, teegile või failile.",
       "sharepointAccessWarningUnconfirmed": "Kinnitage, kes saavad neid faile lugeda, ja proovige uuesti.",
+      "sharepointAccountRefused": "SharePoint ei aktsepteeri seda Microsofti kontot. Võtke ühendust oma Microsoft 365 administraatoriga.",
       "sharepointAlreadyLinked": "See dokument on juba seotud SharePointi või OneDrive'i failiga.",
       "sharepointConflictAwaitingPull": "SharePointi versioon pole veel selles dokumendis. Salvestage SharePointi uuesti, kui fail on suletud, või oodake järgmist uuendust.",
       "sharepointConflictNotComparable": "Võrrelda saab ainult Wordi dokumente (DOCX). Säilitage mõlemad versioonid või SharePointi versioon.",

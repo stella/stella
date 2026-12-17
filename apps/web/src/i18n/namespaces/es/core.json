@@ -627,6 +627,7 @@
       "sellerLogoUploadUnavailable": "La subida del logotipo caducó o no llegó completa. Vuelve a subir el logotipo.",
       "sharepointAccessDenied": "Microsoft denegó el acceso a este sitio, biblioteca o archivo.",
       "sharepointAccessWarningUnconfirmed": "Confirma quién podrá leer estos archivos y vuelve a intentarlo.",
+      "sharepointAccountRefused": "SharePoint no acepta esta cuenta de Microsoft. Consulta con tu administrador de Microsoft 365.",
       "sharepointAlreadyLinked": "Este documento ya está vinculado a un archivo de SharePoint o de OneDrive.",
       "sharepointConflictAwaitingPull": "La versión de SharePoint aún no está en este documento. Vuelve a guardar en SharePoint cuando el archivo esté cerrado o espera a la próxima actualización.",
       "sharepointConflictNotComparable": "Solo se pueden comparar documentos de Word (DOCX). Conserva ambas versiones o la versión de SharePoint.",

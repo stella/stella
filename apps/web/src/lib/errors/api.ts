@@ -392,6 +392,8 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointNotConnected",
   [SHAREPOINT_REFUSAL_CODE.reconnectRequired]:
     "errors.apiCodes.sharepointReconnectRequired",
+  [SHAREPOINT_REFUSAL_CODE.accountRefused]:
+    "errors.apiCodes.sharepointAccountRefused",
   [SHAREPOINT_REFUSAL_CODE.accessDenied]:
     "errors.apiCodes.sharepointAccessDenied",
   [SHAREPOINT_REFUSAL_CODE.notFound]: "errors.apiCodes.sharepointNotFound",

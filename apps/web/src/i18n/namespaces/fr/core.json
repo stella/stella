@@ -627,6 +627,7 @@
       "sellerLogoUploadUnavailable": "L’import du logo a expiré ou n’est pas arrivé complet. Importez à nouveau le logo.",
       "sharepointAccessDenied": "Microsoft a refusé l’accès à ce site, cette bibliothèque ou ce fichier.",
       "sharepointAccessWarningUnconfirmed": "Confirmez qui pourra lire ces fichiers, puis réessayez.",
+      "sharepointAccountRefused": "SharePoint n’accepte pas ce compte Microsoft. Contactez votre administrateur Microsoft 365.",
       "sharepointAlreadyLinked": "Ce document est déjà lié à un fichier SharePoint ou OneDrive.",
       "sharepointConflictAwaitingPull": "La version SharePoint n’est pas encore dans ce document. Enregistrez à nouveau dans SharePoint une fois le fichier fermé, ou attendez la prochaine mise à jour.",
       "sharepointConflictNotComparable": "Seuls les documents Word (DOCX) peuvent être comparés. Conservez les deux versions, ou la version SharePoint.",

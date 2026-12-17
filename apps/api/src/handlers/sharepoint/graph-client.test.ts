@@ -268,6 +268,96 @@ describe("Graph refusals", () => {
     });
   });
 
+  test("a 401 with a non-token Graph error code reports account refusal instead of reconnect", () => {
+    for (const graphErrorCode of [
+      "unauthenticated",
+      "accessDenied",
+      "generalException",
+    ]) {
+      expect(
+        pick(
+          graphRefusal({
+            status: 401,
+            retryAfter: null,
+            retryAfterMaxMs: REQUEST_MAX_MS,
+            cursorSent: false,
+            graphErrorCode,
+          }),
+        ),
+      ).toEqual({
+        status: 403,
+        code: SHAREPOINT_REFUSAL_CODE.accountRefused,
+      });
+    }
+    for (const graphErrorCode of [
+      "InvalidAuthenticationToken",
+      "ExpiredAuthenticationToken",
+      null,
+    ]) {
+      expect(
+        pick(
+          graphRefusal({
+            status: 401,
+            retryAfter: null,
+            retryAfterMaxMs: REQUEST_MAX_MS,
+            cursorSent: false,
+            graphErrorCode,
+          }),
+        ),
+      ).toEqual({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+      });
+    }
+  });
+
+  test("a Graph 401 with a non-token error body returns accountRefused and logs the Graph code", async () => {
+    const logger = installRecordingLogger();
+    try {
+      const result = await withTestFetch(
+        graphFetch(
+          () =>
+            Response.json(
+              {
+                error: {
+                  code: "accessDenied",
+                  message: "Access denied by location policy",
+                },
+              },
+              { status: 401 },
+            ),
+          [],
+        ),
+        async () =>
+          await listSharepointSites({
+            accessToken,
+            search: null,
+            cursor: null,
+          }),
+      );
+      expect(Result.isError(result)).toBe(true);
+      if (Result.isError(result)) {
+        expect(pick(result.error)).toEqual({
+          status: 403,
+          code: SHAREPOINT_REFUSAL_CODE.accountRefused,
+        });
+      }
+      expect(logger.records).toContainEqual(
+        expect.objectContaining({
+          severityText: "WARN",
+          message: "sharepoint.graph_unauthorized",
+          attributes: expect.objectContaining({
+            status: 401,
+            graphErrorCode: "accessDenied",
+            refusal: SHAREPOINT_REFUSAL_CODE.accountRefused,
+          }),
+        }),
+      );
+    } finally {
+      logger.restore();
+    }
+  });
+
   test("throttling carries Graph's Retry-After as retry advice", () => {
     const throttled = graphRefusal({
       status: 429,
