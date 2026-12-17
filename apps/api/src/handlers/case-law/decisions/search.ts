@@ -2210,7 +2210,7 @@ const partitionProvisionRecords = async <
   Row extends { provisionOutcome: ProvisionLinkReadOutcome | null },
 >(
   tx: CaseLawPublicReadTransaction,
-  { body }: DecisionRowsQueryOptions,
+  { body }: { body: CaseLawSearchRowFilterBody },
   records: readonly ProvisionRecord<Row>[],
 ) => {
   const continuations = records.flatMap(({ id, row }) =>
@@ -2369,7 +2369,7 @@ type CandidateDecisionRow = Awaited<
 >["rows"][number];
 
 type ServableCandidateRevisionsOptions = {
-  body: CaseLawNonProvisionRowFilterBody;
+  body: CaseLawSearchRowFilterBody;
   /** Which courts read a stated instance (`scopedDecisionInstanceSql`). */
   courtWeights: CourtWeightMap;
   generation: string;
@@ -2379,9 +2379,12 @@ type ServableCandidateRevisionsOptions = {
 /**
  * Which candidates of a generation that stores the ranking signals the page
  * read would serve, and the copy it would serve each from: the page read's own
- * admission (`caseLawNonProvisionRowFilters` under `indexed`) and its applied
- * revision, and nothing else. The blend reads its signals off the hits of that
- * copy, so this is the database half of every indexed ranking.
+ * admission (`caseLawNonProvisionRowFilters` under `indexed`), its applied
+ * revision and, under a provision filter, the bounded probe of the
+ * decision's links ({@link provisionLinkReadOutcomeSql}), which only
+ * {@link servableCandidateRevisionsQuery} turns into membership. The blend
+ * reads its signals off the hits of that copy, so this is the database half
+ * of every indexed ranking.
  *
  * Keyed and bounded: one statement per scan round for the ids that round
  * reached first, each id probing the published decision, its source and its
@@ -2415,6 +2418,10 @@ export const servableCandidateRevisionsStatement = (
         caseLawCorpusAppliedRevision(generation).as("applied_revision"),
       appliedGeneration:
         caseLawCorpusServingGeneration(generation).as("applied_generation"),
+      provisionOutcome:
+        sql<ProvisionLinkReadOutcome | null>`${provisionOutcomeForRow(body, undefined)}`.as(
+          "provision_outcome",
+        ),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -2424,7 +2431,11 @@ export const servableCandidateRevisionsStatement = (
     .where(
       and(
         inArray(publishedCaseLawDecisions.id, [...ids]),
-        ...caseLawNonProvisionRowFilters(body, generation, "indexed"),
+        ...caseLawNonProvisionRowFilters(
+          withoutProvision(body),
+          generation,
+          "indexed",
+        ),
       ),
     )
     .limit(ids.length)
@@ -2436,12 +2447,16 @@ export const servableCandidateRevisionsStatement = (
     .limit(ids.length);
 };
 
-const servableCandidateRevisionsQuery = async (
+export const servableCandidateRevisionsQuery = async (
   tx: CaseLawPublicReadTransaction,
   options: ServableCandidateRevisionsOptions,
 ) => {
   const records = await servableCandidateRevisionsStatement(tx, options);
-  return partitionReturnedCorpusRecords<ServableCaseLawCopy>(
+  // A copy stands only where the decision also cites a requested provision:
+  // the probe's outcome, continued past its row budget in one statement.
+  return await partitionProvisionRecords(
+    tx,
+    options,
     records.map(({ id, row }) => {
       const appliedRevision = row?.appliedRevision ?? null;
       return {
@@ -2454,6 +2469,7 @@ const servableCandidateRevisionsQuery = async (
                 appliedRevision,
                 appliedGeneration: row.appliedGeneration,
                 instance: row.instance,
+                provisionOutcome: row.provisionOutcome,
               },
       };
     }),
@@ -2483,8 +2499,8 @@ export type ReadServableCaseLawCopies =
  * filter added there does not compile until it is named here.
  */
 type ServableCopyScopeFilters = {
-  [Field in Exclude<keyof CaseLawNonProvisionRowFilterBody, "provision">]-?:
-    CaseLawNonProvisionRowFilterBody[Field] | undefined;
+  [Field in keyof CaseLawSearchRowFilterBody]-?:
+    CaseLawSearchRowFilterBody[Field] | undefined;
 };
 
 /**
@@ -2494,11 +2510,12 @@ type ServableCopyScopeFilters = {
  * instance read under the old set.
  */
 const servableCopyScope = (
-  body: CaseLawNonProvisionRowFilterBody,
+  body: CaseLawSearchRowFilterBody,
   generation: string,
   courtWeights: CourtWeightMap,
 ): string => {
   const filters: ServableCopyScopeFilters = {
+    provision: body.provision,
     country: body.country,
     court: body.court,
     courts: body.courts,
@@ -2528,7 +2545,7 @@ type AppliedCorpusProjections = (
 
 type IndexedCandidateRowsOptions = {
   appliedProjections: AppliedCorpusProjections;
-  body: CaseLawNonProvisionRowFilterBody;
+  body: CaseLawSearchRowFilterBody;
   caseLawDb: CaseLawPublicReadDb;
   candidates: readonly { id: string }[];
   courtWeights: CourtWeightMap;
@@ -3129,7 +3146,7 @@ const rehydrateAdmitting = async (
     const readRows = async (rowCandidates: readonly { id: string }[]) => {
       await readIndexedCandidateRows({
         appliedProjections: indexed.appliedProjections,
-        body: withoutProvision(body),
+        body,
         caseLawDb,
         candidates: rowCandidates,
         courtWeights,
@@ -4110,15 +4127,13 @@ export const settledTermDecisionCounts = (
  * of the copies PostgreSQL serves, so the candidates cost one keyed read of
  * which copy that is instead of the wide row read; the page is read as
  * always. A filter the engine cannot apply (a provision, a category, a legal
- * sentence) and a read spanning another generation's indexes keep the wide
- * read, which decides them per row.
+ * sentence) is decided per row by that keyed read, so only a read spanning
+ * another generation's indexes keeps the wide read.
  */
 const caseLawIndexRanking = ({
-  body,
   generation,
   indexId,
 }: {
-  body: SearchDecisionsBody;
   generation: string;
   indexId: string;
 }): {
@@ -4128,13 +4143,7 @@ const caseLawIndexRanking = ({
   const fromIndex =
     corpusIndexRankingSignals(
       requireCorpusIndexManifest("case_law", generation),
-    ) !== null &&
-    body.provision === undefined &&
-    body.category === undefined &&
-    body.hasLegalSentence === undefined &&
-    body.docketRegisters === undefined &&
-    body.senate === undefined &&
-    !indexId.includes(",");
+    ) !== null && !indexId.includes(",");
   return {
     scanFields: fromIndex ? CASE_LAW_RANKING_SCAN_FIELDS : undefined,
     fromIndex,
@@ -4581,7 +4590,7 @@ export const searchCorpusIndexDecisions = async (
   });
   const excerptTokens = tokenizeCorpusFreeText(body.query);
   const projected = legalSearchReads(body.projection);
-  const indexRanking = caseLawIndexRanking({ body, generation, indexId });
+  const indexRanking = caseLawIndexRanking({ generation, indexId });
   const scopeOf = (scoped: SearchDecisionsBody): string =>
     caseLawCorpusFilterClauses(
       caseLawCorpusFiltersOf({ body: scoped, contract, jurisdictionClause }),
