@@ -5,50 +5,64 @@ import fc from "fast-check";
 import {
   type DecisionSearchMatch,
   orderCaseLawHits,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
-import { mergeCaseLawSearchHits } from "./stella-tools-case-law-helpers";
+import {
+  mergeCaseLawSearchHits,
+  mergedCaseLawPageEnd,
+  resolveCaseLawSearchCursors,
+} from "./stella-tools-case-law-helpers";
 
 type Hit = Parameters<typeof mergeCaseLawSearchHits>[0][number][number];
 
+type Version = { id: string; language: string };
+
 /**
- * The judgments the pages show: one in three language versions, one in two,
- * and two with a single version each.
+ * The versions sharing one language-group key, as the alternates read names
+ * them: one per language (the smallest id), and none for a group with fewer
+ * than two languages. Two decisions in one language under one key are two
+ * judgments, and the list names only one of them.
  */
-const JUDGMENTS = {
-  a: ["a-cs", "a-en", "a-de"],
-  b: ["b-cs", "b-sk"],
-  c: ["c"],
-  d: ["d"],
-} as const satisfies Record<string, readonly string[]>;
-
-const versionsOf = (decisionId: string) =>
-  Object.entries(JUDGMENTS).find(([, versions]) =>
-    versions.some((id) => id === decisionId),
-  ) ?? panic(`No judgment has the version ${decisionId}`);
-
-const judgmentOf = (decisionId: string): string => versionsOf(decisionId)[0];
-
-/** A version's alternates, as the page reads them: none for a lone version. */
-const alternatesOf = (decisionId: string): Hit["languageAlternates"] => {
-  const [, versions] = versionsOf(decisionId);
-  return versions.length < 2
+const alternatesOf = (
+  versions: readonly Version[],
+): Hit["languageAlternates"] => {
+  const named = [...Map.groupBy(versions, ({ language }) => language)].map(
+    ([, same]) =>
+      same.toSorted((left, right) => (left.id < right.id ? -1 : 1))[0] ??
+      panic("A language has a version"),
+  );
+  return named.length < 2
     ? []
-    : versions.map((id) => ({
+    : named.map(({ id, language }) => ({
         caseNumber: `case ${id}`,
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "CZE",
         court: "Nejvyšší soud",
         decisionDate: "2024-02-01",
         id,
-        language: id.split("-").at(1) ?? "cs",
+        language,
         slug: `slug-${id}`,
       }));
 };
 
-const hitOf = (decisionId: string, match: DecisionSearchMatch): Hit => ({
+type HitOfOptions = {
+  version: Version;
+  group: readonly Version[];
+  match: DecisionSearchMatch;
+};
+
+const hitOf = ({
+  version: { id: decisionId, language },
+  group,
+  match,
+}: HitOfOptions): Hit => ({
   caseNumber: `case ${decisionId}`,
   caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   citationAuthority: 1,
@@ -73,8 +87,8 @@ const hitOf = (decisionId: string, match: DecisionSearchMatch): Hit => ({
       value: `case ${decisionId}`,
     },
   ],
-  language: "cs",
-  languageAlternates: alternatesOf(decisionId),
+  language,
+  languageAlternates: alternatesOf(group),
   headnote: { type: "absent", reason: "not_published" },
   keywords: null,
   textAvailability: "available",
@@ -86,83 +100,169 @@ const hitOf = (decisionId: string, match: DecisionSearchMatch): Hit => ({
   sourceUrl: "https://example.test/decision",
 });
 
-const VERSIONS = Object.values(JUDGMENTS).flat();
+/**
+ * Decisions under a few language-group keys. A key may hold two decisions in
+ * one language beside another language's, as one docket key can: those are
+ * distinct judgments, not versions of one.
+ */
+const corpus = fc
+  .array(
+    fc.array(fc.constantFrom("cs", "sk", "en"), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+    { minLength: 1, maxLength: 4 },
+  )
+  .map((groups) =>
+    groups.map((languages, group) =>
+      languages.map((language, index) => ({
+        id: `g${group}-${index}-${language}`,
+        language,
+      })),
+    ),
+  );
 
 /**
- * One page per phrasing, as each phrasing's search returns it: one version of
- * a judgment at most, full matches first. Phrasings share judgments, may show
- * another version of one, and one may return as a partial match a judgment
- * another returns as a full one.
+ * The judgment a decision on the pages is, by the corpus: a key whose
+ * decisions the pages show are each named among its versions is one
+ * judgment; under any other key each decision is its own.
  */
-const phrasingPages = fc.array(
-  fc
-    .uniqueArray(
-      fc.record({
-        decisionId: fc.constantFrom(...VERSIONS),
-        match: fc.constantFrom<DecisionSearchMatch>("all_terms", "some_terms"),
-      }),
-      {
-        selector: ({ decisionId }) => judgmentOf(decisionId),
-        maxLength: VERSIONS.length,
-      },
-    )
-    .map((hits) =>
-      orderCaseLawHits(hits).map(({ decisionId, match }) =>
-        hitOf(decisionId, match),
+const judgmentsOf = (
+  groups: readonly (readonly Version[])[],
+  shown: ReadonlySet<string>,
+) => {
+  const judgmentByDecision = new Map<string, string>();
+  for (const [index, group] of groups.entries()) {
+    const named = new Set(alternatesOf(group).map(({ id }) => id));
+    const oneJudgment = group.every(
+      ({ id }) => named.has(id) || !shown.has(id),
+    );
+    for (const { id } of group) {
+      judgmentByDecision.set(
+        id,
+        named.size > 0 && oneJudgment ? `group-${index}` : id,
+      );
+    }
+  }
+  return (decisionId: string) =>
+    judgmentByDecision.get(decisionId) ??
+    panic(`No decision ${decisionId} in the corpus`);
+};
+
+/**
+ * One page per phrasing, as each phrasing's search returns it: one decision
+ * per language-group key at most, full matches first. Phrasings share
+ * judgments, may show another version or another decision of one key, and
+ * one may return as a partial match a decision another returns as a full one.
+ */
+const phrasingPagesOver = (groups: readonly (readonly Version[])[]) =>
+  fc.array(
+    fc
+      .uniqueArray(
+        fc.record({
+          group: fc.nat({ max: groups.length - 1 }),
+          pick: fc.nat(),
+          match: fc.constantFrom<DecisionSearchMatch>(
+            "all_terms",
+            "some_terms",
+          ),
+        }),
+        { selector: ({ group }) => group, maxLength: groups.length },
+      )
+      .map((picks) =>
+        orderCaseLawHits(picks).map(({ group: index, pick, match }) => {
+          const group = groups[index] ?? panic("A pick names a group");
+          const version =
+            group[pick % group.length] ?? panic("A group has a version");
+          return hitOf({ version, group, match });
+        }),
       ),
-    ),
-  { minLength: 1, maxLength: 5 },
-);
+    { minLength: 1, maxLength: 5 },
+  );
 
 describe("merging the pages of several phrasings", () => {
-  test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first", () => {
+  test("shows each judgment once, in any version, as a full match if any phrasing found it one, full matches first, and never folds two decisions of one language", () => {
     assertProperty(
       "merged case-law phrasings keep full matches first and each judgment once",
-      fc.property(phrasingPages, (pages) => {
-        const merged = mergeCaseLawSearchHits(pages);
-        const judgments = merged.map(({ hit }) => judgmentOf(hit.decisionId));
+      fc.property(
+        corpus.chain((groups) =>
+          fc.tuple(fc.constant(groups), phrasingPagesOver(groups)),
+        ),
+        ([groups, pages]) => {
+          const merged = mergeCaseLawSearchHits(pages);
+          const shown = new Set(
+            pages.flatMap((page) => page.map(({ decisionId }) => decisionId)),
+          );
+          const judgmentOf = judgmentsOf(groups, shown);
+          const judgments = merged.map(({ hit }) => judgmentOf(hit.decisionId));
 
-        expect(new Set(judgments).size).toBe(judgments.length);
-        expect(new Set(judgments)).toEqual(
-          new Set(
-            pages.flatMap((page) =>
-              page.map((hit) => judgmentOf(hit.decisionId)),
-            ),
-          ),
-        );
-        const firstPartial = merged.findIndex(
-          ({ match }) => match === "some_terms",
-        );
-        expect(
-          merged
-            .slice(firstPartial === -1 ? merged.length : firstPartial)
-            .every(({ match }) => match === "some_terms"),
-        ).toBe(true);
-        for (const entry of merged) {
-          const judgment = judgmentOf(entry.hit.decisionId);
-          const ofJudgment = (hit: Hit) =>
-            judgmentOf(hit.decisionId) === judgment;
-          const returnedBy = pages.flatMap((page, index) =>
-            page.some(ofJudgment) ? [index] : [],
+          expect(new Set(judgments).size).toBe(judgments.length);
+          expect(new Set(judgments)).toEqual(
+            new Set([...shown].map(judgmentOf)),
           );
-          expect(entry.matchedQueries).toEqual(returnedBy);
-          expect(entry.match).toBe(
-            pages.some((page) =>
-              page.some((hit) => ofJudgment(hit) && hit.match === "all_terms"),
-            )
-              ? "all_terms"
-              : "some_terms",
+          // Two decisions in one language are never one entry, whatever
+          // versions their key names.
+          const languageOf = new Map(
+            pages.flat().map((hit) => [hit.decisionId, hit.language]),
           );
-          expect(entry.hit.match).toBe(entry.match);
-        }
-      }),
+          for (const entry of merged) {
+            const folded = [...shown].filter(
+              (id) => judgmentOf(id) === judgmentOf(entry.hit.decisionId),
+            );
+            const languages = folded.map((id) => languageOf.get(id));
+            expect(new Set(languages).size).toBe(folded.length);
+          }
+          const firstPartial = merged.findIndex(
+            ({ match }) => match === "some_terms",
+          );
+          expect(
+            merged
+              .slice(firstPartial === -1 ? merged.length : firstPartial)
+              .every(({ match }) => match === "some_terms"),
+          ).toBe(true);
+          for (const entry of merged) {
+            const judgment = judgmentOf(entry.hit.decisionId);
+            const ofJudgment = (hit: Hit) =>
+              judgmentOf(hit.decisionId) === judgment;
+            const returnedBy = pages.flatMap((page, index) =>
+              page.some(ofJudgment) ? [index] : [],
+            );
+            expect(entry.matchedQueries).toEqual(returnedBy);
+            expect(entry.match).toBe(
+              pages.some((page) =>
+                page.some(
+                  (hit) => ofJudgment(hit) && hit.match === "all_terms",
+                ),
+              )
+                ? "all_terms"
+                : "some_terms",
+            );
+            expect(entry.hit.match).toBe(entry.match);
+          }
+        },
+      ),
     );
   });
 
   test("a judgment one phrasing found partial and another full, in another version, leads as the full match", () => {
+    const b = [
+      { id: "b-cs", language: "cs" },
+      { id: "b-sk", language: "sk" },
+    ];
+    const lone = (id: string) => ({ id, language: "cs" });
     const merged = mergeCaseLawSearchHits([
-      [hitOf("c", "all_terms"), hitOf("b-cs", "some_terms")],
-      [hitOf("b-sk", "all_terms"), hitOf("d", "some_terms")],
+      [
+        hitOf({ version: lone("c"), group: [lone("c")], match: "all_terms" }),
+        hitOf({
+          version: b[0] ?? panic("b-cs"),
+          group: b,
+          match: "some_terms",
+        }),
+      ],
+      [
+        hitOf({ version: b[1] ?? panic("b-sk"), group: b, match: "all_terms" }),
+        hitOf({ version: lone("d"), group: [lone("d")], match: "some_terms" }),
+      ],
     ]);
 
     expect(
@@ -178,5 +278,184 @@ describe("merging the pages of several phrasings", () => {
       ["c", "all_terms", [0]],
       ["d", "some_terms", [1]],
     ]);
+  });
+});
+
+type PhrasingOutcome = Parameters<
+  typeof mergedCaseLawPageEnd
+>[0]["pages"][number];
+
+/** Every outcome a phrasing's page may report. */
+const PAGE_OUTCOMES = [
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+] as const;
+
+/** Every way a phrasing the cursor carries as ended may have ended. */
+const PHRASING_ENDS = [
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+] as const;
+
+const engineCursor = fc.nat().map((n) => `engine-${n}`);
+
+/** Any outcome of a phrasing, with any cursor beside any page outcome. */
+const phrasingOutcome = fc.oneof(
+  fc
+    .constantFrom(...PHRASING_ENDS)
+    .map((end): PhrasingOutcome => ({ type: "exhausted", end })),
+  fc
+    .record({
+      nextCursor: fc.option(engineCursor, { nil: null }),
+      paginationOutcome: fc.constantFrom(...PAGE_OUTCOMES),
+    })
+    .map((page): PhrasingOutcome => ({ type: "page", page })),
+  fc
+    .option(engineCursor, { nil: undefined })
+    .map((subCursor): PhrasingOutcome => ({ type: "timed_out", subCursor })),
+);
+
+/** Where the next call resumes a phrasing: its cursor, or how it ended. */
+const resumedFrom = (outcome: PhrasingOutcome) => {
+  switch (outcome.type) {
+    case "exhausted":
+      return outcome.end;
+    case "timed_out":
+      return outcome.subCursor;
+    case "page": {
+      const { nextCursor, paginationOutcome } = outcome.page;
+      if (paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type) {
+        return nextCursor ?? paginationOutcome;
+      }
+      // Unread partial matches run the first page again.
+      return paginationOutcome.reason ===
+        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason
+        ? undefined
+        : (nextCursor ?? paginationOutcome);
+    }
+    default:
+      outcome satisfies never;
+      return panic("Unhandled phrasing outcome");
+  }
+};
+
+describe("the end of a merged page, over every phrasing outcome", () => {
+  test("is total, resumes each phrasing where it stopped, and keeps a stopped phrasing's stop on every later page", () => {
+    assertProperty(
+      "merged case-law page end is total over phrasing outcomes and cursors",
+      fc.property(
+        fc.array(phrasingOutcome, { minLength: 1, maxLength: 4 }),
+        fc.nat({ max: 5 }),
+        (pages, hitCount) => {
+          const [first] = pages;
+          const single =
+            pages.length === 1 && first?.type === "page"
+              ? first.page
+              : undefined;
+          const end = mergedCaseLawPageEnd({ pages, single, hitCount });
+
+          // Complete only when every phrasing read all it would.
+          if (end.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type) {
+            expect(
+              pages.every(
+                (outcome) =>
+                  outcome.type !== "timed_out" &&
+                  (outcome.type === "exhausted"
+                    ? outcome.end
+                    : outcome.page.paginationOutcome) ===
+                    SEARCH_PAGINATION_COMPLETE,
+              ),
+            ).toBe(true);
+          }
+          if (single !== undefined) {
+            return;
+          }
+          const resumed = pages.map(resumedFrom);
+          if (end.nextCursor === null) {
+            expect(resumed.every((part) => typeof part === "object")).toBe(
+              true,
+            );
+            return;
+          }
+          const read = resolveCaseLawSearchCursors({
+            cursor: end.nextCursor,
+            queryCount: pages.length,
+          });
+          expect(read.type).toBe("cursors");
+          if (read.type !== "cursors") {
+            return;
+          }
+          expect(read.cursors).toEqual(resumed);
+          // The next call, every running phrasing ending complete: complete
+          // only when no phrasing had stopped short.
+          const later = mergedCaseLawPageEnd({
+            pages: read.cursors.map((part): PhrasingOutcome =>
+              typeof part === "object"
+                ? { type: "exhausted", end: part }
+                : {
+                    type: "page",
+                    page: {
+                      nextCursor: null,
+                      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+                    },
+                  },
+            ),
+            single: undefined,
+            hitCount: 1,
+          });
+          expect(later.nextCursor).toBeNull();
+          expect(
+            later.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type,
+          ).toBe(
+            resumed.every(
+              (part) =>
+                typeof part !== "object" ||
+                part.type === SEARCH_PAGINATION_COMPLETE.type,
+            ),
+          );
+        },
+      ),
+    );
+  });
+
+  test("a phrasing whose page read empty with no cursor ends on that stop beside one that continues", () => {
+    const end = mergedCaseLawPageEnd({
+      pages: [
+        {
+          type: "page",
+          page: {
+            nextCursor: null,
+            paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+          },
+        },
+        {
+          type: "page",
+          page: {
+            nextCursor: "engine-1",
+            paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          },
+        },
+      ],
+      single: undefined,
+      hitCount: 3,
+    });
+
+    expect(end.paginationOutcome).toMatchObject(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
+    expect(
+      resolveCaseLawSearchCursors({
+        cursor: end.nextCursor ?? "",
+        queryCount: 2,
+      }),
+    ).toEqual({
+      type: "cursors",
+      cursors: [SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE, "engine-1"],
+    });
   });
 });

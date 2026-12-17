@@ -25,6 +25,7 @@ import {
   FACET_COUNT_TYPE,
   isRepeatableSearchOutcome,
   orderCaseLawHits,
+  phaseCompletionWithoutCursor,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
@@ -33,8 +34,6 @@ import {
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
   searchPageEnd,
-  searchPageOutcome,
-  type SearchPaginationOutcome,
   type SearchPhaseCompletion,
   type SearchTotal,
 } from "@stll/api-contract/search";
@@ -4461,6 +4460,12 @@ const decodeCaseLawCorpusCursor = (
   return parsedCursor;
 };
 
+/** A top-up that read every partial match its query has. */
+const RELAXED_TOP_UP_READ_ALL = {
+  state: "finished",
+  outcome: SEARCH_PAGINATION_COMPLETE,
+} as const satisfies SearchPhaseCompletion;
+
 const RELAXED_TOP_UP_SKIPPED_SINK = failureSink({
   event: "case_law.search_relaxed_top_up.skipped",
   expected: [],
@@ -4485,7 +4490,9 @@ const topUpSignal = (
  * is reported, and its state goes back to the caller, so a page short of its
  * partial matches does not read as a complete one.
  */
-const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
+const settledRelaxedTopUp = <
+  Hits extends { completion: SearchPhaseCompletion },
+>(
   outcome: RelaxedTopUpOutcome<Hits> | null,
   none: Hits,
 ): { value: Hits; completion: SearchPhaseCompletion } => {
@@ -4494,11 +4501,16 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
   }
   switch (outcome.type) {
     case "read":
-      // Its own scan's stop is the phase's: finished is not complete.
-      return {
-        value: outcome.value,
-        completion: { state: "finished", outcome: outcome.value.outcome },
-      };
+      // Its own scan's stop is the phase's: finished is not complete, and a
+      // read that showed nothing before its cursor did not finish.
+      if (outcome.value.completion.state === "skipped") {
+        reportCaseLawIncompleteAnswer({
+          surface: "search",
+          reason: "relaxed_top_up_skipped",
+          count: 1,
+        });
+      }
+      return { value: outcome.value, completion: outcome.value.completion };
     case "degraded":
       // Its budget ran out, as a bounded optional step may: an incomplete
       // answer, counted, and not an error.
@@ -5956,7 +5968,7 @@ const answerCorpusIndexSearch = async (
       return Result.ok({
         hits: [],
         scan: emptyCorpusIndexScan(),
-        outcome: SEARCH_PAGINATION_COMPLETE,
+        completion: RELAXED_TOP_UP_READ_ALL,
       });
     }
     const needed = limit - page.hits.length;
@@ -6073,13 +6085,10 @@ const answerCorpusIndexSearch = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop: a page cut at its exclusion budget, or
-      // one that read empty, is not the end of the partial matches.
-      outcome: searchPageOutcome({
-        hitCount: relaxedHitsPage.hits.length,
-        nextCursor: null,
-        outcome: relaxedPage.paginationOutcome,
-      }),
+      // The relaxed scan's own stop, its cursor dropped: a page cut at its
+      // exclusion budget, or one that read empty, is not the end of the
+      // partial matches.
+      completion: phaseCompletionWithoutCursor(relaxedPage.paginationOutcome),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page
@@ -6215,7 +6224,7 @@ const answerCorpusIndexSearch = async (
     {
       hits: [],
       scan: emptyCorpusIndexScan(),
-      outcome: SEARCH_PAGINATION_COMPLETE,
+      completion: RELAXED_TOP_UP_READ_ALL,
     },
   );
   const { counts: termDecisionCounts, parts: answerParts } = settleAnswerParts({

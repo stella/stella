@@ -6,7 +6,6 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import type { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import {
-  type CaseLawSearchPaginationOutcome,
   type CaseLawSearchWarningCode,
   type DecisionSearchMatch,
   mergedScanOutcome,
@@ -170,16 +169,40 @@ const matchGroup = (match: DecisionSearchMatch): number =>
   match === "all_terms" ? 0 : 1;
 
 /**
- * The judgment a hit is a version of, as the search folds versions: by
- * language group. A hit names its group by the versions read for the group's
- * key (`languageAlternates`), the same list on every version of it; a
- * decision with none is a judgment of its own.
+ * A hit's language group as the versions read for the group's key name it
+ * (`languageAlternates`, one version per language, the same list on every
+ * hit of the group), and whether that list names the hit itself.
  */
-const judgmentOf = (hit: CaseLawSearchHit): string => {
-  const [first] = hit.languageAlternates.map(({ id }) => id).toSorted();
+const versionsOf = (hit: CaseLawSearchHit) => {
+  const ids = hit.languageAlternates.map(({ id }) => id);
+  const [first] = ids.toSorted();
   return first === undefined
-    ? `decision:${hit.decisionId}`
-    : `language:${first}`;
+    ? null
+    : { group: `language:${first}`, listed: ids.includes(hit.decisionId) };
+};
+
+/**
+ * The judgment each hit on the pages is a version of, as the search folds
+ * versions: by language group, where the group is unambiguous. A hit its
+ * group's versions do not name shares a language with one they do: two
+ * decisions in one language are not versions of one judgment, so every hit
+ * of such a group, and every decision with no versions, is its own.
+ */
+const judgmentsOf = (
+  pagesByQuery: readonly (readonly CaseLawSearchHit[])[],
+): ((hit: CaseLawSearchHit) => string) => {
+  const ambiguous = new Set(
+    pagesByQuery.flat().flatMap((hit) => {
+      const versions = versionsOf(hit);
+      return versions === null || versions.listed ? [] : [versions.group];
+    }),
+  );
+  return (hit) => {
+    const versions = versionsOf(hit);
+    return versions === null || ambiguous.has(versions.group)
+      ? `decision:${hit.decisionId}`
+      : versions.group;
+  };
 };
 
 /**
@@ -204,6 +227,7 @@ const judgmentOf = (hit: CaseLawSearchHit): string => {
 export const mergeCaseLawSearchHits = (
   pagesByQuery: readonly (readonly CaseLawSearchHit[])[],
 ): readonly MergedCaseLawHit[] => {
+  const judgmentOf = judgmentsOf(pagesByQuery);
   const merged = new Map<string, MergedCaseLawHit>();
   for (const [queryIndex, hits] of pagesByQuery.entries()) {
     for (const [rank, hit] of hits.entries()) {
@@ -266,11 +290,14 @@ const CASE_LAW_PHRASING_FIRST_PAGE_PENDING = "";
 /**
  * The stops a phrasing can end on with no cursor to go on from. The merged
  * cursor keeps one, so every later merged page still reports that the
- * phrasing stopped short rather than reading it as complete.
+ * phrasing stopped short rather than reading it as complete. A search pages
+ * an empty page on with its cursor, so `empty_page` is among them only for a
+ * page that came without one: it ends there, still short.
  */
 const CASE_LAW_PHRASING_STOPS = [
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
 ] as const;
 
 /** How a phrasing whose pages ended did: completely, or on a stop. */
@@ -310,24 +337,33 @@ const phrasingCursorOf = (
   return stop === undefined ? null : { cursor: stop };
 };
 
+/** What a page's end is read from: its cursor and its outcome. */
+type CaseLawPageEnd = Pick<
+  SearchCaseLawSuccess,
+  "nextCursor" | "paginationOutcome"
+>;
+
 /**
- * How a phrasing whose page carried no cursor ended. Only a stop no cursor
- * passes ends one: an empty page always carries a cursor, and unread partial
- * matches run the page again.
+ * A phrasing's part of the merged cursor after a page: its cursor, a first
+ * page to run again, or how it ended. Total over every outcome a page can
+ * carry, with a cursor or without one.
  */
-const phrasingEndOf = (
-  outcome: CaseLawSearchPaginationOutcome,
-): CaseLawPhrasingEnd => {
+const phrasingPartAfter = ({
+  nextCursor,
+  paginationOutcome: outcome,
+}: CaseLawPageEnd) => {
   if (outcome.type === SEARCH_PAGINATION_COMPLETE.type) {
-    return outcome;
+    return nextCursor;
   }
   switch (outcome.reason) {
+    // A first page whose partial matches went unread runs again: the phase
+    // only runs on a first page, and its strict scan had ended.
+    case SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason:
+      return CASE_LAW_PHRASING_FIRST_PAGE_PENDING;
     case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
     case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
-      return outcome;
     case SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason:
-    case SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason:
-      return panic(`A phrasing does not end on ${outcome.reason}`);
+      return nextCursor ?? endedPhrasingPart(outcome);
     default:
       outcome satisfies never;
       return panic("Unhandled case-law page outcome");
@@ -442,9 +478,9 @@ export const facetValuesForFilters = ({
  * keeps the cursor it ran from, so the merged page's continuation runs it
  * again.
  */
-type CaseLawQueryOutcome =
+type CaseLawQueryOutcome<Page = SearchCaseLawSuccess> =
   | { type: "exhausted"; end: CaseLawPhrasingEnd }
-  | { type: "page"; page: SearchCaseLawSuccess }
+  | { type: "page"; page: Page }
   | { type: "timed_out"; subCursor: string | undefined };
 
 type CaseLawSearchAnswer =
@@ -980,22 +1016,14 @@ export const caseLawSearchResults = async (
  * how it ended.
  */
 const mergedCaseLawSearchCursor = (
-  pages: readonly CaseLawQueryOutcome[],
+  pages: readonly CaseLawQueryOutcome<CaseLawPageEnd>[],
 ): string | null => {
   const subCursors = pages.map((outcome) => {
     switch (outcome.type) {
       case "exhausted":
         return endedPhrasingPart(outcome.end);
       case "page":
-        // A first page whose partial matches went unread runs again: the
-        // phase only runs on a first page, and its strict scan had ended.
-        if (partialMatchesUnread(outcome.page.paginationOutcome)) {
-          return CASE_LAW_PHRASING_FIRST_PAGE_PENDING;
-        }
-        return (
-          outcome.page.nextCursor ??
-          endedPhrasingPart(phrasingEndOf(outcome.page.paginationOutcome))
-        );
+        return phrasingPartAfter(outcome.page);
       case "timed_out":
         // A continuation runs the page again; a first page runs for the
         // first time, so it is carried as pending rather than as ended.
@@ -1011,7 +1039,7 @@ const mergedCaseLawSearchCursor = (
 };
 
 /** What a phrasing's part of the merged page says about where it stopped. */
-const phrasingStopOf = (outcome: CaseLawQueryOutcome) => {
+const phrasingStopOf = (outcome: CaseLawQueryOutcome<CaseLawPageEnd>) => {
   switch (outcome.type) {
     case "exhausted":
       return [outcome.end];
@@ -1031,7 +1059,7 @@ const phrasingStopOf = (outcome: CaseLawQueryOutcome) => {
  * merged by their precedence.
  */
 const mergedCaseLawPaginationOutcome = (
-  pages: readonly CaseLawQueryOutcome[],
+  pages: readonly CaseLawQueryOutcome<CaseLawPageEnd>[],
 ) => {
   if (pages.some(({ type }) => type === "timed_out")) {
     return SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
@@ -1042,9 +1070,9 @@ const mergedCaseLawPaginationOutcome = (
 };
 
 type MergedCaseLawPageEndOptions = {
-  pages: readonly CaseLawQueryOutcome[];
+  pages: readonly CaseLawQueryOutcome<CaseLawPageEnd>[];
   /** The page of a call that sent one phrasing. */
-  single: SearchCaseLawSuccess | undefined;
+  single: CaseLawPageEnd | undefined;
   /** Hits on the merged page. */
   hitCount: number;
 };

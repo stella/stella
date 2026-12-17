@@ -10,6 +10,7 @@ import {
   isMomentarySearchStop,
   isRepeatableSearchOutcome,
   mergedScanOutcome,
+  phaseCompletionWithoutCursor,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
@@ -63,12 +64,33 @@ true satisfies SearchPaginationOutcome extends (typeof SCAN_STOPS)[number]
   ? true
   : never;
 
-/** Every way the partial-match phase can end, its own stops included. */
+/**
+ * Every way the partial-match phase can end, its own stops included: what
+ * each scan stop is once the phase's cursor is dropped.
+ */
 const PHASE_ENDS: readonly SearchPhaseCompletion[] = [
   SEARCH_PHASE_NOT_DUE,
-  ...SCAN_STOPS.map((outcome) => ({ state: "finished" as const, outcome })),
-  { state: "skipped" },
+  ...SCAN_STOPS.map(phaseCompletionWithoutCursor),
 ];
+
+test("a phase that read nothing to show before its cursor, its cursor dropped, did not finish", () => {
+  expect(SCAN_STOPS.map(phaseCompletionWithoutCursor)).toEqual([
+    { state: "finished", outcome: SEARCH_PAGINATION_COMPLETE },
+    {
+      state: "finished",
+      outcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    },
+    { state: "finished", outcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET },
+    { state: "skipped" },
+  ]);
+  // So a page outcome never says `empty_page` for a phase whose cursor it
+  // does not carry.
+  for (const partialMatches of PHASE_ENDS) {
+    expect(
+      caseLawPageOutcome({ scan: SEARCH_PAGINATION_COMPLETE, partialMatches }),
+    ).not.toEqual(SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE);
+  }
+});
 
 const isComplete = (outcome: { type: string }) =>
   outcome.type === SEARCH_PAGINATION_COMPLETE.type;

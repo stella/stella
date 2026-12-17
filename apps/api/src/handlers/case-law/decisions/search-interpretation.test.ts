@@ -4,6 +4,7 @@ import type * as v from "valibot";
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
+  phaseCompletionWithoutCursor,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PHASE_NOT_DUE,
 } from "@stll/api-contract/search";
@@ -295,10 +296,7 @@ describe("searchAnswer", () => {
     },
     { partialMatches: { state: "skipped" }, nothingMatched: false },
     ...CORPUS_SCAN_ENDS.filter(({ stopped }) => stopped).map(({ end }) => ({
-      partialMatches: {
-        state: "finished" as const,
-        outcome: end.paginationOutcome,
-      },
+      partialMatches: phaseCompletionWithoutCursor(end.paginationOutcome),
       nothingMatched: false,
     })),
   ] as const)(

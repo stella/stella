@@ -424,14 +424,48 @@ export const SEARCH_PHASE_STATES = ["not_due", "finished", "skipped"] as const;
 export type SearchPhaseState = (typeof SEARCH_PHASE_STATES)[number];
 
 /**
+ * How a later phase's read stopped, as the page reports it. The page carries
+ * no cursor of the phase's, so `empty_page`, which says only that a cursor
+ * reads on, is not among them (`phaseCompletionWithoutCursor`).
+ */
+type SearchPhaseStop = Exclude<
+  SearchPaginationOutcome,
+  typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+>;
+
+/**
  * A later phase's end with what its own scan reported: a phase that finished
  * may still have stopped on a budget of its own, and that stop is the page's
  * too.
  */
 export type SearchPhaseCompletion =
   | { readonly state: "not_due" }
-  | { readonly state: "finished"; readonly outcome: SearchPaginationOutcome }
+  | { readonly state: "finished"; readonly outcome: SearchPhaseStop }
   | { readonly state: "skipped" };
+
+/**
+ * A later phase's end, from its read's outcome once the read's cursor is
+ * dropped: the one place a read's outcome leaves its cursor behind. A read
+ * that found nothing to show before its cursor did not finish; any other
+ * stop is the phase's own.
+ */
+export const phaseCompletionWithoutCursor = (
+  outcome: SearchPaginationOutcome,
+): SearchPhaseCompletion => {
+  if (outcome.type === SEARCH_PAGINATION_COMPLETE.type) {
+    return { state: "finished", outcome };
+  }
+  switch (outcome.reason) {
+    case SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason:
+      return { state: "skipped" };
+    case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
+    case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
+      return { state: "finished", outcome };
+    default:
+      outcome satisfies never;
+      return panic("Unhandled search page outcome");
+  }
+};
 
 export const SEARCH_PHASE_NOT_DUE = {
   state: "not_due",

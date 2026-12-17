@@ -1044,14 +1044,21 @@ test("a short strict page is topped up with new partial matches only, after the 
   // aggregate one.
   let scans = 0;
   let coverageRefuses = false;
+  // The relaxed scan finds only decisions no copy is served for, and more of
+  // them after each window: every window it reads is refused.
+  let relaxedRefused = false;
   const engine = getCorpusIndexClient(manifest.cluster);
   const fakeEngine = installFakeCorpusEngine(engine, {
     scoredSearch: async () => {
       scans += 1;
-      const ids = scans === 1 ? [czechId] : [czechId, slovakId, projectedId];
+      const refused = relaxedRefused && scans > 1;
+      const relaxedIds = refused
+        ? Array.from({ length: 5 }, () => createSafeId<"caseLawDecision">())
+        : [czechId, slovakId, projectedId];
+      const ids = scans === 1 ? [czechId] : relaxedIds;
       return await Promise.resolve(
         Result.ok({
-          numHits: ids.length,
+          numHits: refused ? 10_000 : ids.length,
           hits: ids.map((id, index) => ({
             fields: { document_id: id, anchor_id: `${id}-p` },
             score: 10 - index,
@@ -1217,6 +1224,24 @@ test("a short strict page is topped up with new partial matches only, after the 
     // The page cannot say nothing else matched.
     expect(unread.result.warnings.map(({ code }) => code)).not.toContain(
       "no_hits",
+    );
+
+    // A relaxed scan that read nothing it could show stops with a cursor
+    // this page does not carry: its partial matches went unread, and the
+    // page says so rather than calling itself empty.
+    coverageRefuses = false;
+    relaxedRefused = true;
+    const refused = await search(false);
+    expect(refused.result.hits.map(({ decisionId }) => decisionId)).toEqual([
+      String(czechId),
+    ]);
+    expect(refused.result.nextCursor).toBeNull();
+    expect(refused.result.paginationOutcome).toEqual({
+      type: "truncated",
+      reason: "partial_matches_budget",
+    });
+    expect(searchPageEnd(relaxedPageAnswer(refused.result))).toBe(
+      SEARCH_PAGE_END.STOPPED,
     );
   } finally {
     fakeEngine.restore();
