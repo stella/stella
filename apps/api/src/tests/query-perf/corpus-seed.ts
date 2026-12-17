@@ -192,6 +192,9 @@ export const LEGISLATION_SITEMAP_SHARDS = STATUTE_SITEMAP_BUCKET_COUNT;
 
 /** Rows per seed statement, inside the fixture connection's statement timeout. */
 const SEED_CHUNK_ROWS = 20_000;
+// Decision inserts maintain secondary indexes and run the population
+// projection trigger in the same statement. Bound that work per insert.
+const DECISION_SEED_CHUNK_ROWS = 5000;
 const PROVISION_SEED_CHUNK_ROWS = 5000;
 
 const LEGISLATION_SOURCE_ID = "01990000-00a0-7000-8000-000000000001";
@@ -777,7 +780,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
   const lap = seedStepClock("corpus decisions");
   await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
     VALUES (${COMPLETION_SOURCE_ID}, ${ADAPTER_KEYS.EU_ECJ}, 'Completion query fixture', false)`);
-  for (const chunk of chunks(COMPLETION_ROWS)) {
+  for (const chunk of chunks(COMPLETION_ROWS, DECISION_SEED_CHUNK_ROWS)) {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, case_number, country, court, language, parser_version, source_hash)
@@ -788,7 +791,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
   lap("completion decisions");
   await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
     VALUES (${REPLAY_SOURCE_ID}, ${REPLAY_FIXTURE_ADAPTER_KEY}, 'Replay probe fixture', false)`);
-  for (const chunk of chunks(REPLAY_ROWS)) {
+  for (const chunk of chunks(REPLAY_ROWS, DECISION_SEED_CHUNK_ROWS)) {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, source_document_id, case_number, country, court, language, parser_version,
@@ -1072,8 +1075,9 @@ export const seedSitemapReadBudget = async ({
   await database.execute(
     sql`DELETE FROM case_law_decisions WHERE source_id = ${sourceId}::uuid`,
   );
-  for (let first = 1; first <= scenario.rows; first += SEED_CHUNK_ROWS) {
-    const last = Math.min(first + SEED_CHUNK_ROWS - 1, scenario.rows);
+  const chunkRows = DECISION_SEED_CHUNK_ROWS;
+  for (let first = 1; first <= scenario.rows; first += chunkRows) {
+    const last = Math.min(first + chunkRows - 1, scenario.rows);
     // Synthetic seed rows form no case files.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, country, court, language, case_number, docket_family_key, decision_date)
@@ -1258,7 +1262,7 @@ const seedCoverageDecisions = async ({
   await database.execute(sql`DELETE FROM case_law_decisions
     WHERE source_id IN (${sources})
       AND id > (${COVERAGE_DECISION_ID_PREFIX} || lpad(to_hex(${rows}::integer), 12, '0'))::uuid`);
-  for (const { first, last } of chunks(rows)) {
+  for (const { first, last } of chunks(rows, DECISION_SEED_CHUNK_ROWS)) {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, country, court, language, case_number, docket_family_key,
