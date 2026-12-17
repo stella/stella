@@ -1,4 +1,5 @@
 import packageJson from "../../package.json";
+import { browserOperation } from "./browser/turn-deadline";
 
 /**
  * The sidecar's environment boundary. The desktop starts the sidecar with
@@ -40,6 +41,7 @@ const STELLA_BROWSER_TEST_VARIABLES = {
   executable: "STELLA_BROWSER_TEST_EXECUTABLE",
   hostRules: "STELLA_BROWSER_TEST_HOST_RULES",
   spki: "STELLA_BROWSER_TEST_SPKI",
+  deadlineFile: "STELLA_BROWSER_TEST_DEADLINE_FILE",
   methodLog: "STELLA_BROWSER_TEST_METHOD_LOG",
   browserLog: "STELLA_BROWSER_TEST_BROWSER_LOG",
 } as const;
@@ -116,6 +118,7 @@ export type StellaBrowserTestHooks = {
   args: string[];
   /** A file each protocol method is appended to as it is first sent. */
   methodLog: string | null;
+  firstAnswerBudget: (() => ReturnType<typeof browserOperation>) | null;
   /** A file the browser's own error output goes to, to tell why it is slow or failed. */
   browserLog: string | null;
 };
@@ -136,6 +139,7 @@ export const stellaBrowserTestHooks = (): StellaBrowserTestHooks | null => {
     return null;
   }
   const hostRules = setValue(STELLA_BROWSER_TEST_VARIABLES.hostRules);
+  const deadlineFile = setValue(STELLA_BROWSER_TEST_VARIABLES.deadlineFile);
   const spki = setValue(STELLA_BROWSER_TEST_VARIABLES.spki);
   return {
     executable,
@@ -145,6 +149,10 @@ export const stellaBrowserTestHooks = (): StellaBrowserTestHooks | null => {
         ? []
         : [`--ignore-certificate-errors-spki-list=${spki}`]),
     ],
+    firstAnswerBudget:
+      deadlineFile === null
+        ? null
+        : () => browserOperation(deadlineFile, "Browser.getVersion"),
     methodLog: setValue(STELLA_BROWSER_TEST_VARIABLES.methodLog),
     browserLog: setValue(STELLA_BROWSER_TEST_VARIABLES.browserLog),
   };

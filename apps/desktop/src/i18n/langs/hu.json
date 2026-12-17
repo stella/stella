@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatikus",
       "automaticDescription": "A szervezete gyors modelljét használja.",
-      "chosenDescription": "Ha ez a modell néhány másodpercnél tovább dolgozik, a szöveg javítás nélkül kerül beírásra.",
+      "chosenDescription": "Ha ez a modell túl sokáig dolgozik, a szöveg javítás nélkül kerül beírásra.",
       "title": "AI-modell",
       "withdrawn": "A választott modell már nem érhető el, ezért a javítás az automatikus beállítást használja."
     },

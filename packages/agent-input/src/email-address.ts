@@ -1,5 +1,9 @@
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 export const EMAIL_ADDRESS_PATTERN =
   /^[\w+-]+(?:\.[\w+-]+)*@[\da-zA-Z]+(?:[.-][\da-zA-Z]+)*\.[a-zA-Z]{2,}$/u;
@@ -15,5 +19,6 @@ export const normalizeEmailAddress = (input: unknown): Normalized<string> => {
         input,
         expected: "an email address",
         hint: "Pass one email address, such as name@example.com, without a display name.",
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
       });
 };

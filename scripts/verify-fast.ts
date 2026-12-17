@@ -77,13 +77,9 @@ export const planFastPreflightSteps = (
       name: `oxlint --type-aware --type-check (${tsFiles.length} ${tsFiles.length === 1 ? "file" : "files"})`,
       command: [
         "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.config.ts",
+        "scripts/lint.ts",
+        "--files",
         "--no-error-on-unmatched-pattern",
-        "--type-aware",
-        "--type-check",
         ...tsFiles,
       ],
     });

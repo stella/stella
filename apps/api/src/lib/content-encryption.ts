@@ -150,6 +150,32 @@ const decryptScopedContent = async (
   return new TextDecoder().decode(decrypted);
 };
 
+// Assignment traffic never uses the persistent content key. Keep each
+// direction and lease generation in its own derivation domain.
+export const assignmentCipher = (
+  root: Buffer,
+  context: {
+    organizationId: SafeId<"organization">;
+    runId: SafeId<"documentProcessingRun">;
+    generation: string;
+    direction: "source" | "reading";
+  },
+) => {
+  const scope = JSON.stringify([
+    "stella:assignment:v1",
+    context.organizationId,
+    context.runId,
+    context.generation,
+    context.direction,
+  ]);
+  return {
+    encrypt: async (plaintext: string) =>
+      await encryptScopedContent(scope, plaintext, root),
+    decrypt: async (ciphertext: Buffer, iv: Buffer) =>
+      await decryptScopedContent(scope, ciphertext, iv, root),
+  };
+};
+
 export const encryptContent = async (
   organizationId: SafeId<"organization">,
   plaintext: string,

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { StellaBrowserTestHooks } from "../../env";
 import { type CdpClient, type CdpMethod, createCdpClient } from "./cdp-client";
 import { type CdpPipeEnd, connectCdpPipe } from "./cdp-pipe";
 import {
@@ -49,6 +50,7 @@ export type BrowserInstance = {
 export type StartFailure =
   | { type: "in-use" }
   | { type: "did-not-start" }
+  | { type: "invalid-deadline" }
   | { type: "too-old"; product: string }
   | { type: "no-answer" };
 
@@ -77,6 +79,7 @@ export const startBrowserInstance = async ({
   profile,
   testArgs,
   errorLog = null,
+  firstAnswerBudget = null,
   firstAnswerMs = FIRST_ANSWER_TIMEOUT_MS,
   signal,
 }: {
@@ -93,6 +96,7 @@ export const startBrowserInstance = async ({
   testArgs: readonly string[];
   /** Where the browser's error output goes; nowhere unless the test hooks name a file. */
   errorLog?: string | null;
+  firstAnswerBudget?: StellaBrowserTestHooks["firstAnswerBudget"];
 }): Promise<Result<BrowserInstance, StartFailure>> => {
   const orphan = await clearOrphan({ processes, profile });
   if (orphan.type === "in-use") {
@@ -176,11 +180,27 @@ export const startBrowserInstance = async ({
     pipe.close();
     await ended;
   };
-  const version = await client.send(
-    "Browser.getVersion",
-    {},
-    { signal, timeoutMs: firstAnswerMs },
+  const prepared = Result.try(() =>
+    signal.aborted ? null : firstAnswerBudget?.(),
   );
+  if (Result.isError(prepared)) {
+    await close();
+    return Result.err({ type: "invalid-deadline" });
+  }
+  const budget = prepared.value;
+  const version = await client
+    .send(
+      "Browser.getVersion",
+      {},
+      {
+        signal:
+          budget === null || budget === undefined
+            ? signal
+            : AbortSignal.any([signal, budget.signal]),
+        timeoutMs: firstAnswerMs,
+      },
+    )
+    .finally(() => budget?.dispose());
   if (Result.isError(version)) {
     await close();
     return Result.err({ type: "no-answer" });

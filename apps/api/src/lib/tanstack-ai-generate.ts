@@ -228,6 +228,9 @@ type GenerateTanStackBaseOptions = {
     | undefined;
   orgAIConfig: OrgAIConfig | null | undefined;
   reasoningEffort?: ReasoningEffort | undefined;
+  /** The effort where neither `reasoningEffort` nor the task's mode sets one,
+   *  so the provider does not pick its own. */
+  reasoningEffortDefault?: ReasoningEffort | undefined;
   task: ModelTask;
   serviceTier: AIRequestServiceTier;
   system?: string | undefined;
@@ -319,6 +322,7 @@ type ResolveTextModelOptions = {
   modelId?: string | undefined;
   orgAIConfig: OrgAIConfig | null | undefined;
   reasoningEffort?: ReasoningEffort | undefined;
+  reasoningEffortDefault?: ReasoningEffort | undefined;
 } & (
   | { overrideGroup?: undefined; task: ModelTask }
   /** A role an admin picks a model for (`browse`); never with `modelId`. */
@@ -2732,6 +2736,7 @@ export const resolveTanStackTextModel = async (
     organizationId,
     orgAIConfig,
     reasoningEffort,
+    reasoningEffortDefault,
     task,
     overrideGroup,
     ...policy
@@ -2800,12 +2805,14 @@ export const resolveTanStackTextModel = async (
         organizationId,
         modelTier,
         reasoningEffort,
+        reasoningEffortDefault,
         managedOpenRouterCredential,
         ...policy,
       })
     : getTanStackTextModelForTask(task, orgAIConfig, {
         organizationId,
         modelTier,
+        reasoningEffortDefault,
         managedOpenRouterCredential,
         ...policy,
       });

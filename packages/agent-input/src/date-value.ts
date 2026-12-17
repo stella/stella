@@ -23,7 +23,12 @@ import { parsePlainDate, Temporal } from "@stll/time";
 
 import { isAbsentPlaceholder } from "./absent";
 import type { Normalized, NormalizedOptional } from "./normalized";
-import { askForFix, readAsAbsent, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readAsAbsent,
+  readValueAs,
+} from "./normalized";
 
 const DATE_VALUE_EXPECTED = "a calendar date";
 export const DATE_VALUE_HINT =
@@ -304,6 +309,7 @@ const invalidAsk = (input: unknown) =>
     input,
     expected: DATE_VALUE_EXPECTED,
     hint: DATE_VALUE_HINT,
+    reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
   });
 
 /** Both readings of a day/month pair, named, so the ask carries the fix rather
@@ -330,6 +336,7 @@ const ambiguousAsk = ({
     hint:
       `That reads as ${dayFirst} with the day first, or ${monthFirst} with ` +
       `the month first. Send "${dayFirst}" or "${monthFirst}".`,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
   });
 };
 
@@ -475,6 +482,7 @@ const rangeAsk = (input: unknown, range: { start: string; end: string }) =>
       "This is one bound of a range: send the start and the end as two " +
       "separate date properties (for example date_from " +
       `"${range.start}" and date_to "${range.end}").`,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
   });
 
 /** Read a calendar date an agent spelled its own way, as ISO YYYY-MM-DD. With

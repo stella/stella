@@ -373,7 +373,7 @@ const schemaCheck = (
     ? normalizeObjectInputAtBoundary({
         access: definition.access,
         exactProperties: ["confirm", "validate_only"],
-        schema: definition.inputSchema,
+        tool: definition,
         value: args,
       })
     : null;

@@ -14,16 +14,18 @@ import {
   type DesktopDictationCleanupStyle,
   type DesktopDictationSegment,
   dictationCleanupMinAnswerTextPercent,
-} from "@stll/api-contract/desktop-dictation-cleanup";
+} from "./desktop-dictation-cleanup";
 
 /**
- * The model half of desktop dictation cleanup: the transcript the computer
- * produced goes in, typed segments come out. The transcript is data the
- * model rewrites, never instructions it follows; the server bounds what may
- * come back so an answer that adds content is refused, not typed. The
- * context of where the text goes (the kind of app, and when the speaker
- * shares them the window title and the text before the cursor) only sets
- * the register; every bound is measured against the transcript alone.
+ * The model half of desktop dictation cleanup, the same for every side that
+ * asks a model for one (the API, and the desktop's own agent engine): the
+ * transcript the computer produced goes in, typed segments come out. The
+ * transcript is data the model rewrites, never instructions it follows, and
+ * `acceptDictationCleanup` bounds what may come back, so an answer that adds
+ * content is refused, not typed. The context of where the text goes (the kind
+ * of app, and when the speaker shares them the window title and the text
+ * before the cursor) only sets the register; every bound is measured against
+ * the transcript alone.
  */
 
 const {

@@ -24,7 +24,7 @@ export const readDatabaseLoginPosture = async (
   database: DatabaseLoginPostureDatabase,
   expectedLogin?: string,
 ): Promise<DatabaseLoginPosture | undefined> => {
-  // Check all memberships, including roles available only through SET ROLE.
+  // Check every schema and membership, including roles available only through SET ROLE.
   const runtimeChecks =
     expectedLogin === undefined
       ? sql``
@@ -36,8 +36,7 @@ export const readDatabaseLoginPosture = async (
     )
     AND NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_namespace ns
-      WHERE ns.nspname IN ('public', 'drizzle')
-        AND pg_catalog.pg_has_role(login.oid, ns.nspowner, 'MEMBER')
+      WHERE pg_catalog.pg_has_role(login.oid, ns.nspowner, 'MEMBER')
     )
     AND NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_roles candidate
@@ -49,21 +48,16 @@ export const readDatabaseLoginPosture = async (
     AND NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_roles candidate
       CROSS JOIN pg_catalog.pg_namespace ns
-      WHERE ns.nspname IN ('public', 'drizzle')
-        AND pg_catalog.pg_has_role(login.oid, candidate.oid, 'MEMBER')
+      WHERE pg_catalog.pg_has_role(login.oid, candidate.oid, 'MEMBER')
         AND pg_catalog.has_schema_privilege(candidate.oid, ns.oid, 'CREATE')
     )
     AND NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_class relation
-      JOIN pg_catalog.pg_namespace ns ON ns.oid = relation.relnamespace
-      WHERE ns.nspname IN ('public', 'drizzle')
-        AND pg_catalog.pg_has_role(login.oid, relation.relowner, 'MEMBER')
+      WHERE pg_catalog.pg_has_role(login.oid, relation.relowner, 'MEMBER')
     )
     AND NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_proc routine
-      JOIN pg_catalog.pg_namespace ns ON ns.oid = routine.pronamespace
-      WHERE ns.nspname IN ('public', 'drizzle')
-        AND pg_catalog.pg_has_role(login.oid, routine.proowner, 'MEMBER')
+      WHERE pg_catalog.pg_has_role(login.oid, routine.proowner, 'MEMBER')
     ) AS "runtimePrivilegesOk"
   `;
   const rows = await database.execute<DatabaseLoginPosture>(sql`

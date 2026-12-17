@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatiškai",
       "automaticDescription": "Naudojamas greitasis jūsų organizacijos modelis.",
-      "chosenDescription": "Jei šiam modeliui prireikia daugiau nei kelių sekundžių, tekstas įvedamas netaisytas.",
+      "chosenDescription": "Jei šiam modeliui prireikia per daug laiko, tekstas įvedamas netaisytas.",
       "title": "DI modelis",
       "withdrawn": "Pasirinktas modelis nebepasiekiamas, todėl taisymas vyksta automatiškai."
     },

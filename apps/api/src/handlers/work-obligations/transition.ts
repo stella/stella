@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { workflowReasonInputSchema } from "@stll/api-contract/domain-schemas";
+
 import { workObligationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
@@ -23,7 +25,7 @@ const transitionParams = workspaceParams({
 });
 const transitionBody = v.object({
   action: v.picklist(WORK_OBLIGATION_TRANSITION_ACTIONS),
-  reason: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(1000))),
+  reason: v.optional(workflowReasonInputSchema),
 });
 
 const transitionWorkObligation = createSafeHandler(

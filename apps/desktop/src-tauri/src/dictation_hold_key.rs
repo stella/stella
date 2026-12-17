@@ -1,7 +1,7 @@
 //! Which key dictation listens for, and how its presses become dictations.
 //!
-//! On a Mac the default is fn held on its own; the speaker can pick another
-//! modifier. On Windows the default is the combination of Control, Alt and
+//! On a Mac the default is the right Option key held on its own, which the
+//! system gives no meaning; the speaker can pick another modifier. On Windows the default is the combination of Control, Alt and
 //! Space, which the global shortcut plugin registers without watching any
 //! other key. Holding Control and the Windows key, or the right Control key,
 //! needs a keyboard hook that sees every key going down, so Windows offers
@@ -25,7 +25,9 @@
 //! and the menu stops or cancels it too.
 //!
 //! Recording still starts on the press, so nothing is lost to the wait; a
-//! discarded hold just throws its audio away.
+//! discarded hold just throws its audio away. Only a key that also types
+//! characters waits [`TYPING_DELAY`] first, so typing one does not open the
+//! microphone.
 
 use std::time::Duration;
 
@@ -37,6 +39,11 @@ use crate::dictation_cancel_confirm::{CancelConfirm, CancelStep};
 pub const MINIMUM_HOLD: Duration = Duration::from_millis(300);
 /// A second press this soon after a short tap's release locks the dictation.
 pub const DOUBLE_TAP: Duration = Duration::from_millis(350);
+/// How long a key that also types characters is down before recording starts:
+/// long enough for the character's own key to follow, and well under
+/// [`MINIMUM_HOLD`], when the start sound tells the speaker to begin.
+pub const TYPING_DELAY: Duration = Duration::from_millis(150);
+const _: () = assert!(TYPING_DELAY.as_nanos() < MINIMUM_HOLD.as_nanos());
 
 /// The key dictation listens for, as the speaker chose it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -60,8 +67,8 @@ impl HoldChoice {
     &[Self::Combination, Self::ControlWindows, Self::RightControl]
   } else if cfg!(target_os = "macos") {
     &[
-      Self::Fn,
       Self::RightOption,
+      Self::Fn,
       Self::RightCommand,
       Self::RightControl,
       Self::Combination,
@@ -111,6 +118,19 @@ impl HoldChoice {
       | Self::ControlWindows
       | Self::Combination => LockGestures::DoubleTap,
     }
+  }
+}
+
+/// How long the key is down before recording starts. Option types
+/// characters on many layouts (ą in Polish, @ in German).
+const fn record_delay(choice: HoldChoice) -> Duration {
+  match choice {
+    HoldChoice::RightOption => TYPING_DELAY,
+    HoldChoice::Fn
+    | HoldChoice::RightCommand
+    | HoldChoice::RightControl
+    | HoldChoice::ControlWindows
+    | HoldChoice::Combination => Duration::ZERO,
   }
 }
 
@@ -264,6 +284,16 @@ enum KeyPosition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
   Idle,
+  /// Down since `since` on a key that may be typing a character: not
+  /// recording until [`TYPING_DELAY`] has passed.
+  Waiting {
+    since: Duration,
+  },
+  /// Released at `released` before recording started: a second press before
+  /// [`DOUBLE_TAP`] has passed starts and locks a dictation.
+  Tapped {
+    released: Duration,
+  },
   /// Down since `since`, recording; not a dictation yet.
   Pressed {
     since: Duration,
@@ -298,6 +328,7 @@ enum State {
 pub struct Gesture {
   mode: KeyMode,
   lock_gestures: LockGestures,
+  record_delay: Duration,
   state: State,
 }
 
@@ -306,27 +337,38 @@ impl Gesture {
     Self {
       mode,
       lock_gestures: choice.lock_gestures(),
+      record_delay: record_delay(choice),
       state: State::Idle,
     }
   }
 
-  /// When the gesture changes with no input: the minimum hold reached, a
-  /// tap's time for a second press over, or an ask to cancel again lapsed.
+  /// When the gesture changes with no input: recording due to start, the
+  /// minimum hold reached, a tap's time for a second press over, or an ask to cancel again lapsed.
   pub const fn deadline(&self) -> Option<Duration> {
     match self.state {
+      State::Waiting { since } => Some(since.saturating_add(self.record_delay)),
       State::Pressed { since } => Some(since.saturating_add(MINIMUM_HOLD)),
-      State::TapPending { released, .. } => Some(released.saturating_add(DOUBLE_TAP)),
+      State::Tapped { released } | State::TapPending { released, .. } => {
+        Some(released.saturating_add(DOUBLE_TAP))
+      }
       State::Held { cancel } | State::Locked { cancel, .. } => cancel.deadline(),
       State::Idle | State::Ignoring => None,
     }
   }
 
-  /// Applies the deadline if `now` reached it.
+  /// Applies the next deadline if `now` reached it. `None` once no deadline
+  /// `now` reached is left to act on.
   pub fn elapse(&mut self, now: Duration) -> Option<Action> {
     if self.deadline().is_none_or(|deadline| now < deadline) {
       return None;
     }
     let (state, action) = match self.state {
+      State::Waiting { since } => (State::Pressed { since }, Action::Start),
+      // Nothing was recorded, so there is nothing to discard.
+      State::Tapped { .. } => {
+        self.state = State::Idle;
+        return None;
+      }
       State::Pressed { since } => (
         State::Held {
           cancel: CancelConfirm::new(since),
@@ -353,22 +395,29 @@ impl Gesture {
     Some(action)
   }
 
-  /// One input at `now`, after any deadline it comes after: at most two
-  /// actions, in order.
-  pub fn handle(&mut self, input: Input, now: Duration) -> Vec<Action> {
-    let elapsed = self.elapse(now);
-    let (state, action) = self.step(input, now);
-    self.state = state;
-    elapsed.into_iter().chain(action).collect()
+  /// Every deadline `now` reached, in order.
+  fn elapse_all(&mut self, now: Duration) -> Vec<Action> {
+    std::iter::from_fn(|| self.elapse(now)).collect()
   }
 
-  /// A tray menu command at `now`, after any deadline it comes after: at
-  /// most three actions, in order.
-  pub fn menu(&mut self, command: MenuCommand, now: Duration) -> Vec<Action> {
-    let elapsed = self.elapse(now);
-    let (state, actions) = self.menu_step(command, now);
+  /// One input at `now`, after the deadlines it comes after: the actions, in
+  /// order.
+  pub fn handle(&mut self, input: Input, now: Duration) -> Vec<Action> {
+    let mut actions = self.elapse_all(now);
+    let (state, stepped) = self.step(input, now);
     self.state = state;
-    elapsed.into_iter().chain(actions.iter().copied()).collect()
+    actions.extend_from_slice(stepped);
+    actions
+  }
+
+  /// A tray menu command at `now`, after the deadlines it comes after: the
+  /// actions, in order.
+  pub fn menu(&mut self, command: MenuCommand, now: Duration) -> Vec<Action> {
+    let mut actions = self.elapse_all(now);
+    let (state, stepped) = self.menu_step(command, now);
+    self.state = state;
+    actions.extend_from_slice(stepped);
+    actions
   }
 
   /// The keys the listener takes for dictation now.
@@ -377,7 +426,11 @@ impl Gesture {
       State::Pressed { .. } => Claim::Pressed,
       State::Held { .. } => Claim::Held,
       State::Locked { .. } => Claim::Locked,
-      State::Idle | State::TapPending { .. } | State::Ignoring => Claim::Nothing,
+      State::Idle
+      | State::Waiting { .. }
+      | State::Tapped { .. }
+      | State::TapPending { .. }
+      | State::Ignoring => Claim::Nothing,
     }
   }
 
@@ -391,16 +444,46 @@ impl Gesture {
     matches!(self.mode, KeyMode::HoldOrLock)
   }
 
-  fn step(&self, input: Input, now: Duration) -> (State, Option<Action>) {
+  fn step(&self, input: Input, now: Duration) -> (State, &'static [Action]) {
     match (self.state, input) {
-      (State::Idle, Input::Down { others_held: false }) => {
-        (State::Pressed { since: now }, Some(Action::Start))
+      (State::Idle, Input::Down { others_held: false })
+        if self.record_delay.is_zero() =>
+      {
+        (State::Pressed { since: now }, &[Action::Start])
       }
-      (State::Idle, Input::Down { others_held: true }) => (State::Ignoring, None),
+      (State::Idle, Input::Down { others_held: false }) => {
+        (State::Waiting { since: now }, &[])
+      }
+      (State::Idle, Input::Down { others_held: true }) => (State::Ignoring, &[]),
       (
         State::Idle,
         Input::Up | Input::OtherKey(_) | Input::Escape | Input::Space | Input::Ended,
-      ) => (State::Idle, None),
+      ) => (State::Idle, &[]),
+
+      // Not recording yet: a character typed on the key leaves no trace.
+      (state @ State::Waiting { .. }, Input::Down { .. }) => (state, &[]),
+      (State::Waiting { .. }, Input::Up) if self.locks() => {
+        (State::Tapped { released: now }, &[])
+      }
+      (State::Waiting { .. }, Input::Up) => (State::Idle, &[]),
+      (
+        State::Waiting { .. },
+        Input::OtherKey(_) | Input::Escape | Input::Space | Input::Ended,
+      ) => (State::Ignoring, &[]),
+      (State::Tapped { .. }, Input::Down { others_held: false }) => (
+        State::Locked {
+          key: KeyPosition::Down,
+          cancel: CancelConfirm::new(now),
+        },
+        &[Action::Start, Action::Lock],
+      ),
+      (State::Tapped { .. }, Input::Down { others_held: true }) => {
+        (State::Ignoring, &[])
+      }
+      (State::Tapped { .. }, Input::Escape | Input::Ended) => (State::Idle, &[]),
+      (state @ State::Tapped { .. }, Input::Up | Input::OtherKey(_) | Input::Space) => {
+        (state, &[])
+      }
 
       // Released under the minimum: a tap, unless a second press follows.
       (State::Pressed { since }, Input::Up) if self.locks() => (
@@ -408,46 +491,44 @@ impl Gesture {
           since,
           released: now,
         },
-        None,
+        &[],
       ),
-      (State::Pressed { .. }, Input::Up) => (State::Idle, Some(Action::Discard)),
+      (State::Pressed { .. }, Input::Up) => (State::Idle, &[Action::Discard]),
       (State::Pressed { since }, Input::Space) if self.space_locks() => (
         State::Locked {
           key: KeyPosition::Down,
           cancel: CancelConfirm::new(since),
         },
-        Some(Action::Lock),
+        &[Action::Lock],
       ),
       (State::Held { cancel }, Input::Space) if self.space_locks() => (
         State::Locked {
           key: KeyPosition::Down,
           cancel,
         },
-        Some(Action::Lock),
+        &[Action::Lock],
       ),
       // Under the minimum, Escape is another key on a tap.
       (State::Pressed { .. }, Input::OtherKey(_) | Input::Escape | Input::Space) => {
-        (State::Ignoring, Some(Action::Discard))
+        (State::Ignoring, &[Action::Discard])
       }
       (State::Pressed { .. } | State::Held { .. }, Input::Ended) => {
-        (State::Ignoring, None)
+        (State::Ignoring, &[])
       }
       (state @ (State::Pressed { .. } | State::Held { .. }), Input::Down { .. }) => {
-        (state, None)
+        (state, &[])
       }
 
-      (State::Held { .. }, Input::Up) => (State::Idle, Some(Action::Finish)),
+      (State::Held { .. }, Input::Up) => (State::Idle, &[Action::Finish]),
       (State::Held { cancel }, Input::Escape) => match cancel.press(now) {
-        (cancel, CancelStep::Ask) => (State::Held { cancel }, Some(Action::AskCancel)),
-        (_, CancelStep::Cancel) => (State::Ignoring, Some(Action::Cancel)),
+        (cancel, CancelStep::Ask) => (State::Held { cancel }, &[Action::AskCancel]),
+        (_, CancelStep::Cancel) => (State::Ignoring, &[Action::Cancel]),
       },
       // Past the minimum, another modifier on its own types nothing, so the
       // dictation goes on; any other key may be a shortcut, so it discards.
-      (state @ State::Held { .. }, Input::OtherKey(OtherKey::Modifier)) => {
-        (state, None)
-      }
+      (state @ State::Held { .. }, Input::OtherKey(OtherKey::Modifier)) => (state, &[]),
       (State::Held { .. }, Input::OtherKey(OtherKey::NonModifier) | Input::Space) => {
-        (State::Ignoring, Some(Action::Discard))
+        (State::Ignoring, &[Action::Discard])
       }
 
       (State::TapPending { since, .. }, Input::Down { others_held: false }) => (
@@ -455,17 +536,17 @@ impl Gesture {
           key: KeyPosition::Down,
           cancel: CancelConfirm::new(since),
         },
-        Some(Action::Lock),
+        &[Action::Lock],
       ),
       (State::TapPending { .. }, Input::Down { others_held: true }) => {
-        (State::Ignoring, Some(Action::Discard))
+        (State::Ignoring, &[Action::Discard])
       }
-      (State::TapPending { .. }, Input::Escape) => (State::Idle, Some(Action::Discard)),
-      (State::TapPending { .. }, Input::Ended) => (State::Idle, None),
+      (State::TapPending { .. }, Input::Escape) => (State::Idle, &[Action::Discard]),
+      (State::TapPending { .. }, Input::Ended) => (State::Idle, &[]),
       (
         state @ State::TapPending { .. },
         Input::Up | Input::OtherKey(_) | Input::Space,
-      ) => (state, None),
+      ) => (state, &[]),
 
       (
         State::Locked {
@@ -473,34 +554,32 @@ impl Gesture {
           ..
         },
         Input::Down { others_held: false },
-      ) => (State::Ignoring, Some(Action::Finish)),
+      ) => (State::Ignoring, &[Action::Finish]),
       // A shortcut typed on the key while locked leaves the dictation going.
       (State::Locked { cancel, .. }, Input::Down { .. }) => (
         State::Locked {
           key: KeyPosition::Down,
           cancel,
         },
-        None,
+        &[],
       ),
       (State::Locked { cancel, .. }, Input::Up) => (
         State::Locked {
           key: KeyPosition::Up,
           cancel,
         },
-        None,
+        &[],
       ),
       (State::Locked { key, cancel }, Input::Escape) => match cancel.press(now) {
         (cancel, CancelStep::Ask) => {
-          (State::Locked { key, cancel }, Some(Action::AskCancel))
+          (State::Locked { key, cancel }, &[Action::AskCancel])
         }
-        (_, CancelStep::Cancel) => (Self::after_key(key), Some(Action::Cancel)),
+        (_, CancelStep::Cancel) => (Self::after_key(key), &[Action::Cancel]),
       },
-      (State::Locked { key, .. }, Input::Ended) => (Self::after_key(key), None),
-      (state @ State::Locked { .. }, Input::OtherKey(_) | Input::Space) => {
-        (state, None)
-      }
+      (State::Locked { key, .. }, Input::Ended) => (Self::after_key(key), &[]),
+      (state @ State::Locked { .. }, Input::OtherKey(_) | Input::Space) => (state, &[]),
 
-      (State::Ignoring, Input::Up) => (State::Idle, None),
+      (State::Ignoring, Input::Up) => (State::Idle, &[]),
       (
         State::Ignoring,
         Input::Down { .. }
@@ -508,7 +587,7 @@ impl Gesture {
         | Input::Escape
         | Input::Space
         | Input::Ended,
-      ) => (State::Ignoring, None),
+      ) => (State::Ignoring, &[]),
     }
   }
 
@@ -519,7 +598,7 @@ impl Gesture {
   ) -> (State, &'static [Action]) {
     match (self.state, command) {
       // Started and locked at once, recording from now; the key is up.
-      (State::Idle, MenuCommand::Start) => (
+      (State::Idle | State::Tapped { .. }, MenuCommand::Start) => (
         State::Locked {
           key: KeyPosition::Up,
           cancel: CancelConfirm::new(now),
@@ -528,7 +607,7 @@ impl Gesture {
       ),
       // The key is down on a press that records nothing: its release
       // leaves the new dictation going, like the release of a lock.
-      (State::Ignoring, MenuCommand::Start) => (
+      (State::Ignoring | State::Waiting { .. }, MenuCommand::Start) => (
         State::Locked {
           key: KeyPosition::Down,
           cancel: CancelConfirm::new(now),
@@ -559,6 +638,12 @@ impl Gesture {
       }
       (State::TapPending { .. }, MenuCommand::Stop | MenuCommand::Cancel) => {
         (State::Idle, &[Action::Discard])
+      }
+      (State::Waiting { .. }, MenuCommand::Stop | MenuCommand::Cancel) => {
+        (State::Ignoring, &[])
+      }
+      (State::Tapped { .. }, MenuCommand::Stop | MenuCommand::Cancel) => {
+        (State::Idle, &[])
       }
       (
         state @ (State::Idle | State::Ignoring),
@@ -672,7 +757,11 @@ mod tests {
   }
 
   fn hold_only() -> Gesture {
-    Gesture::new(KeyMode::Hold, HoldChoice::Fn)
+    hold_only_on(HoldChoice::Fn)
+  }
+
+  fn hold_only_on(choice: HoldChoice) -> Gesture {
+    Gesture::new(KeyMode::Hold, choice)
   }
 
   fn locking(choice: HoldChoice) -> Gesture {
@@ -1044,8 +1133,8 @@ mod tests {
 
   #[cfg(target_os = "macos")]
   #[test]
-  fn a_mac_defaults_to_fn_and_offers_no_windows_key() {
-    assert_eq!(HoldChoice::OFFERED[0], HoldChoice::Fn);
+  fn a_mac_defaults_to_right_option_and_offers_no_windows_key() {
+    assert_eq!(HoldChoice::OFFERED[0], HoldChoice::RightOption);
     assert_eq!(HoldChoice::offered("controlWindows"), None);
   }
 
@@ -1054,6 +1143,87 @@ mod tests {
   fn windows_defaults_to_the_combination_and_offers_no_fn() {
     assert_eq!(HoldChoice::OFFERED[0], HoldChoice::Combination);
     assert_eq!(HoldChoice::offered("fn"), None);
+  }
+
+  #[test]
+  fn a_character_typed_on_the_key_never_starts_recording() {
+    for mode in KeyMode::OFFERED {
+      let mut gesture = Gesture::new(*mode, HoldChoice::RightOption);
+      assert_eq!(gesture.handle(ALONE, START), []);
+      assert_eq!(gesture.claim(), Claim::Nothing);
+      assert_eq!(gesture.handle(TYPED, ms(100)), []);
+      assert_eq!(gesture.handle(Input::Up, START + MINIMUM_HOLD * 3), []);
+      assert_eq!(gesture.deadline(), None);
+    }
+  }
+
+  #[test]
+  fn a_key_that_types_records_after_the_delay_and_confirms_on_time() {
+    let mut gesture = hold_only_on(HoldChoice::RightOption);
+    assert_eq!(gesture.handle(ALONE, START), []);
+    assert_eq!(gesture.deadline(), Some(START + TYPING_DELAY));
+    assert_eq!(after_deadline(&mut gesture), Some(Action::Start));
+    assert_eq!(gesture.deadline(), Some(START + MINIMUM_HOLD));
+    assert_eq!(after_deadline(&mut gesture), Some(Action::Confirm));
+    assert_eq!(gesture.handle(Input::Up, ms(5_000)), [Action::Finish]);
+
+    // A thread that wakes late still starts before it confirms.
+    assert_eq!(gesture.handle(ALONE, ms(6_000)), []);
+    assert_eq!(
+      gesture.handle(Input::Up, ms(9_000)),
+      [Action::Start, Action::Confirm, Action::Finish]
+    );
+  }
+
+  #[test]
+  fn two_quick_taps_start_and_lock_on_a_key_that_types() {
+    let mut gesture = locking(HoldChoice::RightOption);
+    assert_eq!(gesture.handle(ALONE, START), []);
+    assert_eq!(gesture.handle(Input::Up, ms(80)), []);
+    assert_eq!(
+      gesture.handle(ALONE, ms(250)),
+      [Action::Start, Action::Lock]
+    );
+    assert_eq!(gesture.handle(Input::Up, ms(330)), []);
+    assert_eq!(gesture.claim(), Claim::Locked);
+    assert_eq!(gesture.handle(ALONE, ms(60_000)), [Action::Finish]);
+
+    // One tap alone leaves nothing to discard.
+    let mut once = locking(HoldChoice::RightOption);
+    once.handle(ALONE, START);
+    once.handle(Input::Up, ms(80));
+    assert_eq!(once.deadline(), Some(ms(80) + DOUBLE_TAP));
+    assert_eq!(after_deadline(&mut once), None);
+    assert_eq!(once.deadline(), None);
+  }
+
+  #[test]
+  fn the_menu_starts_a_dictation_before_a_key_that_types_records() {
+    let mut down = locking(HoldChoice::RightOption);
+    down.handle(ALONE, START);
+    assert_eq!(
+      down.menu(MenuCommand::Start, ms(50)),
+      [Action::Start, Action::Lock]
+    );
+    assert_eq!(down.handle(Input::Up, ms(100)), [], "its release keeps it");
+    assert_eq!(down.handle(ALONE, ms(9_000)), [Action::Finish]);
+
+    let mut stopped = locking(HoldChoice::RightOption);
+    stopped.handle(ALONE, START);
+    assert_eq!(stopped.menu(MenuCommand::Stop, ms(50)), []);
+    assert_eq!(stopped.deadline(), None);
+  }
+
+  /// While it waits, the gesture claims no key, so Space could not lock.
+  #[test]
+  fn a_key_that_waits_never_locks_with_space() {
+    for choice in CHOICES {
+      assert!(
+        record_delay(choice).is_zero()
+          || choice.lock_gestures() == LockGestures::DoubleTap,
+        "{choice:?}"
+      );
+    }
   }
 
   /// A seeded generator, so every run checks the same sequences.
@@ -1085,6 +1255,7 @@ mod tests {
   /// What the actions so far say about the dictation in progress.
   #[derive(Debug)]
   struct Dictation {
+    /// The press that started it, before any delay.
     started: Duration,
     confirmed: bool,
     /// Down at the start and nothing but repeats since: a tap so far.
@@ -1094,11 +1265,16 @@ mod tests {
   }
 
   /// Checks one action against the invariants and records it.
-  fn check(dictation: &mut Option<Dictation>, action: Action, now: Duration) {
+  fn check(
+    dictation: &mut Option<Dictation>,
+    action: Action,
+    now: Duration,
+    pressed: Duration,
+  ) {
     match (dictation.as_mut(), action) {
       (None, Action::Start) => {
         *dictation = Some(Dictation {
-          started: now,
+          started: pressed,
           confirmed: false,
           only_the_key: true,
           asked: None,
@@ -1163,10 +1339,11 @@ mod tests {
       let mut dictation: Option<Dictation> = None;
       let mut now = START;
       let mut key_down = false;
+      let mut pressed = START;
       for _step in 0..40 {
         now += Duration::from_millis(random.below(700));
-        if let Some(action) = gesture.elapse(now) {
-          check(&mut dictation, action, now);
+        while let Some(action) = gesture.elapse(now) {
+          check(&mut dictation, action, now, pressed);
         }
         let input = match random.below(7) {
           0 | 1 => Input::Down {
@@ -1180,6 +1357,9 @@ mod tests {
           _ => Input::Ended,
         };
         let pressed_alone = input == ALONE && !key_down;
+        if pressed_alone {
+          pressed = now;
+        }
         let was_tap = dictation
           .as_ref()
           .is_some_and(|current| current.only_the_key && !current.confirmed);
@@ -1187,7 +1367,7 @@ mod tests {
         let claim = gesture.claim();
         let actions = gesture.handle(input, now);
         for action in &actions {
-          check(&mut dictation, *action, now);
+          check(&mut dictation, *action, now, pressed);
         }
         // A key typed on the key down discards; past the minimum, another
         // modifier alone leaves the dictation going.
@@ -1215,9 +1395,12 @@ mod tests {
             "a tap shorter than the minimum typed"
           );
         }
-        // With the key up, a press alone always starts, locks or finishes.
+        // With the key up, a press alone always starts, locks or finishes. A
+        // key that types may instead wait out its delay.
+        let waits = !record_delay(choice).is_zero()
+          && gesture.state == State::Waiting { since: now };
         assert!(
-          !pressed_alone || !actions.is_empty(),
+          !pressed_alone || !actions.is_empty() || waits,
           "a press alone did nothing in {gesture:?}"
         );
         if matches!(input, Input::Down { .. }) {
@@ -1238,15 +1421,15 @@ mod tests {
         }
       }
       for action in gesture.handle(Input::Up, now) {
-        check(&mut dictation, action, now);
+        check(&mut dictation, action, now, pressed);
       }
       now += Duration::from_secs(5);
-      if let Some(action) = gesture.elapse(now) {
-        check(&mut dictation, action, now);
+      while let Some(action) = gesture.elapse(now) {
+        check(&mut dictation, action, now, pressed);
       }
       for _confirm in 0..2 {
         for action in gesture.handle(Input::Escape, now) {
-          check(&mut dictation, action, now);
+          check(&mut dictation, action, now, pressed);
         }
       }
       assert!(dictation.is_none(), "a dictation never ended: {gesture:?}");
@@ -1389,10 +1572,12 @@ mod tests {
       let mut gesture = Gesture::new(mode, choice);
       let mut dictation: Option<Dictation> = None;
       let mut now = START;
+      let mut key_down = false;
+      let mut pressed = START;
       for _step in 0..40 {
         now += Duration::from_millis(random.below(700));
-        if let Some(action) = gesture.elapse(now) {
-          check(&mut dictation, action, now);
+        while let Some(action) = gesture.elapse(now) {
+          check(&mut dictation, action, now, pressed);
         }
         let command = match random.below(9) {
           0 | 1 => Some(MenuCommand::Start),
@@ -1408,8 +1593,18 @@ mod tests {
             2 | 3 => Input::Up,
             _ => Input::Escape,
           };
+          match input {
+            Input::Down { .. } => {
+              if !key_down {
+                pressed = now;
+              }
+              key_down = true;
+            }
+            Input::Up => key_down = false,
+            _ => {}
+          }
           for action in gesture.handle(input, now) {
-            check(&mut dictation, action, now);
+            check(&mut dictation, action, now, pressed);
           }
           continue;
         };
@@ -1420,7 +1615,7 @@ mod tests {
             (MenuCommand::Cancel, Action::Cancel) => {
               assert!(dictation.take().is_some(), "cancelled nothing");
             }
-            (_, action) => check(&mut dictation, action, now),
+            (_, action) => check(&mut dictation, action, now, now),
           }
         }
         match command {

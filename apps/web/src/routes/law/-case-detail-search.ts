@@ -2,15 +2,7 @@ import * as v from "valibot";
 
 import { PUBLIC_DECISION_MATCH } from "@/features/case-law/public-decision-match";
 import { routeSearchSchema } from "@/route-search-params";
-
-const optionalPublicDecisionSearchQuerySchema = v.optional(
-  v.pipe(
-    v.string(),
-    v.trim(),
-    v.maxLength(512),
-    v.transform((value) => (value.length > 0 ? value : undefined)),
-  ),
-);
+import { optionalBrowseStringSchema } from "@/routes/law/-search-query.logic";
 
 export const publicDecisionSearchSchema = routeSearchSchema({
   caseFileCursor: v.optional(v.string()),
@@ -19,7 +11,8 @@ export const publicDecisionSearchSchema = routeSearchSchema({
     v.optional(v.picklist(Object.values(PUBLIC_DECISION_MATCH))),
     undefined,
   ),
-  q: optionalPublicDecisionSearchQuerySchema,
+  // Existing detail links allow longer highlights than a new search request.
+  q: optionalBrowseStringSchema(512),
 });
 
 export type PublicDecisionSearch = v.InferOutput<

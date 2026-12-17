@@ -45,6 +45,8 @@ export const SKILL_PACKAGE_REFUSAL_CODE = {
  */
 export const SKILL_PACKAGE_FILE_EXTENSIONS = [".zip", ".skill"] as const;
 
+export const SKILL_PROPOSAL_SUMMARY_MAX_CHARS = 2000;
+
 /** Why a skill cannot be drafted from a chat. */
 export const SKILL_FROM_CHAT_REFUSAL_CODE = {
   /** No chat of the caller's has this id in this scope. */

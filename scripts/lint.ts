@@ -19,6 +19,7 @@
  * order. So `bun run lint --fix` in a workspace still hands `--fix` to the
  * linter on top of the full check, exactly as before.
  *
+ *   --files           prepare missing Tailwind snapshots for explicit file paths
  *   --config=<name>   main (default), design, result-boundary or tailwind
  *   --fix             the fix pass (the `lint:fix` shape)
  *   --no-type-check   keep the type-aware rules, skip the type check
@@ -82,8 +83,10 @@ export const runWithCrashRetry = async (
 
 const spawnLintOnce = async (
   command: readonly string[],
+  env: NodeJS.ProcessEnv,
 ): Promise<LintRunOutcome> => {
   const child = Bun.spawn([...command], {
+    env,
     stdio: ["inherit", "inherit", "inherit"],
   });
   const handlers = FORWARDED_SIGNALS.map((signal) => {
@@ -107,7 +110,8 @@ const spawnLintOnce = async (
 };
 
 if (import.meta.main) {
-  const parsed = parseLintArguments(process.argv.slice(2));
+  const scoped = process.argv[2] === "--files";
+  const parsed = parseLintArguments(process.argv.slice(scoped ? 3 : 2));
   if ("error" in parsed) {
     console.error(`lint: ${parsed.error}`);
     process.exit(2);
@@ -117,9 +121,13 @@ if (import.meta.main) {
     console.log(formatLintCommand(command));
     process.exit(0);
   }
-  const outcome = await runWithCrashRetry(
-    async () => await spawnLintOnce(command),
-  );
+  const run = async (env: NodeJS.ProcessEnv) =>
+    await runWithCrashRetry(async () => await spawnLintOnce(command, env));
+  const outcome = scoped
+    ? await (
+        await import("./generate-tailwind-classes")
+      ).withFileLintCache(parsed.args, process.env, run)
+    : await run(process.env);
   if (outcome.signalCode !== null) {
     // Die the way the linter did, so a caller sees the same termination.
     process.kill(process.pid, outcome.signalCode);

@@ -952,6 +952,19 @@
     ]
   },
   {
+    "id": "indexes-case-law-decisions-sitemap-content-month-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_sitemap_content_month_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, decision_date, source_id, content_changed_at, id, language_group_key, language) WHERE published"
+      }
+    ]
+  },
+  {
     "id": "indexes-case-law-decisions-sitemap-month-published-idx",
     "lifecycle": "finalized",
     "type": "indexes",
