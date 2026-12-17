@@ -1,6 +1,14 @@
 import { useId, useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import type {
+  InfiniteData,
+  UseInfiniteQueryResult,
+} from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -117,7 +125,18 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { LIBRARY_KINDS } from "@/lib/knowledge/intelligence-library.logic";
+import {
+  LIBRARY_KINDS,
+  type LibraryKind,
+} from "@/lib/knowledge/intelligence-library.logic";
+import {
+  type LibraryBatch,
+  libraryClausesOptions,
+  libraryPlaybooksOptions,
+  librarySkillsOptions,
+  libraryStyleSetsOptions,
+  libraryTemplatesOptions,
+} from "@/lib/knowledge/library-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -908,8 +927,62 @@ const LIBRARY_SORT_OPTIONS = [
   { key: "year", labelKey: "internalLibrary.sortYear" },
 ] as const;
 
+type KnowledgeTabCounts = Readonly<Record<"all" | LibraryKind, number | null>>;
+
+const countCompleteBatch = <TItem,>(
+  query: UseInfiniteQueryResult<InfiniteData<LibraryBatch<TItem>>>,
+): number | null => {
+  if (!query.data || query.isError || query.hasNextPage) {
+    return null;
+  }
+  return query.data.pages.reduce((sum, page) => sum + page.items.length, 0);
+};
+
+const useKnowledgeTabCounts = ({
+  organizationId,
+  userId,
+  styleSetsGranted,
+}: {
+  organizationId: string;
+  userId: string;
+  styleSetsGranted: boolean;
+}): KnowledgeTabCounts => {
+  const skillsQuery = useInfiniteQuery(
+    librarySkillsOptions(organizationId, userId),
+  );
+  const templatesQuery = useInfiniteQuery(
+    libraryTemplatesOptions(organizationId),
+  );
+  const styleSetsQuery = useInfiniteQuery({
+    ...libraryStyleSetsOptions(organizationId),
+    enabled: styleSetsGranted,
+  });
+  const clausesQuery = useInfiniteQuery(libraryClausesOptions(organizationId));
+  const playbooksQuery = useInfiniteQuery(
+    libraryPlaybooksOptions(organizationId),
+  );
+
+  const byKind: Record<LibraryKind, number | null> = {
+    skills: countCompleteBatch(skillsQuery),
+    templates: countCompleteBatch(templatesQuery),
+    styles: styleSetsGranted ? countCompleteBatch(styleSetsQuery) : 0,
+    clauses: countCompleteBatch(clausesQuery),
+    playbooks: countCompleteBatch(playbooksQuery),
+  };
+  const values = Object.values(byKind);
+  const allCount = values.every((v) => v !== null)
+    ? values.reduce((sum, v) => sum + v, 0)
+    : null;
+
+  return {
+    all: allCount,
+    ...byKind,
+  };
+};
+
 const LibraryCatalogueHeader = ({
   allWorksCount,
+  knowledgeCounts,
   canCreate,
   isInspecting,
   searchQuery,
@@ -920,6 +993,7 @@ const LibraryCatalogueHeader = ({
   onSortChange,
 }: {
   allWorksCount: number;
+  knowledgeCounts: KnowledgeTabCounts;
   canCreate: boolean;
   isInspecting: boolean;
   searchQuery: string;
@@ -936,17 +1010,26 @@ const LibraryCatalogueHeader = ({
     LIBRARY_SORT_OPTIONS.find((option) => option.key === sortBy) ??
     LIBRARY_SORT_OPTIONS[0];
   const booksCountLabel = format.number(allWorksCount);
+  const countLabel = (key: "all" | LibraryKind): string | null => {
+    const count = knowledgeCounts[key];
+    return count === null ? null : format.number(count);
+  };
   const measureTabs = [
     {
       key: "all",
-      label: <LibraryTabLabel label={t("common.all")} quietLabel={null} />,
+      label: (
+        <LibraryTabLabel
+          label={t("common.all")}
+          quietLabel={countLabel("all")}
+        />
+      ),
     },
     ...LIBRARY_KINDS.map((kind) => ({
       key: kind,
       label: (
         <LibraryTabLabel
           label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
-          quietLabel={null}
+          quietLabel={countLabel(kind)}
         />
       ),
     })),
@@ -1011,7 +1094,10 @@ const LibraryCatalogueHeader = ({
           </MenuTrigger>
           <MenuPopup className="w-44">
             <MenuLinkItem render={<Link to="/knowledge" />}>
-              <LibraryTabLabel label={t("common.all")} quietLabel={null} />
+              <LibraryTabLabel
+                label={t("common.all")}
+                quietLabel={countLabel("all")}
+              />
             </MenuLinkItem>
             {LIBRARY_KINDS.map((kind) => (
               <MenuLinkItem
@@ -1020,7 +1106,7 @@ const LibraryCatalogueHeader = ({
               >
                 <LibraryTabLabel
                   label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
-                  quietLabel={null}
+                  quietLabel={countLabel(kind)}
                 />
               </MenuLinkItem>
             ))}
@@ -1054,7 +1140,10 @@ const LibraryCatalogueHeader = ({
               render={<Link to="/knowledge" />}
               value="all"
             >
-              <LibraryTabLabel label={t("common.all")} quietLabel={null} />
+              <LibraryTabLabel
+                label={t("common.all")}
+                quietLabel={countLabel("all")}
+              />
             </TabsTab>
             {LIBRARY_KINDS.map((kind) => (
               <TabsTab
@@ -1065,7 +1154,7 @@ const LibraryCatalogueHeader = ({
               >
                 <LibraryTabLabel
                   label={t(LIBRARY_KIND_PRESENTATION[kind].title)}
-                  quietLabel={null}
+                  quietLabel={countLabel(kind)}
                 />
               </TabsTab>
             ))}
@@ -1515,7 +1604,8 @@ const useLibraryCatalogMutations = ({
 const MemberLibraryPage = () => {
   const t = useTranslations();
   const navigate = useNavigate();
-  const organizationId = useAuthenticatedUser().activeOrganizationId;
+  const user = useAuthenticatedUser();
+  const organizationId = user.activeOrganizationId;
   const queryClient = useQueryClient();
 
   const worksQuery = useQuery(libraryWorksOptions(organizationId));
@@ -1524,6 +1614,12 @@ const MemberLibraryPage = () => {
   const collectionsView = queryView(collectionsQuery);
   const canCreate = usePermissions({ libraryWork: ["create"] });
   const canDelete = usePermissions({ libraryWork: ["delete"] });
+  const styleSetsGranted = usePermissions({ styleSet: ["use"] });
+  const knowledgeCounts = useKnowledgeTabCounts({
+    organizationId,
+    userId: user.id,
+    styleSetsGranted,
+  });
 
   const [collectionScope, setCollectionScope] =
     useState<LibraryCollectionScope>({ kind: "all" });
@@ -1661,6 +1757,7 @@ const MemberLibraryPage = () => {
         allWorksCount={allWorks.length}
         canCreate={canCreate}
         isInspecting={inspectDropMutation.isPending}
+        knowledgeCounts={knowledgeCounts}
         onOpenCreate={() => setCreateOpen(true)}
         onPickFiles={handlePickFiles}
         onSearchChange={setSearchQuery}

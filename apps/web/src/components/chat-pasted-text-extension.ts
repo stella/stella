@@ -5,6 +5,8 @@ import * as v from "valibot";
 
 import { SKILL_REF_HREF_PREFIX } from "@stll/api-contract";
 
+import { isPastedTextSource } from "@/components/chat-pasted-text";
+import type { PastedTextSource } from "@/components/chat-pasted-text";
 import { ChatPastedTextNode } from "@/components/chat-pasted-text-node";
 
 export const PASTED_TEXT_NODE_NAME = "pastedText";
@@ -44,18 +46,11 @@ export const ChatPastedTextAttachments = Extension.create({
   },
 });
 
-const PASTED_TEXT_SOURCES = ["paste", "prompt", "skill", "command"] as const;
-export type PastedTextSource = (typeof PASTED_TEXT_SOURCES)[number];
-
 export type PastedTextAttrs = {
   text: string;
   label: string;
   source: PastedTextSource;
 };
-
-const isPastedTextSource = (value: unknown): value is PastedTextSource =>
-  typeof value === "string" &&
-  PASTED_TEXT_SOURCES.some((source) => source === value);
 
 /** The chip and the space after it, as composer (or stored draft) content. */
 export const pastedTextChipContent = (

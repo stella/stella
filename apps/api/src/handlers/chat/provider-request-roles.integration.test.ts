@@ -51,6 +51,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
   insertTestSkill,
   latestTestSkillRevisionId,
+  skillBase,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
@@ -594,7 +595,11 @@ const TASK_REQUESTS = {
       await createSkillResource.handler(
         asTestRaw<Parameters<typeof createSkillResource.handler>[0]>(
           handlerContext(run, {
-            body: { content: "Check the term.", path: "notes.md" },
+            body: {
+              expectedUpdatedAt: await skillBase(testDb, skillId),
+              content: "Check the term.",
+              path: "notes.md",
+            },
             params: { skillId },
           }),
         ),

@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
+      "description": "Nadiktované citace se zapíšou jako v právních předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
       "title": "Formátovat právní citace"
     },
     "cleanup": {
-      "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Přes aplikaci stella se poskytovateli AI vaší organizace odešle jen text, ne zvuk; stella ho neukládá.",
+      "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Text, ne zvuk, se spolu s vlastními slovy, pokyny a tím, co níže sdílíte, odešle přes aplikaci stella poskytovateli AI vaší organizace; stella to neukládá.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
       "title": "Upravit pomocí AI"
     },
@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Dalším stisknutím Esc tento diktát zahodíte.",
+      "cleaningUpHint": "Stisknutím Esc vložíte text tak, jak byl rozpoznán.",
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",

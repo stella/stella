@@ -329,6 +329,20 @@ export const aggregateFences = () => {
       id: { id: createSafeId<"chatMessage">(), threadId },
       mode: "update",
     },
+    agentSkill: {
+      aggregate: "agentSkill",
+      id: { id: createSafeId<"agentSkill">(), organizationId },
+      mode: "update",
+    },
+    agentSkillProposal: {
+      aggregate: "agentSkillProposal",
+      id: {
+        id: createSafeId<"agentSkillProposal">(),
+        skillId: createSafeId<"agentSkill">(),
+        organizationId,
+      },
+      mode: "update",
+    },
     savedSearch: {
       aggregate: "savedSearch",
       id: { id: createSafeId<"savedSearch">(), organizationId, userId },

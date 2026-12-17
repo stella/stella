@@ -1,5 +1,13 @@
 # @stll/ai-catalog
 
+## 0.25.0
+
+### Minor Changes
+
+- [#11361](https://github.com/stella/stella/pull/11361) [`48766df`](https://github.com/stella/stella/commit/48766df5e74ca1e37394943c748c0f7dc7953b5a) Thanks [@andreadorizza](https://github.com/andreadorizza)! - Azure OpenAI deployments can serve the PDF role when their catalog model supports PDF input. Unknown models remain ineligible.
+
+  The `pdf-input` status in `AZURE_FOUNDRY_FAMILIES.openai.capabilities` changes from `unsupported` to `per-model`. Use `resolveAzureFoundryCapability(model, "pdf-input")` to check a deployment.
+
 ## 0.24.0
 
 ### Minor Changes

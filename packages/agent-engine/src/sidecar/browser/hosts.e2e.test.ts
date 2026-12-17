@@ -29,8 +29,8 @@ import {
   FIXTURE_SIGNED_IN,
   startFixtureSite,
 } from "../../../scripts/fixture-site";
+import { waitForBrowserTurn } from "../../../scripts/wait-for-browser-turn";
 import { CDP_METHOD_ALLOWLIST } from "./stella-browser/cdp-client";
-import { beginBrowserTurn } from "./turn-deadline";
 
 const ALLOWED: readonly string[] = CDP_METHOD_ALLOWLIST;
 
@@ -241,22 +241,17 @@ const read = async (leg: HostLeg) => {
   /** A run of the chat, its harness told which turn to play. */
   const runChat = async (scenario: "continue" | "read") => {
     const runId = crypto.randomUUID();
-    const deadline = beginBrowserTurn(deadlineFile, WAIT.timeoutMs);
-    desktop.send(runStart(runId, scenario));
-    const finished = await waitFor(
-      () => {
-        deadline.check();
-        return desktop.messages.find(
+    const finished = await waitForBrowserTurn({
+      ...WAIT,
+      description: `the ${scenario} run to finish`,
+      file: deadlineFile,
+      start: () => desktop.send(runStart(runId, scenario)),
+      probe: () =>
+        desktop.messages.find(
           (message) =>
             message.type === "run.finished" && message.runId === runId,
-        );
-      },
-      {
-        timeoutMs: deadline.remainingMs(),
-        description: `the ${scenario} run to finish`,
-      },
-    );
-    deadline.check();
+        ),
+    });
     const chunks = desktop.messages.flatMap((message) =>
       message.type === "run.event" && message.runId === runId
         ? [message.chunk]

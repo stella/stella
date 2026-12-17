@@ -44,6 +44,8 @@ pub enum Cleanup {
   AppliedWithoutInstructions,
   /// Refused, failed or implausible: the transcript is typed.
   Skipped,
+  /// The speaker pressed Escape to have the transcript typed as heard.
+  SkippedBySpeaker,
   TimedOut,
   /// Longer than cleanup accepts: the transcript is typed.
   TooLong,
@@ -392,6 +394,15 @@ mod tests {
       timed_out
         .to_string()
         .ends_with("duration_ms=5001 cleanup=on outcome=TimedOut")
+    );
+    let skipped = Line::Cleanup {
+      duration: ms(1_200),
+      cleanup: Cleanup::SkippedBySpeaker,
+    };
+    assert!(
+      skipped
+        .to_string()
+        .ends_with("duration_ms=1200 cleanup=on outcome=SkippedBySpeaker")
     );
   }
 

@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+      "description": "Padiktuotos nuorodos rašomos kaip teisės aktuose: „antro straipsnio pirmos dalies trečias punktas“ tampa „2 straipsnio 1 dalies 3 punktas“.",
       "title": "Formatuoti teisės aktų nuorodas"
     },
     "cleanup": {
-      "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui. Per stella jūsų organizacijos DI teikėjui siunčiamas tik tekstas, ne garsas; stella jo nesaugo.",
+      "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui. Tekstas, ne garsas, kartu su savais žodžiais, jūsų nurodymais ir tuo, ką bendrinate toliau, per stella siunčiamas jūsų organizacijos DI teikėjui; stella to nesaugo.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
       "title": "Taisyti su DI"
     },
@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
+      "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",

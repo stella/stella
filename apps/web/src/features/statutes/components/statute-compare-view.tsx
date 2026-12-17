@@ -38,7 +38,7 @@ import {
   SelectPopup,
   SelectTrigger,
 } from "@stll/ui/select";
-import { Skeleton } from "@stll/ui/skeleton";
+import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
 import { statuteComparisonAdapter } from "@/features/statutes/statute-comparison-adapter";
 // The move flash is the reader's own `[data-highlight]` animation.
@@ -96,7 +96,7 @@ const READER_STYLE = {
   lineHeight: "var(--reader-body-line-height)",
 } as const;
 
-const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"] as const;
+const SKELETON_ROWS = SKELETON_ROW_KEYS.slice(0, 6);
 
 /** A provision with a paragraph or two; measured once it renders. */
 // A group is estimated from its text, not a flat guess: a flat guess makes

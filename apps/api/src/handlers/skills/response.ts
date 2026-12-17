@@ -28,6 +28,7 @@ type AgentSkillResponseRow = Pick<
   | "command"
   | "boundClientId"
   | "boundWorkspaceId"
+  | "updatedAt"
   | "createdAt"
 >;
 
@@ -59,6 +60,7 @@ export const toAgentSkillResponse = (
   boundClientId: skill.boundClientId,
   boundWorkspaceId: skill.boundWorkspaceId,
   createdAt: skill.createdAt,
+  updatedAt: skill.updatedAt,
   resources: resources.map(({ id, path, sizeBytes, content }) => ({
     id,
     path,
@@ -109,7 +111,6 @@ const UNPROJECTED_AGENT_SKILL_COLUMNS = [
   "metadata",
   // Write bookkeeping; revisions carry the edit history with timestamps
   // and authors, and the skills list carries the last editor.
-  "updatedAt",
   "updatedBy",
 ] as const satisfies readonly (keyof AgentSkillProjectionRow)[];
 

@@ -21,7 +21,7 @@ import {
   SheetPopup,
   SheetTitle,
 } from "@stll/ui/sheet";
-import { Skeleton } from "@stll/ui/skeleton";
+import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -59,7 +59,7 @@ export const PlaybookVersionHistorySheet = (
   </Sheet>
 );
 
-const SKELETON_ROW_KEYS = ["a", "b", "c"];
+const HISTORY_ROW_KEYS = SKELETON_ROW_KEYS.slice(0, 3);
 
 const PlaybookVersionHistorySheetBody = ({
   onOpenChange,
@@ -120,7 +120,7 @@ const PlaybookVersionHistorySheetBody = ({
         {dataView.type !== "pending" && <QueryViewFeedback view={dataView} />}
         <div className="flex flex-col gap-2">
           {isLoading &&
-            SKELETON_ROW_KEYS.map((key) => (
+            HISTORY_ROW_KEYS.map((key) => (
               <Skeleton className="h-14 w-full rounded-lg" key={key} />
             ))}
 

@@ -500,7 +500,9 @@ than maintaining parallel geometry maps.
 
 `TableSkeletonRows` from `@stll/ui/table-shell` follows the table's column
 specification, including responsive cell classes. Each loading cell draws
-the column's bar or a custom placeholder for its content.
+the column's bar or a custom placeholder for its content. Shorter loading
+lists use a prefix of `SKELETON_ROW_KEYS` from `@stll/ui/skeleton` to keep
+row identities stable as the placeholder count changes.
 
 ### Disclosure Panels
 

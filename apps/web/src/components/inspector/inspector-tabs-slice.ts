@@ -610,6 +610,10 @@ export const createInspectorTabsSlice = (
         state.tabs[index] = {
           ...fields,
           ...source,
+          updatedAt:
+            sourceChanged || refreshContent
+              ? source.updatedAt
+              : existing.updatedAt,
           content: sourceChanged || refreshContent ? content : existing.content,
         };
       }
@@ -618,11 +622,12 @@ export const createInspectorTabsSlice = (
       }
     }),
 
-  updateSkillResourceTabContent: (tabId, content) =>
+  updateSkillResourceTabContent: (tabId, content, updatedAt) =>
     set((state) => {
       const tab = state.tabs.find((candidate) => candidate.id === tabId);
       if (tab?.type === "skill-resource") {
         tab.content = content;
+        tab.updatedAt = updatedAt;
       }
     }),
 

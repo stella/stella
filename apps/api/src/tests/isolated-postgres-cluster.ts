@@ -3,13 +3,17 @@ import {
   chownSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { waitForExternalState } from "@stll/property-testing/external-state";
+import {
+  orderedPostgresLogs,
+  waitForTestPostgres,
+} from "@stll/scripts/src/postgres-readiness";
 
 /**
  * The image a container fixture starts when the environment names none: the
@@ -31,14 +35,6 @@ const NO_DURABILITY = [
   "-c",
   "synchronous_commit=off",
 ] as const;
-
-/**
- * Budget for a started server to accept connections. Startup waits on no disk
- * flush and a container that exits ends the wait at once with its log, so
- * only a hung server spends it; it stays under the 30 s budget of the tests
- * that start a cluster.
- */
-const READY_TIMEOUT_MS = 25_000;
 
 type IsolatedPostgresOptions = {
   prefix: string;
@@ -211,32 +207,59 @@ export const withIsolatedPostgresCluster = async <T>(
             "-d",
             database,
           ];
-    const containerStopped = (name: string) =>
-      new TextDecoder()
-        .decode(
-          command(["docker", "inspect", "--format", "{{.State.Running}}", name])
-            .stdout,
-        )
-        .trim() === "false";
-    await waitForExternalState({
-      description: "the isolated PostgreSQL fixture accepts connections",
-      intervalMs: 100,
-      timeoutMs: READY_TIMEOUT_MS,
-      read: () => {
-        if (command(readiness).exitCode === 0) {
-          return true;
+    const failure = await waitForTestPostgres({
+      step: `Isolated PostgreSQL fixture ${prefix}`,
+      now: () => performance.now(),
+      sleep: async (ms) => Bun.sleep(ms),
+      intervalMs: fixture.type === "container" ? 500 : 100,
+      ready: () => command(readiness).exitCode === 0,
+      status: () => {
+        if (fixture.type === "native") {
+          return existsSync(path.join(dataDir, "postmaster.pid"))
+            ? "running"
+            : "exited";
         }
-        // A container whose entrypoint failed never becomes ready: report it
-        // now, with what the server said.
-        if (fixture.type === "container" && containerStopped(fixture.name)) {
-          const log = command(["docker", "logs", "--tail", "50", fixture.name]);
-          return panic(
-            `The isolated PostgreSQL container stopped before it accepted connections:\n${new TextDecoder().decode(log.stdout)}${new TextDecoder().decode(log.stderr)}`,
-          );
+        const inspected = command([
+          "docker",
+          "inspect",
+          "--format",
+          "{{.State.Status}}",
+          fixture.name,
+        ]);
+        return inspected.exitCode === 0
+          ? inspected.stdout.toString().trim()
+          : {
+              error:
+                inspected.stderr.toString().trim() || "Docker inspect failed",
+            };
+      },
+      logTail: () => {
+        if (fixture.type === "native") {
+          const log = path.join(root, "postgres.log");
+          return existsSync(log)
+            ? readFileSync(log, "utf-8")
+                .trimEnd()
+                .split("\n")
+                .slice(-20)
+                .join("\n")
+            : "";
         }
-        return false;
+        const log = command([
+          "docker",
+          "logs",
+          "--timestamps",
+          "--tail",
+          "20",
+          fixture.name,
+        ]);
+        return log.exitCode === 0
+          ? orderedPostgresLogs(log.stdout.toString(), log.stderr.toString())
+          : "";
       },
     });
+    if (failure) {
+      panic(failure);
+    }
     return await run(
       `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`,
     );

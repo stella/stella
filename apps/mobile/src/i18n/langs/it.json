@@ -1020,7 +1020,7 @@
     "dictationBuiltInMicrophone": "Usa sempre il microfono dell’iPhone",
     "dictationBuiltInMicrophoneHint": "Registra con il microfono dell’iPhone anche quando sono collegati AirPods o un’auto, così continuano a riprodurre l’audio in piena qualità invece di passare all’audio delle chiamate.",
     "dictationCitations": "Formatta le citazioni giuridiche",
-    "dictationCitationsHint": "Le citazioni dettate in ceco o slovacco vengono scritte come nei testi normativi: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
+    "dictationCitationsHint": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
     "dictationCleanup": "Pulisci con l’AI",
     "dictationCleanupHint": "Corregge gli errori di riconoscimento e i comandi di formattazione parlati, come «a capo». Solo il testo, non l’audio, passa da stella al provider AI della tua organizzazione; stella non lo conserva.",
     "dictationEnabled": "Dettatura su questo dispositivo",

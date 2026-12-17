@@ -13,8 +13,8 @@
  * 1. A surface the key press happened inside wins. Focus is the most specific
  *    statement of what the reader is looking at, and it is what lets the DOCX
  *    pane keep its bar while the table behind it keeps the shortcut elsewhere.
- * 2. Otherwise the first surface in {@link FIND_OWNERS} that reaches the whole
- *    app wins. The inspector leads the full-view document and the table
+ * 2. Otherwise the highest-ranked app surface wins (see {@link FIND_PRIORITY}).
+ *    The inspector leads the full-view document and the table
  *    because it is the surface in front of the reader while it is showing a
  *    document. The full view and the table never share a page, so their
  *    relative order is a statement rather than a tie-break.
@@ -27,9 +27,14 @@
  * belongs to the browser, which is what keeps Cmd/Ctrl+F working inside a
  * command palette or a dialog's own input.
  */
-const FIND_OWNERS = ["docx", "inspector", "document", "table"] as const;
+const FIND_PRIORITY = {
+  docx: 0,
+  inspector: 1,
+  document: 2,
+  table: 3,
+} as const;
 
-export type FindOwner = (typeof FIND_OWNERS)[number];
+export type FindOwner = keyof typeof FIND_PRIORITY;
 
 /**
  * How far a claim reaches. A `pane` surface takes the shortcut only for key
@@ -53,10 +58,15 @@ type FindClaim = {
 
 const firstByPrecedence = (
   candidates: readonly FindCandidate[],
-): FindOwner | null =>
-  FIND_OWNERS.find((owner) =>
-    candidates.some((candidate) => candidate.owner === owner),
-  ) ?? null;
+): FindOwner | null => {
+  let first: FindOwner | null = null;
+  for (const { owner } of candidates) {
+    if (first === null || FIND_PRIORITY[owner] < FIND_PRIORITY[first]) {
+      first = owner;
+    }
+  }
+  return first;
+};
 
 const resolveFindOwner = (
   candidates: readonly FindCandidate[],

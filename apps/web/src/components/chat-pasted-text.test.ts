@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  isPastedTextSource,
+  PASTED_TEXT_CHIP,
   PASTED_TEXT_CHIP_MAX_CHARS,
   PASTED_TEXT_CHIP_MAX_LINES,
   shouldChipPaste,
@@ -64,4 +66,13 @@ describe("buildPastedTextRenderChildren", () => {
   test("emits an empty children array for empty text", () => {
     expect(buildPastedTextRenderChildren("")).toEqual([]);
   });
+});
+
+test("only registered chip sources survive pasted text deserialization", () => {
+  for (const source of Object.keys(PASTED_TEXT_CHIP)) {
+    expect(isPastedTextSource(source)).toBe(true);
+  }
+  for (const value of ["unknown", "toString", "__proto__", null, ["paste"]]) {
+    expect(isPastedTextSource(value)).toBe(false);
+  }
 });
