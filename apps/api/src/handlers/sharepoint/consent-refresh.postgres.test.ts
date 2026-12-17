@@ -594,7 +594,7 @@ test("a file grant given again resumes the member's backed-off link checks", asy
   });
 });
 
-test("a committed newer consent invalidates an unexpired calendar token snapshot", async () => {
+test("a committed newer consent without the capability refuses an unexpired calendar token snapshot", async () => {
   await testDb
     .delete(sharepointConnections)
     .where(
@@ -684,7 +684,10 @@ test("a committed newer consent invalidates an unexpired calendar token snapshot
   });
   expect(Result.isError(result)).toBe(true);
   if (Result.isError(result)) {
-    expect(result.error).toMatchObject({ status: 409 });
+    expect(result.error).toMatchObject({
+      status: 403,
+      message: "Microsoft capability missing",
+    });
   }
   const retained = await testDb.query.sharepointConnections.findFirst({
     where: { id: { eq: snapshot.id } },
@@ -693,13 +696,20 @@ test("a committed newer consent invalidates an unexpired calendar token snapshot
   expect(retained?.accessTokenEncrypted).toEqual(newer.accessTokenEncrypted);
 });
 
-test("a delayed refresh cannot replace newer consent or its ciphertext", async () => {
+test("a delayed refresh cannot replace newer consent or its ciphertext, and returns the newer token", async () => {
   const connection = await expiredCalendarConnection({
     organizationId: ids.orgB,
     userId: ids.userB1,
   });
   const newerScope = "Calendars.Read Files.Read.All Sites.Read.All";
-  const newerCiphertext = Buffer.from("newer-consent-ciphertext");
+  const newer = await encryptSharepointSecret({
+    organizationId: ids.orgB,
+    userId: ids.userB1,
+    purpose: "sharepoint_access_token",
+    secret: "newer-consent-access",
+  });
+  const newerCiphertext = newer.ciphertext;
+  let refreshes = 0;
   const result = await ensureSharepointAccessToken(
     {
       connection: { ...connection, userId: ids.userB1 },
@@ -716,10 +726,16 @@ test("a delayed refresh cannot replace newer consent or its ciphertext", async (
           tenantId: "tenant",
         }),
       refreshAccessToken: async ({ scope }) => {
+        refreshes += 1;
         expect(scopeSet(scope)).toContain("calendars.read");
         await testDb
           .update(sharepointConnections)
-          .set({ accessTokenEncrypted: newerCiphertext, scope: newerScope })
+          .set({
+            accessTokenEncrypted: newerCiphertext,
+            accessTokenIv: newer.iv,
+            scope: newerScope,
+            expiresAt: new Date(systemClock.now() + 3_600_000),
+          })
           .where(eq(sharepointConnections.id, connection.id));
         return Result.ok({
           access_token: "stale-refreshed-access",
@@ -729,7 +745,10 @@ test("a delayed refresh cannot replace newer consent or its ciphertext", async (
       },
     },
   );
-  expect(Result.isError(result)).toBe(true);
+  expect(Result.isOk(result) ? String(result.value) : result).toBe(
+    "newer-consent-access",
+  );
+  expect(refreshes).toBe(1);
   const stored = await testDb.query.sharepointConnections.findFirst({
     where: { id: { eq: connection.id } },
   });
@@ -949,3 +968,251 @@ test.each([
     expect(stored?.status).toBe(status);
   },
 );
+
+const oauthConfig = () =>
+  Result.ok({ clientId: "client", clientSecret: "secret", tenantId: "tenant" });
+
+/** An expired calendar grant of `userId` in organization B, alone. */
+const soleExpiredConnection = async (userId: SafeId<"user">) => {
+  await testDb
+    .delete(sharepointConnections)
+    .where(
+      and(
+        eq(sharepointConnections.organizationId, ids.orgB),
+        eq(sharepointConnections.userId, userId),
+      ),
+    );
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointConnectionEnabled: true })
+    .where(eq(organizationSettings.organizationId, ids.orgB));
+  return await expiredCalendarConnection({
+    organizationId: ids.orgB,
+    userId,
+  });
+};
+
+/** What a concurrent refresh or reconnect commits: a new, unexpired token. */
+const storeNewerGrant = async ({
+  connection,
+  secret,
+  scope = "Calendars.Read",
+}: {
+  connection: Awaited<ReturnType<typeof soleExpiredConnection>>;
+  secret: string;
+  scope?: string;
+}) => {
+  const access = await encryptSharepointSecret({
+    organizationId: connection.organizationId,
+    userId: ids.userB1,
+    purpose: "sharepoint_access_token",
+    secret,
+  });
+  await testDb
+    .update(sharepointConnections)
+    .set({
+      accessTokenEncrypted: access.ciphertext,
+      accessTokenIv: access.iv,
+      scope,
+      expiresAt: new Date(systemClock.now() + 3_600_000),
+    })
+    .where(eq(sharepointConnections.id, connection.id));
+};
+
+const acquireAs = async (
+  connection: Awaited<ReturnType<typeof soleExpiredConnection>>,
+  refreshAccessToken: NonNullable<
+    Parameters<typeof ensureSharepointAccessToken>[1]
+  >["refreshAccessToken"],
+) =>
+  await ensureSharepointAccessToken(
+    {
+      connection: { ...connection, userId: ids.userB1 },
+      safeDb: safeDbForOwner({ organizationId: ids.orgB, userId: ids.userB1 }),
+      capability: "calendar.read",
+      permit: grantThirdPartyOutboundPermit(),
+      recordAuditEvent: async () => {},
+    },
+    { getSharepointOAuthConfig: oauthConfig, refreshAccessToken },
+  );
+
+/** The token a request got, or the refusal's message, for one comparison. */
+const tokenOrRefusal = (
+  result: Awaited<ReturnType<typeof ensureSharepointAccessToken>>,
+) => (Result.isOk(result) ? String(result.value) : result.error.message);
+
+const storedConnection = async (id: SafeId<"sharepointConnection">) =>
+  await testDb.query.sharepointConnections.findFirst({
+    where: { id: { eq: id } },
+  });
+
+test.each([
+  { loser: 0, order: "the first to ask Microsoft stores last" },
+  { loser: 1, order: "the second to ask Microsoft stores last" },
+] as const)(
+  "two simultaneous renewals both return the winning grant when $order",
+  async ({ loser }) => {
+    const connection = await soleExpiredConnection(ids.userB1);
+    const winner = loser === 0 ? 1 : 0;
+    // Each request's call to Microsoft is held until the test answers it.
+    const answers = [Promise.withResolvers(), Promise.withResolvers()] as const;
+    const asked = [Promise.withResolvers(), Promise.withResolvers()] as const;
+    const calls = [0, 0];
+    const request = async (index: 0 | 1) =>
+      await acquireAs(connection, async () => {
+        calls[index] = (calls[index] ?? 0) + 1;
+        asked[index].resolve(undefined);
+        await answers[index].promise;
+        return Result.ok({
+          access_token: `renewed-by-${index}`,
+          refresh_token: `refresh-from-${index}`,
+          scope: "Calendars.Read",
+          expires_in: 3600,
+        });
+      });
+    const requests = [request(0), request(1)] as const;
+    await Promise.all(asked.map(async ({ promise }) => await promise));
+
+    answers[winner].resolve(undefined);
+    const won = await requests[winner];
+    answers[loser].resolve(undefined);
+    const lost = await requests[loser];
+
+    expect(tokenOrRefusal(won)).toBe(`renewed-by-${winner}`);
+    expect(tokenOrRefusal(lost)).toBe(`renewed-by-${winner}`);
+    expect(calls).toEqual([1, 1]);
+    const stored =
+      (await storedConnection(connection.id)) ?? panic("Row is gone");
+    expect(stored.status).toBe("connected");
+    expect(
+      String(
+        (
+          await decryptSharepointSecret({
+            purpose: "sharepoint_access_token",
+            ciphertext: stored.accessTokenEncrypted,
+            iv: stored.accessTokenIv,
+            organizationId: ids.orgB,
+            userId: ids.userB1,
+          })
+        ).unwrap(),
+      ),
+    ).toBe(`renewed-by-${winner}`);
+  },
+);
+
+test("a renewal Microsoft refuses because a simultaneous one used the grant returns the stored winner", async () => {
+  const connection = await soleExpiredConnection(ids.userB1);
+  const result = await acquireAs(connection, async () => {
+    await storeNewerGrant({ connection, secret: "renewed-by-winner" });
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+        message: "Microsoft refused the stored grant",
+      }),
+    );
+  });
+  expect(tokenOrRefusal(result)).toBe("renewed-by-winner");
+  expect((await storedConnection(connection.id))?.status).toBe("connected");
+});
+
+test("an unexpired token replaced after the caller read it yields the replacement", async () => {
+  const connection = await soleExpiredConnection(ids.userB1);
+  await storeNewerGrant({ connection, secret: "first-unexpired" });
+  const snapshot =
+    (await storedConnection(connection.id)) ?? panic("Row is gone");
+  await storeNewerGrant({ connection, secret: "replacement-unexpired" });
+  let refreshes = 0;
+  const result = await acquireAs(snapshot, async () => {
+    refreshes += 1;
+    return panic("An unexpired grant needs no renewal");
+  });
+  expect(tokenOrRefusal(result)).toBe("replacement-unexpired");
+  expect(refreshes).toBe(0);
+});
+
+test.each([
+  {
+    change: "revoked",
+    apply: async (id: SafeId<"sharepointConnection">) => {
+      await testDb
+        .update(sharepointConnections)
+        .set({ status: "reconnect_required" })
+        .where(eq(sharepointConnections.id, id));
+    },
+    refusal: { status: 409, code: SHAREPOINT_REFUSAL_CODE.reconnectRequired },
+  },
+  {
+    change: "removed",
+    apply: async (id: SafeId<"sharepointConnection">) => {
+      await testDb
+        .delete(sharepointConnections)
+        .where(eq(sharepointConnections.id, id));
+    },
+    refusal: { status: 409, code: SHAREPOINT_REFUSAL_CODE.reconnectRequired },
+  },
+  {
+    change: "turned off by policy",
+    apply: async () => {
+      await testDb
+        .update(organizationSettings)
+        .set({ microsoft365CalendarReadEnabled: false })
+        .where(eq(organizationSettings.organizationId, ids.orgB));
+    },
+    refusal: { status: 403, message: "Microsoft capability is not enabled" },
+  },
+  {
+    change: "no longer granted",
+    apply: async (id: SafeId<"sharepointConnection">) => {
+      await testDb
+        .update(sharepointConnections)
+        .set({ scope: "User.Read Files.Read.All Sites.Read.All" })
+        .where(eq(sharepointConnections.id, id));
+    },
+    refusal: { status: 403, message: "Microsoft capability missing" },
+  },
+] as const)(
+  "a renewal that loses to a grant then $change is refused",
+  async ({ apply, refusal }) => {
+    const connection = await soleExpiredConnection(ids.userB1);
+    const result = await acquireAs(connection, async () => {
+      await storeNewerGrant({ connection, secret: "renewed-by-winner" });
+      await apply(connection.id);
+      return Result.ok({
+        access_token: "renewed-by-loser",
+        scope: "Calendars.Read",
+        expires_in: 3600,
+      });
+    });
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error).toMatchObject(refusal);
+    }
+  },
+);
+
+test("a request whose grant keeps changing asks Microsoft at most twice and is told to try again", async () => {
+  const connection = await soleExpiredConnection(ids.userB1);
+  let refreshes = 0;
+  const result = await acquireAs(connection, async () => {
+    refreshes += 1;
+    // Each renewal loses to another that stored an already expired grant.
+    await storeNewerGrant({ connection, secret: `churn-${refreshes}` });
+    await testDb
+      .update(sharepointConnections)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(sharepointConnections.id, connection.id));
+    return Result.ok({
+      access_token: "never-stored",
+      scope: "Calendars.Read",
+      expires_in: 3600,
+    });
+  });
+  expect(refreshes).toBe(2);
+  expect(Result.isError(result) && result.error).toMatchObject({
+    status: 409,
+    code: "conflict",
+    retryable: true,
+  });
+  expect((await storedConnection(connection.id))?.status).toBe("connected");
+});

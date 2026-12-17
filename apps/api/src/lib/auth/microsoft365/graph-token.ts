@@ -93,6 +93,15 @@ export type SharepointConnectionTokens = {
   scope: string | null;
 };
 
+const connectionChangedError = (): HandlerError<409> =>
+  new HandlerError({
+    status: 409,
+    code: "conflict",
+    message: "SharePoint connection changed while the request ran",
+    hint: "Try again.",
+    retryable: true,
+  });
+
 const reconnectRequiredError = (): HandlerError<409> =>
   new HandlerError({
     status: 409,
@@ -153,6 +162,20 @@ type UsableSharepointToken = {
   accessTokenEncrypted: Buffer;
 };
 
+/**
+ * What one pass over a snapshot of the connection found: a usable token, or
+ * that the stored row may no longer be the snapshot, because a simultaneous
+ * refresh or reconnect replaced the grant or this pass flagged it.
+ */
+const TOKEN_PASS = { token: "token", stale: "stale" } as const;
+type TokenPass =
+  | { type: typeof TOKEN_PASS.token; token: UsableSharepointToken }
+  | { type: typeof TOKEN_PASS.stale };
+
+// A request reads the stored row again at most once, so a row that keeps
+// changing cannot hold it (or call Microsoft more than twice).
+const MAX_TOKEN_PASSES = 2;
+
 type TokenOptions = {
   connection: SharepointConnectionTokens;
   safeDb: SafeDb;
@@ -174,17 +197,14 @@ const refreshStoredSharepointAccessToken = async (
   }: TokenOptions & { requestedScope: string },
   collaborators = TOKEN_COLLABORATORS,
 ): Promise<
-  Result<
-    UsableSharepointToken,
-    HandlerError<403 | 409 | 500 | 502> | SafeDbError
-  >
+  Result<TokenPass, HandlerError<403 | 409 | 500 | 502> | SafeDbError>
 > =>
   await Result.gen(async function* () {
     if (!connection.refreshTokenEncrypted || !connection.refreshTokenIv) {
       yield* Result.await(
         markReconnectRequired({ connection, safeDb, recordAuditEvent }),
       );
-      return Result.err(reconnectRequiredError());
+      return Result.ok({ type: TOKEN_PASS.stale });
     }
 
     const config = collaborators.getSharepointOAuthConfig();
@@ -214,14 +234,16 @@ const refreshStoredSharepointAccessToken = async (
 
     if (Result.isError(refreshed)) {
       // Only Microsoft refusing the grant needs the member to reconnect; an
-      // outage or throttling leaves the connection for a later try.
+      // outage or throttling leaves the connection for a later try. The flag
+      // is fenced on this snapshot's token, so a simultaneous refresh that
+      // already stored a newer grant keeps it, and the caller reads it again.
       if (signal?.aborted || refreshed.error.status !== 409) {
         return Result.err(refreshed.error);
       }
       yield* Result.await(
         markReconnectRequired({ connection, safeDb, recordAuditEvent }),
       );
-      return Result.err(reconnectRequiredError());
+      return Result.ok({ type: TOKEN_PASS.stale });
     }
 
     const token = refreshed.value;
@@ -314,7 +336,7 @@ const refreshStoredSharepointAccessToken = async (
       }),
     );
     if (!stored.updated) {
-      return Result.err(reconnectRequiredError());
+      return Result.ok({ type: TOKEN_PASS.stale });
     }
     if (!stored.capabilityGranted) {
       return Result.err(capabilityRefused(capability, "missing"));
@@ -332,12 +354,12 @@ const refreshStoredSharepointAccessToken = async (
       }),
     );
     return Result.ok({
-      accessToken,
-      accessTokenEncrypted: encryptedAccess.ciphertext,
+      type: TOKEN_PASS.token,
+      token: { accessToken, accessTokenEncrypted: encryptedAccess.ciphertext },
     });
   });
 
-export const acquireSharepointAccessToken = async (
+const acquireFromSnapshot = async (
   {
     connection,
     safeDb,
@@ -346,12 +368,9 @@ export const acquireSharepointAccessToken = async (
     recordAuditEvent,
     signal,
   }: TokenOptions,
-  collaborators = TOKEN_COLLABORATORS,
+  collaborators: typeof TOKEN_COLLABORATORS,
 ): Promise<
-  Result<
-    UsableSharepointToken,
-    HandlerError<403 | 409 | 500 | 502> | SafeDbError
-  >
+  Result<TokenPass, HandlerError<403 | 409 | 500 | 502> | SafeDbError>
 > =>
   await Result.gen(async function* () {
     if (connection.status !== "connected") {
@@ -457,7 +476,7 @@ export const acquireSharepointAccessToken = async (
         return Result.err(capabilityRefused(capability, "disabled"));
       }
       if (admission === "stale") {
-        return Result.err(reconnectRequiredError());
+        return Result.ok({ type: TOKEN_PASS.stale });
       }
       const accessToken = yield* Result.await(
         decryptSharepointSecret({
@@ -469,26 +488,115 @@ export const acquireSharepointAccessToken = async (
         }),
       );
       return Result.ok({
-        accessToken,
-        accessTokenEncrypted: connection.accessTokenEncrypted,
+        type: TOKEN_PASS.token,
+        token: {
+          accessToken,
+          accessTokenEncrypted: connection.accessTokenEncrypted,
+        },
       });
     }
 
-    const refreshed = yield* Result.await(
-      refreshStoredSharepointAccessToken(
-        {
-          connection,
-          safeDb,
-          capability,
-          permit,
-          recordAuditEvent,
-          requestedScope,
-          signal,
-        },
-        collaborators,
-      ),
+    return await refreshStoredSharepointAccessToken(
+      {
+        connection,
+        safeDb,
+        capability,
+        permit,
+        recordAuditEvent,
+        requestedScope,
+        signal,
+      },
+      collaborators,
     );
-    return Result.ok(refreshed);
+  });
+
+/**
+ * The connection as stored now, if it still belongs to the snapshot's
+ * organization and user. A plain read: the pass that follows admits its
+ * token under the settings-then-token locks, as every pass does.
+ */
+const readCurrentConnection = async ({
+  connection,
+  safeDb,
+}: Pick<TokenOptions, "connection" | "safeDb">): Promise<
+  Result<SharepointConnectionTokens | undefined, SafeDbError>
+> =>
+  (
+    await safeDb((tx) =>
+      tx
+        .select({
+          accessTokenEncrypted: sharepointConnections.accessTokenEncrypted,
+          accessTokenIv: sharepointConnections.accessTokenIv,
+          refreshTokenEncrypted: sharepointConnections.refreshTokenEncrypted,
+          refreshTokenIv: sharepointConnections.refreshTokenIv,
+          expiresAt: sharepointConnections.expiresAt,
+          status: sharepointConnections.status,
+          scope: sharepointConnections.scope,
+        })
+        .from(sharepointConnections)
+        .where(
+          and(
+            eq(sharepointConnections.id, connection.id),
+            eq(sharepointConnections.organizationId, connection.organizationId),
+            eq(sharepointConnections.userId, connection.userId),
+          ),
+        )
+        .limit(1),
+    )
+  ).map((rows) => {
+    const row = rows.at(0);
+    return (
+      row && {
+        ...row,
+        id: connection.id,
+        organizationId: connection.organizationId,
+        userId: connection.userId,
+      }
+    );
+  });
+
+/**
+ * A token for `capability` from the member's stored grant. When a
+ * simultaneous refresh or reconnect replaced the grant this request read (the
+ * file picker and the background link check renew together), the request
+ * goes on with the grant that won, under the same checks; it asks for a
+ * reconnect only when the stored row is gone or flagged.
+ */
+export const acquireSharepointAccessToken = async (
+  options: TokenOptions,
+  collaborators = TOKEN_COLLABORATORS,
+): Promise<
+  Result<
+    UsableSharepointToken,
+    HandlerError<403 | 409 | 500 | 502> | SafeDbError
+  >
+> =>
+  await Result.gen(async function* () {
+    let connection = options.connection;
+    for (let pass = 1; ; pass += 1) {
+      const outcome = yield* Result.await(
+        acquireFromSnapshot({ ...options, connection }, collaborators),
+      );
+      switch (outcome.type) {
+        case TOKEN_PASS.token:
+          return Result.ok(outcome.token);
+        case TOKEN_PASS.stale:
+          break;
+        default:
+          outcome satisfies never;
+          return panic("Unknown SharePoint token pass");
+      }
+      const current = yield* Result.await(
+        readCurrentConnection({ connection, safeDb: options.safeDb }),
+      );
+      if (current?.status !== "connected") {
+        return Result.err(reconnectRequiredError());
+      }
+      if (pass === MAX_TOKEN_PASSES) {
+        return Result.err(connectionChangedError());
+      }
+      connection = current;
+    }
   });
 
 export const ensureSharepointAccessToken = async (
