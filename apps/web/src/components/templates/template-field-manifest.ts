@@ -1,8 +1,8 @@
 import {
   type BusinessRegistrySlug,
   isBusinessRegistrySlug,
-  TEMPLATE_INPUT_TYPES,
 } from "@stll/api-contract";
+import { TEMPLATE_INPUT_TYPES } from "@stll/api-contract/template-recipe";
 
 export type LookupRegistry = BusinessRegistrySlug;
 

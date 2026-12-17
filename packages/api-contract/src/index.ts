@@ -583,7 +583,6 @@ export type {
   SavedSearchSort,
   SavedSearchTimeFilter,
 } from "./saved-search";
-export { TEMPLATE_INPUT_TYPES } from "./template-recipe";
 export type { TemplateRecipeDefinition } from "./template-recipe";
 // `toSafeId` is deliberately absent from this barrel: it stamps the SafeId
 // brand without any ownership check, so it stays behind the explicit
