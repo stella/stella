@@ -143,6 +143,7 @@ const inParts = (page: Uint8Array): ReadableStream<Uint8Array> => {
 const readListings = async (page: Uint8Array) => {
   const headings: Cell[] = [];
   const listings = new Map<Section, Listing>();
+  let isRepeated = false;
   let listing: Listing | null = null;
   let row: Cell[] = [];
   let cell: Cell | null = null;
@@ -173,6 +174,7 @@ const readListings = async (page: Uint8Array) => {
           ? { columns: [], rows: [], trailer: "" }
           : null;
         if (listing !== null && isSection(section)) {
+          isRepeated ||= listings.has(section);
           listings.set(section, listing);
         }
       },
@@ -229,7 +231,7 @@ const readListings = async (page: Uint8Array) => {
       },
     });
   await rewriter.transform(new Response(inParts(page))).arrayBuffer();
-  return { headings, listings };
+  return { headings, listings, isRepeated };
 };
 
 const readDate = (text: string): string | null =>
@@ -418,37 +420,41 @@ const disputeFileNumbers = (
  * Newest first. The register lists oldest first, so of two rows published in
  * the same minute the later one comes first.
  */
-const byNewest = <T>(items: readonly T[], rowOf: (item: T) => FilingRow) =>
-  items
+const newestFirst = (rows: readonly FilingRow[]) =>
+  rows
     .toReversed()
     .toSorted(
-      (left, right) =>
-        rowOf(right).published.epochMs - rowOf(left).published.epochMs,
+      (left, right) => right.published.epochMs - left.published.epochMs,
     );
 
 type CurrentRow = { row: FilingRow; replaced: FilingRow[] };
 
 /**
- * The rows of each filing under its current one. The register keeps a row it
- * replaced, with its time and title but without its documents. A filing it
- * withdrew has such rows only, so its newest one stands for it.
+ * The rows of each filing under its current one, newest first. The register
+ * keeps a row it replaced, with its time and title but without its documents.
+ * A filing it withdrew has such rows only, so its newest one stands for it.
  */
 const currentRows = (
   rows: readonly FilingRow[],
 ): Result<CurrentRow[], IsirDocketPageError> => {
-  const current: CurrentRow[] = [];
-  for (const listed of Map.groupBy(rows, ({ number }) => number).values()) {
-    const newest = byNewest(listed, (entry) => entry);
+  const newest = newestFirst(rows);
+  const replacedBy = new Map<FilingRow, FilingRow[]>();
+  for (const listed of Map.groupBy(newest, ({ number }) => number).values()) {
     const [row, ...replaced] = [
-      ...newest.filter(({ isReplaced }) => !isReplaced),
-      ...newest.filter(({ isReplaced }) => isReplaced),
+      ...listed.filter(({ isReplaced }) => !isReplaced),
+      ...listed.filter(({ isReplaced }) => isReplaced),
     ];
     if (row === undefined || replaced.some(({ isReplaced }) => !isReplaced)) {
       return unreadable("row", "Two filings have one number");
     }
-    current.push({ row, replaced });
+    replacedBy.set(row, replaced);
   }
-  return Result.ok(current);
+  return Result.ok(
+    newest.flatMap((row) => {
+      const replaced = replacedBy.get(row);
+      return replaced === undefined ? [] : [{ row, replaced }];
+    }),
+  );
 };
 
 const entryOf = ({ published, title }: FilingRow): IsirEntry => ({
@@ -458,7 +464,7 @@ const entryOf = ({ published, title }: FilingRow): IsirEntry => ({
 
 const earlierEntries = ({ row, replaced }: CurrentRow): IsirEntry[] => {
   const shown = [entryOf(row)];
-  for (const entry of byNewest(replaced, (earlier) => earlier).map(entryOf)) {
+  for (const entry of replaced.map(entryOf)) {
     if (
       !shown.some(
         ({ publishedAt, title }) =>
@@ -491,7 +497,7 @@ const assembleDocket = (
     string,
     { opened: Moment; latestFilingAt: string; filings: number }
   >();
-  for (const filing of byNewest(current.value, ({ row }) => row)) {
+  for (const filing of current.value) {
     const { dispute, published, isReplaced: _current, ...row } = filing.row;
     const fileNumber =
       dispute === null ? null : fileNumbers.value.get(dispute.key);
@@ -509,8 +515,8 @@ const assembleDocket = (
       continue;
     }
     const opened =
-      byNewest([filing.row, ...filing.replaced], (entry) => entry).at(-1)
-        ?.published ?? published;
+      newestFirst([filing.row, ...filing.replaced]).at(-1)?.published ??
+      published;
     const listed = disputes.get(fileNumber);
     disputes.set(fileNumber, {
       opened:
@@ -551,13 +557,16 @@ export const readIsirDocketPage = async (
   if (read.isErr()) {
     return unreadable("section", "The page is not readable HTML");
   }
-  const { headings, listings } = read.value;
+  const { headings, listings, isRepeated } = read.value;
   if (
     !headings.some((heading) =>
       isFileNumberOf(lines(heading).join(" "), docket),
     )
   ) {
     return unreadable("file-number", "The page is not the proceeding's own");
+  }
+  if (isRepeated) {
+    return unreadable("section", "The page lists a section twice");
   }
   const rows: FilingRow[] = [];
   for (const section of SECTIONS) {

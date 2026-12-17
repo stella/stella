@@ -12,6 +12,7 @@
  */
 import { Result, TaggedError } from "better-result";
 
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { declareFingerprintFields } from "@stll/errors";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS, todayFor } from "@stll/time";
@@ -26,6 +27,9 @@ import { isLocalDevOpen } from "@/api/runtime-mode";
 
 /** The least gap between two lookup requests: 30 a minute at most. */
 const ISIR_LOOKUP_INTERVAL_MS = 2000;
+
+/** The longest the day's count may take to answer before nothing is sent. */
+const DAY_COUNT_TIMEOUT_MS = 5000;
 
 /** The lookup requests a day may spend beside the corpus walk. */
 export const ISIR_LOOKUP_DAILY_REQUESTS = 600;
@@ -137,10 +141,18 @@ const reserveIsirRequests = async (
   }
   const taken = await Result.tryPromise(
     async () =>
-      await dependencies.takeFromDay(
-        dependencies.today(),
-        requests,
-        ISIR_LOOKUP_DAILY_REQUESTS,
+      await withTimeout(
+        async () =>
+          await dependencies.takeFromDay(
+            dependencies.today(),
+            requests,
+            ISIR_LOOKUP_DAILY_REQUESTS,
+          ),
+        {
+          label: "isir-lookup-day-count",
+          signal,
+          timeoutMs: DAY_COUNT_TIMEOUT_MS,
+        },
       ),
   );
   if (Result.isError(taken)) {

@@ -27,12 +27,15 @@ const page = (sections: IsirPageSections) =>
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** A day and minute outside the two hours a year the clock changes in. */
+/**
+ * A day and minute outside the hours the clock changes in, those of the two
+ * earlier rows a filing may have too.
+ */
 const moment = fc.record({
   year: fc.integer({ min: 2008, max: 2030 }),
   month: fc.integer({ min: 1, max: 12 }),
   day: fc.integer({ min: 1, max: 28 }),
-  hour: fc.integer({ min: 4, max: 23 }),
+  hour: fc.integer({ min: 5, max: 23 }),
   minute: fc.integer({ min: 0, max: 59 }),
 });
 const documentId = fc.option(
@@ -388,5 +391,48 @@ describe("a page that is not the known layout", () => {
     );
     expect(JSON.stringify(docket.unwrap())).not.toContain("Věřitel s.r.o.");
     expect(docket.unwrap().filings).toHaveLength(1);
+  });
+});
+
+describe("the order and the sections of a page", () => {
+  test("of rows published in one minute the later one comes first", async () => {
+    const replaced = (title: string) => ({
+      ...first,
+      titles: [title],
+      documentId: undefined,
+      isReplaced: true,
+    });
+    const docket = await read(
+      page({
+        A: [
+          replaced("Žaloba"),
+          replaced("Sdělení"),
+          { ...first, number: "2" },
+          first,
+        ],
+      }),
+    );
+    expect(
+      docket.unwrap().filings.map(({ number, earlierEntries }) => ({
+        number,
+        earlier: earlierEntries.map(({ title }) => title),
+      })),
+    ).toEqual([
+      { number: "A-1", earlier: ["Sdělení", "Žaloba"] },
+      { number: "A-2", earlier: [] },
+    ]);
+  });
+
+  test("a page that lists a section twice is not read as whole", async () => {
+    const html = page({ A: [first] });
+    const section = html.slice(
+      html.indexOf('<div id="zalozkaA">'),
+      html.indexOf('<div id="zalozkaB">'),
+    );
+    expect((await read(html)).isOk()).toBe(true);
+    const repeated = await read(
+      html.replace("</body>", () => `${section}</body>`),
+    );
+    expect(repeated.isErr() && repeated.error.reason).toBe("section");
   });
 });

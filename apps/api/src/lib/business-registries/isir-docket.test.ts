@@ -175,6 +175,33 @@ describe("createIsirDocketReader", () => {
     expect(requests).toHaveLength(2);
   });
 
+  test("a refusal is answered without waiting for its text", async () => {
+    let isReleased = false;
+    const readDocket = createIsirDocketReader({
+      reservePage: async () => await Promise.resolve(Result.ok(undefined)),
+      fetchStream: async () =>
+        await Promise.resolve(
+          Result.ok({
+            ok: false,
+            status: 503,
+            headers: new Headers(),
+            // A body that never ends.
+            body: new ReadableStream<Uint8Array>({
+              cancel: () => {
+                isReleased = true;
+              },
+            }),
+          }),
+        ),
+      now: () => Temporal.Instant.from("2026-12-17T12:00:00Z"),
+    });
+    const refused = await readDocket(REQUEST);
+    expect(refused.isErr() && refused.error.reason).toBe(
+      "register_unavailable",
+    );
+    expect(isReleased).toBe(true);
+  });
+
   test.each([
     {
       refusal: ISIR_LOOKUP_REFUSAL.SPENT,

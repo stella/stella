@@ -259,26 +259,28 @@ export const createIsirDocketReader = ({
       timeout: { type: "headers", ms: PAGE_TIMEOUT_MS },
       redirect: "manual",
     });
-    const served = await response.andThenAsync(async ({ status, body }) =>
-      // A refusal's body is read too, which releases its connection.
-      (
-        await Result.tryPromise(
-          async () =>
-            await readBodyWithIdleDeadline(new Response(body), {
-              idleMs: PAGE_TIMEOUT_MS,
-              maxBytes: PAGE_MAX_BYTES,
-              signal,
-            }),
-        )
-      ).map((bytes) => ({ status, bytes })),
+    const served = await response.andThenAsync(
+      async ({ status, body }) =>
+        await Result.tryPromise(async () => {
+          if (status !== 200) {
+            // Releases the connection without waiting for the refusal's text.
+            await body.cancel();
+            return null;
+          }
+          return await readBodyWithIdleDeadline(new Response(body), {
+            idleMs: PAGE_TIMEOUT_MS,
+            maxBytes: PAGE_MAX_BYTES,
+            signal,
+          });
+        }),
     );
-    if (served.isErr() || served.value.status !== 200) {
+    if (served.isErr() || served.value === null) {
       return refused(
         ISIR_DOCKET_FAILURES.UNAVAILABLE,
         "The insolvency register did not serve the proceeding's page",
       );
     }
-    const docket = await readIsirDocketPage(served.value.bytes, fileNumber);
+    const docket = await readIsirDocketPage(served.value, fileNumber);
     if (docket.isErr()) {
       observeFailure(docket.error, { sink: UNREADABLE_PAGE_FAILURE });
       return refused(ISIR_DOCKET_FAILURES.UNREADABLE, docket.error.message);
