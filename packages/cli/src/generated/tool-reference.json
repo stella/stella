@@ -3657,6 +3657,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "proposals-base-update"],
+    "description": "Move an open change proposal for an agent skill onto the skill's newest revision. The proposed body is untouched; its diff is then taken against the current skill, so an edit made to the skill after the proposal was written that the proposal would undo shows as a deletion. A proposal branched from an older revision cannot be accepted until this is done. Only the author or someone who may edit the skill can, and only until the proposal is decided. Already current is a no-op.",
+    "name": "capability:skills.proposals.base.update",
+    "title": "skills.proposals.base.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "proposals-create"],
     "description": "Create a proposal against the newest skill revision. For a draft, supply body or omit it to copy that revision. To send a rule for review immediately, supply submitRule and a nonempty summary without body. The rule is appended to the revision in the proposal only. Bundled skills are read-only.",
     "name": "capability:skills.proposals.create",

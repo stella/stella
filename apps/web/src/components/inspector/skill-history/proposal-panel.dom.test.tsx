@@ -39,14 +39,15 @@ const lawChange = {
   lawSignalId: toSafeId<"signal">("01990000-0000-7000-8000-000000000204"),
 } satisfies Proposal;
 
-const showReview = (proposal: Proposal) => {
+const showReview = (proposal: Proposal, isAuthor = false) => {
   const submitted: SkillProposalDecision[] = [];
   const ui = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="America/Los_Angeles">
         <ProposalActionBar
           deciding={false}
-          isAuthor={false}
+          isAuthor={isAuthor}
+          onUpdateToCurrent={noop}
           onBack={noop}
           onDecide={(decision) => {
             submitted.push(decision);
@@ -132,3 +133,14 @@ test.each([
     }
   },
 );
+
+test("a manager who wrote the proposal may reject it but cannot accept it", () => {
+  const {ui} = showReview(ordinary,true);
+  expect(ui.queryByRole("button",{name:"Accept"})).toBeNull();
+  expect(ui.getByRole("button",{name:"Reject"})).toBeDefined();
+});
+
+test("an ordinary stale proposal offers a base update before acceptance", () => {
+  expect(showReview({...ordinary,baseIsCurrent:false}).decisions).toEqual(["Update to current version","Reject"]);
+  expect(showReview({...ordinary,status:"draft",baseIsCurrent:false}).decisions).toEqual(["Update to current version"]);
+});

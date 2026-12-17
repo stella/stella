@@ -1260,7 +1260,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Pieņemt un pārrakstīt jaunākos labojumus",
     "backToCurrent": "Atpakaļ uz pašreizējo versiju",
     "basedOnCurrent": "Balstīts uz pašreizējo versiju",
     "clearComparison": "Notīrīt salīdzinājumu",
@@ -1284,7 +1283,7 @@
     "reviewAlreadyDecided": "Par šo izmaiņu priekšlikumu jau ir lēmis kāds cits",
     "reviewAlreadyDecidedDescription": "Tagad redzams tā pašreizējais statuss.",
     "reviewBaseChanged": "Prasme mainījās, kamēr izskatījāt šo izmaiņu priekšlikumu",
-    "reviewBaseChangedDescription": "Pārbaudiet jaunākos labojumus un pēc tam vēlreiz pieņemiet priekšlikumu, lai tos pārrakstītu.",
+    "reviewBaseChangedDescription": "Atjauniniet priekšlikumu uz pašreizējo versiju un pirms pieņemšanas pārbaudiet jaunākos labojumus.",
     "reviewNotSubmitted": "Autors atsauca šo izmaiņu priekšlikumu, lai to rediģētu",
     "reviewNotSubmittedDescription": "To varēsiet izskatīt, kad tas tiks iesniegts atkārtoti.",
     "revisionLabel": "{number}. versija · {author} · {date}",
@@ -1300,7 +1299,8 @@
     "suggestImprovements": "Ieteikt uzlabojumus",
     "suggestingImprovements": "Iesaka…",
     "summaryLabel": "Kopsavilkums",
-    "summaryPlaceholder": "Kas mainās?"
+    "summaryPlaceholder": "Kas mainās?",
+    "updateToCurrent": "Atjaunināt uz pašreizējo versiju"
   },
   "webSearch": {
     "settings": {

@@ -449,6 +449,7 @@
         "./capabilities/skills.import.json",
         "./capabilities/skills.list.json",
         "./capabilities/skills.monitor.get.json",
+        "./capabilities/skills.proposals.base.update.json",
         "./capabilities/skills.proposals.create.json",
         "./capabilities/skills.proposals.delete.json",
         "./capabilities/skills.proposals.from-comments.create.json",

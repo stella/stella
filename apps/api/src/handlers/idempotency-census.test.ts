@@ -1532,6 +1532,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "credential",
   },
+  "PUT /v1/skills/:skillId/proposals/:proposalId/base": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/style-sets": {
     type: "non-replay",
     reason: "lifecycle",
