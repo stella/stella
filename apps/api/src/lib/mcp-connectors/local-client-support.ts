@@ -46,7 +46,9 @@ const DESKTOP_OPEN_SESSION_PATH_PREFIX = `${STELLA_API_VERSION_PREFIX}/desktop-e
  */
 export const LOCAL_CLIENT_SUPPORT = {
   cli: {
-    minimum: "5.1.1",
+    // 9.0.0 is the first CLI that reads the server's capability catalog and
+    // sends its digest; an earlier one could not run capability commands.
+    minimum: "9.0.0",
     latest: cliPackage.version,
     update: { type: "command", command: "npm i -g @stll/cli@latest" },
   },
