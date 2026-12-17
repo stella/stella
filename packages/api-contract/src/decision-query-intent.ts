@@ -1237,6 +1237,7 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
   };
 };
 
+// parser-output-unchanged: [case-law-citations] only the resolver and the citation check call decisionIdentityAnswer; extraction reads neither it nor the match list.
 /**
  * How far an identifier settles the one decision it was answered with.
  * `exact`: it names that decision. `only_held`: it names a case, and this is

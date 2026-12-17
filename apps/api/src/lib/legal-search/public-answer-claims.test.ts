@@ -313,7 +313,7 @@ test("a citation count can always say that it is not known", () => {
     for (const child of [
       schema["item"],
       schema["wrapped"],
-      ...[schema["options"], schema["pipe"]].flatMap((branches) =>
+      ...[schema["options"], schema["pipe"]].flatMap((branches): unknown[] =>
         Array.isArray(branches) ? branches : [],
       ),
     ]) {

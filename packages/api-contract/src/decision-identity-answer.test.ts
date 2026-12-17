@@ -234,7 +234,7 @@ describe("the answer a resolution gives a reader", () => {
   test("an identifier of one decision names it exactly", () => {
     const ecli = parseDecisionQuery("ECLI:CZ:NS:2020:22.CDO.1000.2020.1");
     if (ecli.type !== "identifier") {
-      return panic("Not an identifier");
+      panic("Not an identifier");
     }
     expect(
       decisionIdentityAnswer(
