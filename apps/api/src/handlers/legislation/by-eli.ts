@@ -40,11 +40,15 @@ import {
   stillOpenOn,
   versionSortKey,
 } from "@/api/lib/legal-search/legislation-validity-window";
+import { versionAstColumns } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   selectInconsistentWindowVersions,
   selectPromulgatedOnlyVersion,
 } from "@/api/lib/legal-search/legislation-window-gap";
-import { legislationWorkIdentifierCondition } from "@/api/lib/legal-search/legislation-work-identifiers";
+import {
+  batchWorkIdentifierCondition,
+  legislationWorkIdentifierCondition,
+} from "@/api/lib/legal-search/legislation-work-identifiers";
 import { workIdentifierParam } from "@/api/lib/legal-search/work-identifier-param";
 import type {
   LegislationReadDb,
@@ -202,18 +206,16 @@ export const resolveStatuteExpression = async (
       }),
   );
 
-export const resolveStoredWording = async (
+const applicableExpression = (
   tx: LegislationReadTransaction,
-  {
-    workConditions,
-    scope,
-    date,
-  }: { workConditions: SQL[]; scope: string; date: string | undefined },
-): Promise<StatuteExpressionResolution> => {
-  const asOf =
-    date === undefined ? legalDayAt(documentRef.country) : sql`${date}::date`;
-  const [expression] = await tx
-    .select({ id: legislationDocuments.id, asOf: sql<string>`${asOf}::text` })
+  workConditions: SQL[],
+  asOf: SQL,
+) =>
+  tx
+    .select({
+      id: legislationDocuments.id,
+      asOf: sql<string>`${asOf}::text`.as("applied_day"),
+    })
     .from(legislationDocuments)
     .innerJoin(
       legislationSources,
@@ -226,6 +228,55 @@ export const resolveStoredWording = async (
       desc(legislationDocuments.id),
     )
     .limit(1);
+
+/** Citation saves need only successful readings. Resolve all distinct work
+ * addresses together and return each selected document's gated AST columns. */
+export const resolveStatuteExpressionBatch = async (
+  addresses: readonly { country: string; eli: string; asOf: string }[],
+  legislationDb: LegislationReadDb,
+  surface: PublicCountrySurface,
+) => {
+  if (addresses.length === 0) {
+    return [];
+  }
+  return await legislationDb(async (tx) => {
+    const chosen = applicableExpression(
+      tx,
+      [
+        batchWorkIdentifierCondition(sql`requested.eli`),
+        eq(legislationDocuments.country, sql`requested.country`),
+        publishedLegislationDocumentFor(surface),
+      ],
+      sql`requested."asOf"`,
+    ).as("chosen");
+    return await tx
+      .select({
+        ...versionAstColumns(),
+        position: sql<number>`requested.position`,
+        country: legislationDocuments.country,
+        eli: legislationDocuments.eli,
+        versionValidFrom: legislationDocuments.versionValidFrom,
+      })
+      .from(
+        sql`jsonb_to_recordset(${JSON.stringify(addresses.map(({ eli, country, asOf }, position) => ({ eli, country, asOf, position })))}::text::jsonb) AS requested(eli text, country text, "asOf" date, position integer)`,
+      )
+      .innerJoinLateral(chosen, sql`true`)
+      .innerJoin(legislationDocuments, eq(legislationDocuments.id, chosen.id))
+      .limit(addresses.length);
+  });
+};
+
+export const resolveStoredWording = async (
+  tx: LegislationReadTransaction,
+  {
+    workConditions,
+    scope,
+    date,
+  }: { workConditions: SQL[]; scope: string; date: string | undefined },
+): Promise<StatuteExpressionResolution> => {
+  const asOf =
+    date === undefined ? legalDayAt(documentRef.country) : sql`${date}::date`;
+  const [expression] = await applicableExpression(tx, workConditions, asOf);
 
   if (expression !== undefined) {
     return { type: "expression", ...expression } as const;

@@ -24,9 +24,11 @@ import {
   versionSortKey,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
+  type LegislationVersionAstRow,
   readVersionBlocksBatch,
   VERSION_CHANGE_COMPARISON_BATCH_MAX,
   versionAstColumns,
+  type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
@@ -46,6 +48,63 @@ class SkillProvisionUnavailableError extends TaggedError(
 // exact anchor on the full blocks before projecting any evidence.
 type Wording = { text: string; eli: string; versionValidFrom: string | null };
 type Wordings = Map<SafeId<"legislationDocument">, Wording>;
+
+const provisionWording = (
+  structure: VersionStructure,
+  scheme: ReturnType<typeof statuteAnchorSchemeFor>,
+  anchor: string,
+) => {
+  if (structure.type !== "blocks") {
+    return structure;
+  }
+  const reading = readProvision({ blocks: structure.blocks, scheme }, anchor);
+  if (reading === null) {
+    return { type: "absent" } as const;
+  }
+  if (reading.governingTruncated) {
+    return { type: "unreadable" } as const;
+  }
+  const text = [
+    ...reading.governing
+      .filter((part) => part.position === "lead-in")
+      .map((part) => part.text),
+    reading.text,
+    ...reading.governing
+      .filter((part) => part.position === "closing")
+      .map((part) => part.text),
+  ].join("\n");
+  return { type: "found", text } as const;
+};
+
+/** Decode each selected document once, even when many sections of the same
+ * statute are cited. Keep only the requested wordings after the read. */
+export const readSkillProvisionBatch = async (
+  documents: Map<
+    SafeId<"legislationDocument">,
+    LegislationVersionAstRow & { country: string; anchors: Set<string> }
+  >,
+  legislationDb: LegislationReadDb,
+) => {
+  const versions = await readVersionBlocksBatch({
+    rows: [...documents.values()],
+    legislationDb,
+    surface: "search",
+    step: "skillCitations.corpusAst",
+    select: (structure, { id }) => {
+      const document = documents.get(id) ?? panic("Unknown cited document");
+      const scheme = statuteAnchorSchemeFor(document.country);
+      const texts = new Map<string, string>();
+      for (const anchor of document.anchors) {
+        const reading = provisionWording(structure, scheme, anchor);
+        if (reading.type === "found") {
+          texts.set(anchor, reading.text);
+        }
+      }
+      return texts;
+    },
+  });
+  return new Map(versions.map(({ id, value }) => [id, value]));
+};
 
 const readWordings = async (
   ids: SafeId<"legislationDocument">[],
@@ -85,31 +144,7 @@ const readWordings = async (
     legislationDb,
     surface: "search",
     step: "skillCitations.corpusAst",
-    select: (structure) => {
-      if (structure.type !== "blocks") {
-        return structure;
-      }
-      const reading = readProvision(
-        { blocks: structure.blocks, scheme },
-        anchor,
-      );
-      if (reading === null) {
-        return { type: "absent" } as const;
-      }
-      if (reading.governingTruncated) {
-        return { type: "unreadable" } as const;
-      }
-      const text = [
-        ...reading.governing
-          .filter((part) => part.position === "lead-in")
-          .map((part) => part.text),
-        reading.text,
-        ...reading.governing
-          .filter((part) => part.position === "closing")
-          .map((part) => part.text),
-      ].join("\n");
-      return { type: "found", text } as const;
-    },
+    select: (structure) => provisionWording(structure, scheme, anchor),
   });
   for (const { id, value } of versions) {
     if (value.type === "unreadable") {

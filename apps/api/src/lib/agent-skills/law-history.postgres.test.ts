@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import {
   readSkillLawChanges,
   readSkillProvision,
@@ -35,6 +36,32 @@ const withHistory = async (
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "skill citations and provision wording",
   () => {
+    test("one batch resolves distinct paragraphs and repeated mentions", async () => {
+      await withHistory("undated", async (history, legislationDb) => {
+        let reads = 0;
+        const counted: LegislationReadDb = async (run) => {
+          reads += 1;
+          return await legislationDb(run);
+        };
+        const prepared = await prepareSkillCitations(
+          [
+            "§ 204/1 o. s. ř.",
+            "§ 204/2 o. s. ř.",
+            "§ 204/1 o. s. ř.",
+            "§ 204/3 o. s. ř.",
+            "§ 1 OZ",
+          ].join("\n"),
+          counted,
+        );
+        expect(reads).toBe(1);
+        expect(prepared.rows.map((row) => row.snapshotText)).toEqual([
+          history.previously,
+          "(2) Opožděné odvolání soud odmítne.",
+          history.previously,
+        ]);
+        expect(prepared.unresolved).toBe(2);
+      });
+    });
     test("only a change to the cited paragraph counts, once across reprints", async () => {
       await withHistory("dated", async (history, legislationDb) => {
         const { documentId, anchor, appliedVersion, previously, publish } =

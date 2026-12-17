@@ -7,8 +7,8 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { agentSkillCitations } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
-import { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
-import { readSkillProvision } from "@/api/lib/agent-skills/law-history";
+import { resolveStatuteExpressionBatch } from "@/api/handlers/legislation/by-eli";
+import { readSkillProvisionBatch } from "@/api/lib/agent-skills/law-history";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -21,46 +21,34 @@ type Target = NonNullable<
   ReturnType<typeof locateLawCitations>[number]["target"]
 >;
 
-const readCitation = async (
-  { asOf, country, eli, anchor, provision }: Target,
-  legislationDb: LegislationReadDb,
+type Expression = Awaited<
+  ReturnType<typeof resolveStatuteExpressionBatch>
+>[number];
+
+const readCitation = (
+  { country, anchor, provision }: Target,
+  { id: documentId, eli, versionValidFrom }: Expression,
+  text: string,
 ) => {
-  const expression = await resolveStatuteExpression(
-    { eli, asOf },
-    legislationDb,
-    "search",
-  );
-  if (expression.type !== "expression") {
-    return null;
-  }
-  const documentId = expression.id;
-  const reading = await readSkillProvision({
-    documentId,
-    anchor,
-    legislationDb,
-  });
-  if (reading === null) {
-    return null;
-  }
-  const identity = { country, eli: reading.eli, anchor, provision, documentId };
-  return reading.versionValidFrom === null
+  const identity = { country, eli, anchor, provision, documentId };
+  return versionValidFrom === null
     ? {
         ...identity,
         kind: "undated" as const,
         appliedVersion: null,
-        snapshotText: reading.text,
-        snapshotHash: sha256Hex(reading.text),
+        snapshotText: text,
+        snapshotHash: sha256Hex(text),
       }
     : {
         ...identity,
         kind: "dated" as const,
-        appliedVersion: reading.versionValidFrom,
+        appliedVersion: versionValidFrom,
         snapshotText: null,
         snapshotHash: null,
       };
 };
 
-type Citation = NonNullable<Awaited<ReturnType<typeof readCitation>>>;
+type Citation = ReturnType<typeof readCitation>;
 type PreparedCitations = {
   body: string;
   rows: (Citation & { passage: string })[];
@@ -72,7 +60,9 @@ export const prepareSkillCitations = async (
   body: string,
   legislationDb: LegislationReadDb = legislationPublicReadDb,
 ): Promise<PreparedCitations> => {
-  const readings = new Map<string, Citation | null>();
+  const addresses = new Map<string, number>();
+  const works: Target[] = [];
+  const mentions: { target: Target; position: number; passage: string }[] = [];
   const result: PreparedCitations = { body, rows: [], unresolved: 0 };
   for (const [index, line] of body.split("\n").entries()) {
     for (const { start, target } of locateLawCitations(line)) {
@@ -80,26 +70,54 @@ export const prepareSkillCitations = async (
         result.unresolved += 1;
         continue;
       }
-      const key = JSON.stringify([
-        target.country,
-        target.eli,
-        target.anchor,
-        target.asOf,
-      ]);
-      let reading = readings.get(key);
-      if (reading === undefined) {
-        reading = await readCitation(target, legislationDb);
-        readings.set(key, reading);
+      const key = JSON.stringify([target.country, target.eli, target.asOf]);
+      let position = addresses.get(key);
+      if (position === undefined) {
+        position = works.length;
+        addresses.set(key, position);
+        works.push(target);
       }
-      if (reading === null) {
-        result.unresolved += 1;
-        continue;
-      }
-      result.rows.push({
-        ...reading,
+      mentions.push({
+        target,
+        position,
         passage: `L${String(index + 1)}:${String(start + 1)}`,
       });
     }
+  }
+  if (!mentions.length) {
+    return result;
+  }
+  const rows = await resolveStatuteExpressionBatch(
+    works,
+    legislationDb,
+    "search",
+  );
+  const expressions = new Map(rows.map((row) => [row.position, row]));
+  const documents = new Map<
+    Expression["id"],
+    Expression & { anchors: Set<string> }
+  >();
+  for (const { position, target } of mentions) {
+    const row = expressions.get(position);
+    if (!row) {
+      continue;
+    }
+    const document = documents.get(row.id) ?? {
+      ...row,
+      anchors: new Set<string>(),
+    };
+    document.anchors.add(target.anchor);
+    documents.set(row.id, document);
+  }
+  const texts = await readSkillProvisionBatch(documents, legislationDb);
+  for (const { position, target, passage } of mentions) {
+    const row = expressions.get(position);
+    const text = row && texts.get(row.id)?.get(target.anchor);
+    if (!row || text === undefined) {
+      result.unresolved += 1;
+      continue;
+    }
+    result.rows.push({ ...readCitation(target, row, text), passage });
   }
   return result;
 };
