@@ -8,27 +8,51 @@
 
 import { panic } from "better-result";
 
-import type { CalculationKind, CalculationValue } from "@stll/calculations";
+import type {
+  CalculationKind,
+  CalculationValue,
+  NumericCalculationKind,
+} from "@stll/calculations";
 import { NUMERIC_CALCULATION_KINDS } from "@stll/calculations";
 import { tryToMinorUnits, unsafeCents } from "@stll/money";
 
+import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import type {
   EntityKind,
   WorkspaceField,
   WorkspaceProperty,
 } from "@/lib/types";
 
-/** Reductions that count rows, which every property type supports. */
-const COUNTING_KINDS = [
-  "count",
-  "count-filled",
-  "count-empty",
-  "count-unique",
-  "percent-filled",
-  "percent-empty",
-] as const satisfies readonly CalculationKind[];
+/** Display order of the reductions available even on non-numeric columns. */
+export const COUNTING_LABEL_KEYS = {
+  count: "workspaces.calculations.kinds.count",
+  "count-filled": "workspaces.calculations.kinds.countFilled",
+  "count-empty": "workspaces.calculations.kinds.countEmpty",
+  "count-unique": "workspaces.calculations.kinds.countUnique",
+  "percent-filled": "workspaces.calculations.kinds.percentFilled",
+  "percent-empty": "workspaces.calculations.kinds.percentEmpty",
+} as const satisfies Record<
+  Exclude<CalculationKind, NumericCalculationKind>,
+  TranslationKey
+>;
 
-const NUMERIC_PROPERTY_TYPES = ["int", "money"] as const;
+const COUNTING_KINDS = keysOf(COUNTING_LABEL_KEYS);
+
+const CALCULATION_SUPPORT = {
+  file: "none",
+  text: "count",
+  "single-select": "count",
+  "multi-select": "count",
+  date: "count",
+  int: "numeric",
+  money: "numeric",
+  person: "count",
+  record: "count",
+} as const satisfies Record<
+  WorkspaceProperty["content"]["type"],
+  "none" | "count" | "numeric"
+>;
 
 /**
  * A share of the view's total needs the view's total, and a column only ever
@@ -42,13 +66,13 @@ const OFFERED_NUMERIC_KINDS = NUMERIC_CALCULATION_KINDS.filter(
 export const calculationKindsForProperty = (
   property: WorkspaceProperty,
 ): readonly CalculationKind[] =>
-  NUMERIC_PROPERTY_TYPES.some((type) => type === property.content.type)
+  CALCULATION_SUPPORT[property.content.type] === "numeric"
     ? [...COUNTING_KINDS, ...OFFERED_NUMERIC_KINDS]
     : COUNTING_KINDS;
 
 /** A property whose values can be reduced at all is worth offering. */
 export const isCalculableProperty = (property: WorkspaceProperty): boolean =>
-  property.content.type !== "file";
+  CALCULATION_SUPPORT[property.content.type] !== "none";
 
 /**
  * Whether a property applies to any of the kinds a view shows. A property

@@ -18,11 +18,11 @@ import {
 
 import { PendingText } from "@/components/pending-text";
 import type { MattersColumnId, MattersSortKey } from "@/lib/workspaces/types";
-import { isFilterableColumnId } from "@/lib/workspaces/types";
 import {
-  MATTERS_COLUMN_LABEL_KEYS,
+  isFilterableColumnId,
   MATTERS_SORT_LABEL_KEYS,
-} from "@/routes/_protected.workspaces/-hooks/matters-labels.logic";
+} from "@/lib/workspaces/types";
+import { MATTERS_COLUMN_LABEL_KEYS } from "@/routes/_protected.workspaces/-hooks/matters-labels.logic";
 
 /** A column of the matters table: its width, and the sort its head sets. */
 type MattersTableColumn = {

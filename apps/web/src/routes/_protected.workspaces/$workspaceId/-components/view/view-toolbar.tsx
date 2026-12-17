@@ -62,7 +62,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { apiUrl } from "@/lib/api-url";
-import { normalizeOptionalArray } from "@/lib/arrays";
+import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import type { ToAPIErrorProps } from "@/lib/errors/api";
@@ -1291,14 +1291,14 @@ const AdditionalDatesControl = ({
   );
 };
 
-type CalendarMode = "month" | "week" | "year";
+type CalendarMode = keyof typeof CALENDAR_MODE_LABEL_KEYS;
 
 type CalendarModeControlProps = {
   mode: CalendarMode;
   onChange: (mode: CalendarMode) => void;
 };
 
-const CALENDAR_MODES = ["year", "month", "week"] as const;
+const CALENDAR_MODES = keysOf(CALENDAR_MODE_LABEL_KEYS);
 
 const CalendarModeControl = ({ mode, onChange }: CalendarModeControlProps) => {
   const t = useTranslations();
@@ -1415,12 +1415,14 @@ const TimelineDatePropertyControl = ({
   );
 };
 
+type TimelineZoom = keyof typeof TIMELINE_ZOOM_LABEL_KEYS;
+
 type TimelineZoomControlProps = {
-  zoom: "day" | "week" | "month" | "quarter";
-  onChange: (zoom: "day" | "week" | "month" | "quarter") => void;
+  zoom: TimelineZoom;
+  onChange: (zoom: TimelineZoom) => void;
 };
 
-const ZOOM_OPTIONS = ["day", "week", "month", "quarter"] as const;
+const ZOOM_OPTIONS = keysOf(TIMELINE_ZOOM_LABEL_KEYS);
 
 const TimelineZoomControl = ({ zoom, onChange }: TimelineZoomControlProps) => {
   const t = useTranslations();
