@@ -3731,6 +3731,69 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test.each([
+    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  ])(
+    "a phrasing that stopped on $reason keeps saying so on the pages after it",
+    async (stop) => {
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => ({
+          facets: null,
+          hits: [],
+          queryUsed: body.query,
+          warnings: [],
+          total: SEARCH_TOTAL_NOT_COUNTED,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+          ...(body.query === "contract"
+            ? { nextCursor: null, paginationOutcome: stop }
+            : {
+                nextCursor: body.cursor === undefined ? "damages-next" : null,
+                paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              }),
+        }),
+      );
+      const call = async (cursor?: string) =>
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: {
+              country: "CZE",
+              queries: ["contract", "damages"],
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+            context: createContext(),
+            toolName: "search_case_law",
+          }),
+        );
+      const first = await call();
+      const cursor = v.parse(
+        v.object({ nextCursor: v.string() }),
+        first,
+      ).nextCursor;
+      const next = await call(cursor);
+
+      // The stopped phrasing is not run again, and its stop is still the
+      // merged page's: the damages phrasing ending does not make it complete.
+      expect(
+        searchDecisionsHandlerMock.mock.calls.map(
+          (args) =>
+            asTestRaw<{ body: { query: string } }>(args.at(0)).body.query,
+        ),
+      ).toEqual(["contract", "damages", "damages"]);
+      expect(next).toMatchObject({
+        nextCursor: null,
+        paginationOutcome: { ...stop },
+        searches: [
+          { query: "contract", paginationOutcome: { ...stop } },
+          {
+            query: "damages",
+            paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          },
+        ],
+      });
+    },
+  );
+
   test("search_case_law returns a decision's version in the caller's reading order", async () => {
     const CZECH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486972";
     const ENGLISH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486973";

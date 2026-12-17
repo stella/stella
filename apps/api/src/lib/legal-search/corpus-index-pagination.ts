@@ -2418,6 +2418,36 @@ const settleScanPage = <TContext>(
   };
 };
 
+/**
+ * Two reads answered as one page, the second's hits after the first's: what
+ * both read for their hits, both scans' cost, and the second's stop, which is
+ * where the page continues. The outcome is read off the joined page, so a
+ * second read that found nothing to show beside the first's hits does not
+ * make the page an empty one.
+ */
+export const joinScanPages = <TContext>(
+  first: CorpusIndexSearchPageResult<TContext>,
+  second: CorpusIndexSearchPageResult<TContext>,
+): CorpusIndexSearchPageResult<TContext> =>
+  settleScanPage({
+    ...second,
+    pageRanked: [...first.pageRanked, ...second.pageRanked],
+    passed: first.passed + second.passed,
+    snippetById: new Map([...first.snippetById, ...second.snippetById]),
+    anchorIdById: new Map([...first.anchorIdById, ...second.anchorIdById]),
+    passageCountById: new Map([
+      ...first.passageCountById,
+      ...second.passageCountById,
+    ]),
+    revisionById: new Map([...first.revisionById, ...second.revisionById]),
+    passageClauseById: new Map([
+      ...first.passageClauseById,
+      ...second.passageClauseById,
+    ]),
+    copyDayById: new Map([...first.copyDayById, ...second.copyDayById]),
+    scan: sumCorpusIndexScans(first.scan, second.scan),
+  });
+
 const readObservedCorpusIndexSearchPage = async <TContext>(
   options: ObservedCorpusIndexSearchPageInput<TContext>,
 ): Promise<CorpusIndexSearchPageResult<TContext>> =>

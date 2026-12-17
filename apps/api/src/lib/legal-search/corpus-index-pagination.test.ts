@@ -33,6 +33,7 @@ import {
   CORPUS_INDEX_PAGE_WINDOW_CAP,
   corpusIndexLexicalScore,
   emptyCorpusIndexScan,
+  joinScanPages,
   NATIVE_SCAN_TRANSPORT,
   readCorpusIndexSearchPage,
   sumCorpusIndexScans,
@@ -1010,6 +1011,26 @@ describe("residual filters preserve progress past empty scan windows", () => {
       expect(last.paginationOutcome).toEqual(SEARCH_PAGINATION_COMPLETE);
     },
   );
+
+  test("a page joined from hits and a read that found none ends where the second read does, not as an empty page", async () => {
+    engineHits = filteredThenMatches(CORPUS_INDEX_PAGE_WINDOW_CAP);
+    const empty = await readFilteredPage(null);
+    const found = await readFilteredPage(empty.nextCursor);
+
+    const joined = joinScanPages(found, empty);
+
+    expect(joined.pageRanked.map((hit) => hit.id)).toEqual([
+      "zz-match-a",
+      "zz-match-b",
+    ]);
+    expect(joined.nextCursor).toEqual(empty.nextCursor);
+    expect(joined.paginationOutcome).toEqual(SEARCH_PAGINATION_COMPLETE);
+    expect(joined.scan).toEqual(sumCorpusIndexScans(found.scan, empty.scan));
+    // Nothing on either side: the joined page is as empty as its reads.
+    expect(joinScanPages(empty, empty).paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
+  });
 
   test("a page without time for another window answers with its cursor", async () => {
     engineHits = filteredThenMatches(1);

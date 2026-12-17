@@ -5,7 +5,12 @@ import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
+import {
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+} from "@stll/api-contract/search";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   caseLawDecisions,
@@ -37,11 +42,16 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
+import {
+  decodeCorpusSearchCursor,
+  encodeCorpusSearchCursor,
+} from "@/api/lib/legal-search/corpus-search-cursor";
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
+import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
-import { matchesCorpusQuery } from "@/api/tests/helpers/fake-corpus-query";
+import { fakeCorpusQueryEngine } from "@/api/tests/helpers/fake-corpus-query";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -67,6 +77,8 @@ const FINGERPRINT = "b".repeat(64);
 const WORDS = ["zastava", "hypoteka"] as const;
 const QUERY = WORDS.join(" ");
 const POOL = 10;
+/** The engine every scan and aggregation is answered by, under the index's mapping. */
+const ENGINE = fakeCorpusQueryEngine(MANIFEST.engine.indexConfig);
 /** A fixed instant: nothing here compares it with the clock. */
 const APPLIED_AT = new Date("2026-01-15T00:00:00Z");
 /** Each version of one judgment is in a language of its own. */
@@ -93,6 +105,49 @@ type Planted = {
 const poolIds: SafeId<"caseLawDecision">[] = Array.from({ length: POOL }, () =>
   createSafeId<"caseLawDecision">(),
 );
+
+const groupKeyOf = ({ group }: Planted) =>
+  group === null ? null : `judgment-${String(group)}`;
+
+/** Which word a partial match holds, alternating. */
+const partialHeld = (index: number): Held =>
+  index % 2 === 0 ? "first" : "second";
+
+/**
+ * Past the exclusion ceiling: one more judgment holding every word than a
+ * cursor carries the groups of, each with a second version no scan returns
+ * (so the search must leave its group out of what follows), under partial
+ * matches the engine scores above them all.
+ */
+const CEILING_FULL = LIMITS.corpusIndexSearchMaxExcludedGroups + 1;
+const CEILING_PARTIAL = 3;
+/** Group numbers past any the pool's models plant. */
+const CEILING_GROUP_START = 100;
+const ceilingModel: readonly Planted[] = Array.from(
+  { length: CEILING_FULL + CEILING_PARTIAL },
+  (_, index): Planted =>
+    index < CEILING_FULL
+      ? {
+          id: createSafeId<"caseLawDecision">(),
+          held: "both",
+          score: CEILING_FULL - index,
+          group: CEILING_GROUP_START + index,
+        }
+      : {
+          id: createSafeId<"caseLawDecision">(),
+          held: partialHeld(index),
+          score: CEILING_FULL + index,
+          group: null,
+        },
+);
+const ceilingIds = ceilingModel.map(({ id }) => id);
+/** The groups whose other version is in the database alone. */
+const siblingGroups: ReadonlySet<string> = new Set(
+  ceilingModel.flatMap((decision) => {
+    const key = groupKeyOf(decision);
+    return key === null ? [] : [key];
+  }),
+);
 const openingOf = new Map<string, CorpusIndexHit>();
 let client: PGlite;
 let db: PgliteDatabase;
@@ -117,21 +172,39 @@ beforeAll(async () => {
     .values(
       caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
     );
+  const projected = [...poolIds, ...ceilingIds];
+  const caseNumberOf = (index: number) => `${String(index + 1)} Cdo 9/2026`;
+  const ceilingGroupOf = new Map(
+    ceilingModel.map((decision) => [decision.id, groupKeyOf(decision)]),
+  );
   // One court and one authority: the blend keeps each scan's score order.
-  await db.insert(caseLawDecisions).values(
-    poolIds.map((id, index) => ({
+  await db.insert(caseLawDecisions).values([
+    ...projected.map((id, index) => ({
       id,
       sourceId,
-      caseNumber: `${String(index + 1)} Cdo 9/2026`,
+      caseNumber: caseNumberOf(index),
       citationAuthority: 1,
       court: "Nejvyšší soud",
       country: "CZE",
       language: "cs",
-      languageGroupKey: null,
+      languageGroupKey: ceilingGroupOf.get(id) ?? null,
       contentHash: "ranked-phases",
       metadata: {},
     })),
-  );
+    // The other version of each ceiling judgment, which no scan returns.
+    ...[...siblingGroups].map((languageGroupKey, index) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sourceId,
+      caseNumber: caseNumberOf(projected.length + index),
+      citationAuthority: 1,
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "en",
+      languageGroupKey,
+      contentHash: "ranked-phases",
+      metadata: {},
+    })),
+  ]);
   await db.insert(corpusIndexGenerations).values({
     family: "case_law",
     generation: GENERATION,
@@ -140,7 +213,8 @@ beforeAll(async () => {
     status: "building",
   });
   const signals = await db.transaction(
-    async (tx) => await readCaseLawRankingSignals(testTransaction(tx), poolIds),
+    async (tx) =>
+      await readCaseLawRankingSignals(testTransaction(tx), projected),
   );
   const terms = (
     corpusIndexDecisionTerms(MANIFEST) ??
@@ -148,7 +222,7 @@ beforeAll(async () => {
   ).field;
   termsField = terms;
   const indexId = corpusIndexId(GENERATION, "CZE");
-  for (const [index, id] of poolIds.entries()) {
+  const projections = projected.map((id, index) => {
     const revision = createSafeId<"corpusIndexProjectionIntent">();
     const documents = buildCaseLawProjectionDocuments({
       manifest: MANIFEST,
@@ -167,7 +241,7 @@ beforeAll(async () => {
         provisionKeys: [],
         rankingSignals: signals.get(id) ?? panic("No signals for a fixture"),
         vacatedFrom: null,
-        caseNumber: `${String(index + 1)} Cdo 9/2026`,
+        caseNumber: caseNumberOf(index),
         identifiersOmitted: 0,
         identifiers: [],
         court: "Nejvyšší soud",
@@ -187,38 +261,41 @@ beforeAll(async () => {
       documents.find((document) => terms in document) ??
         panic("No opening passage"),
     );
-    // db-await-in-loop: one fixture row each, naming its own revision.
-    await db.insert(corpusIndexProjectionIntents).values({
+    return { id, revision, documentCount: documents.length };
+  });
+  await db.insert(corpusIndexProjectionIntents).values(
+    projections.map(({ id, revision, documentCount }) => ({
       id: revision,
-      family: "case_law",
+      family: "case_law" as const,
       generation: GENERATION,
       entityId: id,
       epoch: 1n,
       fingerprint: FINGERPRINT,
       indexId,
-      status: "applied",
+      status: "applied" as const,
       appendStartedAt: APPLIED_AT,
       appendCommittedAt: APPLIED_AT,
-      expectedDocumentCount: documents.length,
+      expectedDocumentCount: documentCount,
       appliedAt: APPLIED_AT,
-    });
-    // db-await-in-loop: one fixture row each, naming its own revision.
-    await db.insert(corpusIndexProjectionStates).values({
-      family: "case_law",
+    })),
+  );
+  await db.insert(corpusIndexProjectionStates).values(
+    projections.map(({ id, revision }) => ({
+      family: "case_law" as const,
       generation: GENERATION,
       entityId: id,
-      desiredAction: "upsert",
+      desiredAction: "upsert" as const,
       desiredEpoch: 1n,
       desiredFingerprint: FINGERPRINT,
       desiredIndexId: indexId,
-      appliedAction: "upsert",
+      appliedAction: "upsert" as const,
       appliedEpoch: 1n,
       appliedRevision: revision,
       appliedFingerprint: FINGERPRINT,
       appliedIndexId: indexId,
       appliedAt: APPLIED_AT,
-    });
-  }
+    })),
+  );
 }, 120_000);
 
 afterAll(async () => {
@@ -247,9 +324,6 @@ const plantedId = (index: number) =>
   poolIds.at(index) ?? panic(`The pool holds no decision ${String(index)}`);
 
 let planted: readonly Planted[] = [];
-
-const groupKeyOf = ({ group }: Planted) =>
-  group === null ? null : `judgment-${String(group)}`;
 
 /**
  * Plants a model: each pool decision it names holds its words, scores and
@@ -289,9 +363,10 @@ const openingPassageOf = (decision: Planted): CorpusIndexHit => {
     [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: key,
     [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]:
       key !== null &&
-      planted.some(
-        (other) => other.id !== decision.id && groupKeyOf(other) === key,
-      ),
+      (siblingGroups.has(key) ||
+        planted.some(
+          (other) => other.id !== decision.id && groupKeyOf(other) === key,
+        )),
   };
 };
 
@@ -347,8 +422,8 @@ type Page = {
   query?: string | undefined;
 };
 
-/** One handler call: its page, and the scans and statements it cost. */
-const search = async (page: Page, engine: Engine = {}) => {
+/** One handler call: its answer, and the scans and statements it cost. */
+const answer = async (page: Page, engine: Engine = {}) => {
   const scans: Scan[] = [];
   let highlightRounds = 0;
   let aggregations = 0;
@@ -360,7 +435,7 @@ const search = async (page: Page, engine: Engine = {}) => {
         const read = evaluatedQuery(query, engine);
         const order = planted
           .filter((decision) =>
-            matchesCorpusQuery(read, openingPassageOf(decision)),
+            ENGINE.matches(read, openingPassageOf(decision)),
           )
           .toSorted((left, right) => right.score - left.score);
         return await Promise.resolve(
@@ -379,21 +454,13 @@ const search = async (page: Page, engine: Engine = {}) => {
           Result.ok({ numHits: 0, hits: [], snippets: [] }),
         );
       },
-      aggregate: async ({ aggs }) => {
+      aggregate: async ({ query, filter, aggs }) => {
         aggregations += 1;
-        const full = planted.filter(({ held }) => held === "both").length;
         return await Promise.resolve(
           Result.ok(
-            Object.fromEntries(
-              Object.keys(aggs).map((name) => [
-                name,
-                {
-                  value: full,
-                  sum_other_doc_count: 0,
-                  doc_count_error_upper_bound: 0,
-                  buckets: [],
-                },
-              ]),
+            ENGINE.aggregate(
+              { query: engine.rewrite?.(query) ?? query, filter, aggs },
+              planted.map(openingPassageOf),
             ),
           ),
         );
@@ -454,12 +521,8 @@ const search = async (page: Page, engine: Engine = {}) => {
         },
       },
     });
-    if (!("hits" in result)) {
-      return panic(`A ranked page was refused: ${JSON.stringify(result)}`);
-    }
     return {
-      hits: result.hits.map(({ decisionId, match }) => ({ decisionId, match })),
-      nextCursor: result.nextCursor,
+      result,
       cost: { scans, highlightRounds, aggregations, candidateStatements },
       partialStart: logs.records.findLast(
         ({ message }) => message === "case_law.search.completed",
@@ -472,6 +535,20 @@ const search = async (page: Page, engine: Engine = {}) => {
   }
 };
 
+/** One handler call that answers a page: its hits, cursor and cost. */
+const search = async (page: Page, engine: Engine = {}) => {
+  const { result, ...rest } = await answer(page, engine);
+  if (!("hits" in result)) {
+    return panic(`A ranked page was refused: ${JSON.stringify(result)}`);
+  }
+  return {
+    hits: result.hits.map(({ decisionId, match }) => ({ decisionId, match })),
+    nextCursor: result.nextCursor,
+    paginationOutcome: result.paginationOutcome,
+    ...rest,
+  };
+};
+
 type Answered = Awaited<ReturnType<typeof search>>;
 
 /** Every page a cursor walk reads, from the first. */
@@ -481,7 +558,7 @@ const walk = async (
 ) => {
   const pages: Answered[] = [];
   let cursor: string | undefined;
-  for (let guard = 0; guard < POOL + 2; guard += 1) {
+  for (let guard = 0; guard < planted.length + 2; guard += 1) {
     const answered = await search({ ...page, cursor }, engine);
     pages.push(answered);
     if (answered.nextCursor === null) {
@@ -565,9 +642,6 @@ const expectModelPages = async (
  */
 const FULL = 4;
 const PARTIAL = 5;
-/** Which word a partial match holds, alternating. */
-const partialHeld = (index: number): Held =>
-  index % 2 === 0 ? "first" : "second";
 const separateModel: Planted[] = Array.from(
   { length: FULL + PARTIAL },
   (_, index) => ({
@@ -762,4 +836,90 @@ describe("any planted mix", () => {
       { numRuns: 25 },
     );
   }, 300_000);
+});
+
+describe("full matches whose groups outgrow what a cursor carries", () => {
+  // timeout: each page ranks the whole window of a few hundred decisions.
+  test("end on the exclusion budget before the partial phase, which no cursor could start without repeating a judgment", async () => {
+    planted = ceilingModel;
+    const pages = await walk({ limit: 100 });
+    const full = ceilingModel
+      .filter(({ held }) => held === "both")
+      .toSorted((left, right) => right.score - left.score)
+      .map(({ id }) => id);
+
+    expect(idsOf(pages)).toEqual(full);
+    expect(pages.at(-1)?.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    );
+    expect(
+      pages.slice(0, -1).map(({ paginationOutcome }) => paginationOutcome),
+    ).toEqual(pages.slice(0, -1).map(() => SEARCH_PAGINATION_COMPLETE));
+    expect(pages.flatMap(({ cost }) => cost.scans)).not.toContain(
+      SCAN.partials,
+    );
+  }, 120_000);
+});
+
+describe("a cursor sent with another request", () => {
+  /** `cursor` naming `target` instead of the one it was issued with. */
+  const retargeted = (cursor: string, target: string) =>
+    encodeCorpusSearchCursor({
+      ...(decodeCorpusSearchCursor(cursor) ??
+        panic("An issued cursor decodes")),
+      target,
+    });
+
+  test("one naming the target a release before the phases pinned is refused as stale", async () => {
+    await plant(separateModel);
+    const [first] = await walk({ limit: 3 });
+    const issued = first?.nextCursor ?? panic("A first page with more");
+    // The released form hashed the passage target, the arm and the boost;
+    // nothing this request issues has it, whatever the passage target was.
+    const released = sha256Hex(
+      JSON.stringify([null, "decision-ranking", "half", 2]),
+    ).slice(0, 32);
+
+    const { result } = await answer({
+      limit: 3,
+      cursor: retargeted(issued, released),
+    });
+
+    expect(result).toMatchObject({
+      code: 400,
+      response: { message: "Invalid cursor" },
+    });
+  });
+
+  test("reads only the results of the request it is sent with", async () => {
+    await plant(separateModel);
+    const [first] = await walk({ limit: 3 });
+    const cursor = first?.nextCursor ?? panic("A first page with more");
+    // One word has no partial phase, and the same full-match target: the
+    // cursor's position carries over, and nothing else does.
+    const own = idsOf(await walk({ limit: POOL, query: WORDS[0] }));
+    const carried = await search({ limit: 3, query: WORDS[0], cursor });
+
+    expect(carried.hits.length).toBeGreaterThan(0);
+    for (const { decisionId } of carried.hits) {
+      expect(own).toContain(decisionId);
+    }
+  });
+
+  test("one that starts the partial phase cannot start it for a strict request", async () => {
+    await plant(separateModel);
+    const [first] = await walk({ limit: FULL });
+    const partialStart = first?.nextCursor ?? panic("A page ended full");
+
+    const { result } = await answer({
+      limit: 3,
+      strict: true,
+      cursor: partialStart,
+    });
+
+    expect(result).toMatchObject({
+      code: 400,
+      response: { message: "Invalid cursor" },
+    });
+  });
 });

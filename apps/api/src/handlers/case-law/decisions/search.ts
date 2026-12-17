@@ -280,6 +280,7 @@ import type {
 } from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   emptyCorpusIndexScan,
+  joinScanPages,
   NATIVE_SCAN_TRANSPORT,
   readCorpusIndexSearchPage,
   scanPageEnd,
@@ -5710,24 +5711,7 @@ const answerCorpusIndexSearch = async (
       entry,
     );
     return {
-      page: {
-        ...partials,
-        pageRanked: [...scanned.pageRanked, ...partials.pageRanked],
-        snippetById: new Map([...scanned.snippetById, ...partials.snippetById]),
-        anchorIdById: new Map([
-          ...scanned.anchorIdById,
-          ...partials.anchorIdById,
-        ]),
-        passageCountById: new Map([
-          ...scanned.passageCountById,
-          ...partials.passageCountById,
-        ]),
-        revisionById: new Map([
-          ...scanned.revisionById,
-          ...partials.revisionById,
-        ]),
-        scan: sumCorpusIndexScans(scanned.scan, partials.scan),
-      },
+      page: joinScanPages(scanned, partials),
       next:
         partials.nextCursor === null
           ? null

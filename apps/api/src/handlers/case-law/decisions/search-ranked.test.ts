@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { stemLegalTerm } from "@stll/legal-morphology/stem";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -13,7 +14,11 @@ import {
   corpusIndexDecisionTerms,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-read-contract";
-import { minimumWordsHeld } from "@/api/lib/legal-search/corpus-ranked-decision-query";
+import {
+  DECISION_RANKING_ARMS,
+  type DecisionRankingArm,
+  minimumWordsHeld,
+} from "@/api/lib/legal-search/corpus-ranked-decision-query";
 import {
   PUBLIC_READ_TIMEOUT_CODE,
   publicReadTimeoutRefusal,
@@ -181,6 +186,29 @@ describe("which requests rank whole decisions", () => {
         rankedCursorTargets("target", shapeOf({ strict: true })),
       ),
     ).toBeNull();
+  });
+
+  test("a cursor a release before the phases issued is stale, not a boundary in either phase", () => {
+    // The one target a ranked cursor pinned before the phases: the passage
+    // target, then the arm and the boost, hashed in that order.
+    const releasedTarget = (arm: DecisionRankingArm) =>
+      sha256Hex(JSON.stringify(["target", "decision-ranking", arm, 2])).slice(
+        0,
+        32,
+      );
+    const shapes = [
+      ...DECISION_RANKING_ARMS.map((unstrictArm) => shapeOf({ unstrictArm })),
+      shapeOf({ strict: true }),
+      shapeOf({ text: "loajalita" }),
+    ];
+    for (const shape of shapes) {
+      const targets = rankedCursorTargets("target", shape);
+      for (const arm of DECISION_RANKING_ARMS) {
+        expect(
+          rankedPageRead({ target: releasedTarget(arm) }, targets),
+        ).toBeNull();
+      }
+    }
   });
 });
 
