@@ -99,8 +99,10 @@ type IsirDispute = {
 };
 
 type IsirDetails = {
-  /** Everyone named as a trustee, with the role the register prints. */
-  /** Null when the page has no section for them. */
+  /**
+   * Everyone named as a trustee, with the role the register prints. Null when
+   * the page has no section for them.
+   */
   trustees: { role: string; name: string }[] | null;
   claimsDeadline: string | null;
   proceedingEndedOn: string | null;

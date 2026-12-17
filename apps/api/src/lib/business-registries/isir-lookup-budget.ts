@@ -6,9 +6,10 @@
  * isir.justice.cz they reach. The corpus walk spends its share through the
  * `isir-justice-cz` gate: one request every 40 s, 2,160 a day and under two a
  * minute. A lookup (`cz-insolvency`, behind `cz.isir.proceedings` and the
- * counterparty checks) and the public page of a proceeding someone looks up
- * spend from what is left, with margin: one request every 2 s at most, and
- * 600 a day. A request the day's budget cannot pay for is refused, never sent.
+ * counterparty checks), the public page of a proceeding someone looks up and a
+ * filing's document someone asks to read spend from what is left, with margin:
+ * one request every 2 s at most, and 600 a day. A request the day's budget
+ * cannot pay for is refused, never sent.
  */
 import { Result, TaggedError } from "better-result";
 

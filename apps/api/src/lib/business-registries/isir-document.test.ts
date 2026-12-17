@@ -79,6 +79,7 @@ const A4_SCAN_PIXELS = 2480 * 3508;
 const writtenPage = (...lines: string[]): PdfPage => ({
   lines,
   imagePixels: 0,
+  lacksFilledInText: false,
 });
 
 type ReadPages = NonNullable<
@@ -209,13 +210,24 @@ describe("readDocumentPages", () => {
     });
   });
 
+  test("a page without all that was filled in on it is named", () => {
+    const text = "Name of the debtor and the claim";
+    expect(
+      readDocumentPages([{ ...writtenPage(text), lacksFilledInText: true }]),
+    ).toEqual({
+      pageCount: 1,
+      pagesNotFullyRead: ["1"],
+      parts: [{ page: 1, text }],
+    });
+  });
+
   test("a scan with a stamp keeps the stamp's text and is named", () => {
     const stamp = "Krajský soud v Praze\nDošlo: 12.03.2024 10:32";
     const recognised = "Rozpoznaný text naskenované strany. ".repeat(10).trim();
     expect(
       readDocumentPages([
-        { lines: [MARK, stamp], imagePixels: A4_SCAN_PIXELS },
-        { lines: [MARK, recognised], imagePixels: A4_SCAN_PIXELS },
+        { ...writtenPage(MARK, stamp), imagePixels: A4_SCAN_PIXELS },
+        { ...writtenPage(MARK, recognised), imagePixels: A4_SCAN_PIXELS },
         writtenPage(stamp),
         writtenPage("v. r."),
       ]),

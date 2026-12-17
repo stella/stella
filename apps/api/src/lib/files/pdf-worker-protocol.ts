@@ -38,9 +38,16 @@ export const pdfWorkerOperationSchema = v.picklist(
 
 export const pdfTextLinesSchema = v.array(v.string());
 
-/** Each page in order: its text lines, and the pixels of the images it names. */
+/**
+ * Each page in order: its text lines, the pixels of the images it names, and
+ * whether something filled in on it is missing from the lines.
+ */
 export const pdfPagesSchema = v.array(
-  v.strictObject({ lines: v.array(v.string()), imagePixels: v.number() }),
+  v.strictObject({
+    lines: v.array(v.string()),
+    imagePixels: v.number(),
+    lacksFilledInText: v.boolean(),
+  }),
 );
 
 export type PdfPage = v.InferOutput<typeof pdfPagesSchema>[number];

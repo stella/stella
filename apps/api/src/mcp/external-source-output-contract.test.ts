@@ -47,6 +47,12 @@ import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
+const EMPTY_PAGE = {
+  lines: [],
+  imagePixels: 0,
+  lacksFilledInText: false,
+};
+
 const fixtureRoot = `${import.meta.dir}/__fixtures__/external-source/`;
 
 const replayBoeSearch = async (body: string) => {
@@ -276,8 +282,8 @@ describe("external-source output contracts", () => {
         await Promise.resolve({
           status: "read",
           value: [
-            { lines: ["Žalobce navrhuje tento rozsudek"], imagePixels: 0 },
-            { lines: [], imagePixels: 0 },
+            { ...EMPTY_PAGE, lines: ["Žalobce navrhuje tento rozsudek"] },
+            EMPTY_PAGE,
           ],
         }),
     });

@@ -128,7 +128,7 @@ const isReadable = (line: string): boolean => {
  * A page's readable lines. A page mostly of glyph numbers has none: the lines
  * left there are the same gibberish, only without a space or a digit.
  */
-const readPage = ({ lines, imagePixels }: PdfPage) => {
+const readPage = ({ lines, imagePixels, lacksFilledInText }: PdfPage) => {
   const readable = lines.filter(isReadable);
   const text = readable.join("\n").trim();
   const chars = written(text);
@@ -138,7 +138,10 @@ const readPage = ({ lines, imagePixels }: PdfPage) => {
   return {
     text: isText && /\p{L}/u.test(chars) ? text : "",
     isWhole:
-      isText && chars.length >= enough && readable.length === lines.length,
+      isText &&
+      !lacksFilledInText &&
+      chars.length >= enough &&
+      readable.length === lines.length,
   };
 };
 
