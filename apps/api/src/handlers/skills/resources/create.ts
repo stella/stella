@@ -45,7 +45,7 @@ const config = {
     "Add one text file to an agent skill at a path such as " +
     "references/checklist.md. A path already used in the skill is a 409, a skill at its file " +
     "limit is refused, and bundled skills cannot be edited. Team skills " +
-    "require admin or owner, private ones their author. Use " +
+    "require Edit or Admin access, private ones their author. Use " +
     "skills.resources.upload for a DOCX or PDF whose text must be extracted " +
     "first.",
   permissions: { agentSkill: ["update"] },

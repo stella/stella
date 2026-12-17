@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Añadir personas o grupos",
+      "accessAdmin": "Administración",
+      "accessAll": "Todas las habilidades",
+      "accessChoose": "Elegir habilidades",
+      "accessEdit": "Puede editar",
+      "accessHelp": "Se aplica el nivel más alto. Quienes administran pueden gestionar el acceso, quienes editan pueden publicar cambios y quienes leen pueden comentar y proponer cambios. Los propietarios y administradores de la organización siempre tienen permisos de administración.",
+      "accessInherited": "Heredado de todas las habilidades",
+      "accessTitle": "Acceso",
+      "accessView": "Puede ver",
       "availabilityClient": "Un cliente",
       "availabilityClientBadgeHelp": "Disponible solo en los asuntos de un cliente.",
       "availabilityClientHelp": "Solo se puede usar en los asuntos de este cliente. No se puede cambiar después.",

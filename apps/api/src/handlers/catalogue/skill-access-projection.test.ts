@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 
-import {
-  canManageSkill,
-  canReadActiveSkillBody,
-} from "@/api/lib/agent-skills/access";
+import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import { skillTier } from "@/api/lib/agent-skills/skill-tier";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
@@ -35,6 +33,11 @@ const rows = bindings.flatMap((binding) =>
         (authorId) =>
           ({
             ...binding,
+            databaseTier:
+              scope === "private" ||
+              (binding.boundWorkspaceId !== null && authorId === userId)
+                ? "admin"
+                : "view",
             description: "Review contracts.",
             enabled,
             id: toSafeId<"agentSkill">("skill-review"),
@@ -74,12 +77,7 @@ const authorities = [
 test("both catalogue paths project canonical skill access across the role and binding class", () => {
   for (const memberRole of authorities) {
     for (const skill of rows) {
-      const canDelete = canManageSkill({
-        memberRole,
-        skill,
-        spends: "delete",
-        userId,
-      });
+      const canDelete = skillTier({ memberRole, skill, userId }) === "admin";
       const canRead = canReadActiveSkillBody({
         ...skill,
         memberRole,

@@ -11,6 +11,7 @@ import {
   agentSkills,
   type AgentSkillScope,
 } from "@/api/db/schema";
+import { skillTier, visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -51,12 +52,12 @@ const config = {
   effect: "unverified",
   contract: "patch",
   description:
-    "List the agent skills visible to you, the organization's team skills " +
+    "List the agent skills visible to you, team skills you have access to " +
     "plus your own private ones, enabled first and then by scope and name, " +
     "with cursor pagination, alongside the skills shipped with stella " +
     "(`builtIn`). Instruction bodies come back only for skills that carry a slash " +
     "command; read one skill in full with skills.get. Each installed skill " +
-    "carries `updatedAt` and `updatedBy`: when it last changed and the member " +
+    "reports your effective `tier`, plus `updatedAt` and `updatedBy`, when it last changed and the member " +
     "of the organization who changed it, `updatedBy` null when no member is " +
     "known (a stella starter skill no one has changed, a system write, a " +
     "former member). Every skill carries `invocation`: `auto` when " +
@@ -170,6 +171,7 @@ const listSkills = createSafeRootHandler(
         const rows = await tx
           .select({
             id: agentSkills.id,
+            databaseTier: visibleSkillTier,
             scope: agentSkills.scope,
             origin: agentSkills.origin,
             slug: agentSkills.slug,
@@ -255,7 +257,19 @@ const listSkills = createSafeRootHandler(
         resourceCount: listSkillResources(skill.name).length,
       })),
       installed: installedPage.items.map(
-        ({ updatedById, updatedByName, updatedByImage, ...skill }) => ({
+        ({
+          updatedById,
+          updatedByName,
+          updatedByImage,
+          databaseTier,
+          ...skill
+        }) => ({
+          tier:
+            skillTier({
+              skill: { ...skill, databaseTier },
+              userId: currentUser.id,
+              memberRole,
+            }) ?? "view",
           ...skill,
           updatedBy: toLibraryEditor({
             updatedById,

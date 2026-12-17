@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Add people or groups",
+      "accessAdmin": "Admin",
+      "accessAll": "All skills",
+      "accessChoose": "Choose skills",
+      "accessEdit": "Can edit",
+      "accessHelp": "The highest level applies. Admins manage access, editors can publish changes, and viewers can comment and propose changes. Organization owners and admins always have admin access.",
+      "accessInherited": "Inherited from all skills",
+      "accessTitle": "Access",
+      "accessView": "Can view",
       "availabilityClient": "One client",
       "availabilityClientBadgeHelp": "Available only in one client's matters.",
       "availabilityClientHelp": "Usable only in this client's matters. This can't be changed later.",

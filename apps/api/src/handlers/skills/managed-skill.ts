@@ -2,11 +2,11 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import type { AgentSkillScope, SkillTier } from "@/api/db/schema";
 import { agentSkills } from "@/api/db/schema";
-import type { AgentSkillScope } from "@/api/db/schema";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { skillTier, visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -14,13 +14,9 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
 type SkillManagementAction = "edit" | "delete";
 
-const SKILL_MANAGEMENT_PERMISSION = {
-  edit: "update",
-  delete: "delete",
-} as const satisfies Record<SkillManagementAction, "update" | "delete">;
-
 type RequireSkillManagerOptions = {
   skill: SkillBinding & {
+    databaseTier: SkillTier;
     scope: AgentSkillScope;
     userId: string;
   };
@@ -35,14 +31,8 @@ export const requireSkillManager = ({
   userId,
   action,
 }: RequireSkillManagerOptions): Result<void, HandlerError> => {
-  if (
-    canManageSkill({
-      skill,
-      memberRole,
-      userId,
-      spends: SKILL_MANAGEMENT_PERMISSION[action],
-    })
-  ) {
+  const tier = skillTier({ skill, memberRole, userId });
+  if (tier === "admin" || (action === "edit" && tier === "edit")) {
     return Result.ok(undefined);
   }
   return Result.err(
@@ -50,7 +40,7 @@ export const requireSkillManager = ({
       status: 403,
       message:
         skill.scope === "team"
-          ? `Only admins and owners can ${action} team skills`
+          ? `You do not have permission to ${action} this skill`
           : "Forbidden",
     }),
   );
@@ -84,6 +74,7 @@ export const loadManagedSkill = async ({
             id: agentSkills.id,
             updatedAt: agentSkills.updatedAt,
             origin: agentSkills.origin,
+            databaseTier: visibleSkillTier,
             scope: agentSkills.scope,
             userId: agentSkills.userId,
             slug: agentSkills.slug,

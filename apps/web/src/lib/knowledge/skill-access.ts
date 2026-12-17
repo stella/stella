@@ -1,0 +1,97 @@
+import {
+  queryOptions,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
+import { api } from "@/lib/api";
+import type { WebApiRoutes } from "@/lib/api-contract";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { knowledgeKeys } from "@/lib/knowledge/queries";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+
+type SkillAccess =
+  WebApiRoutes["skills"]["access"]["list"]["get"]["response"][200];
+export type SkillGrant = SkillAccess["grants"][number];
+export type GrantTarget = Omit<SkillGrant, "tier">;
+export type GrantCommand =
+  { type: "set"; grant: SkillGrant } | { type: "remove"; target: GrantTarget };
+
+type SkillAccessQuery = { organizationId: string; userId: string } & (
+  { type: "skill"; skillId: string } | { type: "group"; groupId: string }
+);
+
+export const skillAccessOptions = (input: SkillAccessQuery) => {
+  const { organizationId, userId } = input;
+  const query =
+    input.type === "skill"
+      ? { skillId: toSafeId<"agentSkill">(input.skillId) }
+      : { groupId: toSafeId<"organizationGroup">(input.groupId) };
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        ...knowledgeKeys.skills.user(organizationId, userId),
+        "access",
+        query,
+      ] as const,
+      queryFn: async ({ signal }) => {
+        const readPage = async (cursor?: string): Promise<SkillAccess> =>
+          unwrapApiResponse(
+            await api.skills.access.list.get({
+              query: cursor ? { ...query, cursor } : query,
+              fetch: { signal },
+            }),
+          );
+        let page = await readPage();
+        const grants = [...page.grants];
+        const seen = new Set<string>();
+        while (page.nextCursor !== null) {
+          if (seen.has(page.nextCursor)) {
+            return panic("Skill grant pagination did not advance");
+          }
+          seen.add(page.nextCursor);
+          page = await readPage(page.nextCursor);
+          grants.push(...page.grants);
+        }
+        return { canAdmin: page.canAdmin, grants };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.AGENT_SKILL, RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+};
+
+export const useManageSkillAccess = () => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resourceMutation({
+      mutation: "manageSkillAccess",
+      scope: { type: "organization" },
+      queryClient,
+      mutationFn: async (command: GrantCommand) =>
+        command.type === "set"
+          ? invokeCapability("skills.access.update", async (request) =>
+              unwrapApiResponse(
+                await api.skills.access.set.post(command.grant, request),
+              ),
+            )
+          : invokeCapability("skills.access.remove", async (request) =>
+              unwrapApiResponse(
+                await api.skills.access.remove.post(command.target, request),
+              ),
+            ),
+    }),
+    onError: (error) => notifyUserError(error, t("errors.actionFailed")),
+  });
+};

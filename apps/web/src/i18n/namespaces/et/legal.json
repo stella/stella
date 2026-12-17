@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Lisa inimesi või rühmi",
+      "accessAdmin": "Haldur",
+      "accessAll": "Kõik oskused",
+      "accessChoose": "Vali oskused",
+      "accessEdit": "Muutmine",
+      "accessHelp": "Kehtib kõrgeim juurdepääsutase. Haldurid haldavad juurdepääsu, muutjad saavad muudatusi avaldada ning vaatajad kommenteerida ja muudatusi soovitada. Organisatsiooni omanikel ja halduritel on alati halduriõigused.",
+      "accessInherited": "Päritud kõigilt oskustelt",
+      "accessTitle": "Juurdepääs",
+      "accessView": "Vaatamine",
       "availabilityClient": "Üks klient",
       "availabilityClientBadgeHelp": "Saadaval ainult ühe kliendi toimikutes.",
       "availabilityClientHelp": "Kasutatav ainult selle kliendi toimikutes. Seda ei saa hiljem muuta.",

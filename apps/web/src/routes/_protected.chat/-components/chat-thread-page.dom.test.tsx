@@ -174,6 +174,7 @@ const installedSkill = {
   updatedBy: null,
   id: toSafeId<"agentSkill">("00000000-0000-7000-8000-0000000051c1"),
   scope: "team",
+  tier: "view",
   origin: "authored",
   slug: "summarise-lease",
   name: "Summarise a lease",

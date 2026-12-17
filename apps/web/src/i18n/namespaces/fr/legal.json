@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Ajouter des personnes ou des groupes",
+      "accessAdmin": "Admin",
+      "accessAll": "Toutes les compétences",
+      "accessChoose": "Choisir des compétences",
+      "accessEdit": "Peut modifier",
+      "accessHelp": "Le niveau le plus élevé s’applique. Les admins gèrent les accès. Le droit de modification permet de publier des changements et le droit de lecture permet de commenter et de proposer des changements. Les propriétaires et les admins de l’organisation ont toujours les droits d’administration.",
+      "accessInherited": "Hérité de toutes les compétences",
+      "accessTitle": "Accès",
+      "accessView": "Peut consulter",
       "availabilityClient": "Un client",
       "availabilityClientBadgeHelp": "Disponible uniquement dans les dossiers d’un client.",
       "availabilityClientHelp": "Utilisable uniquement dans les dossiers de ce client. Ce choix ne pourra plus être modifié.",

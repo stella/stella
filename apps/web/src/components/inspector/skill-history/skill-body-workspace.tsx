@@ -10,7 +10,6 @@ import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.log
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
-import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import {
@@ -34,9 +33,9 @@ import type {
   SkillProposalNavigation,
 } from "./skill-history.logic";
 import {
-  canManageSkill,
   createMemberNameLookup,
   isProposableOrigin,
+  skillEditAccess,
 } from "./skill-history.logic";
 import { SkillRevisionComparison } from "./skill-revision-comparison";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
@@ -133,9 +132,6 @@ export const SkillBodyWorkspace = ({
   const detail = useQuery(skillDetailOptions(organizationId, user.id, skillId));
   const detailView = queryView(detail);
   useQueryViewError(detailView, "SkillBodyWorkspace:query");
-  const role = useQuery(roleOptions);
-  const roleView = queryView(role);
-  useQueryViewError(roleView, "SkillBodyWorkspace:query-2");
   const organization = useQuery(organizationOptions(organizationId));
   const organizationView = queryView(organization);
   useQueryViewError(organizationView, "SkillBodyWorkspace:query-3");
@@ -181,14 +177,7 @@ export const SkillBodyWorkspace = ({
   const isProposable =
     detail.data !== undefined && isProposableOrigin(detail.data.origin);
   const canManage =
-    detail.status === "success" &&
-    role.status === "success" &&
-    canManageSkill({
-      scope: detail.data.scope,
-      ownerUserId: detail.data.userId,
-      memberRole: role.data,
-      userId: user.id,
-    });
+    detail.status === "success" && skillEditAccess(detail.data) !== "none";
 
   // Every body change records a revision, so the newest one is what the live
   // text corresponds to; comment mode is read-only, so the text cannot drift
@@ -282,7 +271,6 @@ export const SkillBodyWorkspace = ({
   return (
     <>
       <QueryViewFeedback view={detailView} />
-      <QueryViewFeedback view={roleView} />
       <QueryViewFeedback view={organizationView} />
       <QueryViewFeedback view={revisionsView} />
       <QueryViewFeedback view={proposalsView} />

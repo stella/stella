@@ -3587,6 +3587,27 @@
   },
   {
     "access": "read",
+    "command": ["capability", "skills", "access-list"],
+    "description": "Pass skillId to list a team skill's direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Pass a grant to skills.access.update to change its tier or omit tier for skills.access.remove.",
+    "name": "capability:skills.access.list",
+    "title": "skills.access.list"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "skills", "access-remove"],
+    "description": "Remove one grant for a team skill you administer. Pass the grant from skills.access.list without tier, retaining null IDs. Only organization owners and admins may remove a grant with null skillId, which covers all team skills. Other grants can still give access.",
+    "name": "capability:skills.access.remove",
+    "title": "skills.access.remove"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "skills", "access-update"],
+    "description": "Set a grant on a team skill you administer. Organization owners and admins can pass null for skillId to cover all team skills. Set the ID matching granteeType and use null for unused IDs. For organization, both IDs must be null. Use skills.access.list to see existing grants.",
+    "name": "capability:skills.access.update",
+    "title": "skills.access.update"
+  },
+  {
+    "access": "read",
     "command": ["capability", "skills", "commands-list"],
     "description": "List the enabled skills that carry a slash command, shaped for the chat composer's command menu: id, scope, name, description, command, and the full instruction body to insert on pick. Capped at 250 rows and not paginated; use skills.list for the whole catalogue.",
     "name": "capability:skills.commands.list",
@@ -3630,7 +3651,7 @@
   {
     "access": "destructive",
     "command": ["capability", "skills", "delete"],
-    "description": "Permanently delete an agent skill from the organization, with every resource file attached to it. Team skills may only be deleted by an admin or owner and private skills only by their author; bundled skills, which cannot be edited, can still be deleted here.",
+    "description": "Permanently delete an agent skill from the organization, with every resource file attached to it. Team skills require Admin access and private skills require their author. Bundled skills, which cannot be edited, can still be deleted here.",
     "name": "capability:skills.delete",
     "title": "skills.delete"
   },
@@ -3686,14 +3707,14 @@
   {
     "access": "read",
     "command": ["capability", "skills", "list"],
-    "description": "List the agent skills visible to you, the organization's team skills plus your own private ones, enabled first and then by scope and name, with cursor pagination, alongside the skills shipped with stella (`builtIn`). Instruction bodies come back only for skills that carry a slash command; read one skill in full with skills.get. Each installed skill carries `updatedAt` and `updatedBy`: when it last changed and the member of the organization who changed it, `updatedBy` null when no member is known (a stella starter skill no one has changed, a system write, a former member). Every skill carries `invocation`: `auto` when the assistant may use it on its own, `manual` when it runs only on the user's request. An installed skill bound to one matter or client carries `boundWorkspaceId` or `boundClientId`, and is listed only to members who reach it. Also reports whether you may manage team skills.",
+    "description": "List the agent skills visible to you, team skills you have access to plus your own private ones, enabled first and then by scope and name, with cursor pagination, alongside the skills shipped with stella (`builtIn`). Instruction bodies come back only for skills that carry a slash command; read one skill in full with skills.get. Each installed skill reports your effective `tier`, plus `updatedAt` and `updatedBy`, when it last changed and the member of the organization who changed it, `updatedBy` null when no member is known (a stella starter skill no one has changed, a system write, a former member). Every skill carries `invocation`: `auto` when the assistant may use it on its own, `manual` when it runs only on the user's request. An installed skill bound to one matter or client carries `boundWorkspaceId` or `boundClientId`, and is listed only to members who reach it. Also reports whether you may manage team skills.",
     "name": "capability:skills.list",
     "title": "skills.list"
   },
   {
     "access": "read",
     "command": ["capability", "skills", "monitor-get"],
-    "description": "Read usage monitoring metrics for one agent skill over a 7, 30, or 90 day window: runs, unique users, average DAU, Chat vs. MCP reads, daily trend, and per-file context reads. Restricted to skill managers (private skill owner, or org admins/owners for team skills).",
+    "description": "Read usage monitoring metrics for one agent skill over a 7, 30, or 90 day window: runs, unique users, average DAU, Chat vs. MCP reads, daily trend, and per-file context reads. Available to private skill authors or anyone with Edit or Admin access to the team skill.",
     "name": "capability:skills.monitor.get",
     "title": "skills.monitor.get"
   },

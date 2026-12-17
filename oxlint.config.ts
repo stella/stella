@@ -1379,6 +1379,12 @@ const apiPortableSafeIdBrandingImport = {
 // in the capture module, which runs it outside the caller's query counter. A
 // local `createDetached` copy would take started promises and charge them to
 // whichever request or job happened to start them.
+const retiredSkillManagementImport = {
+  name: "@/api/lib/agent-skills/access",
+  importNames: ["canManageSkill"],
+  message:
+    "Use skillTier with the visible skill projection. Team access depends on grants.",
+};
 const apiDetachedFactoryImport = {
   name: "@stll/errors",
   importNames: ["createDetached"],
@@ -7573,6 +7579,7 @@ const config = defineConfig({
               apiValibotJsonSchemaImport,
               apiSafeIdBrandingImport,
               apiPortableSafeIdBrandingImport,
+              retiredSkillManagementImport,
               apiDetachedFactoryImport,
               ...apiProviderAdapterImports,
             ],
@@ -7667,6 +7674,7 @@ const config = defineConfig({
               ...noReactEmailImports,
               apiValibotJsonSchemaImport,
               apiPortableSafeIdBrandingImport,
+              retiredSkillManagementImport,
               apiDetachedFactoryImport,
               ...apiProviderAdapterImports,
             ],
@@ -7692,6 +7700,7 @@ const config = defineConfig({
               ...noReactEmailImports,
               apiSafeIdBrandingImport,
               apiPortableSafeIdBrandingImport,
+              retiredSkillManagementImport,
               apiDetachedFactoryImport,
               ...apiProviderAdapterImports,
             ],
@@ -7721,6 +7730,7 @@ const config = defineConfig({
               apiValibotJsonSchemaImport,
               apiSafeIdBrandingImport,
               apiPortableSafeIdBrandingImport,
+              retiredSkillManagementImport,
               apiDetachedFactoryImport,
             ],
           },
@@ -8401,6 +8411,7 @@ const config = defineConfig({
                   "Handlers must receive SafeId from request authorization (authorizeWorkspace, authenticateSession) or actor session validation, not construct it from raw strings.",
               },
               apiPortableSafeIdBrandingImport,
+              retiredSkillManagementImport,
               apiDetachedFactoryImport,
               ...apiProviderAdapterImports,
               {
@@ -8533,6 +8544,7 @@ const config = defineConfig({
               apiValibotJsonSchemaImport,
               apiSafeIdBrandingImport,
               apiPortableSafeIdBrandingImport,
+              retiredSkillManagementImport,
               apiDetachedFactoryImport,
               ...apiProviderAdapterImports,
               {

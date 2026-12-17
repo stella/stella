@@ -2116,7 +2116,7 @@ const agentSkillBindingReachCheck = (table: string) => sql`(
 )`;
 
 const agentSkillVisibleCheck = sql`(
-  ${organizationCheck} AND (scope = 'team' OR ${userCheck})
+  ${organizationCheck} AND ((scope = 'team' AND agent_skill_has_tier(organization_id, id, 'view')) OR (scope = 'private' AND ${userCheck}))
   AND ${agentSkillBindingReachCheck("agent_skills")}
 )`;
 
@@ -2177,6 +2177,18 @@ const skillGrantOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(re
 
 // The owner runs the insert trigger and the online backfill. Application
 // readers never need to look back through a skill's own policies.
+// sql-perf-allow: bounded by one grant, with the skill lookup on agent_skills_pkey
+const skillGrantWrite = sql`(${organizationCheck} AND (
+  (skill_id IS NULL AND ${organizationManagerCheck})
+  OR EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = agent_skill_grants.skill_id
+      AND s.organization_id = agent_skill_grants.organization_id
+      AND s.scope = 'team'
+      AND agent_skill_has_tier(s.organization_id, s.id, 'admin')
+  )
+))`;
+
 export const agentSkillGrantPolicies = () => [
   p.pgPolicy("skill_grant_owner", {
     for: "all",
@@ -2188,6 +2200,22 @@ export const agentSkillGrantPolicies = () => [
     for: "select",
     to: stella,
     using: organizationMemberCheck,
+  }),
+  p.pgPolicy("skill_grant_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: skillGrantWrite,
+  }),
+  p.pgPolicy("skill_grant_update", {
+    for: "update",
+    to: stella,
+    using: skillGrantWrite,
+    withCheck: skillGrantWrite,
+  }),
+  p.pgPolicy("skill_grant_delete", {
+    for: "delete",
+    to: stella,
+    using: skillGrantWrite,
   }),
 ];
 
@@ -2236,26 +2264,23 @@ export const timeEntryPolicies = () => [
   }),
 ];
 
-/**
- * Who may write a skill (`table` qualifies its columns):
- * - a team skill: owners and admins, or its author when it is bound to a
- *   matter (a matter member keeps a skill for their own matter);
- * - a private skill: its author, and only a manager may bind one to a client.
- * Every write also needs the binding's reach, so nobody writes a skill they
- * could not read. Members who can see a team skill propose and comment on it
- * through the child tables instead. Mirrors `canManageSkill`.
- */
-const agentSkillWriteRule = (table: string) => {
+// Inserts precede the default-grant trigger. Subsequent writes require
+// the tier for that operation, always within the original binding.
+const agentSkillWriteRule = (
+  table: string,
+  operation: "insert" | "edit" | "admin" = "edit",
+) => {
   const column = (name: string) => sql.raw(`${table}.${name}`);
   const isAuthor = sql`${column("user_id")} = (SELECT current_setting(
     '${sql.raw(SETTING_USER_ID)}', true
   ))`;
+  const team =
+    operation === "insert"
+      ? sql`(${organizationManagerCheck} OR (${column("bound_workspace_id")} IS NOT NULL AND ${isAuthor}))`
+      : sql`agent_skill_has_tier(${column("organization_id")}, ${column("id")}, '${sql.raw(operation)}')`;
   return sql`(
     (
-      (${column("scope")} = 'team' AND (
-        ${organizationManagerCheck}
-        OR (${column("bound_workspace_id")} IS NOT NULL AND ${isAuthor})
-      ))
+      (${column("scope")} = 'team' AND ${team})
       OR (${column("scope")} = 'private' AND ${isAuthor} AND (
         ${column("bound_client_id")} IS NULL OR ${organizationManagerCheck}
       ))
@@ -2269,12 +2294,12 @@ const agentSkillWriteCheck = sql`(
 )`;
 
 const agentSkillInsertCheck = sql`(
-  ${agentSkillWriteCheck} AND ${userCheck}
+  ${organizationCheck} AND ${agentSkillWriteRule("agent_skills", "insert")} AND ${userCheck}
 )`;
 
 /**
  * Rows that hang off a skill (files, revisions, proposals, comments) are
- * visible to whoever can see the skill: every org member for team skills,
+ * visible to whoever can see the skill: viewers for team skills,
  * the owner for private ones, and for a bound skill only where the caller
  * reaches its binding. The reach is stated here rather than inherited from
  * the `agent_skills` select policy, so a change to that policy cannot widen
@@ -2287,9 +2312,9 @@ const agentSkillChildVisibleCheck = (tableName: string) => sql`(
     FROM agent_skills s
     WHERE s.id = skill_id
       AND s.organization_id = ${sql.raw(tableName)}.organization_id
-      AND (s.scope = 'team' OR s.user_id = (SELECT current_setting(
+      AND ((s.scope = 'team' AND agent_skill_has_tier(s.organization_id, s.id, 'view')) OR (s.scope = 'private' AND s.user_id = (SELECT current_setting(
         '${sql.raw(SETTING_USER_ID)}', true
-      )))
+      ))))
       AND ${agentSkillBindingReachCheck("s")}
   )
 )`;
@@ -2349,7 +2374,7 @@ export const agentSkillPolicies = () => [
   p.pgPolicy("agent_skill_delete", {
     for: "delete",
     to: stella,
-    using: agentSkillWriteCheck,
+    using: sql`(${organizationCheck} AND ${agentSkillWriteRule("agent_skills", "admin")})`,
   }),
 ];
 

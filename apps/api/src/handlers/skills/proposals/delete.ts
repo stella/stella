@@ -5,10 +5,8 @@ import * as v from "valibot";
 import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
+import { mayEditSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -88,12 +86,7 @@ const deleteSkillProposal = createSafeRootHandler(
         }
         if (
           existing.authorId !== user.id &&
-          !canManageSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-            spends: "update",
-          })
+          !mayEditSkill({ skill, memberRole, userId: user.id })
         ) {
           throw new HandlerError({ status: 403, message: "Forbidden" });
         }

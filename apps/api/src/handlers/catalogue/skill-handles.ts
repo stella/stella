@@ -1,8 +1,6 @@
-import type { agentSkills } from "@/api/db/schema";
-import {
-  canManageSkill,
-  canReadActiveSkillBody,
-} from "@/api/lib/agent-skills/access";
+import type { agentSkills, SkillTier } from "@/api/db/schema";
+import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
+import { mayEditSkill, skillTier } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -11,7 +9,7 @@ import type {
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
 
-type CatalogueSkillHandleRow = Pick<
+type CatalogueSkillHandleRow = { databaseTier: SkillTier } & Pick<
   typeof agentSkills.$inferSelect,
   | "boundClientId"
   | "boundWorkspaceId"
@@ -58,12 +56,12 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
 
 type MissingSkillHandleColumn = UnprojectedColumns<
   typeof agentSkills.$inferSelect,
-  CatalogueSkillHandleRow,
+  Omit<CatalogueSkillHandleRow, "databaseTier">,
   (typeof UNPROJECTED_SKILL_HANDLE_COLUMNS)[number]
 >;
 type UnexpectedSkillHandleColumn = UnbackedProjectionKeys<
   typeof agentSkills.$inferSelect,
-  CatalogueSkillHandleRow,
+  Omit<CatalogueSkillHandleRow, "databaseTier">,
   (typeof UNPROJECTED_SKILL_HANDLE_COLUMNS)[number]
 >;
 
@@ -91,7 +89,12 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
   const installedSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (skill) =>
-      canManageSkill({ memberRole, skill, spends: "delete", userId }),
+      skillTier({ memberRole, skill, userId }) === "admin",
+    preferTeam,
+    rows,
+  });
+  const editableSkillRowBySlug = selectCatalogueSkillRows({
+    isCandidate: (skill) => mayEditSkill({ memberRole, skill, userId }),
     preferTeam,
     rows,
   });
@@ -108,6 +111,7 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
 
   return {
+    editableSkillIdBySlug: mapSkillIdsBySlug(editableSkillRowBySlug),
     chatSkillIdBySlug: mapSkillIdsBySlug(chatSkillRowBySlug),
     enabledBySlug: mapSkillEnabledBySlug(visibleRowBySlug),
     invocationBySlug: new Map(

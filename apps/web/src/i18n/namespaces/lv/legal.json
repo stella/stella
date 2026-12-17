@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pievienot personas vai grupas",
+      "accessAdmin": "Administrators",
+      "accessAll": "Visas prasmes",
+      "accessChoose": "Izvēlēties prasmes",
+      "accessEdit": "Var rediģēt",
+      "accessHelp": "Tiek piemērots augstākais piekļuves līmenis. Administratori pārvalda piekļuvi, redaktori var publicēt izmaiņas, bet lasītāji var komentēt un ierosināt izmaiņas. Organizācijas īpašniekiem un administratoriem vienmēr ir administratora tiesības.",
+      "accessInherited": "Mantots no visām prasmēm",
+      "accessTitle": "Piekļuve",
+      "accessView": "Var skatīt",
       "availabilityClient": "Viens klients",
       "availabilityClientBadgeHelp": "Pieejama tikai viena klienta lietās.",
       "availabilityClientHelp": "Izmantojama tikai šī klienta lietās. Vēlāk to nevarēs mainīt.",

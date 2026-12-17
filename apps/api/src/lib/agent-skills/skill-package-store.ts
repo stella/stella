@@ -10,7 +10,6 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import {
@@ -33,6 +32,10 @@ import {
   type SkillPackageEntry,
   type SkillPackageResourceInput,
 } from "@/api/lib/agent-skills/skill-package-check";
+import {
+  mayEditSkill,
+  visibleSkillTier,
+} from "@/api/lib/agent-skills/skill-tier";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -125,6 +128,7 @@ const loadSavedSkillPackage = async (
       metadata: agentSkills.metadata,
       name: agentSkills.name,
       origin: agentSkills.origin,
+      databaseTier: visibleSkillTier,
       scope: agentSkills.scope,
       slug: agentSkills.slug,
       userId: agentSkills.userId,
@@ -148,13 +152,13 @@ const loadSavedSkillPackage = async (
       }),
     );
   }
-  if (!canManageSkill({ memberRole, skill, spends: "update", userId })) {
+  if (!mayEditSkill({ memberRole, skill, userId })) {
     return Result.err(
       new HandlerError({
         status: 403,
         message:
           skill.scope === "team"
-            ? "Only admins and owners can edit team skills"
+            ? "You do not have permission to edit this skill"
             : "Only the skill's author can edit it",
       }),
     );

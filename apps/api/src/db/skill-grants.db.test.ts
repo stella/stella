@@ -5,7 +5,6 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { skillTier } from "@/api/lib/agent-skills/skill-tier";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -24,7 +23,6 @@ import {
 } from "@/api/tests/security/test-utils";
 
 import { member } from "./auth-schema";
-import type { OnlineMigrationConnection } from "./online-migration-connection";
 import {
   agentSkillGrants,
   agentSkills,
@@ -33,7 +31,6 @@ import {
   SKILL_TIERS,
 } from "./schema";
 import { createScopedDb } from "./scoped";
-import { createSkillGrantBackfill } from "./skill-grant-backfill";
 
 const ids = createTestIds();
 const organizationId = ids.orgA;
@@ -202,71 +199,35 @@ const members = [
   { userId: ids.userA2, role: "member", reach: [ids.wsA2] },
 ] as const;
 
-const access = async (after: boolean) => {
-  const matrix = [];
+test("the grant switch preserves visibility and write access for every seeded member and skill", async () => {
   for (const { userId, role, reach } of members) {
-    const memberRole = sessionMemberRole(role);
-    const scoped = createScopedDb(db, [...reach], organizationId, userId);
-    const visible = await scoped(
-      async (tx) => await tx.select({ id: agentSkills.id }).from(agentSkills),
-    );
-    const rows = await scoped(
-      async (tx) => await tx.select().from(agentSkillGrants),
-    );
-    for (const skill of skills) {
-      const current = visible.some((s) => s.id === skill.id);
-      const oldWrite =
-        current &&
-        canManageSkill({ skill, userId, memberRole, spends: "update" });
-      if (!after || skill.scope === "private") {
-        matrix.push([userId, skill.id, current, oldWrite]);
-        continue;
+    await createScopedDb(
+      db,
+      [...reach],
+      organizationId,
+      userId,
+    )(async (tx) => {
+      const visible = await tx.select({ id: agentSkills.id }).from(agentSkills);
+      const writable = await tx
+        .select({ id: agentSkills.id })
+        .from(agentSkills)
+        .for("update");
+      for (const skill of skills) {
+        const reached =
+          skill.boundWorkspaceId === null ||
+          reach.some((id) => id === skill.boundWorkspaceId);
+        const author = skill.userId === userId;
+        const oldRead = reached && (skill.scope === "team" || author);
+        const oldWrite =
+          oldRead &&
+          (skill.scope === "private"
+            ? author
+            : role === "owner" || (author && skill.boundWorkspaceId !== null));
+        expect(visible.some((s) => s.id === skill.id)).toBe(oldRead);
+        expect(writable.some((s) => s.id === skill.id)).toBe(oldWrite);
       }
-      const tier = skillTier({
-        organizationId,
-        skillId: skill.id,
-        userId,
-        memberRole,
-        groupIds: new Set(),
-        grants: rows,
-      });
-      const reachable =
-        skill.boundWorkspaceId === null ||
-        reach.some((id) => id === skill.boundWorkspaceId);
-      matrix.push([
-        userId,
-        skill.id,
-        reachable && tier !== null,
-        reachable && (tier === "edit" || tier === "admin"),
-      ]);
-    }
+    });
   }
-  return matrix;
-};
-
-test("the online migration preserves every member and skill access pair across batches and replay", async () => {
-  const connection: OnlineMigrationConnection = {
-    query: async (statement, params = []) =>
-      (await db.$client.query(statement, [...params])).rows,
-    execute: async (statement, params = []) => {
-      await db.$client.query(statement, [...params]);
-    },
-    release: () => undefined,
-  };
-  const repair = createSkillGrantBackfill({
-    batchSize: 1,
-    readVerdict: async () => ({ kind: "normal", signals: [] }),
-    sleep: async () => {},
-    log: () => undefined,
-  });
-  await clearGrants();
-  const before = await access(false);
-  expect((await repair.repair(connection)).type).toBe("complete");
-  expect(await access(true)).toEqual(before);
-  const once = await targets();
-  expect(once).toHaveLength(4);
-  expect((await repair.repair(connection)).type).toBe("complete");
-  expect(await targets()).toEqual(once);
 });
 
 test("SQL and TypeScript agree on generated team grant sets", async () => {

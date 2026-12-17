@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import {
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   type SkillProposalReviewRefusal,
@@ -11,11 +9,11 @@ import type { TranslationKey } from "@/i18n/types";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import type {
   skillCommentsOptions,
+  skillDetailOptions,
   skillProposalOptions,
   skillProposalsOptions,
   skillRevisionsOptions,
 } from "@/lib/knowledge/queries";
-import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 
 // Row shapes are derived from the query factories rather than restated, so a
 // server-side field rename fails to compile here instead of drifting.
@@ -134,51 +132,18 @@ const PROPOSABLE_BY_ORIGIN = {
 export const isProposableOrigin = (origin: SkillResourceOrigin): boolean =>
   PROPOSABLE_BY_ORIGIN[origin];
 
-type CanManageSkillOptions = {
-  scope: "team" | "private";
-  /** Owner of a private skill; null for team skills. */
-  ownerUserId: string | null;
-  /** The signed-in user's role in the active organization, once loaded. */
-  memberRole: string | undefined;
-  userId: string;
-};
+type SkillDetail = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof skillDetailOptions>["queryFn"]>>
+>;
 
-/** The live editor checks the member role and the skill owner. Proposal
- * decisions use the server's canReview, which also accounts for bindings. */
-export const canManageSkill = ({
-  scope,
-  ownerUserId,
-  memberRole,
-  userId,
-}: CanManageSkillOptions): boolean => {
-  switch (scope) {
-    case "team":
-      return hasOrganizationManagementAccess(memberRole);
-    case "private":
-      return ownerUserId === userId;
-    default: {
-      scope satisfies never;
-      return panic(`Unhandled scope: ${String(scope)}`);
-    }
-  }
-};
-
-/**
- * What the signed-in user may change on a skill: its content and settings, only
- * whether it is enabled (a bundled skill they manage), or nothing. Mirrors the
- * API, which pairs the manager check with a refusal to edit bundled content.
- */
+/** Bundled content ships with the product and can only be toggled. */
 export type SkillEditAccess = "content" | "enablement" | "none";
-
-type SkillEditAccessOptions = CanManageSkillOptions & {
-  origin: SkillResourceOrigin;
-};
 
 export const skillEditAccess = ({
   origin,
-  ...manageOptions
-}: SkillEditAccessOptions): SkillEditAccess => {
-  if (!canManageSkill(manageOptions)) {
+  tier,
+}: Pick<SkillDetail, "origin" | "tier">): SkillEditAccess => {
+  if (tier !== "edit" && tier !== "admin") {
     return "none";
   }
   return isProposableOrigin(origin) ? "content" : "enablement";

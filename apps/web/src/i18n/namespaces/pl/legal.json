@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Dodaj osoby lub grupy",
+      "accessAdmin": "Admin",
+      "accessAll": "Wszystkie umiejętności",
+      "accessChoose": "Wybierz umiejętności",
+      "accessEdit": "Edycja",
+      "accessHelp": "Obowiązuje najwyższy poziom dostępu. Administratorzy zarządzają dostępem, osoby z prawem edycji mogą publikować zmiany, a osoby z prawem odczytu mogą komentować i proponować zmiany. Właściciele i administratorzy organizacji zawsze mają uprawnienia administratora.",
+      "accessInherited": "Dostęp odziedziczony ze wszystkich umiejętności",
+      "accessTitle": "Dostęp",
+      "accessView": "Odczyt",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostępna tylko w sprawach jednego klienta.",
       "availabilityClientHelp": "Można jej używać tylko w sprawach tego klienta. Później nie da się tego zmienić.",

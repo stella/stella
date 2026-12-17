@@ -1,3 +1,6 @@
+import { sql } from "drizzle-orm";
+
+import { agentSkills } from "@/api/db/schema";
 import type { agentSkillGrants, SkillTier } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -19,7 +22,7 @@ type Grant = Pick<
 
 /** Mirror of agent_skill_has_tier for a team skill in the current membership.
  * Binding reach is checked separately. Credential attenuation caps writes. */
-export const skillTier = ({
+const grantTier = ({
   organizationId,
   skillId,
   userId,
@@ -59,6 +62,49 @@ export const skillTier = ({
       tier = grant.tier;
     }
   }
+  return tier;
+};
+
+// Project the database tier with the skill, including on paged reads. RLS
+// already restricts rows to reachable team skills or the caller's own private ones.
+export const visibleSkillTier = sql<SkillTier>`CASE
+  WHEN ${agentSkills.scope} = 'private' THEN 'admin'
+  WHEN agent_skill_has_tier(${agentSkills.organizationId}, ${agentSkills.id}, 'admin') THEN 'admin'
+  WHEN agent_skill_has_tier(${agentSkills.organizationId}, ${agentSkills.id}, 'edit') THEN 'edit'
+  ELSE 'view' END`;
+
+export type SkillAuthority = {
+  scope: "team" | "private";
+  userId: string;
+  boundClientId: SafeId<"contact"> | null;
+  boundWorkspaceId: SafeId<"workspace"> | null;
+  databaseTier: SkillTier;
+};
+
+type Projected = {
+  skill: SkillAuthority;
+  userId: SafeId<"user">;
+  memberRole: AuthorizedMemberRole;
+};
+export const skillTier = (
+  options: Projected | Parameters<typeof grantTier>[0],
+): SkillTier | null => {
+  const { memberRole } = options;
+  let tier: SkillTier | null;
+  if ("skill" in options) {
+    const { skill, userId } = options;
+    if (skill.scope === "private" && skill.userId !== userId) {
+      return null;
+    }
+    tier =
+      skill.scope === "private" &&
+      skill.boundClientId !== null &&
+      !isManagementRole(roleForDisplay(memberRole))
+        ? "view"
+        : skill.databaseTier;
+  } else {
+    tier = grantTier(options);
+  }
   if (tier === null || tier === "view") {
     return tier;
   }
@@ -69,4 +115,9 @@ export const skillTier = ({
     hasMemberPermission(memberRole, { agentSkill: ["delete"] })
     ? "admin"
     : "edit";
+};
+
+export const mayEditSkill = (options: Projected): boolean => {
+  const tier = skillTier(options);
+  return tier === "admin" || tier === "edit";
 };

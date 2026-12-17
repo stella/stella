@@ -1,0 +1,4 @@
+{
+  "alter-policy": "The skill policies change only catalog expressions, with no row rewrite or validation scan. Lock waits are limited to one second and statements to ten seconds.",
+  "create-policy": "The grant write policies change metadata only, under a one-second lock timeout. The preceding release already populated the grant table."
+}
