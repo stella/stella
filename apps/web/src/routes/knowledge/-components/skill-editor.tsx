@@ -96,6 +96,7 @@ import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillFilesPending } from "./skill-detail.pending";
@@ -516,10 +517,19 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     onError: (error) => toastError(error, t("common.unexpectedError")),
   });
 
-  const replaceResource = useMutation({
+  const replaceResource = useResourceMutation({
+    resource: {
+      type: "none",
+      reason:
+        "onChanged invalidates organization-scoped skill details, revisions and catalogue queries after replacement.",
+    },
     mutationFn: async (payload: { path: string; content: string }) =>
       unwrapApiResponse(
-        await api.skills({ skillId: safeSkillId }).resources.patch(payload),
+        await invokeCapability("skills.resources.update", async (request) =>
+          api
+            .skills({ skillId: safeSkillId })
+            .resources.patch(payload, request),
+        ),
       ),
     onSuccess: (data) => {
       useInspectorTabsStore

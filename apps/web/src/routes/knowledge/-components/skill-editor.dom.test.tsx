@@ -129,6 +129,7 @@ afterEach(async () => {
       ).toBe(true);
     });
     cleanup();
+    useInspectorTabsStore.getState().closeAll();
   });
   for (const client of clients.splice(0)) {
     client.clear();
