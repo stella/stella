@@ -21,6 +21,8 @@ import {
   readEntity,
 } from "../helpers/docx";
 import { readOrganizationSession, test } from "../helpers/member-test";
+import { apiError, respond } from "../helpers/route-mock";
+import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
@@ -178,6 +180,7 @@ test.describe("lockless DOCX collaboration", () => {
       (await readOrganizationSession(collaboratorContext.request)).user.id,
     ).toBe(member.userId);
     const collaboratorPage = await collaboratorContext.newPage();
+    const memberTransport = await controlRoomTransport(collaboratorPage);
     let stopTrackingCollaborator = browserErrors.trackPage(collaboratorPage);
 
     try {
@@ -238,23 +241,29 @@ test.describe("lockless DOCX collaboration", () => {
         .toEqual({ converged: true, leftEdit: true, rightEdit: true });
 
       const beforePublication = await readDocumentText(page);
-      const publishResponse = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url().includes("/folio-collab-rooms/publish-version"),
-        { timeout: 45_000 },
-      );
+      const createVersion = page
+        .getByRole("button", { exact: true, name: "Create version" })
+        .first();
+      const publish = async () => {
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (candidate) =>
+              candidate.request().method() === "POST" &&
+              candidate.url().endsWith("/folio-collab-rooms/publish-version"),
+            { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+          ),
+          createVersion.click(),
+        ]);
+        return response;
+      };
       const whilePublishingToken = ` OPEN_EDIT`;
       await collaboratorParagraph.click();
       await collaboratorPage.keyboard.press("Control+End");
-      await Promise.all([
-        page
-          .getByRole("button", { exact: true, name: "Create version" })
-          .first()
-          .click(),
+      const [publishResponse] = await Promise.all([
+        publish(),
         collaboratorPage.keyboard.insertText(whilePublishingToken),
       ]);
-      expect((await publishResponse).ok()).toBe(true);
+      expect(publishResponse.ok()).toBe(true);
       await expect(page.getByText("Version created").first()).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
       });
@@ -279,18 +288,52 @@ test.describe("lockless DOCX collaboration", () => {
       );
       expect(deletion.status).toBe(409);
 
-      stopTrackingCollaborator();
-      await collaboratorContext.close();
-      collaboratorContext = null;
-      await test.step("change matter access while the owner keeps editing", async () => {
-        const matter = `/workspaces/${testWorkspace.id}`;
-        const entity = `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`;
+      const matter = `/workspaces/${testWorkspace.id}`;
+      const entity = `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`;
+      await test.step("revoke access and reconnect the still-open member editor", async () => {
+        const beforeRevocation = await readDocumentText(page);
+        expect(await readDocumentText(collaboratorPage)).toBe(beforeRevocation);
         expect(await apiStatus(member.api, entity)).toBe(200);
         const removed = await apiDeleteStatus(
           request,
           `${matter}/members/${member.userId}`,
         );
         expect(removed.status).toBe(200);
+        // Prompt reauthentication without waiting for the periodic room heartbeat.
+        const deniedJoin = collaboratorPage.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url().endsWith("/folio-collab-rooms/join"),
+          { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+        );
+        await memberTransport.disconnect();
+        memberTransport.reconnect();
+        const denial = await deniedJoin;
+        expect([403, 404]).toContain(denial.status());
+        if (denial.status() === 403) {
+          browserErrors.expectCaptured(
+            /Failed to load resource:.*403.*\/folio-collab-rooms\/join/u,
+          );
+        }
+        if (EXPECTS_DEV_RUNTIME) {
+          browserErrors.expectCaptured(
+            /We could not find what you requested|You do not have permission to do this/u,
+          );
+        }
+        await expect(
+          collaboratorPage
+            .getByRole("status")
+            .filter({ hasText: "View only" })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          collaboratorPage
+            .getByRole("button", { exact: true, name: "Create version" })
+            .first(),
+        ).toBeDisabled();
+        await collaboratorPage.locator(".layout-run-text").first().click();
+        await collaboratorPage.keyboard.press("Control+End");
+        await collaboratorPage.keyboard.insertText("REVOKED_EDIT");
         expect(await apiStatus(member.api, matter)).toBe(404);
         expect(await apiStatus(member.api, entity)).toBe(404);
         expect(await apiStatus(request, entity)).toBe(200);
@@ -298,6 +341,13 @@ test.describe("lockless DOCX collaboration", () => {
           page,
           expectedText: whilePublishingToken,
         });
+        expect(await readDocumentText(collaboratorPage)).toBe(beforeRevocation);
+        expect(await readDocumentText(page)).toBe(beforeRevocation);
+      });
+      stopTrackingCollaborator();
+      await collaboratorContext.close();
+      collaboratorContext = null;
+      await test.step("restore membership before reopening the document", async () => {
         await apiPut(request, `${matter}/members`, { userId: member.userId });
         expect(await apiStatus(member.api, entity)).toBe(200);
       });
@@ -398,38 +448,62 @@ test.describe("lockless DOCX collaboration", () => {
       });
 
       const convergedText = await readDocumentText(page);
-      // The server commits, but the browser receives only the replay response.
+      const versionHistory = async () => {
+        const history = await apiGet<{
+          versions: { id: string }[];
+          olderCursor: string | null;
+        }>(request, `${entity}/versions`);
+        expect(history.olderCursor).toBeNull();
+        return history.versions.map(({ id }) => id);
+      };
+      const previousVersions = await versionHistory();
+      // Lose the first response after a real commit. Only the user's retry
+      // should send a second POST, using the original publication identity.
       const committed: v.InferOutput<typeof publicationReceipt>[] = [];
+      let attempts = 0;
       await page.route(
         "**/folio-collab-rooms/publish-version",
         async (route) => {
-          if (route.request().method() === "POST") {
-            const response = await route.fetch({
-              timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-            });
-            try {
-              expect(response.ok()).toBe(true);
-              committed.push(
-                v.parse(publicationReceipt, await response.json()),
-              );
-            } finally {
-              await response.dispose();
-            }
+          if (route.request().method() !== "POST") {
+            await route.continue();
+            return;
           }
-          await route.continue();
+          attempts += 1;
+          if (attempts > 1) {
+            await route.continue();
+            return;
+          }
+          const response = await route.fetch({
+            timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+          });
+          try {
+            expect(response.ok()).toBe(true);
+            committed.push(v.parse(publicationReceipt, await response.json()));
+            await respond(
+              route,
+              apiError(503, { message: "Publication response interrupted" }),
+              { response },
+            );
+          } finally {
+            await response.dispose();
+          }
         },
       );
-      const secondPublishResponse = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          response.url().includes("/folio-collab-rooms/publish-version"),
-        { timeout: 45_000 },
+      browserErrors.expectCaptured(
+        /Failed to load resource:.*503.*\/folio-collab-rooms\/publish-version/u,
       );
-      await page
-        .getByRole("button", { exact: true, name: "Create version" })
-        .first()
-        .click();
-      const replay = await secondPublishResponse;
+      if (EXPECTS_DEV_RUNTIME) {
+        browserErrors.expectCaptured(/The service is temporarily unavailable/u);
+      }
+      const interrupted = await publish();
+      expect(interrupted.status()).toBe(503);
+      await expect(
+        page.getByText("Could not create version").first(),
+      ).toBeVisible();
+      await expect(createVersion).toBeEnabled();
+      expect(attempts).toBe(1);
+      expect(await readDocumentText(page)).toBe(convergedText);
+      const replay = await publish();
       expect(replay.ok()).toBe(true);
       const receipt = v.parse(publicationReceipt, await replay.json());
       expect(receipt.idempotent).toBe(true);
@@ -437,6 +511,11 @@ test.describe("lockless DOCX collaboration", () => {
       await expect(page.getByText("Version created").first()).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
       });
+      expect(attempts).toBe(2);
+      expect(await versionHistory()).toEqual([
+        receipt.versionId,
+        ...previousVersions,
+      ]);
       const secondFileField = await currentFile();
       expect(secondFileField.id).not.toBe(publishedFileField.id);
       expect(
