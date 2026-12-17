@@ -12,13 +12,23 @@ import type {
 
 const EVIDENCE_INSTRUCTION_PREFIX = "ADDIN STELLA_EVIDENCE_V1 ";
 
+const EVIDENCE_TITLE_MAX_LENGTH = 512;
+const evidenceTitleSchema = v.pipe(
+  v.string(),
+  v.nonEmpty(),
+  v.maxLength(EVIDENCE_TITLE_MAX_LENGTH),
+);
+
+export const isEvidenceTitle = (title: string) =>
+  v.is(evidenceTitleSchema, title);
+
 const evidenceReferenceSchema = v.object({
   profile: v.literal("cs-evidence"),
   workspaceId: v.pipe(v.string(), v.uuid()),
   entityId: v.pipe(v.string(), v.uuid()),
   entityVersionId: v.pipe(v.string(), v.uuid()),
   fieldId: v.pipe(v.string(), v.uuid()),
-  title: v.pipe(v.string(), v.nonEmpty(), v.maxLength(512)),
+  title: evidenceTitleSchema,
 });
 
 export type EvidenceReference = v.InferOutput<typeof evidenceReferenceSchema>;

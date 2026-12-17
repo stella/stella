@@ -20,20 +20,8 @@
     "reason": "Existing READER_ANNOTATION_EDIT_TOOL_NAMES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/docx/evidence-reference.ts::evidenceReferenceSchema::maxLength:512::1",
-    "reason": "Existing evidenceReferenceSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/inspector/inspector-group-controls.tsx::InspectorGroupEditor::maxLength:80::1",
-    "reason": "Existing InspectorGroupEditor UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/components/inspector/inspector-route-boundary.test.ts::SHARED_INSPECTOR_MODULE_DIRS::domain:[\"components/inspector\",\"features/chat\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/inspector/playbook-facet.tsx::CounterpartyNotePopover::maxLength:2000::1",
-    "reason": "Existing CounterpartyNotePopover UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/components/pdf/versions-sidebar.tsx::MENU_OWNED_KEYS::domain:[\"Escape\",\"ArrowDown\",\"ArrowUp\"]::1",
@@ -50,18 +38,6 @@
   {
     "id": "apps/web/src/components/workspaces/table/workspace-table/skeleton-rows.logic.ts::SKELETON_ROW_KEYS::domain:[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\",\"l\"]::1",
     "reason": "Existing SKELETON_ROW_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/workspaces/tasks/task-detail-panel.tsx::TaskDetailPanelContent::maxLength:1000::1",
-    "reason": "Existing TaskDetailPanelContent UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/env-schema.ts::envWebClientSchema::maxValue:65535::1",
-    "reason": "Existing envWebClientSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/env-schema.ts::envWebClientSchema::minValue:1::1",
-    "reason": "Existing envWebClientSchema UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/features/case-law/citation-format.ts::INDIGOBOOK_MONTHS::domain:[\"Jan.\",\"Feb.\",\"Mar.\",\"Apr.\",\"May\",\"June\",\"July\",\"Aug.\",\"Sept.\",\"Oct.\",\"Nov.\",\"Dec.\"]::1",
@@ -86,10 +62,6 @@
   {
     "id": "apps/web/src/features/guides/guide-engine.ts::PRESERVED_TARGET_ATTRIBUTES::domain:[\"aria-controls\",\"aria-expanded\",\"aria-haspopup\"]::1",
     "reason": "Existing PRESERVED_TARGET_ATTRIBUTES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx::AddSkillForm::maxLength:2::1",
-    "reason": "Existing AddSkillForm UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/features/statutes/components/statute-compare-view.tsx::SKELETON_ROWS::domain:[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]::1",
@@ -120,10 +92,6 @@
     "reason": "Existing SHORTCUT_CONTEXTS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/lib/knowledge/catalogue-intent.ts::playbooksIntentSearchSchema::maxLength:64::1",
-    "reason": "Existing playbooksIntentSearchSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/lib/organization/ai-config-queries.test.ts::INSTANCE_SOURCES::domain:[\"preserve\",\"explicit\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
@@ -142,10 +110,6 @@
   {
     "id": "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx::PROCURACAO_REVIEW_FIELDS::domain:[\"type\",\"display_name\",\"tax_id\",\"primary_email\",\"address_line_1\"]::1",
     "reason": "Existing PROCURACAO_REVIEW_FIELDS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx::ProfilePageBody::maxLength:6::1",
-    "reason": "Existing ProfilePageBody UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/routes/_protected.settings/-queries/connections.ts::connectedAppsKeys::domain:[\"settings\",\"connections\",\"connected-apps\"]::1",
@@ -172,20 +136,8 @@
     "reason": "Existing BUTTON_VARIANTS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/dev/-components/ui-playground.tsx::UiPlayground::maxLength:6::1",
-    "reason": "Existing UiPlayground UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/routes/dev/-components/workspace-table-playground.tsx::BENCH_HEADNOTES::domain:[\"An appeal filed after the statutory period lapsed cannot be cured by the appellate court's own summons; the period runs from service, not from notice of the hearing.\",\"Where the contract nominates a single forum, a counterclaim arising from the same performance belongs before that forum even when its value exceeds the forum's ordinary ceiling.\",\"A creditor who accepts partial performance without reservation does not thereby waive the remainder, but bears the burden of showing the reservation was made.\",\"Reasons that merely restate the operative part do not satisfy the duty to give reasons, and the defect is not repaired by reasons supplied on appeal.\",\"The limitation period for a claim in unjust enrichment begins when the enriched party could first have been called upon to return the benefit.\"]::1",
     "reason": "Existing BENCH_HEADNOTES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/law/-case-detail-search.ts::optionalPublicDecisionSearchQuerySchema::maxLength:512::1",
-    "reason": "Existing optionalPublicDecisionSearchQuerySchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/law/index.tsx::searchSchema::maxLength:3::1",
-    "reason": "Existing searchSchema UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/routes/onboarding/-queries.ts::onboardingKeys::domain:[\"onboarding\",\"native-tool-deploy-availability\"]::1",

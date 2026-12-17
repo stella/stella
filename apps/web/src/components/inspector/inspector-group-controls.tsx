@@ -37,6 +37,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { useInspectorGroupTransfer } from "@/components/inspector/inspector-group-transfer";
 import { getInspectorTabGroupId } from "@/components/inspector/inspector-groups.logic";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { groupNameInput } from "@/components/inspector/inspector-text-input.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -181,8 +182,12 @@ export const InspectorGroupEditor = ({
   const [color, setColor] = useState(
     target.type === "edit" ? target.color : MATTER_SWATCHES[0],
   );
+  // Drag-created groups can inherit a longer tab label. Keep color-only edits possible.
+  const trimmedName =
+    target.type === "edit" && name === target.name
+      ? name.trim()
+      : groupNameInput.read(name);
   const save = () => {
-    const trimmedName = name.trim();
     if (!trimmedName) {
       return;
     }
@@ -240,7 +245,7 @@ export const InspectorGroupEditor = ({
               <Input
                 autoFocus
                 id={inputId}
-                maxLength={80}
+                maxLength={groupNameInput.maxLength}
                 onChange={(event) => setName(event.target.value)}
                 required
                 value={name}
@@ -278,7 +283,7 @@ export const InspectorGroupEditor = ({
               {t("common.cancel")}
             </Button>
             <Button
-              disabled={!name.trim()}
+              disabled={!trimmedName}
               disabledReason={t("inspector.enterGroupName")}
               type="submit"
             >
