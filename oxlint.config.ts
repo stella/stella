@@ -2892,8 +2892,9 @@ const config = defineConfig({
       rules: { "no-test-support-import/no-test-support-import": "error" },
     },
     // A promise kept beyond one call; see the rule's row in
-    // .oxlint-plugins/README.md. Same scope as no-test-support-import, and
-    // Tear model tests (`*.tear.ts`) are tests too.
+    // .oxlint-plugins/README.md. It runs where no-test-support-import does
+    // (Tear model tests, `*.tear.ts`, are tests too) and fails only in the
+    // public read path modules it names itself.
     {
       files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
       excludeFiles: [
