@@ -267,7 +267,6 @@ import {
   listSearchCaseLawProvision,
   mcpCorpusQueryVariant,
   mergeCaseLawSearchHits,
-  mergedCaseLawHitOrder,
   mergedCaseLawPageEnd,
   mismatchedSearchCursorResult,
   PARTIAL_MATCH_WARNING_CODES,
@@ -1936,10 +1935,8 @@ const searchCaseLawWork = async ({
   }
   const { pages } = read;
 
-  const mergedOrder = mergedCaseLawHitOrder(pages);
   const merged = mergeCaseLawSearchHits(
     pages.map((outcome) => (outcome.type === "page" ? outcome.page.hits : [])),
-    mergedOrder,
   );
 
   // Facets describe the first phrasing, without double-counting overlapping
@@ -2000,7 +1997,6 @@ const searchCaseLawWork = async ({
             page: outcome.page,
             slots: perQueryLimit,
             merged,
-            order: mergedOrder,
             queryIndex: index,
             countsStrictSet: single !== undefined,
           }),

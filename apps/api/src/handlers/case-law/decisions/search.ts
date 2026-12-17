@@ -17,9 +17,6 @@ import {
 } from "@stll/api-contract/decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
 import {
-  CASE_LAW_RANKED_HIT_ORDER,
-  caseLawHitGroup,
-  type CaseLawHitOrder,
   type CaseLawPagePhases,
   countedSearchTotal,
   type DecisionSearchMatch,
@@ -91,6 +88,7 @@ import {
   createCaseLawSearchTrace,
   decisionQueryClass,
   RANKED_COUNTS_START,
+  RANKED_PARTIAL_START,
   type RankedCountsStart,
   reportCaseLawFunctionWordsExcluded,
   reportCaseLawSearchCompleted,
@@ -254,6 +252,7 @@ import {
 import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
 import {
   type CorpusIndexHit,
+  type CorpusIndexQueryDsl,
   corpusSearchHasRoomFor,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
@@ -277,11 +276,13 @@ import type {
   CorpusCandidateRankingInput,
   CorpusIndexScanReport,
   CorpusIndexScanTransport,
+  SearchCursor,
 } from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   emptyCorpusIndexScan,
   NATIVE_SCAN_TRANSPORT,
   readCorpusIndexSearchPage,
+  scanPageEnd,
   sumCorpusIndexScans,
 } from "@/api/lib/legal-search/corpus-index-pagination";
 import {
@@ -415,10 +416,18 @@ import {
 } from "./search-provision-key";
 import {
   pageWordsRefusal,
+  type PartialPhaseEntry,
+  partialPhaseEntry,
+  PHASE_START_POSITION,
+  phaseScanOf,
   planRankedSearch,
-  rankedCursorTarget,
+  RANKED_SEARCH_PHASE,
+  type RankedCursorTargets,
+  rankedCursorTargets,
   rankedHitTerms,
   rankedMatch,
+  type RankedPageRead,
+  rankedPageRead,
   type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
@@ -4229,11 +4238,6 @@ const servesFromSameIndex = (
   now.value.serving.generation === read.serving.generation &&
   now.value.route.indexId === read.route.indexId;
 
-const cursorMatchesCorpusReadTarget = (
-  cursor: CorpusSearchCursor | null,
-  target: string | null,
-): boolean => cursor === null || cursor.target === target;
-
 /**
  * The plan a search reads its ranked counts with: on a ranked first page of
  * two or more words whose filters the engine applies, for a caller that
@@ -4526,21 +4530,30 @@ const LOOKUP_PHASES: CaseLawPagePhases = {
   partialMatches: SEARCH_PHASE_NOT_DUE,
 };
 
-/** A passage page's partial matches are a second pass, appended. */
-const PASSAGE_HIT_ORDER: CaseLawHitOrder = "all_words_first";
+/**
+ * A page's words, or why they could not be read: `unread` when the caller
+ * shows none and the page's phases already say which hits are full matches.
+ */
+type PageWordsOutcome = Result<
+  {
+    words: "read" | "unread";
+    termsOf: (id: string, shown: CorpusProjectionRevision | null) => HitTerms;
+  },
+  HandlerError<400 | 502 | 503>
+>;
 
 /**
  * Whether a page's words are read: always for a caller that shows them, and
- * otherwise only when its order is decided by them (a full match before a
- * partial one). The score's order is not, so the order is the same either
- * way, and so is everything the order decides.
+ * otherwise only on a passage page, where they decide which hits are full
+ * matches. A ranked page's phases already say so: its all-words scan admits
+ * only decisions holding every word, and its partial scan none of those.
  */
 export const readsCaseLawHitWords = (
   projection: LegalSearchProjection | undefined,
-  order: CaseLawHitOrder,
+  page: "passages" | "ranked",
 ): boolean =>
   legalSearchReads(projection).hitWords === LEGAL_SEARCH_HIT_WORDS.everyHit ||
-  caseLawHitGroup("all_terms", order) !== caseLawHitGroup("some_terms", order);
+  page === "passages";
 
 const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
   event: "case_law.search_term_decision_counts.skipped",
@@ -4698,6 +4711,46 @@ const namedDecisionReadsOf = (
   return created;
 };
 
+type ContinuedRead<TCursor> = {
+  read: RankedPageRead;
+  /** The scan's own position: none on a page that starts its phase. */
+  scanCursor: TCursor | null;
+  /**
+   * The groups a page starting its phase leaves out: what the phase before
+   * showed, carried by the cursor that started it.
+   */
+  startGroups: readonly string[] | undefined;
+  /**
+   * The target the stale check compares: the cursor's own, which
+   * `rankedPageRead` matched to a read of this request. A cursor starting the
+   * partial phase names that start, not the target its pages continue under.
+   */
+  cursorNamed: string | null;
+};
+
+/** The read a request's cursor continues, or null for a stale one. */
+const continuedRead = <
+  TCursor extends {
+    target: string | null;
+    excludedGroups?: readonly string[] | undefined;
+  },
+>(
+  cursor: TCursor | null,
+  targets: RankedCursorTargets,
+): ContinuedRead<TCursor> | null => {
+  const read = rankedPageRead(cursor, targets);
+  if (read === null) {
+    return null;
+  }
+  const starts = read.type === "ranked" && read.from === "start";
+  return {
+    read,
+    scanCursor: starts ? null : cursor,
+    startGroups: starts ? cursor?.excludedGroups : undefined,
+    cursorNamed: cursor === null ? read.target : cursor.target,
+  };
+};
+
 const answerCorpusIndexSearch = async (
   {
     signal,
@@ -4814,6 +4867,7 @@ const answerCorpusIndexSearch = async (
       queryClass,
       rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
       rankedCountsStart: trace.rankedCountsStart,
+      rankedPartialStart: trace.rankedPartialStart,
       time: caseLawSearchTimeAccount(trace, totalMs),
       totalMs,
       ...scan,
@@ -4859,21 +4913,25 @@ const answerCorpusIndexSearch = async (
     jurisdiction: body.country,
     unstrictArm: dependencies.rankingArm,
   });
-  const cursorTarget = rankedCursorTarget(
+  const cursorTargets = rankedCursorTargets(
     corpusQueryVariantCursorTarget(
       corpusRankingCursorTarget(target.value.cursorTarget, rankingMode),
       interpretation.queryVariant,
     ),
     rankedShape,
   );
-  // A different target cannot continue this read, regardless of dictionary
-  // or sort; refuse it before registry, expansion, and engine work.
-  if (!cursorMatchesCorpusReadTarget(parsedCursor, cursorTarget)) {
+  // A cursor names the read it continues by its target, and a target no read
+  // of this request has cannot continue it, regardless of dictionary or sort;
+  // refuse it before registry, expansion, and engine work.
+  const continued = continuedRead(parsedCursor, cursorTargets);
+  if (continued === null) {
     return {
       answer: status(400, { message: "Invalid cursor" }),
       parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
     };
   }
+  const { read: pageRead, scanCursor, startGroups, cursorNamed } = continued;
+  const cursorTarget = pageRead.target;
   const generation = serving.generation;
   // Asserted before any engine work: every decision count this branch reports
   // is a cardinality over this field, so a generation that cannot aggregate
@@ -5252,7 +5310,7 @@ const answerCorpusIndexSearch = async (
     isStaleCorpusSearchCursor(parsedCursor, {
       dictionary: resolved.dictionary,
       sort,
-      target: cursorTarget,
+      target: cursorNamed,
     })
   ) {
     return {
@@ -5326,7 +5384,7 @@ const answerCorpusIndexSearch = async (
         anyWord.resolved.type === "empty"
           ? resolved.query
           : anyWord.resolved.query,
-      scan: { query: plan.scanQuery },
+      scan: { query: phaseScanOf(plan, pageRead) },
       // Its result set is the decisions holding every word: that is what its
       // total counts and its facets break down.
       facetQueryFor: (facet: CorpusSearchFacetName) =>
@@ -5379,11 +5437,18 @@ const answerCorpusIndexSearch = async (
 
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its
-  // signal ends the scan when the top-up's own budget runs out.
+  // signal ends the scan when the top-up's own budget runs out. A ranked
+  // partial phase entered on this page names its own scan and starts from
+  // the top of it, `skip` results in.
   const readTextPage = async (
     query: string,
     pageLimit: number,
     relaxed: { omit: RelaxedExclusions; signal: AbortSignal } | null,
+    enteredPhase: {
+      scan: CorpusIndexQueryDsl;
+      skip: number;
+      excludedGroups: readonly string[];
+    } | null = null,
   ) =>
     readCorpusIndexSearchPage({
       signal: relaxed === null ? signal : topUpSignal(signal, relaxed.signal),
@@ -5394,8 +5459,10 @@ const answerCorpusIndexSearch = async (
       query,
       limit: pageLimit,
       order: corpusSearchOrder(sort),
-      parsedCursor,
-      skip: offset,
+      parsedCursor: enteredPhase === null ? scanCursor : null,
+      excludedGroups:
+        enteredPhase === null ? startGroups : enteredPhase.excludedGroups,
+      skip: enteredPhase === null ? offset : enteredPhase.skip,
       scanTransport: caseLawScanTransport(sort),
       rankingMode,
       // No excerpt, no highlight request: the page's order and cursor are
@@ -5408,7 +5475,8 @@ const answerCorpusIndexSearch = async (
       hitSplitFields: corpusIndexHitSplitFields(
         requireCorpusIndexManifest("case_law", generation),
       ),
-      rankedScan: reads.scan,
+      rankedScan:
+        enteredPhase === null ? reads.scan : { query: enteredPhase.scan },
       extractId: (hit) => {
         const id = hit["document_id"];
         return typeof id === "string" && isUuid(id) ? id : null;
@@ -5568,28 +5636,116 @@ const answerCorpusIndexSearch = async (
     return await answerDescriptionOnly();
   }
 
+  /** The cursor after a page the partial phase does not fill. */
+  const phasedPageNext = (
+    entry: Exclude<PartialPhaseEntry, { type: "fill" }> | null,
+    scannedNext: SearchCursor | null,
+  ) => {
+    if (entry === null) {
+      return scannedNext === null
+        ? null
+        : { cursor: scannedNext, target: cursorTarget };
+    }
+    switch (entry.type) {
+      case "next_page":
+        return {
+          cursor: {
+            ...PHASE_START_POSITION,
+            sort,
+            excludedGroups: entry.excludedGroups,
+          },
+          target: entry.target,
+        };
+      case "past_exclusion_bound":
+        return null;
+      default:
+        entry satisfies never;
+        return panic("Unhandled partial phase entry");
+    }
+  };
+  // The page's scan, and where a ranked all-words phase ends on it with room
+  // left, the partial phase after it: one page, whose cursor continues the
+  // phase it ended in.
+  const readPhasedPage = async () => {
+    const scanned = await runWithCorpusAdmissionEntrySink(
+      () => {
+        scanEntered.resolve(undefined);
+      },
+      async () => await readTextPage(reads.excerptQuery, limit, null),
+    );
+    scanEntered.resolve(undefined);
+    trace.scanSettled = true;
+    const entry = partialPhaseEntry({
+      plan: reads.plan,
+      read: pageRead,
+      targets: cursorTargets,
+      scanned,
+      limit,
+      offset,
+    });
+    if (entry?.type !== "fill") {
+      return {
+        page:
+          entry?.type === "past_exclusion_bound"
+            ? {
+                ...scanned,
+                ...scanPageEnd({ type: "budget", budget: "exclusion" }),
+              }
+            : scanned,
+        next: phasedPageNext(entry, scanned.nextCursor),
+        partialIds: new Set(
+          pageRead.type === "ranked" &&
+            pageRead.phase === RANKED_SEARCH_PHASE.partials
+            ? scanned.pageRanked.map(({ id }) => id)
+            : [],
+        ),
+      };
+    }
+    trace.partialPass = true;
+    trace.rankedPartialStart = RANKED_PARTIAL_START.afterScan;
+    const partials = await readTextPage(
+      reads.excerptQuery,
+      entry.needed,
+      null,
+      entry,
+    );
+    return {
+      page: {
+        ...partials,
+        pageRanked: [...scanned.pageRanked, ...partials.pageRanked],
+        snippetById: new Map([...scanned.snippetById, ...partials.snippetById]),
+        anchorIdById: new Map([
+          ...scanned.anchorIdById,
+          ...partials.anchorIdById,
+        ]),
+        passageCountById: new Map([
+          ...scanned.passageCountById,
+          ...partials.passageCountById,
+        ]),
+        revisionById: new Map([
+          ...scanned.revisionById,
+          ...partials.revisionById,
+        ]),
+        scan: sumCorpusIndexScans(scanned.scan, partials.scan),
+      },
+      next:
+        partials.nextCursor === null
+          ? null
+          : { cursor: partials.nextCursor, target: entry.target },
+      partialIds: new Set(partials.pageRanked.map(({ id }) => id)),
+    };
+  };
   // Both reads start inside the stage, so every call they make is in it.
   trace.phase = "scan_and_facets";
-  const [searchPage, facetsOutcome] = await stages.time(
-    CASE_LAW_SEARCH_STAGE.scanAndFacets,
-    async () => {
+  const [{ page: searchPage, next, partialIds }, facetsOutcome] =
+    await stages.time(CASE_LAW_SEARCH_STAGE.scanAndFacets, async () => {
       const concurrentStartedAt = performance.now();
-      const pageRead = runWithCorpusAdmissionEntrySink(
-        () => {
-          scanEntered.resolve(undefined);
-        },
-        async () => await readTextPage(reads.excerptQuery, limit, null),
-      ).then((read) => {
-        scanEntered.resolve(undefined);
-        trace.scanSettled = true;
-        return read;
-      });
+      const phasedPage = readPhasedPage();
       const facetRead = readsResultSetDescription(body, isFirstPage)
         ? readDescription(concurrentStartedAt)
         : null;
-      return await Promise.all([pageRead, facetRead]);
-    },
-  );
+      return await Promise.all([phasedPage, facetRead]);
+    });
 
   const { anchorIdById, passageCountById, revisionById, scan, snippetById } =
     searchPage;
@@ -5601,12 +5757,12 @@ const answerCorpusIndexSearch = async (
   });
 
   const nextCursor =
-    searchPage.nextCursor === null
+    next === null
       ? null
       : encodeCorpusSearchCursor({
-          ...searchPage.nextCursor,
+          ...next.cursor,
           dictionary: resolved.dictionary,
-          target: cursorTarget,
+          target: next.target,
         });
 
   // A row the candidate read saw and this one no longer answers for was
@@ -5646,20 +5802,25 @@ const answerCorpusIndexSearch = async (
   // decisions; a passage page from the scan, reading again only a decision
   // refreshed since. Not on a sub-budget: a page that states every hit's
   // words is answered with them or fails as a whole. A caller that shows no
-  // words reads them only where they order the page (`readsCaseLawHitWords`).
-  const readPageWords = async (wordsSignal: AbortSignal) => {
+  // words reads them only where they decide the matches (`readsCaseLawHitWords`).
+  const readPageWords = async (
+    wordsSignal: AbortSignal,
+  ): Promise<PageWordsOutcome> => {
     const rankedPlan = reads.plan;
-    const pageOrder =
-      rankedPlan === null ? PASSAGE_HIT_ORDER : CASE_LAW_RANKED_HIT_ORDER;
-    if (!readsCaseLawHitWords(body.projection, pageOrder)) {
-      // The caller does not show them and the order does not read them; the
-      // handler's projection takes them off its answer and its type
-      // (`projectCaseLawSearchResult`), so no caller reads these as found.
+    if (
+      !readsCaseLawHitWords(
+        body.projection,
+        rankedPlan === null ? "passages" : "ranked",
+      )
+    ) {
+      // The caller does not show them, and a ranked page's phases say which
+      // hits are full matches; the handler's projection takes the words off
+      // its answer and its type (`projectCaseLawSearchResult`), so no caller
+      // reads these as found.
       return Result.ok({
+        words: "unread" as const,
         termsOf: (_id: string, _shown: CorpusProjectionRevision | null) =>
           NO_HIT_TERMS,
-        matchOf: rankedMatch,
-        hitOrder: pageOrder,
       });
     }
     const revisionField = requireCorpusIndexManifest("case_law", generation)
@@ -5699,6 +5860,7 @@ const answerCorpusIndexSearch = async (
       return reread.map((rereadWords) => {
         const words = mergeWordsRead(scanned, rereadWords);
         return {
+          words: "read" as const,
           termsOf: (id: string, shown: CorpusProjectionRevision | null) =>
             pinnedIds.has(id)
               ? NO_HIT_TERMS
@@ -5706,9 +5868,6 @@ const answerCorpusIndexSearch = async (
                   requiredTerms,
                   wordsHeldAt(words, id, shown),
                 ),
-          matchOf: rankedMatch,
-          // The partial pass appends after the full matches.
-          hitOrder: PASSAGE_HIT_ORDER,
         };
       });
     }
@@ -5729,9 +5888,8 @@ const answerCorpusIndexSearch = async (
       }),
     });
     return read.map((words) => ({
+      words: "read" as const,
       termsOf: rankedHitTerms({ plan: rankedPlan, words, pinnedIds }),
-      matchOf: rankedMatch,
-      hitOrder: CASE_LAW_RANKED_HIT_ORDER,
     }));
   };
   // The language alternates (Postgres) and the page's words (the engine) need
@@ -5774,17 +5932,30 @@ const answerCorpusIndexSearch = async (
     termsOf: pageWords.termsOf,
   });
   // On a ranked page a decision holding every word is a full match and one
-  // missing a word is partial, wherever in its text the words stand.
-  // The page's order is the policy's, applied here and named on the page so
-  // every reader keeps it.
+  // missing a word is partial, wherever in its text the words stand. Full
+  // matches come first (`orderCaseLawHits`); the phases already put them
+  // there, save a hit whose shown copy's words differ from its scan's.
+  const matchOf = (hit: {
+    decisionId: string;
+    missingTerms: readonly string[];
+  }): DecisionSearchMatch => {
+    switch (pageWords.words) {
+      case "read":
+        return rankedMatch(hit);
+      case "unread":
+        return partialIds.has(hit.decisionId) ? "some_terms" : "all_terms";
+      default:
+        pageWords.words satisfies never;
+        return panic("Unhandled page words read");
+    }
+  };
   const page = {
     ...strictPage,
     hits: orderCaseLawHits(
-      strictPage.hits.map((hit) => ({ ...hit, match: pageWords.matchOf(hit) })),
-      pageWords.hitOrder,
+      strictPage.hits.map((hit) => ({ ...hit, match: matchOf(hit) })),
     ),
   };
-  const strictEnd = searchPageEnd(searchPage);
+  const strictEnd = searchPageEnd({ ...searchPage, nextCursor: next });
   // The strict hits stay first and untouched; partial matches only follow.
   const readRelaxedHits = async (stepSignal: AbortSignal) => {
     const relaxedQuery = resolveCorpusIndexQuery({
@@ -6037,20 +6208,20 @@ const answerCorpusIndexSearch = async (
     trace.arms[arm] = performance.now() - armStartedAt;
     return value;
   };
-  trace.partialPass = partialPassDue();
   const [relaxedOutcome, countsOutcome] = await stages.time(
     CASE_LAW_SEARCH_STAGE.postScan,
     async () =>
       await Promise.all([
-        trace.partialPass
-          ? timedArm(
-              "topUpMs",
-              async () =>
-                await runBoundedRequestStep(readRelaxedHits, {
-                  label: "case-law-relaxed-top-up",
-                  budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
-                }).then(relaxedTopUpOutcome),
-            )
+        partialPassDue()
+          ? timedArm("topUpMs", async () => {
+              // A passage page's partial pass; a ranked page marks its
+              // partial phase where it reads it.
+              trace.partialPass = true;
+              return await runBoundedRequestStep(readRelaxedHits, {
+                label: "case-law-relaxed-top-up",
+                budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+              }).then(relaxedTopUpOutcome);
+            })
           : null,
         timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
@@ -6110,7 +6281,6 @@ const answerCorpusIndexSearch = async (
     countsResultSet: isFirstPage && strictEnd === SEARCH_PAGE_END.COMPLETE,
     partialMatches,
     termDecisionCounts,
-    hitOrder: pageWords.hitOrder,
   });
   return {
     parts: answerParts,
@@ -7013,7 +7183,6 @@ export const listCaseLawProvisionDecisions = async ({
       ...page,
       phases: LOOKUP_PHASES,
       pageReach: SEARCH_PAGE_REACH.REACHED,
-      hitOrder: "all_words_first",
       queryUsed: "",
       relaxedHitCount: 0,
       termDecisionCounts: null,

@@ -13,8 +13,8 @@ describe("search_case_law guidance", () => {
   test("off keeps the search contract without experimental guidance", () => {
     expect(searchCaseLawTexts("off")).toEqual({
       description:
-        "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values.",
-      queries: `Several phrasings of ONE question, at most ${String(LIMITS.caseLawSearchQueriesMax)}. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.`,
+        "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits come last per phrasing; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values.",
+      queries: `Several phrasings of ONE question, at most ${String(LIMITS.caseLawSearchQueriesMax)}. Their pages are merged and deduplicated per page, so a reformulation adds no round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.`,
       limit:
         "Merged-page size, split evenly across the queries (at least one hit each)",
       courts:
@@ -31,9 +31,9 @@ describe("search_case_law guidance", () => {
       "A full match needs every word of a phrasing except function words, so each extra word narrows the full matches",
     );
     expect(queries).not.toContain("one passage");
-    // Partial matches can be on a page, so v1 never says every hit holds
-    // every word, nor where on the page they sit.
-    expect(description).toContain("some_terms hits may appear");
+    // Partial matches can be on a page, so it never says every hit holds
+    // every word; they follow every full match, on every page.
+    expect(description).toContain("some_terms hits come last");
     expect(description).toContain("not necessarily adjacent");
     expect(description).not.toContain("append");
     expect(queries).toContain("a phrasing of its own");

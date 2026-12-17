@@ -6,7 +6,6 @@ import {
   isWholeEntryIdentifier,
 } from "@stll/api-contract/decision-query-intent";
 import {
-  type CaseLawHitOrder,
   type CaseLawSearchWarning,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PHASE_NOT_DUE,
@@ -226,12 +225,9 @@ type SearchAnswerOptions = {
   partialMatches?: SearchPhaseCompletion;
   /** Per-word decision counts, when few decisions hold every word. */
   termDecisionCounts?: TermDecisionCounts | null;
-  /** The order the page's hits are in; passage pages tier by construction. */
-  hitOrder?: CaseLawHitOrder;
 };
 
 export type SearchAnswer = {
-  hitOrder: CaseLawHitOrder;
   queryUsed: string;
   relaxedHitCount: number;
   termDecisionCounts: TermDecisionCounts | null;
@@ -265,16 +261,13 @@ export const searchAnswer = ({
   countsResultSet,
   partialMatches = SEARCH_PHASE_NOT_DUE,
   termDecisionCounts = null,
-  hitOrder = "all_words_first",
 }: SearchAnswerOptions): SearchAnswer => ({
-  hitOrder,
   queryUsed: interpretation.queryUsed,
   relaxedHitCount: partialHitCount,
   termDecisionCounts,
   warnings: caseLawSearchWarnings({
     droppedFunctionWords: interpretation.droppedFunctionWords,
     partialHitCount,
-    hitOrder,
     filters: narrowingFilters(body),
     // With partial matches unread, or a partial pass that stopped before it
     // read them all, an empty page has not shown that nothing matched.

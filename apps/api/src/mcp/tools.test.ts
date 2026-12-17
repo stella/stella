@@ -1636,7 +1636,7 @@ describe("OpenAI-compatible MCP tools", () => {
         queries: {
           type: "array",
           description:
-            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated per page, so a reformulation adds no round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
           items: { type: "string", minLength: 1, maxLength: 500 },
           minItems: 1,
           maxItems: 5,
@@ -4956,7 +4956,6 @@ describe("OpenAI-compatible MCP tools", () => {
     };
     const partialUnread = (query: string) => ({
       ...answered(query, null),
-      hitOrder: "all_words_first",
       relaxedHitCount: 0,
       termDecisionCounts: SHORT_COUNTS,
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
@@ -5026,7 +5025,6 @@ describe("OpenAI-compatible MCP tools", () => {
         searchDecisionsHandlerMock.mockImplementation(
           async ({ body: { query } }: { body: { query: string } }) => ({
             ...answered(query, null),
-            hitOrder: "all_words_first",
             relaxedHitCount: 0,
           }),
         );
@@ -8693,7 +8691,6 @@ describe("OpenAI-compatible MCP tools", () => {
    */
   describe("search_case_law keeps the order the search answered in", () => {
     const pageIn = (
-      hitOrder: "score" | "all_words_first",
       hits: readonly { id: string; match: "all_terms" | "some_terms" }[],
     ) => ({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -8705,7 +8702,6 @@ describe("OpenAI-compatible MCP tools", () => {
       })),
       nextCursor: null,
       total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, hits.length),
-      hitOrder,
       relaxedHitCount: hits.filter(({ match }) => match === "some_terms")
         .length,
       termDecisionCounts: null,
@@ -8728,24 +8724,12 @@ describe("OpenAI-compatible MCP tools", () => {
       );
     };
 
-    test.each([
-      [
-        "a score-ordered page, a partial match above a full one",
-        pageIn("score", [
-          { id: "partial-high", match: "some_terms" },
-          { id: "full", match: "all_terms" },
-          { id: "partial-low", match: "some_terms" },
-        ]),
-      ],
-      [
-        "a page whose full matches come first",
-        pageIn("all_words_first", [
-          { id: "full", match: "all_terms" },
-          { id: "partial-high", match: "some_terms" },
-          { id: "partial-low", match: "some_terms" },
-        ]),
-      ],
-    ] as const)("%s reads the same through the tool", async (_name, page) => {
+    test("a page whose full matches come first reads the same through the tool", async () => {
+      const page = pageIn([
+        { id: "full", match: "all_terms" },
+        { id: "partial-high", match: "some_terms" },
+        { id: "partial-low", match: "some_terms" },
+      ]);
       searchDecisionsHandlerMock.mockResolvedValue(page);
       const http = page.hits.map(({ decisionId }) => decisionId);
 
@@ -8756,43 +8740,36 @@ describe("OpenAI-compatible MCP tools", () => {
       ).toEqual(http);
     });
 
-    test.each([
-      ["score", "partial_matches_ranked", "partial_matches_appended"],
-      ["all_words_first", "partial_matches_appended", "partial_matches_ranked"],
-    ] as const)(
-      "a %s page tells its partial matches by where it put them",
-      async (hitOrder, told, never) => {
-        searchDecisionsHandlerMock.mockResolvedValue(
-          pageIn(hitOrder, [
-            { id: "partial-high", match: "some_terms" },
-            { id: "full", match: "all_terms" },
-          ]),
-        );
-        const payload = parseToolPayload(
-          await handleMcpToolCall({
-            args: {
-              country: "CZE",
-              queries: ["loajalita jednatel", "jednatel loajalita"],
-              limit: 10,
-            },
-            context: createContext(),
-            toolName: "search_case_law",
-          }),
-        );
-        const codes =
-          isRecord(payload) && Array.isArray(payload["searches"])
-            ? payload["searches"].flatMap((search: unknown) =>
-                isRecord(search) && Array.isArray(search["warnings"])
-                  ? search["warnings"].flatMap((warning: unknown) =>
-                      isRecord(warning) ? [warning["code"]] : [],
-                    )
-                  : [],
-              )
-            : [];
-        expect(codes).toContain(told);
-        expect(codes).not.toContain(never);
-      },
-    );
+    test("two phrasings put a full match before a partial one and say the partial ones follow", async () => {
+      searchDecisionsHandlerMock.mockResolvedValue(
+        pageIn([
+          { id: "full", match: "all_terms" },
+          { id: "partial-high", match: "some_terms" },
+        ]),
+      );
+      const payload = parseToolPayload(
+        await handleMcpToolCall({
+          args: {
+            country: "CZE",
+            queries: ["loajalita jednatel", "jednatel loajalita"],
+            limit: 10,
+          },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      );
+      const codes =
+        isRecord(payload) && Array.isArray(payload["searches"])
+          ? payload["searches"].flatMap((search: unknown) =>
+              isRecord(search) && Array.isArray(search["warnings"])
+                ? search["warnings"].flatMap((warning: unknown) =>
+                    isRecord(warning) ? [warning["code"]] : [],
+                  )
+                : [],
+            )
+          : [];
+      expect(codes).toContain("partial_matches_appended");
+    });
   });
 
   describe("search_case_law warns about a long phrasing that came back short", () => {

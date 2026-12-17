@@ -2535,6 +2535,8 @@ describe("a page addressed by offset", () => {
      * leave out: none by default, or every one (each decision its own group).
      */
     carries?: "none" | "every";
+    /** Groups an earlier read showed, for a read with no cursor. */
+    shownBefore?: readonly string[];
   };
 
   const readOffsetPage = async ({
@@ -2543,6 +2545,7 @@ describe("a page addressed by offset", () => {
     limit,
     parsedCursor = null,
     skip,
+    shownBefore,
   }: ReadOffsetPageOptions) =>
     await readCorpusIndexSearchPage({
       scanTransport: NATIVE_SCAN_TRANSPORT,
@@ -2553,6 +2556,7 @@ describe("a page addressed by offset", () => {
       limit,
       order: RELEVANCE_ORDER,
       parsedCursor,
+      excludedGroups: shownBefore,
       skip,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
@@ -2873,8 +2877,71 @@ describe("a page addressed by offset", () => {
     const page = await readOffsetPage({ limit: 20, skip: 20 });
 
     expect(page.pageRanked).toHaveLength(10);
-    expect(page.stop).toEqual({ type: "exhausted" });
+    expect(page.stop).toEqual({ type: "exhausted", groups: [] });
     expect(page.reach).toBe(SEARCH_PAGE_REACH.REACHED);
+  });
+
+  test("a page read to the end names every group the read showed, for a read that follows it", async () => {
+    engineHits = Array.from({ length: 30 }, (_, index) => ({
+      document_id: documentId(index),
+    }));
+    const carried = corpusSearchGroupToken("an earlier read");
+
+    const page = await readOffsetPage({
+      limit: 20,
+      skip: 20,
+      carries: "every",
+      shownBefore: [carried],
+    });
+
+    expect(page.stop.type).toBe("exhausted");
+    expect(
+      new Set(page.stop.type === "exhausted" ? page.stop.groups : []),
+    ).toEqual(
+      new Set([
+        carried,
+        ...engineHits.map((_, index) =>
+          corpusSearchGroupToken(documentId(index)),
+        ),
+      ]),
+    );
+  });
+
+  test("a read started with groups an earlier one showed leaves them out, and its cursor carries them on", async () => {
+    engineHits = Array.from({ length: 30 }, (_, index) => ({
+      document_id: documentId(index),
+    }));
+    const shownBefore = [corpusSearchGroupToken(documentId(0))];
+
+    const page = await readOffsetPage({
+      limit: 5,
+      skip: 0,
+      shownBefore,
+    });
+
+    expect(page.pageRanked.map(({ id }) => id)).toEqual(
+      [1, 2, 3, 4, 5].map(documentId),
+    );
+    expect(page.nextCursor?.excludedGroups).toEqual(shownBefore);
+  });
+
+  test("a cursor carries its own groups: a read is not handed both", async () => {
+    const error = await rejectionOf(
+      readOffsetPage({
+        limit: 5,
+        skip: 0,
+        parsedCursor: {
+          score: 1,
+          id: documentId(0),
+          sort: "relevance",
+          windowStart: 0,
+        },
+        shownBefore: [],
+      }),
+    );
+    expect(error).toMatchObject({
+      message: "A cursor carries its own excluded groups",
+    });
   });
 
   test("an offset page the scan placed reports that it did", async () => {

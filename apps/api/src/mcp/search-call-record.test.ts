@@ -154,6 +154,7 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     highlightRounds: 1,
     rankedCountsEarlyReads: 0,
     rankedCountsStart: "none",
+    rankedPartialStart: "none",
     indexMs: 5,
     pageRowsRead: hitsReturned,
     partialPass: false,

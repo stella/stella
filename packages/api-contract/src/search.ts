@@ -98,54 +98,32 @@ export const DECISION_SEARCH_MATCHES = ["all_terms", "some_terms"] as const;
 export type DecisionSearchMatch = (typeof DECISION_SEARCH_MATCHES)[number];
 
 /**
- * How a case-law page orders its hits, named on the page so every reader
- * (the HTTP search, the agent tools that merge phrasings, the web) applies
- * one order instead of each deciding its own.
+ * How every case-law page orders its hits: each decision holding all the
+ * query's subject words, then those holding only some, each group in score
+ * order. By default function words are not subject words; optional, they
+ * never demote a hit. A strict search makes every typed word a subject word
+ * and lists no partial matches. The order holds across pages, not only
+ * within one: a search ranked over whole decisions reads its full matches as
+ * one phase and its partial matches as a second, which starts where the first
+ * ends, and a passage search appends its partial matches after its last full
+ * one. The agent tools merging several phrasings keep it within each merged
+ * page, not across a phrasing's later pages.
  *
- * - `score`: one ranking; a decision lacking a word may stand above one
- *   holding them all when the ranking puts it there.
- * - `all_words_first`: every decision holding all the words, then those
- *   holding some, each group in score order.
- */
-export const CASE_LAW_HIT_ORDERS = ["score", "all_words_first"] as const;
-
-export type CaseLawHitOrder = (typeof CASE_LAW_HIT_ORDERS)[number];
-
-/**
- * The order of a page ranked over whole decisions. Pure score until the
- * evaluation of the decision-level generation settles it. A page of the
- * passage generations is `all_words_first` by construction: its partial
- * matches are a second pass appended after the full ones.
- */
-export const CASE_LAW_RANKED_HIT_ORDER: CaseLawHitOrder = "score";
-
-/** Which group of an order a hit falls in; lower groups come first. */
-export const caseLawHitGroup = (
-  match: DecisionSearchMatch,
-  order: CaseLawHitOrder,
-): number => {
-  switch (order) {
-    case "score":
-      return 0;
-    case "all_words_first":
-      return match === "some_terms" ? 1 : 0;
-    default:
-      order satisfies never;
-      return panic("Unhandled case-law hit order");
-  }
-};
-
-/**
- * Hits in `order`, stable within each group. Two groups at most, so two
- * filters rather than a sort: this module also ships to the desktop WebView,
- * whose minimum version has no `Array#toSorted`.
+ * Its bound: the ranked phases split on each decision's indexed word list.
+ * A decision whose list the index holds cut short, with a word only past the
+ * cut, is read in the partial phase though it holds every word, and so is a
+ * decision whose copy changed between the scan and the page; either can
+ * follow a partial match from an earlier page. Within a page, hits are
+ * grouped by the words they were read to hold.
+ *
+ * Two groups, so two filters rather than a sort: this module also ships to
+ * the desktop WebView, whose minimum version has no `Array#toSorted`.
  */
 export const orderCaseLawHits = <Hit extends { match: DecisionSearchMatch }>(
   hits: readonly Hit[],
-  order: CaseLawHitOrder,
 ): Hit[] => [
-  ...hits.filter((hit) => caseLawHitGroup(hit.match, order) === 0),
-  ...hits.filter((hit) => caseLawHitGroup(hit.match, order) !== 0),
+  ...hits.filter((hit) => hit.match === "all_terms"),
+  ...hits.filter((hit) => hit.match === "some_terms"),
 ];
 
 /** Match semantics shared by HTTP, MCP and persisted chat projections. */
@@ -197,7 +175,7 @@ export const countedSearchTotal = (
 /**
  * What a case-law search answered that its caller did not ask for.
  *
- * Here rather than in the API for the same reason the orders above are: both
+ * Here rather than in the API because both
  * the search response and the web that renders it declare these, and a
  * second list of them is how a warning the API emits stops being a warning
  * the page knows how to show. The wording belongs to each surface — the API
@@ -209,10 +187,7 @@ export const countedSearchTotal = (
  *   `queryUsed` is what it did require.
  * - `partial_matches_appended`: some hits match only part of the required
  *   terms, and the page lists them after every hit that matches all of them
- *   (`all_words_first`); each hit carries its own match classification.
- * - `partial_matches_ranked`: some hits match only part of the required
- *   terms, and the page ranks them among the full matches by score
- *   (`score`); each hit carries its own match classification.
+ *   (`orderCaseLawHits`); each hit carries its own match classification.
  * - `no_hits`: nothing matched the words the query required.
  * - `no_hits_filtered`: nothing matched under the filters the request
  *   narrowed with, which is a different answer from `no_hits` because the
@@ -223,7 +198,6 @@ export const countedSearchTotal = (
 export const CASE_LAW_SEARCH_WARNING_CODES = [
   "function_words_optional",
   "partial_matches_appended",
-  "partial_matches_ranked",
   "no_hits",
   "no_hits_filtered",
   "collection_citation_unresolved",

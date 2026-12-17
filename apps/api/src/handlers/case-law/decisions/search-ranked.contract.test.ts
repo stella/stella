@@ -428,7 +428,8 @@ describe.skipIf(!runEngineTests)(
           "ušlý",
           "zisk",
         ]);
-        // One ranked query: no second pass, and nothing it could leave unread.
+        // The all-words scan ends empty and the page reads the partial scan
+        // to its end: nothing either could leave unread.
         expect(result.paginationOutcome).toEqual({ type: "complete" });
         expect(pageEnd(result)).toBe(SEARCH_PAGE_END.COMPLETE);
         // No decision holds every word: the counts say which word is rare.

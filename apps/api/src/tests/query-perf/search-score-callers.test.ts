@@ -534,7 +534,6 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
               walked.push({
                 hits: answer.hits.map(hitIdentity),
                 total: answer.total,
-                hitOrder: answer.hitOrder,
                 nextCursor: answer.nextCursor,
                 paginationOutcome: answer.paginationOutcome,
               });

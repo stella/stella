@@ -1,0 +1,765 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+
+import {
+  caseLawDecisions,
+  caseLawSources,
+  corpusIndexGenerations,
+  corpusIndexProjectionIntents,
+  corpusIndexProjectionStates,
+} from "@/api/db/schema";
+import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
+import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
+import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
+import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
+import {
+  type CorpusIndexHit,
+  type CorpusIndexQueryDsl,
+  getCorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
+import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexDecisionTerms,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import { buildCaseLawProjectionDocuments } from "@/api/lib/legal-search/corpus-index-projection-builder";
+import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-projection-ranking-signals";
+import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
+import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
+import { matchesCorpusQuery } from "@/api/tests/helpers/fake-corpus-query";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
+
+import { RANKED_PARTIAL_START } from "./search-telemetry";
+
+/**
+ * A ranked search pages every decision holding all its words before any
+ * holding only some, even when the engine scores a partial match higher: the
+ * two phases are separate scans under one cursor. The fake engine answers
+ * each scan by evaluating its filter against the planted decisions, so a
+ * filter built wrong answers wrong. Each run plants which words a decision
+ * holds, its score and its language group; a judgment's versions share a
+ * group and the search shows one of them, in whichever phase holds its best.
+ */
+const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v11;
+const GENERATION = MANIFEST.generation;
+const FINGERPRINT = "b".repeat(64);
+const WORDS = ["zastava", "hypoteka"] as const;
+const QUERY = WORDS.join(" ");
+const POOL = 10;
+/** A fixed instant: nothing here compares it with the clock. */
+const APPLIED_AT = new Date("2026-01-15T00:00:00Z");
+/** Each version of one judgment is in a language of its own. */
+const LANGUAGES = ["cs", "en", "de", "fr", "sk"] as const;
+
+/** Which of the query's words a planted decision holds. */
+const HELD = {
+  both: WORDS,
+  first: [WORDS[0]],
+  second: [WORDS[1]],
+  none: [],
+} as const satisfies Record<string, readonly string[]>;
+
+type Held = keyof typeof HELD;
+
+type Planted = {
+  id: SafeId<"caseLawDecision">;
+  held: Held;
+  score: number;
+  /** The judgment the decision is a version of; null for one of its own. */
+  group: number | null;
+};
+
+const poolIds: SafeId<"caseLawDecision">[] = Array.from({ length: POOL }, () =>
+  createSafeId<"caseLawDecision">(),
+);
+const openingOf = new Map<string, CorpusIndexHit>();
+let client: PGlite;
+let db: PgliteDatabase;
+let caseLawDb: CaseLawPublicReadDb;
+let termsField = "";
+
+// timeout: builds the PGlite schema, then projects every fixture decision.
+beforeAll(async () => {
+  client = await createTestPglite();
+  db = drizzle({ client });
+  caseLawDb = asTestRaw<CaseLawPublicReadDb>(
+    async <T>(fn: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
+      await withPublicLawReaderRole(
+        db,
+        async (roleTx) =>
+          await fn(asTestRaw<CaseLawPublicReadTransaction>(roleTx)),
+      ),
+  );
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(
+      caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
+    );
+  // One court and one authority: the blend keeps each scan's score order.
+  await db.insert(caseLawDecisions).values(
+    poolIds.map((id, index) => ({
+      id,
+      sourceId,
+      caseNumber: `${String(index + 1)} Cdo 9/2026`,
+      citationAuthority: 1,
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      languageGroupKey: null,
+      contentHash: "ranked-phases",
+      metadata: {},
+    })),
+  );
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: GENERATION,
+    cluster: MANIFEST.cluster,
+    manifestDigest: corpusIndexManifestDigest(MANIFEST),
+    status: "building",
+  });
+  const signals = await db.transaction(
+    async (tx) => await readCaseLawRankingSignals(testTransaction(tx), poolIds),
+  );
+  const terms = (
+    corpusIndexDecisionTerms(MANIFEST) ??
+    panic("A ranked generation carries decision terms")
+  ).field;
+  termsField = terms;
+  const indexId = corpusIndexId(GENERATION, "CZE");
+  for (const [index, id] of poolIds.entries()) {
+    const revision = createSafeId<"corpusIndexProjectionIntent">();
+    const documents = buildCaseLawProjectionDocuments({
+      manifest: MANIFEST,
+      input: {
+        family: "case_law",
+        documentId: id,
+        sourceId,
+        jurisdiction: "CZE",
+        language: "cs",
+        documentType: null,
+        contentHash: "ranked-phases",
+        redistributionEligible: true,
+        redacted: false,
+        listingOnly: false,
+        retired: false,
+        provisionKeys: [],
+        rankingSignals: signals.get(id) ?? panic("No signals for a fixture"),
+        vacatedFrom: null,
+        caseNumber: `${String(index + 1)} Cdo 9/2026`,
+        identifiersOmitted: 0,
+        identifiers: [],
+        court: "Nejvyšší soud",
+        courtId: null,
+        decisionDate: null,
+        ecli: null,
+        metadata: null,
+      },
+      payload: { text: "Krátký text", ast: null },
+      revision,
+      projectionEpoch: 1n,
+    });
+    // The ranked scans read each decision's opening passage, which carries
+    // its terms.
+    openingOf.set(
+      id,
+      documents.find((document) => terms in document) ??
+        panic("No opening passage"),
+    );
+    // db-await-in-loop: one fixture row each, naming its own revision.
+    await db.insert(corpusIndexProjectionIntents).values({
+      id: revision,
+      family: "case_law",
+      generation: GENERATION,
+      entityId: id,
+      epoch: 1n,
+      fingerprint: FINGERPRINT,
+      indexId,
+      status: "applied",
+      appendStartedAt: APPLIED_AT,
+      appendCommittedAt: APPLIED_AT,
+      expectedDocumentCount: documents.length,
+      appliedAt: APPLIED_AT,
+    });
+    // db-await-in-loop: one fixture row each, naming its own revision.
+    await db.insert(corpusIndexProjectionStates).values({
+      family: "case_law",
+      generation: GENERATION,
+      entityId: id,
+      desiredAction: "upsert",
+      desiredEpoch: 1n,
+      desiredFingerprint: FINGERPRINT,
+      desiredIndexId: indexId,
+      appliedAction: "upsert",
+      appliedEpoch: 1n,
+      appliedRevision: revision,
+      appliedFingerprint: FINGERPRINT,
+      appliedIndexId: indexId,
+      appliedAt: APPLIED_AT,
+    });
+  }
+}, 120_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+const resolution = corpusIndexReadTarget({
+  manifest: MANIFEST,
+  jurisdiction: "CZE",
+  attestedGroups: new Set(["cze"]),
+  enrolledGroups: new Set(),
+});
+
+const SCAN = {
+  allWords: "allWords",
+  partials: "partials",
+} as const;
+
+type Scan = (typeof SCAN)[keyof typeof SCAN];
+
+/** Which phase a scan reads, for the cost a page reports; not how it is answered. */
+const scanOf = (query: unknown): Scan =>
+  JSON.stringify(query).includes(" AND NOT ") ? SCAN.partials : SCAN.allWords;
+
+const plantedId = (index: number) =>
+  poolIds.at(index) ?? panic(`The pool holds no decision ${String(index)}`);
+
+let planted: readonly Planted[] = [];
+
+const groupKeyOf = ({ group }: Planted) =>
+  group === null ? null : `judgment-${String(group)}`;
+
+/**
+ * Plants a model: each pool decision it names holds its words, scores and
+ * belongs to its group, in the database and on its opening passage alike;
+ * every other pool decision is in no group and the engine never returns it.
+ */
+const plant = async (model: readonly Planted[]) => {
+  const byId = new Map(model.map((decision) => [decision.id, decision]));
+  const versions = new Map<string, number>();
+  for (const id of poolIds) {
+    const decision = byId.get(id);
+    const key = decision === undefined ? null : groupKeyOf(decision);
+    const version = key === null ? 0 : (versions.get(key) ?? 0);
+    if (key !== null) {
+      versions.set(key, version + 1);
+    }
+    // db-await-in-loop: one fixture row each, with its own group and language.
+    await db
+      .update(caseLawDecisions)
+      .set({
+        languageGroupKey: key,
+        language:
+          LANGUAGES.at(version % LANGUAGES.length) ??
+          panic("No language for a version"),
+      })
+      .where(eq(caseLawDecisions.id, id));
+  }
+  planted = model;
+};
+
+/** The opening passage the engine holds for a planted decision. */
+const openingPassageOf = (decision: Planted): CorpusIndexHit => {
+  const key = groupKeyOf(decision);
+  return {
+    ...(openingOf.get(decision.id) ?? panic("No planted passage")),
+    [termsField]: [...HELD[decision.held]],
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: key,
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]:
+      key !== null &&
+      planted.some(
+        (other) => other.id !== decision.id && groupKeyOf(other) === key,
+      ),
+  };
+};
+
+/** Every query string in a DSL query, rewritten. */
+const rewriteQueryStrings = (
+  node: unknown,
+  rewrite: (text: string) => string,
+): unknown => {
+  if (Array.isArray(node)) {
+    return node.map((element) => rewriteQueryStrings(element, rewrite));
+  }
+  if (typeof node !== "object" || node === null) {
+    return node;
+  }
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [
+      key,
+      key === "query" && typeof value === "string"
+        ? rewrite(value)
+        : rewriteQueryStrings(value, rewrite),
+    ]),
+  );
+};
+
+type Engine = {
+  /** Rewrites every filter the engine reads, to plant a malformed query. */
+  rewrite?: ((text: string) => string) | undefined;
+};
+
+/** The query the engine evaluates: the one sent, or its rewrite. */
+const evaluatedQuery = (
+  query: string | CorpusIndexQueryDsl,
+  { rewrite }: Engine,
+): string | CorpusIndexQueryDsl => {
+  if (rewrite === undefined) {
+    return query;
+  }
+  if (typeof query === "string") {
+    return rewrite(query);
+  }
+  const rewritten = rewriteQueryStrings(query.query, rewrite);
+  if (typeof rewritten !== "object" || rewritten === null) {
+    return panic("A rewritten DSL query is an object");
+  }
+  return { type: "dsl", query: Object.fromEntries(Object.entries(rewritten)) };
+};
+
+type Page = {
+  limit: number;
+  strict?: boolean | undefined;
+  cursor?: string | undefined;
+  offset?: number | undefined;
+  query?: string | undefined;
+};
+
+/** One handler call: its page, and the scans and statements it cost. */
+const search = async (page: Page, engine: Engine = {}) => {
+  const scans: Scan[] = [];
+  let highlightRounds = 0;
+  let aggregations = 0;
+  const { restore } = installFakeCorpusEngine(
+    getCorpusIndexClient(MANIFEST.cluster),
+    {
+      scoredSearch: async ({ query, from, size }) => {
+        scans.push(scanOf(query));
+        const read = evaluatedQuery(query, engine);
+        const order = planted
+          .filter((decision) =>
+            matchesCorpusQuery(read, openingPassageOf(decision)),
+          )
+          .toSorted((left, right) => right.score - left.score);
+        return await Promise.resolve(
+          Result.ok({
+            numHits: order.length,
+            hits: order.slice(from, from + size).map((decision) => ({
+              fields: openingPassageOf(decision),
+              score: decision.score,
+            })),
+          }),
+        );
+      },
+      search: async () => {
+        highlightRounds += 1;
+        return await Promise.resolve(
+          Result.ok({ numHits: 0, hits: [], snippets: [] }),
+        );
+      },
+      aggregate: async ({ aggs }) => {
+        aggregations += 1;
+        const full = planted.filter(({ held }) => held === "both").length;
+        return await Promise.resolve(
+          Result.ok(
+            Object.fromEntries(
+              Object.keys(aggs).map((name) => [
+                name,
+                {
+                  value: full,
+                  sum_other_doc_count: 0,
+                  doc_count_error_upper_bound: 0,
+                  buckets: [],
+                },
+              ]),
+            ),
+          ),
+        );
+      },
+    },
+  );
+  const callScope = createCaseLawSearchCallScope();
+  let candidateStatements = 0;
+  const base = callScope.servableCopies;
+  callScope.servableCopies = async (request) =>
+    await base({
+      ...request,
+      read: async (keys) => {
+        candidateStatements += 1;
+        return await request.read(keys);
+      },
+    });
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  const logs = installRecordingLogger();
+  try {
+    const result = await searchCorpusIndexDecisions({
+      body: {
+        country: "CZE",
+        query: page.query ?? QUERY,
+        limit: page.limit,
+        strict: page.strict ?? false,
+        projection: LEGAL_SEARCH_PROJECTION.preview,
+        ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+        ...(page.offset === undefined ? {} : { offset: page.offset }),
+      },
+      caseLawDb,
+      observer: "unobserved",
+      callScope,
+      dependencies: {
+        configuredVariant: "off",
+        candidateAdmission: "eager",
+        loadCourtWeights: async () =>
+          await Promise.resolve(courtWeightMapFromSeed()),
+        readSourceRegistry: async () =>
+          await Promise.resolve(
+            Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+          ),
+        readServingTarget: async () => {
+          if (resolution.type !== "ready") {
+            return panic("Expected the Czech corpus group to be ready");
+          }
+          return await Promise.resolve(
+            Result.ok({
+              ...resolution.target,
+              manifest: MANIFEST,
+              serving: {
+                family: "case_law",
+                generation: GENERATION,
+                cluster: MANIFEST.cluster,
+              },
+            }),
+          );
+        },
+      },
+    });
+    if (!("hits" in result)) {
+      return panic(`A ranked page was refused: ${JSON.stringify(result)}`);
+    }
+    return {
+      hits: result.hits.map(({ decisionId, match }) => ({ decisionId, match })),
+      nextCursor: result.nextCursor,
+      cost: { scans, highlightRounds, aggregations, candidateStatements },
+      partialStart: logs.records.findLast(
+        ({ message }) => message === "case_law.search.completed",
+      )?.attributes?.["rankedPartialStart"],
+    };
+  } finally {
+    logs.restore();
+    restore();
+    resetPublicCaseLawConfigForTesting();
+  }
+};
+
+type Answered = Awaited<ReturnType<typeof search>>;
+
+/** Every page a cursor walk reads, from the first. */
+const walk = async (
+  page: Omit<Page, "cursor" | "offset">,
+  engine: Engine = {},
+) => {
+  const pages: Answered[] = [];
+  let cursor: string | undefined;
+  for (let guard = 0; guard < POOL + 2; guard += 1) {
+    const answered = await search({ ...page, cursor }, engine);
+    pages.push(answered);
+    if (answered.nextCursor === null) {
+      return pages;
+    }
+    cursor = answered.nextCursor;
+  }
+  return panic("A cursor walk did not end");
+};
+
+const idsOf = (pages: readonly Answered[]) =>
+  pages.flatMap(({ hits }) => hits.map(({ decisionId }) => decisionId));
+
+/** The best-scoring version of each judgment, in score order. */
+const versionsShown = (decisions: readonly Planted[]): Planted[] => {
+  const seen = new Set<string>();
+  return decisions.filter((decision) => {
+    const judgment = groupKeyOf(decision) ?? decision.id;
+    if (seen.has(judgment)) {
+      return false;
+    }
+    seen.add(judgment);
+    return true;
+  });
+};
+
+/**
+ * The results a model holds, in order: each judgment with a version holding
+ * every word, by that version, then each judgment with none, by its best
+ * version holding some; each phase by score.
+ */
+const expectedOf = (model: readonly Planted[], strict: boolean): string[] => {
+  const byScore = model.toSorted((left, right) => right.score - left.score);
+  const full = versionsShown(byScore.filter(({ held }) => held === "both"));
+  const fullJudgments = new Set(
+    full.map((decision) => groupKeyOf(decision) ?? decision.id),
+  );
+  const partial = strict
+    ? []
+    : versionsShown(
+        byScore.filter(
+          (decision) =>
+            (decision.held === "first" || decision.held === "second") &&
+            !fullJudgments.has(groupKeyOf(decision) ?? decision.id),
+        ),
+      );
+  return [...full, ...partial].map(({ id }) => id);
+};
+
+/** What a cursor walk shows, and what each offset page shows. */
+const readModel = async (
+  model: readonly Planted[],
+  { limit, strict }: { limit: number; strict: boolean },
+  engine: Engine = {},
+) => {
+  await plant(model);
+  const walked = idsOf(await walk({ limit, strict }, engine));
+  const offsets: string[][] = [];
+  for (let offset = 0; offset <= walked.length; offset += 1) {
+    const page = await search({ limit, strict, offset }, engine);
+    offsets.push(page.hits.map(({ decisionId }) => decisionId));
+  }
+  return { walked, offsets };
+};
+
+const expectModelPages = async (
+  model: readonly Planted[],
+  options: { limit: number; strict: boolean },
+) => {
+  const expected = expectedOf(model, options.strict);
+  const { walked, offsets } = await readModel(model, options);
+  expect(walked).toEqual(expected);
+  expect(offsets).toEqual(
+    offsets.map((_, offset) => expected.slice(offset, offset + options.limit)),
+  );
+};
+
+/**
+ * Four full matches, each a judgment of its own, under five partial ones the
+ * engine scores higher.
+ */
+const FULL = 4;
+const PARTIAL = 5;
+/** Which word a partial match holds, alternating. */
+const partialHeld = (index: number): Held =>
+  index % 2 === 0 ? "first" : "second";
+const separateModel: Planted[] = Array.from(
+  { length: FULL + PARTIAL },
+  (_, index) => ({
+    id: plantedId(index),
+    held: index < FULL ? "both" : partialHeld(index),
+    score: index < FULL ? 10 - index : 100 - index,
+    group: null,
+  }),
+);
+const fullIds = separateModel.slice(0, FULL).map(({ id }) => id);
+const partialIds = separateModel.slice(FULL).map(({ id }) => id);
+
+/**
+ * One judgment in two languages: its Czech version holds every word, its
+ * English one only some and scores higher. Beside it a full match and a
+ * partial one, each a judgment of its own.
+ */
+const translated = {
+  full: plantedId(0),
+  partial: plantedId(1),
+  otherFull: plantedId(2),
+  otherPartial: plantedId(3),
+};
+const translatedModel: Planted[] = [
+  { id: translated.full, held: "both", score: 10, group: 1 },
+  { id: translated.partial, held: "first", score: 100, group: 1 },
+  { id: translated.otherFull, held: "both", score: 5, group: null },
+  { id: translated.otherPartial, held: "second", score: 50, group: null },
+];
+
+describe("a ranked search over decisions a partial match outscores", () => {
+  test("pages every full match before any partial one, across the boundary page", async () => {
+    await plant(separateModel);
+    const pages = await walk({ limit: 3 });
+    const ids = idsOf(pages);
+
+    expect(ids).toEqual([...fullIds, ...partialIds]);
+    expect(pages.flatMap(({ hits }) => hits.map(({ match }) => match))).toEqual(
+      [
+        ...fullIds.map(() => "all_terms" as const),
+        ...partialIds.map(() => "some_terms" as const),
+      ],
+    );
+    // The page crossing into the partial matches reads both scans; every
+    // other page one.
+    expect(pages.map(({ cost }) => cost.scans)).toEqual([
+      [SCAN.allWords],
+      [SCAN.allWords, SCAN.partials],
+      [SCAN.partials],
+    ]);
+  });
+
+  test("an exactly full last page of full matches continues into the partial ones", async () => {
+    await plant(separateModel);
+    const pages = await walk({ limit: FULL });
+
+    expect(idsOf(pages)).toEqual([...fullIds, ...partialIds]);
+    expect(pages.map(({ cost }) => cost.scans)).toEqual([
+      [SCAN.allWords],
+      [SCAN.partials],
+      [SCAN.partials],
+    ]);
+  });
+
+  test("offset pages are the walk's slices", async () => {
+    await plant(separateModel);
+    const walked = idsOf(await walk({ limit: 2 }));
+    for (const offset of [0, 2, 3, 4, 6, 8]) {
+      const page = await search({ limit: 2, offset });
+      expect(page.hits.map(({ decisionId }) => decisionId)).toEqual(
+        walked.slice(offset, offset + 2),
+      );
+      expect(page.cost.scans).toEqual(
+        offset + 2 <= FULL ? [SCAN.allWords] : [SCAN.allWords, SCAN.partials],
+      );
+    }
+  });
+
+  test("a strict search ends with its full matches", async () => {
+    await plant(separateModel);
+    const pages = await walk({ limit: 3, strict: true });
+
+    expect(idsOf(pages)).toEqual(fullIds);
+    expect(pages.flatMap(({ cost }) => cost.scans)).toEqual([
+      SCAN.allWords,
+      SCAN.allWords,
+    ]);
+  });
+
+  test("a one-word search has no partial phase: an exactly full last page ends the results", async () => {
+    await plant(separateModel);
+    // The decisions holding the first word: every full match, and the
+    // partial ones holding it.
+    const holders = separateModel.filter(({ held }) => held !== "second");
+    const pages = await walk({ limit: holders.length, query: WORDS[0] });
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.nextCursor).toBeNull();
+    expect(idsOf(pages)).toEqual(
+      holders
+        .toSorted((left, right) => right.score - left.score)
+        .map(({ id }) => id),
+    );
+    expect(pages.flatMap(({ cost }) => cost.scans)).toEqual([SCAN.allWords]);
+  });
+
+  test("the boundary page adds one scan and one candidate statement, nothing else", async () => {
+    await plant(separateModel);
+    const [onePhase, boundary] = await walk({ limit: 3 });
+
+    expect(boundary?.cost).toEqual({
+      ...(onePhase?.cost ?? panic("No first page")),
+      scans: [SCAN.allWords, SCAN.partials],
+      candidateStatements: (onePhase?.cost.candidateStatements ?? 0) + 1,
+    });
+    expect(onePhase?.partialStart).toBe(RANKED_PARTIAL_START.none);
+    expect(boundary?.partialStart).toBe(RANKED_PARTIAL_START.afterScan);
+  });
+});
+
+describe("a judgment whose versions fall on both sides of the phase boundary", () => {
+  // Limit 10 fills one page across the boundary, 2 starts the partial phase
+  // on the next page, 3 fills the boundary page, 1 crosses page by page.
+  test.each([1, 2, 3, 10])(
+    "is shown once, by the version holding every word (limit %i)",
+    async (limit) => {
+      await plant(translatedModel);
+      const pages = await walk({ limit });
+
+      expect(idsOf(pages)).toEqual([
+        translated.full,
+        translated.otherFull,
+        translated.otherPartial,
+      ]);
+      await expectModelPages(translatedModel, { limit, strict: false });
+    },
+  );
+
+  test("a partial phase not leaving out the full matches fails the oracle", async () => {
+    // The complement still reads `AND NOT`, but negates one clause of the
+    // scope rather than the words, so the partial scan reads the full matches.
+    const { walked } = await readModel(
+      translatedModel,
+      { limit: 2, strict: false },
+      {
+        rewrite: (text) =>
+          text.replace(" AND NOT (", " AND NOT is_opening:false AND ("),
+      },
+    );
+
+    expect(walked).not.toEqual(expectedOf(translatedModel, false));
+  });
+});
+
+/** Planted decisions: words held, distinct scores, and shared groups. */
+const models = fc
+  .array(
+    fc.record({
+      held: fc.constantFrom<Held>("both", "first", "second", "none"),
+      group: fc.option(fc.integer({ min: 0, max: 2 }), { nil: null }),
+    }),
+    { maxLength: POOL },
+  )
+  .chain((decisions) =>
+    fc
+      .uniqueArray(fc.integer({ min: 1, max: 1000 }), {
+        minLength: decisions.length,
+        maxLength: decisions.length,
+      })
+      .map((scores) =>
+        decisions.map((decision, index): Planted => ({
+          ...decision,
+          id: plantedId(index),
+          score: scores.at(index) ?? panic("A score per decision"),
+        })),
+      ),
+  );
+
+describe("any planted mix", () => {
+  // timeout: each run is a cursor walk and its offset pages against PGlite.
+  test("pages by cursor and by offset, full matches first, each judgment once", async () => {
+    await assertProperty(
+      "ranked phases page full matches before partial ones through the handler",
+      fc.asyncProperty(
+        models,
+        fc.integer({ min: 1, max: 5 }),
+        fc.boolean(),
+        async (model, limit, strict) => {
+          await expectModelPages(model, { limit, strict });
+        },
+      ),
+      { numRuns: 25 },
+    );
+  }, 300_000);
+});

@@ -1,8 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import * as v from "valibot";
 
 import { stemLegalTerm } from "@stll/legal-morphology/stem";
+import { assertProperty } from "@stll/property-testing";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -22,9 +24,14 @@ import { LIMITS } from "@/api/lib/limits";
 import { aggregationsApplyEveryFilter } from "./search";
 import {
   pageWordsRefusal,
+  partialPhaseEntry,
+  phaseScanOf,
   planRankedSearch,
-  rankedCursorTarget,
+  RANKED_FULL_MATCH,
+  RANKED_SEARCH_PHASE,
+  rankedCursorTargets,
   rankedHitTerms,
+  rankedPageRead,
   rankedSearchShape,
 } from "./search-ranked";
 
@@ -44,22 +51,40 @@ const shapeOf = (overrides: Partial<Parameters<typeof rankedSearchShape>[0]>) =>
   });
 
 describe("which requests rank whole decisions", () => {
-  test("a relevance search on a generation with the decision field does", () => {
-    expect(shapeOf({})).toMatchObject({ type: "ranked", arm: "half" });
+  test("a relevance search on a generation with the decision field does, its partial phase under the half arm", () => {
+    expect(shapeOf({})).toMatchObject({
+      type: "ranked",
+      partials: { type: "ranked", arm: "half" },
+    });
     expect(shapeOf({ strict: true })).toMatchObject({
       type: "ranked",
-      arm: "all",
+      fullMatch: RANKED_FULL_MATCH.typedWords,
+      partials: { type: "none" },
+    });
+    expect(shapeOf({})).toMatchObject({
+      fullMatch: RANKED_FULL_MATCH.subjectWords,
     });
   });
 
-  test("a caller comparing arms sets the unstrict arm; strict still means every word", () => {
+  test("a one-word search has no partial phase: holding some of one word is holding it", () => {
+    expect(shapeOf({ text: "loajalita" })).toMatchObject({
+      type: "ranked",
+      partials: { type: "none" },
+    });
+    // A function word is not a subject word: the request still has one.
+    expect(
+      shapeOf({ text: "loajalita a", functionWords: new Set(["a"]) }),
+    ).toMatchObject({ type: "ranked", partials: { type: "none" } });
+  });
+
+  test("a caller comparing arms sets the partial arm; strict still ends at every word", () => {
     expect(shapeOf({ unstrictArm: "any" })).toMatchObject({
       type: "ranked",
-      arm: "any",
+      partials: { type: "ranked", arm: "any" },
     });
     expect(shapeOf({ unstrictArm: "any", strict: true })).toMatchObject({
       type: "ranked",
-      arm: "all",
+      partials: { type: "none" },
     });
   });
 
@@ -85,17 +110,77 @@ describe("which requests rank whole decisions", () => {
     expect(shapeOf(overrides)).toEqual({ type: "passages", reason });
   });
 
-  test("the arm is part of the cursor's identity", () => {
-    const unstrict = shapeOf({});
-    const all = shapeOf({ strict: true });
-    expect(rankedCursorTarget("target", unstrict)).not.toBe(
-      rankedCursorTarget("target", all),
+  test("each phase is its own cursor identity, and the partial arm is part of it", () => {
+    const targetsOf = (overrides: Parameters<typeof shapeOf>[0]) => {
+      const targets = rankedCursorTargets("target", shapeOf(overrides));
+      return targets.type === "ranked"
+        ? targets
+        : panic("expected ranked targets");
+    };
+    const unstrict = targetsOf({});
+    const strict = targetsOf({ strict: true });
+    // `strict` requires function words and reads no alternatives: its full
+    // matches are another set, which a default cursor does not continue.
+    expect(unstrict.allWords).not.toBe(strict.allWords);
+    expect(strict.partials).toBeNull();
+    const partials = unstrict.partials ?? panic("expected a partial phase");
+    expect(
+      new Set([unstrict.allWords, partials.continued, partials.start]).size,
+    ).toBe(3);
+    expect(partials.continued).not.toBe(
+      targetsOf({ unstrictArm: "any" }).partials?.continued,
     );
-    expect(rankedCursorTarget("target", unstrict)).not.toBe(
-      rankedCursorTarget("target", shapeOf({ unstrictArm: "any" })),
-    );
-    expect(rankedCursorTarget("target", { type: "passages" })).toBe("target");
-    expect(rankedCursorTarget("target", unstrict)).toMatch(/^[0-9a-f]{32}$/u);
+    for (const target of [
+      unstrict.allWords,
+      partials.continued,
+      partials.start,
+    ]) {
+      expect(target).toMatch(/^[0-9a-f]{32}$/u);
+    }
+    expect(rankedCursorTargets("target", { type: "passages" })).toEqual({
+      type: "passages",
+      target: "target",
+    });
+  });
+
+  test("a cursor names the phase it continues, and one no phase issued is stale", () => {
+    const issued = rankedCursorTargets("target", shapeOf({}));
+    const targets =
+      issued.type === "ranked" ? issued : panic("expected ranked phases");
+    const partials = targets.partials ?? panic("expected a partial phase");
+    expect(rankedPageRead(null, targets)).toEqual({
+      type: "ranked",
+      phase: RANKED_SEARCH_PHASE.allWords,
+      from: "start",
+      target: targets.allWords,
+    });
+    expect(rankedPageRead({ target: targets.allWords }, targets)).toEqual({
+      type: "ranked",
+      phase: RANKED_SEARCH_PHASE.allWords,
+      from: "cursor",
+      target: targets.allWords,
+    });
+    // Started or continued, a partial page's own cursor continues it.
+    expect(rankedPageRead({ target: partials.start }, targets)).toEqual({
+      type: "ranked",
+      phase: RANKED_SEARCH_PHASE.partials,
+      from: "start",
+      target: partials.continued,
+    });
+    expect(rankedPageRead({ target: partials.continued }, targets)).toEqual({
+      type: "ranked",
+      phase: RANKED_SEARCH_PHASE.partials,
+      from: "cursor",
+      target: partials.continued,
+    });
+    expect(rankedPageRead({ target: "other" }, targets)).toBeNull();
+    // A strict request has no partial phase to continue.
+    expect(
+      rankedPageRead(
+        { target: partials.continued },
+        rankedCursorTargets("target", shapeOf({ strict: true })),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -125,26 +210,74 @@ describe("the ranked plan", () => {
     expect(leaves.some((leaf) => leaf.includes("člen orgánu"))).toBe(false);
   });
 
-  test("scope filters the scan, and the words are its should clauses", () => {
-    const sent = JSON.stringify(plan.scanQuery.query);
-    expect(plan.scanQuery.query).toMatchObject({
-      bool: {
-        minimum_should_match: minimumWordsHeld(shape.arm, plan.words.length),
-      },
-    });
-    const { bool } = v.parse(
+  const scanParts = (query: unknown) =>
+    v.parse(
       v.object({
         bool: v.object({
-          filter: v.array(v.unknown()),
+          filter: v.tuple([
+            v.object({ query_string: v.object({ query: v.string() }) }),
+          ]),
           should: v.array(v.unknown()),
+          minimum_should_match: v.number(),
         }),
       }),
-      plan.scanQuery.query,
-    );
-    expect(JSON.stringify(bool.filter)).toContain("is_opening:true");
-    expect(JSON.stringify(bool.filter)).toContain("Nejvyšší soud");
-    expect(bool.should).toHaveLength(plan.words.length);
-    expect(sent).not.toContain("undefined");
+      query,
+    ).bool;
+
+  test("scope filters each scan, and the words are its should clauses", () => {
+    const partials =
+      plan.partials.type === "ranked"
+        ? plan.partials
+        : panic("expected a partial phase");
+    for (const [scan, arm] of [
+      [plan.allWordsScan, "all"],
+      [partials.scan, partials.arm],
+    ] as const) {
+      const bool = scanParts(scan.query);
+      expect(bool.minimum_should_match).toBe(
+        minimumWordsHeld(arm, plan.words.length),
+      );
+      const [{ query_string: scope }] = bool.filter;
+      expect(scope.query).toContain("is_opening:true");
+      expect(scope.query).toContain("Nejvyšší soud");
+      expect(bool.should).toHaveLength(plan.words.length);
+      expect(JSON.stringify(scan)).not.toContain("undefined");
+    }
+  });
+
+  test("the partial scan leaves out every decision the all-words scan holds", () => {
+    const partials =
+      plan.partials.type === "ranked"
+        ? plan.partials
+        : panic("expected a partial phase");
+    const [{ query_string: allWords }] = scanParts(
+      plan.allWordsScan.query,
+    ).filter;
+    const [{ query_string: partial }] = scanParts(partials.scan.query).filter;
+    // The same scope, then the all-words set excluded: the two phases never
+    // share a decision. The excluded set is the one the total counts.
+    const everyWord = plan
+      .allWordsQuery("")
+      .slice("(is_opening:true) AND ".length);
+    expect(partial.query).toBe(`${allWords.query} AND NOT ${everyWord}`);
+    for (const from of ["start", "cursor"] as const) {
+      expect(
+        phaseScanOf(plan, {
+          type: "ranked",
+          phase: "partials",
+          from,
+          target: "t",
+        }),
+      ).toBe(partials.scan);
+      expect(
+        phaseScanOf(plan, {
+          type: "ranked",
+          phase: "all_words",
+          from,
+          target: "t",
+        }),
+      ).toBe(plan.allWordsScan);
+    }
   });
 
   test("the all-word query requires each word on the opening passage", () => {
@@ -310,7 +443,8 @@ describe("the opening clause of a generation that maps the passage kind", () => 
       filterClauses: ['court:"Supreme Court of the United States"'],
     });
   const requestsOf = (plan: ReturnType<typeof planAt>) => [
-    JSON.stringify(plan.scanQuery),
+    JSON.stringify(plan.allWordsScan),
+    JSON.stringify(plan.partials),
     plan.allWordsQuery(plan.scope),
     plan.wordQuery(0, plan.scope),
     plan.partialQuery,
@@ -451,5 +585,263 @@ describe("which counts the engine may take", () => {
       aggregationsApplyEveryFilter({ ...body, docketRegisters: ["Cdo"] }),
     ).toBe(false);
     expect(aggregationsApplyEveryFilter({ ...body, senate: 29 })).toBe(false);
+  });
+});
+
+describe("a ranked search paged through both phases", () => {
+  const shaped = shapeOf({});
+  const plan = planRankedSearch(
+    shaped.type === "ranked" ? shaped : panic("expected a ranked shape"),
+    {
+      fields: caseLawCorpusQueryFields({
+        generation: "case_law_v11",
+        jurisdiction: "CZE",
+        language: undefined,
+      }),
+      legalAlternatives: null,
+      filterClauses: [],
+    },
+  );
+  const targets = rankedCursorTargets("target", shaped);
+
+  type Decision = {
+    id: string;
+    /** Whether it holds every word: which scan admits it. */
+    tier: "all_terms" | "some_terms";
+    /** Its engine score, which may rank a partial decision above a full one. */
+    score: number;
+  };
+  /** Where a page of one scan resumes: its target and position. */
+  type Cursor = { target: string; position: number };
+
+  /** One scan's page: its slice from the cursor, `skip` results in. */
+  const scanPage = (
+    ranked: readonly Decision[],
+    {
+      position,
+      skip,
+      limit,
+    }: { position: number; skip: number; limit: number },
+  ) => {
+    const start = Math.min(position + skip, ranked.length);
+    const end = Math.min(start + limit, ranked.length);
+    const nextCursor = end < ranked.length ? end : null;
+    return {
+      pageRanked: ranked.slice(start, end),
+      passed: start - position,
+      // No decision here has another version: no group to carry.
+      stop:
+        nextCursor === null
+          ? { type: "exhausted" as const, groups: [] }
+          : {
+              type: "continues" as const,
+              cursor: {
+                score: 0,
+                id: "",
+                sort: "relevance" as const,
+                windowStart: 0,
+              },
+            },
+      nextCursor,
+      paginationOutcome: { type: "complete" },
+      reach: "reached" as const,
+    };
+  };
+
+  /** One page, read as the handler reads it: its scan, then any partial phase. */
+  const readPage = (
+    scans: Record<"all_words" | "partials", readonly Decision[]>,
+    {
+      cursor,
+      offset,
+      limit,
+    }: { cursor: Cursor | null; offset: number; limit: number },
+  ): { hits: Decision[]; next: Cursor | null } => {
+    const read =
+      rankedPageRead(
+        cursor === null ? null : { target: cursor.target },
+        targets,
+      ) ?? panic("a cursor the search issued is stale");
+    if (read.type !== "ranked") {
+      return panic("expected a ranked read");
+    }
+    const scanned = scanPage(scans[read.phase], {
+      // A page that starts its phase reads it from the top.
+      position: read.from === "start" ? 0 : (cursor?.position ?? 0),
+      skip: offset,
+      limit,
+    });
+    const entry = partialPhaseEntry({
+      plan,
+      read,
+      targets,
+      scanned,
+      limit,
+      offset,
+    });
+    if (entry === null) {
+      return {
+        hits: scanned.pageRanked,
+        next:
+          scanned.nextCursor === null
+            ? null
+            : { target: read.target, position: scanned.nextCursor },
+      };
+    }
+    if (entry.type === "past_exclusion_bound") {
+      return panic("No group is carried here");
+    }
+    if (entry.type === "next_page") {
+      return {
+        hits: scanned.pageRanked,
+        next: { target: entry.target, position: 0 },
+      };
+    }
+    const partials = scanPage(scans.partials, {
+      position: 0,
+      skip: entry.skip,
+      limit: entry.needed,
+    });
+    return {
+      hits: [...scanned.pageRanked, ...partials.pageRanked],
+      next:
+        partials.nextCursor === null
+          ? null
+          : { target: entry.target, position: partials.nextCursor },
+    };
+  };
+
+  const decisions = fc
+    .uniqueArray(
+      fc.record({
+        id: fc.uuid(),
+        tier: fc.constantFrom("all_terms" as const, "some_terms" as const),
+        score: fc.double({ min: 0, max: 100, noNaN: true }),
+      }),
+      { selector: ({ id }) => id, maxLength: 40 },
+    )
+    .map((generated) => {
+      const ranked = generated.toSorted(
+        (left, right) => right.score - left.score,
+      );
+      return {
+        all_words: ranked.filter(({ tier }) => tier === "all_terms"),
+        partials: ranked.filter(({ tier }) => tier === "some_terms"),
+      };
+    });
+
+  test("no partial match precedes a full one, across pages by cursor or by offset, and none is lost or repeated", () => {
+    assertProperty(
+      "ranked phases page full matches before partial ones",
+      fc.property(
+        decisions,
+        fc.integer({ min: 1, max: 12 }),
+        (scans, limit) => {
+          const expected = [...scans.all_words, ...scans.partials];
+          const walked: Decision[] = [];
+          let cursor: Cursor | null = null;
+          // One page past the results: a page that ended full still hands on
+          // the cursor that starts the partial phase.
+          for (let page = 0; page <= expected.length + 1; page += 1) {
+            const read = readPage(scans, { cursor, offset: 0, limit });
+            walked.push(...read.hits);
+            cursor = read.next;
+            if (cursor === null) {
+              break;
+            }
+          }
+          expect(cursor).toBeNull();
+          expect(walked.map(({ id }) => id)).toEqual(
+            expected.map(({ id }) => id),
+          );
+          const firstPartial = walked.findIndex(
+            ({ tier }) => tier === "some_terms",
+          );
+          expect(
+            walked
+              .slice(firstPartial === -1 ? walked.length : firstPartial)
+              .every(({ tier }) => tier === "some_terms"),
+          ).toBe(true);
+          for (let offset = 0; offset <= expected.length; offset += limit) {
+            expect(
+              readPage(scans, { cursor: null, offset, limit }).hits.map(
+                ({ id }) => id,
+              ),
+            ).toEqual(
+              expected.slice(offset, offset + limit).map(({ id }) => id),
+            );
+          }
+        },
+      ),
+    );
+  });
+
+  test("a full match below a partial one in score still comes first", () => {
+    // The production case: a decision missing one word outscores one holding
+    // them all on its rarer words.
+    const full = { id: "full", tier: "all_terms", score: 1 } as const;
+    const partial = { id: "partial", tier: "some_terms", score: 9 } as const;
+    expect(
+      readPage(
+        { all_words: [full], partials: [partial] },
+        { cursor: null, offset: 0, limit: 10 },
+      ).hits.map(({ id }) => id),
+    ).toEqual(["full", "partial"]);
+  });
+
+  test("a page whose all-words scan a budget stopped does not enter the partial phase", () => {
+    const read = rankedPageRead(null, targets);
+    expect(
+      partialPhaseEntry({
+        plan,
+        read: read ?? panic("expected a read"),
+        targets,
+        scanned: {
+          pageRanked: [],
+          passed: 0,
+          stop: { type: "budget", budget: "passage" },
+          nextCursor: null,
+          paginationOutcome: { type: "truncated", reason: "scan_budget" },
+          reach: "scan_budget",
+        },
+        limit: 10,
+        offset: 0,
+      }),
+    ).toBeNull();
+  });
+
+  test("the partial phase leaves out the groups the all-words phase showed, or does not follow past what a cursor carries", () => {
+    const read = rankedPageRead(null, targets) ?? panic("expected a read");
+    const entryAfter = (
+      groups: readonly string[] | null,
+      shown: readonly unknown[],
+    ) =>
+      partialPhaseEntry({
+        plan,
+        read,
+        targets,
+        scanned: {
+          pageRanked: shown,
+          passed: 0,
+          stop: { type: "exhausted", groups },
+          nextCursor: null,
+          paginationOutcome: { type: "complete" },
+          reach: "reached",
+        },
+        limit: 2,
+        offset: 0,
+      });
+
+    expect(entryAfter(["aaaaaa"], ["one"])).toMatchObject({
+      type: "fill",
+      excludedGroups: ["aaaaaa"],
+    });
+    expect(entryAfter(["aaaaaa", "bbbbbb"], ["one", "two"])).toMatchObject({
+      type: "next_page",
+      excludedGroups: ["aaaaaa", "bbbbbb"],
+    });
+    expect(entryAfter(null, ["one"])).toEqual({
+      type: "past_exclusion_bound",
+    });
   });
 });

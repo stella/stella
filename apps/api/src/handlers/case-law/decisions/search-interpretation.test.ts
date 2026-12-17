@@ -284,21 +284,6 @@ describe("searchAnswer", () => {
     ).toContain("partial_matches_appended");
   });
 
-  test("a score-ordered page reports its partial matches as ranked, not appended", () => {
-    const body = request();
-    const interpretation = interpret(body);
-    const codes = searchAnswer({
-      body,
-      interpretation,
-      hitCount: 2,
-      partialHitCount: 1,
-      countsResultSet: true,
-      hitOrder: "score",
-    }).warnings.map(({ code }) => code);
-    expect(codes).toContain("partial_matches_ranked");
-    expect(codes).not.toContain("partial_matches_appended");
-  });
-
   test.each([
     { partialMatches: SEARCH_PHASE_NOT_DUE, nothingMatched: true },
     {

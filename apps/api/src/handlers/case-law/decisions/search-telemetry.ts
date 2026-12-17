@@ -960,6 +960,19 @@ export const RANKED_COUNTS_START = {
 export type RankedCountsStart =
   (typeof RANKED_COUNTS_START)[keyof typeof RANKED_COUNTS_START];
 
+/**
+ * Where a ranked page's partial phase started: after the all-words scan, on
+ * the page where that scan ended with places left, or not at all. Counted in
+ * production to see how often a page crosses between the phases and pays
+ * for both scans.
+ */
+export const RANKED_PARTIAL_START = {
+  afterScan: "after_scan",
+  none: "none",
+} as const;
+export type RankedPartialStart =
+  (typeof RANKED_PARTIAL_START)[keyof typeof RANKED_PARTIAL_START];
+
 type CaseLawSearchPhase =
   | "filter_scope"
   | "serving_target"
@@ -992,7 +1005,11 @@ export type CaseLawSearchTrace = {
   rankedCountsStart: RankedCountsStart;
   /** Ranked count reads that entered an idle slot before they were due. */
   rankedCountsEarlyReads: number;
-  /** The partial-match top-up was due and started (`topUpMs` is its time). */
+  rankedPartialStart: RankedPartialStart;
+  /**
+   * Partial matches were due and read: the passage top-up started (`topUpMs`
+   * is its time), or a ranked page entered its partial phase.
+   */
   partialPass: boolean;
   scanSettled: boolean;
   /** Set once the completed record is written; nothing further is owed. */
@@ -1095,6 +1112,7 @@ const reportCaseLawSearchIncomplete = (
     facetMs: Math.round(trace.facetMs),
     rankedCountsStart: trace.rankedCountsStart,
     rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
+    rankedPartialStart: trace.rankedPartialStart,
     ...timeAttributes(time),
     ...engineAttributes(trace.engine),
     totalMs: Math.round(totalMs),
@@ -1157,6 +1175,7 @@ export const createCaseLawSearchTrace = (
   arms: emptyArms(),
   rankedCountsStart: RANKED_COUNTS_START.none,
   rankedCountsEarlyReads: 0,
+  rankedPartialStart: RANKED_PARTIAL_START.none,
   partialPass: false,
   scanSettled: false,
   reported: false,
@@ -1283,6 +1302,8 @@ type CaseLawSearchCompletedEvent = {
   highlightRounds: number;
   /** Where the ranked term counts started (`RANKED_COUNTS_START`). */
   rankedCountsStart: RankedCountsStart;
+  /** Where a ranked page's partial phase started (`RANKED_PARTIAL_START`). */
+  rankedPartialStart: RankedPartialStart;
   /**
    * How many of the ranked count reads ran early: entered an idle engine
    * slot before the counts were due. Zero when they started after the page.
@@ -1322,6 +1343,7 @@ export const reportCaseLawSearchCompleted = ({
   highlightRounds,
   rankedCountsEarlyReads,
   rankedCountsStart,
+  rankedPartialStart,
   termCountsShared,
   time,
   totalMs,
@@ -1371,6 +1393,7 @@ export const reportCaseLawSearchCompleted = ({
     facetCacheMisses: facetCache.misses,
     rankedCountsStart,
     rankedCountsEarlyReads,
+    rankedPartialStart,
     ...timeAttributes(time),
     ...engineAttributes(
       corpusEngineTallyInContext() ?? emptyCorpusEngineTally(),

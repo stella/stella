@@ -555,7 +555,6 @@ const passagePageIdentity = (result: Awaited<ReturnType<typeof runSearch>>) => {
       matchingPassages: hit.matchingPassages,
     })),
     total: result.total,
-    hitOrder: result.hitOrder,
     nextCursor: result.nextCursor,
     paginationOutcome: result.paginationOutcome,
   };

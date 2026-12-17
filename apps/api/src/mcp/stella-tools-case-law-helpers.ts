@@ -6,9 +6,8 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import type { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import {
-  caseLawHitGroup,
-  type CaseLawHitOrder,
   type CaseLawSearchWarningCode,
+  type DecisionSearchMatch,
   mergedScanOutcome,
   SEARCH_PAGE_END,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
@@ -169,7 +168,9 @@ type MergedCaseLawHit = {
  * the query that ranked it highest, and ties go to the decision more
  * phrasings agree on, then to its id so the order is total.
  *
- * Within the page, and deliberately not across pages. Suppressing a repeat on
+ * Within the page, and deliberately not across pages. So is the order: full
+ * matches lead each merged page, but a phrasing's later page may still bring
+ * full matches after another's partial ones. Suppressing a repeat on
  * a later page means carrying every emitted id in the cursor: at the page
  * sizes this tool serves that is kilobytes of opaque string a model has to
  * copy back verbatim, and bounding it means a page count past which paging
@@ -177,11 +178,12 @@ type MergedCaseLawHit = {
  * results. The input descriptions say which guarantee this is, and
  * `decisionId` is the key a caller dedupes on.
  */
+/** Full matches first, as every search page orders them (`orderCaseLawHits`). */
+const matchGroup = (match: DecisionSearchMatch): number =>
+  match === "all_terms" ? 0 : 1;
+
 export const mergeCaseLawSearchHits = (
   pagesByQuery: readonly (readonly CaseLawSearchHit[])[],
-  // The order the search answered in: the merge keeps it, so a phrasing
-  // reads in the same order here as from the search itself.
-  order: CaseLawHitOrder,
 ): readonly MergedCaseLawHit[] => {
   const merged = new Map<string, MergedCaseLawHit>();
   for (const [queryIndex, hits] of pagesByQuery.entries()) {
@@ -201,8 +203,8 @@ export const mergeCaseLawSearchHits = (
         // A full match represents the decision over any partial one: its hit
         // (excerpt) and rank stand, and ranks compare only within one class,
         // so a promoted decision never sorts by its partial rank.
-        const group = caseLawHitGroup(hit.match, order);
-        const seenGroup = caseLawHitGroup(seen.match, order);
+        const group = matchGroup(hit.match);
+        const seenGroup = matchGroup(seen.match);
         if (group < seenGroup || (group === seenGroup && rank < seen.rank)) {
           seen.hit = hit;
           seen.rank = rank;
@@ -216,12 +218,10 @@ export const mergeCaseLawSearchHits = (
   // is an opaque key, and all the order has to be is total and stable.
   return [...merged.values()].toSorted(
     (left, right) =>
-      // Under `all_words_first` partial matches follow every full match:
-      // within one query they are appended after it, and ranks of different
-      // queries are not comparable across that line. Under `score` both
-      // matches share one group and rank decides.
-      caseLawHitGroup(left.match, order) -
-        caseLawHitGroup(right.match, order) ||
+      // Partial matches follow every full match: within one query they
+      // come after it, and ranks of different queries are not comparable
+      // across that line.
+      matchGroup(left.match) - matchGroup(right.match) ||
       left.rank - right.rank ||
       right.matchedQueries.length - left.matchedQueries.length ||
       (left.hit.decisionId < right.hit.decisionId ? -1 : 1),
@@ -235,24 +235,6 @@ const partialMatchesUnread = (outcome: {
 }): boolean =>
   outcome.type === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.type &&
   outcome.reason === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
-
-/**
- * The order the merged page keeps: the one every phrasing's page names. All
- * phrasings of a call read one generation, so they name the same order; a
- * call whose pages disagree keeps full matches first, which no page's own
- * order contradicts within itself.
- */
-export const mergedCaseLawHitOrder = (
-  pages: readonly CaseLawQueryOutcome[],
-): CaseLawHitOrder => {
-  const orders = new Set(
-    pages.flatMap((outcome) =>
-      outcome.type === "page" ? [outcome.page.hitOrder] : [],
-    ),
-  );
-  const [only] = orders;
-  return orders.size === 1 && only !== undefined ? only : "all_words_first";
-};
 
 /**
  * A phrasing in the merged cursor that has returned no page yet. `null` means
@@ -768,16 +750,13 @@ const manyRequiredTermsWarnings = ({
       ];
 };
 
-/** The codes a phrasing's partial matches are told under, in either order. */
+/** The codes a phrasing's partial matches are told under. */
 export const PARTIAL_MATCH_WARNING_CODES: ReadonlySet<string> = new Set([
   "partial_matches_appended",
-  "partial_matches_ranked",
 ] satisfies readonly CaseLawSearchWarningCode[]);
 
 type PartialMatchWarningOptions = {
   merged: readonly MergedCaseLawHit[];
-  /** The order the merged page is in, which decides the warning's wording. */
-  order: CaseLawHitOrder;
   queryIndex: number;
   countsStrictSet: boolean;
 };
@@ -785,13 +764,10 @@ type PartialMatchWarningOptions = {
 /**
  * The partial-match warning for a phrasing, counted on the merged response
  * the caller reads: a hit another phrasing matched in full is returned as
- * `all_terms`, so it is not counted here. Worded from the merged page's own
- * order, so it never says partial hits follow the full ones on a page that
- * ranks them together.
+ * `all_terms`, so it is not counted here.
  */
 const partialMatchWarnings = ({
   merged,
-  order,
   queryIndex,
   countsStrictSet,
 }: PartialMatchWarningOptions): AgentCaseLawSearchWarning[] => {
@@ -802,7 +778,7 @@ const partialMatchWarnings = ({
   ).length;
   return partial === 0
     ? []
-    : [partialMatchesWarning({ partial, countsStrictSet, order })];
+    : [partialMatchesWarning({ partial, countsStrictSet })];
 };
 
 const caseLawSearchResult = ({
@@ -1191,7 +1167,7 @@ const listCaseLawProvisionPage = async ({
     return answer.result;
   }
   const { page } = answer;
-  const merged = mergeCaseLawSearchHits([page.hits], page.hitOrder);
+  const merged = mergeCaseLawSearchHits([page.hits]);
   const payload = boundCaseLawSearchHeadnotes({
     headnotes: "included",
     facets: page.facets,
@@ -1457,7 +1433,6 @@ export const answeredPhrasingWarnings = ({
   page,
   slots,
   merged,
-  order,
   queryIndex,
   countsStrictSet,
 }: AnsweredPhrasingWarningsOptions): AgentCaseLawSearchWarning[] => [
@@ -1465,7 +1440,7 @@ export const answeredPhrasingWarnings = ({
     ? [partialMatchesUnreadWarning({ query })]
     : []),
   ...manyRequiredTermsWarnings({ subCursor, page, slots }),
-  ...partialMatchWarnings({ merged, order, queryIndex, countsStrictSet }),
+  ...partialMatchWarnings({ merged, queryIndex, countsStrictSet }),
 ];
 
 export type SearchCaseLawArgs = v.InferOutput<typeof searchCaseLawArgs>;
