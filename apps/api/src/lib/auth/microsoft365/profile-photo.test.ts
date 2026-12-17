@@ -36,9 +36,10 @@ test("photo import uses the current Graph identity and bounds the response", asy
       expect(request.headers).toMatchObject({
         Authorization: "Bearer fixture-token",
       });
-      expect(request.redirect).toBe("error");
-      expect(request.maxBytes).toBe(32_768);
-      expect(request.timeoutMs).toBe(1500);
+      expect(request.transfer).toEqual({
+        type: "bounded-metadata",
+        totalTimeoutMs: 1500,
+      });
       return Result.ok({
         headers: new Headers({ "content-type": "image/jpeg" }),
         status: 200,
