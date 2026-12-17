@@ -117,17 +117,14 @@ export const useDocxBrowserCollaboration = ({
         : { status: "requested", targetKey },
     );
   };
-  const {
-    canPublishCollaborationVersion,
-    discardPendingPublication,
-    publishCollaborationVersion,
-  } = useCollaborationVersionPublisher({
-    collaborationSession,
-    collaborationStatus: collaborationState.status,
-    hasSessionChangesRef,
-    onPublished: () => onVersionPublished(cancelCollaboration),
-    workspaceId,
-  });
+  const { canPublishCollaborationVersion, publishCollaborationVersion } =
+    useCollaborationVersionPublisher({
+      collaborationSession,
+      collaborationStatus: collaborationState.status,
+      hasSessionChangesRef,
+      onPublished: () => onVersionPublished(cancelCollaboration),
+      workspaceId,
+    });
 
   useExternalSyncEffect(() => {
     onPublishableChange?.(canPublishCollaborationVersion);
@@ -144,7 +141,6 @@ export const useDocxBrowserCollaboration = ({
     collaborationState,
     canEditCollaboratively:
       collaborationSession !== null && collaborationState.status !== "readOnly",
-    discardPendingPublication,
     isCollaborativeEditing: collaborationSession !== null,
     // The published version shows before its push starts.
     publishCollaborationVersion: holdingSharepointSave(

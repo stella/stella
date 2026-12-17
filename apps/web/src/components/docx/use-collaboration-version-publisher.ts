@@ -24,6 +24,7 @@ import type {
 } from "./use-folio-collaboration-room";
 
 type PendingCollaborationPublication = {
+  collaboration: FolioCollaborationRoom["collaboration"];
   documentMutationRevision: number;
   downloadUrl: string;
   generation: number;
@@ -91,6 +92,7 @@ const prepareCollaborationPublication = async ({
 
   const checkpoint = checkpointResult.value.data;
   return {
+    collaboration: room.collaboration,
     documentMutationRevision: flushResult.value.documentMutationRevision,
     downloadUrl: checkpoint.downloadUrl,
     generation: checkpoint.generation,
@@ -148,18 +150,22 @@ export const useCollaborationVersionPublisher = ({
       isPublishingCollaborationVersionRef.current = false;
       setIsPublishingCollaborationVersion(false);
     };
+    // Publication itself can replace the file field before its response arrives.
+    // Mutation revisions belong to the live document, not that field.
     let pendingPublication = pendingCollaborationPublicationRef.current;
     if (
       pendingPublication !== null &&
-      !shouldReuseCollaborationPublication({
-        current: {
-          documentMutationRevision:
-            collaborationSession.getDocumentMutationRevision(),
-          generation: collaborationSession.generation,
-          roomId: collaborationSession.roomId,
-        },
-        pending: pendingPublication,
-      })
+      (pendingPublication.collaboration !==
+        collaborationSession.collaboration ||
+        !shouldReuseCollaborationPublication({
+          current: {
+            documentMutationRevision:
+              collaborationSession.getDocumentMutationRevision(),
+            generation: collaborationSession.generation,
+            roomId: collaborationSession.roomId,
+          },
+          pending: pendingPublication,
+        }))
     ) {
       pendingCollaborationPublicationRef.current = null;
       pendingPublication = null;
@@ -259,14 +265,9 @@ export const useCollaborationVersionPublisher = ({
     return true;
   };
 
-  const discardPendingPublication = () => {
-    pendingCollaborationPublicationRef.current = null;
-  };
-
   return {
     canPublishCollaborationVersion:
       collaborationStatus === "synced" && !isPublishingCollaborationVersion,
-    discardPendingPublication,
     publishCollaborationVersion,
   };
 };

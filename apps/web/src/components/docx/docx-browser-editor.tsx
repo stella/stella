@@ -249,12 +249,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     propertyId,
     workspaceId,
   });
-  const {
-    activeCollaboration,
-    collaborationSession,
-    collaborationState,
-    discardPendingPublication,
-  } = collaborationRuntime;
+  const { activeCollaboration, collaborationSession, collaborationState } =
+    collaborationRuntime;
 
   const editSession = useDocxEditSession({
     entityId,
@@ -279,11 +275,10 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     finalizedBufferRef.current = null;
     lastEditingBufferRef.current = null;
     hasSessionChangesRef.current = false;
-    discardPendingPublication();
     preservedLoadedBufferRef.current = null;
     pendingEditRequestRef.current = false;
     resetCompatibility();
-  }, [discardPendingPublication, editTargetKey, fieldId, resetCompatibility]);
+  }, [editTargetKey, fieldId, resetCompatibility]);
 
   const opening = useDocxEditOpening({
     canUnlock,
