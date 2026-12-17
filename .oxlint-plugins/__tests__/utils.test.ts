@@ -66,11 +66,22 @@ describe("canonicalModuleId", () => {
 
 describe("moduleMatches", () => {
   test("accepts an exact id or a predicate", () => {
-    expect(moduleMatches("drizzle-orm", "drizzle-orm")).toBe(true);
-    expect(moduleMatches("drizzle-orm", "drizzle-orm/pg-core")).toBe(false);
+    expect(moduleMatches("drizzle-orm", "drizzle-orm", null)).toBe(true);
+    expect(moduleMatches("drizzle-orm", "drizzle-orm/pg-core", null)).toBe(
+      false,
+    );
     expect(
-      moduleMatches((id) => id.startsWith("nanoid"), "nanoid/non-secure"),
+      moduleMatches((id) => id.startsWith("nanoid"), "nanoid/non-secure", null),
     ).toBe(true);
+  });
+
+  test("hands a predicate the specifier as written", () => {
+    const written = (_id: string, source: string | null) =>
+      source === "./tests/index.ts";
+    expect(
+      moduleMatches(written, "apps/api/src/tests", "./tests/index.ts"),
+    ).toBe(true);
+    expect(moduleMatches(written, "apps/api/src/tests", null)).toBe(false);
   });
 });
 
