@@ -26,6 +26,7 @@ import {
   printedDecisionJudgesForStorage,
   relinkUnmatchedDecisionJudgesPage,
   replaceDecisionJudges,
+  replaceJudgesOfDecisions,
 } from "@/api/handlers/case-law/judges/decision-judges";
 import type { RelinkUnmatchedDecisionJudgesPage } from "@/api/handlers/case-law/judges/decision-judges";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
@@ -65,6 +66,14 @@ const inTx =
   ) =>
   async (input: TInput): Promise<TResult> =>
     await transactionScopedDb(db)(async (tx) => await write(tx, input));
+
+/** One relink page; no other writer runs here, so none is held. */
+const relinkPage = async (
+  options: Parameters<typeof relinkUnmatchedDecisionJudgesPage>[1],
+): Promise<RelinkUnmatchedDecisionJudgesPage> => {
+  const page = await inTx(relinkUnmatchedDecisionJudgesPage)(options);
+  return page.isOk() ? page.value : panic(page.error.message);
+};
 
 const insertJudge = async (
   fullName: string,
@@ -226,7 +235,7 @@ test(
     await insertJudge(LATE_ARRIVAL, OTHER_COURT);
 
     expect(
-      await inTx(relinkUnmatchedDecisionJudgesPage)({
+      await relinkPage({
         country: COUNTRY,
         court: COURT,
         after: null,
@@ -242,7 +251,7 @@ test(
     // Nothing is left to link, so a second walk covers nothing and keeps the
     // cursor it was given.
     expect(
-      await inTx(relinkUnmatchedDecisionJudgesPage)({
+      await relinkPage({
         country: COUNTRY,
         court: COURT,
         after: null,
@@ -289,7 +298,7 @@ test(
     const pages: RelinkUnmatchedDecisionJudgesPage[] = [];
     let after: SafeId<"caseLawDecision"> | null = null;
     while (true) {
-      const page = await inTx(relinkUnmatchedDecisionJudgesPage)({
+      const page = await relinkPage({
         country: COUNTRY,
         court: COURT,
         after,
@@ -391,6 +400,42 @@ test("a declined bench is stored under the roster's names, and a name it cannot 
       position: 0,
     },
   ]);
+});
+
+test("declined names written together are each resolved against their own court's roster", async () => {
+  // Both courts hold a judge of this name; only the first holds the second name.
+  const shared = "Alois Chytil";
+  const atFirst = await insertJudge(shared);
+  const atOther = await insertJudge(shared, OTHER_COURT);
+  const onlyAtFirst = await insertJudge("Karel Vomáčka");
+  const judges = ["Aloise Chytila", "Karla Vomáčky"].map(
+    (czechDeclinedName) => ({
+      role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+      czechDeclinedName,
+    }),
+  );
+
+  await inTx(replaceJudgesOfDecisions)([
+    { decisionId: benchDecisionId, judges },
+    { decisionId: otherCourtDecisionId, judges },
+  ]);
+
+  const linked = async (decision: SafeId<"caseLawDecision">) =>
+    (await storedJudges(decision)).map(({ judgeId }) => judgeId);
+  expect(await linked(benchDecisionId)).toEqual([atFirst, onlyAtFirst]);
+  expect(await linked(otherCourtDecisionId)).toEqual([atOther]);
+});
+
+test("a name cut inside a character is stored with the replacement character", async () => {
+  // Half of a surrogate pair, as a cut by UTF-16 units leaves it.
+  const cut = "Hulmák Milan \u{10400}".slice(0, -1);
+  await inTx(replaceDecisionJudges)({
+    decisionId: benchDecisionId,
+    judges: [{ role: DECISION_JUDGE_ROLE.PANEL_MEMBER, nameAsPrinted: cut }],
+  });
+  expect((await storedJudges(benchDecisionId)).map(({ name }) => name)).toEqual(
+    ["Hulmák Milan �"],
+  );
 });
 
 test("text no name column can hold is left out, and the names beside it are stored", async () => {

@@ -8,6 +8,7 @@ import {
   STATUTE_CITATION_COUNT_STATUS,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
@@ -61,8 +62,12 @@ export const createStatuteCitationCountRepair =
             : gt(caseLawDecisions.id, state.cursorDecisionId),
         )
         .orderBy(asc(caseLawDecisions.id))
-        .limit(size)
-        .for("no key update");
+        .limit(size);
+      await lockCaseLawDecisionRows({
+        tx,
+        decisionIds: decisionRows.map(({ decisionId }) => decisionId),
+        strength: "no key update",
+      });
 
       const lastDecisionId = decisionRows.at(-1)?.decisionId;
       if (lastDecisionId === undefined) {

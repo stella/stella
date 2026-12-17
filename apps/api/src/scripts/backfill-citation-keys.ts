@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
@@ -39,6 +40,11 @@ const plan = backfillEntrypoints["citation-keys"]({
 });
 const storedText = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
+
+const readDecisionId = (row: unknown) =>
+  isRecord(row) && typeof row["id"] === "string"
+    ? brandPersistedCaseLawDecisionId(row["id"])
+    : panic("Decision key page returned an invalid row");
 
 const readKeyedDecision = (row: unknown) => {
   if (
@@ -106,16 +112,24 @@ await runScriptWithErrorOutput(async () => {
             await runExclusiveCitationGraphTransaction(
               async (run) => await run(batchTx),
               async (tx) => {
-                const result: unknown = await tx.execute(sql`
-                  SELECT id, case_number, case_number_type, country,
-                         citation_key, docket_family_key
-                    FROM case_law_decisions
-                   WHERE (citation_key IS NULL OR docket_family_key IS NULL)
-                     ${cursor === null ? sql`` : sql`AND id > ${cursor}::uuid`}
-                   ORDER BY id
-                   LIMIT ${size}
-                   FOR UPDATE`);
-                const rows = executedRows(result).map(readKeyedDecision);
+                const page = executedRows(
+                  await tx.execute(sql`
+                    SELECT id
+                      FROM case_law_decisions
+                     WHERE (citation_key IS NULL OR docket_family_key IS NULL)
+                       ${cursor === null ? sql`` : sql`AND id > ${cursor}::uuid`}
+                     ORDER BY id
+                     LIMIT ${size}`),
+                ).map(readDecisionId);
+                await lockCaseLawDecisionRows({ tx, decisionIds: page });
+                const rows = executedRows(
+                  await tx.execute(sql`
+                    SELECT id, case_number, case_number_type, country,
+                           citation_key, docket_family_key
+                      FROM case_law_decisions
+                     WHERE id = ANY(string_to_array(${page.join(",")}, ',')::uuid[])
+                     ORDER BY id`),
+                ).map(readKeyedDecision);
                 const changed = rows.filter(rowKeysChange);
                 if (changed.length > 0) {
                   // The keys change under the rows' resolution write, which
@@ -134,8 +148,8 @@ await runScriptWithErrorOutput(async () => {
                   );
                 }
                 return {
-                  cursor: rows.at(-1)?.id ?? cursor,
-                  done: rows.length < size,
+                  cursor: page.at(-1) ?? cursor,
+                  done: page.length < size,
                   value: { seen: rows.length, keyed: changed.length },
                 };
               },

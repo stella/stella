@@ -4,6 +4,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import {
+  AGGREGATE_LOCK_OWNER_FILES,
   aggregateLockBaseline,
   aggregateLockBaselineProblems,
   type AggregateLockBaselineRow,
@@ -12,6 +13,7 @@ import {
   aggregateLockSites,
   aggregateLockSourceIncluded,
   ownerOnlyRowLockProblems,
+  unorderedOwnerRowLockProblems,
 } from "../.oxlint-plugins/aggregate-lock-sites.ts";
 import { BASELINE_PATHS } from "./baseline-paths";
 
@@ -549,6 +551,11 @@ export const checkAggregateLocks = () => {
   const base = aggregateLockBase();
   return [
     ...ownerOnlyRowLockProblems(sites),
+    ...unorderedOwnerRowLockProblems(
+      [...AGGREGATE_LOCK_OWNER_FILES].flatMap((file) =>
+        aggregateLockSites(file, readFileSync(file, "utf-8")),
+      ),
+    ),
     ...rowLockHolderProblems({
       sites,
       baseline,

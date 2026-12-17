@@ -166,6 +166,7 @@ const runOptions = (
     adapterKey: courtListenerImport.key,
     jurisdiction: courtListenerImport.country,
     mode: "canonical",
+    writes: "insert",
     read: scopedDb,
     write: opened,
     putPacks: landing,
@@ -940,6 +941,7 @@ test("a dry run checks and surveys the part and writes nothing", async () => {
   expect(outcome.type === "surveyed" ? outcome.survey : outcome).toEqual({
     shards: 2,
     decisions: DECISIONS(),
+    writes: "insert",
     loadable: DECISIONS(),
     exceptions: {},
     quarantined: expect.objectContaining({

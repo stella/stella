@@ -15,11 +15,11 @@ import {
   createSafeBoundedPublicHandler,
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
+import { mayUseAI } from "@/api/lib/auth/ai-use-permission";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import { getConfiguredChatModelOptions } from "@/api/lib/chat-model-selection";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
-import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { isModelSelectionAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 /**
@@ -111,7 +111,7 @@ export const createDesktopDictationCleanupModelsEndpoint = ({
           }),
         );
       }
-      if (!hasMemberPermission(account.memberRole, { chat: ["create"] })) {
+      if (!mayUseAI(account.memberRole)) {
         return Result.err(
           new HandlerError({ status: 403, message: "AI use is not permitted" }),
         );

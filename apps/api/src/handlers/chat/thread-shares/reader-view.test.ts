@@ -5,10 +5,12 @@ import { describe, expect, test } from "bun:test";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import {
   callerVisibleMessages,
+  readerReplayChunk,
   readerStreamChunk,
   readerVisibleMessages,
 } from "@/api/handlers/chat/thread-shares/reader-view";
 import { createSafeId } from "@/api/lib/branded-types";
+import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 describe("what a reader of a shared thread receives", () => {
@@ -42,6 +44,61 @@ describe("what a reader of a shared thread receives", () => {
         snapshot: { queue: ["Další otázka"] },
       }),
     ).toBeNull();
+  });
+
+  test("a shared replay keeps the notice without the sender's review link", async () => {
+    const notice = {
+      signalId: createSafeId<"signal">(),
+      provision: "§ 204",
+      inForce: null,
+      review: {
+        skillId: createSafeId<"agentSkill">(),
+        proposalId: createSafeId<"agentSkillProposal">(),
+      },
+    };
+    const event = {
+      type: EventType.TEXT_MESSAGE_END,
+      messageId: "answer",
+      metadata: { skillLawNotices: [notice] },
+    } as const;
+    expect(
+      await readerReplayChunk(event, async (ids) => {
+        expect(ids).toEqual([notice.signalId]);
+        return await Promise.resolve([{ ...notice, review: null }]);
+      }),
+    ).toEqual({
+      ...event,
+      metadata: { skillLawNotices: [{ ...notice, review: null }] },
+    });
+    expect(
+      await readerReplayChunk(event, async () => await Promise.resolve([])),
+    ).toEqual({
+      ...event,
+      metadata: { skillLawNotices: undefined },
+    });
+    const snapshot = buildWireSnapshot([
+      {
+        id: "answer",
+        role: "assistant",
+        parts: [{ type: "text", content: "Answer" }],
+        metadata: { skillLawNotices: [notice] },
+      },
+    ]);
+    expect(snapshot.messages.at(0)?.metadata?.["skillLawNotices"]).toEqual([
+      notice,
+    ]);
+    const projected = await readerReplayChunk(
+      snapshot,
+      async () => await Promise.resolve([]),
+    );
+    expect(projected).toEqual({
+      ...snapshot,
+      messages: snapshot.messages.map((message) => ({
+        ...message,
+        metadata: { ...message.metadata, skillLawNotices: undefined },
+      })),
+    });
+    expect(notice.review.proposalId).toBeDefined();
   });
 
   test("a run's end reaches a reader as its identity alone", () => {

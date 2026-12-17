@@ -13,6 +13,7 @@ import { systemClock } from "@stll/test-kit";
 import {
   bilingualTranslationRows,
   caseLawBulkLoadExceptions,
+  caseLawBulkLoadShards,
   caseLawCitationResolutionCensus,
   caseLawCorpusPackRefs,
   caseLawDecisionIdentifiers,
@@ -368,6 +369,33 @@ const typedNoRowSeed = <TTable extends PgTable>(
     options,
   );
 };
+
+/** A shard a replace load has opened and counted. */
+const bulkLoadShardSeed = (constraint: string) =>
+  typedNoRowSeed(
+    caseLawBulkLoadShards,
+    constraint,
+    {
+      sourceId: toSafeId(ID),
+      runId: "fixture-run",
+      shardId: "fixture-shard",
+      extract: "fixture-extract",
+      part: "fixture-part",
+      manifestSha256: "a".repeat(64),
+      decisions: 3,
+      quarantined: 0,
+      nextRecord: 2,
+      writes: "replace",
+      replaced: 1,
+      unchanged: 1,
+    },
+    {
+      ingestion: true,
+      parents: async (client) => {
+        await exec(client, [FIXTURE_CASE_LAW_SOURCE]);
+      },
+    },
+  );
 
 const contactNoRowSeed = (constraint: string, insert?: string) =>
   noRowSeed(
@@ -1875,6 +1903,12 @@ const SEEDS = {
       kind: "field-overlong",
     },
     { ingestion: true },
+  ),
+  case_law_bulk_load_shards_counts: bulkLoadShardSeed(
+    "case_law_bulk_load_shards_counts",
+  ),
+  case_law_bulk_load_shards_writes: bulkLoadShardSeed(
+    "case_law_bulk_load_shards_writes",
   ),
   case_law_decision_identifiers_type_values:
     EARLIER_NOT_VALID_ROWS.case_law_decision_identifiers(

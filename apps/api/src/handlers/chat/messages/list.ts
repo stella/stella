@@ -37,6 +37,7 @@ import type {
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
+import { refreshSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   chatThreadAccessColumns,
   chatThreadAccessOf,
@@ -241,6 +242,8 @@ const getMessages = createSafeRootHandler(
   config,
   async function* ({
     getWorkspaceAccess,
+    memberRole,
+    scopedDb,
     params: { threadId },
     query: { allowMissingThread, workspaceId },
     safeDb,
@@ -662,11 +665,14 @@ const getMessages = createSafeRootHandler(
         forkedFromMessageId: thread.forkedFromMessageId,
         parent,
       }),
-      messages: callerVisibleMessages({
-        authorship,
-        callerId: user.id,
-        messages: page.messages,
-      }),
+      messages: await refreshSkillLawNotices(
+        { scopedDb, memberRole, organizationId: session.activeOrganizationId },
+        callerVisibleMessages({
+          authorship,
+          callerId: user.id,
+          messages: page.messages,
+        }),
+      ),
       olderCursor: page.olderCursor,
       contextMatterIds: thread.contextMatterIds,
       lastActivityAt: page.lastActivityAt,

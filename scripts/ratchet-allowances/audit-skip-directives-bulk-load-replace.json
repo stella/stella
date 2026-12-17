@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "Replacing a chunk of stored decisions adds three set-based writes of public case-law data with no user action: the rows, their parse proofs and the roster links of judges whose decision changed court."
+}

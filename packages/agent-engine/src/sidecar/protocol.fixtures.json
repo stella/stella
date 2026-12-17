@@ -1,6 +1,6 @@
 {
   "vocabulary": {
-    "protocol": 12,
+    "protocol": 13,
     "maxLineBytes": 8388608,
     "maxHeldRuns": 1000,
     "hostMessageTypes": [
@@ -20,6 +20,10 @@
       "harness.process_granted",
       "folder.restore",
       "folder.diff",
+      "dictation.warm",
+      "dictation.cool",
+      "dictation.clean_up",
+      "dictation.cancel",
       "drain",
       "shutdown"
     ],
@@ -34,6 +38,8 @@
       "folder.diffed",
       "background.tasks",
       "run.session_lost",
+      "dictation.cooled",
+      "dictation.cleaned",
       "rejected"
     ],
     "rejections": [
@@ -53,6 +59,13 @@
       "harness_unavailable",
       "protocol_violation",
       "unsupported"
+    ],
+    "dictationFailures": [
+      "not_ready",
+      "needs_login",
+      "usage_limit",
+      "answer_refused",
+      "failed"
     ],
     "holderModes": ["serving", "draining"],
     "restoreOutcomes": [
@@ -494,6 +507,44 @@
         "runId": "0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f"
       },
       {
+        "type": "dictation.warm",
+        "harness": "claude-code",
+        "executable": "/data/harness/claude-code/2.1.341/claude",
+        "configDir": "/data/harness-home/claude-code",
+        "launch": {
+          "configOverrides": [],
+          "environment": {},
+          "removedEnvironment": [],
+          "clientName": null,
+          "processGrant": false
+        },
+        "owner": "3c1f0a9e5b7d",
+        "idleMs": 300000
+      },
+      {
+        "type": "dictation.cool",
+        "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+      },
+      {
+        "type": "dictation.clean_up",
+        "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+        "owner": "3c1f0a9e5b7d",
+        "request": {
+          "transcript": "send the lease to the tenant by friday period",
+          "locale": "en",
+          "languages": ["en", "cs"],
+          "context": { "appKind": "email" },
+          "vocabulary": ["Lindqvist"],
+          "style": "casual",
+          "translateTo": "cs",
+          "customInstructions": "Use British spelling."
+        }
+      },
+      {
+        "type": "dictation.cancel",
+        "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+      },
+      {
         "type": "drain"
       },
       {
@@ -674,6 +725,27 @@
         "reason": "session_not_saved"
       },
       {
+        "type": "dictation.cooled",
+        "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+      },
+      {
+        "type": "dictation.cleaned",
+        "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+        "outcome": {
+          "type": "cleaned",
+          "segments": [
+            { "type": "text", "text": "Send the lease", "bold": false },
+            { "type": "lineBreak" },
+            { "type": "text", "text": "by Friday.", "bold": true }
+          ]
+        }
+      },
+      {
+        "type": "dictation.cleaned",
+        "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+        "outcome": { "type": "failed", "reason": "not_ready", "warm": false }
+      },
+      {
         "type": "rejected",
         "reason": "unknown_type",
         "messageType": "run.pause",
@@ -689,6 +761,21 @@
   },
   "rejected": {
     "host": [
+      {
+        "name": "dictation warmed up in a harness other than Claude Code",
+        "line": "{\"type\":\"dictation.warm\",\"harness\":\"codex\",\"executable\":\"/data/harness/codex/0.177.0/codex\",\"configDir\":\"/data/harness-home/codex\",\"launch\":{\"configOverrides\":[],\"environment\":{},\"removedEnvironment\":[],\"clientName\":null,\"processGrant\":false},\"owner\":\"3c1f0a9e5b7d\",\"idleMs\":300000}",
+        "reason": "invalid"
+      },
+      {
+        "name": "dictation cleanup that does not say whose it is",
+        "line": "{\"type\":\"dictation.clean_up\",\"requestId\":\"6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f\",\"request\":{\"transcript\":\"send the lease\"}}",
+        "reason": "invalid"
+      },
+      {
+        "name": "dictation cleanup without a transcript",
+        "line": "{\"type\":\"dictation.clean_up\",\"requestId\":\"6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f\",\"owner\":\"3c1f0a9e5b7d\",\"request\":{\"transcript\":\"\"}}",
+        "reason": "invalid"
+      },
       {
         "name": "not JSON",
         "line": "{\"type\":",
@@ -856,6 +943,14 @@
       }
     ],
     "sidecar": [
+      {
+        "name": "dictation cleanup that failed for a reason the contract does not name",
+        "message": {
+          "type": "dictation.cleaned",
+          "requestId": "6f1c2d1e-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+          "outcome": { "type": "failed", "reason": "busy", "warm": false }
+        }
+      },
       {
         "name": "model listing an unknown reasoning effort",
         "message": {

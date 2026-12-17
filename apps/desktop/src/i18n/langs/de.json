@@ -817,7 +817,7 @@
       "title": "Rechtszitate formatieren"
     },
     "cleanup": {
-      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
       "title": "Mit KI überarbeiten"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automatisch",
       "automaticDescription": "Verwendet das schnelle Modell Ihrer Organisation.",
+      "automaticDescriptionPlaced": "Verwendet in der Cloud das schnelle Modell Ihrer Organisation. Wenn Sie hier ein Modell wählen, läuft „Automatisch“ immer in der Cloud.",
       "chosenDescription": "Braucht dieses Modell zu lange, wird der Text ohne Überarbeitung eingegeben.",
       "title": "KI-Modell",
       "withdrawn": "Das gewählte Modell ist nicht mehr verfügbar. Die Überarbeitung verwendet daher „Automatisch“."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "Der Text, nicht der Ton, wird zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "computer": "Ihr Computer",
+      "computerDescription": "Der Text, nicht der Ton, geht zusammen mit Ihren eigenen Wörtern, Ihren Anweisungen und dem, was Sie unten teilen, über Claude Code auf diesem Computer an Ihr eigenes Claude-Konto. Kann Claude Code nicht verwendet werden oder dauert es zu lange, wird alles über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert es nicht.",
+      "lastInCloud": "Die letzte Überarbeitung lief in der Cloud.",
+      "nowInCloud": "Die Überarbeitung läuft vorerst in der Cloud.",
+      "reason": {
+        "answerRefused": "Die Antwort von Claude Code war nicht verwendbar.",
+        "failed": "Claude Code hat nicht geantwortet.",
+        "notConnected": "Claude Code ist auf diesem Computer nicht installiert oder nicht angemeldet.",
+        "notOffered": "Claude Code ist für Ihr Konto nicht verfügbar.",
+        "notPermitted": "Ihre Rolle in der Organisation umfasst keine KI, daher werden Diktate so eingefügt, wie sie erkannt wurden.",
+        "notReady": "Claude Code war nicht rechtzeitig bereit.",
+        "slower": "Die Cloud hat zuerst geantwortet.",
+        "usageLimit": "Ihr Claude-Tarif hat sein Nutzungslimit erreicht."
+      },
+      "title": "Läuft auf"
     },
     "cleanupStyle": {
       "casual": {

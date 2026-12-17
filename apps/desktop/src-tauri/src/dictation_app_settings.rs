@@ -75,6 +75,36 @@ pub fn apply(
   cleanup: bool,
   language: &Choice,
 ) -> Applied {
+  let language = entries_for(entries, identifier)
+    .into_iter()
+    .flatten()
+    .find_map(|entry| entry.language.as_deref())
+    .map_or_else(|| language.clone(), |stored| Choice::parse(Some(stored)));
+  Applied {
+    cleanup: cleanup_for(entries, identifier, cleanup),
+    language,
+  }
+}
+
+/// Whether cleanup runs for the app with `identifier`, over the global
+/// `cleanup`.
+pub fn cleanup_for(
+  entries: &[AppSetting],
+  identifier: Option<&str>,
+  cleanup: bool,
+) -> bool {
+  entries_for(entries, identifier)
+    .into_iter()
+    .flatten()
+    .find_map(|entry| entry.cleanup)
+    .map_or(cleanup, |choice| choice == Cleanup::On)
+}
+
+/// The app's own entry, then its kind's.
+fn entries_for<'a>(
+  entries: &'a [AppSetting],
+  identifier: Option<&str>,
+) -> [Option<&'a AppSetting>; 2] {
   let identifier = identifier.map(|value| value.trim().to_lowercase());
   let app_kind = AppKind::of(identifier.as_deref());
   let for_app = identifier.as_deref().and_then(|identifier| {
@@ -85,15 +115,7 @@ pub fn apply(
   let for_kind = entries
     .iter()
     .find(|entry| entry.target == Target::Kind { kind: app_kind });
-  let cleanup = for_app
-    .and_then(|entry| entry.cleanup)
-    .or_else(|| for_kind.and_then(|entry| entry.cleanup))
-    .map_or(cleanup, |choice| choice == Cleanup::On);
-  let language = for_app
-    .and_then(|entry| entry.language.as_deref())
-    .or_else(|| for_kind.and_then(|entry| entry.language.as_deref()))
-    .map_or_else(|| language.clone(), |stored| Choice::parse(Some(stored)));
-  Applied { cleanup, language }
+  [for_app, for_kind]
 }
 
 /// The entries as stored: refused whole when one names an invalid app or a

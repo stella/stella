@@ -934,6 +934,7 @@
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
     "skills": {
+      "provisionChanged": "Une disposition citée par la compétence a changé (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vos compétences",
         "team": "Compétences de l’équipe"

@@ -11,7 +11,7 @@ import { readerTextQuoteMatchesAt } from "@stll/legal-ast/reader-text-quote";
 import { Button, ButtonTextRun } from "@stll/ui/button";
 import { MessageSquareTextIcon } from "@stll/ui/icons";
 import { Menu, MenuAnchor, MenuItem, MenuPopup } from "@stll/ui/menu";
-import { TextMark } from "@stll/ui/text-mark";
+import { COMMENT_MARK, TextMark } from "@stll/ui/text-mark";
 import type {
   TextMarkOptions,
   TextMarkTone,
@@ -267,7 +267,7 @@ const annotationMark = ({
   style,
 }: AnnotationAnchorSource): TextMarkOptions =>
   kind === "comment"
-    ? { variant: "dotted", tone: "option-sky" }
+    ? COMMENT_MARK
     : {
         variant: STYLE_VARIANT[style ?? "highlight"],
         tone: COLOR_TONE[color ?? "yellow"],

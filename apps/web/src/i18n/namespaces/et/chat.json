@@ -934,6 +934,7 @@
     "signInToChat": "Logi sisse, et sellest dokumendist vestelda",
     "signInToChatAbout": "Logi sisse, et vestelda:",
     "skills": {
+      "provisionChanged": "Oskuses viidatud säte on muutunud (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Teie oskused",
         "team": "Tiimi oskused"

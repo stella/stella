@@ -51,6 +51,7 @@ use crate::{
     self, Action, Gesture, HoldChoice, KeyMode, LockGestures, MenuCommand,
   },
   dictation_language::{self, Choice, LanguageSnapshot},
+  dictation_local_cleanup::{self, CleanupPlace, End, LocalMiss, LocalSkip, Side},
   dictation_media::{self, WhileDictating},
   dictation_model_download::{self, ModelSource},
   dictation_retype::{self, LastDictation, Request},
@@ -78,6 +79,8 @@ const CLEANUP_INSTRUCTIONS_PREFERENCE_FILE_NAME: &str =
 /// The model the speaker chose for cleanup, as the chat model picker names
 /// it; absent: automatic.
 const CLEANUP_MODEL_PREFERENCE_FILE_NAME: &str = "dictation-cleanup-model";
+/// Where cleanup runs; absent or unknown: automatic.
+const CLEANUP_PLACE_PREFERENCE_FILE_NAME: &str = "dictation-cleanup-place";
 /// `auto` or a language code the speech model lists.
 const LANGUAGE_PREFERENCE_FILE_NAME: &str = "dictation-language";
 /// `local` (this computer, the default) or `cloud` (stella AI).
@@ -282,6 +285,12 @@ pub struct DictationSnapshot {
   citation_form: CitationForm,
   /// The model the speaker chose for cleanup; `None` for automatic.
   cleanup_model: Option<String>,
+  /// Where the speaker wants cleanup to run, why this computer could not do it
+  /// now, and why the last cleanup was written in the cloud although the
+  /// speaker chose this computer.
+  cleanup_place: CleanupPlace,
+  cleanup_computer_miss: Option<LocalMiss>,
+  cleanup_fallback: Option<LocalMiss>,
   /// Whether a short sound marks the start and the end of listening.
   sounds: bool,
   /// What happens to other sound while recording, what this computer
@@ -385,6 +394,9 @@ struct Inner {
   cleanup_style: CleanupStyle,
   translate_to: Option<&'static str>,
   cleanup_preferences: CleanupPreferences,
+  cleanup_place: CleanupPlace,
+  /// Only in memory.
+  cleanup_fallback: Option<LocalMiss>,
   citation_form: CitationForm,
   app_settings: Vec<AppSetting>,
   /// Only in memory.
@@ -427,6 +439,35 @@ struct Inner {
   commands: Option<Sender<Command>>,
 }
 
+impl Inner {
+  /// Whether the note changed. A cleanup that began under another choice says
+  /// nothing about this one, which cleared the note when it was made.
+  fn note_cleanup(
+    &mut self,
+    place: CleanupPlace,
+    answered: Option<Side>,
+    computer: &End<LocalSkip>,
+  ) -> bool {
+    if self.cleanup_place != place {
+      return false;
+    }
+    let fallback = dictation_local_cleanup::fallback(place, answered, computer);
+    let changed = self.cleanup_fallback != fallback;
+    self.cleanup_fallback = fallback;
+    changed
+  }
+
+  fn local_cleanup(&self) -> dictation_local_cleanup::Settings {
+    dictation_local_cleanup::Settings {
+      running: self.commands.is_some(),
+      cleanup: self.cleanup,
+      apps: self.app_settings.clone(),
+      place: self.cleanup_place,
+      model_chosen: self.cleanup_preferences.model.is_some(),
+    }
+  }
+}
+
 pub struct DictationState(Mutex<Inner>);
 
 impl DictationState {
@@ -449,6 +490,11 @@ impl DictationState {
       &DevicePreference::in_app_data(CLEANUP_INSTRUCTIONS_PREFERENCE_FILE_NAME),
       &DevicePreference::in_app_data(CLEANUP_MODEL_PREFERENCE_FILE_NAME),
     );
+    let cleanup_place =
+      DevicePreference::in_app_data(CLEANUP_PLACE_PREFERENCE_FILE_NAME)
+        .read()
+        .and_then(|stored| CleanupPlace::parse(&stored))
+        .unwrap_or_default();
     let citation_form = CitationForm::parse(
       DevicePreference::in_app_data(CITATIONS_PREFERENCE_FILE_NAME)
         .read()
@@ -537,6 +583,8 @@ impl DictationState {
       cleanup_style,
       translate_to,
       cleanup_preferences,
+      cleanup_place,
+      cleanup_fallback: None,
       citation_form,
       app_settings,
       recent_apps: Vec::new(),
@@ -598,6 +646,9 @@ impl DictationState {
         .instruction_phrases
         .snapshot(VoiceCommand::Instruction, &speaker),
       cleanup_model: inner.cleanup_preferences.model.clone(),
+      cleanup_place: inner.cleanup_place,
+      cleanup_computer_miss: None,
+      cleanup_fallback: inner.cleanup_fallback,
       citation_form: inner.citation_form,
       sounds: inner.sounds,
       while_dictating: inner.while_dictating,
@@ -670,10 +721,39 @@ pub(crate) fn publish(app: &AppHandle) {
   }
 }
 
+/// What a change came to, and whether it moved a setting that a Claude Code
+/// waiting for the next dictation depends on.
+struct Changed<T> {
+  value: T,
+  local_cleanup: bool,
+}
+
+impl<T> Changed<T> {
+  fn by(inner: &mut Inner, apply: impl FnOnce(&mut Inner) -> T) -> Self {
+    let before = inner.local_cleanup();
+    let value = apply(inner);
+    Self {
+      value,
+      local_cleanup: inner.local_cleanup() != before,
+    }
+  }
+
+  /// The one place that ends the waiting Claude Code for a setting, so no
+  /// command that changes one has to.
+  fn announce(self, app: &AppHandle) -> T {
+    if self.local_cleanup {
+      dictation_local_cleanup::cool(app);
+    }
+    publish(app);
+    self.value
+  }
+}
+
 fn change<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> T {
-  let value = app.state::<DictationState>().update(apply);
-  publish(app);
-  value
+  app
+    .state::<DictationState>()
+    .update(|inner| Changed::by(inner, apply))
+    .announce(app)
 }
 
 /// A preference change: stored first, then applied and published.
@@ -683,13 +763,12 @@ fn change_preference<T>(
   value: &str,
   apply: impl FnOnce(&mut Inner) -> T,
 ) -> Result<T, String> {
-  let value = app.state::<DictationState>().store(
+  let changed = app.state::<DictationState>().store(
     &DevicePreference::in_app_data(file_name),
     value,
-    apply,
+    |inner| Changed::by(inner, apply),
   )?;
-  publish(app);
-  Ok(value)
+  Ok(changed.announce(app))
 }
 
 const fn stored_switch(enabled: bool) -> &'static str {
@@ -1046,6 +1125,29 @@ pub fn cleanup_preferences(app: &AppHandle) -> CleanupPreferences {
   app
     .state::<DictationState>()
     .update(|inner| inner.cleanup_preferences.clone())
+}
+
+/// What cleanup on this computer goes by, as it is set now.
+pub fn local_cleanup_settings(app: &AppHandle) -> dictation_local_cleanup::Settings {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.local_cleanup())
+}
+
+/// Keeps, for Settings, why the cloud wrote the last cleanup although the
+/// speaker chose this computer. `place` is the choice the cleanup began with.
+pub fn note_cleanup(
+  app: &AppHandle,
+  place: CleanupPlace,
+  answered: Option<Side>,
+  computer: &End<LocalSkip>,
+) {
+  let changed = app
+    .state::<DictationState>()
+    .update(|inner| inner.note_cleanup(place, answered, computer));
+  if changed {
+    publish(app);
+  }
 }
 
 /// The stored instructions and model, each held to the contract again: a
@@ -1711,6 +1813,7 @@ fn read_snapshot(app: &AppHandle, state: &DictationState) -> DictationSnapshot {
   if available {
     snapshot.custom_words = dictation_words::custom_words(app);
   }
+  snapshot.cleanup_computer_miss = dictation_local_cleanup::miss(app);
   snapshot
 }
 
@@ -1867,6 +1970,30 @@ pub fn dictation_set_cleanup_model(
     CLEANUP_MODEL_PREFERENCE_FILE_NAME,
     stored.as_deref().unwrap_or(""),
     |inner| inner.cleanup_preferences.model.clone_from(&stored),
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
+/// Where cleanup runs: automatic, this computer or the cloud.
+#[tauri::command]
+pub fn dictation_set_cleanup_place(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  place: String,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let chosen = CleanupPlace::parse(&place)
+    .ok_or_else(|| "cleanup cannot run there".to_string())?;
+  change_preference(
+    &app,
+    CLEANUP_PLACE_PREFERENCE_FILE_NAME,
+    chosen.stored(),
+    |inner| {
+      inner.cleanup_place = chosen;
+      inner.cleanup_fallback = None;
+    },
   )?;
   Ok(read_snapshot(&app, &state))
 }
@@ -2715,6 +2842,8 @@ mod tests {
       cleanup_style: CleanupStyle::Polished,
       translate_to: None,
       cleanup_preferences: CleanupPreferences::default(),
+      cleanup_place: CleanupPlace::default(),
+      cleanup_fallback: None,
       citation_form: CitationForm::Written,
       app_settings: Vec::new(),
       recent_apps: Vec::new(),
@@ -2937,6 +3066,57 @@ mod tests {
       None
     );
     std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn only_a_cleanup_that_began_under_the_choice_explains_its_fallback() {
+    let state = state(true);
+    let not_ready = End::Failed(LocalSkip::Missed(
+      dictation_local_cleanup::Missed::cold(LocalMiss::NotReady),
+    ));
+    state.update(|inner| {
+      inner.cleanup_place = CleanupPlace::Computer;
+      let cloud = Some(Side::Cloud);
+      assert!(!inner.note_cleanup(CleanupPlace::Automatic, cloud, &not_ready));
+      assert_eq!(inner.cleanup_fallback, None);
+      assert!(inner.note_cleanup(CleanupPlace::Computer, cloud, &not_ready));
+      assert_eq!(inner.cleanup_fallback, Some(LocalMiss::NotReady));
+    });
+  }
+
+  #[test]
+  fn every_setting_the_waiting_claude_code_depends_on_ends_it_when_it_changes() {
+    type Setting<'a> = (&'a str, &'a dyn Fn(&mut Inner));
+    let state = state(true);
+    let moves = |apply: &dyn Fn(&mut Inner)| {
+      state
+        .update(|inner| Changed::by(inner, apply))
+        .local_cleanup
+    };
+    let mail_off = dictation_app_settings::parse(Some(
+      r#"[{"target":{"type":"app","identifier":"com.apple.mail","name":"Mail"},"cleanup":"off","language":null}]"#,
+    ));
+    assert_eq!(mail_off.len(), 1);
+
+    let settings: [Setting<'_>; 5] = [
+      ("dictation runs", &|inner| {
+        inner.commands = Some(std::sync::mpsc::channel().0);
+      }),
+      ("cleanup", &|inner| inner.cleanup = false),
+      ("one app", &|inner| inner.app_settings.clone_from(&mail_off)),
+      ("place", &|inner| inner.cleanup_place = CleanupPlace::Cloud),
+      ("model", &|inner| {
+        inner.cleanup_preferences.model = Some("example-model".to_owned());
+      }),
+    ];
+    for (name, apply) in settings {
+      assert!(moves(apply), "{name}");
+      assert!(!moves(apply), "{name}, set to what it was");
+    }
+    assert!(!moves(&|inner| {
+      inner.sounds = false;
+      inner.phase = Phase::Recording;
+    }));
   }
 
   #[test]

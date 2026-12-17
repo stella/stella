@@ -118,6 +118,27 @@ export type DictationCleanupModelOutput = v.InferOutput<
   typeof dictationCleanupModelOutputSchema
 >;
 
+/**
+ * The same rules for a model that answers in plain text, with no structured
+ * output to hold it to the shape: the shape is asked for in words, and
+ * `parseDictationCleanupText` reads the answer.
+ */
+export const DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT = `${DICTATION_CLEANUP_SYSTEM_PROMPT}
+
+Answer with one JSON object and nothing else, without a code fence: {"segments":[{"type":"text","text":"…","bold":false}]}.`;
+
+/** The model's plain text as its output; `null` when it is anything else. */
+export const parseDictationCleanupText = (
+  text: string,
+): DictationCleanupModelOutput | null => {
+  const json = Result.try((): unknown => JSON.parse(text));
+  if (Result.isError(json)) {
+    return null;
+  }
+  const parsed = v.safeParse(dictationCleanupModelOutputSchema, json.value);
+  return parsed.success ? parsed.output : null;
+};
+
 /** The one user message: the transcript as a JSON value, never as prose
  *  that could read as part of the instructions. A request without a style
  *  or a language to translate into gets the prompt it got before either
