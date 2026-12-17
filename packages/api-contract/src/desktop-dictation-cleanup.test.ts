@@ -83,7 +83,7 @@ test("a longer dictation never gets less time, and the API always ends before it
     max: DESKTOP_DICTATION_CLEANUP_LIMITS.transcriptLength,
   });
   assertProperty(
-    "api-contract.dictation-cleanup: the time limit grows with the transcript and the API ends first",
+    "a longer dictation never gets less time, and the API always ends before its client",
     fc.property(length, length, (dictated, more) => {
       const transcript = "a".repeat(dictated);
       const limit = dictationCleanupTimeLimitMs(transcript);
