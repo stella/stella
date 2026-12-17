@@ -1,11 +1,18 @@
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
--- On a fresh database the library usage online phase has not built this key yet.
+-- Upgraded databases already have this online index. On a fresh database
+-- the table is empty and the FK needs the key before the online phase runs.
 -- stella-migration-safety: reviewed add-unique-constraint - writers: apps/api/src/handlers/skills/create.ts, apps/api/src/lib/agent-skills/default-skills.ts, apps/api/src/lib/skills/install.ts; the id primary key enforces uniqueness for all writers. Keep the shared index on rollback.
+-- squawk-ignore require-concurrent-index-creation
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_skills_id_org_uidx" ON "agent_skills" ("id","organization_id");--> statement-breakpoint
+-- The composite revision FK must protect the first citation insert, so the
+-- later online phase is too late. Only skill saves write this history. Bound
+-- lock acquisition to 1s and let the migration roll back if the build exceeds
+-- 5s. A deployment with a larger history can prebuild this key concurrently.
 -- stella-migration-safety: reviewed add-unique-constraint - writers: apps/api/drizzle/20260827080000_agent_skill_revisions/migration.sql; the revision trigger writes rows with primary key id, already unique across all skills. Drop the index after the citation FK on rollback.
-CREATE UNIQUE INDEX "agent_skill_revisions_org_skill_id_uidx" ON "agent_skill_revisions" ("organization_id","skill_id","id");--> statement-breakpoint
+-- squawk-ignore require-concurrent-index-creation
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_skill_revisions_org_skill_id_uidx" ON "agent_skill_revisions" ("organization_id","skill_id","id");--> statement-breakpoint
 CREATE TABLE "agent_skill_citations" (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  organization_id varchar(128) NOT NULL,
@@ -156,7 +163,7 @@ ALTER TABLE "signals"
 -- its skill. Recheck each distinct work after the new pins become visible.
 -- stella-migration-safety: reviewed security-definer - trigger-only, fixed search path and no public execute. Appends only public work identities from accepted citations.
 CREATE FUNCTION enqueue_skill_citation_works() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.legislation_work_changes (country,eli)
     SELECT DISTINCT country,eli FROM inserted_citations;
