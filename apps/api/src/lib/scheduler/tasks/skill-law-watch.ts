@@ -68,35 +68,41 @@ const provisionKey = (row: Citation) =>
 /** Queue ids are allocated before commit. A watermark could skip a late commit,
  * so only acknowledge the exact rows observed, with a cursor inside large works. */
 export const watchSkillLawChanges = async (db: SchedulerDb) => {
-  // audit: skip - acknowledging uncited public work notifications is queue bookkeeping.
-  const page = await db
-    .select({
-      work: changes,
-      cited: exists(
-        db
-          .select({ id: citations.id })
-          .from(citations)
-          .where(
-            and(
-              eq(citations.country, changes.country),
-              eq(citations.eli, changes.eli),
-            ),
-          ),
-      ).mapWith(Boolean),
-    })
-    .from(changes)
-    .orderBy(asc(changes.id))
-    .limit(WORK_PAGE);
-  const empty = page.filter((row) => !row.cited).map((row) => row.work.id);
-  if (empty.length) {
-    await db.delete(changes).where(inArray(changes.id, empty));
-  }
-  const work = page.find((row) => row.cited)?.work;
+  const { work, acknowledged } = await withAggregateTransaction(
+    db,
+    async (tx) => {
+      // audit: skip - acknowledging uncited public work notifications is queue bookkeeping.
+      const page = await tx
+        .select({
+          work: changes,
+          cited: exists(
+            tx
+              .select({ id: citations.id })
+              .from(citations)
+              .where(
+                and(
+                  eq(citations.country, changes.country),
+                  eq(citations.eli, changes.eli),
+                ),
+              ),
+          ).mapWith(Boolean),
+        })
+        .from(changes)
+        .orderBy(asc(changes.id))
+        .limit(WORK_PAGE);
+      const empty = page.filter((row) => !row.cited).map((row) => row.work.id);
+      if (empty.length) {
+        await tx.delete(changes).where(inArray(changes.id, empty));
+      }
+      const citedWork = page.find((row) => row.cited)?.work;
+      return { work: citedWork, acknowledged: empty.length };
+    },
+  );
   if (!work) {
-    return { acknowledged: empty.length, inserted: 0, deferred: 0 };
+    return { acknowledged, inserted: 0, deferred: 0 };
   }
   const result = await processSkillLawChange(db, work, legislationPublicReadDb);
-  return { ...result, acknowledged: empty.length + result.acknowledged };
+  return { ...result, acknowledged: acknowledged + result.acknowledged };
 };
 
 export const processSkillLawChange = async (

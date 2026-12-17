@@ -229,6 +229,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "legislation_amendments.observations",
   "legislation_sources.config",
   "legislation_sources.descriptor",
+  // The watch cursor stores only the public document id and its opening date.
+  "legislation_work_changes.skill_version",
   "mcp_connector_authorization_reviews.observed_endpoint_origins",
   "mcp_connector_authorization_reviews.approved_endpoint_origins",
   "mcp_connectors.oauth_confirmed_endpoint_origins",
