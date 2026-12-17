@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL } from "@stll/api-contract";
+
 import businessRegistriesLookup from "./lookup";
 
 describe("business registry lookup route", () => {
   const schema = businessRegistriesLookup.config.query;
 
-  test("reads the facility filter under its declared names", () => {
+  test("reads the facility filter under its declared names, at the declared detail", () => {
     expect(
       v.parse(schema, {
         registry: "eru",
@@ -19,6 +21,7 @@ describe("business registry lookup route", () => {
       q: "Example",
       facilityCity: "Brno",
       facilityMinElectricMw: 1.5,
+      detail: DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL,
     });
   });
 

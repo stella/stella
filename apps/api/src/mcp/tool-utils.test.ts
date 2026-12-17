@@ -616,14 +616,14 @@ describe("structuredErrorResult", () => {
     const result = structuredErrorResult({
       code: "validation_error",
       message: "bad arg",
-      issues: [{ path: "matter_id", message: "Required" }],
+      issues: [{ path: "matter_id", message: "Required", reason: "missing" }],
     });
 
     expect(JSON.parse(errorText(result))).toEqual({
       error: {
         code: "validation_error",
         message: "bad arg",
-        issues: [{ path: "matter_id", message: "Required" }],
+        issues: [{ path: "matter_id", message: "Required", reason: "missing" }],
       },
     });
   });
@@ -715,7 +715,7 @@ describe("validationErrorResult", () => {
     expect(payload.error.code).toBe("validation_error");
     expect(payload.error.message).toBe(parsed.issues.at(0)?.message);
     expect(payload.error.issues).toEqual([
-      { path: "name", message: expect.any(String) },
+      { path: "name", message: expect.any(String), reason: "missing" },
     ]);
   });
 });

@@ -17,6 +17,7 @@ import {
   MAX_DESKTOP_DICTATION_TRANSCRIPT_LENGTH,
 } from "@stll/api-contract/desktop-dictation-transcription";
 import type { DesktopFeatureId } from "@stll/api-contract/desktop-feature-access";
+import { typedDictationText } from "@stll/api-contract/dictation-cleanup-model";
 import {
   MAX_TRANSCRIPTION_MULTIPART_BYTES,
   MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
@@ -27,7 +28,6 @@ import { classifyFailure } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { typedDictationText } from "@/api/handlers/dictation/cleanup-model";
 import { VOCABULARY_STATUS } from "@/api/handlers/dictation/provider";
 import { desktopDictationBodySchema } from "@/api/handlers/dictation/schema";
 import {

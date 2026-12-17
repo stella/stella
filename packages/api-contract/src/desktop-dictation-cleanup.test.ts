@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 import * as v from "valibot";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
   countDictationCodePoints,
@@ -9,6 +12,7 @@ import {
   DESKTOP_DICTATION_CLEANUP_PATH,
   DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY,
   DESKTOP_DICTATION_CLEANUP_STYLES,
+  DESKTOP_DICTATION_CLEANUP_TIME_LIMIT,
   DESKTOP_DICTATION_RECORDING_CLEANUP_LIMITS,
   DESKTOP_DICTATION_RECORDING_CLEANUP_PATH,
   DESKTOP_DICTATION_TRANSLATION_LANGUAGES,
@@ -18,7 +22,9 @@ import {
   desktopDictationRecordingCleanupRequestSchema,
   desktopDictationRecordingCleanupResponseSchema,
   DICTATION_RECORDING_CLEANUP_PATH,
+  dictationCleanupApiDeadlineMs,
   dictationCleanupMinAnswerTextPercent,
+  dictationCleanupTimeLimitMs,
 } from "./desktop-dictation-cleanup";
 import fixture from "./desktop-dictation-cleanup.fixture.json";
 import contract from "./desktop-dictation-cleanup.json";
@@ -44,6 +50,7 @@ test("the native contract file matches the typed cleanup contract", () => {
     maxModels: DESKTOP_DICTATION_CLEANUP_LIMITS.models,
     maxModelDisplayNameLength:
       DESKTOP_DICTATION_CLEANUP_LIMITS.modelDisplayNameLength,
+    timeLimit: DESKTOP_DICTATION_CLEANUP_TIME_LIMIT,
     appKinds: [...DESKTOP_DICTATION_APP_KINDS],
     styles: [...DESKTOP_DICTATION_CLEANUP_STYLES],
     translationLanguages: [...DESKTOP_DICTATION_TRANSLATION_LANGUAGES],
@@ -68,6 +75,36 @@ test("the native contract file matches the typed cleanup contract", () => {
   expect(
     DESKTOP_DICTATION_RECORDING_CLEANUP_PATH.replace("/desktop/", "/"),
   ).toBe(DICTATION_RECORDING_CLEANUP_PATH);
+});
+
+test("a longer dictation never gets less time, and the API always ends before its client", () => {
+  const { baseMs, maxMs } = DESKTOP_DICTATION_CLEANUP_TIME_LIMIT;
+  const length = fc.nat({
+    max: DESKTOP_DICTATION_CLEANUP_LIMITS.transcriptLength,
+  });
+  assertProperty(
+    "a longer dictation never gets less time, and the API always ends before its client",
+    fc.property(length, length, (dictated, more) => {
+      const transcript = "a".repeat(dictated);
+      const limit = dictationCleanupTimeLimitMs(transcript);
+      expect(
+        dictationCleanupTimeLimitMs(transcript + "a".repeat(more)),
+      ).toBeGreaterThanOrEqual(limit);
+      expect(limit).toBeGreaterThanOrEqual(baseMs);
+      expect(limit).toBeLessThanOrEqual(maxMs);
+      const deadline = dictationCleanupApiDeadlineMs(transcript);
+      expect(deadline).toBeLessThan(limit);
+      expect(deadline).toBeGreaterThan(0);
+      expect(Number.isInteger(deadline)).toBe(true);
+    }),
+  );
+});
+
+test("the time limit counts characters up to its cap", () => {
+  // `dictation_cleanup.rs` asserts the same values.
+  expect(dictationCleanupTimeLimitMs("")).toBe(8000);
+  expect(dictationCleanupTimeLimitMs("š😀".repeat(50))).toBe(9000);
+  expect(dictationCleanupTimeLimitMs("a".repeat(5000))).toBe(20_000);
 });
 
 test("formatting commands and correction markers are distinct phrases", () => {

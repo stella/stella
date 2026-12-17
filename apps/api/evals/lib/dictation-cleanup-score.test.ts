@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import type { DictationCleanupModelOutput } from "../../src/handlers/dictation/cleanup-model";
+import type { DictationCleanupModelOutput } from "@stll/api-contract/dictation-cleanup-model";
+
 import { dictationCleanupCases } from "./dictation-cleanup-cases";
 import {
   renderDictationSegments,

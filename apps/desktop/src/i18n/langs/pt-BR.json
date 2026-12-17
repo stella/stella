@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automático",
       "automaticDescription": "Usa o modelo rápido da sua organização.",
-      "chosenDescription": "Se este modelo levar mais do que alguns segundos, o texto é digitado sem revisão.",
+      "chosenDescription": "Se este modelo demorar demais, o texto é digitado sem revisão.",
       "title": "Modelo de IA",
       "withdrawn": "O modelo escolhido não está mais disponível, então a revisão usa o Automático."
     },

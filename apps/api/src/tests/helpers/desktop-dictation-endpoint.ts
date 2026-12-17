@@ -75,6 +75,9 @@ type RecordedModelCall = {
   modelId: string | undefined;
   deadlineMs: number | undefined;
   outputTokenBudget: number | undefined;
+  reasoningEffortDefault: Parameters<
+    typeof generateTanStackObjectForTask
+  >[0]["reasoningEffortDefault"];
 };
 
 /** A model that records each call and answers with `answer()`. */
@@ -91,6 +94,7 @@ const recordingModel = (answer: () => unknown) => {
         modelId: options.modelId,
         deadlineMs: options.deadlineMs,
         outputTokenBudget: options.outputTokenBudget,
+        reasoningEffortDefault: options.reasoningEffortDefault,
       });
       return await Promise.resolve(answer());
     },

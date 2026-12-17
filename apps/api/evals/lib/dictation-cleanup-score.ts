@@ -2,11 +2,11 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import type { DesktopDictationSegment } from "@stll/api-contract/desktop-dictation-cleanup";
-
 import {
   acceptDictationCleanup,
   dictationCleanupModelOutputSchema,
-} from "../../src/handlers/dictation/cleanup-model";
+} from "@stll/api-contract/dictation-cleanup-model";
+
 import { dictationCleanupCases } from "./dictation-cleanup-cases";
 
 export const dictationCleanupLocalResultSchema = v.object({

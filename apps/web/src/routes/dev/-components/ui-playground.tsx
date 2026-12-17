@@ -343,6 +343,9 @@ const showUpdatingToast = () => {
   }, 900);
 };
 
+const OTP_FIRST_GROUP = [0, 1, 2] as const;
+const OTP_SECOND_GROUP = [3, 4, 5] as const;
+
 export function UiPlayground() {
   const t = useTranslations();
   const colorPickerText = useColorPickerText();
@@ -718,17 +721,21 @@ export function UiPlayground() {
                   </ComboboxPopup>
                 </Combobox>
 
-                <InputOTP maxLength={6} onChange={setOtpValue} value={otpValue}>
+                <InputOTP
+                  maxLength={OTP_FIRST_GROUP.length + OTP_SECOND_GROUP.length}
+                  onChange={setOtpValue}
+                  value={otpValue}
+                >
                   <InputOTPGroup>
-                    <InputOTPSlot index={0} />
-                    <InputOTPSlot index={1} />
-                    <InputOTPSlot index={2} />
+                    {OTP_FIRST_GROUP.map((index) => (
+                      <InputOTPSlot key={index} index={index} />
+                    ))}
                   </InputOTPGroup>
                   <InputOTPSeparator />
                   <InputOTPGroup>
-                    <InputOTPSlot index={3} />
-                    <InputOTPSlot index={4} />
-                    <InputOTPSlot index={5} />
+                    {OTP_SECOND_GROUP.map((index) => (
+                      <InputOTPSlot key={index} index={index} />
+                    ))}
                   </InputOTPGroup>
                 </InputOTP>
 

@@ -206,6 +206,7 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { counterpartyNoteInput } from "@/components/inspector/inspector-text-input.logic";
 import { filterPlaybooksByName } from "@/components/inspector/playbook-facet.logic";
 import {
   buildReviewResultItems,
@@ -4776,7 +4777,7 @@ const CounterpartyNotePopover = ({
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const trimmed = note.trim();
+  const trimmed = counterpartyNoteInput.read(note);
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
@@ -4803,7 +4804,7 @@ const CounterpartyNotePopover = ({
             // wait would be cleared below by a submission that never carried
             // it, which is the loss this whole path exists to prevent.
             disabled={submitting}
-            maxLength={2000}
+            maxLength={counterpartyNoteInput.maxLength}
             onChange={(event) => setNote(event.target.value)}
             placeholder={t("inspector.review.addNotePlaceholder")}
             value={note}

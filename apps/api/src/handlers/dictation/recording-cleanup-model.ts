@@ -8,11 +8,10 @@ import {
   type DesktopDictationRecordingCleanupResponse,
   desktopDictationRecordingCleanupResponseSchema,
 } from "@stll/api-contract/desktop-dictation-cleanup";
-
 import {
   CUSTOM_INSTRUCTIONS_RULE,
   dictationContentLength,
-} from "./cleanup-model";
+} from "@stll/api-contract/dictation-cleanup-model";
 
 /**
  * The model half of recording cleanup: one part of a recording's transcript

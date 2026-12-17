@@ -12,7 +12,11 @@
 import { Result } from "better-result";
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 const LOCALE_EXPECTED = "a BCP-47 language tag";
 const LOCALE_HINT =
@@ -40,11 +44,21 @@ export const isPlausibleLocale = (value: string): boolean =>
 /** Read a locale an agent spelled its own way, canonically. */
 export const normalizeLocale = (input: unknown): Normalized<string> => {
   if (typeof input !== "string") {
-    return askForFix({ input, expected: LOCALE_EXPECTED, hint: LOCALE_HINT });
+    return askForFix({
+      input,
+      expected: LOCALE_EXPECTED,
+      hint: LOCALE_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
+    });
   }
   const canonical = canonicalize(input.trim().replaceAll("_", "-"));
   if (canonical === null) {
-    return askForFix({ input, expected: LOCALE_EXPECTED, hint: LOCALE_HINT });
+    return askForFix({
+      input,
+      expected: LOCALE_EXPECTED,
+      hint: LOCALE_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
   return readValueAs(input, canonical);
 };

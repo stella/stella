@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { destinationPortSchema } from "@stll/api-contract/destination-port";
 import { publicSiteUrl } from "@stll/api-contract/public-site";
 
 const featureFlagSchema = v.optional(
@@ -33,17 +34,7 @@ export const envWebClientSchema = {
     "http://localhost:3000",
   ),
   VITE_COLLAB_URL: v.optional(v.pipe(v.string(), v.url())),
-  VITE_DESKTOP_BRIDGE_PORT: v.optional(
-    v.pipe(
-      v.string(),
-      v.digits(),
-      v.toNumber(),
-      v.integer(),
-      v.minValue(1),
-      v.maxValue(65_535),
-    ),
-    "45901",
-  ),
+  VITE_DESKTOP_BRIDGE_PORT: v.optional(destinationPortSchema, "45901"),
   VITE_DOCUMENTS_BUCKET: v.string(),
   VITE_DOCUMENTS_ENDPOINT: v.pipe(v.string(), v.url()),
   VITE_AUTH_GOOGLE: v.optional(v.pipe(v.string(), v.parseBoolean()), "false"),

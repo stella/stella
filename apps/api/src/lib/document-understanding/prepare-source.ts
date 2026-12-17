@@ -1,17 +1,15 @@
-import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { documentProcessingRuns, organizationSettings } from "@/api/db/schema";
 import type { RootDatabase } from "@/api/db/types";
-import { getContentEncryptionMasterKey } from "@/api/env-content-encryption";
-import { encryptContent } from "@/api/lib/content-encryption";
 import { readCurrentDocumentSource } from "@/api/lib/document-processing-queue";
 import {
   isCurrentNativeExtractionSource,
   isCurrentOcrSource,
 } from "@/api/lib/document-processing-queue-policy";
+import { assignedCipher } from "@/api/lib/document-understanding/assignment-cipher";
 import { createFileKey } from "@/api/lib/file-key";
 import { presignAssignedSource } from "@/api/lib/s3-presign";
 import { pickExtractionSource } from "@/api/lib/search/process-extraction";
@@ -19,9 +17,6 @@ import { pickExtractionSource } from "@/api/lib/search/process-extraction";
 // Only the trusted dispatcher signs. A stale selection can never populate
 // the input of a replacement lease.
 export const prepareAssignedSource = async (database: RootDatabase) => {
-  if (!getContentEncryptionMasterKey()) {
-    panic("Missing document encryption key");
-  }
   const jobs = documentProcessingRuns;
   const next = (
     await database
@@ -79,8 +74,11 @@ export const prepareAssignedSource = async (database: RootDatabase) => {
     organizationId,
     workspaceId,
   });
-  const { ciphertext, iv } = await encryptContent(
-    organizationId,
+  const { ciphertext, iv } = await assignedCipher(
+    run,
+    generation,
+    "source",
+  ).encrypt(
     JSON.stringify({ ...input, generation, runId: run.id, kind: run.kind }),
   );
   // audit: skip - temporary encrypted input removed with its background lease

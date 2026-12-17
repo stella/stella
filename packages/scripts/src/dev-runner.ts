@@ -1377,7 +1377,16 @@ export const ensureWorktreeEnvLinks = ({
       continue;
     }
 
+    const examplePath = path.resolve(currentRoot, spec.example);
     if (targetExists) {
+      // A previous startup may have copied the example before stopping.
+      if (
+        lstatSync(targetPath).isFile() &&
+        existsSync(examplePath) &&
+        readFileSync(targetPath).equals(readFileSync(examplePath))
+      ) {
+        continue;
+      }
       return Result.err(
         new WorktreeEnvLinkError({
           message: `Refusing to replace environment file ${targetPath}: source ${mainEnvPath} is missing.`,
@@ -1385,7 +1394,6 @@ export const ensureWorktreeEnvLinks = ({
       );
     }
 
-    const examplePath = path.resolve(currentRoot, spec.example);
     if (!existsSync(examplePath)) {
       continue;
     }

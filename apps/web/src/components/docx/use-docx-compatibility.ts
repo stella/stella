@@ -40,9 +40,9 @@ export const useDocxCompatibility = ({
     },
   );
 
-  const resetCompatibility = () => {
+  const resetCompatibility = useLatestCallback(() => {
     setCompatibilityState({ targetKey: editTargetKey, value: null });
-  };
+  });
 
   return { compatibility, handleCompatibilityChange, resetCompatibility };
 };
