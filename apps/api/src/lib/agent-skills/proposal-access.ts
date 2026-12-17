@@ -21,10 +21,19 @@ type LoadWritableProposalOptions = {
   memberRole: AuthorizedMemberRole;
 };
 
+/** The one answer for a proposal, or its skill, the caller cannot reach. */
+export const proposalNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+    message: "Proposal not found",
+  });
+
 /**
  * The proposal its author or a manager of the skill may change, locked for
- * the write: 404 when the skill or the proposal is not visible, 403 when the
- * caller is neither.
+ * the write: `SKILL_PROPOSAL_NOT_FOUND_CODE` when the skill or the proposal is
+ * not visible, 403 when the caller is neither. The lock reads only what a
+ * deletion needs: the id, the status it audits, the author it authorizes.
  */
 export const loadWritableProposal = async (
   tx: Transaction,
@@ -37,15 +46,14 @@ export const loadWritableProposal = async (
   }: LoadWritableProposalOptions,
 ) => {
   const loaded = await loadVisibleSkill(tx, { skillId, organizationId });
+  // Its only refusal: a skill the caller cannot see hides its proposals too.
   if (loaded.isErr()) {
-    return Result.err(loaded.error);
+    return Result.err(proposalNotFound());
   }
 
   const rows = await tx
     .select({
       id: agentSkillProposals.id,
-      body: agentSkillProposals.body,
-      summary: agentSkillProposals.summary,
       status: agentSkillProposals.status,
       authorId: agentSkillProposals.authorId,
     })
@@ -65,13 +73,7 @@ export const loadWritableProposal = async (
 
   const proposal = rows.at(0);
   if (!proposal) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        code: SKILL_PROPOSAL_NOT_FOUND_CODE,
-        message: "Proposal not found",
-      }),
-    );
+    return Result.err(proposalNotFound());
   }
   if (
     proposal.authorId !== userId &&

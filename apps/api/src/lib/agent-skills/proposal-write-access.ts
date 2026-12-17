@@ -1,8 +1,6 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import type { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
-
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
@@ -10,6 +8,7 @@ import {
   canManageSkill,
   loadVisibleSkill,
 } from "@/api/lib/agent-skills/access";
+import { proposalNotFound } from "@/api/lib/agent-skills/proposal-access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -21,7 +20,6 @@ export const authorizeProposalWrite = async ({
   organizationId,
   memberRole,
   userId,
-  notFoundCode,
 }: {
   safeDb: SafeDb;
   params: {
@@ -31,15 +29,15 @@ export const authorizeProposalWrite = async ({
   organizationId: SafeId<"organization">;
   memberRole: AuthorizedMemberRole;
   userId: SafeId<"user">;
-  notFoundCode: "not_found" | typeof SKILL_PROPOSAL_NOT_FOUND_CODE;
 }) =>
   await resultTx(safeDb, async (tx) => {
     const visible = await loadVisibleSkill(tx, {
       skillId: params.skillId,
       organizationId,
     });
+    // Its only refusal: a skill the caller cannot see hides its proposals too.
     if (visible.isErr()) {
-      return Result.err(visible.error);
+      return Result.err(proposalNotFound());
     }
     if (
       !canManageSkill({
@@ -61,13 +59,7 @@ export const authorizeProposalWrite = async ({
         )
         .limit(1);
       if (!proposal) {
-        return Result.err(
-          new HandlerError({
-            status: 404,
-            code: notFoundCode,
-            message: "Proposal not found",
-          }),
-        );
+        return Result.err(proposalNotFound());
       }
       if (proposal.authorId !== userId) {
         return Result.err(

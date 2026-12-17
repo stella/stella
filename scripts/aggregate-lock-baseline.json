@@ -1502,9 +1502,9 @@
   },
   {
     "file": "apps/api/src/lib/agent-skills/proposal-access.ts",
-    "fingerprint": "83e24e71629f4de9d859350b25a60fa3a5139992c3831789bd22c006d5312c00",
+    "fingerprint": "8cabb66c5a76f8a0264617e40a95d2f38abf8163f25660bb44cd19472b4be828",
     "count": 1,
-    "reason": "Proposal delete takes the proposal row lock through loadWritableProposal, after the same skill read as before; the acquisition moved from the handler unchanged."
+    "reason": "Proposal delete takes the proposal row lock through loadWritableProposal, after the same skill read as before; the lock reads only the id, status and author."
   },
   {
     "file": "apps/api/src/lib/anonymization-write-cap.ts",
