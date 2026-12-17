@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { desc, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
@@ -11,6 +11,7 @@ import {
 import { DEFERRED_DOCUMENT_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
+import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { CITATION_DIGEST_TOP_CITING } from "@/api/handlers/case-law/decisions/citation-digest";
@@ -30,6 +31,7 @@ import { listDecisionsPageQuery } from "@/api/handlers/case-law/decisions/list";
 import {
   absorbedCitationCountSql,
   decisionIdsByIdentityQuery,
+  provisionDecisionWalkQuery,
   servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
@@ -305,6 +307,27 @@ const DECISION_LIST_LANGUAGE_PLAN_IDS = {
 
 /** A minority language of the seed: the selective case a probe would sort. */
 const sampleListLanguage = "en";
+/** Rows of the rank index the sample walk may examine. */
+const AUTHORITY_WALK_PLAN_BUDGET = 100;
+/** A court the seed gives decisions of the sample country. */
+const sampleListCourt = "Query Plan Court 3";
+
+/** The newest dated page of the browse list, with one more filter chosen. */
+const flagListPage = (
+  tx: Transaction,
+  filter: Pick<
+    Parameters<typeof listDecisionsPageQuery>[0]["query"],
+    "court" | "decisionType" | "language"
+  >,
+) =>
+  listDecisionsPageQuery({
+    band: "dated",
+    position: undefined,
+    take: LIMITS.caseLawSearchPageSizeDefault + 1,
+    query: { country: sampleCountry, ...filter },
+    sort: "newest",
+    tx,
+  });
 
 /** Curated production builders with a committed access path for each scan. */
 export const QUERY_PLAN_REGISTRY = [
@@ -1640,6 +1663,83 @@ export const QUERY_PLAN_REGISTRY = [
         "Scheduler-only count of one source's arrivals in one window, read as one range of the index; heap visits are only for pages not yet all-visible.",
     },
     contract: planContracts["case-law.published-flag.source-arrivals"],
+  },
+  {
+    id: "case-law.published-flag.decisions-list",
+    class: "page",
+    role: "root",
+    build: (tx) => onPublishedFlag(flagListPage(tx, {})),
+    seed: "case-law",
+    contract: planContracts["case-law.published-flag.decisions-list"],
+  },
+  {
+    id: "case-law.published-flag.decisions-list-court",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(flagListPage(tx, { court: sampleListCourt })),
+    seed: "case-law",
+    // The seed's court holds fewer rows than a page, so its own costs read
+    // them all and sort.
+    planMode: "covering-index",
+    contract: planContracts["case-law.published-flag.decisions-list-court"],
+  },
+  {
+    id: "case-law.published-flag.decisions-list-language",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(flagListPage(tx, { language: sampleListLanguage })),
+    seed: "case-law",
+    contract: planContracts["case-law.published-flag.decisions-list-language"],
+  },
+  {
+    // A stated type is one folded key, so the walk is one range of the index.
+    id: "case-law.published-flag.decisions-list-decision-type",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(flagListPage(tx, { decisionType: "Stated type" })),
+    seed: "case-law",
+    // The planner takes no statistics of the folded type from a partial
+    // index, so it expects a few rows of the seed whatever types it holds,
+    // and its own costs read them all and sort.
+    planMode: "covering-index",
+    contract:
+      planContracts["case-law.published-flag.decisions-list-decision-type"],
+  },
+  {
+    id: "case-law.published-flag.provision-authority-walk",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      onPublishedFlag(
+        provisionDecisionWalkQuery(tx, {
+          body: {
+            country: sampleCountry,
+            provision: {
+              work: QUERY_PLAN_SAMPLE.caseLaw.provisionWork,
+              anchor: QUERY_PLAN_SAMPLE.caseLaw.provisionAnchor,
+            },
+          },
+          generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+          after: undefined,
+          rank: {
+            key: publishedCaseLawDecisions.citationAuthority,
+            direction: desc,
+          },
+          budget: AUTHORITY_WALK_PLAN_BUDGET,
+          stopAfter: LIMITS.caseLawSearchPageSizeDefault + 1,
+        }),
+      ),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "heapFetchBudget",
+      rows: AUTHORITY_WALK_PLAN_BUDGET,
+      reason:
+        "One probe by id, and at most one of its citing links, per examined row of a budgeted walk; heap visits are only for pages not yet all-visible.",
+    },
+    contract: planContracts["case-law.published-flag.provision-authority-walk"],
   },
 ] as const satisfies readonly QueryPlanEntry[];
 

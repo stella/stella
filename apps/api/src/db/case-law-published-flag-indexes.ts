@@ -1,4 +1,5 @@
 import { caseNumberMatchKeyDdl } from "@/api/lib/case-law/case-number-match-key";
+import { DECISION_SOURCE_REDISTRIBUTION } from "@/api/lib/case-law/redistribution-sql";
 
 /**
  * The public reads' indexes, partial on the typed `published` column. Each
@@ -8,10 +9,13 @@ import { caseNumberMatchKeyDdl } from "@/api/lib/case-law/case-number-match-key"
  * when the published view selects on `published`; the `published-flag` query
  * plan contracts plan them that way.
  */
-const INTRODUCED_BY = "20261217075518_case_law_published_flag_indexes";
+const READS_INTRODUCED_BY = "20261217075518_case_law_published_flag_indexes";
+const WALKS_INTRODUCED_BY =
+  "20261217102319_case_law_published_flag_walk_indexes";
 
 type PublishedFlagIndex = {
   name: string;
+  introducedBy: string;
   /** Key columns and expressions, as the build states them. */
   keys: string;
   /** The same keys, as PostgreSQL prints them. */
@@ -20,19 +24,28 @@ type PublishedFlagIndex = {
   condition?: { build: string; definition: string };
 };
 
-const publishedFlagIndex = <const TName extends string>({
+const publishedFlagIndexOf = <const TName extends string>({
   name,
+  introducedBy,
   keys,
   definitionKeys,
   condition,
 }: PublishedFlagIndex & { name: TName }) => ({
   createSql: `CREATE INDEX CONCURRENTLY "${name}" ON public."case_law_decisions" USING btree (${keys}) WHERE ${condition === undefined ? "" : `${condition.build} AND `}"published"`,
   definitionBody: `ON public.case_law_decisions USING btree (${definitionKeys}) WHERE ${condition === undefined ? "published" : `((${condition.definition}) AND published)`}`,
-  introducedBy: INTRODUCED_BY,
+  introducedBy,
   isUnique: false,
   name,
   tableName: "case_law_decisions",
 });
+
+const publishedFlagIndex = <const TName extends string>(
+  index: Omit<PublishedFlagIndex, "introducedBy"> & { name: TName },
+) => publishedFlagIndexOf({ ...index, introducedBy: READS_INTRODUCED_BY });
+
+const publishedFlagWalkIndex = <const TName extends string>(
+  index: Omit<PublishedFlagIndex, "introducedBy"> & { name: TName },
+) => publishedFlagIndexOf({ ...index, introducedBy: WALKS_INTRODUCED_BY });
 
 const DATE_KEY = `coalesce("decision_date", '-infinity'::date)`;
 const DATE_KEY_DEFINITION = "COALESCE(decision_date, '-infinity'::date)";
@@ -89,5 +102,49 @@ export const CASE_LAW_PUBLISHED_FLAG_INDEXES = {
     name: "case_law_decisions_source_arrivals_published_flag_idx",
     keys: `"source_id", "created_at"`,
     definitionKeys: "source_id, created_at",
+  }),
+} as const;
+
+/** The listing's own condition beside `published`: see `listedCaseLawDecisionFor`. */
+const LISTED = {
+  build: `"source_redistribution" = '${DECISION_SOURCE_REDISTRIBUTION.allowed}'`,
+  definition: `(source_redistribution)::text = '${DECISION_SOURCE_REDISTRIBUTION.allowed}'::text`,
+};
+
+/** The public walks' indexes: each read takes a page in the index's own order. */
+export const CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES = {
+  /** The browse list of one country. */
+  listedDate: publishedFlagWalkIndex({
+    name: "case_law_decisions_country_date_listed_flag_idx",
+    keys: `"country", ${DATE_KEY}, "id"`,
+    definitionKeys: `country, ${DATE_KEY_DEFINITION}, id`,
+    condition: LISTED,
+  }),
+  /** The browse list with a court chosen. */
+  listedCourtDate: publishedFlagWalkIndex({
+    name: "case_law_decisions_country_court_date_listed_flag_idx",
+    keys: `"country", "court", ${DATE_KEY}, "id"`,
+    definitionKeys: `country, court, ${DATE_KEY_DEFINITION}, id`,
+    condition: LISTED,
+  }),
+  /** The browse list with a language chosen. */
+  listedLanguageDate: publishedFlagWalkIndex({
+    name: "case_law_decisions_country_language_date_listed_flag_idx",
+    keys: `"country", "language", ${DATE_KEY}, "id"`,
+    definitionKeys: `country, language, ${DATE_KEY_DEFINITION}, id`,
+    condition: LISTED,
+  }),
+  /** The browse list with a decision type chosen: one range per folded type. */
+  listedDecisionTypeDate: publishedFlagWalkIndex({
+    name: "case_law_decisions_country_decision_type_date_listed_flag_idx",
+    keys: `"country", lower("decision_type"), ${DATE_KEY}, "id"`,
+    definitionKeys: `country, lower((decision_type)::text), ${DATE_KEY_DEFINITION}, id`,
+    condition: LISTED,
+  }),
+  /** The decisions citing a widely cited provision, most cited first. */
+  countryAuthority: publishedFlagWalkIndex({
+    name: "case_law_decisions_country_authority_published_flag_idx",
+    keys: `"country", "citation_authority" DESC, "id" DESC`,
+    definitionKeys: "country, citation_authority DESC, id DESC",
   }),
 } as const;

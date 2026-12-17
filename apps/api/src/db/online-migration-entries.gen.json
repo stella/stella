@@ -699,12 +699,6 @@
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
       },
       {
-        "name": "case_law_decisions_source_filing_date_coverage_idx",
-        "tableName": "case_law_decisions",
-        "isUnique": false,
-        "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND COALESCE((EXTRACT(year FROM decision_date) >= (((decision_docket_filing_year((case_number)::text, (country)::text) ->> 'year'::text))::integer)::numeric), true))"
-      },
-      {
         "name": "case_law_decisions_source_court_coverage_idx",
         "tableName": "case_law_decisions",
         "isUnique": false,
@@ -958,6 +952,43 @@
         "tableName": "case_law_decisions",
         "isUnique": false,
         "definitionBody": "ON public.case_law_decisions USING btree (country, language, source_id) WHERE published"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-published-flag-walk-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_court_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, court, COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_decision_type_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, lower((decision_type)::text), COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_language_date_listed_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language, COALESCE(decision_date, '-infinity'::date), id) WHERE (((source_redistribution)::text = 'allowed'::text) AND published)"
+      },
+      {
+        "name": "case_law_decisions_country_authority_published_flag_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, citation_authority DESC, id DESC) WHERE published"
       }
     ]
   },
@@ -3427,6 +3458,11 @@
   },
   {
     "id": "replacements-case-law-decisions-source-case-lang-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-filing-date-coverage-index",
     "lifecycle": "pending",
     "type": "replacements"
   },

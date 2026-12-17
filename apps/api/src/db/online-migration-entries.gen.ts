@@ -120,6 +120,7 @@ export { default as indexes_case_law_decisions_listed_date_idx } from "./online-
 export { default as indexes_case_law_decisions_live_legacy_raw_unpacked_idx } from "./online-migration-entries/indexes-case-law-decisions-live-legacy-raw-unpacked-idx";
 export { default as indexes_case_law_decisions_provision_scope_cursor_idx } from "./online-migration-entries/indexes-case-law-decisions-provision-scope-cursor-idx";
 export { default as indexes_case_law_decisions_published_flag_idx } from "./online-migration-entries/indexes-case-law-decisions-published-flag-idx";
+export { default as indexes_case_law_decisions_published_flag_walk_idx } from "./online-migration-entries/indexes-case-law-decisions-published-flag-walk-idx";
 export { default as indexes_case_law_decisions_republished_ruling_idx } from "./online-migration-entries/indexes-case-law-decisions-republished-ruling-idx";
 export { default as indexes_case_law_decisions_search_candidate_published_idx } from "./online-migration-entries/indexes-case-law-decisions-search-candidate-published-idx";
 export { default as indexes_case_law_decisions_shared_rule_epoch_idx } from "./online-migration-entries/indexes-case-law-decisions-shared-rule-epoch-idx";
@@ -371,6 +372,7 @@ export { default as replacements_case_law_decisions_search_candidate_idx } from 
 export { default as replacements_case_law_decisions_sitemap_shard_idx } from "./online-migration-entries/replacements-case-law-decisions-sitemap-shard-idx";
 export { default as replacements_case_law_decisions_source_arrivals_idx } from "./online-migration-entries/replacements-case-law-decisions-source-arrivals-idx";
 export { default as replacements_case_law_decisions_source_case_lang_idx } from "./online-migration-entries/replacements-case-law-decisions-source-case-lang-idx";
+export { default as replacements_case_law_filing_date_coverage_index } from "./online-migration-entries/replacements-case-law-filing-date-coverage-index";
 export { default as replacements_case_law_provision_citations_eli_anchor_idx } from "./online-migration-entries/replacements-case-law-provision-citations-eli-anchor-idx";
 export { default as replacements_case_law_provision_citations_eli_idx } from "./online-migration-entries/replacements-case-law-provision-citations-eli-idx";
 export { default as replacements_case_law_provision_citations_eli_subtree_idx } from "./online-migration-entries/replacements-case-law-provision-citations-eli-subtree-idx";

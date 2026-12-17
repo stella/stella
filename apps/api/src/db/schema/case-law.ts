@@ -59,7 +59,10 @@ import {
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
   storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
-import { CASE_LAW_PUBLISHED_FLAG_INDEXES } from "@/api/db/case-law-published-flag-indexes";
+import {
+  CASE_LAW_PUBLISHED_FLAG_INDEXES,
+  CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES,
+} from "@/api/db/case-law-published-flag-indexes";
 import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
@@ -172,7 +175,6 @@ import {
 import type { ConstantMap } from "@/api/lib/constant-map";
 import {
   CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT,
-  decisionDateNotBeforeFilingYearSql,
   decisionDateWithinBoundsSql,
 } from "@/api/lib/decision-date-bounds-sql";
 import {
@@ -892,7 +894,7 @@ const sitemapPublishedIndexes = (
 ];
 
 const publishedCoverageIndexes = (
-  t: PublishedCourtDateColumns & { sourceId: PgColumn; caseNumber: PgColumn },
+  t: PublishedCourtDateColumns & { sourceId: PgColumn },
 ) => [
   // A source without facet rows still needs exact court counts; cover its
   // published population so that fallback never needs a full-corpus scan.
@@ -900,20 +902,6 @@ const publishedCoverageIndexes = (
     .index("case_law_decisions_source_court_coverage_idx")
     .on(t.sourceId, t.court)
     .where(publishedCaseLawDecisionFor(t)),
-  // No read uses it any more: the coverage page takes its year bounds from
-  // the stored population counts. Declared until the migration that drops it.
-  p
-    .index("case_law_decisions_source_filing_date_coverage_idx")
-    .on(t.sourceId, t.decisionDate, t.id)
-    .where(
-      sql`${publishedCaseLawDecisionFor(t)} AND ${decisionDateNotBeforeFilingYearSql(
-        {
-          date: t.decisionDate,
-          country: t.country,
-          caseNumber: t.caseNumber,
-        },
-      )}`,
-    ),
 ];
 
 /**
@@ -1082,6 +1070,44 @@ const publishedFlagIndexes = (t: {
       .index(CASE_LAW_PUBLISHED_FLAG_INDEXES.countryLanguageSource.name)
       .on(t.country, t.language, t.sourceId)
       .where(published),
+  ];
+};
+
+/** The public walks' indexes on `published`; see their declaration for each walk. */
+const publishedFlagWalkIndexes = (t: {
+  citationAuthority: PgColumn;
+  country: PgColumn;
+  court: PgColumn;
+  decisionDate: PgColumn;
+  decisionType: PgColumn;
+  id: PgColumn;
+  language: PgColumn;
+  published: PgColumn;
+  sourceRedistribution: PgColumn;
+}) => {
+  const dateKey = sql`coalesce(${t.decisionDate}, '-infinity'::date)`;
+  const listed = sql`${t.sourceRedistribution} = ${sql.raw(`'${DECISION_SOURCE_REDISTRIBUTION.allowed}'`)} AND ${t.published}`;
+  return [
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedDate.name)
+      .on(t.country, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedCourtDate.name)
+      .on(t.country, t.court, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedDecisionTypeDate.name)
+      .on(t.country, sql`lower(${t.decisionType})`, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.listedLanguageDate.name)
+      .on(t.country, t.language, dateKey, t.id)
+      .where(listed),
+    p
+      .index(CASE_LAW_PUBLISHED_FLAG_WALK_INDEXES.countryAuthority.name)
+      .on(t.country, sql`${t.citationAuthority} DESC`, sql`${t.id} DESC`)
+      .where(sql`${t.published}`),
   ];
 };
 
@@ -1824,6 +1850,7 @@ export const caseLawDecisions = p.pgTable(
     ...corpusSampleReaderDecisionPolicies(),
     listedDecisionTypeDateIndex(t),
     ...publishedFlagIndexes(t),
+    ...publishedFlagWalkIndexes(t),
   ],
 );
 
