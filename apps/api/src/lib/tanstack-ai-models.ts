@@ -3265,7 +3265,7 @@ const chosenReasoningEffort = ({
   task,
   useTaskReasoningDefault = true,
 }: ReasoningEffortChoice & {
-  provider: Exclude<TanStackTextProvider, "azure_foundry">;
+  provider: TanStackTextProvider;
   task: ModelTask;
   useTaskReasoningDefault?: boolean | undefined;
 }): ReasoningEffort | undefined => {
@@ -3304,12 +3304,6 @@ const buildResolvedTextModel = ({
   task: ModelTask;
   useTaskReasoningDefault?: boolean | undefined;
 } & ReasoningEffortChoice): ResolvedTanStackTextModel => {
-  if (provider === "azure_foundry") {
-    // A deployment provider has no instance factory (it refuses without an
-    // organization key), and organization deployments resolve through
-    // `buildResolvedAzureFoundryTextModel`.
-    return panic("A deployment resolves with its validated deployment");
-  }
   const reasoningEffort = chosenReasoningEffort({
     ...effort,
     provider,
@@ -3408,6 +3402,11 @@ const buildResolvedTextModel = ({
         ...(region === undefined ? {} : { region }),
         task,
       });
+    case "azure_foundry":
+      // A deployment provider has no instance factory (it refuses without an
+      // organization key), and organization deployments resolve through
+      // `buildResolvedAzureFoundryTextModel`.
+      return panic("A deployment resolves with its validated deployment");
     default: {
       provider satisfies never;
       return panic(`Unhandled provider: ${String(provider)}`);
