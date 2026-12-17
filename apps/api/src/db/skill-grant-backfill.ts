@@ -14,7 +14,7 @@ import {
   type PendingRowBackfillOptions,
 } from "./pending-row-backfill";
 
-const MIGRATION = "20261217124008_agent_skill_grants";
+const MIGRATION = "20261217215456_agent_skill_grants";
 
 // A fresh database only has the skill's composite key after the online
 // index phase. The grant trigger checks both columns from the first insert.
