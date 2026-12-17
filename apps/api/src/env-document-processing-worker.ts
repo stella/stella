@@ -43,6 +43,11 @@ if (
 }
 
 const invariantViolation = documentProcessingEnvInvariantViolation({
+  leased:
+    envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased",
+  assignmentKey:
+    envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_ASSIGNMENT_KEY,
   contentEncryptionKey:
     envDocumentProcessingWorkerSpecific.CONTENT_ENCRYPTION_KEY,
   redisUrl: envBase.REDIS_URL,

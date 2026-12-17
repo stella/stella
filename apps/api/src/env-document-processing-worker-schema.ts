@@ -34,6 +34,15 @@ export const envDocumentProcessingWorkerServerSchema = {
   SCHEDULED_JOBS_MODE: scheduledJobsModeSchema,
   FEATURE_INBOX_DOCUMENT_SCOUTS: featureFlagSchema,
   DOCUMENT_OCR_MODEL_DIR: v.optional(v.string()),
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY: v.optional(
+    v.pipe(
+      v.string(),
+      v.regex(
+        /^[0-9a-f]{64}$/iu,
+        "Expected a 32-byte assignment key encoded as hex",
+      ),
+    ),
+  ),
   DOCUMENT_PROCESSING_CLAIM_MODE: v.optional(
     v.picklist(["direct", "leased"]),
     "direct",
@@ -49,6 +58,8 @@ export const envDocumentProcessingWorkerServerSchema = {
 };
 
 type DocumentProcessingEnvInvariantInput = {
+  leased?: boolean;
+  assignmentKey?: string | undefined;
   contentEncryptionKey: string | undefined;
   redisUrl: string | undefined;
   runtimeMode: RuntimeMode;
@@ -73,6 +84,8 @@ export const contentEncryptionKeyInvariantViolation = ({
  * absence is a configuration error rather than an unused setting.
  */
 export const documentProcessingEnvInvariantViolation = ({
+  leased,
+  assignmentKey,
   contentEncryptionKey,
   redisUrl,
   runtimeMode,
@@ -86,6 +99,21 @@ export const documentProcessingEnvInvariantViolation = ({
   }
   if (redisUrl === undefined) {
     return "REDIS_URL is required by the API server and the document-processing worker.";
+  }
+  if (
+    assignmentKey &&
+    (assignmentKey.toLowerCase() === contentEncryptionKey?.toLowerCase() ||
+      /^0+$/u.test(assignmentKey))
+  ) {
+    return "An independent assignment key is required.";
+  }
+  if (leased) {
+    if (contentEncryptionKey) {
+      return "Leased readers cannot receive CONTENT_ENCRYPTION_KEY.";
+    }
+    return assignmentKey
+      ? null
+      : "Leased readers require DOCUMENT_PROCESSING_ASSIGNMENT_KEY.";
   }
   return contentEncryptionKeyInvariantViolation({
     contentEncryptionKey,
