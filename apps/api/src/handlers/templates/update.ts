@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TEMPLATE_GUIDANCE_MAX_LENGTH } from "@stll/api-contract/limits";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { templates } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -29,10 +31,10 @@ const updateTemplateBodySchema = v.object({
     ),
   ),
   whenToUse: v.exactOptional(
-    v.nullable(v.pipe(v.string(), v.maxLength(10_000))),
+    v.nullable(v.pipe(v.string(), v.maxLength(TEMPLATE_GUIDANCE_MAX_LENGTH))),
   ),
   whenNotToUse: v.exactOptional(
-    v.nullable(v.pipe(v.string(), v.maxLength(10_000))),
+    v.nullable(v.pipe(v.string(), v.maxLength(TEMPLATE_GUIDANCE_MAX_LENGTH))),
   ),
   languages: v.exactOptional(
     v.pipe(

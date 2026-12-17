@@ -19,12 +19,12 @@ import {
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
 import { ToggleChip } from "@/features/knowledge/public/tools/toggle-chip";
-import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { loadPublicToolsIndexData } from "@/lib/public-tools-data";
 import {
   PRACTICE_AREA_LABEL_KEY,
   sortToolEntries,
+  TOOL_KIND_LABEL_KEY,
   TOOLS_KIND_FILTERS,
   type ToolsKindFilter,
 } from "@/lib/tools-catalogue";
@@ -63,13 +63,6 @@ export function PublicToolsIndexRoute() {
 
   return <PublicToolsIndex kind={kind} onKindChange={onKindChange} />;
 }
-
-const KIND_LABEL_KEY = {
-  all: "common.all",
-  skill: "catalogue.filter.skills",
-  mcp: "catalogue.filter.mcps",
-  "native-tool": "catalogue.filter.nativeTools",
-} as const satisfies Record<ToolsKindFilter, TranslationKey>;
 
 const {
   entries: catalogueEntries,
@@ -277,7 +270,7 @@ function PublicToolsIndex({ kind, onKindChange }: PublicToolsIndexProps) {
                     onClick={() => changeKind(option)}
                     variant="ghost"
                   >
-                    {t(KIND_LABEL_KEY[option])}
+                    {t(TOOL_KIND_LABEL_KEY[option])}
                   </ToggleChip>
                 ))}
               </nav>

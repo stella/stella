@@ -47,6 +47,7 @@ import {
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
 import {
+  INITIAL_MEMORY_STATUSES,
   invalidateMemories,
   keepListWhileSearching,
   memoriesOptions,
@@ -281,7 +282,7 @@ const MemoryList = ({
 }: MemoryListProps) => {
   const t = useTranslations("memory");
   const commonT = useTranslations("common");
-  const [view, setView] = useState<MemoryView>("active");
+  const [view, setView] = useState<MemoryView>(INITIAL_MEMORY_STATUSES.list);
   const [searchText, setSearchText] = useState("");
   const [debouncedSearchText] = useDebounce(
     searchText.trim(),

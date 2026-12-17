@@ -140,24 +140,12 @@
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
-    "id": "apps/web/src/lib/pdf/pdf-color-mode.ts::PDF_COLOR_MODES::domain:[\"light\",\"dark\",\"system\"]::1",
-    "reason": "Existing PDF_COLOR_MODES domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/lib/prompts/types.ts::PROMPT_SCOPES::domain:[\"team\",\"private\"]::1",
     "reason": "Existing PROMPT_SCOPES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/lib/search.ts::TIME_PRESETS::domain:[\"day\",\"week\",\"month\",\"year\"]::1",
-    "reason": "Existing TIME_PRESETS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/lib/timezones.ts::COMMON_TIMEZONES::domain:[\"Pacific/Midway\",\"Pacific/Honolulu\",\"America/Anchorage\",\"America/Los_Angeles\",\"America/Denver\",\"America/Chicago\",\"America/New_York\",\"America/Halifax\",\"America/Sao_Paulo\",\"Atlantic/South_Georgia\",\"Atlantic/Azores\",\"UTC\",\"Europe/London\",\"Europe/Paris\",\"Europe/Berlin\",\"Europe/Prague\",\"Europe/Bratislava\",\"Europe/Warsaw\",\"Europe/Budapest\",\"Europe/Vilnius\",\"Europe/Riga\",\"Europe/Tallinn\",\"Europe/Helsinki\",\"Europe/Bucharest\",\"Europe/Athens\",\"Europe/Istanbul\",\"Europe/Moscow\",\"Asia/Dubai\",\"Asia/Karachi\",\"Asia/Kolkata\",\"Asia/Dhaka\",\"Asia/Bangkok\",\"Asia/Shanghai\",\"Asia/Hong_Kong\",\"Asia/Singapore\",\"Asia/Tokyo\",\"Asia/Seoul\",\"Australia/Sydney\",\"Pacific/Auckland\"]::1",
     "reason": "Existing COMMON_TIMEZONES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/tools-catalogue.ts::TOOLS_KIND_FILTERS::domain:[\"all\",\"skill\",\"mcp\",\"native-tool\"]::1",
-    "reason": "Existing TOOLS_KIND_FILTERS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/lib/workspaces/calculations.ts::COUNTING_KINDS::domain:[\"count\",\"count-filled\",\"count-empty\",\"count-unique\",\"percent-filled\",\"percent-empty\"]::1",
@@ -184,18 +172,6 @@
     "reason": "Existing PINNED_ROW_KEYS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/_protected.contacts/-components/contact-communication-editor.tsx::ContactCommunicationEditor::maxLength:7::1",
-    "reason": "Existing ContactCommunicationEditor UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.contacts/-components/person-details-fields.tsx::PersonDetailsFields::maxLength:2::1",
-    "reason": "Existing PersonDetailsFields UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.contacts/-components/person-details-fields.tsx::PersonDetailsFields::maxLength:4::1",
-    "reason": "Existing PersonDetailsFields UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx::PROCURACAO_REVIEW_FIELDS::domain:[\"type\",\"display_name\",\"tax_id\",\"primary_email\",\"address_line_1\"]::1",
     "reason": "Existing PROCURACAO_REVIEW_FIELDS domain; contract ownership pending migration."
   },
@@ -206,10 +182,6 @@
   {
     "id": "apps/web/src/routes/_protected.settings/-queries/connections.ts::connectedAppsKeys::domain:[\"settings\",\"connections\",\"connected-apps\"]::1",
     "reason": "Existing connectedAppsKeys domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/account.memory.tsx::MEMORY_TAB_PRIMED_STATUSES::domain:[\"suggested\",\"active\"]::1",
-    "reason": "Existing MEMORY_TAB_PRIMED_STATUSES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::<module>::domain:[\"minimumUnit\",\"minimumUnitHelp\",\"editWindow\",\"editWindowHelp\",\"lockedThrough\",\"lockedThroughHelp\",\"narrativeRequired\"]::1",
@@ -252,55 +224,15 @@
     "reason": "Existing BENCH_HEADNOTES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/knowledge/-components/clause-form-dialog.tsx::ClauseFormDialogBody::maxLength:10::1",
-    "reason": "Existing ClauseFormDialogBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-list.tsx::TemplateGuidanceDialogBody::maxLength:10000::1",
-    "reason": "Existing TemplateGuidanceDialogBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-list.tsx::TemplateGuidanceDialogBody::maxLength:10000::2",
-    "reason": "Existing TemplateGuidanceDialogBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-studio-inspector.tsx::STUDIO_FACETS::domain:[\"fields\",\"guidance\",\"history\",\"fill\"]::1",
-    "reason": "Existing STUDIO_FACETS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-wizard.tsx::FIELD_TYPE_CHOICES::domain:[\"text\",\"number\",\"date\",\"select\",\"company\"]::1",
-    "reason": "Existing FIELD_TYPE_CHOICES domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/law/-case-detail-search.ts::optionalPublicDecisionSearchQuerySchema::maxLength:512::1",
     "reason": "Existing optionalPublicDecisionSearchQuerySchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/law/-law-home/law-scope-picker.tsx::SCOPE_ORDER::domain:[\"statutes\",\"decisions\"]::1",
-    "reason": "Existing SCOPE_ORDER domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/routes/law/index.tsx::searchSchema::maxLength:3::1",
     "reason": "Existing searchSchema UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/routes/onboarding/-components/steps/download-step.tsx::DOWNLOAD_TARGETS::domain:[\"desktop\",\"assistant\",\"browser\"]::1",
-    "reason": "Existing DOWNLOAD_TARGETS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/onboarding/-queries.ts::onboardingKeys::domain:[\"onboarding\",\"native-tool-deploy-availability\"]::1",
     "reason": "Existing onboardingKeys domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/tools/-components/public-tools-index.logic.ts::PUBLIC_TOOL_GROUPS::domain:[\"skills\",\"data-sources\",\"included\"]::1",
-    "reason": "Existing PUBLIC_TOOL_GROUPS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/tools/-components/public-tools-index.logic.ts::PUBLIC_TOOL_TASKS::domain:[\"review-agreements\",\"research-precedents\",\"verify-organizations\",\"protect-client-data\",\"prepare-documents\"]::1",
-    "reason": "Existing PUBLIC_TOOL_TASKS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/tools/-components/tool-catalogue-card.tsx::DISTINCT_BUILT_IN_ICONS::domain:[\"anonymize\",\"create-docx\",\"web-search\"]::1",
-    "reason": "Existing DISTINCT_BUILT_IN_ICONS domain; contract ownership pending migration."
   }
 ]

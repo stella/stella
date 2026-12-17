@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { CONTACT_DATE_TIME_ZONE } from "@stll/api-contract/contact-date";
+import {
+  CONTACT_BIRTH_DATE_DIGITS,
+  CONTACT_DATE_TIME_ZONE,
+} from "@stll/api-contract/contact-date";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
 
+import { keysOf } from "@/lib/arrays";
 import {
   birthDateDraft,
   filterNationalityOptions,
@@ -42,6 +46,21 @@ describe("person date of birth precision", () => {
         day: "29",
       }),
     ).toEqual({ precision: "day", year: 2000, month: 2, day: 29 });
+  });
+
+  test("rejects overlong date components even when padding leaves the same number", () => {
+    const draft = birthDateDraft({
+      precision: "day",
+      year: 2000,
+      month: 12,
+      day: 31,
+    });
+    expect(parseBirthDateDraft(draft)).not.toBeNull();
+    for (const component of keysOf(CONTACT_BIRTH_DATE_DIGITS)) {
+      expect(
+        parseBirthDateDraft({ ...draft, [component]: `0${draft[component]}` }),
+      ).toBeNull();
+    }
   });
 
   test("rejects unsupported years and invalid calendar dates", () => {

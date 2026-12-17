@@ -22,6 +22,7 @@ import type { ToolsKindFilter } from "@/lib/tools-catalogue";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { PublicToolsFeaturedFace } from "@/routes/tools/-components/public-tools-featured.pending";
 import {
+  PUBLIC_TOOL_GROUP_LABEL_KEY,
   PUBLIC_TOOL_GROUPS,
   PUBLIC_TOOL_TASK_LABEL_KEY,
   PUBLIC_TOOL_TASKS,
@@ -40,12 +41,6 @@ const TASK_ICON = {
   "review-agreements": FileSearchIcon,
   "verify-organizations": BusinessRegistryIcon,
 } as const satisfies Record<PublicToolTask, LucideIcon>;
-
-const GROUP_LABEL_KEY = {
-  "data-sources": "publicTools.discovery.groups.dataSources",
-  included: "publicTools.discovery.groups.included",
-  skills: "catalogue.filter.skills",
-} as const satisfies Record<PublicToolGroup, PendingTextKey>;
 
 const GROUP_BODY_KEY = {
   "data-sources": "publicTools.discovery.groups.dataSourcesBody",
@@ -164,7 +159,7 @@ export function CatalogueGroupShell({
           className="text-foreground text-lg font-semibold"
           id={`catalogue-group-${group}`}
         >
-          <PendingText id={GROUP_LABEL_KEY[group]} />
+          <PendingText id={PUBLIC_TOOL_GROUP_LABEL_KEY[group]} />
         </h3>
         <Prose tone="muted" size="sm" className="mt-1">
           <PendingText

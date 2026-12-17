@@ -2,7 +2,10 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import {
+  CLAUSE_LANGUAGE_MAX_LENGTH,
+  DEFAULT_VARCHAR_MAX_LENGTH,
+} from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -275,7 +278,7 @@ const ClauseFormDialogBody = ({
             <Label htmlFor="clause-language">{t("common.language")}</Label>
             <Input
               id="clause-language"
-              maxLength={10}
+              maxLength={CLAUSE_LANGUAGE_MAX_LENGTH}
               onChange={(e) =>
                 setForm((f) => ({
                   ...f,

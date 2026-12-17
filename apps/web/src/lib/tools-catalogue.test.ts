@@ -7,6 +7,7 @@ import {
   isToolsKindFilter,
   sortToolEntries,
   type ToolFilterEntry,
+  TOOLS_KIND_FILTERS,
 } from "@/lib/tools-catalogue";
 
 const entry = (
@@ -47,8 +48,10 @@ const noFilters = {
 
 describe("isToolsKindFilter", () => {
   test("accepts known kinds and rejects others", () => {
-    expect(isToolsKindFilter("all")).toBe(true);
-    expect(isToolsKindFilter("native-tool")).toBe(true);
+    for (const kind of TOOLS_KIND_FILTERS) {
+      expect(isToolsKindFilter(kind)).toBe(true);
+    }
+    expect(isToolsKindFilter("constructor")).toBe(false);
     expect(isToolsKindFilter("bogus")).toBe(false);
   });
 });
