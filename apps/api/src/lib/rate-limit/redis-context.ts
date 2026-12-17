@@ -207,7 +207,12 @@ class RateLimitStore {
     client.onClose?.(() => {
       connection.closedAt = Temporal.Now.instant().epochMilliseconds;
     });
-    const { connect } = client;
+    this.open(connection);
+  }
+
+  /** Run a connection's connect as the process's work; nothing awaits it. */
+  private open(connection: RedisConnection): void {
+    const { connect } = connection.client;
     if (connect === undefined) {
       return;
     }
@@ -247,9 +252,10 @@ class RateLimitStore {
   }
 
   /**
-   * The client a command may use now, never a wait: a store still connecting
-   * answers unavailable at once and the command takes its context's outage
-   * policy, while the connect finishes or a replacement starts.
+   * The client a command may use now, never a wait: a store still
+   * connecting, or one whose client reports its socket closed, answers
+   * unavailable at once and the command takes its context's outage policy,
+   * while the process connects again.
    */
   client(): Result<RedisRateLimitClient, unknown> {
     this.connect();
@@ -257,15 +263,26 @@ class RateLimitStore {
     if (connection === null) {
       return panic("connect() leaves a connection in place");
     }
+    const unavailable = Result.err(
+      new RateLimitStoreConnectingError({
+        message: "Rate-limit store is connecting",
+      }),
+    );
+    if (connection.client.connected === true) {
+      return Result.ok(connection.client);
+    }
     switch (connection.state.status) {
       case "connecting":
-        return Result.err(
-          new RateLimitStoreConnectingError({
-            message: "Rate-limit store is still connecting",
-          }),
-        );
+        return unavailable;
       case "ready":
       case "failed":
+        // A client that reports its socket closed lost it after connecting:
+        // the process opens it again, and commands meanwhile do not wait.
+        if (connection.client.connected === false) {
+          connection.state = { status: "connecting" };
+          this.open(connection);
+          return unavailable;
+        }
         return Result.ok(connection.client);
       default:
         connection.state satisfies never;

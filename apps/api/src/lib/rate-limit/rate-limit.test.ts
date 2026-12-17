@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
-import { waitFor } from "@stll/test-kit";
+import { settledWithin, waitFor } from "@stll/test-kit";
 
 import { createHttpApp } from "@/api/http/app";
 import { toResponse } from "@/api/http/respond";
@@ -713,6 +713,70 @@ describe("RedisRateLimitContext", () => {
         (await context.increment("api:client", WINDOW_MS, 1000)).count,
       ).toBe(7);
       expect(sendCalls).toBe(1);
+      context.kill();
+    });
+  }
+
+  for (const failurePolicy of ["fail_open_local", "fail_closed"] as const) {
+    test(`a command on a dropped connection answers at once with ${failurePolicy} while the process reconnects`, async () => {
+      let connected = false;
+      let connectCalls = 0;
+      let sendCalls = 0;
+      const context = new RedisRateLimitContext({
+        createRedis: () => ({
+          get connected() {
+            return connected;
+          },
+          connect: async () => {
+            connectCalls += 1;
+            if (connectCalls === 1) {
+              connected = true;
+              return;
+            }
+            // The reconnect stays pending for the whole test.
+            await new Promise<never>(() => {});
+          },
+          send: async () => {
+            sendCalls += 1;
+            return [7, WINDOW_MS];
+          },
+        }),
+        failurePolicy,
+        onRedisError: () => undefined,
+        // No timer fires: a command that waited on the reconnect or on a
+        // command timeout would never answer.
+        scheduleTimeout: () => () => undefined,
+      });
+      context.init(RATE_LIMIT_OPTIONS);
+      context.connect();
+      await waitFor(
+        () => (context.storeStatus() === "ready" ? true : undefined),
+        { description: "the startup connect completes" },
+      );
+
+      connected = false;
+      for (const expectedCount of [1, 2]) {
+        const increment = settledWithin(
+          Result.tryPromise({
+            try: async () =>
+              await context.increment("api:client", WINDOW_MS, 1000),
+            catch: (error: unknown) => error,
+          }),
+          { description: "a command on a dropped connection", timeoutMs: 50 },
+        );
+        const answered = await increment;
+        if (failurePolicy === "fail_open_local") {
+          expect(answered.isOk() && answered.value.count).toBe(expectedCount);
+        } else {
+          expect(answered.isErr() && answered.error).toBeInstanceOf(
+            LimiterStoreUnavailableError,
+          );
+        }
+      }
+      expect(sendCalls).toBe(0);
+      // One reconnect, the process's, for both commands.
+      expect(connectCalls).toBe(2);
+      expect(context.storeStatus()).toBe("connecting");
       context.kill();
     });
   }

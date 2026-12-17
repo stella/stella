@@ -42,8 +42,15 @@ const key = coordinationKey({
 
 const withReportedPolicy = async (run: (sent: string[]) => Promise<void>) => {
   const sent: string[] = [];
-  const connect = spyOn(RedisClient.prototype, "connect").mockResolvedValue(
-    undefined,
+  // A connect that opens the socket, as the policy reads it.
+  const connect = spyOn(RedisClient.prototype, "connect").mockImplementation(
+    async function (this: RedisClient) {
+      Object.defineProperty(this, "connected", {
+        configurable: true,
+        value: true,
+      });
+      await Promise.resolve();
+    },
   );
   const send = spyOn(RedisClient.prototype, "send").mockImplementation(
     async (command) => {
