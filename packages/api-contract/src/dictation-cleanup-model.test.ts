@@ -352,6 +352,7 @@ test("the instructions name the transcript as data and every required command", 
     "vykřičník",
     "dvojtečka",
     "42, ne, 24",
+    '"42 ne 24" stays "42 ne 24"',
     "never turn Czech words into Polish or Slovak ones",
     "never translate",
   ]) {

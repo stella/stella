@@ -178,8 +178,8 @@ const cleanupModelSchema = v.pipe(
  *  ("souhlasí"). Words an explicit correction consumes are exempt: its
  *  marker and the words before it back to the previous punctuation. A
  *  marker that is itself a negation word ("ne", "no") is a correction only
- *  when punctuation sets it off ("42, ne, 24") or numbers surround it
- *  ("42 ne 24"); "no later than" is none. */
+ *  when punctuation sets it off ("42, ne, 24"); "42 ne 24" and "no later
+ *  than" are dictated. */
 export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   minAnswerTextPercent: contract.minAnswerTextPercent,
   condensedMinAnswerTextPercent: contract.condensedMinAnswerTextPercent,
