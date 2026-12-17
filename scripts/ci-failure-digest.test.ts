@@ -618,6 +618,55 @@ const record = (index: number): FailureRecord => ({
   tests: [],
 });
 
+test("the digest keeps a timeout beside independent failures without blaming the next test", () => {
+  const lines = failureLines([
+    "src/example.test.ts:",
+    "unrelated progress",
+    "(fail) stalled [30000.51ms]",
+    "  ^ this test timed out after 30000ms.",
+    "error: expect(received).toBe(expected)",
+    "(fail) second",
+  ]);
+  expect(lines.at(0)?.message).toContain("this test timed out after 30000ms.");
+  expect(lines.at(1)?.message).toContain("expect(received)");
+  const failure = { ...record(0), lines };
+  const digest = digestFile([failure]);
+  expect(digest.failures.at(0)?.signals).toEqual(["deadline", "assertion"]);
+  expect(summaryMarkdown([failure])).toContain("Inspect phase timings");
+  expect(summaryMarkdown([failure])).toContain("Compare the observed result");
+});
+
+test("registry setup failures remain visible alongside compiler errors", () => {
+  for (const reason of [
+    'Error response from daemon: Head "https://registry.example/v2/tool/manifests/one": unauthorized: denied',
+    "Registry authentication failed for registry.example/tool:one",
+  ]) {
+    const lines = failureLines([`##[error]${reason}`]);
+    expect(classify("Set up Docker Buildx", lines)).toBe("infra");
+    const mixed = failureLines([
+      `##[error]${reason}`,
+      "src/x.ts(2,1): error TS2322: Type mismatch.",
+    ]);
+    const failure = {
+      ...record(0),
+      kind: classify("Build", mixed),
+      lines: mixed,
+    };
+    expect(failure.kind).toBe("typecheck");
+    expect(digestFile([failure]).failures.at(0)?.signals).toEqual([
+      "compiler",
+      "infrastructure",
+    ]);
+  }
+});
+
+test("a duration or timeout in a test name is inconclusive", () => {
+  const lines = failureLines(["(fail) timeout and retry [1500ms]"]);
+  expect(digestFile([{ ...record(0), lines }]).failures.at(0)?.signals).toEqual(
+    [],
+  );
+});
+
 test("annotations escape workflow command syntax and respect the step cap", () => {
   const [first] = annotations([record(0)]);
   expect(first).toBe(
