@@ -388,7 +388,8 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           ).at(0)?.bytes ?? panic("Missing index size");
         await owner.unsafe(`DROP TABLE IF EXISTS public.${table}`);
         await owner.unsafe(
-          `CREATE TABLE public.${table} (id bigint, label text)`,
+          // Only the explicit ANALYZE and VACUUM should refresh this fixture.
+          `CREATE TABLE public.${table} (id bigint, label text) WITH (autovacuum_enabled = false)`,
         );
         try {
           // Nine rows in ten have no label, so the table's null fraction is 0.9
@@ -396,10 +397,16 @@ describe.skipIf(!runPostgresMaintenanceTests)(
           await owner.unsafe(`INSERT INTO public.${table}
             SELECT n, CASE WHEN n % 10 = 0 THEN 'label-' || lpad(n::text, 40, '0') END
               FROM generate_series(1, 50000) AS n`);
+          // Publish the writer's pending inserts before ANALYZE resets
+          // n_mod_since_analyze, or a later flush can add them back.
+          await owner.unsafe("SELECT pg_stat_force_next_flush()");
           await owner.unsafe(`ANALYZE public.${table}`);
           await owner.unsafe(
             `CREATE INDEX ${target.name} ON public.${table} (label) WHERE label IS NOT NULL`,
           );
+          // Simulate a stats flush during the index build. The initial load
+          // must not show up as new changes since ANALYZE.
+          await owner.unsafe("SELECT pg_stat_force_next_flush()");
           const estimate =
             (await readRebuiltEstimate(reader, target)) ??
             panic("Missing estimate");
