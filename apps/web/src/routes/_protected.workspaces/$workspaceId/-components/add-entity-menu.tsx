@@ -8,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
   FilePlus2Icon,
+  FolderInputIcon,
   FolderPlusIcon,
   LayoutTemplateIcon,
   PlusIcon,
@@ -27,7 +28,10 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import { SharepointImportDialog } from "@/features/sharepoint/sharepoint-import-dialog";
-import { SharepointImportMenuItem } from "@/features/sharepoint/sharepoint-menu-item";
+import {
+  SharepointImportMenuItem,
+  useSharepointImportOffered,
+} from "@/features/sharepoint/sharepoint-menu-item";
 import { StyleSetPickerDialog } from "@/features/style-sets/style-set-picker-dialog";
 import type { StyleSelection } from "@/features/style-sets/style-set-picker-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -73,6 +77,39 @@ type AddEntityMenuProps = {
    * folder choices the user doesn't want here.
    */
   uploadOnly?: boolean | undefined;
+  /**
+   * Controls whether file upload and SharePoint import are shown inline
+   * beside the Add menu ("files-bar") or kept inside the menu ("menu").
+   */
+  toolbarMode?: "menu" | "files-bar" | undefined;
+};
+
+const SharepointInlineImportButton = ({
+  disabled,
+  disabledReason,
+  onSelect,
+}: {
+  disabled: boolean;
+  disabledReason: string;
+  onSelect: () => void;
+}) => {
+  const t = useTranslations();
+  const offered = useSharepointImportOffered();
+  if (!offered) {
+    return null;
+  }
+  return (
+    <Button
+      disabled={disabled}
+      disabledReason={disabledReason}
+      onClick={onSelect}
+      size="xs"
+      variant="outline"
+    >
+      <FolderInputIcon />
+      {t("sharepoint.picker.menuItem")}
+    </Button>
+  );
 };
 
 export const AddEntityMenu = ({
@@ -85,6 +122,7 @@ export const AddEntityMenu = ({
   anchor,
   showTaskOption = true,
   uploadOnly = false,
+  toolbarMode = "menu",
 }: AddEntityMenuProps) => {
   const idempotentSubmit = useIdempotentSubmit();
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
@@ -217,71 +255,100 @@ export const AddEntityMenu = ({
     );
   }
 
+  const menu = (
+    <Menu onOpenChange={onOpenChange} open={open}>
+      <MenuTrigger
+        nativeButton
+        render={
+          render ?? (
+            <Button size="xs" variant="ghost">
+              <PlusIcon />
+              {t("common.add")}
+            </Button>
+          )
+        }
+      />
+
+      <MenuPopup anchor={anchor ?? undefined}>
+        <WorkflowQueryFeedback display="menu" view={workflowView} />
+        {hasFileProperties && (
+          <>
+            <MenuItem disabled={isUploadDisabled} onClick={handleUploadClick}>
+              <UploadIcon />
+              {t("common.uploadFiles")}
+            </MenuItem>
+            <SharepointImportMenuItem
+              disabled={workflowDisabled}
+              onSelect={() => setSharepointDialogOpen(true)}
+            />
+            {canCreateStyledDocument && (
+              <MenuItem
+                disabled={workflowDisabled}
+                onClick={() => setStyleDialogOpen(true)}
+              >
+                <FilePlus2Icon />
+                {t("styleSets.newDocument")}
+              </MenuItem>
+            )}
+            {canUseTemplate && (
+              <MenuItem
+                disabled={workflowDisabled}
+                onClick={() => setTemplateDialogOpen(true)}
+              >
+                <LayoutTemplateIcon />
+                {t("templates.newFromTemplate")}
+              </MenuItem>
+            )}
+            <MenuSeparator />
+          </>
+        )}
+        {showTaskOption && (
+          <MenuItem
+            disabled={isCreationDisabled}
+            onClick={() => {
+              createTask.mutate(workspaceId);
+            }}
+          >
+            <SquareCheckIcon />
+            {t("tasks.newTask")}
+          </MenuItem>
+        )}
+        <MenuItem disabled={isCreationDisabled} onClick={handleCreateFolder}>
+          <FolderPlusIcon />
+          {t("workspaces.newFolder")}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+
   return (
     <>
-      <Menu onOpenChange={onOpenChange} open={open}>
-        <MenuTrigger
-          nativeButton
-          render={
-            render ?? (
-              <Button size="xs" variant="ghost">
-                <PlusIcon />
-                {t("common.add")}
-              </Button>
-            )
-          }
-        />
-
-        <MenuPopup anchor={anchor ?? undefined}>
-          <WorkflowQueryFeedback display="menu" view={workflowView} />
-          {hasFileProperties && (
-            <>
-              <MenuItem disabled={isUploadDisabled} onClick={handleUploadClick}>
-                <UploadIcon />
-                {t("common.uploadFiles")}
-              </MenuItem>
-              <SharepointImportMenuItem
-                disabled={workflowDisabled}
-                onSelect={() => setSharepointDialogOpen(true)}
-              />
-              {canCreateStyledDocument && (
-                <MenuItem
-                  disabled={workflowDisabled}
-                  onClick={() => setStyleDialogOpen(true)}
-                >
-                  <FilePlus2Icon />
-                  {t("styleSets.newDocument")}
-                </MenuItem>
-              )}
-              {canUseTemplate && (
-                <MenuItem
-                  disabled={workflowDisabled}
-                  onClick={() => setTemplateDialogOpen(true)}
-                >
-                  <LayoutTemplateIcon />
-                  {t("templates.newFromTemplate")}
-                </MenuItem>
-              )}
-              <MenuSeparator />
-            </>
-          )}
-          {showTaskOption && (
-            <MenuItem
-              disabled={isCreationDisabled}
-              onClick={() => {
-                createTask.mutate(workspaceId);
-              }}
-            >
-              <SquareCheckIcon />
-              {t("tasks.newTask")}
-            </MenuItem>
-          )}
-          <MenuItem disabled={isCreationDisabled} onClick={handleCreateFolder}>
-            <FolderPlusIcon />
-            {t("workspaces.newFolder")}
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+      {toolbarMode === "files-bar" && hasFileProperties ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            disabled={isUploadDisabled}
+            disabledReason={
+              isUploadPending
+                ? t("workspaces.files.uploading")
+                : t("workspaces.files.uploadBlockedByWorkflow")
+            }
+            onClick={handleUploadClick}
+            size="xs"
+            variant="outline"
+          >
+            <UploadIcon />
+            {t("common.uploadFiles")}
+          </Button>
+          <SharepointInlineImportButton
+            disabled={workflowDisabled}
+            disabledReason={t("workspaces.files.uploadBlockedByWorkflow")}
+            onSelect={() => setSharepointDialogOpen(true)}
+          />
+          {menu}
+        </div>
+      ) : (
+        menu
+      )}
       {canUseTemplate && (
         <NewDocumentFromTemplateDialog
           onOpenChange={setTemplateDialogOpen}

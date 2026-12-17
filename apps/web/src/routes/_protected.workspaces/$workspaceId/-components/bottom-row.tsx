@@ -1,16 +1,21 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { PlusIcon } from "@stll/ui/icons";
+import { FolderInputIcon, PlusIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
 import { SELECT_COLUMN_SIZE } from "@/components/workspaces/table/workspace-grid";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
+import { SharepointImportDialog } from "@/features/sharepoint/sharepoint-import-dialog";
+import { useSharepointImportOffered } from "@/features/sharepoint/sharepoint-menu-item";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
+import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
+import { workflowActionsDisabled } from "@/lib/workspaces/queries/workspace.logic";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
 
 type TableWithUploadFooterProps = {
@@ -26,6 +31,12 @@ export const TableWithUploadFooter = ({
   onFolderCreated,
 }: TableWithUploadFooterProps) => {
   const t = useTranslations();
+  const [sharepointDialogOpen, setSharepointDialogOpen] = useState(false);
+  const sharepointOffered = useSharepointImportOffered();
+  const isEntitiesLimitReached = useEntitiesCountLimit(workspaceId);
+  const workflowDisabled = workflowActionsDisabled(
+    useIsWorkflowRunning(workspaceId),
+  );
   const uploadLabel = t("workspaces.uploadDocuments");
 
   return (
@@ -33,39 +44,61 @@ export const TableWithUploadFooter = ({
       <div className="min-h-0 flex-1">{children}</div>
       <div
         className={cn(
-          "bg-background text-muted-foreground hover:text-foreground shrink-0 border-t",
+          "bg-background text-muted-foreground flex shrink-0 items-stretch border-t",
           TOOLBAR_ROW_HEIGHT,
         )}
         {...guideAnchor(GUIDE_ANCHORS.documentsUpload)}
       >
-        <AddEntityMenu
-          onFolderCreated={onFolderCreated}
-          render={
+        <div className="hover:text-foreground min-w-0 flex-1">
+          <AddEntityMenu
+            onFolderCreated={onFolderCreated}
+            render={
+              <Button
+                className="flex size-full min-w-0 items-stretch justify-start"
+                focusRing="inside"
+                variant="plain"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex shrink-0 items-center justify-center border-e"
+                  style={{ width: SELECT_COLUMN_SIZE }}
+                >
+                  <PlusIcon className="size-3.5" />
+                </span>
+                <TruncatedText
+                  className="self-center px-2"
+                  hint={false}
+                  title={uploadLabel}
+                >
+                  {uploadLabel}
+                </TruncatedText>
+              </Button>
+            }
+            uploadOnly
+            workspaceId={workspaceId}
+          />
+        </div>
+        {sharepointOffered && !isEntitiesLimitReached && (
+          <div className="flex shrink-0 items-center border-s px-1">
             <Button
-              className="flex size-full min-w-0 items-stretch justify-start"
-              focusRing="inside"
-              variant="plain"
+              disabled={workflowDisabled}
+              disabledReason={t("workspaces.files.uploadBlockedByWorkflow")}
+              onClick={() => setSharepointDialogOpen(true)}
+              size="xs"
+              variant="ghost"
             >
-              <span
-                aria-hidden="true"
-                className="flex shrink-0 items-center justify-center border-e"
-                style={{ width: SELECT_COLUMN_SIZE }}
-              >
-                <PlusIcon className="size-3.5" />
-              </span>
-              <TruncatedText
-                className="self-center px-2"
-                hint={false}
-                title={uploadLabel}
-              >
-                {uploadLabel}
-              </TruncatedText>
+              <FolderInputIcon />
+              {t("sharepoint.picker.menuItem")}
             </Button>
-          }
-          uploadOnly
-          workspaceId={workspaceId}
-        />
+          </div>
+        )}
       </div>
+      <SharepointImportDialog
+        onOpenChange={setSharepointDialogOpen}
+        open={sharepointDialogOpen}
+        parentId={null}
+        workspaceId={workspaceId}
+      />
     </div>
   );
 };
