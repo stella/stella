@@ -99,7 +99,7 @@ export const pollHttpStartup = async ({
   now: () => number;
   sleep: () => Promise<void>;
   signal: AbortSignal;
-  request: (init: RequestInit) => Promise<Response>;
+  request: (init: RequestInit & { timeout: false }) => Promise<Response>;
   validate: (
     response: Response,
     body: string,
