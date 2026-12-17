@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -11,6 +11,7 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
+  publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { listCaseFileDocuments } from "@/api/handlers/case-law/decisions/case-file";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
@@ -20,6 +21,7 @@ import {
   normalizeDecisionIdentifierValueIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -33,25 +35,28 @@ import {
 
 /**
  * A decision retired into its canonical copy (an alias names it) is that
- * decision, not a second candidate: every read that maps a reference to
- * decision ids (the identity lookup, search's identity branch, the case file
- * and the keyed resolver) answers with the canonical copy alone. Removing the
- * alias makes the row a candidate again, so the alias alone decides it.
+ * decision: every read that maps a reference to decision ids (the identity
+ * lookup, search's identity branch, the case file and the keyed resolver)
+ * takes the retired copy's evidence to the canonical decision. The copy is
+ * never a candidate of its own, its evidence never disappears, and a
+ * canonical decision that is not published answers nothing in its place.
+ * The alias row alone decides it, whatever `retired_at` says.
+ *
+ * No chain fixture: aliases are one hop by construction (see
+ * `canonicalDecisionIdSql`).
  */
 
 const PGLITE_BOOT_TIMEOUT_MS = 120_000;
 
 const sourceId = createSafeId<"caseLawSource">();
-const canonicalId = createSafeId<"caseLawDecision">();
-const retiredId = createSafeId<"caseLawDecision">();
-
 const COURT = "Nejvyšší soud";
-const CASE_NUMBER = "29 Cdo 42/2003";
-const CASE_NUMBER_KEY = normalizeDecisionIdentifierValueIn(
-  "CZE",
-  DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-  CASE_NUMBER,
-);
+
+const LISTING_ONLY_METADATA = {
+  _stellaPartialObservation: {
+    caseNumberIsPlaceholder: false,
+    isListingOnly: true,
+  },
+};
 
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
@@ -77,49 +82,67 @@ beforeAll(async () => {
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ adapterKey: "retired", id: sourceId }));
-  // The same decision stored twice, as a collection and its host publish it.
-  await db.insert(caseLawDecisions).values(
-    [
-      { id: canonicalId, slug: "29-cdo-42-2003", group: "retired-canonical" },
-      { id: retiredId, slug: "29-cdo-42-2003-1", group: "retired-copy" },
-    ].map(({ id, slug, group }) => ({
-      id,
-      sourceId,
-      caseNumber: CASE_NUMBER,
-      citationKey: citationKeyOf(CASE_NUMBER),
-      court: COURT,
-      country: "CZE",
-      decisionDate: "2004-09-29",
-      language: "cs",
-      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      languageGroupKey: group,
-      slug,
-      metadata: {},
-    })),
-  );
-  await db.insert(caseLawDecisionIdentifiers).values(
-    [canonicalId, retiredId].map((decisionId) => ({
-      decisionId,
-      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      value: CASE_NUMBER,
-      normalizedValue: CASE_NUMBER_KEY,
-    })),
-  );
 }, PGLITE_BOOT_TIMEOUT_MS);
 
 afterAll(async () => {
   await client.close();
 });
 
-const docket = {
-  kind: "docket",
-  value: CASE_NUMBER,
-  family: CASE_NUMBER,
-  selector: { kind: "none" },
-} as const;
+const keyOf = (caseNumber: string) =>
+  normalizeDecisionIdentifierValueIn(
+    "CZE",
+    DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    caseNumber,
+  );
 
-/** Every reader's answer, as sorted ids, so one expectation covers them all. */
-const namedIds = async () => {
+let stored = 0;
+
+/** One stored decision holding `caseNumber`, under its own language group. */
+const storeDecision = async (
+  caseNumber: string,
+): Promise<SafeId<"caseLawDecision">> => {
+  stored += 1;
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber,
+    citationKey: citationKeyOf(caseNumber),
+    court: COURT,
+    country: "CZE",
+    decisionDate: "2004-09-29",
+    language: "cs",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    languageGroupKey: `retired-${String(stored)}`,
+    slug: `retired-${String(stored)}`,
+    metadata: {},
+  });
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId: id,
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: caseNumber,
+    normalizedValue: keyOf(caseNumber),
+  });
+  return id;
+};
+
+const retire = async (
+  retiredDecisionId: SafeId<"caseLawDecision">,
+  canonicalDecisionId: SafeId<"caseLawDecision">,
+) => {
+  await db
+    .insert(caseLawDecisionAliases)
+    .values({ retiredDecisionId, canonicalDecisionId });
+};
+
+/** Every reader's answer for one docket, as sorted ids. */
+const namedIds = async (caseNumber: string) => {
+  const docket = {
+    kind: "docket",
+    value: caseNumber,
+    family: caseNumber,
+    selector: { kind: "none" },
+  } as const;
   const lookup = await lookupDecisionsByIdentity({
     readingLanguages: ["cs"],
     caseLawDb,
@@ -136,14 +159,14 @@ const namedIds = async () => {
       await listCaseFileDocuments({
         tx,
         decision: {
-          caseNumber: CASE_NUMBER,
+          caseNumber,
           caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           country: "CZE",
           court: COURT,
           courtId: null,
           sourceId,
           language: "cs",
-          languageGroupKey: "retired-canonical",
+          languageGroupKey: "case-file-reader",
         },
       }),
   );
@@ -151,13 +174,12 @@ const namedIds = async () => {
     return panic("The case file refused its first page");
   }
   const keyed = await resolvePublishedDecisionIdsByKeys(
-    [CASE_NUMBER_KEY],
+    [keyOf(caseNumber)],
     caseLawDb,
   );
   if (keyed.isErr()) {
     return panic("The keyed resolver failed its read");
   }
-  const sorted = (ids: readonly string[]) => ids.map(String).toSorted();
   return {
     lookup: sorted(lookup.map(({ id }) => id)),
     search: sorted(search),
@@ -166,26 +188,101 @@ const namedIds = async () => {
   };
 };
 
-test("an aliased decision leaves every identity read, and returns with its alias gone", async () => {
-  const both = [canonicalId, retiredId].map(String).toSorted();
-  // Two holders leave the key ambiguous, so the keyed resolver names none.
-  const unaliased = { lookup: both, search: both, caseFile: both, keyed: [] };
-  expect(await namedIds()).toEqual(unaliased);
+const sorted = (ids: readonly string[]) => ids.map(String).toSorted();
 
-  await db.insert(caseLawDecisionAliases).values({
-    retiredDecisionId: retiredId,
-    canonicalDecisionId: canonicalId,
-  });
-  const canonical = [String(canonicalId)];
-  expect(await namedIds()).toEqual({
-    lookup: canonical,
-    search: canonical,
-    caseFile: canonical,
-    keyed: canonical,
-  });
+/** The listing readers agree; the keyed resolver names a key's sole holder. */
+const answers = (listed: readonly string[], keyed: readonly string[]) => ({
+  lookup: sorted(listed),
+  search: sorted(listed),
+  caseFile: sorted(listed),
+  keyed: sorted(keyed),
+});
+
+test("a copy holding the canonical decision's docket leaves every read, and returns with its alias gone", async () => {
+  const caseNumber = "29 Cdo 42/2003";
+  const canonical = await storeDecision(caseNumber);
+  const copy = await storeDecision(caseNumber);
+  // Two holders leave the key ambiguous, so the keyed resolver names none.
+  const unaliased = answers([canonical, copy], []);
+  expect(await namedIds(caseNumber)).toEqual(unaliased);
+
+  await retire(copy, canonical);
+  expect(await namedIds(caseNumber)).toEqual(answers([canonical], [canonical]));
 
   await db
     .delete(caseLawDecisionAliases)
-    .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredId));
-  expect(await namedIds()).toEqual(unaliased);
+    .where(eq(caseLawDecisionAliases.retiredDecisionId, copy));
+  expect(await namedIds(caseNumber)).toEqual(unaliased);
+});
+
+test("a copy's docket names its canonical decision even where that decision does not hold it", async () => {
+  const caseNumber = "29 Cdo 43/2003";
+  const canonical = await storeDecision("29 Cdo 7/2004");
+  const copy = await storeDecision(caseNumber);
+  await retire(copy, canonical);
+  expect(await namedIds(caseNumber)).toEqual(answers([canonical], [canonical]));
+});
+
+test("an unrelated holder stays one of two candidates when the other is retired into a decision without the docket", async () => {
+  const caseNumber = "29 Cdo 44/2003";
+  const canonical = await storeDecision("29 Cdo 8/2004");
+  const copy = await storeDecision(caseNumber);
+  const unrelated = await storeDecision(caseNumber);
+  expect(await namedIds(caseNumber)).toEqual(answers([copy, unrelated], []));
+
+  await retire(copy, canonical);
+  // The copy's evidence moves to its canonical decision; it never vanishes
+  // and leaves the unrelated holder as the key's only answer.
+  expect(await namedIds(caseNumber)).toEqual(
+    answers([canonical, unrelated], []),
+  );
+});
+
+test("a canonical decision that is not published answers nothing, and the copy does not stand in", async () => {
+  const caseNumber = "29 Cdo 45/2003";
+  const canonical = await storeDecision("29 Cdo 9/2004");
+  const copy = await storeDecision(caseNumber);
+  await retire(copy, canonical);
+  expect(await namedIds(caseNumber)).toEqual(answers([canonical], [canonical]));
+
+  await db
+    .update(caseLawDecisions)
+    .set({ metadata: LISTING_ONLY_METADATA })
+    .where(eq(caseLawDecisions.id, canonical));
+  expect(await namedIds(caseNumber)).toEqual(answers([], []));
+
+  await db
+    .update(caseLawDecisions)
+    .set({ metadata: {}, redactedAt: new Date("2026-01-01T00:00:00Z") })
+    .where(eq(caseLawDecisions.id, canonical));
+  expect(await namedIds(caseNumber)).toEqual(answers([], []));
+});
+
+test("an alias registered before retirement was marked still retires its copy", async () => {
+  const caseNumber = "29 Cdo 46/2003";
+  const canonical = await storeDecision(caseNumber);
+  const copy = await storeDecision(caseNumber);
+  await retire(copy, canonical);
+  // Aliases older than the mark carry no retired_at until the backfill
+  // reaches them; only the alias triggers may write it, so the test steps
+  // past them to restore that state.
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx
+      .update(caseLawDecisions)
+      .set({ retiredAt: null })
+      .where(eq(caseLawDecisions.id, copy));
+  });
+  const [mark] = await db
+    .select({ retiredAt: caseLawDecisions.retiredAt })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, copy));
+  expect(mark).toEqual({ retiredAt: null });
+  const [published] = await db
+    .select({ id: publishedCaseLawDecisions.id })
+    .from(publishedCaseLawDecisions)
+    .where(eq(publishedCaseLawDecisions.id, copy));
+  expect(published?.id).toBe(copy);
+
+  expect(await namedIds(caseNumber)).toEqual(answers([canonical], [canonical]));
 });

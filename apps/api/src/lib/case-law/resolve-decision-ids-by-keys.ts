@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   caseLawDecisionIdentifiers,
@@ -12,15 +12,15 @@ import {
   caseNumberMatchKey,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
-import { unretiredDecisionSql } from "@/api/lib/case-law/decision-alias";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 
 const LOOKUP_BATCH_SIZE = 100;
 
 /**
  * Resolves normalized case-law citation keys to unambiguous published decision
  * IDs in the public-law corpus, keyed by folded `caseNumberMatchKey`. Uses SQL
- * grouping (`HAVING COUNT(DISTINCT decision_id) = 1`) so ambiguous identifiers
- * can never be truncated into false uniqueness.
+ * grouping (`HAVING COUNT(DISTINCT` canonical decision `) = 1`) so ambiguous
+ * identifiers can never be truncated into false uniqueness.
  */
 export const resolvePublishedDecisionIdsByKeys = async (
   normalizedKeys: readonly string[],
@@ -52,11 +52,19 @@ export const resolvePublishedDecisionIdsByKeys = async (
 
     const rows = await Result.tryPromise(
       async () =>
-        await caseLawDb(async (tx) =>
-          tx
+        await caseLawDb(async (tx) => {
+          // A retired copy's identifier names its canonical decision, so the
+          // key counts canonical decisions, and one that is not published
+          // resolves the key to nothing rather than to the copy.
+          const canonicalId = canonicalDecisionIdSql(
+            caseLawDecisionIdentifiers.decisionId,
+          );
+          const keyed = tx
             .select({
               matchKey: matchKeyExpr.as("match_key"),
-              decisionId: sql<string>`MIN(${caseLawDecisionIdentifiers.decisionId}::text)`,
+              decisionId: sql<string>`MIN(${canonicalId}::text)`.as(
+                "decision_id",
+              ),
             })
             .from(caseLawDecisionIdentifiers)
             .innerJoin(
@@ -67,21 +75,22 @@ export const resolvePublishedDecisionIdsByKeys = async (
               ),
             )
             .where(
-              and(
-                caseNumberKeyAmongSql(
-                  caseLawDecisionIdentifiers.normalizedValue,
-                  batchKeys,
-                ),
-                // A retired copy is its canonical decision, not a second
-                // holder that would make the key ambiguous.
-                unretiredDecisionSql(publishedCaseLawDecisions.id),
+              caseNumberKeyAmongSql(
+                caseLawDecisionIdentifiers.normalizedValue,
+                batchKeys,
               ),
             )
             .groupBy(matchKeyExpr)
-            .having(
-              sql`COUNT(DISTINCT ${caseLawDecisionIdentifiers.decisionId}) = 1`,
-            ),
-        ),
+            .having(sql`COUNT(DISTINCT ${canonicalId}) = 1`)
+            .as("keyed");
+          return await tx
+            .select({ matchKey: keyed.matchKey, decisionId: keyed.decisionId })
+            .from(keyed)
+            .innerJoin(
+              publishedCaseLawDecisions,
+              eq(publishedCaseLawDecisions.id, sql`${keyed.decisionId}::uuid`),
+            );
+        }),
     );
 
     if (Result.isError(rows)) {

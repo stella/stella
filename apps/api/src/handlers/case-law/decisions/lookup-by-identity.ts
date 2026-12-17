@@ -26,7 +26,7 @@
 
 import { panic } from "better-result";
 import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import type { SQL, SQLWrapper } from "drizzle-orm";
+import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
@@ -60,6 +60,7 @@ import {
 } from "@stll/legal-ast/decision-identifier";
 
 import {
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawSources,
   publishedCaseLawDecisions,
@@ -78,7 +79,7 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
-import { unretiredDecisionSql } from "@/api/lib/case-law/decision-alias";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
@@ -777,18 +778,32 @@ export const decisionIdsNamedBy = ({
 };
 
 /**
- * The published decisions a reference names, as a read's condition: the ids
- * `decisionIdsNamedBy` reads, less any copy an alias retired into its
- * canonical decision, which is that decision and never a second candidate.
- * Every public read of decisions by identity filters through this.
+ * The canonical decisions of the ids `named` selects: a copy an alias retired
+ * is that decision, so its evidence names the canonical one, never itself and
+ * never nothing.
+ */
+const canonicalIdsOf = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  named: { as: (alias: "named") => Subquery & { id: Column } },
+) => {
+  const ids = named.as("named");
+  return tx.select({ id: canonicalDecisionIdSql(ids.id) }).from(ids);
+};
+
+/**
+ * The published decisions a reference names, as a read's condition, each
+ * named id taken to its canonical decision (`canonicalIdsOf`). A canonical
+ * decision that is not published names nothing; the retired copy does not
+ * stand in for it. Every public read of decisions by identity filters
+ * through this.
  */
 export const namedPublishedDecisionsCondition = (
   options: DecisionIdsNamedByOptions,
 ): SQL =>
-  and(
-    inArray(publishedCaseLawDecisions.id, decisionIdsNamedBy(options)),
-    unretiredDecisionSql(publishedCaseLawDecisions.id),
-  ) ?? panic("A reference read has a condition");
+  inArray(
+    publishedCaseLawDecisions.id,
+    canonicalIdsOf(options.tx, decisionIdsNamedBy(options)),
+  );
 
 /**
  * The parallel references of exactly the decisions named, keyed by id; a
@@ -805,14 +820,36 @@ const readIdentifiersByDecision = async (
   if (decisionIds.length === 0) {
     return identifiersByDecision;
   }
-  const identifierRows = await tx
-    .select({
-      decisionId: caseLawDecisionIdentifiers.decisionId,
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]));
+  // A copy an alias retired into a decision is that decision, so its
+  // references are the decision's too: the evidence an identity read
+  // followed to the canonical decision is what resolution checks it by.
+  const identifierRows = await unionAll(
+    tx
+      .select({
+        decisionId: caseLawDecisionIdentifiers.decisionId,
+        type: caseLawDecisionIdentifiers.type,
+        value: caseLawDecisionIdentifiers.value,
+      })
+      .from(caseLawDecisionIdentifiers)
+      .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds])),
+    tx
+      .select({
+        decisionId: caseLawDecisionAliases.canonicalDecisionId,
+        type: caseLawDecisionIdentifiers.type,
+        value: caseLawDecisionIdentifiers.value,
+      })
+      .from(caseLawDecisionAliases)
+      .innerJoin(
+        caseLawDecisionIdentifiers,
+        eq(
+          caseLawDecisionIdentifiers.decisionId,
+          caseLawDecisionAliases.retiredDecisionId,
+        ),
+      )
+      .where(
+        inArray(caseLawDecisionAliases.canonicalDecisionId, [...decisionIds]),
+      ),
+  );
   for (const row of identifierRows) {
     // Keyed off the decisions named, so a row for anything else is a join
     // this statement cannot produce.
@@ -985,7 +1022,7 @@ export const lookupDecisionsByIdentity = async ({
       return legacy === null ? [canonical] : [unionAll(canonical, legacy)];
     });
     const [firstExactSet, ...otherExactSets] = exactDocketSets.map((ids) =>
-      inArray(publishedCaseLawDecisions.id, ids),
+      inArray(publishedCaseLawDecisions.id, canonicalIdsOf(tx, ids)),
     );
     const exactDocketIds = firstExactSet === undefined ? null : exactDocketSets;
     const exactDocketIdentity =
