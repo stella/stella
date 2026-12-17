@@ -260,7 +260,13 @@ const resolveMoved = async ({
     eq(unredactedCaseLawDecisions.id, canonicalDecisionIdSql(movedTo)),
   );
   return target !== undefined && isPublic(target, countries)
-    ? subjectOf({ id: target.id, resolution, tx, countries })
+    ? subjectOf({
+        id: target.id,
+        resolution,
+        tx,
+        countries,
+        country: target.country,
+      })
     : null;
 };
 
@@ -323,7 +329,6 @@ const resolveSubjectIn = async (
       anchorPrefix: supplementAnchorPrefix(absorption),
     },
     countries,
-    country: target.country,
   });
 };
 

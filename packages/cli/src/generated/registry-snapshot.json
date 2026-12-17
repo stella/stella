@@ -825,7 +825,7 @@
                 "type": "string"
               },
               "citationCount": {
-                "type": "number"
+                "type": ["number", "null"]
               },
               "citationAuthority": {
                 "type": "number"
@@ -1677,6 +1677,10 @@
             "reviewsTruncated"
           ]
         },
+        "tracking": {
+          "examples": ["tracked", "partly_tracked", "not_tracked"],
+          "type": "string"
+        },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],
           "type": "string"
@@ -1845,6 +1849,7 @@
       },
       "required": [
         "appealReviews",
+        "tracking",
         "doctrineAvailability",
         "decisionId",
         "direction",
