@@ -12,21 +12,6 @@ import type {
   ReviewVerdict,
 } from "@/components/ai-suggestions/document-review-queries";
 
-/** Worst first: the order a reviewer reads findings in. */
-export const SEVERITY_ORDER = [
-  "blocker",
-  "high",
-  "medium",
-  "low",
-] as const satisfies readonly ReviewSeverity[];
-
-type MissingReviewSeverity = Exclude<
-  ReviewSeverity,
-  (typeof SEVERITY_ORDER)[number]
->;
-
-true satisfies MissingReviewSeverity extends never ? true : never;
-
 /**
  * Which severities get the review surface's one accent — the clause map's
  * ticks, a sidenote's rule. The rest is neutral ink: four colours is a legend,

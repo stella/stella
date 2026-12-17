@@ -10,6 +10,8 @@
 
 import { panic } from "better-result";
 
+import { POSITION_SEVERITIES } from "@stll/api-contract/document-review";
+
 import type { JustificationContent } from "@/api/db/schema";
 import type { DocumentReviewDecision } from "@/api/lib/document-review/run-contract";
 import type { PositionSeverity } from "@/api/lib/workflow/playbook-position-facets";
@@ -25,7 +27,7 @@ export const RISK_VERDICT_TIERS: ReadonlySet<string> = new Set([
 ]);
 
 /** Severity order for "worst finding wins" (index = rank; lower is worse). */
-export const SEVERITY_ORDER = ["blocker", "high", "medium", "low"] as const;
+export const SEVERITY_ORDER = POSITION_SEVERITIES;
 
 export type GradedPosition = Extract<Position, { mode: "graded" }>;
 

@@ -1,8 +1,19 @@
 import type { SlashItem } from "@/components/chat/prompt-slash-extension";
+import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 
-const SECTION_ORDER = ["private", "team", "built-in", "commands"] as const;
+// Prompts and SKILL.md skills are one user-facing concept ("skills"), so
+// they share section headers grouped by scope rather than split by feed;
+// chat commands (/new, /rename-chat) follow under their own header.
+export const SECTION_LABEL_KEYS = {
+  private: "chat.skills.scope.private",
+  team: "chat.skills.scope.team",
+  "built-in": "knowledge.agentSkills.builtInSection",
+  commands: "chat.commandsSection",
+} as const satisfies Record<string, TranslationKey>;
 
-export type SlashSectionKey = (typeof SECTION_ORDER)[number];
+type SlashSectionKey = keyof typeof SECTION_LABEL_KEYS;
+const SECTION_ORDER = keysOf(SECTION_LABEL_KEYS);
 
 export type SlashItemGroup = {
   section: SlashSectionKey;

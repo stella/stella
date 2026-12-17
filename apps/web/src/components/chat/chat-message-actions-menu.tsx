@@ -31,6 +31,7 @@ import { useSidePanelChat } from "@/components/chat/use-request-chat-about";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { keysOf } from "@/lib/arrays";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import {
   chatThreadRoute,
@@ -67,13 +68,13 @@ type ChatMessageActionsProps = {
  * Two flat items rather than one item with a choice: the menu is a list of
  * one-click actions, and each item keeps its own pending state in place.
  */
-const FORK_DESTINATIONS = ["main", "inspector"] as const;
-type ForkDestination = (typeof FORK_DESTINATIONS)[number];
-
 const FORK_DESTINATION_LABELS = {
-  inspector: "chat.forkInSidePanel",
   main: "chat.forkFromHere",
-} as const satisfies Record<ForkDestination, TranslationKey>;
+  inspector: "chat.forkInSidePanel",
+} as const satisfies Record<string, TranslationKey>;
+
+type ForkDestination = keyof typeof FORK_DESTINATION_LABELS;
+const FORK_DESTINATIONS = keysOf(FORK_DESTINATION_LABELS);
 
 // The side-panel fork sends the new chat to the side, so it draws the same
 // glyph as "Move to side panel", mirrored under RTL with the panel.

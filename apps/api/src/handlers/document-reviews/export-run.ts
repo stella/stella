@@ -9,6 +9,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { REVIEW_EXPORT_FORMATS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
@@ -47,8 +48,7 @@ import {
 } from "@/api/lib/views/table-export";
 import type { ExportTableInput } from "@/api/lib/views/table-export";
 
-const ISSUES_TABLE_FORMATS = ["xlsx", "docx", "csv"] as const;
-type IssuesTableFormat = (typeof ISSUES_TABLE_FORMATS)[number];
+type IssuesTableFormat = (typeof REVIEW_EXPORT_FORMATS)[number];
 
 const CONTENT_TYPE = {
   xlsx: XLSX_MIME_TYPE,
@@ -76,7 +76,7 @@ const config = {
   access: "read",
   mcp: { type: "internal", reason: "document_processing" },
   params: workspaceParams({ runId: resourceIdSchema("documentReviewRun") }),
-  query: v.object({ format: v.picklist([...ISSUES_TABLE_FORMATS]) }),
+  query: v.object({ format: v.picklist([...REVIEW_EXPORT_FORMATS]) }),
 } satisfies WorkspaceHandlerConfig;
 
 const exportDocumentReviewRun = createSafeHandler(

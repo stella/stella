@@ -28,23 +28,9 @@ export type SkillCommentRow = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillCommentsOptions>["queryFn"]>>
 >["items"][number];
 
-/**
- * Authoring statuses a proposal moves through. Mirrors the API's
- * `agentSkillProposals.status`; the mirror is bound at compile time because
- * every consumer indexes {@link PROPOSAL_STATUS_LABEL_KEY} with the status the
- * API client returns, so a new server-side status fails to typecheck here
- * rather than falling through to a default label.
- */
 const NO_MEMBERS: readonly never[] = [];
 
-const SKILL_PROPOSAL_STATUSES = [
-  "draft",
-  "proposed",
-  "accepted",
-  "rejected",
-] as const;
-
-export type SkillProposalStatus = (typeof SKILL_PROPOSAL_STATUSES)[number];
+export type SkillProposalStatus = SkillProposalSummary["status"];
 
 export const PROPOSAL_STATUS_LABEL_KEY = {
   draft: "skillHistory.statusDraft",
