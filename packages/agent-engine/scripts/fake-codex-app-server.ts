@@ -2003,7 +2003,8 @@ const playBrowse = async ({ threadStart, write, log }: PlayBrowseOptions) => {
   notifyItem("completed", agentMessage("m-browse", browsed.answer));
 };
 
-const threadReply = (params: unknown, result: unknown) => {
+/** A thread answer that reports the permission profile it was asked for. */
+export const threadReply = (params: unknown, result: unknown) => {
   const requested = v.safeParse(v.object({ permissions: v.string() }), params);
   const profile = process.env["FAKE_CODEX_PROFILE"];
   if (

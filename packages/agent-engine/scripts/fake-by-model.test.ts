@@ -68,7 +68,11 @@ const codex = () => {
   return { adapter, workspaceDir };
 };
 
-const turnInput = (workspaceDir: string, model: string): HarnessTurnInput => ({
+const turnInput = (
+  workspaceDir: string,
+  model: string,
+  unreadablePaths: readonly string[] = [],
+): HarnessTurnInput => ({
   runId: "run-1",
   threadId: "stella-thread-1",
   workspaceDir,
@@ -89,7 +93,7 @@ const turnInput = (workspaceDir: string, model: string): HarnessTurnInput => ({
   skillFolders: [],
   toolPath: [],
   networkHosts: [],
-  unreadablePaths: [],
+  unreadablePaths: [...unreadablePaths],
 });
 
 /** Every event of a Codex turn on `model`; `onEvent` may interrupt it. */
@@ -99,9 +103,12 @@ const codexTurn = async (
     event: HarnessEvent,
     turn: HarnessTurn,
   ) => Promise<void> | void = () => undefined,
+  unreadablePaths: readonly string[] = [],
 ) => {
   const { adapter, workspaceDir } = codex();
-  const started = await adapter.startTurn(turnInput(workspaceDir, model));
+  const started = await adapter.startTurn(
+    turnInput(workspaceDir, model, unreadablePaths),
+  );
   if (Result.isError(started)) {
     throw started.error;
   }
@@ -135,6 +142,15 @@ describe("Codex by model", () => {
       text: "Lease one is the office lease; lease two is the warehouse.",
     });
     expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a turn with unreadable folders runs under its named file permissions", async () => {
+    const events = await codexTurn("text", undefined, [
+      path.join(tmpdir(), "stella-other-chat"),
+    ]);
+    expect(events.find(({ type }) => type === "text.completed")).toMatchObject({
+      text: "Lease one is the office lease; lease two is the warehouse.",
+    });
   });
 
   test("the slow text model stops where it got to when interrupted", async () => {
