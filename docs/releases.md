@@ -252,8 +252,11 @@ by the RC run.
    Package versions remain Changesets-owned. Desktop reruns
    resume the build or carry-forward path and its publication steps. GitHub
    Latest advances only after the desktop assets are ready.
-10. Squash-merge the release pull request through the ordinary queue once its
-    checks pass. Its release-branch commit is not an ancestor of `main`; the
+10. Leave the release pull request open through staging and finalization.
+    The tag workflow queues it automatically once the final tag points at
+    the exact PR head. The queue checks that identity before accepting a
+    stable version bump. Later CLI changesets on `main` wait for the next cut.
+    The release-branch commit is not an ancestor of `main`. The
     squash merge does not retag, rebuild or refresh the release branch. Autofix
     leaves `release/v*` heads untouched, and their branch rules prohibit force
     pushes and deletion. `main` does not require a branch to be up to date, so
