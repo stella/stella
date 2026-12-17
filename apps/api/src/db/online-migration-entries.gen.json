@@ -699,6 +699,12 @@
         "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
       },
       {
+        "name": "case_law_decisions_source_filing_date_coverage_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND COALESCE((EXTRACT(year FROM decision_date) >= (((decision_docket_filing_year((case_number)::text, (country)::text) ->> 'year'::text))::integer)::numeric), true))"
+      },
+      {
         "name": "case_law_decisions_source_court_coverage_idx",
         "tableName": "case_law_decisions",
         "isUnique": false,
