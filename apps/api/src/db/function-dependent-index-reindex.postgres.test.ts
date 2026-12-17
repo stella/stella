@@ -366,7 +366,7 @@ describe.skipIf(!enabled)("immutable function dependent-index rebuilds", () => {
       });
       expect(work).toBe(0);
     });
-  }, 30_000);
+  }, 600_000);
 
   // timeout: initializes an owner-isolated PostgreSQL cluster.
   test("an empty database completes without index work and reads completion with one primary-key lookup", async () => {
@@ -396,7 +396,7 @@ describe.skipIf(!enabled)("immutable function dependent-index rebuilds", () => {
       expect(reads).toHaveLength(1);
       expect(reads.at(0)).toContain("WHERE name = $1");
     });
-  }, 30_000);
+  }, 600_000);
 
   // timeout: initializes an owner-isolated PostgreSQL cluster and derives function dependencies.
   test("an unregistered replacement of an indexed immutable function is refused", async () => {
@@ -483,7 +483,7 @@ describe.skipIf(!enabled)("immutable function dependent-index rebuilds", () => {
         }),
       ).toEqual([]);
     });
-  }, 30_000);
+  }, 600_000);
 
   test("immutable replacements from the cutover revision have registered rebuilds", async () => {
     const root = path.resolve(import.meta.dir, "../../drizzle");

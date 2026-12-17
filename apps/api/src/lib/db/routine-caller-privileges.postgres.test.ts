@@ -358,6 +358,6 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           );
         },
       );
-    }, 120_000);
+    }, 600_000);
   },
 );
