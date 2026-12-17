@@ -54,6 +54,9 @@ export const ModelListResponseSchema = v.object({
 });
 
 export const ThreadResponseSchema = v.object({
+  activePermissionProfile: v.nullish(
+    v.object({ id: v.string(), extends: v.nullish(v.string()) }),
+  ),
   thread: v.object({ id: v.string() }),
 });
 
@@ -514,10 +517,15 @@ export type CodexThreadSettings = {
   readonly cwd: string;
   readonly approvalPolicy: "untrusted" | "on-request" | "never";
   readonly approvalsReviewer: typeof CODEX_APPROVALS_REVIEWER;
-  readonly sandbox: "workspace-write" | "read-only";
   readonly developerInstructions?: string;
   readonly config?: Readonly<Record<string, unknown>>;
-};
+} & (
+  | {
+      readonly sandbox: "workspace-write" | "read-only";
+      readonly permissions?: never;
+    }
+  | { readonly permissions: string; readonly sandbox?: never }
+);
 
 /** A request's method and what it carries; the thread methods take a thread's settings. */
 type CodexClientRequestCall<TOnAnswer> =

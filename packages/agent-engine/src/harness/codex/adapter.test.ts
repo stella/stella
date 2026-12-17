@@ -82,7 +82,7 @@ import {
   CODEX_SERVER_REQUESTS,
   InitializeResponseSchema,
 } from "./protocol";
-import { CODEX_APPROVAL_MODES } from "./thread";
+import { CODEX_APPROVAL_MODES, openThread } from "./thread";
 import {
   CODEX_APPROVAL_OPTIONS,
   type CodexCapacityRetry,
@@ -304,6 +304,25 @@ describe("Codex adapter over a stdio app-server", () => {
     },
   );
 
+  test.each(CODEX_APPROVAL_MODES)(
+    "a turn with an unsupported protected path (%s) never starts Codex",
+    async (approvals) => {
+      const fresh = harnessFor("tool_calls");
+      const started = await fresh.adapter.startTurn(
+        turnInput(fresh.workspaceDir, {
+          policy: { network: "open", fs: "workspace", approvals },
+          unreadablePaths: [
+            path.join(fresh.workspaceDir, "..", "other-[chat]"),
+          ],
+        }),
+      );
+      expect(Result.isError(started) && started.error.reason).toBe(
+        "sandbox_unavailable",
+      );
+      expect(existsSync(fresh.logPath)).toBe(false);
+    },
+  );
+
   test("a start too slow for its deadline is tried once more, and the turn runs", async () => {
     for (const scenario of ["slow_first_start", "slow_first_thread"] as const) {
       const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {}, 2000);
@@ -494,16 +513,74 @@ describe("Codex adapter over a stdio app-server", () => {
         "on %s",
         async (method, scenario, continuation) => {
           const { events, received } = await run(scenario, {
-            overrides: { policy, continuation },
+            overrides: { policy, continuation, unreadablePaths: [tmpdir()] },
           });
           expect(terminal(events)?.type).toBe("turn.completed");
-          expect(
-            received().find((request) => request.method === method)?.params,
-          ).toMatchObject({ approvalsReviewer: "user" });
+          const params = received().find(
+            (request) => request.method === method,
+          )?.params;
+          expect(params).toMatchObject({ approvalsReviewer: "user" });
+          expect(params).not.toHaveProperty("sandbox");
+          const { permissions, config, cwd } = v.parse(
+            v.object({
+              permissions: v.string(),
+              cwd: v.string(),
+              config: v.record(v.string(), v.unknown()),
+            }),
+            params,
+          );
+          expect(config).not.toHaveProperty(
+            "sandbox_workspace_write.network_access",
+          );
+          expect(config[`permissions.${permissions}`]).toEqual({
+            filesystem: {
+              ...(process.platform === "darwin"
+                ? {
+                    "/System/Library/Fonts": "read",
+                    "/System/Library/CoreServices/SystemAppearance.bundle":
+                      "read",
+                  }
+                : {}),
+              ":minimal": "read",
+              [path.resolve(tmpdir())]: "deny",
+              [path.resolve(cwd)]: "write",
+              [path.resolve(CACHE_DIR)]: "write",
+            },
+            network: { enabled: approvals !== "ask" },
+          });
         },
       );
     },
   );
+
+  test.each(["missing", "mismatched"])(
+    "refuses a %s profile before sending a prompt",
+    async (profile) => {
+      const harness = harnessFor("text", FAST_CAPACITY_RETRY, {
+        FAKE_CODEX_PROFILE: profile,
+      });
+      const result = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { unreadablePaths: [tmpdir()] }),
+      );
+      expect(result).toMatchObject({
+        error: { reason: "sandbox_unavailable" },
+      });
+      const methods = harness.received().map(({ method }) => method);
+      expect(methods).toContain("thread/start");
+      expect(methods).not.toContain("turn/start");
+    },
+  );
+
+  test("a protected run refuses an older server before opening any thread", async () => {
+    const harness = harnessFor("outdated");
+    const result = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, { unreadablePaths: [tmpdir()] }),
+    );
+    expect(result).toMatchObject({ error: { reason: "sandbox_unavailable" } });
+    expect(harness.received().map(({ method }) => method)).not.toContain(
+      "thread/start",
+    );
+  });
 
   test("asks the model for the run's reasoning effort on turn/start, and for none when the run leaves it to the harness", async () => {
     const turnStart = (
@@ -2547,6 +2624,8 @@ describe("Codex background terminals after a turn", () => {
 
     const next = await adapter.startTurn(
       turnInput(workspaceDir, {
+        // Desktop uses the run id first, then the native session id.
+        threadId: live.sessionId,
         continuation: { type: "live", session: live },
       }),
     );
@@ -2580,6 +2659,26 @@ describe("Codex background terminals after a turn", () => {
     expect(turnStarts).toHaveLength(2);
     expect(turnStarts[1]?.params).toMatchObject({ threadId: FAKE_THREAD_ID });
     expect(methods).toContain("thread/backgroundTerminals/clean");
+  });
+
+  test("a kept process cannot acquire a different file policy", async () => {
+    const { adapter, workspaceDir, turn, received } = await completedTurn(
+      "background_terminal",
+    );
+    const live = await turn.release();
+    if (!live) {
+      panic("Expected a live session");
+    }
+    const result = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        continuation: { type: "live", session: live },
+        unreadablePaths: [tmpdir()],
+      }),
+    );
+    expect(result).toMatchObject({ error: { reason: "sandbox_unavailable" } });
+    expect(
+      received().filter(({ method }) => method === "turn/start"),
+    ).toHaveLength(1);
   });
 
   test("a next turn at another model and effort runs in the kept process", async () => {
@@ -2814,6 +2913,173 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+  describe.skipIf(process.platform !== "darwin")("macOS file access", () => {
+    // timeout: Each of the document and file checks starts its own native sandbox process.
+    test.each(["linked", "managed"] as const)(
+      "the macOS sandbox enforces the adapter's protected thread profile in a %s folder",
+      async (kind) => {
+        const parent = path.join(realpathSync(root), kind);
+        const chats = path.join(parent, "runs");
+        mkdirSync(chats, { recursive: true });
+        const workspaceDir =
+          kind === "linked"
+            ? path.join(realpathSync(root), "Linked Matter")
+            : path.join(chats, "active");
+        const cacheDir = path.join(chats, "cache");
+        const sibling = path.join(chats, "other");
+        const codexHome = path.join(parent, "profile-home");
+        for (const dir of [workspaceDir, cacheDir, sibling, codexHome]) {
+          mkdirSync(dir);
+          writeFileSync(path.join(dir, "fixture.txt"), "synthetic");
+        }
+        const skill = path.join(parent, "skills", "letter");
+        mkdirSync(skill, { recursive: true });
+        writeFileSync(
+          path.join(skill, "SKILL.md"),
+          "---\nname: letter\ndescription: Draft letters.\n---\nLetter template",
+        );
+        const tool = realpathSync(process.execPath);
+        const { received } = await run("text", {
+          overrides: {
+            workspaceDir,
+            cacheDir,
+            unreadablePaths: [chats, parent, codexHome],
+            skillFolders: [{ name: "letter", path: skill }],
+            toolPath: [path.dirname(tool)],
+          },
+        });
+        const { permissions, config } = v.parse(
+          v.object({
+            permissions: v.string(),
+            config: v.record(v.string(), v.unknown()),
+          }),
+          received().find(({ method }) => method === "thread/start")?.params,
+        );
+        const profile = v.parse(
+          v.object({
+            filesystem: v.record(v.string(), v.string()),
+            network: v.object({ enabled: v.boolean() }),
+          }),
+          config[`permissions.${permissions}`],
+        );
+        writeFileSync(
+          path.join(codexHome, "config.toml"),
+          [
+            `default_permissions = "${permissions}"`,
+            `[permissions.${permissions}.filesystem]`,
+            ...Object.entries(profile.filesystem).map(
+              ([key, mode]) => `${JSON.stringify(key)} = "${mode}"`,
+            ),
+            `[permissions.${permissions}.network]`,
+            `enabled = ${String(profile.network.enabled)}`,
+          ].join("\n"),
+        );
+        const scratch = v.parse(
+          v.string(),
+          config["shell_environment_policy.set.TMPDIR"],
+        );
+        expect(scratch).toBe(cacheDir);
+        const command = (...args: string[]) =>
+          Bun.spawnSync(
+            [
+              codex ?? "",
+              "sandbox",
+              "--permission-profile",
+              permissions,
+              "--",
+              ...args,
+            ],
+            {
+              cwd: workspaceDir,
+              env: {
+                TMPDIR: scratch,
+                HOME: codexHome,
+                CODEX_HOME: codexHome,
+                PATH: "/usr/bin:/bin",
+              },
+              timeout: 5000,
+            },
+          );
+        for (const dir of [workspaceDir, cacheDir]) {
+          const result = command("/bin/cat", path.join(dir, "fixture.txt"));
+          expect(result.exitCode).toBe(0);
+          expect(result.stdout.toString()).toBe("synthetic");
+        }
+        const edited = command(
+          "/bin/sh",
+          "-ec",
+          'file=$(mktemp "$TMPDIR/draft.XXXXXX"); tr a-z A-Z < fixture.txt > "$file"; mv "$file" edited.txt',
+        );
+        expect(edited.stderr.toString()).toBe("");
+        expect(edited.exitCode).toBe(0);
+        expect(
+          readFileSync(path.join(workspaceDir, "edited.txt"), "utf-8"),
+        ).toBe("SYNTHETIC");
+        const invoke = (...args: string[]) => {
+          const result = command(...args);
+          if (result.exitCode !== 0) {
+            panic(result.stderr.toString());
+          }
+          return result.stdout.toString();
+        };
+        writeFileSync(
+          path.join(workspaceDir, "draft.ts"),
+          [
+            "const skill = await Bun.file(process.argv[2]).text();",
+            'await Bun.write("letter.txt", skill.split("\\n").at(-1) + ": 30 days");',
+          ].join("\n"),
+        );
+        invoke(tool, "draft.ts", path.join(skill, "SKILL.md"));
+        invoke("/usr/bin/textutil", "-convert", "docx", "letter.txt");
+        const readWord = (file: string) =>
+          invoke(
+            "/usr/bin/textutil",
+            "-convert",
+            "txt",
+            "-stdout",
+            file,
+          ).trim();
+        expect(readWord("letter.docx")).toBe("Letter template: 30 days");
+        invoke(
+          "/bin/sh",
+          "-ec",
+          "/usr/bin/textutil -convert txt -stdout letter.docx | /usr/bin/sed 's/30 days/45 days/' > revision.txt",
+        );
+        invoke("/usr/bin/textutil", "-convert", "docx", "revision.txt");
+        expect(readWord("revision.docx")).toBe("Letter template: 45 days");
+        invoke(
+          "/bin/sh",
+          "-ec",
+          "/usr/sbin/cupsfilter -i text/plain -m application/pdf revision.txt > attachment.pdf",
+        );
+        expect(
+          invoke("/usr/bin/sips", "-g", "format", "attachment.pdf"),
+        ).toContain("format: pdf");
+        invoke(
+          "/bin/sh",
+          "-ec",
+          "/usr/sbin/cupsfilter -i application/pdf -m application/postscript attachment.pdf > page.ps",
+        );
+        expect(
+          readFileSync(path.join(workspaceDir, "page.ps"))
+            .subarray(0, 4)
+            .toString(),
+        ).toBe("%!PS");
+        const link = path.join(workspaceDir, "linked");
+        symlinkSync(sibling, link);
+        for (const dir of [sibling, codexHome, link]) {
+          const result = command("/bin/cat", path.join(dir, "fixture.txt"));
+          expect(result.exitCode).not.toBe(0);
+          expect(result.stderr.toString()).toMatch(
+            /operation not permitted|permission denied/iu,
+          );
+          expect(result.stdout.byteLength).toBe(0);
+        }
+      },
+      20_000,
+    );
+  });
+
   test("completes the initialize handshake with a stella-owned home", async () => {
     const codexHome = path.join(root, "home");
     const cliErrors: unknown[] = [];
@@ -2956,7 +3222,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     }
   });
 
-  test("an interrupt sent as the turn starts stops it through turn/interrupt, in the words the retries read", async () => {
+  test("a protected thread confirms its profile and accepts an interrupt as the turn starts", async () => {
     // The model provider: a local server that holds every request open, so
     // the turn stays in progress until it is interrupted.
     const provider = Bun.serve({
@@ -3005,33 +3271,35 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
     });
     /** How each native turn ended, as `turn/completed` reported it. */
     const completions: unknown[] = [];
-    const started = startAppServer({
-      launch: { executable: codex ?? "", args: ["app-server"] },
-      protocolLog: PROTOCOL_LOG_OFF,
-      detached: createDetached((error) => {
-        backgroundErrors.push(error);
-      }),
-      deadlines: { requestMs: 30_000, terminateMs: 5000 },
-      cwd: workspaceDir,
-      env: {
-        PATH: process.env["PATH"] ?? "",
-        HOME: process.env["HOME"] ?? "",
-        CODEX_HOME: codexHome,
-        // Any host but the local provider is refused.
-        HTTPS_PROXY: "http://127.0.0.1:9",
-        HTTP_PROXY: "http://127.0.0.1:9",
-        NO_PROXY: "127.0.0.1,localhost",
-      },
-      handlers: {
-        ...session.handlers,
-        notification: (method, params) => {
-          if (method === "turn/completed") {
-            completions.push(params);
-          }
-          session.handlers.notification(method, params);
+    const launchServer = () =>
+      startAppServer({
+        launch: { executable: codex ?? "", args: ["app-server"] },
+        protocolLog: PROTOCOL_LOG_OFF,
+        detached: createDetached((error) => {
+          backgroundErrors.push(error);
+        }),
+        deadlines: { requestMs: 30_000, terminateMs: 5000 },
+        cwd: workspaceDir,
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          HOME: process.env["HOME"] ?? "",
+          CODEX_HOME: codexHome,
+          // Any host but the local provider is refused.
+          HTTPS_PROXY: "http://127.0.0.1:9",
+          HTTP_PROXY: "http://127.0.0.1:9",
+          NO_PROXY: "127.0.0.1,localhost",
         },
-      },
-    });
+        handlers: {
+          ...session.handlers,
+          notification: (method, params) => {
+            if (method === "turn/completed") {
+              completions.push(params);
+            }
+            session.handlers.notification(method, params);
+          },
+        },
+      });
+    const started = launchServer();
     const server = Result.isOk(started)
       ? started.value
       : panic("the app-server did not start");
@@ -3062,16 +3330,25 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         ),
       ).toBe(true);
       client.notify("initialized");
-      const thread = await client.request("thread/start", {
-        cwd: workspaceDir,
-        approvalPolicy: "never",
-        approvalsReviewer: "user",
-        sandbox: "read-only",
+      // Exercise the real app server's profile selection and acknowledgement
+      // before a local model receives the first prompt.
+      const cacheDir = path.join(root, "interrupt-cache");
+      mkdirSync(cacheDir);
+      const input = turnInput(workspaceDir, {
+        model: "stella-stub",
+        cacheDir,
+        unreadablePaths: [root],
+        mcp: {
+          serverName: "stella",
+          url: "http://127.0.0.1:9/mcp",
+          token: MCP_TOKEN,
+        },
       });
-      const threadId = v.parse(
-        v.object({ thread: v.object({ id: v.string() }) }),
-        Result.isOk(thread) ? thread.value : panic("thread/start failed"),
-      ).thread.id;
+      const opened = await openThread(client, input);
+      if (Result.isError(opened)) {
+        throw opened.error;
+      }
+      const { threadId } = opened.value;
 
       // With no turn at all, Codex says so in the words the retry reads.
       const noTurn = await server.request("turn/interrupt", {
@@ -3128,6 +3405,36 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           turn: expect.objectContaining({ id: turnId, status: "interrupted" }),
         }),
       );
+      await server.kill();
+      const restarted = launchServer();
+      if (Result.isError(restarted)) {
+        throw restarted.error;
+      }
+      const next = restarted.value;
+      try {
+        const ready = await next.request("initialize", {
+          clientInfo: { name: "stella", title: "stella", version: "0.0.0" },
+          capabilities: { experimentalApi: true, requestAttestation: false },
+        });
+        expect(Result.isOk(ready)).toBe(true);
+        next.notify("initialized");
+        const resumed = await openThread(next, {
+          ...input,
+          continuation: {
+            type: "resume",
+            sessionId: harnessSessionId(threadId),
+          },
+        });
+        if (Result.isError(resumed)) {
+          throw resumed.error;
+        }
+        expect(resumed.value).toEqual({
+          threadId,
+          continuation: { type: "resumed" },
+        });
+      } finally {
+        await next.kill();
+      }
     } finally {
       await server.kill();
       await provider.stop(true);

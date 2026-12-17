@@ -116,6 +116,7 @@ export type CodexProcessSettings = {
   model: string;
   effort: string | null;
   approvals: string;
+  fileScope: string;
 };
 
 export class CodexProcess {
