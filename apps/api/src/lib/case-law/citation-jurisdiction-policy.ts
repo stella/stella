@@ -185,38 +185,6 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
   CitationResolutionJurisdictionPolicy
 >;
 
-// parser-output-unchanged: [case-law-citations] CITES_UNRESOLVED only states how far incoming citations are read; no extraction or resolution reads it.
-/**
- * Jurisdictions whose decisions cite the European Court of Human Rights while
- * the policy above resolves none of them by number: the convention states'
- * courts and the Court of Justice. An ECLI may still link one, so what cites a
- * decision of that court is known only in part.
- */
-const CITES_UNRESOLVED = {
-  AUT: ["COE"],
-  BRA: [],
-  COE: [],
-  CZE: ["COE"],
-  EU: ["COE"],
-  GBR: ["COE"],
-  HUN: ["COE"],
-  POL: ["COE"],
-  SVK: ["COE"],
-  USA: [],
-} as const satisfies Record<
-  CaseLawJurisdiction,
-  readonly CaseLawJurisdiction[]
->;
-
-/** Jurisdictions that cite `cited` without their citations resolving to it. */
-export const jurisdictionsCitingUnresolved = (
-  cited: CaseLawJurisdiction,
-): readonly CaseLawJurisdiction[] =>
-  CASE_LAW_JURISDICTIONS.filter((citing) => {
-    const unresolved: readonly CaseLawJurisdiction[] = CITES_UNRESOLVED[citing];
-    return unresolved.includes(cited);
-  });
-
 /**
  * The jurisdictions a citation written in `jurisdiction` may resolve into,
  * own jurisdiction first. Derived rather than declared, so a policy cannot

@@ -17,6 +17,7 @@ import { and, eq, sql } from "drizzle-orm";
  */
 import * as v from "valibot";
 
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import type { AnalysisGraphFingerprint } from "@stll/legal-ast/analysis";
 import { ANALYSIS_SIGNIFICANCE_MAX_LENGTH } from "@stll/legal-ast/analysis";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -38,6 +39,7 @@ import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-rea
 import { CITATION_TREATMENTS } from "@/api/lib/case-law/citation-vocabulary";
 import type { CitationTreatment } from "@/api/lib/case-law/citation-vocabulary";
 import { decisionCourtTier } from "@/api/lib/case-law/court-weights";
+import { decisionCitationTracking } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   isSingleManifestationWork,
   readDecisionWork,
@@ -70,6 +72,8 @@ type CitingDecisionFact = {
 export type CitationGraphFacts = {
   decisionId: SafeId<"caseLawDecision">;
   citedByCount: number;
+  /** How far the decisions that may cite the subject are read for citations. */
+  incomingTracking: CitationTracking;
   /** Cited-by count per treatment; the vocabulary is the corpus's own. */
   treatmentCounts: Record<CitationTreatment, number>;
   /** Cited-by count per citing-court tier, tier ascending. */
@@ -115,6 +119,7 @@ export const readCitationGraphFacts = async ({
   const [subject] = await tx
     .select({
       id: publishedCaseLawDecisions.id,
+      country: publishedCaseLawDecisions.country,
       decisionDate: publishedCaseLawDecisions.decisionDate,
     })
     .from(publishedCaseLawDecisions)
@@ -192,6 +197,7 @@ export const readCitationGraphFacts = async ({
   return {
     decisionId,
     citedByCount: facts.length,
+    incomingTracking: decisionCitationTracking(subject.country).incoming,
     treatmentCounts,
     countsByCourtTier: [...tierCounts.entries()]
       .map(([tier, count]) => ({ tier, count }))

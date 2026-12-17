@@ -6,10 +6,7 @@ import {
 import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
-import {
-  citingJurisdictionsReaching,
-  jurisdictionsCitingUnresolved,
-} from "@/api/lib/case-law/citation-jurisdiction-policy";
+import { citingJurisdictionsReaching } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   CITATION_MODE,
   citationModeOf,
@@ -34,6 +31,8 @@ export const decisionCitationTracking = (
   }
   // An ECLI reaches every jurisdiction a docket does and more: a country it
   // alone reaches may cite this one, but its citations by number stay unread.
+  // A court named beside a docket is a number too, so a country reaching this
+  // one only with the court named still counts as read.
   const reachingByEcli = citingJurisdictionsReaching(
     country,
     DECISION_IDENTIFIER_TYPES.ECLI,
@@ -41,7 +40,7 @@ export const decisionCitationTracking = (
   const reachingByAny = citingJurisdictionsReaching(country, null);
   return {
     incoming: citationTracking(
-      [...reachingByEcli, ...jurisdictionsCitingUnresolved(country)],
+      reachingByEcli,
       (citing) =>
         reachingByAny.includes(citing) &&
         citationModeOf(citing) === CITATION_MODE.GRAPH,

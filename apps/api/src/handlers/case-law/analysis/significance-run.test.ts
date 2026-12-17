@@ -74,6 +74,7 @@ describe("refreshing a decision's significance", () => {
   const uncited: CitationGraphFacts = {
     decisionId,
     citedByCount: 0,
+    incomingTracking: "tracked",
     treatmentCounts: asTestRaw({}),
     countsByCourtTier: [],
     laterNegativeCount: 0,
@@ -81,7 +82,10 @@ describe("refreshing a decision's significance", () => {
     citingDecisionIds: [],
   };
   const uncitedFingerprint = graphFingerprintOf(uncited);
-  const refreshUncited = async (stored: DecisionAnalysisV4) => {
+  const refreshUncited = async (
+    stored: DecisionAnalysisV4,
+    facts: CitationGraphFacts = uncited,
+  ) => {
     const saved: DecisionAnalysisV4[] = [];
     await refreshSignificance({
       admitModelAction: async () =>
@@ -94,7 +98,7 @@ describe("refreshing a decision's significance", () => {
       orgAIConfig,
       orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
       promptCachingEnabled: false,
-      readGraphFacts: async () => uncited,
+      readGraphFacts: async () => facts,
       store: asTestRaw<AnalysisStore>({
         save: async ({
           analysis: written,
@@ -119,6 +123,18 @@ describe("refreshing a decision's significance", () => {
     });
     expect(saved[0]?.holding).toEqual(analysis.holding);
   });
+
+  test.each(["partly_tracked", "not_tracked"] as const)(
+    "an empty graph whose citing decisions are %s states nothing",
+    async (incomingTracking) => {
+      const saved = await refreshUncited(analysis, {
+        ...uncited,
+        incomingTracking,
+      });
+
+      expect(saved).toEqual([]);
+    },
+  );
 
   test("replaces a statement a model wrote over an empty graph", async () => {
     const filler = {

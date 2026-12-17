@@ -120,6 +120,11 @@ export const refreshSignificance = async ({
   if (facts === null) {
     return;
   }
+  // An empty graph where some citing decisions are not read shows nothing about
+  // the decisions citing this one: no statement, and no model to make one up.
+  if (facts.citedByCount === 0 && facts.incomingTracking !== "tracked") {
+    return;
+  }
   const graphFingerprint = graphFingerprintOf(facts);
   // No later decision cites this one: the graph already says so, so `none` is
   // stored without asking a model, and a statement an earlier run wrote over

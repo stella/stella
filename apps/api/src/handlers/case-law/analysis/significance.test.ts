@@ -24,6 +24,7 @@ const id = (last: string) =>
 const facts: CitationGraphFacts = {
   decisionId: id("01"),
   citedByCount: 3,
+  incomingTracking: "tracked",
   treatmentCounts: {
     negative: 1,
     neutral: 0,
