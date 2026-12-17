@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -11,12 +11,14 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
+  corpusIndexGenerations,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { listCaseFileDocuments } from "@/api/handlers/case-law/decisions/case-file";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
   citationKeyOf,
   normalizeDecisionIdentifierValueIn,
@@ -30,8 +32,19 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { resolvePublishedDecisionIdsByKeys } from "@/api/lib/case-law/resolve-decision-ids-by-keys";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexManifestDigest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -62,12 +75,16 @@ const LISTING_ONLY_METADATA = {
   },
 };
 
+const SERVING_GENERATION = "case_law_v6";
+
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 let caseLawDb: CaseLawPublicReadDb;
+let fakeS3: FakeS3;
 
 // timeout: booting the full PGlite schema can exceed the default hook budget.
 beforeAll(async () => {
+  fakeS3 = startFakeS3();
   client = await createTestPglite();
   db = drizzle({ client });
   const readDb = async <T>(
@@ -89,6 +106,7 @@ beforeAll(async () => {
 }, PGLITE_BOOT_TIMEOUT_MS);
 
 afterAll(async () => {
+  fakeS3.stop();
   await client.close();
 });
 
@@ -427,4 +445,68 @@ test("an ECLI row of a listing-only copy names its published canonical decision 
     search: [String(canonical)],
     legal: { status: "resolved", ids: [String(canonical)] },
   });
+});
+
+test("a copy redacted through erasure takes its canonical decision with it, and an unrelated holder answers alone", async () => {
+  // Redaction keeps a decision's identifier rows (only removing the row
+  // deletes them, and removal refuses a decision in an alias), so a redacted
+  // copy's rows still name its canonical decision. Erasure redacts the whole
+  // alias group, so that decision is hidden too and the rows name nothing.
+  const caseNumber = "29 Cdo 52/2003";
+  const canonical = await storeDecision("29 Cdo 14/2004");
+  const copy = await storeDecision(caseNumber);
+  const unrelated = await storeDecision(caseNumber);
+  await retire(copy, canonical);
+  await db.insert(corpusIndexGenerations).values({
+    family: "case_law",
+    generation: SERVING_GENERATION,
+    cluster: "q09",
+    manifestDigest: corpusIndexManifestDigest(
+      CORPUS_INDEX_MANIFESTS[SERVING_GENERATION],
+    ),
+    status: "serving",
+  });
+  await db.transaction(async (tx) => {
+    for (const entityId of [canonical, copy, unrelated]) {
+      // db-await-in-loop: three fixture decisions, one projection state each
+      await ensureCorpusProjectionDesiredStateTx(
+        testTransaction(tx),
+        { family: "case_law", entityId },
+        SERVING_GENERATION,
+      );
+    }
+  });
+  expect(await namedIds(caseNumber)).toEqual(
+    answers([canonical, unrelated], []),
+  );
+
+  const outcome = await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId: copy,
+    scopedDb: transactionScopedDb(db),
+  });
+
+  expect(Result.isOk(outcome) && outcome.value.type).toBe("redacted");
+  expect(
+    (
+      await db
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            sql`${caseLawDecisions.redactedAt} IS NOT NULL`,
+            inArray(caseLawDecisions.id, [canonical, copy, unrelated]),
+          ),
+        )
+    )
+      .map(({ id }) => String(id))
+      .toSorted(),
+  ).toEqual(sorted([canonical, copy]));
+  expect(
+    await db
+      .select({ value: caseLawDecisionIdentifiers.value })
+      .from(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, copy)),
+  ).toEqual([{ value: caseNumber }]);
+  expect(await namedIds(caseNumber)).toEqual(answers([unrelated], [unrelated]));
 });
