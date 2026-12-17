@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import type { SQL } from "bun";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -174,16 +174,68 @@ type RunChecks = {
   ) => Promise<void>;
 };
 
+type RunMaintenance = (
+  checks?: RunChecks,
+) => ReturnType<typeof runSelectedOnlineMaintenance>;
+
+// Use the unit's real baseline, then resume at the one index under test.
+// The full-list test covers rebuilding every index.
+const resumeAtIndex = async (
+  owner: SQL,
+  run: RunMaintenance,
+  target: string,
+) => {
+  expect(
+    await run({ freeStorage: () => ({ type: "available", freeBytes: 0 }) }),
+  ).toMatchObject({
+    type: "deferred-busy",
+    step: "free-storage",
+  });
+  await owner`UPDATE public.database_backfill_states
+    SET cursor = jsonb_set(cursor::jsonb, '{indexes}', (
+      SELECT jsonb_object_agg(key, CASE WHEN key = ${target} THEN value
+        ELSE jsonb_set(value, '{afterBytes}', value->'beforeBytes') END)
+      FROM jsonb_each(cursor::jsonb->'indexes')
+    ))::text WHERE name = ${UNIT}`;
+};
+
+// A Bun timeout can start the next test before the previous run's finally
+// releases its session locks. Track only this fixture's PostgreSQL sessions.
+const activeFixtures = new Set<() => Promise<void>>();
+
+const closeActiveFixtures = async () => {
+  await Promise.all([...activeFixtures].map(async (close) => await close()));
+};
+
 const withFixture = async (
   work: (fixture: {
     owner: SQL;
     openClient: () => SQL;
-    run: (
-      checks?: RunChecks,
-    ) => ReturnType<typeof runSelectedOnlineMaintenance>;
+    run: RunMaintenance;
   }) => Promise<void>,
 ) => {
-  const url = process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+  const databaseUrl =
+    process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+  const fixture = new URL(databaseUrl);
+  const name = `space-reclaim-${Bun.randomUUIDv7()}`;
+  fixture.searchParams.set("application_name", name);
+  const url = fixture.toString();
+  const controller = new AbortController();
+  const close = async () => {
+    controller.abort();
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const admin = openClient().sql;
+      // Wait for backend exit, not just delivery of the termination signal.
+      const rows = await admin<{ stopped: boolean }[]>`
+        SELECT pg_terminate_backend(pid, 5000) AS stopped
+        FROM pg_stat_activity
+        WHERE datname = current_database() AND application_name = ${name}
+          AND usename = current_user AND pid <> pg_backend_pid()`;
+      expect(rows.every(({ stopped }) => stopped)).toBe(true);
+    });
+    activeFixtures.delete(close);
+  };
+  activeFixtures.add(close);
   const baseConfig = readOnlineIndexConfig();
   const config = {
     ...baseConfig,
@@ -197,13 +249,21 @@ const withFixture = async (
     await owner`DELETE FROM public.database_backfill_states WHERE name = ${UNIT}`;
     await work({
       owner,
-      openClient: () => openClient().sql,
+      openClient: () => {
+        controller.signal.throwIfAborted();
+        return openClient().sql;
+      },
       run: async (checks) =>
         await runSelectedOnlineMaintenance(
           UNIT,
           {
             reserve: async () => {
+              controller.signal.throwIfAborted();
               const connection = await openOnlineRepairConnection(url);
+              if (controller.signal.aborted) {
+                await connection.release();
+                controller.signal.throwIfAborted();
+              }
               return {
                 ...connection,
                 query: async (query, params) => {
@@ -240,6 +300,7 @@ const withFixture = async (
         ),
     });
   });
+  activeFixtures.delete(close);
 };
 
 test("the free-space floor covers the rebuilt index twice, the WAL reserve and the floor", () => {
@@ -281,6 +342,8 @@ test("a rebuilt btree estimate packs aligned entries into fillfactor pages", () 
 describe.skipIf(!runPostgresMaintenanceTests)(
   "space reclaim maintenance (PostgreSQL)",
   () => {
+    afterEach(closeActiveFixtures);
+
     test("every declared index exists in the migrated schema exactly as declared", async () => {
       await withFixture(async ({ owner }) => {
         const rows = await owner<
@@ -345,9 +408,10 @@ describe.skipIf(!runPostgresMaintenanceTests)(
 
     test("an index rebuilt before its receipt was saved is recorded, not built again", async () => {
       await withFixture(async ({ owner, run }) => {
+        const lost = SPACE_RECLAIM_INDEXES.at(1) ?? panic("Short list");
+        await resumeAtIndex(owner, run, lost.name);
         expect(await run()).toMatchObject({ type: "done" });
         const after = await oids(owner);
-        const lost = SPACE_RECLAIM_INDEXES.at(1) ?? panic("Short list");
         // The run stopped between the rebuild and the receipt write.
         await owner`UPDATE public.database_backfill_states
           SET cursor = jsonb_set(cursor::jsonb, ${`{indexes,${lost.name},afterBytes}`}::text[], 'null')::text
@@ -606,6 +670,7 @@ describe.skipIf(!runPostgresMaintenanceTests)(
 
     test("an interrupted rebuild's leftover is dropped before the index is built again", async () => {
       await withFixture(async ({ owner, openClient, run }) => {
+        await resumeAtIndex(owner, run, LEFTOVER_TARGET.name);
         await leaveRebuildLeftover(owner, openClient);
         const before = await oids(owner);
         expect((await artifacts(owner)).length).toBeGreaterThan(0);
@@ -619,14 +684,20 @@ describe.skipIf(!runPostgresMaintenanceTests)(
 
     test("a leftover beside an index already rebuilt is dropped, and the index is recorded without a second build", async () => {
       await withFixture(async ({ owner, openClient, run }) => {
+        await resumeAtIndex(owner, run, LEFTOVER_TARGET.name);
+        const before = await oids(owner);
         expect(await run()).toMatchObject({ type: "done" });
         const after = await oids(owner);
+        expect(after[LEFTOVER_TARGET.name]).not.toBe(
+          before[LEFTOVER_TARGET.name],
+        );
         // The run stopped after the swap and before the receipt write, and an
         // earlier attempt left an invalid copy behind.
         await owner`UPDATE public.database_backfill_states
           SET cursor = jsonb_set(cursor::jsonb, ${`{indexes,${LEFTOVER_TARGET.name},afterBytes}`}::text[], 'null')::text
           WHERE name = ${UNIT}`;
         await leaveRebuildLeftover(owner, openClient);
+        expect((await artifacts(owner)).length).toBeGreaterThan(0);
         let rebuilds = 0;
         expect(
           await run({
@@ -638,6 +709,31 @@ describe.skipIf(!runPostgresMaintenanceTests)(
         expect(rebuilds).toBe(0);
         expect(await artifacts(owner)).toEqual([]);
         expect(await oids(owner)).toEqual(after);
+        expect(
+          (await receipt(owner)).indexes[LEFTOVER_TARGET.name]?.afterBytes,
+        ).toBeGreaterThan(0);
+      });
+    });
+
+    test("teardown releases an interrupted run's lane before its finally executes", async () => {
+      await withFixture(async ({ run }) => {
+        let next: Awaited<ReturnType<typeof run>> | undefined;
+        const held = await run({
+          beforeQuery: async (query, params) => {
+            if (isLoadFence(query, params)) {
+              // The online lane is held and the first rebuild has not started.
+              await closeActiveFixtures();
+              await withFixture(async ({ run: runNext }) => {
+                next = await runNext({ dropRebuilds: true });
+              });
+            }
+          },
+        });
+        expect(held).toMatchObject({
+          type: "failed-step",
+          step: "loader-idle",
+        });
+        expect(next).toMatchObject({ type: "failed-step", step: "verify" });
       });
     });
 
