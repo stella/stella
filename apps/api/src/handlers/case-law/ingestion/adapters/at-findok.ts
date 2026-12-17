@@ -47,7 +47,7 @@ import {
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   sourceTotalListed,
-  sourceTotalProbeFailed,
+  sourceTotalRefusalOf,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -2055,7 +2055,11 @@ export const createAtFindokAdapter = (
         // The two manifests' own entries, counted here.
         return sourceTotalListed(ufs.items.length + bfg.items.length);
       } catch (error) {
-        return sourceTotalProbeFailed(errorTag(error), error);
+        return {
+          type: "probe-failed",
+          errorTag: errorTag(error),
+          refusal: sourceTotalRefusalOf(error),
+        };
       }
     },
 

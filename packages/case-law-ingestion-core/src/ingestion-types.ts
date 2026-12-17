@@ -1891,6 +1891,14 @@ export const SOURCE_TOTAL_PROBE_FAILURE = {
 export type SourceTotalProbeFailure =
   (typeof SOURCE_TOTAL_PROBE_FAILURE)[keyof typeof SOURCE_TOTAL_PROBE_FAILURE];
 
+/** The publisher refusal behind a failed count read, for the poll to hold. */
+export const sourceTotalRefusalOf = (error: unknown): Error | undefined =>
+  error instanceof Error &&
+  ingestionStopKindOf(error, "adapter") ===
+    INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+    ? error
+    : undefined;
+
 /**
  * A count that could not be read. `error` is what the read returned or threw,
  * null when the publisher answered without a usable count.
@@ -1901,12 +1909,7 @@ export const sourceTotalProbeFailed = (
 ): Extract<SourceTotalCount, { type: "probe-failed" }> => ({
   type: "probe-failed",
   errorTag: failure,
-  refusal:
-    error instanceof Error &&
-    ingestionStopKindOf(error, "adapter") ===
-      INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-      ? error
-      : undefined,
+  refusal: sourceTotalRefusalOf(error),
 });
 
 /**

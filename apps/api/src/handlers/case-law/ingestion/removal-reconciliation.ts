@@ -834,7 +834,6 @@ const discoverPublisherRemovals = async ({
         after: step.sourceDocumentId,
       } as const;
       if (step.type === "source-refused") {
-        // db-await-in-loop: a refusal ends the walk after this write.
         const resumeAt = await pauseRefusedSource({
           scopedDb,
           sourceId,
@@ -905,7 +904,6 @@ const discoverPublisherRemovals = async ({
       ceiling: state.ceiling,
     } as const;
     if (outcome.type === "source-refused") {
-      // db-await-in-loop: a refusal ends the walk after this write.
       const resumeAt = await pauseRefusedSource({
         scopedDb,
         sourceId,

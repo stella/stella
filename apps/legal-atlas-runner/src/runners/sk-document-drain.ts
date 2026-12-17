@@ -61,9 +61,9 @@ export type DeferredDocumentDrainSummary = OutcomeCounts & {
    */
   lastFailureDetail: string | undefined;
   /**
-   * Iterations that threw, whether the throw came from the fetch or
-   * from the queue read that never reached a document. That is why this
-   * does not have to equal `attempted` minus the outcome tallies.
+   * Iterations that failed, whether the fetch returned its error or the
+   * queue read threw before reaching a document. That is why this does
+   * not have to equal `attempted` minus the outcome tallies.
    */
   failed: number;
   /**
@@ -96,6 +96,7 @@ const emptySummary = (): DeferredDocumentDrainSummary => ({
   lastFailureDetail: undefined,
   parked: 0,
   "publisher-held": 0,
+  "publisher-refused": 0,
   superseded: 0,
   unavailable: 0,
 });
@@ -149,7 +150,7 @@ export type DeferredDocumentDrainOptions = {
   fetchDocument: (
     decision: PendingDocument,
     onDocumentObservation?: DocumentStageObserver,
-  ) => Promise<DecisionDocumentOutcome>;
+  ) => Promise<Result<DecisionDocumentOutcome, unknown>>;
   /** Stops the walk without abandoning the fetch already in flight. */
   isDraining: () => boolean;
   now: () => number;
@@ -177,11 +178,13 @@ export type DeferredDocumentDrainOptions = {
  *   most one idle ceiling at a time, so a hold lifted early is noticed.
  * - a scan that spent its row budget keeps the fetch gap: more candidates
  *   remain, so a page of cooling documents cannot trigger idle backoff.
- * - a throw doubles its delay towards the failure ceiling. The unit
- *   throws only for what may affect every document: an unreachable
- *   database, a publisher that is down, refusing this client or asking
- *   the walk to slow down, and a parse failure not attributed to the
- *   bytes. A document the source refuses on its own account is an
+ * - a failure doubles its delay towards the failure ceiling, and so does a
+ *   publisher refusal the unit could not hold the source on: with no
+ *   stored hold, nothing says when to ask again. The unit fails only for
+ *   what may affect every document: an unreachable database, a publisher
+ *   that is down, and a parse failure not attributed to the bytes. A
+ *   failed fetch comes back as its error; a queue read that throws counts
+ *   the same. A document the source refuses on its own account is an
  *   outcome, bounded by its own cooldown in the queue; backing the whole
  *   walk off for it would let a few such documents at the head of the
  *   queue hold everything behind them. Errors never break the loop.
@@ -237,7 +240,11 @@ export const runDeferredDocumentDrain = async ({
         attempted: summary.attempted,
         filled: summary.filled,
         failed:
-          summary.failed + summary.deferred + summary.parked + probeFailures,
+          summary.failed +
+          summary.deferred +
+          summary.parked +
+          summary["publisher-refused"] +
+          probeFailures,
         window_seconds: Math.max(0, now() - windowStartedAt) / 1000,
       });
     }
@@ -249,8 +256,15 @@ export const runDeferredDocumentDrain = async ({
     summaryDueAt = now() + timing.summaryIntervalMs;
   };
 
+  const recordError = (error: unknown): void => {
+    summary.failed += 1;
+    summary.lastError = error;
+    summary.lastErrorDiagnostic = documentErrorDiagnostics(error);
+  };
+
   while (!isDraining()) {
     let delayMs = timing.fetchDelayMs;
+    let backOff = false;
 
     try {
       const queued = await queue.next();
@@ -268,11 +282,18 @@ export const runDeferredDocumentDrain = async ({
         case "row": {
           idleMs = timing.idleSleepMs;
           summary.attempted += 1;
-          const outcome = await fetchDocument(
+          const fetched = await fetchDocument(
             queued.row.decision,
             observations?.observe,
           );
+          if (Result.isError(fetched)) {
+            recordError(fetched.error);
+            backOff = true;
+            break;
+          }
+          const outcome = fetched.value;
           summary[outcome.status] += 1;
+          backOff = outcome.status === "publisher-refused";
           if (outcome.status === "deferred" || outcome.status === "parked") {
             summary.failures[outcome.failure] += 1;
             summary.lastFailureDetail = outcome.detail;
@@ -290,17 +311,19 @@ export const runDeferredDocumentDrain = async ({
           panic("Unexpected document queue outcome");
         }
       }
-
-      consecutiveFailures = 0;
     } catch (error) {
+      recordError(error);
+      backOff = true;
+    }
+
+    if (backOff) {
       consecutiveFailures += 1;
-      summary.failed += 1;
-      summary.lastError = error;
-      summary.lastErrorDiagnostic = documentErrorDiagnostics(error);
       delayMs = backoffDelay(consecutiveFailures, {
         baseMs: timing.fetchDelayMs,
         maxMs: timing.failureBackoffMaxMs,
       });
+    } else {
+      consecutiveFailures = 0;
     }
 
     if (now() >= summaryDueAt) {

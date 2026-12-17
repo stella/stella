@@ -64,6 +64,7 @@ import {
   SOURCE_TOTAL_PROBE_FAILURE,
   sourceTotalProbeFailed,
   sourceTotalRead,
+  sourceTotalRefusalOf,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -2236,7 +2237,11 @@ export const czNsAdapter = defineSourceAdapter({
             count.error,
           );
     } catch (error) {
-      return sourceTotalProbeFailed(errorTag(error), error);
+      return {
+        type: "probe-failed",
+        errorTag: errorTag(error),
+        refusal: sourceTotalRefusalOf(error),
+      };
     }
   },
 

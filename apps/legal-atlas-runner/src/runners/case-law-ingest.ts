@@ -1578,6 +1578,7 @@ export const runCaseLawIngest = async (
                   `deferred=${summary.deferred} ` +
                   `parked=${summary.parked} ` +
                   `publisherHeld=${summary["publisher-held"]} ` +
+                  `publisherRefused=${summary["publisher-refused"]} ` +
                   `publisherStatus=${summary.failures["publisher-status"]} ` +
                   `network=${summary.failures.network} ` +
                   `tooLarge=${summary.failures["too-large"]} ` +

@@ -24,7 +24,7 @@ export const openPublisherHoldUntilMs = sql<
 >`case when jsonb_typeof(${storedDeadline}) = 'number' then case when (${storedDeadline})::float8 > ${databaseNowMs} then (${storedDeadline})::float8 end end`;
 
 /** When a held source's publisher may be asked again; undefined when open. */
-export const readPublisherHold = async (
+export const readSourceRefusalHold = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
 ): Promise<number | undefined> => {

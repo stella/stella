@@ -60,60 +60,68 @@ type DeferredDocumentProcessor = (
     FetchDecisionDocumentOptions,
     "fetchDocument" | "checkRetention"
   >,
-) => Promise<DecisionDocumentOutcome>;
+) => Promise<Result<DecisionDocumentOutcome, unknown>>;
 
 /**
  * Run one decision's unit, and hold its source when the publisher refuses.
- * The unit lives in `lib`, which may not import the hold's owner, so a
- * refusal leaves it as the typed error it was. Any other failure propagates.
+ * The unit lives in `lib`, which may not import the hold's owner, so it
+ * returns the refusal as its outcome. A refusal the hold does not cover stays
+ * that outcome, for the drain to back off on; a failure is the error.
  */
 const holdingOnRefusal = async (
   { decisionId, scopedDb, signal }: Parameters<DeferredDocumentProcessor>[0],
   processDocument: () => Promise<DecisionDocumentOutcome>,
-): Promise<DecisionDocumentOutcome> => {
+): Promise<Result<DecisionDocumentOutcome, unknown>> => {
   const processed = await Result.tryPromise({
     try: processDocument,
     catch: (error) => error,
   });
-  if (processed.isOk()) {
-    return processed.value;
+  if (Result.isError(processed)) {
+    return processed;
   }
-  const { error } = processed;
+  const refused = processed.value;
+  // A refusal of this document alone (401, 403, 451) holds nothing.
   if (
-    signal.aborted ||
-    ingestionStopKindOf(error) !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+    refused.status !== "publisher-refused" ||
+    ingestionStopKindOf(refused.refusal) !==
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL ||
+    signal.aborted
   ) {
-    throw error;
+    return processed;
   }
-  const source = await scopedDb(async (tx) =>
-    (
-      await tx
-        .select({
-          id: caseLawSources.id,
-          adapterKey: caseLawSources.adapterKey,
-        })
-        .from(caseLawDecisions)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, caseLawDecisions.sourceId),
-        )
-        .where(eq(caseLawDecisions.id, decisionId))
-        .limit(1)
-    ).at(0),
-  );
-  const held =
-    source === undefined
-      ? undefined
-      : await extendPublisherRefusalHold({
-          error,
-          source,
-          minimumHoldMs: undefined,
-          scopedDb,
-        });
-  if (held === undefined) {
-    throw error;
-  }
-  return { status: "publisher-held", untilMs: held.untilMs };
+  return await Result.tryPromise({
+    try: async (): Promise<DecisionDocumentOutcome> => {
+      const source = await scopedDb(async (tx) =>
+        (
+          await tx
+            .select({
+              id: caseLawSources.id,
+              adapterKey: caseLawSources.adapterKey,
+            })
+            .from(caseLawDecisions)
+            .innerJoin(
+              caseLawSources,
+              eq(caseLawSources.id, caseLawDecisions.sourceId),
+            )
+            .where(eq(caseLawDecisions.id, decisionId))
+            .limit(1)
+        ).at(0),
+      );
+      const held =
+        source === undefined
+          ? undefined
+          : await extendPublisherRefusalHold({
+              error: refused.refusal,
+              source,
+              minimumHoldMs: undefined,
+              scopedDb,
+            });
+      return held === undefined
+        ? refused
+        : { status: "publisher-held", untilMs: held.untilMs };
+    },
+    catch: (error) => error,
+  });
 };
 
 export const DEFERRED_DOCUMENT_PROCESSORS = {

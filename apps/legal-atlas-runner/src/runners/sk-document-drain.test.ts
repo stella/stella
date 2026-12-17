@@ -8,7 +8,7 @@
  * summed gap between queue polls or fetches, never individual sleeps.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -77,6 +77,10 @@ const OUTCOMES = {
   unavailable: { status: "unavailable" },
   claimed: { status: "claimed" },
   "publisher-held": { status: "publisher-held", untilMs: 0 },
+  "publisher-refused": {
+    status: "publisher-refused",
+    refusal: new Error("refused"),
+  },
   busy: { status: "busy" },
   lost: { status: "lost" },
   superseded: { status: "superseded" },
@@ -97,6 +101,11 @@ const OUTCOMES = {
 
 /** Derived from the total record above, so it cannot fall behind it. */
 const OUTCOME_STATUSES = Object.values(OUTCOMES).map(({ status }) => status);
+
+/** Outcomes counted as failed in the window observation. */
+const FAILED_STATUSES: ReadonlySet<DecisionDocumentOutcome["status"]> = new Set(
+  ["deferred", "parked", "publisher-refused"],
+);
 
 const pending = (caseNumber: string): PendingDocument => ({
   id: toSafeId<"caseLawDecision">(`decision-${caseNumber}`),
@@ -147,6 +156,8 @@ type RunDrainOptions = {
   queue: PendingDocumentQueue | ((now: () => number) => PendingDocumentQueue);
   /** Answers one fetch; throwing stands in for a transient failure. */
   respond: (decision: PendingDocument) => DecisionDocumentOutcome;
+  /** The error a fetch returns instead of an outcome, where it returns one. */
+  failWith?: (decision: PendingDocument) => unknown;
   /** Queue polls to allow before the walk is asked to drain. */
   polls: number;
   /** Additionally drain once the fake clock reaches this, mid-wait. */
@@ -157,6 +168,7 @@ type RunDrainOptions = {
 const runDrain = async ({
   documentObservations,
   drainAtClock,
+  failWith,
   polls,
   queue,
   respond,
@@ -181,7 +193,10 @@ const runDrain = async ({
     },
     fetchDocument: async (decision) => {
       events.push({ type: "fetch", caseNumber: decision.caseNumber });
-      return await Promise.resolve(respond(decision));
+      const error = failWith?.(decision);
+      return await Promise.resolve(
+        error === undefined ? Result.ok(respond(decision)) : Result.err(error),
+      );
     },
     isDraining: () => draining,
     now: () => clock,
@@ -251,7 +266,7 @@ describe("source-keyed deferred document observations", () => {
           backlog: 1,
           attempted: 1,
           filled: status === "filled" ? 1 : 0,
-          failed: status === "deferred" || status === "parked" ? 1 : 0,
+          failed: FAILED_STATUSES.has(status) ? 1 : 0,
           window_seconds: 0,
         },
       ]);
@@ -483,31 +498,73 @@ describe("sk document drain", () => {
     );
   });
 
-  test("every outcome is followed by the same fetch gap", async () => {
+  test("every outcome but an unheld refusal is followed by the same fetch gap", async () => {
     // A burst is what happens when some outcome is treated as "no
     // download happened": an unavailable document and a store the source
     // overtook each cost the publisher a request just the same, and a
     // claimed one cost a round trip. None may pace faster.
+    const paced = OUTCOME_STATUSES.filter(
+      (status) => status !== "publisher-refused",
+    );
     const outcomeByCaseNumber = new Map(
-      OUTCOME_STATUSES.map((status) => [`doc-${status}`, OUTCOMES[status]]),
+      paced.map((status) => [`doc-${status}`, OUTCOMES[status]]),
     );
     const run = await runDrain({
       queue: queueOf([...outcomeByCaseNumber.keys()]),
       respond: ({ caseNumber }) =>
         outcomeByCaseNumber.get(caseNumber) ??
         panic(`no outcome scripted for ${caseNumber}`),
-      polls: OUTCOME_STATUSES.length,
+      polls: paced.length,
     });
 
     expect(run.events.filter(({ type }) => type === "fetch")).toHaveLength(
-      OUTCOME_STATUSES.length,
+      paced.length,
     );
     expect(gapsBetween(run, "fetch")).toEqual(
-      Array.from(
-        { length: OUTCOME_STATUSES.length - 1 },
-        () => TIMING.fetchDelayMs,
-      ),
+      Array.from({ length: paced.length - 1 }, () => TIMING.fetchDelayMs),
     );
+  });
+
+  test("a refusal the unit could not hold the source on backs the walk off", async () => {
+    const run = await runDrain({
+      queue: queueOf(["refused-1", "refused-2", "after"]),
+      respond: ({ caseNumber }) =>
+        caseNumber === "after"
+          ? OUTCOMES.filled
+          : OUTCOMES["publisher-refused"],
+      polls: 3,
+    });
+
+    // No stored hold says when to ask again, so each refusal doubles the
+    // gap as a failure does, and the next filled document resets it.
+    expect(gapsBetween(run, "fetch")).toEqual([
+      TIMING.fetchDelayMs * 2,
+      TIMING.fetchDelayMs * 4,
+    ]);
+    expect(run.summaries.at(0)).toMatchObject({
+      "publisher-refused": 2,
+      filled: 1,
+      failed: 0,
+    });
+  });
+
+  test("a fetch that returns its error backs off as a throw does", async () => {
+    const failure = new Error("database unavailable");
+    const run = await runDrain({
+      queue: queueOf(["doc-1", "doc-2"]),
+      respond: () => OUTCOMES.filled,
+      failWith: ({ caseNumber }) =>
+        caseNumber === "doc-1" ? failure : undefined,
+      polls: 2,
+    });
+
+    expect(gapsBetween(run, "fetch")).toEqual([TIMING.fetchDelayMs * 2]);
+    expect(run.summaries.at(0)).toMatchObject({
+      attempted: 2,
+      filled: 1,
+      failed: 1,
+      lastError: failure,
+    });
   });
 
   test("a source its publisher refused is left alone until the hold ends", async () => {

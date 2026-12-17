@@ -9,6 +9,7 @@
  */
 
 import { PDF } from "@libpdf/core";
+import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -48,6 +49,7 @@ import {
   storeBackfilledDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import type {
+  DecisionDocumentOutcome,
   PendingDocument,
   SkDocumentRetentionCheck,
 } from "@/api/lib/legal-search/sk-document-backfill";
@@ -1240,7 +1242,9 @@ if (!databaseUrl || !runPostgresTests) {
       const drainWith = async (
         answer: () => Response,
         run: (
-          drain: (id: SafeId<"caseLawDecision">) => Promise<unknown>,
+          drain: (
+            id: SafeId<"caseLawDecision">,
+          ) => Promise<Result<DecisionDocumentOutcome, unknown>>,
           asked: () => number,
         ) => Promise<void>,
       ) => {
@@ -1290,6 +1294,14 @@ if (!databaseUrl || !runPostgresTests) {
       const storedHold = async (source: SafeId<"caseLawSource">) =>
         await readStoredPublisherHold({ db, sourceId: source });
 
+      /** The outcome a turn returned; a turn that failed fails the test. */
+      const outcomeOf = (
+        result: Result<DecisionDocumentOutcome, unknown>,
+      ): DecisionDocumentOutcome =>
+        Result.isOk(result)
+          ? result.value
+          : panic(`The turn failed: ${String(result.error)}`);
+
       /** Let the document's own cooldown pass. */
       const makeDue = async (id: SafeId<"caseLawDecision">) =>
         await db
@@ -1307,23 +1319,26 @@ if (!databaseUrl || !runPostgresTests) {
           await drainWith(
             () => new Response(null, { status: answer }),
             async (drain, asked) => {
-              expect(await rejectionOf(drain(refused))).toBeInstanceOf(
-                AdapterFetchError,
-              );
+              // Not held, so the outcome reaches the walk, which backs off.
+              const unheld = {
+                status: "publisher-refused",
+                refusal: expect.any(AdapterFetchError),
+              } as const;
+              expect(outcomeOf(await drain(refused))).toEqual(unheld);
               expect(await storedHold(source)).toBeUndefined();
               expect(
                 (await readFetchState(refused))?.documentFetchAttempts,
               ).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS - 1);
 
               answer = 404;
-              expect(await drain(next)).toEqual({ status: "unavailable" });
+              expect(outcomeOf(await drain(next))).toEqual({
+                status: "unavailable",
+              });
               expect(asked()).toBe(2);
 
               answer = status;
               await makeDue(refused);
-              expect(await rejectionOf(drain(refused))).toBeInstanceOf(
-                AdapterFetchError,
-              );
+              expect(outcomeOf(await drain(refused))).toEqual(unheld);
               expect(
                 (await readFetchState(refused))?.documentFetchAttempts,
               ).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS);
@@ -1360,14 +1375,15 @@ if (!databaseUrl || !runPostgresTests) {
           const next = await pendingIn(source, "next");
           const startedAt = await readDatabaseNowMs({ db, sourceId: source });
           await drainWith(answer, async (drain, asked) => {
-            const refused = await drain(first);
-            const untilMs = await storedHold(source);
+            const refused = outcomeOf(await drain(first));
+            const untilMs =
+              (await storedHold(source)) ?? panic("The refusal stored no hold");
             expect(untilMs).toBeGreaterThanOrEqual(startedAt + holdMs);
             expect(untilMs).toBeLessThan(startedAt + holdMs + 60_000);
             expect(refused).toEqual({ status: "publisher-held", untilMs });
             expect(asked()).toBe(1);
 
-            expect(await drain(next)).toEqual({
+            expect(outcomeOf(await drain(next))).toEqual({
               status: "publisher-held",
               untilMs,
             });
@@ -1379,7 +1395,7 @@ if (!databaseUrl || !runPostgresTests) {
 
             await elapsePublisherHold({ db, sourceId: source });
             await makeDue(first);
-            expect(await drain(first)).toMatchObject({
+            expect(outcomeOf(await drain(first))).toMatchObject({
               status: "publisher-held",
             });
             expect(asked()).toBe(2);
@@ -1398,7 +1414,8 @@ if (!databaseUrl || !runPostgresTests) {
           await drainWith(
             () => new Response(null, { status }),
             async (drain) => {
-              expect(await rejectionOf(drain(id))).toBeInstanceOf(
+              const result = await drain(id);
+              expect(Result.isError(result) && result.error).toBeInstanceOf(
                 AdapterFetchError,
               );
             },
