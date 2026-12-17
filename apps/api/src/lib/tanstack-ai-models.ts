@@ -3251,27 +3251,59 @@ const buildResolvedTextModelWithOptions = <
   ...(region === undefined ? {} : { region }),
 });
 
+/** The effort a call asks for and the one it falls back to. */
+type ReasoningEffortChoice = {
+  reasoningEffort?: ReasoningEffort | undefined;
+  /** Used where neither `reasoningEffort` nor the task's mode sets one. */
+  reasoningEffortDefault?: ReasoningEffort | undefined;
+};
+
+const chosenReasoningEffort = ({
+  provider,
+  reasoningEffort,
+  reasoningEffortDefault,
+  task,
+}: ReasoningEffortChoice & {
+  provider: Exclude<TanStackTextProvider, "azure_foundry">;
+  task: ModelTask;
+}): ReasoningEffort | undefined => {
+  if (reasoningEffort !== undefined) {
+    return reasoningEffort;
+  }
+  const entry = MODEL_DEFAULTS_LEDGER[task][provider];
+  return entry.kind === "candidate" &&
+    entry.candidate.mode.type === "provider-default"
+    ? reasoningEffortDefault
+    : undefined;
+};
+
 const buildResolvedTextModel = ({
   adapter,
   keySource,
   modelId,
   organizationId,
   provider,
-  reasoningEffort,
   region,
   task,
   useTaskReasoningDefault = true,
+  ...effort
 }: {
   adapter: AnyTextAdapter;
   keySource: "byok" | "instance";
   modelId: string;
   organizationId: SafeId<"organization"> | null;
   provider: TanStackTextProvider;
-  reasoningEffort?: ReasoningEffort | undefined;
   region?: DataRegion | undefined;
   task: ModelTask;
   useTaskReasoningDefault?: boolean | undefined;
-}): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
+  if (provider === "azure_foundry") {
+    // A deployment provider has no instance factory (it refuses without an
+    // organization key), and organization deployments resolve through
+    // `buildResolvedAzureFoundryTextModel`.
+    return panic("A deployment resolves with its validated deployment");
+  }
+  const reasoningEffort = chosenReasoningEffort({ ...effort, provider, task });
   switch (provider) {
     case "google":
       return buildResolvedTextModelWithOptions({
@@ -3364,11 +3396,6 @@ const buildResolvedTextModel = ({
         ...(region === undefined ? {} : { region }),
         task,
       });
-    case "azure_foundry":
-      // A deployment provider has no instance factory (it refuses without an
-      // organization key), and organization deployments resolve through
-      // `buildResolvedAzureFoundryTextModel`.
-      return panic("A deployment resolves with its validated deployment");
     default: {
       provider satisfies never;
       return panic(`Unhandled provider: ${String(provider)}`);
@@ -3385,17 +3412,25 @@ const buildResolvedAzureFoundryTextModel = ({
   adapter,
   deployment,
   organizationId,
-  reasoningEffort,
   task,
+  ...effort
 }: {
   adapter: AnyTextAdapter;
   deployment: AzureFoundryDeployment;
   organizationId: SafeId<"organization"> | null;
-  reasoningEffort?: ReasoningEffort | undefined;
   task: ModelTask;
-}): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
   const model = azureFoundryDeploymentModel(deployment);
-  const input = { task, deployment: model, organizationId, reasoningEffort };
+  const input = {
+    task,
+    deployment: model,
+    organizationId,
+    reasoningEffort: chosenReasoningEffort({
+      ...effort,
+      provider: model.family,
+      task,
+    }),
+  };
   switch (model.family) {
     case "openai":
       return {
@@ -3429,15 +3464,15 @@ const resolveByokTextModel = ({
   modelId,
   organizationId,
   reasoningEffort,
+  reasoningEffortDefault,
   useTaskReasoningDefault,
 }: {
   task: ModelTask;
   providerConfig: OrgAIProviderConfig;
   modelId: string;
   organizationId: SafeId<"organization"> | null;
-  reasoningEffort?: ReasoningEffort | undefined;
   useTaskReasoningDefault?: boolean | undefined;
-}): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice): ResolvedTanStackTextModel => {
   const region = providerRegion(providerConfig);
   const provider = resolveTanStackTextProvider({
     provider: providerConfig.provider,
@@ -3459,6 +3494,7 @@ const resolveByokTextModel = ({
             ) ?? panic("A resolved deployment is a validated one"),
           organizationId,
           reasoningEffort,
+          reasoningEffortDefault,
           task,
         })
       : buildResolvedTextModel({
@@ -3470,6 +3506,7 @@ const resolveByokTextModel = ({
           task,
           organizationId,
           reasoningEffort,
+          reasoningEffortDefault,
           useTaskReasoningDefault,
         });
   registerProviderDiagnosticCredentials(resolved, [providerConfig.apiKey]);
@@ -3501,6 +3538,7 @@ const resolveInstanceTextModel = ({
   provider,
   organizationId,
   reasoningEffort,
+  reasoningEffortDefault,
   useTaskReasoningDefault,
   ...policy
 }: {
@@ -3508,10 +3546,10 @@ const resolveInstanceTextModel = ({
   modelId: string;
   provider: AIProvider;
   organizationId: SafeId<"organization"> | null;
-  reasoningEffort?: ReasoningEffort | undefined;
   useTaskReasoningDefault?: boolean | undefined;
   managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
-} & AIRequestPolicy): ResolvedTanStackTextModel => {
+} & ReasoningEffortChoice &
+  AIRequestPolicy): ResolvedTanStackTextModel => {
   if (!isMockTextAdapterActive()) {
     const availability = checkManagedProviderAvailable(
       provider,
@@ -3539,6 +3577,7 @@ const resolveInstanceTextModel = ({
     task,
     organizationId,
     reasoningEffort,
+    reasoningEffortDefault,
     useTaskReasoningDefault,
   });
 };
@@ -3546,6 +3585,7 @@ const resolveInstanceTextModel = ({
 type TextModelOptions = {
   organizationId: SafeId<"organization"> | null;
   modelTier: ManagedModelTier;
+  reasoningEffortDefault?: ReasoningEffort | undefined;
   managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
 } & AIRequestPolicy;
 
@@ -3585,6 +3625,7 @@ const getTanStackTextModelForLookup = (
       providerConfig: getOrgProviderConfig(orgConfig, selection.provider),
       modelId: selection.modelId,
       organizationId: options.organizationId,
+      reasoningEffortDefault: options.reasoningEffortDefault,
     });
   }
 
@@ -3798,9 +3839,9 @@ export const getTanStackTextModelById = (
     task: ModelTask;
     organizationId: SafeId<"organization"> | null;
     modelTier: ManagedModelTier;
-    reasoningEffort?: ReasoningEffort | undefined;
     managedOpenRouterCredential?: ManagedOpenRouterCredential | undefined;
-  } & AIRequestPolicy,
+  } & ReasoningEffortChoice &
+    AIRequestPolicy,
 ): ResolvedTanStackTextModel => {
   const override = decodeModelOverride(modelId);
 
@@ -3819,6 +3860,7 @@ export const getTanStackTextModelById = (
       modelId: override.modelId,
       organizationId: options.organizationId,
       reasoningEffort: options.reasoningEffort,
+      reasoningEffortDefault: options.reasoningEffortDefault,
       useTaskReasoningDefault: false,
     });
   }
@@ -3859,6 +3901,7 @@ export const getTanStackTextModelById = (
       task: options.task,
       organizationId: options.organizationId,
       reasoningEffort: options.reasoningEffort,
+      reasoningEffortDefault: options.reasoningEffortDefault,
       useTaskReasoningDefault: false,
     });
   }

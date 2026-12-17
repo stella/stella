@@ -1217,6 +1217,62 @@ describe("tanStackModelOptionsForTask", () => {
     ).toMatchObject({ reasoning: { effort: "low" } });
   });
 
+  test("a default effort applies only where the task leaves it to the provider", () => {
+    const optionsFor = (
+      provider: "anthropic" | "google" | "openrouter",
+      reasoningEffortDefault?: "low",
+    ) => {
+      const config = orgConfigForProvider(provider);
+      const { modelId } =
+        MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate;
+      return getTanStackTextModelForTask(
+        "short-text",
+        {
+          ...config,
+          overrideModels: {
+            ...config.overrideModels,
+            fast: { provider, modelId },
+          },
+        },
+        {
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          organizationId: orgId,
+          modelTier: MANAGED_MODEL_TIER.standard,
+          reasoningEffortDefault,
+        },
+      ).modelOptions;
+    };
+
+    expect(optionsFor("anthropic")).not.toHaveProperty("thinking");
+    expect(optionsFor("anthropic", "low")).toMatchObject({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "low" },
+    });
+    // These tasks set their own effort, which stands.
+    for (const provider of ["google", "openrouter"] as const) {
+      expect(optionsFor(provider, "low")).toEqual(optionsFor(provider));
+    }
+  });
+
+  test("an effort the caller asks for wins over the default", () => {
+    expect(
+      getTanStackTextModelById(
+        "anthropic::claude-haiku-5-5",
+        orgConfigForProvider("anthropic"),
+        {
+          task: "short-text",
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          organizationId: orgId,
+          modelTier: MANAGED_MODEL_TIER.standard,
+          reasoningEffort: "high",
+          reasoningEffortDefault: "low",
+        },
+      ).modelOptions,
+    ).toMatchObject({ output_config: { effort: "high" } });
+  });
+
   test("turns Anthropic thinking off when the selected model offers none", () => {
     expect(
       tanStackModelOptionsForTask({

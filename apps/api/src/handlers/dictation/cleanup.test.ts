@@ -122,6 +122,7 @@ test("a linked desktop gets the model's segments for its transcript text", async
   expect(calls).toHaveLength(1);
   expect(calls.at(0)?.schema).toBe(dictationCleanupModelOutputSchema);
   expect(calls.at(0)?.system).toBe(DICTATION_CLEANUP_SYSTEM_PROMPT);
+  expect(calls.at(0)?.reasoningEffortDefault).toBe("low");
   // The transcript reaches the model as a JSON value, never as instructions.
   expect(JSON.parse(calls.at(0)?.prompt ?? "null")).toEqual({
     languages: ["cs", "en"],

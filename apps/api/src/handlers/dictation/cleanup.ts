@@ -105,6 +105,9 @@ export const cleanUpDictation = async ({
     modelId: resolveDictationCleanupModel(model, options.caller.orgAIConfig),
     deadlineMs: dictationCleanupApiDeadlineMs(body.transcript),
     outputTokenBudget: CLEANUP_OUTPUT_TOKENS,
+    // The speaker is waiting: a model that would think at its own default
+    // gets the least effort that still resolves a spoken correction.
+    reasoningEffortDefault: "low",
     system: DICTATION_CLEANUP_SYSTEM_PROMPT,
     prompt: buildDictationCleanupPrompt(
       vocabulary === undefined ? asked : { ...asked, vocabulary },
