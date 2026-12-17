@@ -241,14 +241,14 @@ describe("external-source output contracts", () => {
     const pageUrls: string[] = [];
     const readDocket = createIsirDocketReader({
       reservePage: async () => await Promise.resolve(Result.ok(undefined)),
-      fetchBytes: async ({ url }) => {
+      fetchStream: async ({ url }) => {
         pageUrls.push(String(url));
         return await Promise.resolve(
           Result.ok({
             ok: true,
             status: 200,
             headers: new Headers(),
-            body: new TextEncoder().encode(page).buffer,
+            body: new Blob([page]).stream(),
           }),
         );
       },

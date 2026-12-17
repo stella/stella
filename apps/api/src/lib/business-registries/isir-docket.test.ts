@@ -69,14 +69,14 @@ const register = (served: Served) => {
           ? Result.ok(undefined)
           : Result.err(state.refusal),
       ),
-    fetchBytes: async ({ url }) => {
+    fetchStream: async ({ url }) => {
       requests.push(String(url));
       return await Promise.resolve(
         Result.ok({
           ok: state.served.status === 200,
           status: state.served.status,
           headers: new Headers(),
-          body: new TextEncoder().encode(state.served.html).buffer,
+          body: new Blob([state.served.html]).stream(),
         }),
       );
     },

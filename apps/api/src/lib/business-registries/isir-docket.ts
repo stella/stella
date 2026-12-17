@@ -18,10 +18,11 @@ import {
 } from "@stll/business-registries/shared/request-observer";
 import { BoundedLruCache } from "@stll/collation";
 import { declareFingerprintFields } from "@stll/errors";
+import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
-import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -188,7 +189,7 @@ type IsirDocketReaderDependencies = {
   reservePage: (
     signal: AbortSignal | undefined,
   ) => Promise<Result<void, IsirLookupBudgetError>>;
-  fetchBytes: typeof safeOutboundFetchBytes;
+  fetchStream: typeof safeOutboundFetchStream;
   now: () => Temporal.Instant;
 };
 
@@ -220,7 +221,7 @@ const untilAborted = async (
  */
 export const createIsirDocketReader = ({
   reservePage,
-  fetchBytes,
+  fetchStream,
   now,
 }: IsirDocketReaderDependencies) => {
   const kept = new BoundedLruCache<
@@ -245,7 +246,7 @@ export const createIsirDocketReader = ({
       );
     }
     observeRegistryRequest(observer);
-    const response = await fetchBytes({
+    const response = await fetchStream({
       permit,
       url,
       method: "GET",
@@ -258,16 +259,26 @@ export const createIsirDocketReader = ({
       timeout: { type: "headers", ms: PAGE_TIMEOUT_MS },
       redirect: "manual",
     });
-    if (response.isErr() || response.value.status !== 200) {
+    const served = await response.andThenAsync(async ({ status, body }) =>
+      // A refusal's body is read too, which releases its connection.
+      (
+        await Result.tryPromise(
+          async () =>
+            await readBodyWithIdleDeadline(new Response(body), {
+              idleMs: PAGE_TIMEOUT_MS,
+              maxBytes: PAGE_MAX_BYTES,
+              signal,
+            }),
+        )
+      ).map((bytes) => ({ status, bytes })),
+    );
+    if (served.isErr() || served.value.status !== 200) {
       return refused(
         ISIR_DOCKET_FAILURES.UNAVAILABLE,
         "The insolvency register did not serve the proceeding's page",
       );
     }
-    const docket = await readIsirDocketPage(
-      new Uint8Array(response.value.body),
-      fileNumber,
-    );
+    const docket = await readIsirDocketPage(served.value.bytes, fileNumber);
     if (docket.isErr()) {
       observeFailure(docket.error, { sink: UNREADABLE_PAGE_FAILURE });
       return refused(ISIR_DOCKET_FAILURES.UNREADABLE, docket.error.message);
@@ -322,7 +333,7 @@ let sharedReader: IsirDocketReader | undefined;
 const readSharedDocket: IsirDocketReader = async (request) => {
   sharedReader ??= createIsirDocketReader({
     reservePage: reserveIsirPage,
-    fetchBytes: safeOutboundFetchBytes,
+    fetchStream: safeOutboundFetchStream,
     now: () => Temporal.Now.instant(),
   });
   return await sharedReader(request);
