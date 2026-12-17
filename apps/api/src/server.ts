@@ -67,6 +67,10 @@ import {
 } from "@/api/lib/rate-limit/mcp-read-fence";
 import { closeRateLimitContexts } from "@/api/lib/rate-limit/rate-limit";
 import {
+  closeRateLimitStore,
+  connectRateLimitStore,
+} from "@/api/lib/rate-limit/redis-context";
+import {
   refreshCorpusS3,
   refreshS3,
   refreshStaleCorpusS3,
@@ -224,6 +228,8 @@ const startServer = async (): Promise<void> => {
       settings: envBase,
     }).unwrap("Redis connection configuration must be valid.");
     logger.info("redis.connection.mode", { mode });
+    // Requests never wait for a limiter connection: open them before serving.
+    connectRateLimitStore();
     if (isDeploymentFeatureEnabled("FEATURE_ACTION_ADMISSION")) {
       detached(
         async () => startActionAdmissionRedis(),
@@ -381,6 +387,7 @@ const startServer = async (): Promise<void> => {
     closeActionAdmissionRedis();
     closeMcpReadFenceRedis();
     await closeRateLimitContexts();
+    closeRateLimitStore();
     switch (outcome) {
       case API_SHUTDOWN_OUTCOME.drained:
         logger.info("api.shutdown_complete", { signal });

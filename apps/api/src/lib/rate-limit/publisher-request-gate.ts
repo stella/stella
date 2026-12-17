@@ -303,11 +303,8 @@ export const withPublisherGateFixture = async <T>(
 
 export { abortableSleep } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
-let redisClientModulePromise: Promise<typeof RedisClientModule> | undefined;
-const loadRedisClient = async () => {
-  redisClientModulePromise ??= import("@/api/lib/admission-redis");
-  return await redisClientModulePromise;
-};
+// The runtime keeps an imported module, so each call imports again freely.
+const loadRedisClient = async () => await import("@/api/lib/admission-redis");
 
 /**
  * The gate's client over a Valkey script sender. The gate contract names its

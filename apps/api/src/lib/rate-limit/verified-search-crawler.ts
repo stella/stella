@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { BlockList, isIP } from "node:net";
 
-import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
+import { createTtlCache } from "@stll/concurrency/ttl-cache";
 import {
   withTimeout,
   type WithTimeoutScheduler,
@@ -46,7 +46,9 @@ export const createSearchCrawlerVerifier = ({
   now = () => Temporal.Now.instant().epochMilliseconds,
   scheduleTimeout,
 }: CrawlerVerificationOptions = {}) => {
-  const cache = createTtlFlightCache<boolean | typeof DNS_CAPACITY_REFUSED>({
+  // Settled answers only: a peer's concurrent first requests each check under
+  // their own deadline, and none awaits another's lookup.
+  const cache = createTtlCache<boolean | typeof DNS_CAPACITY_REFUSED>({
     ttlMs: CACHE_TTL_MS,
     maxEntries: MAX_CACHE_ENTRIES,
     now,

@@ -3,7 +3,10 @@ import { expect, spyOn, test } from "bun:test";
 
 import { createFeedbackIntakeGuards } from "@/api/handlers/feedback/intake-guards";
 import { createAuthRateLimitStorage } from "@/api/lib/rate-limit/auth-storage";
-import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
+import {
+  closeRateLimitStore,
+  RedisRateLimitContext,
+} from "@/api/lib/rate-limit/redis-context";
 import * as redisClientModule from "@/api/lib/redis-client";
 import { createSecurityCanaryAlertDeduplicator } from "@/api/lib/security-canary";
 import { createMcpGatewayRateLimiter } from "@/api/mcp/gateway/rate-limit";
@@ -22,10 +25,11 @@ test.each([
   {
     name: "API rate limiter",
     storeClass: "durable-coordination",
-    connectionTimeout: customTimeoutMs,
+    // The process's store connects with the limiter's own command bound.
+    connectionTimeout: 500,
     construct: async () => {
+      closeRateLimitStore();
       const context = new RedisRateLimitContext({
-        commandTimeoutMs: customTimeoutMs,
         failurePolicy: "fail_open_local",
         onRedisError: () => undefined,
       });
@@ -33,6 +37,7 @@ test.each([
         await context.increment("options");
       } finally {
         context.kill();
+        closeRateLimitStore();
       }
     },
   },
