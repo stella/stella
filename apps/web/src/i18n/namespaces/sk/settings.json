@@ -822,6 +822,9 @@
         "ledes": "Elektronická fakturácia (LEDES)",
         "title": "AI návrhy výkazov práce"
       },
+      "connections": {
+        "noneOffered": "SharePoint a OneDrive nie sú pre túto inštaláciu nastavené. Požiadajte toho, kto ju spravuje, aby ich nastavil."
+      },
       "dataBoxes": {
         "description": "Správy odoslané z týchto schránok sa zakladajú ako odchádzajúce, správy do nich ako prichádzajúce. Zmeny sa prejavia aj pri už založených správach.",
         "invalid": "ID dátovej schránky má sedem písmen alebo číslic.",

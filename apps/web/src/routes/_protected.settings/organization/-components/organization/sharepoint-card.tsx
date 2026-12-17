@@ -49,6 +49,7 @@ import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.connections.pending";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 /** The product name typed to confirm turning SharePoint off. */
@@ -73,11 +74,22 @@ export const SharepointCard = () => {
       </SettingsSection>
     );
   }
+  if (access.type === "pending") {
+    return <SharepointSectionPending />;
+  }
   if (
     access.type !== "items" ||
     access.items.type === SHAREPOINT_ACCESS.unavailable
   ) {
-    return null;
+    return (
+      <SettingsSection>
+        <SettingsPanel>
+          <p className="text-muted-foreground text-sm">
+            {t("settings.organization.connections.noneOffered")}
+          </p>
+        </SettingsPanel>
+      </SettingsSection>
+    );
   }
   return (
     <SharepointEnablement

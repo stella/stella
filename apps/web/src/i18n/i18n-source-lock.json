@@ -6238,6 +6238,7 @@
   "settings.organization.billingDrafts.firm": "Firm guidelines",
   "settings.organization.billingDrafts.ledes": "Electronic billing (LEDES)",
   "settings.organization.billingDrafts.title": "AI billing drafts",
+  "settings.organization.connections.noneOffered": "SharePoint and OneDrive are not set up for this installation. Ask whoever runs it to set them up.",
   "settings.organization.dataBoxes.description": "Messages sent from these boxes are filed as outgoing, messages sent to them as incoming. Changes also apply to messages already filed.",
   "settings.organization.dataBoxes.invalid": "A data box ID has seven letters or digits.",
   "settings.organization.dataBoxes.remove": "Remove data box {address}",
