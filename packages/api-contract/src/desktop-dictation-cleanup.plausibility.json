@@ -369,7 +369,7 @@
     "plausible": false
   },
   {
-    "name": "a number corrected without punctuation keeps only the correction",
+    "name": "a negation between numbers that no punctuation sets off is dictated, not a correction",
     "transcript": "zaplatí 42 ne 24 tisíc korun tečka",
     "segments": [
       {
@@ -378,7 +378,31 @@
         "bold": false
       }
     ],
+    "plausible": false
+  },
+  {
+    "name": "a negation between numbers kept as dictated keeps both numbers",
+    "transcript": "zaplatí 42 ne 24 tisíc korun tečka",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Zaplatí 42 ne 24 tisíc korun.",
+        "bold": false
+      }
+    ],
     "plausible": true
+  },
+  {
+    "name": "a negation between numbers is dictated in any language",
+    "transcript": "the notice period is 30 not 15 days",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The notice period is 15 days.",
+        "bold": false
+      }
+    ],
+    "plausible": false
   },
   {
     "name": "a corrected negation and number keep only the correction",
