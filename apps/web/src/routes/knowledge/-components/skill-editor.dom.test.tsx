@@ -1096,6 +1096,8 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
 });
 
 const instruct = async (options: MountOptions) => {
+  // Load the real lazy chat host before the DOM wait starts on a cold process.
+  await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
     ({ baseline, markdown: value }) => (
       <div data-before={baseline}>{value}</div>
@@ -1172,4 +1174,28 @@ test("file instructions leave package submission disabled for readers", async ()
     }),
   ).toBeDefined();
   expect(requests).toHaveLength(1);
+});
+
+test("file instructions respect mounted drafts and release them when the editor closes", async () => {
+  const { useSkillFileBuffer, matchesSkillBuffers, adoptReviewedBody } =
+    await import("@/components/inspector/skill-history/skill-file-buffers");
+  const adopted = mock((_text: string, _updatedAt: string) => undefined);
+  const hook = renderHook(() =>
+    useSkillFileBuffer(SKILL_ID, "SKILL.md", "Draft", adopted),
+  );
+  const before = new Map([["SKILL.md", "Stored"]]);
+  const paths = new Set(["SKILL.md"]);
+  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(false);
+  expect(matchesSkillBuffers("other", before, paths)).toBe(true);
+  expect(matchesSkillBuffers(SKILL_ID, before, new Set([resource.path]))).toBe(
+    true,
+  );
+  adoptReviewedBody("other", "Changed", "t1");
+  expect(adopted).not.toHaveBeenCalled();
+  adoptReviewedBody(SKILL_ID, "Changed", "t2");
+  expect(adopted).toHaveBeenCalledWith("Changed", "t2");
+  hook.unmount();
+  adoptReviewedBody(SKILL_ID, "Later", "t3");
+  expect(adopted).toHaveBeenCalledTimes(1);
+  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(true);
 });

@@ -8,30 +8,56 @@ import { toEditorMarkdown } from "@/components/skill-body-markdown";
 
 // File instructions can touch another mounted editor, including a body open
 // behind an inspector. A debounced keystroke has no server version yet.
-type BufferState = {
-  skillId: string;
-  path: string;
-  text: string;
-  adopt?: ((text: string, updatedAt: string) => void) | undefined;
-};
-const buffers = new Set<() => BufferState>();
+type BufferRequest =
+  | {
+      type: "check";
+      skillId: string;
+      before: ReadonlyMap<string, string>;
+      paths: ReadonlySet<string>;
+    }
+  | { type: "adopt"; skillId: string; body: string; updatedAt: string };
+const buffers = new EventTarget();
+const BUFFER_REQUEST = "skill-buffer-request";
+class SkillBufferRequest extends Event {
+  readonly request: BufferRequest;
+  constructor(request: BufferRequest) {
+    super(BUFFER_REQUEST, { cancelable: request.type === "check" });
+    this.request = request;
+  }
+}
 export const useSkillFileBuffer = (
   skillId: string,
   path: string,
   source: string,
-  adopt?: BufferState["adopt"],
+  adopt?: (text: string, updatedAt: string) => void,
 ) => {
   const editor = useRef<MarkdownHybridEditorHandle>(null);
-  const read = useLatestCallback(() => ({
-    skillId,
-    path,
-    text: editor.current?.currentMarkdown() ?? source,
-    adopt,
-  }));
+  const respond = useLatestCallback((event: Event) => {
+    if (
+      !(event instanceof SkillBufferRequest) ||
+      event.request.skillId !== skillId
+    ) {
+      return;
+    }
+    const { request } = event;
+    if (request.type === "adopt") {
+      if (path === SKILL_FILE_NAME) {
+        adopt?.(toEditorMarkdown(request.body), request.updatedAt);
+      }
+      return;
+    }
+    if (
+      request.paths.has(path) &&
+      (editor.current?.currentMarkdown() ?? source) !==
+        toEditorMarkdown(request.before.get(path) ?? "")
+    ) {
+      event.preventDefault();
+    }
+  });
   useMountEffect(() => {
-    buffers.add(read);
+    buffers.addEventListener(BUFFER_REQUEST, respond);
     return () => {
-      buffers.delete(read);
+      buffers.removeEventListener(BUFFER_REQUEST, respond);
     };
   });
   return editor;
@@ -40,28 +66,17 @@ export const matchesSkillBuffers = (
   skillId: string,
   before: ReadonlyMap<string, string>,
   paths: ReadonlySet<string>,
-) => {
-  for (const read of buffers) {
-    const buffer = read();
-    if (
-      buffer.skillId === skillId &&
-      paths.has(buffer.path) &&
-      buffer.text !== toEditorMarkdown(before.get(buffer.path) ?? "")
-    ) {
-      return false;
-    }
-  }
-  return true;
-};
+) =>
+  buffers.dispatchEvent(
+    new SkillBufferRequest({ type: "check", skillId, before, paths }),
+  );
+
 export const adoptReviewedBody = (
   skillId: string,
   body: string,
   updatedAt: string,
 ) => {
-  for (const read of buffers) {
-    const buffer = read();
-    if (buffer.skillId === skillId && buffer.path === SKILL_FILE_NAME) {
-      buffer.adopt?.(toEditorMarkdown(body), updatedAt);
-    }
-  }
+  buffers.dispatchEvent(
+    new SkillBufferRequest({ type: "adopt", skillId, body, updatedAt }),
+  );
 };
