@@ -7293,6 +7293,7 @@
   "templates.fillForm": "Fill template",
   "templates.generate": "Generate document",
   "templates.generating": "Generating…",
+  "templates.importFromDocument": "Import from a document",
   "templates.inputTypes.boolean": "Yes / No",
   "templates.inputTypes.company": "Company ID",
   "templates.inputTypes.textarea": "Text (multiline)",

@@ -747,6 +747,7 @@
     "fillForm": "تعبئة القالب",
     "generate": "إنشاء مستند",
     "generating": "جارٍ الإنشاء…",
+    "importFromDocument": "استورد من مستند",
     "inputTypes": {
       "boolean": "نعم / لا",
       "company": "معرّف الشركة",

@@ -747,6 +747,7 @@
     "fillForm": "Wypełnij szablon",
     "generate": "Generuj dokument",
     "generating": "Generowanie…",
+    "importFromDocument": "Importuj z dokumentu",
     "inputTypes": {
       "boolean": "Tak / Nie",
       "company": "ID firmy",

@@ -747,6 +747,7 @@
     "fillForm": "Užpildyti šabloną",
     "generate": "Generuoti dokumentą",
     "generating": "Generuojama…",
+    "importFromDocument": "Importuoti iš dokumento",
     "inputTypes": {
       "boolean": "Taip / Ne",
       "company": "Įmonės ID",
