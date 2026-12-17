@@ -51,10 +51,15 @@ import { typedCharacter } from "@stll/ui/typed-character";
 import { cn } from "@stll/ui/utils";
 
 import { useCopyControl } from "@/components/copy-control";
-import { ZoomControls } from "@/components/inspector/zoom-controls";
+import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import { selectionAnchorsFrom } from "@/components/legal-reader/annotations/selection-anchor";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
+import {
+  LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
+  LEGAL_READER_CONTROLS_BAR_CLASS_NAME,
+  LEGAL_READER_LAYOUT_CLASS_NAME,
+} from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { openPublicLawChat } from "@/components/public-law-ask";
@@ -642,7 +647,6 @@ const LibraryReaderHeader = ({
   pageLabel,
   sectionPosition,
   totalSections,
-  textScale,
   showLeftRail,
   leftTab,
   focusMode,
@@ -656,7 +660,6 @@ const LibraryReaderHeader = ({
   pageLabel: string | null;
   sectionPosition: number;
   totalSections: number;
-  textScale: WebReaderTextScale;
   showLeftRail: boolean;
   leftTab: "contents" | "search";
   focusMode: boolean;
@@ -714,13 +717,6 @@ const LibraryReaderHeader = ({
             {t("internalLibrary.findAction")}
           </span>
         </Button>
-        <ZoomControls
-          atMax={textScale.atMax}
-          atMin={textScale.atMin}
-          level={textScale.level}
-          onReset={textScale.reset}
-          onZoom={textScale.zoom}
-        />
         <Button
           aria-label={t("internalLibrary.openReader")}
           onClick={onToggleFocus}
@@ -1297,6 +1293,58 @@ const buildActiveSectionBlocks = (
 ): Block[] =>
   data ? [...data.blocks, ...data.notes.flatMap((note) => note.blocks)] : [];
 
+const buildSelectionCitationHandlers = ({
+  selectionState,
+  authors,
+  workTitle,
+  editionLabel,
+  sectionTitle,
+  pageLabel,
+  copyControl,
+  dismissSelection,
+}: {
+  selectionState: FloatingSelectionState | null;
+  authors: readonly string[];
+  workTitle: string;
+  editionLabel: string;
+  sectionTitle: string | null;
+  pageLabel: string | null;
+  copyControl: ReturnType<typeof useCopyControl>;
+  dismissSelection: () => void;
+}) => {
+  const buildCitation = () =>
+    selectionState
+      ? formatSelectionCitation({
+          anchors: selectionState.anchors,
+          authors,
+          workTitle,
+          editionLabel,
+          sectionTitle,
+          pageLabel,
+        })
+      : null;
+
+  return {
+    copySelectedCitation: () => {
+      const formatted = buildCitation();
+      if (formatted) {
+        detached(
+          copyControl.copy(formatted),
+          "library.copy-selection-citation",
+        );
+        dismissSelection();
+      }
+    },
+    askAiAboutSelection: () => {
+      const formatted = buildCitation();
+      if (formatted) {
+        openPublicLawChat({ label: workTitle, prompt: formatted });
+        dismissSelection();
+      }
+    },
+  };
+};
+
 const MemberLibraryReaderPage = () => {
   const t = useTranslations();
   const copyControl = useCopyControl({ confirmation: "toast" });
@@ -1449,33 +1497,17 @@ const MemberLibraryReaderPage = () => {
     optionalArray(sectionQuery.data?.pageProvenance),
   );
 
-  const buildCitation = () =>
-    selectionState
-      ? formatSelectionCitation({
-          anchors: selectionState.anchors,
-          authors: work.authors,
-          workTitle: work.title,
-          editionLabel: edition.editionLabel,
-          sectionTitle: sectionQuery.data?.title ?? null,
-          pageLabel,
-        })
-      : null;
-
-  const copySelectedCitation = () => {
-    const formatted = buildCitation();
-    if (formatted) {
-      detached(copyControl.copy(formatted), "library.copy-selection-citation");
-      dismissSelection();
-    }
-  };
-
-  const askAiAboutSelection = () => {
-    const formatted = buildCitation();
-    if (formatted) {
-      openPublicLawChat({ label: work.title, prompt: formatted });
-      dismissSelection();
-    }
-  };
+  const { copySelectedCitation, askAiAboutSelection } =
+    buildSelectionCitationHandlers({
+      selectionState,
+      authors: work.authors,
+      workTitle: work.title,
+      editionLabel: edition.editionLabel,
+      sectionTitle: sectionQuery.data?.title ?? null,
+      pageLabel,
+      copyControl,
+      dismissSelection,
+    });
 
   const searchHits = optionalArray(searchQuery.data?.items);
   const showLeftRail = leftOpen && !focusMode;
@@ -1501,7 +1533,6 @@ const MemberLibraryReaderPage = () => {
         sectionPosition={activeSectionIndex === -1 ? 0 : activeSectionIndex + 1}
         showInspector={showInspector}
         showLeftRail={showLeftRail}
-        textScale={textScale}
         totalSections={sections.length}
       />
 
@@ -1552,10 +1583,23 @@ const MemberLibraryReaderPage = () => {
             title: sectionQuery.data?.title || work.title,
           }}
           aiMode="enabled"
-          className="min-w-0 flex-1"
+          className={cn("min-w-0 flex-1", LEGAL_READER_LAYOUT_CLASS_NAME)}
         >
+          <FloatingZoomControls
+            atMax={textScale.atMax}
+            atMin={textScale.atMin}
+            className={LEGAL_READER_CONTROLS_BAR_CLASS_NAME}
+            level={textScale.level}
+            onReset={textScale.reset}
+            onZoom={textScale.zoom}
+          />
           <ScrollArea className="h-full min-w-0 flex-1">
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-10 pb-28">
+            <div
+              className={cn(
+                "mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-10 pb-28",
+                LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
+              )}
+            >
               {selectionState ? (
                 <FloatingSelectionToolbar
                   isPending={sectionAnnotations.isPending}
