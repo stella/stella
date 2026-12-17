@@ -26,6 +26,7 @@ const WRITER = {
     status: "connected",
     capabilities: ["files.read", "files.readwrite"],
   },
+  enabledCapabilities: ["files.read", "files.readwrite"],
   linkMode: SHAREPOINT_FILE_LINK_MODE.synced,
 } as const;
 
@@ -51,6 +52,10 @@ describe("pushing a published version", () => {
       },
     ],
     ["a member without a connection", { connection: null }],
+    [
+      "a member whose grant outlives the organization's permission to save",
+      { enabledCapabilities: ["files.read"] },
+    ],
     [
       "a deployment that does not keep files up to date",
       { sync: SHAREPOINT_SYNC_AVAILABILITY.unavailable },
