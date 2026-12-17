@@ -18,6 +18,7 @@ import {
   handlerFailure,
   insertTestSkill,
   latestTestSkillRevisionId,
+  proposalBase,
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import {
@@ -147,9 +148,11 @@ const updateBase = async (
   { userId, role }: Actor,
   {
     organizationId = ids.orgA,
+    expectedUpdatedAt,
     auditEvents = [],
   }: {
     organizationId?: SafeId<"organization">;
+    expectedUpdatedAt?: string;
     auditEvents?: AuditEvent[];
   } = {},
 ) =>
@@ -160,6 +163,10 @@ const updateBase = async (
       userId,
       role,
       auditEvents,
+      body: {
+        expectedUpdatedAt:
+          expectedUpdatedAt ?? (await proposalBase(testDb, proposalId)),
+      },
       params: { skillId, proposalId },
     }),
   );
@@ -273,7 +280,21 @@ describe("skill proposal review", () => {
     });
 
     const auditEvents: AuditEvent[] = [];
-    const updated = await updateBase(proposed, author(), { auditEvents });
+    const expectedUpdatedAt = await proposalBase(testDb, proposed.proposalId);
+    const updated = await updateBase(proposed, author(), {
+      auditEvents,
+      expectedUpdatedAt,
+    });
+    const updatedAt = await proposalBase(testDb, proposed.proposalId);
+    expect(updated).toMatchObject({ updatedAt: expect.any(Date) });
+    expect(
+      handlerFailure(
+        await updateBase(proposed, author(), { expectedUpdatedAt }),
+      ),
+    ).toMatchObject({ code: 409 });
+    expect(
+      await updateBase(proposed, author(), { expectedUpdatedAt: updatedAt }),
+    ).toEqual(updated);
 
     expect(handlerFailure(updated)).toBeNull();
     const current = await latestTestSkillRevisionId(testDb, proposed.skillId);

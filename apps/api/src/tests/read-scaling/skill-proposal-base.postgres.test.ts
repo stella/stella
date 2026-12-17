@@ -18,7 +18,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const large = await skillProposalBaseScenario.measure(db, 200);
           expect(small.statements).toBeGreaterThan(0);
           expect(small.transactionRoundTrips).toBeGreaterThan(0);
-          expect(writeScalingViolations({ small, large })).toEqual([]);
+          expect(
+            writeScalingViolations({
+              small,
+              large,
+              budget: { maxStatements: 6, maxTransactionRoundTrips: 2 },
+            }),
+          ).toEqual([]);
         },
       );
     });

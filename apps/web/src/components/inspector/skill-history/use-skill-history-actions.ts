@@ -62,12 +62,12 @@ const reviewedProposalKeys = (
   knowledgeKeys.skills.detail(organizationId, userId, skillId),
 ];
 
-const useProposalPatch = (
-  { skillId, proposal }: SkillHistoryActionsOptions,
+const proposalPatch = (
+  skillId: string,
+  write: ReturnType<typeof useSkillWrites>,
   report: (error: Parameters<typeof toAPIError>[0]) => void,
 ) => {
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
-  const write = useSkillWrites(proposal?.id ?? skillId, proposal?.updatedAt);
   return async (
     proposalId: string,
     patch:
@@ -189,7 +189,11 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return response.data.id;
   };
 
-  const patchProposal = useProposalPatch(options, report);
+  const write = useSkillWrites(
+    options.proposal?.id ?? skillId,
+    options.proposal?.updatedAt,
+  );
+  const patchProposal = proposalPatch(skillId, write, report);
 
   // Authoring statuses only: a decision goes through `reviewProposal`.
   const setProposalStatus = async (
@@ -222,6 +226,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
   };
 
   const { reviewProposal, updateProposalToCurrent } = proposalDecisionWrites({
+    write,
     invalidate,
     notifyRefusal: (notice) => {
       stellaToast.add({
@@ -283,6 +288,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 };
 
 type ProposalDecisionWritesOptions = {
+  write: ReturnType<typeof useSkillWrites>;
   invalidate: (queryKey: readonly unknown[]) => void;
   options: SkillHistoryActionsOptions;
   report: (error: Parameters<typeof toAPIError>[0]) => void;
@@ -294,6 +300,7 @@ type ProposalDecisionWritesOptions = {
 
 /** Review decisions and base updates: the writes a lost race can refuse. */
 const proposalDecisionWrites = ({
+  write,
   invalidate,
   notifyRefusal,
   options,
@@ -341,14 +348,20 @@ const proposalDecisionWrites = ({
   /** Moves the proposal onto the skill's current revision, so its diff shows
    *  the newer edits before anyone accepts it. */
   const updateProposalToCurrent = async (proposalId: string) => {
-    const response = await invokeCapability(
-      "skills.proposals.base.update",
-      async (request) =>
-        skill
-          .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-          .base.put(undefined, request),
-    );
-    return settle(proposalId, response.error ?? null);
+    const result = await write(async (expectedUpdatedAt) => {
+      const response = await invokeCapability(
+        "skills.proposals.base.update",
+        async (request) =>
+          skill
+            .proposals({
+              proposalId: toSafeId<"agentSkillProposal">(proposalId),
+            })
+            .base.put({ expectedUpdatedAt }, request),
+      );
+      settle(proposalId, response.error ?? null);
+      return response.error ? null : response.data;
+    });
+    return result !== null;
   };
 
   return { reviewProposal, updateProposalToCurrent };

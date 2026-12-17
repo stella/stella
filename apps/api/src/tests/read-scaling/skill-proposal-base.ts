@@ -82,7 +82,10 @@ const measureBaseUpdate = async (raw: GatedTestDb, size: number) => {
           body: "Change",
         })),
       )
-      .returning({ id: agentSkillProposals.id });
+      .returning({
+        id: agentSkillProposals.id,
+        updatedAt: agentSkillProposals.updatedAt,
+      });
     if (!target) {
       panic("Missing proposal");
     }
@@ -99,6 +102,7 @@ const measureBaseUpdate = async (raw: GatedTestDb, size: number) => {
       user: { id: userId },
       session: { activeOrganizationId: organizationId },
       memberRole: sessionMemberRole("owner"),
+      body: { expectedUpdatedAt: target.updatedAt.toISOString() },
       params: { skillId, proposalId: target.id },
     });
     return await runWithMeasuredQueryCounter(async (counter) => {

@@ -21,6 +21,8 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const updateSkillProposalBaseParamsSchema = v.strictObject({
   skillId: resourceIdSchema("agentSkill"),
@@ -29,8 +31,11 @@ const updateSkillProposalBaseParamsSchema = v.strictObject({
 
 const config = {
   effect: "write",
-  contract: "patch",
+  contract: "replace",
+  precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
+  body: v.strictObject({ expectedUpdatedAt: expectedUpdatedAtSchema }),
   description:
+    "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
     "Move an open change proposal for an agent skill onto the skill's newest " +
     "revision. The proposed body is untouched; its diff is then taken against " +
     "the current skill, so an edit made to the skill after the proposal was " +
@@ -64,6 +69,7 @@ const proposalNotFound = () =>
 const updateSkillProposalBase = createSafeRootHandler(
   config,
   async function* ({
+    body,
     memberRole,
     params,
     recordAuditEvent,
@@ -98,6 +104,7 @@ const updateSkillProposalBase = createSafeRootHandler(
         const rows = await tx
           .select({
             id: agentSkillProposals.id,
+            updatedAt: agentSkillProposals.updatedAt,
             decidedAt: agentSkillProposals.decidedAt,
             authorId: agentSkillProposals.authorId,
             baseRevisionId: agentSkillProposals.baseRevisionId,
@@ -128,14 +135,21 @@ const updateSkillProposalBase = createSafeRootHandler(
             new HandlerError({ status: 403, message: "Forbidden" }),
           );
         }
-        if (proposal.decidedAt !== null) {
-          return Result.err(
-            new HandlerError({
-              status: 409,
-              code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
-              message: "Proposal has already been decided",
-            }),
-          );
+        const conflict = enforceWritePrecondition({
+          type: "updatedAt",
+          field: "expectedUpdatedAt",
+          storedUpdatedAt: proposal.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          resource: "Proposal",
+          recovery: "editor",
+          terminal: {
+            finalizedAt: proposal.decidedAt,
+            code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.alreadyDecided,
+            message: "Proposal has already been decided",
+          },
+        });
+        if (conflict) {
+          return Result.err(conflict);
         }
 
         const currentRevision = await loadLatestSkillRevision(tx, {
@@ -148,14 +162,16 @@ const updateSkillProposalBase = createSafeRootHandler(
         if (currentRevision.id === proposal.baseRevisionId) {
           return Result.ok({
             id: proposal.id,
+            updatedAt: proposal.updatedAt,
             baseRevisionId: currentRevision.id,
           });
         }
 
-        await tx
+        const [written] = await tx
           .update(agentSkillProposals)
           .set({ baseRevisionId: currentRevision.id })
-          .where(eq(agentSkillProposals.id, proposal.id));
+          .where(eq(agentSkillProposals.id, proposal.id))
+          .returning({ updatedAt: agentSkillProposals.updatedAt });
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
@@ -172,6 +188,7 @@ const updateSkillProposalBase = createSafeRootHandler(
 
         return Result.ok({
           id: proposal.id,
+          updatedAt: written?.updatedAt ?? panic("Locked proposal disappeared"),
           baseRevisionId: currentRevision.id,
         });
       }),
