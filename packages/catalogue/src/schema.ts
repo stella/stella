@@ -91,7 +91,7 @@ export const PRACTICE_AREAS = [
 export type PracticeArea = (typeof PRACTICE_AREAS)[number];
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-const ISO_COUNTRY_OR_UNION = /^[A-Z]{2}$/u;
+export const CATALOGUE_JURISDICTION_LENGTH = 2;
 
 /**
  * Max slug length. Exported so the contribute form's slug derivation
@@ -180,12 +180,10 @@ const githubDirectory = v.pipe(
   ),
 );
 
-const jurisdiction = v.pipe(
+export const catalogueJurisdictionSchema = v.pipe(
   v.string(),
-  v.regex(
-    ISO_COUNTRY_OR_UNION,
-    "jurisdiction must be a 2-letter uppercase code",
-  ),
+  v.length(CATALOGUE_JURISDICTION_LENGTH),
+  v.regex(/^[A-Z]+$/u, "jurisdiction must be a 2-letter uppercase code"),
 );
 
 const commonFields = {
@@ -205,7 +203,7 @@ const commonFields = {
    * consistent taxonomy — see PRACTICE_AREAS for the allowed values.
    */
   tags: v.optional(v.array(v.picklist(PRACTICE_AREAS)), []),
-  jurisdictions: v.optional(v.array(jurisdiction), []),
+  jurisdictions: v.optional(v.array(catalogueJurisdictionSchema), []),
 };
 
 /**
@@ -316,5 +314,8 @@ export type GithubSkillEntry = v.InferOutput<typeof githubSkillEntrySchema>;
 export type McpEntry = v.InferOutput<typeof mcpEntrySchema>;
 export type NativeToolEntry = v.InferOutput<typeof nativeToolEntrySchema>;
 
-export const recommendedSchema = v.record(jurisdiction, v.array(slug));
+export const recommendedSchema = v.record(
+  catalogueJurisdictionSchema,
+  v.array(slug),
+);
 export type Recommended = v.InferOutput<typeof recommendedSchema>;

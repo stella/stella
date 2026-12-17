@@ -4,6 +4,10 @@ import type {
 } from "@modelcontextprotocol/server";
 import { Panic, panic, Result } from "better-result";
 
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  readFlatEntryAsBatch,
+} from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
@@ -66,10 +70,12 @@ import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
 import {
   agentInputValidationError,
   normalizeObjectInputAtBoundary,
+  toBoundaryNormalizationFailure,
   withInputNotes,
 } from "@/api/mcp/input-normalization";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
+import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
 import {
   CONTINUABLE_PUBLIC_READ_TOOLS,
   requestSlotWait,
@@ -87,6 +93,7 @@ import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type {
   InternalToolResult,
+  McpToolAccess,
   McpToolDefinition,
   McpToolInputSchema,
   RuntimeMcpToolOutputContract,
@@ -505,9 +512,73 @@ const undeclaredToolArgumentsResult = ({
     issues: unknownArgs.undeclared.map((entry) => ({
       path: entry.key,
       message: undeclaredArgumentMessage(entry),
+      reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
     })),
     hint: `Remove ${keys.map((key) => `'${key}'`).join(", ")}. ${toolName} accepts only: ${unknownArgs.declared.join(", ")}.`,
   });
+};
+
+type ToolArgumentsReading =
+  | { type: "refused"; result: InternalToolResult }
+  | { type: "read"; args: Record<string, unknown>; notes: readonly string[] };
+
+/**
+ * The argument stage every static tool call passes: one entry sent beside its
+ * batch is read as that batch, a key the tool does not declare is refused,
+ * and each value goes through its agent-input reader.
+ */
+const readToolArguments = ({
+  args,
+  tool,
+  toolName,
+}: {
+  args: Record<string, unknown>;
+  tool: BoundaryTool & { access: McpToolAccess };
+  toolName: string;
+}): ToolArgumentsReading => {
+  const { access, inputSchema } = tool;
+  const flatEntry = readFlatEntryAsBatch({ schema: inputSchema, value: args });
+  if (flatEntry.type === "ask") {
+    return {
+      type: "refused",
+      result: agentInputValidationError({
+        failure: toBoundaryNormalizationFailure([flatEntry.issue]),
+        subject: `${toolName} arguments`,
+      }),
+    };
+  }
+  const callArgs = flatEntry.type === "batch" ? flatEntry.value : args;
+  const undeclared = undeclaredToolArgumentsResult({
+    args: callArgs,
+    inputSchema,
+    toolName,
+  });
+  if (undeclared !== undefined) {
+    return { type: "refused", result: undeclared };
+  }
+  const normalized = normalizeObjectInputAtBoundary({
+    access,
+    exactProperties: ["confirm", "validate_only"],
+    tool,
+    value: callArgs,
+  });
+  if (!normalized.ok) {
+    return {
+      type: "refused",
+      result: agentInputValidationError({
+        failure: normalized,
+        subject: `${toolName} arguments`,
+      }),
+    };
+  }
+  return {
+    type: "read",
+    args: normalized.value,
+    notes:
+      flatEntry.type === "batch"
+        ? [flatEntry.note, ...normalized.notes]
+        : normalized.notes,
+  };
 };
 
 // Handlers never see the mode: they return either a finished result or an
@@ -540,7 +611,11 @@ const dispatchMcpToolCall = async (
         argumentRefusal: structuredErrorResult({
           code: "validation_error",
           message: `${call.toolName} received an input under both its current and its deprecated name`,
-          issues: aliased.issues,
+          issues: aliased.issues.map(({ path, message }) => ({
+            path,
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+          })),
           hint: "Send each input once, under its current name.",
         }),
       });
@@ -633,33 +708,14 @@ const dispatchCurrentMcpToolCall = async ({
     );
   }
 
-  const unknownArgsResult =
-    argumentRefusal ??
-    undeclaredToolArgumentsResult({
-      args,
-      inputSchema: staticTool.inputSchema,
-      toolName,
-    });
-  if (unknownArgsResult !== undefined) {
-    return serializeForSurface(unknownArgsResult);
+  if (argumentRefusal !== undefined) {
+    return serializeForSurface(argumentRefusal);
   }
-
-  const normalized = normalizeObjectInputAtBoundary({
-    access: staticTool.access,
-    exactProperties: ["confirm", "validate_only"],
-    schema: staticTool.inputSchema,
-    value: args,
-  });
-  if (!normalized.ok) {
-    return serializeForSurface(
-      agentInputValidationError({
-        failure: normalized,
-        subject: `${toolName} arguments`,
-      }),
-    );
+  const read = readToolArguments({ args, tool: staticTool, toolName });
+  if (read.type === "refused") {
+    return serializeForSurface(read.result);
   }
-  const normalizedArgs = normalized.value;
-  const inputNotes = normalized.notes;
+  const { args: normalizedArgs, notes: inputNotes } = read;
   const authorization = authorizeMcpToolContext({
     context,
     dataAccess: context,

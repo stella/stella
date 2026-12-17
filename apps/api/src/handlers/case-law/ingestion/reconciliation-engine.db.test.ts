@@ -936,7 +936,8 @@ const runUnit = async (
 ) => await runUnitWith({ sourceId, reconciliation });
 
 test("the HUDOC crawl observes a reconciliation refusal hold before contacting the publisher", async () => {
-  const heldUntilMs = NOW.getTime() + DAY_IN_MS;
+  // The crawl checks the live clock, independent of the reconciliation slice date.
+  const heldUntilMs = Temporal.Now.instant().epochMilliseconds + DAY_IN_MS;
   const sourceId = await seedSource({
     reconciliationPublisherRefusedUntil: heldUntilMs,
   });

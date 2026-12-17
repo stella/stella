@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatic",
       "automaticDescription": "Uses your organization’s fast model.",
-      "chosenDescription": "If this model takes more than a few seconds, the text is typed without cleanup.",
+      "chosenDescription": "If this model takes too long, the text is typed without cleanup.",
       "title": "AI model",
       "withdrawn": "The model you chose is no longer available, so cleanup uses Automatic."
     },

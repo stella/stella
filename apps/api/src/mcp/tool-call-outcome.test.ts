@@ -118,6 +118,7 @@ const expectOutcome = (expected: {
   const {
     "error.code": errorCode,
     refused_fields: refusedFields,
+    refused_reasons: refusedReasons,
     ...attributes
   } = calls.at(0)?.attributes ?? {};
   expect({ ...calls.at(0), attributes }).toEqual({
@@ -131,12 +132,18 @@ const expectOutcome = (expected: {
       duration_ms: expect.any(Number),
     },
   });
-  // A refusal adds only its known code and declared argument names.
+  // A refusal adds only its known code, declared argument names and closed
+  // reasons.
   if (errorCode !== undefined) {
     expect(errorCode === "unknown" || isMcpErrorCode(errorCode)).toBe(true);
   }
   if (refusedFields !== undefined) {
     expect(refusedFields).toMatch(/^[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)*$/u);
+  }
+  if (refusedReasons !== undefined) {
+    expect(refusedReasons).toMatch(
+      /^(?:[a-z][a-zA-Z0-9_]*|\(root\)|\(undeclared\)):[a-z_]+(?:,(?:[a-z][a-zA-Z0-9_]*|\(root\)|\(undeclared\)):[a-z_]+)*$/u,
+    );
   }
   expect(calls.at(0)?.attributes?.["duration_ms"]).toBeGreaterThanOrEqual(0);
   const logged = JSON.stringify(calls);

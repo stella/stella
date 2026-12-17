@@ -471,12 +471,132 @@ describe("countries", () => {
 
   // Wrapped in tuples so an array case reaches the reader as an array rather
   // than being spread into its elements.
-  test.each([[42], [true], [["CZE"]], [{ country: "CZE" }]])(
+  test.each([[42], [true], [["CZE", 1]], [{ country: "CZE" }]])(
     "asks when given the non-string %j",
     (input) => {
-      expect(normalizeCountry(input).ok).toBe(false);
+      expect(normalizeCountry(input)).toMatchObject({
+        ok: false,
+        reason: Array.isArray(input) ? "unrecognized" : "wrong_type",
+      });
     },
   );
+
+  // Each of these names one country on a field that holds one: an adjective
+  // lifted from "Czech law", a locale tag whose region is the country, a
+  // one-item list where the field takes the item.
+  test.each([
+    ["Czech", "CZE"],
+    ["czech", "CZE"],
+    ["česká", "CZE"],
+    ["Slovak", "SVK"],
+    ["slovenský", "SVK"],
+    ["cs-CZ", "CZE"],
+    ["cs_CZ", "CZE"],
+    ["sk-sk", "SVK"],
+    [["CZ"], "CZE"],
+    [["Česko"], "CZE"],
+    ["CZ, CZE", "CZE"],
+  ])("reads %j as %s", (input, expected) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: true,
+      value: { alpha3: expected },
+    });
+  });
+
+  // Two countries where the field takes one: searching the first would answer
+  // for the other in silence, so the ask names both.
+  test.each([
+    ["CZ,SK", ["CZE", "SVK"]],
+    ["CZ / SK", ["CZE", "SVK"]],
+    ["Czechia and Slovakia", ["CZE", "SVK"]],
+    [
+      ["CZ", "SK"],
+      ["CZE", "SVK"],
+    ],
+  ])("asks which one when given %j", (input, readings) => {
+    const read = normalizeCountry(input, { tool: "search_legislation" });
+    expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
+    expect(!read.ok && read.hint).toContain(readings.join(" or "));
+  });
+
+  // A tag reads where CLDR has its language and region agree; a pair that
+  // disagrees asks, and so does one whose language subtag is another
+  // country's code, since either country may be meant.
+  test.each([
+    ["sk-CZ", ["SVK", "CZE"]],
+    ["SK-CZ", ["SVK", "CZE"]],
+    ["cs-SK", ["CZE", "SVK"]],
+    ["CS-SK", ["CZE", "SVK"]],
+    ["fr-CH", ["FRA", "CHE"]],
+    ["EU-ES", ["EU", "ESP"]],
+    ["TW-CN", ["TWN", "CHN"]],
+    ["BH-CZ", ["BHR", "CZE"]],
+    ["ALB-CZ", ["ALB", "CZE"]],
+    ["IN-ID", ["IND", "IDN"]],
+    ["DE-AT", ["DEU", "AUT"]],
+    ["CZ-SK", ["CZE", "SVK"]],
+    ["at-DE", ["AUT", "DEU"]],
+  ])("asks which country %j means", (input, readings) => {
+    const read = normalizeCountry(input);
+    expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
+    expect(!read.ok && read.hint).toContain(readings.join(" or "));
+  });
+
+  test.each([
+    ["cs-CZ", "CZE"],
+    ["de-AT", "AUT"],
+    ["de-CH", "CHE"],
+    ["en-GB", "GBR"],
+    ["sk_SK", "SVK"],
+  ])("reads the region of the language tag %j", (input, alpha3) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: true,
+      value: { alpha3 },
+    });
+  });
+
+  test.each(["cz-CZ", "iw-IL", "und-CZ", "und-US", "xx-CZ"])(
+    "%j is no language tag and asks",
+    (input) => {
+      expect(normalizeCountry(input)).toMatchObject({
+        ok: false,
+        reason: "unrecognized",
+      });
+    },
+  );
+
+  test.each([
+    "non-EU",
+    "not-CZ",
+    "ex-CZ",
+    "not CZ",
+    "bez CZ",
+    "CZ, not SK",
+    ["not SK"],
+  ])("%j leaves a country out and asks", (input) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: false,
+      reason: "not_admitted",
+    });
+  });
+
+  test.each([
+    ["nb-NO", "NOR"],
+    ["NO", "NOR"],
+    ["NE", "NER"],
+  ])("%j is still a spelling of %s", (input, expected) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: true,
+      value: { alpha3: expected },
+    });
+  });
+
+  test("a name that contains a separator is read as the name", () => {
+    expect(normalizeCountry("Bosnia & Herzegovina")).toMatchObject({
+      ok: true,
+      value: { alpha3: "BIH" },
+    });
+  });
 });
 
 describe("the normalization annotation", () => {

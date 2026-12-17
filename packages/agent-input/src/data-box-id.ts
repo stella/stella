@@ -1,5 +1,9 @@
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 export const DATA_BOX_ID_PATTERN = /^[A-Za-z0-9]{7}$/u;
 
@@ -12,5 +16,6 @@ export const normalizeDataBoxId = (input: unknown): Normalized<string> => {
         input,
         expected: "a seven-character data box ID",
         hint: "Pass the seven letters and digits of the recipient's data box ID.",
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
       });
 };

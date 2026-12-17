@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automātiski",
       "automaticDescription": "Izmanto jūsu organizācijas ātro modeli.",
-      "chosenDescription": "Ja šim modelim vajag vairāk par dažām sekundēm, teksts tiek ievadīts bez labošanas.",
+      "chosenDescription": "Ja šim modelim vajag pārāk daudz laika, teksts tiek ievadīts bez labošanas.",
       "title": "AI modelis",
       "withdrawn": "Izvēlētais modelis vairs nav pieejams, tāpēc labošana notiek automātiski."
     },

@@ -42,6 +42,7 @@ import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-c
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   countedSearchTotal,
+  DEFAULT_SEARCH_SORT,
   FACET_COUNT_TYPE,
   LEGISLATION_SEARCH_MATCH_TYPES,
   SEARCH_PAGE_REACH,
@@ -159,6 +160,11 @@ import {
   requestBudgetExpiry,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
+import {
+  type LogRecord,
+  resetLogSinkForTesting,
+  setLogSinkForTesting,
+} from "@/api/lib/observability/logger";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
@@ -171,7 +177,10 @@ import {
   replayInfoSoudClient,
 } from "@/api/mcp/__fixtures__/external-source/infosoud-replay";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
-import { CITATION_READ_DETAILS } from "@/api/mcp/case-law-citations-input";
+import {
+  CITATION_READ_DETAIL,
+  CITATION_READ_DETAILS,
+} from "@/api/mcp/case-law-citations-input";
 import { decisionTextVersion } from "@/api/mcp/case-law-decision-read";
 import { CASE_LAW_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/case-law-search-input";
 import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
@@ -1629,6 +1638,7 @@ describe("OpenAI-compatible MCP tools", () => {
           description: "Opt-in facet names; first phrasing, page one only.",
           default: [],
         },
+        // The released surface: queries carries no string-list marker.
         queries: {
           type: "array",
           description:
@@ -1793,13 +1803,15 @@ describe("OpenAI-compatible MCP tools", () => {
         sort: {
           type: "string",
           enum: [...SEARCH_SORTS],
+          default: DEFAULT_SEARCH_SORT,
           description:
-            "Order; default 'relevance'. relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+            "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
         },
         strict: {
           type: "boolean",
+          default: false,
           description:
-            "Require every query word, including function words. Default off: questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+            "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
         },
       },
       required: ["country"],
@@ -1839,7 +1851,8 @@ describe("OpenAI-compatible MCP tools", () => {
         detail: {
           type: "string",
           enum: [...CITATION_READ_DETAILS],
-          description: `Defaults to 'full'. 'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
+          default: CITATION_READ_DETAIL.FULL,
+          description: `'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
         },
         passage_query: {
           type: "string",
@@ -1851,7 +1864,8 @@ describe("OpenAI-compatible MCP tools", () => {
         limit: withKind(
           {
             type: "integer",
-            description: "Citations per page; defaults to 20, at most 50.",
+            default: 20,
+            description: "Citations per page, at most 50.",
             minimum: 1,
             maximum: LIMITS.caseLawDecisionCitationPageSize,
           },
@@ -2268,6 +2282,7 @@ describe("OpenAI-compatible MCP tools", () => {
           issues: [
             {
               path: "",
+              reason: "not_admitted",
               code: "registry_configuration_required",
               message:
                 "Configure credentials for the 'companies-house' registry before using it",
@@ -2914,6 +2929,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "id",
+        reason: "unrecognized",
         message: "Expected an id returned by search",
       },
     ]);
@@ -3293,6 +3309,8 @@ describe("OpenAI-compatible MCP tools", () => {
           termDecisionCounts: true,
           sort: "newest",
           sourceId: "11111111-1111-4111-8111-111111111111",
+          // The schema's declared default, not a value the caller sent.
+          strict: false,
         },
         caseLawDb: caseLawPublicReadDb,
         observer,
@@ -5772,6 +5790,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "foreign_cursor",
         message: "This cursor continues 2 queries; the call carries 3.",
       },
     ]);
@@ -6223,6 +6242,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "doctrine",
+        reason: "not_admitted",
         message: "Doctrine is unavailable on this case-law surface.",
       },
     ]);
@@ -6337,6 +6357,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(validationEnvelope(result)["issues"]).toEqual([
       {
         path: "passage_query",
+        reason: "unrecognized",
         message: "Pass at least one word, or omit passage_query.",
       },
     ]);
@@ -6364,6 +6385,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "malformed_cursor",
         message:
           '"bm90LWEtY3Vyc29y" is not a cursor read_case_law_citations issued.',
       },
@@ -6431,7 +6453,8 @@ describe("OpenAI-compatible MCP tools", () => {
           type: "integer",
           minimum: 1,
           maximum: LIMITS.caseLawSearchPageSizeMax,
-          description: "Max results to return; defaults to 10.",
+          default: 10,
+          description: "Max results to return.",
         },
         PAGE_SIZE_KIND,
       ),
@@ -6559,7 +6582,8 @@ describe("OpenAI-compatible MCP tools", () => {
           type: "integer",
           minimum: 1,
           maximum: LIMITS.legislationProvisionHistoryPageSizeMax,
-          description: `Versions per page; defaults to ${LIMITS.legislationProvisionHistoryPageSizeDefault}, at most ${LIMITS.legislationProvisionHistoryPageSizeMax}.`,
+          default: LIMITS.legislationProvisionHistoryPageSizeDefault,
+          description: `Versions per page, at most ${LIMITS.legislationProvisionHistoryPageSizeMax}.`,
         },
         PAGE_SIZE_KIND,
       ),
@@ -6702,7 +6726,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  test("search_legislation answers a made-up cursor with the first page", async () => {
+  test("search_legislation answers an empty cursor with the first page", async () => {
     searchLegislationHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
       items: [],
@@ -6713,7 +6737,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       // What a client that must fill every declared property sends before it
       // has a cursor to send.
-      args: { country: "cze", cursor: " ", query: "nahrada skody" },
+      args: { country: "cze", cursor: "", query: "nahrada skody" },
       context: createContext(),
       toolName: "search_legislation",
     });
@@ -6724,6 +6748,23 @@ describe("OpenAI-compatible MCP tools", () => {
       limit: 10,
       query: "nahrada skody",
     });
+  });
+
+  test("search_legislation refuses a made-up cursor and says to omit it", async () => {
+    const result = await handleMcpToolCall({
+      args: { country: "cze", cursor: "none", query: "nahrada skody" },
+      context: createContext(),
+      toolName: "search_legislation",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toEqual([
+      {
+        path: "cursor",
+        message: expect.stringContaining("Omit it"),
+        reason: "malformed_cursor",
+      },
+    ]);
+    expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
   });
 
   test("search_legislation names the admitted codes for a country outside the corpus", async () => {
@@ -7701,6 +7742,39 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
+  test("read_statute_provisions reads one entry sent at the top level as a batch of that entry", async () => {
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
+
+    const result = await handleMcpToolCall({
+      args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },
+      context: createContext(),
+      toolName: uncheckedMcpToolName(
+        "read_statute_provisions",
+        "sends one entry's fields beside items[] instead of inside it",
+      ),
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(parseToolPayload(result)).toMatchObject({
+      items: [{ anchor: PROVISION_ANCHOR, eli: STATUTE_ELI, status: "found" }],
+    });
+    expect(
+      result.content.some(
+        (item) =>
+          item.type === "text" &&
+          item.text.startsWith("Input read:") &&
+          item.text.includes("one items[] entry"),
+      ),
+    ).toBe(true);
+  });
+
   test("read_statute_provisions narrows to a sub-anchor in each publisher's grammar", async () => {
     const slovakEli = "https://www.slov-lex.sk/pravne-predpisy/SK/ZZ/2015/160";
     const slovakId = "00000000-0000-4000-8000-000000021003";
@@ -8289,13 +8363,17 @@ describe("OpenAI-compatible MCP tools", () => {
           index: 1,
           status: "invalid",
           message,
-          issues: [{ path: "items[].text_cursor", message }],
+          issues: [
+            { path: "items[].text_cursor", message, reason: "foreign_cursor" },
+          ],
         },
         {
           index: 2,
           status: "invalid",
           message,
-          issues: [{ path: "items[].text_cursor", message }],
+          issues: [
+            { path: "items[].text_cursor", message, reason: "foreign_cursor" },
+          ],
         },
       ],
     });
@@ -8778,6 +8856,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "date_from",
+        reason: "unrecognized",
         message: '"2024-02-30" is not a calendar date.',
       },
     ]);
@@ -8831,6 +8910,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "source_id",
+        reason: "unrecognized",
         message: '"not-a-uuid" is not an id.',
       },
     ]);
@@ -9412,7 +9492,7 @@ describe("OpenAI-compatible MCP tools", () => {
         args: {
           queries: ["promlčení náhrady škody"],
           limit: 10,
-          cursor: " ",
+          cursor: "",
           court: " ",
           country: "CZE",
           language: "-",
@@ -10273,6 +10353,7 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(validationEnvelope(result)["issues"]).toEqual([
         {
           path: "country",
+          reason: "unrecognized",
           message: `"XAA" is not a country code, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
         },
       ]);
@@ -10324,6 +10405,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "country",
+        reason: "unrecognized",
         message: `"XAA" is not a country code, one of ${PUBLIC_CASE_LAW_COUNTRIES.join(", ")}.`,
       },
     ]);
@@ -10590,6 +10672,34 @@ describe("OpenAI-compatible MCP tools", () => {
         context: createContext(),
         toolName: "read_case_law_decision",
       });
+
+    test("a call whose input was read and then refused keeps one envelope and logs the refusal", async () => {
+      const records: LogRecord[] = [];
+      setLogSinkForTesting((record) => {
+        records.push(record);
+      });
+      const result = await handleMcpToolCall({
+        // The spelling is read as court_reasoning (a note), then the handler
+        // refuses a section without a query.
+        args: { decision_ids: [DECISION_ID], section: "court reasoning" },
+        context: createContext(),
+        toolName: uncheckedMcpToolName(
+          "read_case_law_decision",
+          "sends a section spelled with a space and no query",
+        ),
+      });
+      resetLogSinkForTesting();
+      expect(result.isError).toBe(true);
+      expect(result.content).toHaveLength(1);
+      expect(
+        records.find(({ message }) => message === "mcp.tool_call.completed")
+          ?.attributes,
+      ).toMatchObject({
+        "error.code": "validation_error",
+        refused_fields: "section",
+        refused_reasons: "section:conflict",
+      });
+    });
 
     test("extraction warnings survive full and passage reads through the CLI", async () => {
       const extractionWarnings = [
@@ -11410,6 +11520,95 @@ describe("OpenAI-compatible MCP tools", () => {
       matches_cursor: resumeAfter,
     });
     expect(changed.decision).toMatchObject({ versionChanged: true });
+    // The cursor counted paragraphs of the old text: the new one starts
+    // again from its first match.
+    const hitPositions = (entry: ReadDecisionEntry) =>
+      (entry.decision?.matches?.paragraphs ?? panic("Missing matches"))
+        .filter(({ hit }) => hit)
+        .map(({ position }) => position);
+    expect(hitPositions(changed)).toEqual(hitPositions(first));
+  });
+
+  test("read_case_law_decision asks about a section placeholder beside a cursor", async () => {
+    serveFulltext(
+      Array.from(
+        { length: 30 },
+        (_, index) => `hit ${String(index)}\nother`,
+      ).join("\n"),
+    );
+    const cursor =
+      (await readOne({ query: "hit" })).decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
+    // Left out, section continues the cursor's; "none" may mean the whole text.
+    const error = await refusal({
+      decision_ids: [DECISION_ID],
+      query: "hit",
+      matches_cursor: cursor,
+      section: "none",
+    });
+    expect(error["issues"]).toMatchObject([
+      { path: "section", reason: "ambiguous" },
+    ]);
+  });
+
+  test("read_case_law_decision continues a cursor only on the language version it was issued for", async () => {
+    const FRENCH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
+    serveFulltext(
+      Array.from(
+        { length: 30 },
+        (_, index) => `hit ${String(index)}\nother`,
+      ).join("\n"),
+    );
+    const french = createContext({
+      testDependencies: {
+        readPreferredLanguageVersionIds: async () =>
+          new Map([[DECISION_ID, FRENCH_VERSION_ID]]),
+      },
+    });
+    const issuedForRequested =
+      (await readOne({ query: "hit" })).decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
+
+    // Issued on the requested id; this call resolves the French version.
+    const refused = await handleMcpToolCall({
+      args: {
+        decision_ids: [DECISION_ID],
+        preferred_language: "fr",
+        query: "hit",
+        matches_cursor: issuedForRequested,
+      },
+      context: french,
+      toolName: "read_case_law_decision",
+    });
+    expect(refused.isError).toBe(true);
+    expect(validationEnvelope(refused)["issues"]).toMatchObject([
+      { path: "matches_cursor", reason: "foreign_cursor" },
+    ]);
+
+    // Issued on the French version, resent with the requested id and the
+    // same preference: the call resolves the version it was issued for.
+    const first = (
+      await readDecisions(
+        { decision_ids: [DECISION_ID], preferred_language: "fr", query: "hit" },
+        french,
+      )
+    ).items.at(0);
+    const issuedForFrench =
+      first?.decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
+    const continued = (
+      await readDecisions(
+        {
+          decision_ids: [DECISION_ID],
+          preferred_language: "fr",
+          query: "hit",
+          matches_cursor: issuedForFrench,
+        },
+        french,
+      )
+    ).items.at(0);
+    expect(continued?.decisionId).toBe(FRENCH_VERSION_ID);
+    expect(continued?.decision).not.toHaveProperty("versionChanged");
   });
 
   test("read_case_law_decision refuses a cursor it did not issue for this query", async () => {
@@ -13980,7 +14179,11 @@ describe("OpenAI-compatible MCP tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "matter_id", message: expect.any(String) },
+      {
+        path: "matter_id",
+        message: expect.any(String),
+        reason: "unrecognized",
+      },
     ]);
   });
 
@@ -14950,6 +15153,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "content.type",
+        reason: "not_admitted",
         message: "Arbitrary file-property cells are not writable",
       },
     ]);
@@ -15036,6 +15240,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "conflict",
         message: 'cursor continues a listing; detail "full" reads one record',
       },
     ]);
@@ -15400,7 +15605,11 @@ describe("OpenAI-compatible MCP tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "registry", message: expect.any(String) },
+      {
+        path: "registry",
+        message: expect.any(String),
+        reason: "unknown_parameter",
+      },
     ]);
   });
 
@@ -16385,6 +16594,7 @@ describe("undeclared-argument backstop", () => {
     expect(error["issues"]).toEqual([
       {
         path: "matterId",
+        reason: "unknown_parameter",
         message: "Unknown parameter: matterId (did you mean matter_id?)",
       },
     ]);

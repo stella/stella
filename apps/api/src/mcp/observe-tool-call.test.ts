@@ -1,6 +1,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -26,6 +29,7 @@ import {
   setMcpMetricProtocolPath,
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
+import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import {
   MCP_TOOL_CALL_PHASE,
@@ -410,6 +414,126 @@ describe("MCP tool refusal logs", () => {
       refused_fields: "queries,courts",
     });
     expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  test("a refusal names each refused field's closed reason, and a key the caller made up only as undeclared", async () => {
+    const marker = "PRIVATE_KEY_MARKER_9d2e";
+    const attributes = await completedRecord({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            error: {
+              code: "validation_error",
+              message: marker,
+              issues: [
+                { path: "queries.0", message: marker, reason: "too_long" },
+                { path: "courts", message: marker, reason: marker },
+                { path: marker, message: marker, reason: "unknown_parameter" },
+                { path: "", message: marker, reason: "conflict" },
+              ],
+            },
+          }),
+        },
+      ],
+      isError: true,
+    });
+    expect(attributes).toMatchObject({
+      refused_fields: "queries,courts",
+      refused_reasons:
+        "queries:too_long,courts:unclassified,(undeclared):unknown_parameter,(root):conflict",
+    });
+    expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  test("no caller value reaches a refusal log line", async () => {
+    const marker = "Q7zvCALLER";
+    const callerText = fc.string({ maxLength: 12 }).map((s) => `${marker}${s}`);
+    const declaredNames = (tool: string) =>
+      Object.keys(
+        getStaticMcpToolDefinition(tool, "default")?.inputSchema.properties ??
+          {},
+      );
+    const declared = {
+      search_case_law: declaredNames("search_case_law"),
+      read_statute_provisions: declaredNames("read_statute_provisions"),
+    };
+    const tools = Object.keys(declared).filter(
+      (tool): tool is keyof typeof declared => Object.hasOwn(declared, tool),
+    );
+    const reasons = Object.values(AGENT_INPUT_REFUSAL_REASON);
+    await assertProperty(
+      "no caller value reaches a refusal log line",
+      fc.asyncProperty(
+        fc.constantFrom(...tools).chain((tool) => {
+          const names = declared[tool];
+          const path = fc.oneof(
+            fc.constantFrom("", "eli", "anchor", ...names),
+            fc
+              .tuple(fc.constantFrom(...names), callerText)
+              .map(([name, rest]) => `${name}.${rest}`),
+            callerText,
+          );
+          const issue = fc.record(
+            {
+              path,
+              message: callerText,
+              hint: callerText,
+              reason: fc.oneof(fc.constantFrom(...reasons), callerText),
+            },
+            { requiredKeys: ["path", "message"] },
+          );
+          return fc.tuple(
+            fc.constant(tool),
+            fc.array(issue, { maxLength: 6 }),
+            callerText,
+          );
+        }),
+        async ([tool, issues, message]) => {
+          const logRecords: LogRecord[] = [];
+          setLogSinkForTesting((record) => {
+            logRecords.push(record);
+          });
+          await observeMcpToolCall({
+            context: customerContext(),
+            mode: "default",
+            toolName: tool,
+            run: async () => ({
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: { code: "validation_error", message, issues },
+                  }),
+                },
+              ],
+              isError: true,
+            }),
+          });
+          const line = JSON.stringify(logRecords);
+          expect(line).not.toContain(marker);
+          const attributes = logRecords.find(
+            (record) => record.message === "mcp.tool_call.completed",
+          )?.attributes;
+          const pairs = attributes?.["refused_reasons"];
+          const fieldTokens = new Set([
+            "(root)",
+            "(undeclared)",
+            "eli",
+            "anchor",
+            ...declared[tool],
+          ]);
+          const reasonTokens = new Set<string>([...reasons, "unclassified"]);
+          for (const pair of typeof pairs === "string"
+            ? pairs.split(",")
+            : []) {
+            const [field = "", reason = ""] = pair.split(":");
+            expect(fieldTokens.has(field)).toBe(true);
+            expect(reasonTokens.has(reason)).toBe(true);
+          }
+        },
+      ),
+    );
   });
 
   test("a refusal without input issues names only its code", async () => {

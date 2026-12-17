@@ -8,6 +8,8 @@ import { assertProperty } from "@stll/property-testing";
 
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
+import { LIMITS } from "@/api/lib/limits";
+import { isIssuablePaginationCursor } from "@/api/lib/pagination";
 import {
   brandPersistedCaseLawCitationId,
   brandPersistedCaseLawDecisionId,
@@ -16,6 +18,7 @@ import { locateDecisionBlocks } from "@/api/mcp/case-law-decision-outline";
 import {
   citationSummaryOutput,
   compactDecisionMetadata,
+  DECISION_QUERY_SECTIONS,
   decisionParagraphs,
   decisionTextAllowances,
   decisionTextVersion,
@@ -721,7 +724,7 @@ describe("paragraphs matching a query", () => {
     ).toEqual([]);
   });
 
-  test("a query cursor is bound to its query and section", () => {
+  test("a query cursor is bound to its decision, query and section", () => {
     const issuedFor = "decision-a";
     const cursor = encodeDecisionQueryCursor({
       after: 7,
@@ -730,46 +733,119 @@ describe("paragraphs matching a query", () => {
       section: undefined,
       textVersion: "version",
     });
-    expect(
+    const read = (
+      overrides: Partial<Parameters<typeof decodeDecisionQueryCursor>[0]>,
+    ) =>
       decodeDecisionQueryCursor({
         cursor,
-        decisionId: issuedFor,
+        decisionIds: [issuedFor],
         query: "výpověď",
         section: undefined,
-      }),
-    ).toEqual({ after: 7, textVersion: "version" });
+        ...overrides,
+      });
+    expect(read({})).toEqual({
+      type: "continues",
+      after: 7,
+      textVersion: "version",
+      section: undefined,
+    });
+    expect(read({ decisionIds: ["decision-b"] })).toEqual({ type: "foreign" });
+    expect(read({ query: "jiné" })).toEqual({ type: "foreign" });
+    expect(read({ section: "court_reasoning" })).toEqual({
+      type: "section_conflict",
+      issuedFor: undefined,
+    });
+    expect(read({ cursor: "not a cursor" })).toEqual({ type: "malformed" });
+    // Another tool's cursor is JSON, but not this tool's tuple.
     expect(
-      decodeDecisionQueryCursor({
-        cursor,
-        decisionId: "decision-b",
-        query: "výpověď",
-        section: undefined,
+      read({
+        cursor: Buffer.from(JSON.stringify({ offset: 20 })).toString("base64"),
       }),
-    ).toBeNull();
-    expect(
-      decodeDecisionQueryCursor({
-        cursor,
-        decisionId: issuedFor,
-        query: "jiné",
-        section: undefined,
-      }),
-    ).toBeNull();
-    expect(
-      decodeDecisionQueryCursor({
-        cursor,
-        decisionId: issuedFor,
-        query: "výpověď",
-        section: "court_reasoning",
-      }),
-    ).toBeNull();
-    expect(
-      decodeDecisionQueryCursor({
-        cursor: "not a cursor",
-        decisionId: issuedFor,
-        query: "výpověď",
-        section: undefined,
-      }),
-    ).toBeNull();
+    ).toEqual({ type: "foreign" });
+  });
+
+  test("every query cursor this tool issues is admitted and continues its own query", () => {
+    // Letters whose case round-trips, so an uppercased query is the same one.
+    const wordArb = fc
+      .array(
+        fc.constantFrom(
+          ..."abcdefghijklmnopqrstuvwxyzáčďéěíňóřšťúůýž".split(""),
+        ),
+        {
+          minLength: 2,
+          maxLength: 10,
+        },
+      )
+      .map((letters) => letters.join(""));
+    assertProperty(
+      "every query cursor this tool issues is admitted and continues its own query",
+      fc.property(
+        fc.nat({ max: 1_000_000 }),
+        fc.stringMatching(/^[A-Za-z0-9_-]{12}$/u),
+        fc.uuid(),
+        fc.uuid(),
+        fc.array(wordArb, { minLength: 1, maxLength: 12 }),
+        fc.constantFrom(undefined, ...DECISION_QUERY_SECTIONS),
+        fc.nat(),
+        (after, textVersion, requested, resolved, words, section, cut) => {
+          const query = words.join(" ");
+          const cursor = encodeDecisionQueryCursor({
+            after,
+            decisionId: resolved,
+            query,
+            section,
+            textVersion,
+          });
+          expect(isIssuablePaginationCursor(cursor)).toBe(true);
+          expect(cursor.length).toBeLessThanOrEqual(
+            LIMITS.caseLawDecisionQueryCursorMaxLength,
+          );
+          const continues = {
+            type: "continues",
+            after,
+            textVersion,
+            section,
+          } as const;
+          // The id the caller passed and the version it was read as.
+          const decisionIds = [requested, resolved];
+          for (const sameQuery of [
+            query,
+            `  ${words.join("   ")} `,
+            query.toUpperCase(),
+            `${words.join(", ")}.`,
+          ]) {
+            expect(
+              decodeDecisionQueryCursor({
+                cursor,
+                decisionIds,
+                query: sameQuery,
+                section,
+              }),
+            ).toEqual(continues);
+          }
+          // Leaving section out continues the query as it was issued.
+          expect(
+            decodeDecisionQueryCursor({
+              cursor,
+              decisionIds,
+              query,
+              section: undefined,
+            }),
+          ).toEqual(continues);
+          // A cursor cut short never continues anything.
+          const truncated = cursor.slice(0, cut % cursor.length);
+          expect(
+            decodeDecisionQueryCursor({
+              cursor: truncated,
+              decisionIds,
+              query,
+              section,
+            }).type,
+          ).not.toBe("continues");
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 
   describe("restricting a query to the court's reasoning", () => {

@@ -17,17 +17,11 @@ import {
   optionalUuidSearchSchema,
   routeSearchSchema,
 } from "@/route-search-params";
-import { optionalLawSearchQuerySchema } from "@/routes/law/-search-query.logic";
-
-const optionalBrowseStringSchema = (maxLength: number) =>
-  v.optional(
-    v.pipe(
-      v.string(),
-      v.trim(),
-      v.maxLength(maxLength),
-      v.transform((value) => (value.length > 0 ? value : undefined)),
-    ),
-  );
+import {
+  optionalBrowseStringSchema,
+  optionalLawCountrySchema,
+  optionalLawSearchQuerySchema,
+} from "@/routes/law/-search-query.logic";
 
 /**
  * A calendar date, dropped rather than refused when it is not one: a public
@@ -61,7 +55,7 @@ const optionalStrictSchema = v.fallback(
 );
 
 export const searchSchema = routeSearchSchema({
-  country: optionalBrowseStringSchema(3),
+  country: optionalLawCountrySchema,
   filterNotice: v.fallback(
     v.optional(caseLawFilterValidationSchema.entries.removed),
     undefined,
