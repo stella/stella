@@ -159,64 +159,64 @@ legislation_work_changes.skill_version  jsonb        null                   legi
 legislation_work_changes.changed_at     timestamptz  default,not null       legislation.ts:880
 ```
 
-## legislation_search_documents · `legislationSearchDocuments` · legislation.ts:901 · rls
+## legislation_search_documents · `legislationSearchDocuments` · legislation.ts:905 · rls
 
 ```text
-legislation_search_documents.document_id      safeUuid     pk,fk,not null    legislation.ts:904
-legislation_search_documents.title            text         default,not null  legislation.ts:907
-legislation_search_documents.searchable_text  text         default,not null  legislation.ts:908
-legislation_search_documents.language         varchar      null              legislation.ts:909
-legislation_search_documents.regconfig        varchar      default,not null  legislation.ts:910
-legislation_search_documents.tsv              tsvector     null              legislation.ts:911
-legislation_search_documents.updated_at       timestamptz  default,not null  legislation.ts:912
-legislation_search_documents.retry_after      timestamptz  null              legislation.ts:913
+legislation_search_documents.document_id      safeUuid     pk,fk,not null    legislation.ts:908
+legislation_search_documents.title            text         default,not null  legislation.ts:911
+legislation_search_documents.searchable_text  text         default,not null  legislation.ts:912
+legislation_search_documents.language         varchar      null              legislation.ts:913
+legislation_search_documents.regconfig        varchar      default,not null  legislation.ts:914
+legislation_search_documents.tsv              tsvector     null              legislation.ts:915
+legislation_search_documents.updated_at       timestamptz  default,not null  legislation.ts:916
+legislation_search_documents.retry_after      timestamptz  null              legislation.ts:917
 ```
 
-## legislation_index_jobs · `legislationIndexJobs` · legislation.ts:926 · rls
+## legislation_index_jobs · `legislationIndexJobs` · legislation.ts:930 · rls
 
 ```text
-legislation_index_jobs.id             pUuid        pk,not null       legislation.ts:929
-legislation_index_jobs.document_id    safeUuid     fk,null           legislation.ts:930
-legislation_index_jobs.generation     varchar      not null          legislation.ts:934
-legislation_index_jobs.operation      varchar      not null          legislation.ts:935
-legislation_index_jobs.status         varchar      not null          legislation.ts:939
-legislation_index_jobs.content_hash   varchar      null              legislation.ts:940
-legislation_index_jobs.error_message  varchar      null              legislation.ts:941
-legislation_index_jobs.detail         varchar      null              legislation.ts:943  Why a succeeded operation was performed; see the case-law twin.
-legislation_index_jobs.created_at     timestamptz  default,not null  legislation.ts:944
+legislation_index_jobs.id             pUuid        pk,not null       legislation.ts:933
+legislation_index_jobs.document_id    safeUuid     fk,null           legislation.ts:934
+legislation_index_jobs.generation     varchar      not null          legislation.ts:938
+legislation_index_jobs.operation      varchar      not null          legislation.ts:939
+legislation_index_jobs.status         varchar      not null          legislation.ts:943
+legislation_index_jobs.content_hash   varchar      null              legislation.ts:944
+legislation_index_jobs.error_message  varchar      null              legislation.ts:945
+legislation_index_jobs.detail         varchar      null              legislation.ts:947  Why a succeeded operation was performed; see the case-law twin.
+legislation_index_jobs.created_at     timestamptz  default,not null  legislation.ts:948
 ```
 
-## legislation_amendment_snapshots · `legislationAmendmentSnapshots` · legislation.ts:970 · rls
+## legislation_amendment_snapshots · `legislationAmendmentSnapshots` · legislation.ts:974 · rls
 
 Latest publisher observation of incoming amendments for one target Work.
 
 ```text
-legislation_amendment_snapshots.source_id          safeUuid     fk,not null  legislation.ts:973
-legislation_amendment_snapshots.target_eli         varchar      not null     legislation.ts:974
-legislation_amendment_snapshots.language           varchar      not null     legislation.ts:975
-legislation_amendment_snapshots.observed_at        timestamptz  not null     legislation.ts:976
-legislation_amendment_snapshots.coverage           jsonb        not null     legislation.ts:977
-legislation_amendment_snapshots.channel_snapshots  jsonb        null         legislation.ts:979  Independent channel watermarks; omitted by writers predating channels.
+legislation_amendment_snapshots.source_id          safeUuid     fk,not null  legislation.ts:977
+legislation_amendment_snapshots.target_eli         varchar      not null     legislation.ts:978
+legislation_amendment_snapshots.language           varchar      not null     legislation.ts:979
+legislation_amendment_snapshots.observed_at        timestamptz  not null     legislation.ts:980
+legislation_amendment_snapshots.coverage           jsonb        not null     legislation.ts:981
+legislation_amendment_snapshots.channel_snapshots  jsonb        null         legislation.ts:983  Independent channel watermarks; omitted by writers predating channels.
 ```
 
-## legislation_amendments · `legislationAmendments` · legislation.ts:1000 · rls
+## legislation_amendments · `legislationAmendments` · legislation.ts:1004 · rls
 
 Publisher-stated provision effects, independent of consolidation windows.
 
 ```text
-legislation_amendments.source_id              safeUuid  fk,not null  legislation.ts:1003
-legislation_amendments.target_eli             varchar   not null     legislation.ts:1006
-legislation_amendments.language               varchar   not null     legislation.ts:1007
-legislation_amendments.publisher_id           varchar   not null     legislation.ts:1008
-legislation_amendments.amending_eli           varchar   not null     legislation.ts:1009
-legislation_amendments.amending_title         text      null         legislation.ts:1010
-legislation_amendments.amending_anchor        text      null         legislation.ts:1011
-legislation_amendments.affected_anchor        text      not null     legislation.ts:1012
-legislation_amendments.change_kind            text      not null     legislation.ts:1013
-legislation_amendments.effective_type         text      not null     legislation.ts:1016
-legislation_amendments.effective_date         date      null         legislation.ts:1019
-legislation_amendments.effective_text         text      null         legislation.ts:1020
-legislation_amendments.effect_details         jsonb     null         legislation.ts:1022  Resolved publisher effect; compatibility date columns contain actual dates only.
-legislation_amendments.observations           jsonb     null         legislation.ts:1025  Latest source contributions, retained separately by publisher channel.
-legislation_amendments.publisher_instruction  text      null         legislation.ts:1026
+legislation_amendments.source_id              safeUuid  fk,not null  legislation.ts:1007
+legislation_amendments.target_eli             varchar   not null     legislation.ts:1010
+legislation_amendments.language               varchar   not null     legislation.ts:1011
+legislation_amendments.publisher_id           varchar   not null     legislation.ts:1012
+legislation_amendments.amending_eli           varchar   not null     legislation.ts:1013
+legislation_amendments.amending_title         text      null         legislation.ts:1014
+legislation_amendments.amending_anchor        text      null         legislation.ts:1015
+legislation_amendments.affected_anchor        text      not null     legislation.ts:1016
+legislation_amendments.change_kind            text      not null     legislation.ts:1017
+legislation_amendments.effective_type         text      not null     legislation.ts:1020
+legislation_amendments.effective_date         date      null         legislation.ts:1023
+legislation_amendments.effective_text         text      null         legislation.ts:1024
+legislation_amendments.effect_details         jsonb     null         legislation.ts:1026  Resolved publisher effect; compatibility date columns contain actual dates only.
+legislation_amendments.observations           jsonb     null         legislation.ts:1029  Latest source contributions, retained separately by publisher channel.
+legislation_amendments.publisher_instruction  text      null         legislation.ts:1030
 ```

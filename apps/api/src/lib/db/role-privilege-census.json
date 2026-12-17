@@ -9745,6 +9745,7 @@
         "table:public.legislation_work_changes:POLICY:case_law_ingestion_access",
         "table:public.legislation_work_changes:POLICY:legislation_work_change_append",
         "table:public.legislation_work_changes:POLICY:legislation_work_change_consume",
+        "table:public.legislation_work_changes:POLICY:legislation_work_change_read",
         "table:public.legislation_work_changes:RLS_ENABLED:true",
         "table:public.legislation_work_changes:RLS_FORCED:true",
         "table:public.legislation_work_identifiers:DELETE:EFFECTIVE",

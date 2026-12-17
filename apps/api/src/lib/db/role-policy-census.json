@@ -10823,11 +10823,21 @@
     "schema": "public",
     "table": "legislation_work_changes",
     "policy": "legislation_work_change_consume",
-    "command": "ALL",
+    "command": "DELETE",
     "roles": ["public"],
     "permissive": "PERMISSIVE",
     "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('legislation_work_changes'::regclass)::oid)))",
-    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('legislation_work_changes'::regclass)::oid)))"
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "legislation_work_changes",
+    "policy": "legislation_work_change_read",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('legislation_work_changes'::regclass)::oid)))",
+    "withCheck": null
   },
   {
     "schema": "public",

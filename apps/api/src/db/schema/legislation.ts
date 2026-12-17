@@ -881,11 +881,15 @@ export const legislationWorkChanges = p.pgTable(
   },
   () => [
     ...caseLawIngestionOnlyPolicies(),
-    p.pgPolicy("legislation_work_change_consume", {
-      for: "all",
+    p.pgPolicy("legislation_work_change_read", {
+      for: "select",
       to: "public",
       using: workChangeOwner,
-      withCheck: workChangeOwner,
+    }),
+    p.pgPolicy("legislation_work_change_consume", {
+      for: "delete",
+      to: "public",
+      using: workChangeOwner,
     }),
     // Row security is forced on this table (migration
     // `20260926150000_legislation_payload_revision`), so owner-context writes

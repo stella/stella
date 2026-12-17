@@ -143,9 +143,10 @@ CREATE POLICY "agent_skill_citation_delete" ON "agent_skill_citations" AS PERMIS
 
 GRANT SELECT, INSERT, DELETE ON TABLE agent_skill_citations TO stella;--> statement-breakpoint
 ALTER TABLE legislation_work_changes ADD COLUMN skill_cursor uuid, ADD COLUMN skill_version jsonb;--> statement-breakpoint
-CREATE POLICY legislation_work_change_consume ON legislation_work_changes FOR ALL TO PUBLIC
- USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.legislation_work_changes'::regclass))
- WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.legislation_work_changes'::regclass));--> statement-breakpoint
+CREATE POLICY legislation_work_change_read ON legislation_work_changes FOR SELECT TO PUBLIC
+ USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.legislation_work_changes'::regclass));--> statement-breakpoint
+CREATE POLICY legislation_work_change_consume ON legislation_work_changes FOR DELETE TO PUBLIC
+ USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.legislation_work_changes'::regclass));--> statement-breakpoint
 
 -- stella-migration-safety: reviewed drop-constraint - widens the check to admit law.change in the same statement. Roll back after removing the new kind.
 ALTER TABLE "signals"

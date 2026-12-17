@@ -82,6 +82,7 @@ export { default as constraints_sharepoint_file_link_push_constraints } from "./
 export { default as constraints_sharepoint_file_link_sync_constraints } from "./online-migration-entries/constraints-sharepoint-file-link-sync-constraints";
 export { default as constraints_sharepoint_file_write_policy_constraints } from "./online-migration-entries/constraints-sharepoint-file-write-policy-constraints";
 export { default as constraints_sharepoint_push_attempt_create_constraints } from "./online-migration-entries/constraints-sharepoint-push-attempt-create-constraints";
+export { default as constraints_skill_law_signals } from "./online-migration-entries/constraints-skill-law-signals";
 export { default as constraints_system_audit_changed_ids_constraints } from "./online-migration-entries/constraints-system-audit-changed-ids-constraints";
 export { default as constraints_time_entry_submitted_constraints } from "./online-migration-entries/constraints-time-entry-submitted-constraints";
 export { default as constraints_usage_action_type_constraints } from "./online-migration-entries/constraints-usage-action-type-constraints";
@@ -356,6 +357,7 @@ export { default as repairs_sharepoint_file_link_push_constraint_validation } fr
 export { default as repairs_sharepoint_file_link_sync_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-link-sync-constraint-validation";
 export { default as repairs_sharepoint_file_write_policy_constraint_validation } from "./online-migration-entries/repairs-sharepoint-file-write-policy-constraint-validation";
 export { default as repairs_sharepoint_push_attempt_create_constraint_validation } from "./online-migration-entries/repairs-sharepoint-push-attempt-create-constraint-validation";
+export { default as repairs_skill_law_signals } from "./online-migration-entries/repairs-skill-law-signals";
 export { default as repairs_system_audit_changed_ids_constraint_validation } from "./online-migration-entries/repairs-system-audit-changed-ids-constraint-validation";
 export { default as repairs_time_entry_submitted_constraint_validation } from "./online-migration-entries/repairs-time-entry-submitted-constraint-validation";
 export { default as repairs_usage_action_type_constraint_validation } from "./online-migration-entries/repairs-usage-action-type-constraint-validation";
