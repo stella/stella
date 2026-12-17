@@ -134,6 +134,21 @@ export const requiredFlagValue = ({
   return raw;
 };
 
+/**
+ * The value of an optional `--<name>`, in either spelling, or `fallback` only
+ * when the flag is absent altogether. A stated flag with no value stops the
+ * run instead of quietly taking the fallback.
+ */
+export const optionalFlagValue = ({
+  fallback,
+  name,
+  usage,
+}: RequiredFlagOptions & { fallback: string }): string =>
+  hasFlag(name) ||
+  process.argv.some((argument) => argument.startsWith(`--${name}=`))
+    ? requiredFlagValue({ name, usage })
+    : fallback;
+
 /** Flags every repair takes, so a caller lists only its own. */
 const SHARED_FLAGS = ["apply", "dry-run"] as const;
 

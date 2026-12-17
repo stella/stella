@@ -324,7 +324,9 @@
       "ResizeSeparator",
       "ResourceCalendar",
       "ReviewAuthorAvatar",
+      "ReviewCommentActions",
       "ReviewCommentCard",
+      "ReviewCommentNote",
       "ReviewDecisionActions",
       "ReviewDiffDeletion",
       "ReviewDiffInsertion",
@@ -1898,7 +1900,11 @@
       "nextCalendarDate"
     ],
     "./review-author-avatar": ["ReviewAuthorAvatar", "UNKNOWN_AUTHOR_LABEL"],
-    "./review-comment-card": ["ReviewCommentCard"],
+    "./review-comment-card": [
+      "ReviewCommentActions",
+      "ReviewCommentCard",
+      "ReviewCommentNote"
+    ],
     "./review-decision-actions": ["ReviewDecisionActions"],
     "./review-diff-text": [
       "ReviewDiffDeletion",
@@ -2067,6 +2073,7 @@
     "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
+      "COMMENT_MARK",
       "SEARCH_HIT_DESCENDANT_MARK_CLASS",
       "SEARCH_HIT_MARK",
       "TEXT_MARK_TONE_COLOR",
@@ -2491,6 +2498,7 @@
     "PreviewPane.size": ["default", "thumbnail"],
     "Prose.size": ["default", "lede", "sm"],
     "Prose.tone": ["default", "muted"],
+    "ReviewCommentNote.presence": ["dimmed", "highlighted", "normal"],
     "ReviewDecisionActions.emphasis": ["primary", "quiet"],
     "ReviewDecisionActions.size": ["sm", "xs"],
     "ReviewDecisionActions.state": [

@@ -92,14 +92,13 @@ pub async fn claude_code_auth_sign_out(
   app: AppHandle,
   gates: State<'_, FeatureGates>,
 ) -> Result<(), ClaudeCodeCommandError> {
-  auth(&app, &gates)?
-    .sign_out()
-    .await
-    .map_err(|error| match error {
-      SignOutError::SigningIn => ClaudeCodeCommandError::SigningIn,
-      SignOutError::NotInstalled => ClaudeCodeCommandError::NotInstalled,
-      SignOutError::Failed => ClaudeCodeCommandError::SignOutFailed,
-    })
+  let auth = auth(&app, &gates)?;
+  crate::dictation_local_cleanup::cool(&app);
+  auth.sign_out().await.map_err(|error| match error {
+    SignOutError::SigningIn => ClaudeCodeCommandError::SigningIn,
+    SignOutError::NotInstalled => ClaudeCodeCommandError::NotInstalled,
+    SignOutError::Failed => ClaudeCodeCommandError::SignOutFailed,
+  })
 }
 
 /// The managed CLI, leased so it stays installed while it runs.
@@ -150,6 +149,9 @@ pub fn manage(app: &AppHandle) {
           changed.emit(CHANGED_EVENT, ()),
           "Claude Code connection change was not announced",
         );
+        // One that waits holds the sign-in from before: another account may
+        // have signed in, or this one signed out.
+        crate::dictation_local_cleanup::cool(&changed);
         crate::desktop_runner::harness_sign_in_changed();
       }),
     },

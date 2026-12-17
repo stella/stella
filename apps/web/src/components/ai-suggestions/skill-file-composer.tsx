@@ -140,6 +140,18 @@ const refreshTabs = (
   }
 };
 
+const runBusy = async (
+  setBusy: (busy: boolean) => void,
+  action: () => Promise<void>,
+) => {
+  setBusy(true);
+  try {
+    await action();
+  } finally {
+    setBusy(false);
+  }
+};
+
 export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const t = useTranslations();
   const label = t("knowledge.agentSkills.fileInstruction", { name: file.path });
@@ -173,9 +185,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
     if (!data || !prompt.trim() || busy) {
       return;
     }
-    setBusy(true);
     setConflict(false);
-    try {
+    await runBusy(setBusy, async () => {
       if (!(await ensureAIAvailable())) {
         return;
       }
@@ -215,9 +226,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         return;
       }
       setReview({ before, preview: result.value });
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   const accept = async () => {
     if (!editable || !review || busy) {
@@ -234,8 +243,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
       setConflict(true);
       return;
     }
-    setBusy(true);
-    try {
+    await runBusy(setBusy, async () => {
       const result = await Result.tryPromise(async () =>
         invokeCapability("skills.resources.changes.create", async (options) =>
           unwrapApiResponse(
@@ -267,9 +275,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         ].map(async (queryKey) => client.invalidateQueries({ queryKey })),
       );
       stellaToast.add({ type: "success", title: t("common.saved") });
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   const send = () => detached(request(), "skill-files.preview");
   const canSend = !busy && Boolean(data && prompt.trim());

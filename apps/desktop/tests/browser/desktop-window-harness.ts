@@ -273,6 +273,7 @@ const openWindow = async (
               "cleanupInstructions",
             ],
             ["dictation_set_cleanup_model", "model", "cleanupModel"],
+            ["dictation_set_cleanup_place", "place", "cleanupPlace"],
             ["dictation_set_sounds", "enabled", "sounds"],
             ["dictation_set_retype_shortcut", "enabled", "retypeShortcut"],
             ["dictation_set_while_dictating", "choice", "whileDictating"],

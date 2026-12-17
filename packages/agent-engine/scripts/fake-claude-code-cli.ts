@@ -49,6 +49,8 @@ export type FakeStep =
    */
   | { aboutUser: "echo" | "started" | "cancelled"; index?: number }
   | { emit: object }
+  /** Emit what the last user message taken asks for. */
+  | { answerUser: (user: Record<string, unknown>) => object }
   /** Emit what `message` builds from the CLI's arguments. */
   | { emitFor: (args: readonly string[]) => object }
   /**
@@ -458,7 +460,82 @@ const devServer: FakeStep[] = [
 /** What `structured_answer` answers through the structured output tool. */
 export const FAKE_STRUCTURED_ANSWER = { title: "Warehouse lease renewal" };
 
+const CleanupAskedSchema = v.object({
+  message: v.object({
+    content: v.pipe(
+      v.string(),
+      v.parseJson(),
+      v.object({ transcript: v.string() }),
+    ),
+  }),
+});
+
+/** A dictation cleanup's answer: the transcript it was sent, with its end. */
+const cleanedDictation: FakeStep = {
+  answerUser: (user) => {
+    const { transcript } = v.parse(CleanupAskedSchema, user).message.content;
+    return {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: JSON.stringify({
+        segments: [{ type: "text", text: `${transcript}.`, bold: false }],
+      }),
+      num_turns: 1,
+      session_id: "s",
+    };
+  },
+};
+
+/** A process that answered its throwaway message and waits for the real one. */
+const warmedUp: FakeStep[] = [
+  initialize(),
+  { expectUser: true },
+  cleanedDictation,
+  { expectUser: true },
+];
+
 export const FAKE_SCENARIOS = {
+  /** Cleans up the one dictation that follows its throwaway message. */
+  dictation_cleanup: [...warmedUp, cleanedDictation],
+  /** Warms up once the test says so. */
+  dictation_slow_warm_up: [
+    initialize(),
+    { expectUser: true },
+    { sleep: "released" },
+    cleanedDictation,
+    { expectUser: true },
+    cleanedDictation,
+  ],
+  /** Starts and never answers `initialize`. */
+  dictation_unconnected: [{ untilClosed: true }],
+  /** Dies by itself while it waits for a dictation. */
+  dictation_dies_waiting: [
+    initialize(),
+    { expectUser: true },
+    cleanedDictation,
+    { sleep: "released" },
+    { exit: 1 },
+  ],
+  /** Answers the dictation's question instead of cleaning it up. */
+  dictation_chatty: [
+    ...warmedUp,
+    result({ result: "Sure! Here is the cleaned up text:" }),
+  ],
+  /** Takes the dictation and never answers. */
+  dictation_unanswered: [...warmedUp, { untilClosed: true }],
+  /** Exits when the dictation arrives. */
+  dictation_exit: [...warmedUp, { exit: 1 }],
+  /** The plan's limit is reached between the two messages. */
+  dictation_limit: [
+    ...warmedUp,
+    assistant(
+      "msg-limit",
+      [{ type: "text", text: "You've hit your session limit" }],
+      { error: "rate_limit" },
+    ),
+    result({ is_error: true, result: "You've hit your session limit" }),
+  ],
   /**
    * A completion run with `--json-schema`: no MCP server is registered, and
    * the answer comes through the structured output tool and the result.
@@ -2476,6 +2553,8 @@ export const run = async (
       });
     } else if ("emit" in step) {
       write(step.emit);
+    } else if ("answerUser" in step) {
+      write(step.answerUser(users.at(-1) ?? {}));
     } else if ("emitFor" in step) {
       write(step.emitFor(process.argv));
     } else if ("untilClosed" in step) {

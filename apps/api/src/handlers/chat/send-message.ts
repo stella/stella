@@ -228,7 +228,14 @@ import {
   CHAT_SEND_CONTEXT_IGNORED_EVENT,
   ignoredSendThreadFields,
 } from "@/api/handlers/chat/send-thread-fields";
-import { enforceLoadedSkillHistoryBindings } from "@/api/handlers/chat/skill-history-binding";
+import {
+  enforceLoadedSkillHistoryBindings,
+  historicalInstalledSkill,
+} from "@/api/handlers/chat/skill-history-binding";
+import {
+  loadSkillLawNotices,
+  type TurnLawNoticeOptions,
+} from "@/api/handlers/chat/skill-law-notices";
 import {
   hydrateMessages,
   localRunAttachmentsOf,
@@ -328,6 +335,7 @@ import { HTTP_FAILURE } from "@/api/http/errors";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { SkillBindingScope } from "@/api/lib/agent-skills/binding";
 import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
+import { SKILL_CONTENT_TOOL_NAME } from "@/api/lib/agent-skills/skill-content-tools";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
@@ -2605,6 +2613,35 @@ const assembleTurnSystemPrompt = ({
   ),
 });
 
+// An approval or question can split one answer over several sends. Only
+// carry loads from this answer, after the history binding check has removed
+// instructions the turn can no longer use.
+const resumedSkillIds = (
+  history: readonly ChatMessage[],
+  messageId: string | undefined,
+): Set<SafeId<"agentSkill">> => {
+  const skillIds = new Set<SafeId<"agentSkill">>();
+  if (messageId === undefined) {
+    return skillIds;
+  }
+  const answer = history.find((message) => message.id === messageId);
+  if (!answer) {
+    return skillIds;
+  }
+  for (const part of answer.parts) {
+    if (
+      part.type === "tool-call" &&
+      part.name === SKILL_CONTENT_TOOL_NAME.load
+    ) {
+      const loaded = historicalInstalledSkill(part);
+      if (loaded !== null) {
+        skillIds.add(loaded.skillId);
+      }
+    }
+  }
+  return skillIds;
+};
+
 export type SendMessageDependencies = {
   caseLawDb?: Parameters<typeof buildChatSystemPromptParts>[0]["caseLawDb"];
   legislationDb?: Parameters<
@@ -2630,6 +2667,11 @@ export type SendMessageDependencies = {
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
   rollbackSideEffects: typeof rollbackUnpersistedChatSideEffects;
   streamResponse: typeof streamChat;
+  loadSkillLawNotices?:
+    | ((
+        options: TurnLawNoticeOptions,
+      ) => ReturnType<typeof loadSkillLawNotices>)
+    | undefined;
   /** Where a new thread's title is generated; this process's own by default. */
   titleCompletionDeps?: Parameters<
     typeof generateThreadTitle
@@ -3905,6 +3947,10 @@ export const createSendMessage = (
         const sourceScopes = sourceScopesOfLatestUserMessage(
           latestMessagePlan.messages,
         );
+        const usedSkillIds = resumedSkillIds(
+          authorizedHistory,
+          owningAssistantMessage?.id,
+        );
         const chatTools = applyChatToolGrants({
           answeredApprovalToolNames: answeredApprovalToolNamesOf({
             incomingMessage: body.message,
@@ -3924,6 +3970,9 @@ export const createSendMessage = (
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,
             activeSkillContext: chatContext.activeSkillContext,
+            onSkillLoaded: (skillId) => {
+              usedSkillIds.add(skillId);
+            },
             skillUseOperationKey: chatSkillUseOperationKey(
               chatContext.hydratedMessages,
             ),
@@ -4027,6 +4076,11 @@ export const createSendMessage = (
 
         // The skills are handed to the run from here; a turn stopped before
         // this point used none.
+        for (const { item } of promptSources.value.requestedSkills.uses) {
+          if (item.kind === "skill") {
+            usedSkillIds.add(item.id);
+          }
+        }
         await recordLibraryUsesAfterCommit({
           safeDb,
           organizationId: session.activeOrganizationId,
@@ -4088,6 +4142,27 @@ export const createSendMessage = (
               "send-message.generate-thread-title",
             );
           }
+        };
+
+        const answerChecks = {
+          // Tool loads can add to this set until the source drains.
+          usedSkillIds,
+          readSkillLawNotices: async () => {
+            if (usedSkillIds.size === 0) {
+              return [];
+            }
+            const read =
+              dependencies.loadSkillLawNotices ?? loadSkillLawNotices;
+            return await read({
+              scopedDb,
+              organizationId: session.activeOrganizationId,
+              memberRole,
+              skillIds: [...usedSkillIds],
+            });
+          },
+          answerQuoteChecker: createTurnAnswerQuoteChecker({
+            caseLawDb: dependencies.caseLawDb,
+          }),
         };
 
         const response = yield* Result.await(
@@ -4251,9 +4326,7 @@ export const createSendMessage = (
                       }),
                     }),
                   ]),
-                  answerQuoteChecker: createTurnAnswerQuoteChecker({
-                    caseLawDb: dependencies.caseLawDb,
-                  }),
+                  ...answerChecks,
                   resolveAssistantTextRefs:
                     refRegistry.resolveAssistantTextRefs,
                   resolveAssistantToolInputRefs: ({ input, toolName }) =>

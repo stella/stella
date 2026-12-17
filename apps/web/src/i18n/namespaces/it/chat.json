@@ -934,6 +934,7 @@
     "signInToChat": "Accedi per chattare su questo documento",
     "signInToChatAbout": "Accedi per chattare su",
     "skills": {
+      "provisionChanged": "Una disposizione citata dalla skill è cambiata (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Le tue skill",
         "team": "Skill del team"

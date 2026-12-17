@@ -441,6 +441,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `PreviewPane` `size`: `default`, `thumbnail`
 - `Prose` `size`: `default`, `lede`, `sm`
 - `Prose`, `TableCell`, `TableCellFace`, `TableRow` `tone`: `default`, `muted`
+- `ReviewCommentNote` `presence`: `dimmed`, `highlighted`, `normal`
 - `ReviewDecisionActions` `emphasis`: `primary`, `quiet`
 - `ReviewDecisionActions` `state`: `accepted`, `applying`, `dismissed`, `pending`, `rejected`
 - `ReviewOutOfDateNotice` `tone`: `muted`, `warning`

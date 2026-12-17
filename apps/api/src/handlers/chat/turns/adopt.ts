@@ -30,6 +30,7 @@ import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
 import { adoptChatLocalRun } from "@/api/handlers/chat/local-run-plan";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import { markChatCompactionDue } from "@/api/handlers/chat/send-message-compaction";
+import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   produceChatTurn,
   type StreamChatFinishEvent,
@@ -540,7 +541,16 @@ const adoptChatTurn = async ({
     },
   });
   const { registry } = context.refs;
+  const usedSkillIds = new Set(checkpoint.metadata?.pendingLawSkillIds);
   const production = produceChatTurn({
+    usedSkillIds,
+    readSkillLawNotices: async () =>
+      await loadSkillLawNotices({
+        scopedDb: caller.scopedDb,
+        organizationId,
+        memberRole: caller.memberRole,
+        skillIds: [...usedSkillIds],
+      }),
     source: localRun.withResourceOrigin(visualOrigin).stream({
       chatRunId: adopted.runId,
       chatTurnId: turnId,

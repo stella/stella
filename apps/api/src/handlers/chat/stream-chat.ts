@@ -503,6 +503,11 @@ type StreamChatProps = {
    * every reload carry the same result. Without one, the renderer checks.
    */
   answerQuoteChecker?: AnswerQuoteChecker | undefined;
+  usedSkillIds?: ReadonlySet<SafeId<"agentSkill">> | undefined;
+  /** Resolve changes once all of the answer's skill loads have run. */
+  readSkillLawNotices?:
+    | (() => Promise<NonNullable<ChatMessageMetadata["skillLawNotices"]>>)
+    | undefined;
   resolveAssistantTextRefs?: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs?: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
@@ -954,6 +959,8 @@ export const streamChat = async ({
   usageLane,
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
+  usedSkillIds,
+  readSkillLawNotices,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
   resolveAssistantToolOutputRefs,
@@ -1344,6 +1351,8 @@ export const streamChat = async ({
 
   const production = produceChatTurn({
     answerQuoteChecker,
+    usedSkillIds,
+    readSkillLawNotices,
     answerSoFar: "none",
     contextNotice,
     passageStamper,
@@ -1420,6 +1429,7 @@ type TurnProductionSettlement = {
  */
 async function* deliverTurnOutput({
   answerQuoteChecker,
+  readSkillLawNotices,
   contextNotice,
   runId,
   settlement,
@@ -1428,6 +1438,7 @@ async function* deliverTurnOutput({
   visibleOutput,
 }: {
   answerQuoteChecker: AnswerQuoteChecker;
+  readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   contextNotice: ContextNoticeStamp;
   runId: string;
   settlement: TurnProductionSettlement;
@@ -1462,14 +1473,28 @@ async function* deliverTurnOutput({
   if (settlement.event !== undefined) {
     const { outcome, responseMessage } = settlement.event;
     const quoteCheck = await answerQuoteChecker(responseMessage);
-    if (quoteCheck.type === "checked") {
-      const answerQuotes = quoteCheck.checks;
+    const lawRead =
+      outcome.type === "completed" && readSkillLawNotices
+        ? await Result.tryPromise(readSkillLawNotices)
+        : undefined;
+    if (lawRead?.isErr()) {
+      logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
+    }
+    const notices = lawRead?.isOk() ? lawRead.value : undefined;
+    const hasNotices = (notices?.length ?? 0) > 0;
+    if (quoteCheck.type === "checked" || hasNotices) {
+      const metadata = {
+        ...(quoteCheck.type === "checked"
+          ? { answerQuotes: quoteCheck.checks }
+          : {}),
+        ...(hasNotices ? { skillLawNotices: notices } : {}),
+      };
       settlement.event = {
         outcome,
         responseMessage: attachTerminalTurnOutcome({
           message: toPersistableChatMessage({
             ...responseMessage,
-            metadata: { ...responseMessage.metadata, answerQuotes },
+            metadata: { ...responseMessage.metadata, ...metadata },
           }),
           turnOutcome: outcome,
         }),
@@ -1477,7 +1502,7 @@ async function* deliverTurnOutput({
       yield {
         type: EventType.TEXT_MESSAGE_END,
         messageId: responseMessage.id,
-        metadata: { answerQuotes },
+        metadata,
       } as const satisfies PublicStreamChunk;
     }
   }
@@ -1557,12 +1582,55 @@ type ProduceChatTurnOptions = {
   visualOrigin: Pick<VisualResourceOrigin, "accepts"> | undefined;
   passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
+  usedSkillIds?: StreamChatProps["usedSkillIds"];
+  readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
   resolveAssistantToolOutputRefs: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs: AssistantValueRefResolver | undefined;
   onFinish: StreamChatProps["onFinish"];
 };
+
+// A handoff keeps the skill IDs for the next task. The completed message
+// carries only the notices that task resolves.
+const turnSettlementHandlers = ({
+  contextNotice,
+  settlement,
+  stampAnswer,
+  usedSkillIds,
+}: Pick<
+  ProduceChatTurnOptions,
+  "contextNotice" | "stampAnswer" | "usedSkillIds"
+> & {
+  settlement: TurnProductionSettlement;
+}): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
+  onFinish: (event) => {
+    const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
+      ...event.responseMessage.metadata,
+      ...contextNotice.metadata(),
+    };
+    const finished = stampAnswer({ ...event.responseMessage, metadata });
+    settlement.event = {
+      outcome: event.outcome,
+      responseMessage: attachTerminalTurnOutcome({
+        message: toPersistableChatMessage(finished),
+        turnOutcome: event.outcome,
+      }),
+    };
+  },
+  onRelease: (answer) => {
+    settlement.release = toPersistableChatMessage({
+      ...answer,
+      metadata: {
+        ...answer.metadata,
+        ...contextNotice.metadata(),
+        ...(usedSkillIds && usedSkillIds.size > 0
+          ? { pendingLawSkillIds: [...usedSkillIds] }
+          : {}),
+      },
+    });
+  },
+});
 
 /**
  * Turn a run's source into what the run produces: the chunks its viewers
@@ -1573,7 +1641,9 @@ type ProduceChatTurnOptions = {
  * `ChatTurnRun.pump`).
  */
 export const produceChatTurn = ({
+  usedSkillIds,
   answerQuoteChecker,
+  readSkillLawNotices,
   answerSoFar,
   contextNotice,
   passageStamper,
@@ -1656,26 +1726,12 @@ export const produceChatTurn = ({
     answerSoFar,
     flushPendingSource: persistenceVisibleStream.flushPending,
     initialMessages: preparedMessageList,
-    onFinish: (event) => {
-      const metadata = {
-        ...event.responseMessage.metadata,
-        ...contextNotice.metadata(),
-      };
-      const finished = stampAnswer({ ...event.responseMessage, metadata });
-      settlement.event = {
-        outcome: event.outcome,
-        responseMessage: attachTerminalTurnOutcome({
-          message: toPersistableChatMessage(finished),
-          turnOutcome: event.outcome,
-        }),
-      };
-    },
-    onRelease: (answer) => {
-      settlement.release = toPersistableChatMessage({
-        ...answer,
-        metadata: { ...answer.metadata, ...contextNotice.metadata() },
-      });
-    },
+    ...turnSettlementHandlers({
+      contextNotice,
+      settlement,
+      stampAnswer,
+      usedSkillIds,
+    }),
     owningAssistantMessageId,
     restorationPairs,
     source: persistenceVisibleStream,
@@ -1693,6 +1749,7 @@ export const produceChatTurn = ({
 
   const output = deliverTurnOutput({
     answerQuoteChecker,
+    readSkillLawNotices,
     contextNotice,
     runId,
     settlement,

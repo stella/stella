@@ -16,7 +16,6 @@ import {
   SIGNAL_SEVERITY,
 } from "@stll/api-contract/signals";
 import { decideStart } from "@stll/db-load-gate/health";
-import { sha256Hex } from "@stll/sha256/bun";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
 import {
@@ -24,6 +23,10 @@ import {
   agentSkillLawJobs,
   legislationWorkChanges as changes,
 } from "@/api/db/schema";
+import {
+  lawChangeDedupeKey,
+  provisionKey,
+} from "@/api/lib/agent-skills/law-change-key";
 import { readSkillLawChanges } from "@/api/lib/agent-skills/law-history";
 import { runSkillLawProposal } from "@/api/lib/agent-skills/law-proposals";
 import {
@@ -64,9 +67,6 @@ const unchangedCursor = (work: Work) =>
       ? isNull(changes.skillCursor)
       : eq(changes.skillCursor, work.skillCursor),
   );
-
-const provisionKey = (row: Citation) =>
-  JSON.stringify([row.skillId, row.country, row.eli, row.anchor]);
 
 /** Queue ids are allocated before commit. A watermark could skip a late commit,
  * so only acknowledge the exact rows observed, with a cursor inside large works. */
@@ -226,7 +226,7 @@ export const processSkillLawChange = async (
           passageCount: passages.total,
           ...change,
         },
-        dedupeKey: `${SCOUT_KEY.LAW_CHANGE}:${sha256Hex(JSON.stringify([provisionKey(citation), change.versionKey]))}`,
+        dedupeKey: lawChangeDedupeKey(citation, change.versionKey),
       }));
       // db-await-in-loop: each emission belongs to one organization
       const emitted = await emitSignals({

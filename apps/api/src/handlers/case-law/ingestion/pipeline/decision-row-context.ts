@@ -5,6 +5,8 @@ import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleEpoch,
+  type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
@@ -182,38 +184,43 @@ export const parsedGenerationProofColumns = ({
     sourceHash: result.rawHash,
     sourceHashVersion: sourceFingerprintVersion,
     sourceRawS3Key,
+    sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
     sharedTextRuleEvidence: result.sharedTextRuleEvidence,
   });
 };
 
 /**
- * The parse proof of a payload parsed now from the raw object stored under
- * `sourceRawS3Key`, whose fingerprint is `sourceHash`: under the shared text
- * rules as they stand. The online insert and the bulk loader both record it
- * from here.
+ * The parse proof of a payload parsed from the raw object stored under
+ * `sourceRawS3Key`, whose fingerprint is `sourceHash`, under the shared text
+ * rules its parser ran with. The online insert parses now and names the
+ * current ones; a bulk load names the ones its transform recorded, which the
+ * loader's own may have passed since.
  */
 export const parseProofOf = ({
   sourceHash,
   sourceHashVersion,
   sourceRawS3Key,
+  sharedTextRuleVersions,
   sharedTextRuleEvidence,
 }: {
   sourceHash: string;
   sourceHashVersion: number;
   sourceRawS3Key: string;
+  sharedTextRuleVersions: SharedTextRuleVersionVector;
   sharedTextRuleEvidence:
     SettledDecisionProof["sharedTextRuleEvidence"] | undefined;
-}): SettledDecisionProof => ({
-  parsedSourceHash: sourceHash,
-  parsedSourceHashVersion: sourceHashVersion,
-  parsedSourceRawS3Key: sourceRawS3Key,
-  sharedTextRuleEpoch:
-    SHARED_TEXT_RULE_CURRENT_EPOCH === SHARED_TEXT_RULE_BASELINE_EPOCH
-      ? null
-      : SHARED_TEXT_RULE_CURRENT_EPOCH,
-  sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
-  sharedTextRuleEvidence: sharedTextRuleEvidence ?? null,
-});
+}): SettledDecisionProof => {
+  const epoch = sharedTextRuleEpoch(sharedTextRuleVersions);
+  return {
+    parsedSourceHash: sourceHash,
+    parsedSourceHashVersion: sourceHashVersion,
+    parsedSourceRawS3Key: sourceRawS3Key,
+    sharedTextRuleEpoch:
+      epoch === SHARED_TEXT_RULE_BASELINE_EPOCH ? null : epoch,
+    sharedTextRuleVersions,
+    sharedTextRuleEvidence: sharedTextRuleEvidence ?? null,
+  };
+};
 
 export const recordParsedGenerationTx = async (
   tx: Pick<Transaction, "update">,

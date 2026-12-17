@@ -13,6 +13,7 @@ import {
   signals,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { loadSkillLawNotices } from "@/api/handlers/chat/skill-law-notices";
 import {
   prepareSkillCitations,
   rewriteSkillCitations,
@@ -142,6 +143,20 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 previously: history.previously,
                 inForce: kind === "dated" ? "2099-01-01" : null,
               });
+              const notices = async () =>
+                await loadSkillLawNotices({
+                  scopedDb: regular,
+                  organizationId,
+                  memberRole: sessionMemberRole("member"),
+                  skillIds: [skillId],
+                });
+              const original = await notices();
+              expect(original).toMatchObject([
+                {
+                  inForce: kind === "dated" ? "2099-01-01" : null,
+                  review: null,
+                },
+              ]);
               const corrected = "(1) Odvolání se podává do dvaceti dnů.";
               expect(await history.publish({ text: corrected })).toBe(
                 expression,
@@ -167,6 +182,9 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               expect(revisions).toContainEqual({
                 evidence: expect.objectContaining({ now: corrected }),
               });
+              const updated = await notices();
+              expect(updated).toHaveLength(1);
+              expect(updated[0]?.signalId).not.toBe(original[0]?.signalId);
               await owner.scopedDb((tx) =>
                 tx.delete(agentSkills).where(eq(agentSkills.id, skillId)),
               );

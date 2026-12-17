@@ -129,9 +129,13 @@ describe("bound skills in the skill tools", () => {
       .update(agentSkills)
       .set({ boundWorkspaceId: ids.wsA1 })
       .where(eq(agentSkills.id, skillId));
+    const loads: SafeId<"agentSkill">[] = [];
     const toolsIn = (bindingScope: SkillBindingScope) =>
       createSkillTools({
         bindingScope,
+        onSkillLoaded: (id) => {
+          loads.push(id);
+        },
         organizationId: ids.orgA,
         safeDb,
         skills: catalogOf(slug),
@@ -167,11 +171,13 @@ describe("bound skills in the skill tools", () => {
       }),
     );
 
+    expect(loads).toEqual([]);
     const loaded = await executeTool({
       input: { skillName: slug },
       tool: toolsIn(await scopeOf(ids.wsA1, [ids.wsA1]))["load-skill"],
     });
     expect(Result.isOk(loaded)).toBe(true);
+    expect(loads).toEqual([skillId]);
   });
 });
 

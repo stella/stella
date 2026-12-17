@@ -329,12 +329,14 @@ test("a survey reads every shard and counts what a load would start from, writin
       sourceId: SOURCE_ID,
       jurisdiction: JURISDICTION,
       chunkSize: 2,
+      writes: "insert",
     })
   ).unwrap("the survey reads the part");
 
   expect(survey).toEqual({
     shards: 2,
     decisions: admitted.length,
+    writes: "insert",
     loadable: admitted.length - 1,
     exceptions: { stored: 1 },
     quarantined: expect.objectContaining({
@@ -369,6 +371,7 @@ test("a survey refuses a part that names one publisher document in two shards", 
     sourceId: SOURCE_ID,
     jurisdiction: JURISDICTION,
     chunkSize: 50,
+    writes: "insert",
   });
   expect(survey.isErr() ? survey.error.message : "surveyed").toContain("twice");
 });

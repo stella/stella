@@ -2292,6 +2292,7 @@
   "chat.share.whoHasAccess": "Who has access",
   "chat.signInToChat": "Sign in to chat about this document",
   "chat.signInToChatAbout": "Sign in to chat about",
+  "chat.skills.provisionChanged": "A provision cited by the skill has changed (<bdi>{provision}</bdi>).",
   "chat.skills.scope.private": "Your skills",
   "chat.skills.scope.team": "Team skills",
   "chat.sourceChips.moreConsulted": "+{count, number} more consulted",

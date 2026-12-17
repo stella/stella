@@ -934,6 +934,7 @@
     "signInToChat": "Piesakieties, lai tērzētu par šo dokumentu",
     "signInToChatAbout": "Piesakieties, lai tērzētu par",
     "skills": {
+      "provisionChanged": "Ir mainījusies prasmē minētā tiesību norma (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Jūsu prasmes",
         "team": "Komandas prasmes"

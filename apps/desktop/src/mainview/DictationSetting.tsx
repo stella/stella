@@ -72,6 +72,11 @@ import type {
   DictationRecentApp,
 } from "./DictationAppSettings";
 import {
+  DictationCleanupPlaceRow,
+  offersCleanupPlace,
+} from "./DictationCleanupPlace";
+import type { DictationCleanupPlaceState } from "./DictationCleanupPlace";
+import {
   DictationCleanupInstructionsRow,
   DictationCleanupModelRow,
 } from "./DictationCleanupPreferences";
@@ -117,7 +122,7 @@ type DictationLanguage = {
   supported: string[];
 };
 
-export type DictationSnapshot = {
+export type DictationSnapshot = DictationCleanupPlaceState & {
   /** Cleanup and the language for one app or kind of app, over the
    *  settings below. */
   appSettings: DictationAppSetting[];
@@ -138,9 +143,6 @@ export type DictationSnapshot = {
   /** The phrases after which the rest of a dictation is an instruction for
    *  cleanup. */
   instructionPhrases: VoicePhrases;
-  /** The model the speaker chose for cleanup, as the list names it; null:
-   *  automatic, the organization's fast model. */
-  cleanupModel: string | null;
   /** Whether transcription by stella AI can be chosen; otherwise the choice
    *  of destination is not offered, and the row says when the organization
    *  keeps transcription on this computer. */
@@ -970,14 +972,21 @@ const DictationCleanupSection = ({
     await change(command, { enabled });
   };
 
+  // With the place offered, its own row says where the text goes.
+  const placed = offersCleanupPlace(snapshot);
+  const description = () => {
+    if (placed) {
+      return t("cleanup.description");
+    }
+    return snapshot.destination === "cloud"
+      ? t("cleanup.descriptionCloud")
+      : `${t("cleanup.description")} ${t("cleanupPlace.cloudDescription")}`;
+  };
+
   return (
     <SettingsSection title={t("groups.cleanup")}>
       <SettingsRow
-        description={
-          snapshot.destination === "cloud"
-            ? t("cleanup.descriptionCloud")
-            : t("cleanup.description")
-        }
+        description={description()}
         id="dictation-cleanup"
         title={t("cleanup.title")}
       >
@@ -990,6 +999,15 @@ const DictationCleanupSection = ({
           }}
         />
       </SettingsRow>
+      {placed && (
+        <DictationCleanupPlaceRow
+          disabled={!snapshot.cleanup}
+          onChange={(place) => {
+            void change("dictation_set_cleanup_place", { place });
+          }}
+          state={snapshot}
+        />
+      )}
       {/* How cleanup writes; offered only while it runs. */}
       <DictationCleanupStyleRow
         disabled={!snapshot.cleanup}
@@ -1014,6 +1032,7 @@ const DictationCleanupSection = ({
             onChange={async (model) =>
               await change("dictation_set_cleanup_model", { model })
             }
+            placed={placed}
           />
           <DictationCleanupInstructionsRow
             instructions={snapshot.cleanupInstructions}

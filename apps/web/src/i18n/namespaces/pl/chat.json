@@ -934,6 +934,7 @@
     "signInToChat": "Zaloguj się, aby czatować o tym dokumencie",
     "signInToChatAbout": "Zaloguj się, aby czatować o",
     "skills": {
+      "provisionChanged": "Przepis przywołany w umiejętności uległ zmianie (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Twoje umiejętności",
         "team": "Umiejętności zespołu"

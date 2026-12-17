@@ -4,6 +4,7 @@ import {
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   type SkillProposalReviewRefusal,
 } from "@stll/api-contract";
+import { roleGrantsAction } from "@stll/permissions/role-grants";
 
 import type { SkillResourceOrigin } from "@/components/inspector/inspector-store-types";
 import type { TranslationKey } from "@/i18n/types";
@@ -38,6 +39,9 @@ export type SkillProposalNavigation = {
 export type SkillCommentRow = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillCommentsOptions>["queryFn"]>>
 >["items"][number];
+
+export const canCommentOnSkill = (role: string | undefined) =>
+  role !== undefined && roleGrantsAction(role, "agentSkill", "comment");
 
 const NO_MEMBERS: readonly never[] = [];
 

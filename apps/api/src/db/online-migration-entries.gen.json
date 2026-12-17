@@ -25,6 +25,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-bulk-load-replace-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-corpus-raw-pack-member",
     "lifecycle": "pending",
     "type": "constraints"
@@ -2791,6 +2796,11 @@
   },
   {
     "id": "repairs-case-law-bulk-load-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-bulk-load-replace-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },
