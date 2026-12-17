@@ -1681,6 +1681,24 @@
           "examples": ["tracked", "partly_tracked", "not_tracked"],
           "type": "string"
         },
+        "unlinkedJurisdictions": {
+          "type": "array",
+          "items": {
+            "examples": [
+              "AUT",
+              "BRA",
+              "COE",
+              "CZE",
+              "EU",
+              "GBR",
+              "HUN",
+              "POL",
+              "SVK",
+              "USA"
+            ],
+            "type": "string"
+          }
+        },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],
           "type": "string"
@@ -1850,6 +1868,7 @@
       "required": [
         "appealReviews",
         "tracking",
+        "unlinkedJurisdictions",
         "doctrineAvailability",
         "decisionId",
         "direction",
