@@ -23,7 +23,7 @@ const listAccess = createSafeRootHandler(
       consumesServices: false,
     },
     description:
-      "Pass skillId to list a team skill's direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Pass a grant to skills.access.update to change its tier or omit tier for skills.access.remove.",
+      "Pass skillId to list a team skill's direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Use granteeName and skillName for display only. Send the target IDs, granteeType and tier to skills.access.update, or omit tier for skills.access.remove.",
     query: v.pipe(
       v.strictObject({
         cursor: v.optional(paginationCursorSchema({ maxChars: 2048 })),

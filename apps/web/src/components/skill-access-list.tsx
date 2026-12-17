@@ -34,6 +34,7 @@ import type { TranslationKey } from "@/i18n/types";
 import type {
   GrantCommand,
   GrantTarget,
+  ListedGrant,
   SkillGrant,
 } from "@/lib/knowledge/skill-access";
 
@@ -265,7 +266,7 @@ export const SkillAccessList = ({
   management,
 }: {
   mode: Mode;
-  grants: readonly SkillGrant[];
+  grants: readonly ListedGrant[];
   options: AccessOption[];
   management: Management | null;
 }) => {
@@ -290,15 +291,13 @@ export const SkillAccessList = ({
       {grants.length > 0 && (
         <List>
           {grants.map((grant) => {
-            const { tier, ...target } = grant;
+            const { tier, granteeName, skillName, ...target } = grant;
             const key = optionKey(target, mode);
             const option = candidates.get(key);
             const readOnly = inherited(grant);
             const name =
-              option?.name ??
-              (mode === "group"
-                ? target.skillId
-                : (target.granteeUserId ?? target.granteeGroupId)) ??
+              option?.name ||
+              (mode === "group" ? skillName : granteeName) ||
               t("common.unknownUser");
             return (
               <SettingsRow

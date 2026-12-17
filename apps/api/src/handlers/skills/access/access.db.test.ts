@@ -88,6 +88,7 @@ const teamSkill = async () =>
   await insertTestSkill(db, {
     organizationId,
     userId: owner.userId,
+    name: "Review draft",
     scope: "team",
   });
 
@@ -163,6 +164,32 @@ const list = async (
 
 const reviewerDb = () =>
   createScopedDb(db, [], organizationId, reviewer.userId);
+
+test("grant names come from the scoped group, member and skill even outside the picker page", async () => {
+  expect(
+    handlerFailure(await set(owner, { ...committee, skillId }, "edit")),
+  ).toBeNull();
+  expect(
+    handlerFailure(await set(owner, { ...person, skillId }, "admin")),
+  ).toBeNull();
+  expect(await list(reviewer, { skillId })).toMatchObject({
+    grants: expect.arrayContaining([
+      expect.objectContaining({
+        granteeType: "organization",
+        granteeName: "Org A",
+      }),
+      expect.objectContaining({ granteeType: "user", granteeName: "User A1" }),
+      expect.objectContaining({
+        granteeType: "group",
+        granteeName: "Review committee",
+        skillName: "Review draft",
+      }),
+    ]),
+  });
+  expect(await list(owner, { groupId })).toMatchObject({
+    grants: [{ skillName: "Review draft", granteeName: "Review committee" }],
+  });
+});
 
 test("a grant targets one recipient and a list selects one scope", () => {
   expect(v.is(listAccess.config.query, {})).toBe(false);

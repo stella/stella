@@ -20,7 +20,8 @@ import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type SkillAccess =
   WebApiRoutes["skills"]["access"]["list"]["get"]["response"][200];
-export type SkillGrant = SkillAccess["grants"][number];
+export type ListedGrant = SkillAccess["grants"][number];
+export type SkillGrant = Omit<ListedGrant, "granteeName" | "skillName">;
 export type GrantTarget = Omit<SkillGrant, "tier">;
 export type GrantCommand =
   { type: "set"; grant: SkillGrant } | { type: "remove"; target: GrantTarget };

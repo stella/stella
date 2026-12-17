@@ -7,6 +7,7 @@ import messages from "@/i18n/langs/en.json" with { type: "json" };
 import type {
   GrantCommand,
   GrantTarget,
+  ListedGrant,
   SkillGrant,
 } from "@/lib/knowledge/skill-access";
 import { toSafeId } from "@/lib/safe-id";
@@ -53,7 +54,8 @@ const mount = ({
   mode = "skill",
   canAdmin = true,
 }: {
-  grants: SkillGrant[];
+  grants: (SkillGrant &
+    Partial<Pick<ListedGrant, "granteeName" | "skillName">>)[];
   mode?: "group" | "skill";
   canAdmin?: boolean;
 }) => {
@@ -63,7 +65,11 @@ const mount = ({
       <TooltipProvider>
         <SkillAccessList
           mode={mode}
-          grants={grants}
+          grants={grants.map((grant) => ({
+            granteeName: null,
+            skillName: null,
+            ...grant,
+          }))}
           options={
             mode === "skill"
               ? [
@@ -186,10 +192,30 @@ test("a group grant remains manageable before its skill picker page loads", () =
   };
   const commands = mount({
     mode: "group",
-    grants: [{ ...other, tier: "edit" }],
+    grants: [{ ...other, tier: "edit", skillName: "Later skill" }],
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: `Remove ${other.skillId}` }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Remove Later skill" }));
   expect(commands).toEqual([{ type: "remove", target: other }]);
+});
+
+test("recipients beyond the first picker page keep their names and IDs stay out of labels and write metadata", () => {
+  const otherGroup = {
+    ...group,
+    granteeGroupId: toSafeId<"organizationGroup">(
+      "dea99010-c239-4bd0-89df-cfac1ba1f571",
+    ),
+  };
+  const otherMember = { ...person, granteeUserId: "member-on-page-two" };
+  const commands = mount({
+    grants: [
+      { ...otherGroup, tier: "edit", granteeName: "Civilní právo" },
+      { ...otherMember, tier: "admin", granteeName: "Pavla Nová" },
+    ],
+  });
+  expect(screen.getByText("Civilní právo")).toBeDefined();
+  expect(screen.getByText("Pavla Nová")).toBeDefined();
+  expect(document.body.textContent).not.toContain(otherGroup.granteeGroupId);
+  expect(document.body.textContent).not.toContain(otherMember.granteeUserId);
+  fireEvent.click(screen.getByRole("button", { name: "Remove Pavla Nová" }));
+  expect(commands).toEqual([{ type: "remove", target: otherMember }]);
 });

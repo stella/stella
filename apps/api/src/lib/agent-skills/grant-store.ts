@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
-import { member } from "@/api/db/auth-schema";
+import { member, organization, user } from "@/api/db/auth-schema";
 import {
   agentSkillGrants as grants,
   agentSkills,
@@ -164,6 +164,11 @@ export const listSkillAccess = async (
   const rows = await tx
     .select({
       key,
+      granteeName: sql<string | null>`case ${grants.granteeType}
+        when 'group' then ${organizationGroups.name}
+        when 'user' then ${user.name}
+        else ${organization.name} end`,
+      skillName: agentSkills.name,
       skillId: grants.skillId,
       granteeType: grants.granteeType,
       granteeGroupId: grants.granteeGroupId,
@@ -171,6 +176,29 @@ export const listSkillAccess = async (
       tier: grants.tier,
     })
     .from(grants)
+    .innerJoin(organization, eq(organization.id, grants.organizationId))
+    .leftJoin(
+      organizationGroups,
+      and(
+        eq(organizationGroups.id, grants.granteeGroupId),
+        eq(organizationGroups.organizationId, grants.organizationId),
+      ),
+    )
+    .leftJoin(
+      member,
+      and(
+        eq(member.organizationId, grants.organizationId),
+        eq(member.userId, grants.granteeUserId),
+      ),
+    )
+    .leftJoin(user, eq(user.id, member.userId))
+    .leftJoin(
+      agentSkills,
+      and(
+        eq(agentSkills.organizationId, grants.organizationId),
+        eq(agentSkills.id, grants.skillId),
+      ),
+    )
     .where(
       and(
         org,

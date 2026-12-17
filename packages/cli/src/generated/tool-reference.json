@@ -3588,14 +3588,14 @@
   {
     "access": "read",
     "command": ["capability", "skills", "access-list"],
-    "description": "Pass skillId to list a team skill's direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Pass a grant to skills.access.update to change its tier or omit tier for skills.access.remove.",
+    "description": "Pass skillId to list a team skill's direct and inherited grants. Organization owners and admins can instead pass groupId for a knowhow group. Continue with nextCursor as cursor until null. A null skillId in a grant covers all team skills. Use granteeName and skillName for display only. Send the target IDs, granteeType and tier to skills.access.update, or omit tier for skills.access.remove.",
     "name": "capability:skills.access.list",
     "title": "skills.access.list"
   },
   {
     "access": "destructive",
     "command": ["capability", "skills", "access-remove"],
-    "description": "Remove one grant for a team skill you administer. Pass the grant from skills.access.list without tier, retaining null IDs. Only organization owners and admins may remove a grant with null skillId, which covers all team skills. Other grants can still give access.",
+    "description": "Remove one grant for a team skill you administer. Pass only skillId, granteeType, granteeGroupId and granteeUserId from skills.access.list, retaining null IDs. Only organization owners and admins may remove a grant with null skillId, which covers all team skills. Other grants can still give access.",
     "name": "capability:skills.access.remove",
     "title": "skills.access.remove"
   },
