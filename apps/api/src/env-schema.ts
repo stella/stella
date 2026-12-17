@@ -2,6 +2,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { destinationPortSchema } from "@stll/api-contract/domain-schemas";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
 import { AUTH_PROVIDER_ID_PATTERN } from "@stll/api-contract/safe-id";
 import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
@@ -418,16 +419,7 @@ export const envApiServerSchema = {
   SES_SECRET_ACCESS_KEY: v.optional(v.string()),
   SES_CONFIGURATION_SET: v.optional(v.string()),
   SMTP_HOST: v.optional(v.string()),
-  SMTP_PORT: v.optional(
-    v.pipe(
-      v.string(),
-      v.digits(),
-      v.toNumber(),
-      v.integer(),
-      v.minValue(1),
-      v.maxValue(65_535),
-    ),
-  ),
+  SMTP_PORT: v.optional(destinationPortSchema),
   SMTP_USERNAME: v.optional(v.string()),
   SMTP_PASSWORD: v.optional(v.string()),
   TRANSACTIONAL_EMAIL_FROM: v.optional(v.string()),

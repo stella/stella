@@ -17,6 +17,22 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
  * `v.maxValue` literals.
  */
 
+/** A decimal destination port. Zero is reserved for dynamic binding. */
+export const destinationPortSchema = v.pipe(
+  v.string(),
+  v.digits(),
+  v.toNumber(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(65_535),
+);
+
+export const CONFIRMATION_OTP_LENGTH = 6;
+export const confirmationOtpSchema = v.pipe(
+  v.string(),
+  v.length(CONFIRMATION_OTP_LENGTH),
+);
+
 /** Calendar date (`YYYY-MM-DD`) with explicit 10-character wire cap. */
 export const boundedApiDateSchema = v.pipe(apiDateSchema, v.maxLength(10));
 
@@ -101,12 +117,21 @@ export const taskNameSchema = v.pipe(
   v.maxLength(ENTITY_NAME_MAX_LENGTH),
 );
 
-/** Reason for a governed task workflow change (trimmed, 1..1000 chars). */
+export const WORKFLOW_REASON_MAX_LENGTH = 1000;
+
+/** HTTP validates the submitted text before the handler normalizes it. */
+export const workflowReasonInputSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(WORKFLOW_REASON_MAX_LENGTH),
+);
+
+/** Tool callers normalize surrounding whitespace before validation. */
 export const workflowReasonSchema = v.pipe(
   v.string(),
   v.trim(),
   v.minLength(1),
-  v.maxLength(1000),
+  v.maxLength(WORKFLOW_REASON_MAX_LENGTH),
 );
 
 // --- Billing & time-entry domains ------------------------------------------

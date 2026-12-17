@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import {
   fromProseDoc,
@@ -16,6 +17,7 @@ import {
   evidenceFieldInsertion,
   evidenceLabel,
   hasEvidenceReferences,
+  isEvidenceTitle,
 } from "./evidence-reference";
 import type { EvidenceReference } from "./evidence-reference";
 
@@ -191,4 +193,18 @@ describe("evidence references", () => {
     ]);
     expect(hasEvidenceReferences(emptyDoc)).toBe(false);
   });
+});
+
+test("the source picker admits exactly the titles an evidence field can store", () => {
+  for (const length of [0, 1, 512, 513]) {
+    const title = "x".repeat(length);
+    const insert = () => evidenceFieldInsertion({ ...source(1), title });
+    if (length === 1 || length === 512) {
+      expect(isEvidenceTitle(title)).toBe(true);
+      expect(insert().instruction).toContain(title);
+    } else {
+      expect(isEvidenceTitle(title)).toBe(false);
+      expect(insert).toThrow(v.ValiError);
+    }
+  }
 });

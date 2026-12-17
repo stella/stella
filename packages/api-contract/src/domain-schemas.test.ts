@@ -8,6 +8,7 @@ import {
   businessRegistryQuerySchema,
   clauseLanguageTagSchema,
   clauseTitleSchema,
+  confirmationOtpSchema,
   contactSearchQuerySchema,
   counterpartyIdentifierSchema,
   documentTypeKeySchema,
@@ -28,6 +29,7 @@ import {
   taskStatusFilterSchema,
   timeEntryInvoiceNarrativeSchema,
   timeEntryNarrativeInputSchema,
+  workflowReasonInputSchema,
   workflowReasonSchema,
 } from "./domain-schemas";
 
@@ -66,6 +68,7 @@ describe("domain-schemas", () => {
     const cases: readonly [string, v.GenericSchema, number, number][] = [
       ["matterReferenceInputSchema", matterReferenceInputSchema, 1, 64],
       ["matterBillingReferenceSchema", matterBillingReferenceSchema, 0, 128],
+      ["confirmationOtpSchema", confirmationOtpSchema, 6, 6],
       ["contactSearchQuerySchema", contactSearchQuerySchema, 0, 512],
       [
         "businessRegistryCredentialSchema",
@@ -84,6 +87,7 @@ describe("domain-schemas", () => {
       ],
       ["taskStatusFilterSchema", taskStatusFilterSchema, 1, 32],
       ["taskNameSchema", taskNameSchema, 0, 255],
+      ["workflowReasonInputSchema", workflowReasonInputSchema, 1, 1000],
       ["ianaTimeZoneIdSchema", ianaTimeZoneIdSchema, 1, 64],
       [
         "timeEntryNarrativeInputSchema",
