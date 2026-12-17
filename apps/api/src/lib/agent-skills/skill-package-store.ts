@@ -246,6 +246,142 @@ export type SkillPackageWriteOutcome =
       updated: string[];
     };
 
+/** Prepare citations outside the transaction, then apply to the locked parent. */
+export const prepareSkillPackageWrite = async ({
+  changes,
+  recordAuditEvent,
+  ...access
+}: SkillAccess & {
+  changes: SkillPackageChanges;
+  recordAuditEvent: AuditRecorder;
+}) => {
+  const parsed =
+    changes.skillMd === undefined ? undefined : parseSkillFile(changes.skillMd);
+  const prepared = parsed?.isOk()
+    ? await prepareSkillCitations(parsed.value.body)
+    : undefined;
+  return async (
+    innerTx: Transaction,
+    lockedRows: readonly (typeof agentSkills.$inferSelect)[],
+    expectedUpdatedAt?: string,
+  ): Promise<Result<SkillPackageWriteOutcome, HandlerError>> => {
+    const loaded = await loadSavedSkillPackage(innerTx, access, lockedRows);
+    if (Result.isError(loaded)) {
+      return loaded;
+    }
+    const saved = loaded.value;
+    if (expectedUpdatedAt !== undefined) {
+      const conflict = skillConflict(saved.skill.updatedAt, expectedUpdatedAt);
+      if (conflict) {
+        return Result.err(conflict);
+      }
+    }
+    const { check, deleted } = applyChanges(saved, changes);
+    if (blockingSkillPackageDiagnostics(check).length > 0) {
+      return Result.ok({ type: "rejected", check });
+    }
+
+    const storedPaths = new Set(saved.resources.map(({ path }) => path));
+    const created = changes.resources
+      .filter(({ path }) => !storedPaths.has(path))
+      .map(({ path }) => path);
+    const updated = changes.resources
+      .filter(({ path }) => storedPaths.has(path))
+      .map(({ path }) => path);
+    if (changes.resources.length > 0) {
+      // One statement for the batch; a replaced file keeps its row id,
+      // which other records may reference.
+      await innerTx
+        .insert(agentSkillResources)
+        .values(
+          changes.resources.map(({ content, path }) => ({
+            content,
+            organizationId: access.organizationId,
+            path,
+            sizeBytes: byteLength(content),
+            skillId: saved.skill.id,
+          })),
+        )
+        .onConflictDoUpdate({
+          target: [agentSkillResources.skillId, agentSkillResources.path],
+          set: {
+            content: sql`excluded.content`,
+            sizeBytes: sql`excluded.size_bytes`,
+          },
+        });
+    }
+    if (deleted.length > 0) {
+      await innerTx
+        .delete(agentSkillResources)
+        .where(
+          and(
+            eq(agentSkillResources.skillId, saved.skill.id),
+            inArray(agentSkillResources.path, deleted),
+          ),
+        );
+    }
+
+    const fields = skillFieldsOf(parsed, saved.skill);
+    // The hash covers the row and its resources and goes out in the
+    // same row write: the revision trigger snapshots the row's hash.
+    const contentHash = await skillContentHashAfter(innerTx, {
+      patch: fields?.columns ?? {},
+      skillId: saved.skill.id,
+    });
+    const [written] = await innerTx
+      .update(agentSkills)
+      .set({
+        ...fields?.columns,
+        contentHash,
+        updatedBy: access.userId,
+      })
+      .where(eq(agentSkills.id, saved.skill.id))
+      .returning({ updatedAt: agentSkills.updatedAt });
+
+    if (prepared !== undefined && prepared.body !== saved.skill.body) {
+      await rewriteSkillCitations(innerTx, {
+        organizationId: access.organizationId,
+        skillId: saved.skill.id,
+        prepared,
+      });
+    }
+    await recordAuditEvent(innerTx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+      resourceId: saved.skill.id,
+      changes: {
+        package: {
+          old: null,
+          new: {
+            bodyReplaced: fields !== null,
+            created,
+            deleted,
+            updated,
+            ...(fields === null
+              ? {}
+              : { body: auditedSkillBody(fields.columns.body) }),
+          },
+        },
+      },
+      metadata: { slug: saved.skill.slug },
+    });
+    return Result.ok({
+      type: "saved",
+      updatedAt: written?.updatedAt ?? panic("Locked skill disappeared"),
+      body: fields?.columns.body,
+      check,
+      created,
+      deleted,
+      skill: {
+        id: saved.skill.id,
+        name: fields?.columns.name ?? saved.skill.name,
+        scope: saved.skill.scope,
+      },
+      updated,
+    });
+  };
+};
+
 /**
  * Apply `changes` to a saved skill in one transaction: resources upserted by
  * path, `deletePaths` removed, SKILL.md's fields stored when it is replaced.
@@ -264,11 +400,11 @@ export const writeSavedSkillPackage = async ({
   recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
 }) => {
-  const parsed =
-    changes.skillMd === undefined ? undefined : parseSkillFile(changes.skillMd);
-  const prepared = parsed?.isOk()
-    ? await prepareSkillCitations(parsed.value.body)
-    : undefined;
+  const write = await prepareSkillPackageWrite({
+    ...access,
+    changes,
+    recordAuditEvent,
+  });
   return await abortableTx(
     safeDb,
     async (tx) =>
@@ -284,127 +420,7 @@ export const writeSavedSkillPackage = async ({
             mode: "update",
             select: (lockTx) => lockTx.select().from(agentSkills),
           });
-          const loaded = await loadSavedSkillPackage(
-            innerTx,
-            access,
-            acquired.rows,
-          );
-          if (Result.isError(loaded)) {
-            return loaded;
-          }
-          const saved = loaded.value;
-          if (expectedUpdatedAt !== undefined) {
-            const conflict = skillConflict(
-              saved.skill.updatedAt,
-              expectedUpdatedAt,
-            );
-            if (conflict) {
-              return Result.err(conflict);
-            }
-          }
-          const { check, deleted } = applyChanges(saved, changes);
-          if (blockingSkillPackageDiagnostics(check).length > 0) {
-            return Result.ok({ type: "rejected", check });
-          }
-
-          const storedPaths = new Set(saved.resources.map(({ path }) => path));
-          const created = changes.resources
-            .filter(({ path }) => !storedPaths.has(path))
-            .map(({ path }) => path);
-          const updated = changes.resources
-            .filter(({ path }) => storedPaths.has(path))
-            .map(({ path }) => path);
-          if (changes.resources.length > 0) {
-            // One statement for the batch; a replaced file keeps its row id,
-            // which other records may reference.
-            await innerTx
-              .insert(agentSkillResources)
-              .values(
-                changes.resources.map(({ content, path }) => ({
-                  content,
-                  organizationId: access.organizationId,
-                  path,
-                  sizeBytes: byteLength(content),
-                  skillId: saved.skill.id,
-                })),
-              )
-              .onConflictDoUpdate({
-                target: [agentSkillResources.skillId, agentSkillResources.path],
-                set: {
-                  content: sql`excluded.content`,
-                  sizeBytes: sql`excluded.size_bytes`,
-                },
-              });
-          }
-          if (deleted.length > 0) {
-            await innerTx
-              .delete(agentSkillResources)
-              .where(
-                and(
-                  eq(agentSkillResources.skillId, saved.skill.id),
-                  inArray(agentSkillResources.path, deleted),
-                ),
-              );
-          }
-
-          const fields = skillFieldsOf(parsed, saved.skill);
-          // The hash covers the row and its resources and goes out in the
-          // same row write: the revision trigger snapshots the row's hash.
-          const contentHash = await skillContentHashAfter(innerTx, {
-            patch: fields?.columns ?? {},
-            skillId: saved.skill.id,
-          });
-          const [written] = await innerTx
-            .update(agentSkills)
-            .set({
-              ...fields?.columns,
-              contentHash,
-              updatedBy: access.userId,
-            })
-            .where(eq(agentSkills.id, saved.skill.id))
-            .returning({ updatedAt: agentSkills.updatedAt });
-
-          if (prepared !== undefined && prepared.body !== saved.skill.body) {
-            await rewriteSkillCitations(innerTx, {
-              organizationId: access.organizationId,
-              skillId: saved.skill.id,
-              prepared,
-            });
-          }
-          await recordAuditEvent(innerTx, {
-            action: AUDIT_ACTION.UPDATE,
-            resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-            resourceId: saved.skill.id,
-            changes: {
-              package: {
-                old: null,
-                new: {
-                  bodyReplaced: fields !== null,
-                  created,
-                  deleted,
-                  updated,
-                  ...(fields === null
-                    ? {}
-                    : { body: auditedSkillBody(fields.columns.body) }),
-                },
-              },
-            },
-            metadata: { slug: saved.skill.slug },
-          });
-          return Result.ok({
-            type: "saved",
-            updatedAt: written?.updatedAt ?? panic("Locked skill disappeared"),
-            body: fields?.columns.body,
-            check,
-            created,
-            deleted,
-            skill: {
-              id: saved.skill.id,
-              name: fields?.columns.name ?? saved.skill.name,
-              scope: saved.skill.scope,
-            },
-            updated,
-          });
+          return await write(innerTx, acquired.rows, expectedUpdatedAt);
         },
       ),
   );

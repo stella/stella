@@ -6,6 +6,7 @@ import {
   SKILL_FILE_NAME,
 } from "@stll/skills/format";
 
+import { agentSkills } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import {
@@ -15,7 +16,7 @@ import {
   reviewedChangesSchema,
 } from "@/api/lib/agent-skills/file-changes";
 import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
-import { writeSavedSkillPackage } from "@/api/lib/agent-skills/skill-package-store";
+import { prepareSkillPackageWrite } from "@/api/lib/agent-skills/skill-package-store";
 import {
   readSkillSnapshot,
   type Snapshot,
@@ -28,8 +29,10 @@ import {
 } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
+import { enforceWritePrecondition } from "@/api/lib/write-contract/write-contract";
 
 const config = {
   effect: "write",
@@ -150,31 +153,60 @@ export default createSafeRootHandler(
       );
     }
     const changes = yield* buildPackage(snapshot, body.changes);
+    const write = await prepareSkillPackageWrite({
+      skillId,
+      organizationId,
+      userId: user.id,
+      memberRole,
+      changes,
+      recordAuditEvent: async (tx, event) => {
+        await recordAuditEvent(tx, event);
+        await recordAuditEvent(
+          tx,
+          body.changes.map(({ path, to }) => ({
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+            resourceId: skillId,
+            metadata: {
+              path,
+              to,
+              operation: operationFor(path, to, snapshot.files),
+            },
+          })),
+        );
+      },
+    });
     const result = yield* Result.await(
-      writeSavedSkillPackage({
-        safeDb,
-        skillId,
-        organizationId,
-        userId: user.id,
-        memberRole,
-        expectedUpdatedAt: body.expectedUpdatedAt,
-        changes,
-        recordAuditEvent: async (tx, event) => {
-          await recordAuditEvent(tx, event);
-          await recordAuditEvent(
-            tx,
-            body.changes.map(({ path, to }) => ({
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: skillId,
-              metadata: {
-                path,
-                to,
-                operation: operationFor(path, to, snapshot.files),
-              },
-            })),
+      safeDb(async (tx) => {
+        const acquired = await withAggregateRowQuery({
+          aggregate: "agentSkill",
+          id: { id: skillId, organizationId: session.activeOrganizationId },
+          tx,
+          mode: "update",
+          select: (lockTx) => lockTx.select().from(agentSkills),
+        });
+        const existing = acquired.rows.at(0);
+        if (!existing) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "not_found",
+              message: "Skill not found",
+            }),
           );
-        },
+        }
+        const conflict = enforceWritePrecondition({
+          type: "updatedAt",
+          field: "expectedUpdatedAt",
+          storedUpdatedAt: existing.updatedAt,
+          expectedUpdatedAt: body.expectedUpdatedAt,
+          resource: "Skill",
+          recovery: "editor",
+        });
+        if (conflict) {
+          return Result.err(conflict);
+        }
+        return await write(tx, acquired.rows);
       }),
     );
     const outcome = yield* result;
