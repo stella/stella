@@ -1,31 +1,31 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { EU_ECLI_COURT_REGISTRY } from "@stll/api-contract/case-law-courts";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
 import type { EcjNoticeFacts } from "@stll/case-law-parsers/eu-ecj-notice";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { isNoticeOfWork } from "@/api/lib/case-law/notice-modified-at";
+import { logger } from "@/api/lib/observability/logger";
 
-import { decisionCitationKeyOf } from "./citation-extractor";
-import { celexToCaseNumber } from "./eu-case-number";
+import {
+  type CelexRefusal,
+  DASH,
+  readCaseLawCelex,
+  readEuDocket,
+} from "./eu-case-number";
+import {
+  euReviewerFacts,
+  isAncillaryByForm,
+  isProcedureResult,
+  procedureFamilyOf,
+  type ProcedureResult,
+  procedureRoles,
+  remedyKindOf,
+  storedDocketKeyOf,
+} from "./review-kind";
 import { REVIEW_EXTRACTION_VERSIONS } from "./review-outcomes";
-
-/**
- * An EU docket's key, from the one owner every `citation_key` writer uses,
- * or null for a text that names no docket.
- */
-const docketKeyOf = (docket: string) =>
-  decisionCitationKeyOf({
-    caseNumber: docket,
-    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    country: "EU",
-  });
-
-/** The key a review row stores for a docket read from the Court's data. */
-const storedDocketKeyOf = (docket: string) =>
-  docketKeyOf(docket) ?? panic("An EU docket read from a notice has no key");
 
 /**
  * Court of Justice appeals and reviews of General Court rulings, read only
@@ -43,16 +43,6 @@ const RELATIONS = [
   "declaresVoid",
   "amends",
 ] as const satisfies readonly Relation[];
-
-/**
- * The procedure results the Court records on an appeal (`PVOI=…`) or review
- * (`REEX=…`): obtained, dismissed as unfounded, dismissed as inadmissible,
- * no need to adjudicate. Any other result is unknown and settles nothing.
- */
-const PROCEDURE_RESULTS = ["OB", "RF", "RI", "NL"] as const;
-type ProcedureResult = (typeof PROCEDURE_RESULTS)[number];
-const isProcedureResult = (value: string): value is ProcedureResult =>
-  PROCEDURE_RESULTS.some((result) => result === value);
 
 /**
  * The results the appeal and review codes record, or null when any code
@@ -128,37 +118,126 @@ const noticeOutcome = ({
   return unknown;
 };
 
+/** One link the planner hands the writer, as the review row stores it. */
+type EuReview = {
+  reviewedCaseNumber: string;
+  reviewedCourt: string;
+  reviewedCitationKey: string;
+  reviewedDocketFamilyKey: string;
+  reviewedDecisionDate: null;
+  reviewedSheetNumber: null;
+  outcome: Outcome;
+  source: "metadata";
+  evidenceStatus: EvidenceStatus;
+  openingEvidence: never[];
+  parserVersion: number;
+};
+
+/**
+ * What a revision decided of the ruling it seeks to revise: refused, as
+ * unfounded or inadmissible, leaves the ruling standing; granted sets it
+ * aside, the record not telling how far. Rectification records no result.
+ */
+const remedyOutcome = (
+  kind: ReturnType<typeof remedyKindOf>,
+  codes: readonly string[],
+): Outcome => {
+  switch (kind) {
+    case "rectification":
+    case "unclassified":
+      return "unknown";
+    case "revision": {
+      const results = new Set(
+        codes.flatMap((code) => {
+          const result = /^REVI=(?<result>.*)$/u.exec(code)?.groups?.["result"];
+          return result === undefined ? [] : [result];
+        }),
+      );
+      if (results.size !== 1) {
+        return "unknown";
+      }
+      if (results.has("OB")) {
+        return "set_aside_in_whole_or_part";
+      }
+      return results.has("RF") || results.has("RI") ? "upheld" : "unknown";
+    }
+    default:
+      kind satisfies never;
+      return panic("Unhandled remedy kind");
+  }
+};
+
+/**
+ * The remedy a Court of Justice act brings against a ruling on its own
+ * docket, or undefined when it brings none. Only a procedure code or the
+ * act's own number says that it is a remedy, never the form its docket is
+ * printed with. The Court records no relation to the ruling, so the act's
+ * docket names it; the writer settles on the ruling that decided the case
+ * (`eu-deciding-ruling.ts`) or leaves the link unresolved. A remedy whose
+ * codes name no kind is kept, logged with its codes, and read as
+ * unclassified.
+ */
+const remedyLink = ({
+  celex,
+  own,
+  codes,
+  isThirdParty,
+}: {
+  celex: string;
+  own: string;
+  codes: readonly string[];
+  /** Third-party proceedings by the act's own number, `62019CT0012`. */
+  isThirdParty: boolean;
+}): EuReview | undefined => {
+  const kind = remedyKindOf(codes);
+  if (kind === "unclassified") {
+    if (!procedureRoles(codes).roles.has("remedy") && !isThirdParty) {
+      return undefined;
+    }
+    logger.warn("case_law.eu_review.unclassified_remedy", {
+      celex,
+      codes: codes.map(procedureFamilyOf).join(","),
+    });
+  }
+  return {
+    reviewedCaseNumber: own,
+    reviewedCourt: EU_ECLI_COURT_REGISTRY.C.name,
+    reviewedCitationKey: storedDocketKeyOf(own),
+    reviewedDocketFamilyKey:
+      docketFamilyKeyOf(own, "EU") ?? panic("Invalid Court of Justice docket"),
+    reviewedDecisionDate: null,
+    reviewedSheetNumber: null,
+    outcome: remedyOutcome(kind, codes),
+    source: "metadata" as const,
+    evidenceStatus: "metadata_only" as const,
+    openingEvidence: [],
+    parserVersion: REVIEW_EXTRACTION_VERSIONS.EU,
+  };
+};
+
 const relations = v.array(v.string());
+// `noticeTitle` is the Office's whole title record: the label line, parties,
+// subject chain and case designation. `title` holds only the label line,
+// which names neither a reviewed ruling nor the act's own form.
 const notice = v.object({
-  celex: v.string(),
+  ...euReviewerFacts.entries,
   reviewRelations: v.object({
     work: relations,
     confirms: relations,
     declaresVoid: relations,
     amends: relations,
   }),
-  procedureType: v.optional(v.array(v.object({ code: v.string() })), []),
-  // The Office's whole title record: the label line, parties, subject chain
-  // and case designation. `title` holds only the label line, which names
-  // neither a reviewed ruling nor the act's own form.
-  noticeTitle: v.optional(v.array(v.string()), []),
-  caseIdentifier: v.optional(v.array(v.string()), []),
 });
 type Notice = v.InferOutput<typeof notice>;
 
-const GENERAL_COURT_CELEX = /^6\d{4}T[JO]\d{4}(?:\(\d+\))?$/u;
-
-/**
- * The dashes a docket is printed with (hyphen-minus, non-breaking hyphen,
- * en dash, minus sign, hyphen), as the members of a character class. Every
- * docket pattern here takes them from this one place.
- */
-const DASHES = String.raw`\-‑–−‐`;
-const DASH = `[${DASHES}]`;
+/** The documents of the Court of Justice that may review a ruling. */
+const REVIEWING_DOCUMENTS = new Set(["J", "O", "T"]);
+/** The documents of the General Court that may be reviewed. */
+const REVIEWED_DOCUMENTS = new Set(["J", "O"]);
 
 const GENERAL_COURT_DOCKET = new RegExp(
-  String.raw`\bT\s*${DASH}\s*0*(?<number>\d{1,4})\s*\/\s*(?<year>\d{2})\b`,
-  "gu",
+  String.raw`\bT\s*${DASH}\s*(?<number>\d+)\s*\/\s*(?<year>\d{4}|\d{2})\b`,
+  "giu",
 );
 const GENERAL_COURT_ECLI =
   /\b(?:ECLI:)?EU:T:(?<year>\d{4}):(?<number>\d{1,6})\b/gu;
@@ -184,10 +263,26 @@ const relationTargets = (reviewRelations: Notice["reviewRelations"]) => {
   const targets = new Map<string, Target>();
   for (const relation of RELATIONS) {
     for (const key of reviewRelations[relation]) {
-      if (!GENERAL_COURT_CELEX.test(key)) {
+      const read = readCaseLawCelex(key);
+      if (read.type === "refused") {
+        // A relation may name an act outside case law, whose number this
+        // reading refuses as malformed; one in its form is the Court's error.
+        if (read.reason === "impossible") {
+          logger.warn("case_law.eu_review.relation_refused", {
+            celex: key,
+            reason: read.reason,
+          });
+        }
         continue;
       }
-      const docket = celexToCaseNumber(key);
+      if (
+        read.court !== "T" ||
+        read.corrigendum ||
+        !REVIEWED_DOCUMENTS.has(read.document)
+      ) {
+        continue;
+      }
+      const { docket } = read;
       const previous = targets.get(docket);
       if (previous === undefined) {
         targets.set(docket, {
@@ -208,81 +303,20 @@ const relationTargets = (reviewRelations: Notice["reviewRelations"]) => {
   return targets;
 };
 
-const marksOwnDocket = (text: string, own: string, form: RegExp) =>
-  [
-    ...text.matchAll(
-      new RegExp(
-        String.raw`\bC\s*${DASH}\s*\d+\/\d{2}(?=${form.source})`,
-        "gu",
-      ),
-    ),
-  ].some((match) => {
-    const key = docketKeyOf(match[0]);
-    return key !== null && key === docketKeyOf(own);
-  });
-
-/** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
-const REVIEW_FORM = new RegExp(
-  String.raw`\s+RX(?:${DASH}II)?(?![\w(${DASHES}])`,
-  "u",
-);
-
-/**
- * An order beside the appeal on its docket: costs (`-DEP`), rectification
- * (`-REC`), interpretation (`-INT`), revision (`-REV`), interim relief
- * (`(R)`), intervention (`(I)`). It reviews no ruling of its own.
- */
-const ANCILLARY_FORM = new RegExp(
-  String.raw`\s*(?:P|RX(?:${DASH}II)?)?\s*(?:${DASH}\s*(?:DEP|REC|INT|REV)\b|\(\s*[RI]\s*\))`,
-  "u",
-);
-
-/**
- * A title that is nothing but a designation: at most one word (`Case`, in any
- * language), one docket and its form.
- */
-const BARE_DESIGNATION = new RegExp(
-  String.raw`^\s*(?:[\p{L}.]+\s+)?C\s*${DASH}\s*\d+\/\d{2}(?:${ANCILLARY_FORM.source}|${REVIEW_FORM.source})[\s.]*$`,
-  "u",
-);
-
-/**
- * Where a notice prints the act's own designation: the case identifier, and
- * the last `#` part of a title record. The parts before it name the parties
- * and the subject, which may cite the same docket in another form. A title
- * without parts marks no end of its subject, so it is read only where it is
- * a designation and nothing else.
- */
-const ownDesignations = ({
-  caseIdentifier,
-  noticeTitle,
-}: Pick<Notice, "caseIdentifier" | "noticeTitle">) => [
-  ...caseIdentifier,
-  ...noticeTitle.flatMap((title) => {
-    const parts = title.split("#").filter((part) => part.trim() !== "");
-    const last = parts.at(-1);
-    return last !== undefined &&
-      (parts.length > 1 || BARE_DESIGNATION.test(last))
-      ? [last]
-      : [];
-  }),
-];
-
 /**
  * The one ruling a review's notice title names, or undefined when the title
- * names none or several. It is identified by the ECLI printed with its
- * docket, else by the docket: an ECLI elsewhere in the title may be another
- * ruling's.
+ * names none, several, or one the General Court's register cannot hold. It
+ * is identified by the ECLI printed with its docket, else by the docket: an
+ * ECLI elsewhere in the title may be another ruling's.
  */
 const titleTarget = (title: readonly string[]) => {
   const text = title.join("\n");
   const dockets = new Set(
-    [...text.matchAll(GENERAL_COURT_DOCKET)].flatMap(({ groups }) => {
-      const number = groups?.["number"];
-      const year = groups?.["year"];
-      return number === undefined || year === undefined
-        ? []
-        : [`T-${number}/${year}`];
+    Array.from(text.matchAll(GENERAL_COURT_DOCKET), ({ groups }) => {
+      const read = readEuDocket(
+        `T-${groups?.["number"] ?? ""}/${groups?.["year"] ?? ""}`,
+      );
+      return read.type === "refused" ? undefined : read.docket;
     }),
   );
   const eclis = new Set(
@@ -311,17 +345,20 @@ const titleTarget = (title: readonly string[]) => {
 /**
  * The General Court rulings this Court of Justice act reviews, with the
  * outcome its notice states. `null` is unread: the notice is missing,
- * damaged or of another work.
+ * damaged or of another work. A refusal is an act whose CELEX number names no
+ * case: nothing is known of what it reviews, so it never answers an empty
+ * list.
  *
  * A ruling is linked only from a structured relation, or, for a review by
- * its procedure (`REEX`) or docket (`RX`) without one, from the single
- * docket its notice title names, with an unknown outcome.
+ * its procedure (`REEX`) without one, from the single docket its notice title
+ * names, with an unknown outcome. Beside a code no role is known for, the
+ * title links nothing.
  */
 export const planEuReviews = ({
   metadata,
 }: {
   metadata: Record<string, unknown>;
-}) => {
+}): EuReview[] | CelexRefusal | null => {
   const parsed = v.safeParse(notice, metadata);
   if (!parsed.success) {
     return null;
@@ -333,21 +370,46 @@ export const planEuReviews = ({
   if (!isNoticeOfWork(reviewRelations.work, celex)) {
     return null;
   }
-  if (!/^6\d{4}C[JO]\d{4}(?:\(\d+\))?$/u.test(celex)) {
+  const read = readCaseLawCelex(celex);
+  if (read.type === "refused") {
+    return read;
+  }
+  if (
+    read.court !== "C" ||
+    read.corrigendum ||
+    !REVIEWING_DOCUMENTS.has(read.document)
+  ) {
     return [];
   }
-  const own = celexToCaseNumber(celex);
-  const labels = ownDesignations({ caseIdentifier, noticeTitle });
-  if (labels.some((text) => marksOwnDocket(text, own, ANCILLARY_FORM))) {
-    return [];
-  }
+  const own = read.docket;
   const codes = procedureType.map(({ code }) => code);
+  const { roles, unknown } = procedureRoles(codes);
+  // Whatever the act links: an unknown code may be a remedy or a review the
+  // Court marks in a form not seen before.
+  if (unknown.length > 0) {
+    logger.warn("case_law.eu_review.unknown_procedure_code", {
+      celex,
+      codes: unknown.join(","),
+    });
+  }
+  const remedy = remedyLink({
+    celex,
+    own,
+    codes,
+    isThirdParty: read.document === "T",
+  });
+  if (remedy !== undefined) {
+    return [remedy];
+  }
+  if (isAncillaryByForm({ caseIdentifier, noticeTitle }, own)) {
+    return [];
+  }
   const targets = relationTargets(reviewRelations);
   if (targets.size === 0) {
-    const reviewByForm =
-      codes.some((code) => /^REEX(?:=.*)?$/u.test(code)) ||
-      labels.some((text) => marksOwnDocket(text, own, REVIEW_FORM));
-    const named = reviewByForm ? titleTarget(noticeTitle) : undefined;
+    const named =
+      roles.has("review") && unknown.length === 0
+        ? titleTarget(noticeTitle)
+        : undefined;
     if (named === undefined) {
       return [];
     }

@@ -369,7 +369,12 @@ export const ENUM_COLUMNS = {
   case_law_corpus_tombstones: ["reason"],
   case_law_decision_citation_stats: ["direction", "polarity"],
   case_law_decision_judges: ["role"],
-  case_law_decision_reviews: ["evidence_classification", "outcome", "source"],
+  case_law_decision_reviews: [
+    "evidence_classification",
+    "outcome",
+    "source",
+    "unlinked_reason",
+  ],
   case_law_decisions: ["case_number_type"],
   case_law_failure_evidence_retry_records: ["hold_reason"],
   case_law_held_decision_attachments: ["match_basis"],

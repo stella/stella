@@ -17,6 +17,7 @@ import {
   DECISION_REVIEW_EVIDENCE_STATUSES,
   DECISION_REVIEW_OUTCOMES,
   DECISION_REVIEW_SOURCES,
+  REMEDY_UNLINKED_REASONS,
 } from "@stll/api-contract/case-law-reviews";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
 import {
@@ -3376,6 +3377,14 @@ export const caseLawDecisionReviews = p.pgTable(
     ).notNull(),
     /** Null while the reviewed judgment is absent or its identity remains ambiguous. */
     reviewedDecisionId: safeUuid<"caseLawDecision">("reviewed_decision_id"),
+    /**
+     * Why a remedy against a Court of Justice ruling is linked to none. Null
+     * on a linked review, on a review of another court's ruling, and where
+     * the ruling it was linked to has since been deleted.
+     */
+    unlinkedReason: p.text("unlinked_reason", {
+      enum: REMEDY_UNLINKED_REASONS,
+    }),
     reviewedCaseNumber: p
       .varchar("reviewed_case_number", { length: 256 })
       .notNull(),
@@ -3467,6 +3476,17 @@ export const caseLawDecisionReviews = p.pgTable(
         DECISION_REVIEW_EVIDENCE_STATUSES.map((value) => sql.raw(`'${value}'`)),
         sql`, `,
       )})`,
+    ),
+    p.check(
+      "case_law_decision_reviews_unlinked_reason_values",
+      sql`${t.unlinkedReason} IN (${sql.join(
+        REMEDY_UNLINKED_REASONS.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "case_law_decision_reviews_unlinked_reason_unlinked",
+      sql`${t.unlinkedReason} IS NULL OR ${t.reviewedDecisionId} IS NULL`,
     ),
     ...globalCaseLawPolicies(),
     ...publicLawReaderPolicies(),

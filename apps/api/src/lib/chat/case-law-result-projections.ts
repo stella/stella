@@ -9,6 +9,7 @@ import {
   DECISION_TEXT_WITHHELD_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { keyedUnion } from "@stll/api-contract/keyed-variant";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import {
   CASE_LAW_SEARCH_WARNING_CODES,
@@ -145,8 +146,8 @@ const caseLawSearchIdentityFields = {
 } as const;
 
 /** One decision on a search page, whether its text may be shown or is withheld. */
-const caseLawSearchResultProjection = v.union([
-  projectionBranch(
+export const CASE_LAW_SEARCH_RESULT_BRANCHES = {
+  shown: projectionBranch(
     v.strictObject({
       ...caseLawSearchIdentityFields,
       snippet: v.nullable(v.string()),
@@ -168,7 +169,7 @@ const caseLawSearchResultProjection = v.union([
       ),
     }),
   ),
-  projectionBranch(
+  withheld: projectionBranch(
     v.strictObject({
       ...caseLawSearchIdentityFields,
       excerpt: v.strictObject({
@@ -181,16 +182,19 @@ const caseLawSearchResultProjection = v.union([
       headnote: v.null(),
     }),
   ),
-]);
+} as const;
+const caseLawSearchResultProjection = keyedUnion(
+  CASE_LAW_SEARCH_RESULT_BRANCHES,
+);
 
 /**
  * search_case_law. Source of truth: `handleSearchCaseLawTool`
  * (`stella-tools.ts`) merging one `searchDecisionsHandler` page per query.
  * Decision ids are public case-law corpus ids, not tenant refs.
  */
-export const SEARCH_CASE_LAW_PROJECTION = v.union([
-  projectionBranch(publicCountryUnavailableSchema),
-  projectionBranch(
+export const SEARCH_CASE_LAW_BRANCHES = {
+  unavailable: projectionBranch(publicCountryUnavailableSchema),
+  page: projectionBranch(
     v.strictObject({
       // Omitted means the page budget excluded headnotes; null is then not an absence claim.
       headnotes: v.picklist(["included", "omitted"]),
@@ -260,7 +264,7 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
       nextStep: v.optional(v.string()),
     }),
   ),
-  projectionBranch(
+  running: projectionBranch(
     v.strictObject({
       ...publicReadRunningFields,
       // What the phrasings that finished found so far. Never a complete
@@ -280,4 +284,5 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
       ),
     }),
   ),
-]);
+} as const;
+export const SEARCH_CASE_LAW_PROJECTION = keyedUnion(SEARCH_CASE_LAW_BRANCHES);

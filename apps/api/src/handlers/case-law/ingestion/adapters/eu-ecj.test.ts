@@ -162,57 +162,11 @@ describe("ecjCaseNumber", () => {
   });
 });
 
-// -- celexToCaseNumber --
-
-describe("celexToCaseNumber", () => {
-  test("CJ prefix → C-number/year", () => {
-    expect(celexToCaseNumber("62024CJ0436")).toBe("C-436/24");
-  });
-
-  test("TJ prefix → T-number/year", () => {
-    expect(celexToCaseNumber("62023TJ0201")).toBe("T-201/23");
-  });
-
-  test("CC prefix → C-number/year", () => {
-    expect(celexToCaseNumber("62023CC0100")).toBe("C-100/23");
-  });
-
-  test("CO prefix → C-number/year (order)", () => {
-    expect(celexToCaseNumber("62024CO0050")).toBe("C-50/24");
-  });
-
-  test("TO prefix → T-number/year", () => {
-    expect(celexToCaseNumber("62024TO0012")).toBe("T-12/24");
-  });
-
-  test("FJ prefix → F-number/year (Civil Service Tribunal)", () => {
-    expect(celexToCaseNumber("62009FJ0100")).toBe("F-100/09");
-  });
-
-  test("every document form maps to its court's register", () => {
-    // Civil Service Tribunal orders, a corrected one included.
-    expect(celexToCaseNumber("62013FO0060")).toBe("F-60/13");
-    expect(celexToCaseNumber("62014FO0049(01)")).toBe("F-49/14");
-    // General Court third-party proceedings; Court of Justice seizure
-    // orders, opinions on agreements and rulings.
-    expect(celexToCaseNumber("62019TT0012")).toBe("T-12/19");
-    expect(celexToCaseNumber("62020CS0003")).toBe("C-3/20");
-    expect(celexToCaseNumber("62019CV0001")).toBe("C-1/19");
-    expect(celexToCaseNumber("62015CX0002")).toBe("C-2/15");
-  });
-
-  test("a case number longer than the register's four digits is no CELEX", () => {
-    expect(celexToCaseNumber("62013FO00601")).toBe("62013FO00601");
-  });
-
-  test("strips leading zeros from case number", () => {
-    expect(celexToCaseNumber("62024CJ0007")).toBe("C-7/24");
-  });
-
-  test("returns raw celex for unrecognised format", () => {
-    expect(celexToCaseNumber("32024R0001")).toBe("32024R0001");
-    expect(celexToCaseNumber("invalid")).toBe("invalid");
-  });
+// The CELEX reading itself is tested in eu-case-number.test.ts.
+test("a CELEX number that names no case stands for itself as the case number", () => {
+  for (const celex of ["32024R0001", "62013FO00601", "60000CJ0001"]) {
+    expect(ecjCaseNumber(celex, ["Case C-1/24."])).toBe(celex);
+  }
 });
 
 // -- fetchPage snapshot --
@@ -1214,7 +1168,7 @@ describe("ecjListingIdentity", () => {
       language: "EN",
     });
     const order = ecjListingIdentity({ celex: "62021CO0128", language: "EN" });
-    expect(celexToCaseNumber("62021CO0128")).toBe(
+    expect(celexToCaseNumber("62021CO0128")).toEqual(
       celexToCaseNumber("62021CJ0128"),
     );
     expect(listingIdentityKey(order)).not.toBe(listingIdentityKey(judgment));

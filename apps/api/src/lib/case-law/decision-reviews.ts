@@ -5,6 +5,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   ne,
   type SQL,
   sql,
@@ -23,6 +24,11 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import { mayBeDecidingRuling } from "@/api/handlers/case-law/ingestion/eu-deciding-ruling";
+import {
+  appealReviewLinks,
+  reviewKindOf,
+} from "@/api/handlers/case-law/ingestion/review-kind";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -36,6 +42,7 @@ import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistributi
 import { emptyReviewAnswerOf } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 
 const variant = alias(publishedCaseLawDecisions, "review_variant");
 const edgeReviewer = alias(publishedCaseLawDecisions, "edge_reviewer");
@@ -47,13 +54,18 @@ const higherSource = alias(caseLawSources, "reviewing_source");
 const lower = alias(publishedCaseLawDecisions, "reviewed_decision");
 const lowerSource = alias(caseLawSources, "reviewed_source");
 
-/** Conflicting proceedings do not establish a partial disposition of one appeal. */
+/**
+ * Conflicting proceedings do not establish a partial disposition of one
+ * appeal. Only appeals and reviews set the status; a remedy against a final
+ * ruling is listed and settles nothing.
+ */
 export const decisionReviewStatus = (
-  links: readonly DecisionReviewLink[],
+  incoming: readonly DecisionReviewLink[],
 ): Exclude<
   DecisionReviews["status"],
   "not_read" | "none_recorded" | "not_applicable"
 > => {
+  const links = appealReviewLinks(incoming);
   if (links.some(({ evidenceStatus }) => evidenceStatus === "conflict")) {
     return "unknown";
   }
@@ -182,22 +194,71 @@ type ReadDecisionReviewsWithinOptions = {
 type ReviewDirection = "incoming" | "outgoing";
 
 /**
- * Every published version of each work that reviews the outer query's subject
- * (or that the subject's own work reviews), with its review of the target or
- * without one: an edge alone cannot say that a newer notice of the work has
- * dropped the relation.
+ * The edges a read starts from: those to or from the subject's own work, or
+ * those on its docket that are linked to no ruling. A remedy keys its docket
+ * with the court's letter; a ruling from before 1989 may be stored without
+ * it, so both spellings are read.
+ */
+const reviewEdgesOf = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  edges: ReviewDirection | "unlinked",
+) => {
+  switch (edges) {
+    case "incoming":
+      return sql`${caseLawDecisionReviews.reviewedDecisionId} = ANY(${versionIdsOf(tx, publishedCaseLawDecisions)})`;
+    case "outgoing":
+      return sql`${caseLawDecisionReviews.reviewingDecisionId} = ANY(${versionIdsOf(tx, publishedCaseLawDecisions)})`;
+    case "unlinked":
+      return and(
+        eq(
+          caseLawDecisionReviews.reviewedCourt,
+          publishedCaseLawDecisions.court,
+        ),
+        sql`${caseLawDecisionReviews.reviewedDocketFamilyKey} IN (
+          ${publishedCaseLawDecisions.docketFamilyKey},
+          'c-' || ${publishedCaseLawDecisions.docketFamilyKey})`,
+        isNull(caseLawDecisionReviews.reviewedDecisionId),
+      );
+    default:
+      edges satisfies never;
+      return panic("Unhandled review edges");
+  }
+};
+
+/**
+ * Whether a version's review is one the read is about. A docket may hold
+ * several acts: the subject is reviewed only by a version whose review names
+ * the subject's own act.
+ */
+const concernsSubjectOf = (
+  edges: ReviewDirection | "unlinked",
+  targetIds: SQL.Aliased,
+) => {
+  switch (edges) {
+    case "incoming":
+      return sql<boolean>`COALESCE(${versionReview.reviewedDecisionId} = ANY(${targetIds}), false)`;
+    case "outgoing":
+      return sql<boolean>`${versionReview.reviewingDecisionId} IS NOT NULL`;
+    case "unlinked":
+      return sql<boolean>`(${versionReview.reviewingDecisionId} IS NOT NULL AND ${versionReview.reviewedDecisionId} IS NULL)`;
+    default:
+      edges satisfies never;
+      return panic("Unhandled review edges");
+  }
+};
+
+/**
+ * Every published version of each work that the outer query's subject is
+ * read with, with its review of the target or without one: an edge alone
+ * cannot say that a newer notice of the work has dropped the relation.
  */
 const reviewVersionsOf = (
   {
     tx,
     countries,
   }: Required<Pick<ReadDecisionReviewsWithinOptions, "countries" | "tx">>,
-  direction: ReviewDirection,
+  edges: ReviewDirection | "unlinked",
 ) => {
-  const endpoint =
-    direction === "incoming"
-      ? caseLawDecisionReviews.reviewedDecisionId
-      : caseLawDecisionReviews.reviewingDecisionId;
   const work = workOf(edgeReviewer);
   // A proceeding is the reviewing work and its target. Translations collapse
   // to it before the cap, so the cap counts proceedings, never language
@@ -225,9 +286,7 @@ const reviewVersionsOf = (
         inArray(edgeReviewer.country, [...countries]),
       ),
     )
-    .where(
-      sql`${endpoint} = ANY(${versionIdsOf(tx, publishedCaseLawDecisions)})`,
-    )
+    .where(reviewEdgesOf(tx, edges))
     .groupBy(
       work,
       caseLawDecisionReviews.reviewedCourt,
@@ -253,12 +312,9 @@ const reviewVersionsOf = (
       ),
       reviewedDecisionId: versionReview.reviewedDecisionId,
       reviewedCitationKey: versionReview.reviewedCitationKey,
-      // A docket may hold several acts. The subject is reviewed only by a
-      // version whose review names the subject's own act.
-      concernsSubject: (direction === "incoming"
-        ? sql<boolean>`COALESCE(${versionReview.reviewedDecisionId} = ANY(${proceedings.targetIds}), false)`
-        : sql<boolean>`${versionReview.reviewingDecisionId} IS NOT NULL`
-      ).as("concerns_subject"),
+      concernsSubject: concernsSubjectOf(edges, proceedings.targetIds).as(
+        "concerns_subject",
+      ),
       outcome: versionReview.outcome,
       source: versionReview.source,
       evidence: versionReview.evidenceClassification,
@@ -391,6 +447,14 @@ const readReviewRows = async (
             reviewingCaseNumber: higher.caseNumber,
             reviewingCourt: higher.court,
           },
+          reviewerCountry: higher.country,
+          // The reviewing act's own record, read once with its row: the kind
+          // owner derives the link's kind from it.
+          reviewerFacts: sql<unknown>`CASE WHEN ${higher.country} = 'EU' THEN jsonb_strip_nulls(jsonb_build_object(
+            'celex', ${higher.metadata}->'celex',
+            'procedureType', ${higher.metadata}->'procedureType',
+            'noticeTitle', ${higher.metadata}->'noticeTitle',
+            'caseIdentifier', ${higher.metadata}->'caseIdentifier')) END`,
           visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
           pendingReplay: edges.pendingReplay,
           link: {
@@ -456,7 +520,169 @@ const readReviewRows = async (
   });
 };
 
-/** Two statements per page; each subject uses indexed, independently capped edges. */
+/** What the remedies on a final ruling's docket that are linked to none say. */
+type UnlinkedRemedies = {
+  /** One is linked to no ruling by the notice that answers for it. */
+  unlinked: boolean;
+  /** One waits for the replay of a version, which may hold a newer notice. */
+  pendingReplay: boolean;
+};
+
+/**
+ * The published remedies linked to no ruling, for those of the given final
+ * rulings that may be the ruling one is against. The versions of a remedy
+ * answer as they do for a linked one: by the newest notice, once all of them
+ * are replayed.
+ */
+const readUnlinkedRemedies = async (
+  {
+    tx,
+    countries = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+  }: Pick<ReadDecisionReviewsWithinOptions, "countries" | "tx">,
+  finalRulingIds: readonly SafeId<"caseLawDecision">[],
+): Promise<ReadonlyMap<SafeId<"caseLawDecision">, UnlinkedRemedies>> => {
+  if (finalRulingIds.length === 0) {
+    return new Map();
+  }
+  const versions = reviewVersionsOf({ tx, countries }, "unlinked");
+  const remedies = tx
+    .select({
+      unlinked:
+        sql<boolean>`bool_or(${versions.concernsSubject}) FILTER (WHERE ${versions.current})`.as(
+          "is_unlinked",
+        ),
+      pendingReplay: sql<boolean>`bool_or(${versions.awaitingReplay})`.as(
+        "pending_replay",
+      ),
+    })
+    .from(versions)
+    .innerJoin(higher, eq(higher.id, versions.representativeId))
+    .innerJoin(
+      higherSource,
+      and(
+        eq(higherSource.id, higher.sourceId),
+        redistributableCaseLawSourceFor(higherSource.descriptor),
+      ),
+    )
+    .groupBy(
+      versions.proceedingWork,
+      versions.reviewedCourt,
+      versions.reviewedCaseNumber,
+      versions.reviewedDecisionDate,
+    )
+    .as("docket_remedies");
+  const onDocket = tx
+    .select({
+      unlinked:
+        sql<boolean>`COALESCE(bool_or(${remedies.unlinked} AND NOT ${remedies.pendingReplay}), false)`.as(
+          "any_unlinked",
+        ),
+      pendingReplay:
+        sql<boolean>`COALESCE(bool_or(${remedies.pendingReplay}), false)`.as(
+          "any_pending_replay",
+        ),
+    })
+    .from(remedies)
+    .as("unlinked_remedies");
+  const subjects = await tx
+    .select({
+      id: publishedCaseLawDecisions.id,
+      unlinked: onDocket.unlinked,
+      pendingReplay: onDocket.pendingReplay,
+      facts: sql<unknown>`jsonb_build_object(
+        'celex', ${publishedCaseLawDecisions.metadata}->'celex',
+        'procedureType', ${publishedCaseLawDecisions.metadata}->'procedureType',
+        'noticeTitle', ${publishedCaseLawDecisions.metadata}->'noticeTitle',
+        'caseIdentifier', ${publishedCaseLawDecisions.metadata}->'caseIdentifier')`,
+    })
+    .from(publishedCaseLawDecisions)
+    .innerJoinLateral(
+      onDocket,
+      sql`(${onDocket.unlinked} OR ${onDocket.pendingReplay})`,
+    )
+    .where(inArray(publishedCaseLawDecisions.id, [...finalRulingIds]))
+    .limit(finalRulingIds.length);
+  return new Map(
+    subjects
+      .filter(({ facts }) => mayBeDecidingRuling(facts))
+      .map(({ id, unlinked, pendingReplay }) => [
+        id,
+        { unlinked, pendingReplay },
+      ]),
+  );
+};
+
+/** What the page's statements read of one decision. */
+type SubjectEvidence = {
+  /** The negative answer the jurisdiction permits, or null for none. */
+  empty: ReturnType<typeof emptyReviewAnswerOf>;
+  /** A review is held back until every version of its work is replayed. */
+  pendingReplay: boolean;
+  reviewedBy: DecisionReviewLink[];
+  reviews: DecisionReviewLink[];
+};
+
+/**
+ * The status the evidence supports. Every link is read before any answer: an
+ * empty one speaks only for a decision none of whose links sets a status.
+ */
+const reviewAnswerOf = ({
+  empty,
+  pendingReplay,
+  reviewedBy,
+  reviewedByTruncated,
+  hasUnlinkedRemedy,
+}: Omit<SubjectEvidence, "reviews"> & {
+  reviewedByTruncated: boolean;
+  hasUnlinkedRemedy: boolean;
+}) => {
+  const settled = decisionReviewStatus(reviewedBy);
+  // No appeal lies against a final ruling, so it has no appeal status to be
+  // unknown: an incomplete reading says only that remedies may be missing.
+  if (empty === "not_applicable" && settled === "none_found") {
+    const linkedReason =
+      reviewedByTruncated || pendingReplay
+        ? "remedies_partial"
+        : "last_instance_court";
+    return {
+      status: "not_applicable",
+      reason: hasUnlinkedRemedy ? "remedy_unlinked" : linkedReason,
+    } as const;
+  }
+  // The reviews shown do not settle the ruling while another is held back.
+  if (reviewedByTruncated || (pendingReplay && reviewedBy.length > 0)) {
+    return { status: "unknown" } as const;
+  }
+  if (settled !== "none_found") {
+    return { status: settled } as const;
+  }
+  // A review held back is no negative answer: the ruling is not read yet.
+  if (empty === null || pendingReplay) {
+    return {
+      status: "not_read",
+      reason: "reviews_not_extracted_check_court_register",
+    } as const;
+  }
+  switch (empty) {
+    case "none_found":
+      return { status: "none_found", reason: "no_link_in_corpus" } as const;
+    case "none_recorded":
+      return {
+        status: "none_recorded",
+        reason: "none_in_court_data_held",
+      } as const;
+    case "not_applicable":
+      return panic("A final ruling without a settling link was not answered");
+    default:
+      empty satisfies never;
+      return panic("Unhandled empty review answer");
+  }
+};
+
+/**
+ * Two statements per page, and a third where it holds final rulings; each
+ * subject uses indexed, independently capped edges.
+ */
 export const readDecisionReviewsWithin = async (
   options: ReadDecisionReviewsWithinOptions,
 ): Promise<Map<SafeId<"caseLawDecision">, DecisionReviews>> => {
@@ -470,17 +696,7 @@ export const readDecisionReviewsWithin = async (
   }
   const incoming = await readReviewRows(options, "incoming");
   const outgoing = await readReviewRows(options, "outgoing");
-  const bySubject = new Map<
-    SafeId<"caseLawDecision">,
-    {
-      /** The negative answer the jurisdiction permits, or null for none. */
-      empty: ReturnType<typeof emptyReviewAnswerOf>;
-      /** A review is held back until every version of its work is replayed. */
-      pendingReplay: boolean;
-      reviewedBy: DecisionReviewLink[];
-      reviews: DecisionReviewLink[];
-    }
-  >();
+  const bySubject = new Map<SafeId<"caseLawDecision">, SubjectEvidence>();
   for (const id of decisionIds) {
     bySubject.set(id, {
       empty: null,
@@ -489,6 +705,7 @@ export const readDecisionReviewsWithin = async (
       reviews: [],
     });
   }
+  let unclassified = 0;
   for (const [direction, rows] of [
     ["reviewedBy", incoming.rows],
     ["reviews", outgoing.rows],
@@ -497,6 +714,8 @@ export const readDecisionReviewsWithin = async (
       subjectId,
       link,
       reviewer,
+      reviewerCountry,
+      reviewerFacts,
       reviewerWork,
       visible,
       pendingReplay,
@@ -506,14 +725,30 @@ export const readDecisionReviewsWithin = async (
       const evidence =
         bySubject.get(subjectId) ?? panic("Unrequested review subject");
       evidence.empty ??= emptyReviewAnswerOf({ country, court });
-      if (!visible || reviewer === null || link === null) {
+      if (
+        !visible ||
+        reviewer === null ||
+        reviewerCountry === null ||
+        link === null
+      ) {
         continue;
       }
       if (pendingReplay) {
         evidence.pendingReplay ||= direction === "reviewedBy";
         continue;
       }
-      const edge = { ...link, ...reviewer };
+      const edge = {
+        ...link,
+        ...reviewer,
+        kind: reviewKindOf({
+          country: reviewerCountry,
+          reviewerMetadata: reviewerFacts,
+          reviewedCourt: link.reviewedCourt,
+        }),
+      };
+      if (edge.kind === "unclassified") {
+        unclassified += 1;
+      }
       // The query merged the proceeding's translations; the subject stands
       // for its own work in the language it was read in.
       if (reviewerWork !== null) {
@@ -526,61 +761,36 @@ export const readDecisionReviewsWithin = async (
       evidence[direction].push(edge);
     }
   }
+  if (unclassified > 0) {
+    // A remedy whose kind the Court's codes do not name; the planner logged
+    // its codes when it stored the link.
+    logger.warn("case_law.decision_reviews.unclassified_links", {
+      count: unclassified,
+    });
+  }
+  const unlinkedRemedies = await readUnlinkedRemedies(
+    options,
+    [...bySubject]
+      .filter(([, { empty }]) => empty === "not_applicable")
+      .map(([id]) => id),
+  );
   for (const [id, evidence] of bySubject) {
     const reviewedByTruncated = incoming.overflowed.has(id);
-    // The reviews shown do not settle the ruling while another is held back.
-    const isPartial =
-      reviewedByTruncated ||
-      (evidence.pendingReplay && evidence.reviewedBy.length > 0);
-    const status = isPartial
-      ? "unknown"
-      : decisionReviewStatus(evidence.reviewedBy);
-    const fields = {
+    const onDocket = unlinkedRemedies.get(id);
+    result.set(id, {
+      ...reviewAnswerOf({
+        ...evidence,
+        pendingReplay:
+          evidence.pendingReplay || onDocket?.pendingReplay === true,
+        reviewedByTruncated,
+        hasUnlinkedRemedy: onDocket?.unlinked === true,
+      }),
       basis: "available_corpus",
       reviewedBy: evidence.reviewedBy,
       reviews: evidence.reviews,
       reviewedByTruncated,
       reviewsTruncated: outgoing.overflowed.has(id),
-    } as const;
-    if (status !== "none_found") {
-      result.set(id, { status, ...fields });
-      continue;
-    }
-    // A review held back is no negative answer: the ruling is not read yet.
-    const empty = evidence.pendingReplay ? null : evidence.empty;
-    switch (empty) {
-      case null:
-        result.set(id, {
-          status: "not_read",
-          reason: "reviews_not_extracted_check_court_register",
-          ...fields,
-        });
-        break;
-      case "none_found":
-        result.set(id, {
-          status: "none_found",
-          reason: "no_link_in_corpus",
-          ...fields,
-        });
-        break;
-      case "none_recorded":
-        result.set(id, {
-          status: "none_recorded",
-          reason: "none_in_court_data_held",
-          ...fields,
-        });
-        break;
-      case "not_applicable":
-        result.set(id, {
-          status: "not_applicable",
-          reason: "last_instance_court",
-          ...fields,
-        });
-        break;
-      default:
-        empty satisfies never;
-        return panic("Unhandled empty review answer");
-    }
+    });
   }
   return result;
 };

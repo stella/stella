@@ -30,9 +30,45 @@ export const DECISION_REVIEW_EVIDENCE_STATUSES = [
   "conflict",
 ] as const;
 
+/**
+ * Why a remedy against a Court of Justice ruling is linked to no ruling. The
+ * Court's data names only the docket, and the docket:
+ * - `deciding_ruling_absent`: holds no ruling that decided the case.
+ * - `deciding_ruling_withheld`: holds it, and it is not published.
+ * - `deciding_ruling_unidentified`: holds an act that may be it, and whose
+ *   record does not say so.
+ * - `several_deciding_rulings`: holds more than one.
+ */
+export const REMEDY_UNLINKED_REASONS = [
+  "deciding_ruling_absent",
+  "deciding_ruling_withheld",
+  "deciding_ruling_unidentified",
+  "several_deciding_rulings",
+] as const;
+export type RemedyUnlinkedReason = (typeof REMEDY_UNLINKED_REASONS)[number];
+
+/**
+ * What a review link is, derived when it is read from the reviewing act's
+ * own record, never stored:
+ * - `appeal`: an appeal, and every link outside the EU.
+ * - `review`: a Court of Justice review (`RX`) of a General Court ruling.
+ * - `revision`, `rectification`: a remedy against a Court of Justice ruling.
+ *   Neither sets the ruling's appeal status.
+ * - `unclassified`: a remedy whose kind the Court's codes do not name. It is
+ *   shown without appeal wording.
+ */
+export const DECISION_REVIEW_KINDS = [
+  "appeal",
+  "review",
+  "revision",
+  "rectification",
+  "unclassified",
+] as const;
+
 const boundedText = (max: number) => v.pipe(v.string(), v.maxLength(max));
 
 export const decisionReviewLinkSchema = v.strictObject({
+  kind: v.picklist(DECISION_REVIEW_KINDS),
   reviewingDecisionId: boundedText(36),
   reviewingCaseNumber: boundedText(1024),
   reviewingCourt: boundedText(2048),
@@ -94,10 +130,18 @@ export const DECISION_REVIEW_BRANCHES = {
     ...reviewEvidence,
   }),
   // A court of last instance: nothing is said about appeals against it, and
-  // `reviews` still names the rulings it reviewed.
+  // `reviews` still names the rulings it reviewed. The other reasons are of the
+  // same court, where `reviewedBy` is not every remedy: `remedy_unlinked`, the
+  // corpus holds a remedy on the ruling's docket that is linked to no ruling;
+  // `remedies_partial`, the list was cut or a remedy waits to be read. No
+  // appeal status, not even an unknown one, is ever said of a final ruling.
   not_applicable: v.strictObject({
     status: v.literal("not_applicable"),
-    reason: v.literal("last_instance_court"),
+    reason: v.picklist([
+      "last_instance_court",
+      "remedies_partial",
+      "remedy_unlinked",
+    ]),
     ...reviewEvidence,
   }),
   upheld: reviewedStatus,
@@ -116,6 +160,7 @@ export const decisionReviewsSchema = keyedVariant(
 );
 
 export type DecisionReviewLink = v.InferOutput<typeof decisionReviewLinkSchema>;
+export type DecisionReviewKind = DecisionReviewLink["kind"];
 export type DecisionReviews = v.InferOutput<typeof decisionReviewsSchema>;
 
 /** Empty corpus evidence never asserts that no remedy was filed. */

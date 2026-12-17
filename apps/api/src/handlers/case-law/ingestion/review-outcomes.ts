@@ -2,7 +2,7 @@
  * The version of the appeal review stream. `scripts/check-parser-versions.ts`
  * requires it to rise whenever the review producer's closure changes.
  */
-export const CASE_LAW_REVIEW_EXTRACTION_VERSION = 5;
+export const CASE_LAW_REVIEW_EXTRACTION_VERSION = 6;
 
 /**
  * The version each jurisdiction's rows are stamped with: the stream version
@@ -14,5 +14,5 @@ export const REVIEW_EXTRACTION_VERSIONS: Readonly<
   Record<"CZE" | "EU", number>
 > = {
   CZE: 4,
-  EU: 5,
+  EU: 6,
 };

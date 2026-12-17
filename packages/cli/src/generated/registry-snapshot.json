@@ -1512,7 +1512,9 @@
                 "no_link_in_corpus",
                 "none_in_court_data_held",
                 "reviews_not_extracted_check_court_register",
-                "last_instance_court"
+                "last_instance_court",
+                "remedies_partial",
+                "remedy_unlinked"
               ],
               "type": "string"
             },
@@ -4528,7 +4530,9 @@
                     "no_link_in_corpus",
                     "none_in_court_data_held",
                     "reviews_not_extracted_check_court_register",
-                    "last_instance_court"
+                    "last_instance_court",
+                    "remedies_partial",
+                    "remedy_unlinked"
                   ],
                   "type": "string"
                 },
@@ -4801,7 +4805,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "description": "Narrow by court, ECLI or full published reference.",
           "type": "string"
         },
         "missing": {
@@ -5009,7 +5013,9 @@
                     "no_link_in_corpus",
                     "none_in_court_data_held",
                     "reviews_not_extracted_check_court_register",
-                    "last_instance_court"
+                    "last_instance_court",
+                    "remedies_partial",
+                    "remedy_unlinked"
                   ],
                   "type": "string"
                 },
@@ -5282,7 +5288,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "description": "Narrow by court, ECLI or full published reference.",
           "type": "string"
         },
         "missing": {

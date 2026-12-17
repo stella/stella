@@ -13,6 +13,7 @@ import {
   readsDecisionReviews,
   type ReviewExtractionCountry,
 } from "@/api/lib/case-law/review-coverage";
+import { logger } from "@/api/lib/observability/logger";
 
 /** Null preserves existing edges when an observation supplies no new evidence. */
 type PlanDecisionReviewsOptions = {
@@ -67,9 +68,25 @@ const planCzechReviews = ({
   });
 };
 
+/**
+ * An act whose CELEX number names no case supplies no evidence: its stored
+ * links are kept as they are, and the refusal is logged with its reason.
+ */
+const planEuropeanReviews = ({ metadata }: PlanDecisionReviewsOptions) => {
+  const planned = planEuReviews({ metadata });
+  if (planned === null || Array.isArray(planned)) {
+    return planned;
+  }
+  logger.warn("case_law.eu_review.celex_refused", {
+    celex: String(metadata["celex"]),
+    reason: planned.reason,
+  });
+  return null;
+};
+
 const extractors = {
   CZE: { plan: planCzechReviews, version: REVIEW_EXTRACTION_VERSIONS.CZE },
-  EU: { plan: planEuReviews, version: REVIEW_EXTRACTION_VERSIONS.EU },
+  EU: { plan: planEuropeanReviews, version: REVIEW_EXTRACTION_VERSIONS.EU },
 } as const satisfies Record<ReviewExtractionCountry, unknown>;
 
 /** The version a row read by this jurisdiction's extractor is stamped with. */

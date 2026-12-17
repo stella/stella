@@ -7,7 +7,6 @@ import {
   decisionReviewsSchema,
   noDecisionReviewFound,
 } from "@stll/api-contract/case-law-reviews";
-import { misKeyedBranches } from "@stll/api-contract/keyed-variant";
 
 import { projectionPayload } from "../projection-totality";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
@@ -19,6 +18,7 @@ test.each([
   "$outcome review evidence preserves public handles and qualifies missing links",
   ({ outcome, status }) => {
     const link = {
+      kind: "appeal" as const,
       reviewingDecisionId: "019dd78d-2e0c-7000-955a-63d713b246ba",
       reviewingCaseNumber: "7 As 32/2025-30",
       reviewingCourt: "Nejvyšší správní soud",
@@ -53,6 +53,7 @@ test.each([
 
 test("every status the contract knows passes through the chat projection unchanged", () => {
   const link = {
+    kind: "appeal" as const,
     reviewingDecisionId: "019dd78d-2e0c-7000-955a-63d713b246ba",
     reviewingCaseNumber: "C-611/22 P",
     reviewingCourt: "Court of Justice",
@@ -71,25 +72,35 @@ test("every status the contract knows passes through the chat projection unchang
         : [entries.status.literal],
     ),
   );
-  expect(misKeyedBranches("status", DECISION_REVIEW_BRANCHES)).toEqual([]);
   expect(Object.keys(DECISION_REVIEW_BRANCHES).toSorted()).toEqual(
     [...statuses].toSorted(),
   );
-  for (const [status, branch] of Object.entries(DECISION_REVIEW_BRANCHES)) {
-    const value = v.parse(decisionReviewsSchema, {
-      status,
-      ...("reason" in branch.entries
-        ? { reason: branch.entries.reason.literal }
-        : {}),
-      basis: "available_corpus",
-      reviewedBy: [link],
-      reviews: [link],
-      reviewedByTruncated: false,
-      reviewsTruncated: false,
-    });
-    expect(projectionPayload(DECISION_REVIEWS_PROJECTION, value)).toEqual(
-      value,
+  const reasonsOf = (
+    branch: (typeof DECISION_REVIEW_BRANCHES)[keyof typeof DECISION_REVIEW_BRANCHES],
+  ) => {
+    if (!("reason" in branch.entries)) {
+      return [{}];
+    }
+    const { reason } = branch.entries;
+    return ("options" in reason ? reason.options : [reason.literal]).map(
+      (stated) => ({ reason: stated }),
     );
+  };
+  for (const [status, branch] of Object.entries(DECISION_REVIEW_BRANCHES)) {
+    for (const reason of reasonsOf(branch)) {
+      const value = v.parse(decisionReviewsSchema, {
+        status,
+        ...reason,
+        basis: "available_corpus",
+        reviewedBy: [link],
+        reviews: [link],
+        reviewedByTruncated: false,
+        reviewsTruncated: false,
+      });
+      expect(projectionPayload(DECISION_REVIEWS_PROJECTION, value)).toEqual(
+        value,
+      );
+    }
   }
 });
 

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -26,8 +27,8 @@ import type { TranslationKey } from "@/i18n/types";
 import { formatDecisionDate } from "@/lib/decision-date";
 
 // A decision that no other decision reviews shows no status: the row exists
-// only for the reviews it lists, or for an EU ruling's recorded silence. A
-// court no appeal lies against shows no incoming line at all.
+// only for the reviews it lists, or for what an EU ruling's answer says of
+// itself (`answerNoteOf`).
 type ShownStatus = Exclude<
   DecisionReviews["status"],
   "none_found" | "not_read" | "none_recorded" | "not_applicable"
@@ -66,14 +67,119 @@ const STATUS_TONE = {
   ReviewStatusTone
 >;
 
+/** What a revision decided, by the outcome the link records. */
+const REVISION_RESULT = {
+  upheld: "refused",
+  overturned: "granted",
+  partly: "granted",
+  set_aside_in_whole_or_part: "granted",
+  pending: "sought",
+  unknown: "sought",
+} as const satisfies Record<
+  DecisionReviewLink["outcome"],
+  "granted" | "refused" | "sought"
+>;
+
+/**
+ * Remedy wording, seen from the ruling (`reviewedBy`) and from the remedy
+ * (`reviews`). A remedy never reads as an appeal.
+ */
+const REMEDY_LABEL = {
+  reviewedBy: {
+    rectification: "caseLaw.viewer.appealReviews.remedyRectifiedBy",
+    unclassified: "caseLaw.viewer.appealReviews.remedyUnclassified",
+    revision: {
+      granted: "caseLaw.viewer.appealReviews.remedyRevisedBy",
+      refused: "caseLaw.viewer.appealReviews.remedyRevisionRefused",
+      sought: "caseLaw.viewer.appealReviews.remedyRevisionSought",
+    },
+  },
+  reviews: {
+    rectification: "caseLaw.viewer.appealReviews.remedyRectifies",
+    unclassified: "caseLaw.viewer.appealReviews.remedyConcerns",
+    revision: {
+      granted: "caseLaw.viewer.appealReviews.remedyRevises",
+      refused: "caseLaw.viewer.appealReviews.remedyRefusesRevision",
+      sought: "caseLaw.viewer.appealReviews.remedySeeksRevision",
+    },
+  },
+} as const satisfies Record<
+  "reviewedBy" | "reviews",
+  {
+    rectification: TranslationKey;
+    unclassified: TranslationKey;
+    revision: Record<"granted" | "refused" | "sought", TranslationKey>;
+  }
+>;
+
+/** The remedy wording of a link, or null for an appeal or review. */
+const remedyLabelOf = (
+  review: DecisionReviewLink,
+  direction: keyof typeof REMEDY_LABEL,
+): TranslationKey | null => {
+  const labels = REMEDY_LABEL[direction];
+  switch (review.kind) {
+    case "appeal":
+    case "review":
+      return null;
+    case "rectification":
+      return labels.rectification;
+    case "unclassified":
+      return labels.unclassified;
+    case "revision":
+      return labels.revision[REVISION_RESULT[review.outcome]];
+    default:
+      review.kind satisfies never;
+      return panic("Unhandled review kind");
+  }
+};
+
+/** A section holding only remedies is titled without appeal wording. */
+const sectionTitleOf = (reviews: DecisionReviews): TranslationKey =>
+  [...reviews.reviewedBy, ...reviews.reviews].every(
+    (review) => remedyLabelOf(review, "reviews") !== null,
+  ) && reviews.status !== "none_recorded"
+    ? "caseLaw.viewer.appealReviews.remediesTitle"
+    : "caseLaw.viewer.appealReviews.title";
+
+/**
+ * What a ruling no appeal lies against says of itself beside the remedies it
+ * lists: nothing about appeals, and that a remedy on its docket may be
+ * against it. A list that was cut says so below the list.
+ */
+const finalRulingNoteOf = (
+  reason: Extract<DecisionReviews, { status: "not_applicable" }>["reason"],
+): TranslationKey | null => {
+  switch (reason) {
+    case "last_instance_court":
+    case "remedies_partial":
+      return null;
+    case "remedy_unlinked":
+      return "caseLaw.viewer.appealReviews.remedyUnlinked";
+    default:
+      reason satisfies never;
+      return panic("Unhandled reason of a final ruling");
+  }
+};
+
+/** The line the answer itself adds, whatever links it lists, or null. */
+const answerNoteOf = (reviews: DecisionReviews): TranslationKey | null => {
+  if (reviews.status === "none_recorded") {
+    return "caseLaw.viewer.appealReviews.noneRecorded";
+  }
+  return reviews.status === "not_applicable"
+    ? finalRulingNoteOf(reviews.reason)
+    : null;
+};
+
 /**
  * Whether the row has something to say: a decision reviewed by, or itself
- * reviewing, another decision, or an EU ruling with no appeal recorded.
+ * reviewing, another decision, or an EU ruling whose answer adds a line.
  */
 const hasAppealReviews = (reviews: DecisionReviews): boolean =>
   reviews.reviewedBy.length > 0 ||
   reviews.reviews.length > 0 ||
-  reviews.status === "none_recorded";
+  answerNoteOf(reviews) !== null;
 
 /** The status chip each status shows, total over the contract's statuses. */
 const SHOWN_STATUS = {
@@ -92,6 +198,29 @@ const SHOWN_STATUS = {
 const shownStatus = (status: DecisionReviews["status"]): ShownStatus | null =>
   SHOWN_STATUS[status];
 
+/** The remedy wording printed before the linked decision, if any. */
+const RemedyLabel = ({ label }: { label: TranslationKey | null }) => {
+  const t = useTranslations();
+  return label === null ? null : (
+    <span className="text-muted-foreground text-xs">{t(label)}</span>
+  );
+};
+
+/** An appeal's or review's outcome; a remedy says its result in words. */
+const OutcomeBadge = ({ review }: { review: DecisionReviewLink }) => {
+  const t = useTranslations();
+  if (remedyLabelOf(review, "reviews") !== null) {
+    return null;
+  }
+  const outcome =
+    review.evidenceStatus === "conflict" ? "unknown" : review.outcome;
+  return (
+    <ReviewStatusBadge tone={STATUS_TONE[outcome]}>
+      {t(STATUS_LABEL[outcome])}
+    </ReviewStatusBadge>
+  );
+};
+
 type DecisionAppealReviewsProps = {
   reviews: DecisionReviews;
   country: string;
@@ -99,8 +228,8 @@ type DecisionAppealReviewsProps = {
 
 /**
  * Procedural review evidence, distinct from the authority citator. It shows
- * the reviews found, and for an EU ruling with none the recorded silence;
- * otherwise a decision with none has no row at all.
+ * the reviews found and the line an EU ruling's answer adds; a decision with
+ * neither has no row at all.
  */
 export const DecisionAppealReviews = ({
   reviews,
@@ -131,25 +260,23 @@ export const DecisionAppealReviews = ({
     return null;
   }
   const status = shownStatus(reviews.status);
+  const note = answerNoteOf(reviews);
+  const title = t(sectionTitleOf(reviews));
   return (
     <section
-      aria-label={t("caseLaw.viewer.appealReviews.title")}
+      aria-label={title}
       className={DECISION_REVIEWS_CLASS_NAMES.section}
     >
       <div className={DECISION_REVIEWS_CLASS_NAMES.headingRow}>
-        <h2 className={DECISION_REVIEWS_CLASS_NAMES.heading}>
-          {t("caseLaw.viewer.appealReviews.title")}
-        </h2>
+        <h2 className={DECISION_REVIEWS_CLASS_NAMES.heading}>{title}</h2>
         {status !== null && (
           <ReviewStatusBadge tone={STATUS_TONE[status]}>
             {t(STATUS_LABEL[status])}
           </ReviewStatusBadge>
         )}
       </div>
-      {reviews.status === "none_recorded" && (
-        <p className="text-muted-foreground text-xs">
-          {t("caseLaw.viewer.appealReviews.noneRecorded")}
-        </p>
+      {note !== null && (
+        <p className="text-muted-foreground text-xs">{t(note)}</p>
       )}
       {hasConflict && (
         <p className="text-warning-foreground text-xs">
@@ -167,6 +294,7 @@ export const DecisionAppealReviews = ({
                 key={`${review.reviewingDecisionId}:${review.reviewedCourt}:${review.reviewedCaseNumber}:${review.reviewedDecisionDate ?? "unknown"}`}
                 className="flex flex-wrap items-center gap-2"
               >
+                <RemedyLabel label={remedyLabelOf(review, "reviewedBy")} />
                 <a
                   href={sanitizeHref(
                     link({
@@ -179,23 +307,7 @@ export const DecisionAppealReviews = ({
                 >
                   <BidiText>{review.reviewingCaseNumber}</BidiText>
                 </a>
-                <ReviewStatusBadge
-                  tone={
-                    STATUS_TONE[
-                      review.evidenceStatus === "conflict"
-                        ? "unknown"
-                        : review.outcome
-                    ]
-                  }
-                >
-                  {t(
-                    STATUS_LABEL[
-                      review.evidenceStatus === "conflict"
-                        ? "unknown"
-                        : review.outcome
-                    ],
-                  )}
-                </ReviewStatusBadge>
+                <OutcomeBadge review={review} />
                 <span className="text-muted-foreground text-xs">
                   {t(SOURCE_LABEL[review.source])}
                 </span>
@@ -215,6 +327,7 @@ export const DecisionAppealReviews = ({
                 key={`${review.reviewedCourt}:${review.reviewedCaseNumber}:${review.reviewedDecisionDate ?? "unknown"}`}
                 className="flex flex-wrap items-center gap-2"
               >
+                <RemedyLabel label={remedyLabelOf(review, "reviews")} />
                 {review.reviewedDecisionId === null ? (
                   <span className="inline-flex flex-wrap items-baseline gap-2">
                     <BidiText>{review.reviewedCourt}</BidiText>
@@ -242,23 +355,7 @@ export const DecisionAppealReviews = ({
                     <BidiText>{review.reviewedCaseNumber}</BidiText>
                   </a>
                 )}
-                <ReviewStatusBadge
-                  tone={
-                    STATUS_TONE[
-                      review.evidenceStatus === "conflict"
-                        ? "unknown"
-                        : review.outcome
-                    ]
-                  }
-                >
-                  {t(
-                    STATUS_LABEL[
-                      review.evidenceStatus === "conflict"
-                        ? "unknown"
-                        : review.outcome
-                    ],
-                  )}
-                </ReviewStatusBadge>
+                <OutcomeBadge review={review} />
                 <span className="text-muted-foreground text-xs">
                   {t(SOURCE_LABEL[review.source])}
                 </span>
@@ -293,7 +390,7 @@ export const DecisionAppealReviewsHeaderButton = ({
   ) {
     return null;
   }
-  const title = t("caseLaw.viewer.appealReviews.title");
+  const title = t(sectionTitleOf(reviews));
   const shown = shownStatus(reviews.status);
   const status =
     shown === null
