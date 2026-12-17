@@ -25,8 +25,8 @@ import type {
 import {
   isOpenProposalStatus,
   isReviewableProposalStatus,
-  proposalBarActions,
   PROPOSAL_STATUS_LABEL_KEY,
+  proposalBarActions,
 } from "./skill-history.logic";
 
 type ProposalMenuProps = {
@@ -205,12 +205,21 @@ export const ProposalActionBar = ({
   const [summary, setSummary] = useState(proposal.summary);
   const isOpen = isOpenProposalStatus(status);
   const lawChange = lawSignalId !== null;
-  const actions = proposalBarActions({status,isAuthor,canManage:canReview,isStale:!baseIsCurrent});
+  const actions = proposalBarActions({
+    status,
+    isAuthor,
+    canManage: canReview,
+    isStale: !baseIsCurrent,
+  });
   const blocked = lawChange && !baseIsCurrent;
   const scheduleDate =
-    canSchedule && actions.accept ? formatValidityDate(publishAt, format) : null;
+    canSchedule && actions.accept
+      ? formatValidityDate(publishAt, format)
+      : null;
   const applyingReason = t("docxReview.applyingReviewDecision");
-  const immediateLabel = lawChange ? t("skillHistory.publishNow") : t("common.accept");
+  const immediateLabel = lawChange
+    ? t("skillHistory.publishNow")
+    : t("common.accept");
 
   return (
     <div className="bg-muted/40 flex flex-wrap items-center gap-2 border-b px-3 py-2">

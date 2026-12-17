@@ -157,21 +157,31 @@ const reviewSkillProposal = createSafeRootHandler(
             spends: "update",
           })
         ) {
-          return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
+          return Result.err(
+            new HandlerError({ status: 403, message: "Forbidden" }),
+          );
         }
 
         const acquisition = await withAggregateRowQuery({
           aggregate: "agentSkillProposal",
-          id: {id: params.proposalId, skillId: params.skillId, organizationId: session.activeOrganizationId},
-          tx, mode:"update", select: (lockTx) => lockTx.select().from(agentSkillProposals),
+          id: {
+            id: params.proposalId,
+            skillId: params.skillId,
+            organizationId: session.activeOrganizationId,
+          },
+          tx,
+          mode: "update",
+          select: (lockTx) => lockTx.select().from(agentSkillProposals),
         });
         const proposal = acquisition.rows.at(0);
         if (!proposal) {
-          return Result.err(new HandlerError({
-            status: 404,
-            code: SKILL_PROPOSAL_NOT_FOUND_CODE,
-            message: "Proposal not found",
-          }));
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+              message: "Proposal not found",
+            }),
+          );
         }
         const reviewable = requireReviewableStatus(proposal.status);
         if (Result.isError(reviewable)) {
@@ -179,11 +189,14 @@ const reviewSkillProposal = createSafeRootHandler(
         }
 
         if (body.decision !== "rejected" && proposal.authorId === user.id) {
-          return Result.err(new HandlerError({
-            status: 403,
-            code: SKILL_PROPOSAL_SELF_REVIEW_CODE,
-            message: "You wrote this proposal, so another person who manages the skill must accept it. If you are its only manager, edit the skill directly or delete the proposal.",
-          }));
+          return Result.err(
+            new HandlerError({
+              status: 403,
+              code: SKILL_PROPOSAL_SELF_REVIEW_CODE,
+              message:
+                "You wrote this proposal, so another person who manages the skill must accept it. If you are its only manager, edit the skill directly or delete the proposal.",
+            }),
+          );
         }
         const decidedAt = new Date();
 
@@ -195,16 +208,17 @@ const reviewSkillProposal = createSafeRootHandler(
         const invalidDate =
           body.decision === "scheduled" &&
           publicationTiming(proposal, decidedAt) !== "future";
-        if (
-          body.decision !== "rejected" &&
-          (staleBase || invalidDate)
-        ) {
-          return Result.err(new HandlerError({
-            status: 409,
-            code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
-            message:
-              proposal.lawSignalId === null ? "Update the proposal to the current version and review its changes before accepting." : "The proposal cannot be published with this base revision or schedule.",
-          }));
+        if (body.decision !== "rejected" && (staleBase || invalidDate)) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+              message:
+                proposal.lawSignalId === null
+                  ? "Update the proposal to the current version and review its changes before accepting."
+                  : "The proposal cannot be published with this base revision or schedule.",
+            }),
+          );
         }
         if (body.decision !== "accepted") {
           await tx
@@ -232,24 +246,28 @@ const reviewSkillProposal = createSafeRootHandler(
         }
 
         if (prepared?.body !== proposal.body) {
-          return Result.err(new HandlerError({
-            status: 409,
-            code: API_VERSION_CONFLICT_ERROR_CODE,
-            message:
-              "The proposal changed during review. Read it again before accepting.",
-          }));
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: API_VERSION_CONFLICT_ERROR_CODE,
+              message:
+                "The proposal changed during review. Read it again before accepting.",
+            }),
+          );
         }
 
-        return Result.ok(await publishSkillProposal(tx, {
-          organizationId: session.activeOrganizationId,
-          skillId: params.skillId,
-          reviewerId: user.id,
-          previousBody: skill.body,
-          proposal,
-          decidedAt,
-          prepared,
-          recordAuditEvent,
-        }));
+        return Result.ok(
+          await publishSkillProposal(tx, {
+            organizationId: session.activeOrganizationId,
+            skillId: params.skillId,
+            reviewerId: user.id,
+            previousBody: skill.body,
+            proposal,
+            decidedAt,
+            prepared,
+            recordAuditEvent,
+          }),
+        );
       }),
     );
 

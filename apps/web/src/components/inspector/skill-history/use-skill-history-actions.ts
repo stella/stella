@@ -17,7 +17,10 @@ import { toSafeId } from "@/lib/safe-id";
 
 import { createSerializedSaver } from "./serialized-save";
 import { proposalReviewRefusalNotice } from "./skill-history.logic";
-import type { SkillProposalDecision, SkillProposalStatus } from "./skill-history.logic";
+import type {
+  SkillProposalDecision,
+  SkillProposalStatus,
+} from "./skill-history.logic";
 import { useSkillWrites } from "./use-skill-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the

@@ -3700,7 +3700,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-base-update"],
-    "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move an open change proposal for an agent skill onto the skill's newest revision. The proposed body is untouched; its diff is then taken against the current skill, so an edit made to the skill after the proposal was written that the proposal would undo shows as a deletion. A proposal branched from an older revision cannot be accepted until this is done. Only the author or someone who may edit the skill can, and only until the proposal is decided. Already current is a no-op.",
+    "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move an open change proposal for an agent skill onto the skill's newest revision. Law change proposals stay on their original revision. The proposed body is untouched; its diff is then taken against the current skill, so an edit made to the skill after the proposal was written that the proposal would undo shows as a deletion. A proposal branched from an older revision cannot be accepted until this is done. Only the author or someone who may edit the skill can, and only until the proposal is decided. Already current is a no-op.",
     "name": "capability:skills.proposals.base.update",
     "title": "skills.proposals.base.update"
   },
@@ -3742,7 +3742,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-review"],
-    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself.",
+    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself. Authors cannot approve their own proposals. For an outdated ordinary proposal, call skills.proposals.base.update and review the new diff before accepting.",
     "name": "capability:skills.proposals.review",
     "title": "skills.proposals.review"
   },
