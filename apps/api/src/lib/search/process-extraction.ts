@@ -558,6 +558,7 @@ type NativeRead = {
 };
 
 export const readNativeExtraction = async ({
+  assignedRead,
   fileField,
   lifecycleSignal,
   run,
@@ -566,6 +567,7 @@ export const readNativeExtraction = async ({
   extractMailboxText = readTenantMailboxText,
   codePage,
 }: NativeRead & {
+  assignedRead?: S3SigningScope["assignedRead"];
   readSource?: typeof readTenantStoredFile;
   extractText?: typeof extractFileTextResult;
   extractMailboxText?: typeof readTenantMailboxText;
@@ -580,6 +582,7 @@ export const readNativeExtraction = async ({
   });
   // Every read of the run's file is confined to the run's own workspace.
   const scope = {
+    ...(assignedRead ? { assignedRead } : {}),
     organizationId: run.organizationId,
     workspaceId: run.workspaceId,
   };

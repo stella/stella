@@ -66,12 +66,20 @@ describe("document-processing worker environment", () => {
 
   test("leased claims require an explicit runtime login", () => {
     const leased = { ...baseEnv, DOCUMENT_PROCESSING_CLAIM_MODE: "leased" };
+    const login = { ...leased, DATABASE_RUNTIME_LOGIN: "fixture" };
+    expect(validateWorkerEnv(login).exitCode).not.toBe(0);
+    expect(
+      validateWorkerEnv({
+        ...login,
+        S3_CREDENTIALS_PROVIDER: "none",
+        S3_SCOPED_SIGNING_ROLE_ARN: "fixture",
+      }).exitCode,
+    ).not.toBe(0);
     const missing = validateWorkerEnv(leased);
     expect(missing.exitCode).not.toBe(0);
     expect(missing.stderr.toString()).toContain("DATABASE_RUNTIME_LOGIN");
     expect(
-      validateWorkerEnv({ ...leased, DATABASE_RUNTIME_LOGIN: "fixture" })
-        .exitCode,
+      validateWorkerEnv({ ...login, S3_CREDENTIALS_PROVIDER: "none" }).exitCode,
     ).toBe(0);
     expect(
       validateWorkerEnv({ ...leased, DOCUMENT_PROCESSING_CLAIM_MODE: "other" })

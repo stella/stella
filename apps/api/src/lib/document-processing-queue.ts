@@ -126,6 +126,7 @@ import {
   stageAssignedReading,
   takeAssignedReading,
 } from "@/api/lib/document-understanding/assigned-reading";
+import { loadAssignedSource } from "@/api/lib/document-understanding/assigned-source";
 import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
@@ -1259,7 +1260,11 @@ const runNativeExtractionAttempt = async ({
   run,
   source,
 }: {
-  assignment: Awaited<ReturnType<typeof lockLeasedDispatchSource>>;
+  assignment:
+    | (NonNullable<Awaited<ReturnType<typeof lockLeasedDispatchSource>>> & {
+        read: Awaited<ReturnType<typeof loadAssignedSource>>;
+      })
+    | undefined;
   attemptSignal: AbortSignal;
   claimToken: string;
   database: typeof rootDb;
@@ -1276,6 +1281,7 @@ const runNativeExtractionAttempt = async ({
       fileField: source.content,
       lifecycleSignal: attemptSignal,
       run,
+      assignedRead: assignment.read,
       codePage: async () => await Promise.resolve(assignment.zipPage),
     });
     await stageAssignedReading({
@@ -1537,7 +1543,16 @@ export const processDocumentProcessingRun = async (
       now: new Date(),
       kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
     });
-    return claimed ? { run: claimed, assignment, reading: undefined } : null;
+    if (!claimed) {
+      return null;
+    }
+    const prepared = assignment
+      ? {
+          ...assignment,
+          read: await loadAssignedSource(tx, claimed, assignment.generation),
+        }
+      : undefined;
+    return { run: claimed, assignment: prepared, reading: undefined };
   });
   if (!dispatch) {
     return;
@@ -1635,6 +1650,7 @@ export const processDocumentProcessingRun = async (
           ? Result.ok(reading.result)
           : await (dependencies.recognizePdfText ?? recognizePdfTextLocally)({
               scope: {
+                ...(assignment ? { assignedRead: assignment.read } : {}),
                 organizationId: run.organizationId,
                 workspaceId: run.workspaceId,
               },
