@@ -27,7 +27,10 @@ import {
   decryptSharepointSecret,
   encryptSharepointSecret,
 } from "@/api/lib/auth/microsoft365/crypto";
-import { ensureSharepointAccessToken } from "@/api/lib/auth/microsoft365/graph-token";
+import {
+  ensureSharepointAccessToken,
+  isReconnectRequired,
+} from "@/api/lib/auth/microsoft365/graph-token";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -1187,6 +1190,7 @@ test.each([
     expect(Result.isError(result)).toBe(true);
     if (Result.isError(result)) {
       expect(result.error).toMatchObject(refusal);
+      expect(isReconnectRequired(result.error)).toBe(refusal.status === 409);
     }
   },
 );
@@ -1214,5 +1218,9 @@ test("a request whose grant keeps changing asks Microsoft at most twice and is t
     code: "conflict",
     retryable: true,
   });
+  // The connection works on the next try, so no caller may ask to reconnect.
+  expect(Result.isError(result) && isReconnectRequired(result.error)).toBe(
+    false,
+  );
   expect((await storedConnection(connection.id))?.status).toBe("connected");
 });

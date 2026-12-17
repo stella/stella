@@ -111,6 +111,15 @@ const reconnectRequiredError = (): HandlerError<409> =>
   });
 
 /**
+ * Whether a refused token asks the member to reconnect. Read from the code:
+ * a connection that changed while the request ran is a 409 too, and works on
+ * the next try.
+ */
+export const isReconnectRequired = (error: unknown) =>
+  HandlerError.is(error) &&
+  error.code === SHAREPOINT_REFUSAL_CODE.reconnectRequired;
+
+/**
  * Flags the connection for reconnect, but only while it still holds the
  * access token the failing call used: a reconnect or refresh that replaced
  * the tokens in the meantime must not be undone by a late failure of the old
@@ -574,6 +583,7 @@ export const acquireSharepointAccessToken = async (
   await Result.gen(async function* () {
     let connection = options.connection;
     for (let pass = 1; ; pass += 1) {
+      // db-await-in-loop: at most MAX_TOKEN_PASSES passes, each on the row the last one left.
       const outcome = yield* Result.await(
         acquireFromSnapshot({ ...options, connection }, collaborators),
       );
@@ -586,6 +596,7 @@ export const acquireSharepointAccessToken = async (
           outcome satisfies never;
           return panic("Unknown SharePoint token pass");
       }
+      // db-await-in-loop: at most MAX_TOKEN_PASSES passes, each on the row the last one left.
       const current = yield* Result.await(
         readCurrentConnection({ connection, safeDb: options.safeDb }),
       );
