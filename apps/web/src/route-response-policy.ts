@@ -203,6 +203,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/settings/organization/general": "private-no-store",
   "/admin/tools": "private-no-store",
   "/settings/organization/tools": "private-no-store",
+  "/admin/connections": "private-no-store",
   "/settings/organization/connections": "private-no-store",
   "/admin/ai": "private-no-store",
   "/settings/organization/ai": "private-no-store",

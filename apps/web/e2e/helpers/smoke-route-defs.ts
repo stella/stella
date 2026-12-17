@@ -111,6 +111,12 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
       to: "/settings/organization/tools",
     },
   }),
+  staticRoute("/admin/connections", {
+    expectation: {
+      kind: "redirectsTo",
+      to: "/settings/organization/connections",
+    },
+  }),
   staticRoute("/admin/sso", {
     expectation: { kind: "redirectsTo", to: "/settings/organization/sso" },
   }),
