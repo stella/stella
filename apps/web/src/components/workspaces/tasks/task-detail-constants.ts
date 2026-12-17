@@ -86,5 +86,5 @@ export const PRIORITY_COLORS = {
   low: "text-foreground-muted dark:text-foreground",
 } as const satisfies Record<TaskPriority, string>;
 
-export const WORK_TYPES = ["task", "deadline"] as const;
-export type WorkType = (typeof WORK_TYPES)[number];
+export { WORK_OBLIGATION_TYPES as WORK_TYPES } from "@stll/api-contract/workflow-status";
+export type { WorkObligationType as WorkType } from "@stll/api-contract/workflow-status";
