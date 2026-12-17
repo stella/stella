@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.7.2
+
+### Patch Changes
+
+- [#11458](https://github.com/stella/stella/pull/11458) [`2ac137a`](https://github.com/stella/stella/commit/2ac137a33d7ec3268941ce3c48ce9d02cda0d9bc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The CLI reference explains how to pass `updatedAt` from the last read as `expectedUpdatedAt` when editing a skill, its files or a proposal. If the version has changed, reload the latest copy and reconcile your edits.
+
 ## 9.7.1
 
 ### Patch Changes
