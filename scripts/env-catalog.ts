@@ -1638,6 +1638,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "FAKE_SKILL_PATH",
   // The pause between a paced fake Codex scenario's outputs.
   "FAKE_CODEX_PACE_MS",
+  // The profile acknowledged by the fixture app server.
+  "FAKE_CODEX_PROFILE",
   // The run folder and an unreadable folder the fake ACP agent names in the
   // paths of its tool calls and permission requests.
   "FAKE_ACP_WORKSPACE",

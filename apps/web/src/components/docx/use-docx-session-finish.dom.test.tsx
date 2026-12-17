@@ -120,3 +120,55 @@ test("a failed release is reported once, as the failure the server answered", as
   expect(captureError).toHaveBeenCalledTimes(1);
   expect(captureError.mock.calls[0]?.[0]).toBe(releaseFailure);
 });
+
+// A co-editing room publishes its version, and pushes it to SharePoint,
+// itself; the edit session's finalize, which pushes the versions it saves,
+// must not run beside it.
+test("a co-editing publish saves through the room only, so its version is pushed once", async () => {
+  const publishCollaborationVersion = mock(async () => true);
+  const finalize = mock(async () => true);
+  const saveCheckpoint = mock(async () => ({ type: "saved" }) as const);
+  const { result } = renderHook(
+    () =>
+      useDocxSessionFinish({
+        clearQueuedChangeCheckpoint: () => {},
+        collaboration: {
+          cancelCollaboration: () => {},
+          collaborationSession: null,
+          collaborationState: {
+            status: "unavailable",
+            room: null,
+            message: null,
+          },
+          isCollaborativeEditing: true,
+          publishCollaborationVersion,
+        },
+        editSession: {
+          cancel: async () => Result.ok(),
+          finalize,
+          isDirty: true,
+          saveCheckpoint,
+        },
+        editorRef: { current: null },
+        entityId: "entity-1",
+        fieldId: "field-1",
+        finalizedBufferRef: { current: null },
+        hasSessionChangesRef: { current: true },
+        lastEditingBufferRef: { current: null },
+        onClose: () => {},
+        optimisticPreviewRef: { current: null },
+        preservedLoadedBufferRef: { current: null },
+        previewFile: null,
+        setAutosaveStatus: () => {},
+      }),
+    { wrapper },
+  );
+
+  await act(async () => {
+    await result.current.handleFinalize();
+  });
+
+  expect(publishCollaborationVersion).toHaveBeenCalledTimes(1);
+  expect(finalize).not.toHaveBeenCalled();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+});

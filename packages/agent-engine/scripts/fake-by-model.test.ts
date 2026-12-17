@@ -89,7 +89,7 @@ const turnInput = (workspaceDir: string, model: string): HarnessTurnInput => ({
   skillFolders: [],
   toolPath: [],
   networkHosts: [],
-  unreadablePaths: [],
+  unreadablePaths: [path.dirname(workspaceDir)],
 });
 
 /** Every event of a Codex turn on `model`; `onEvent` may interrupt it. */
