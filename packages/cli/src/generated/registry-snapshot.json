@@ -11692,6 +11692,7 @@
                       "access-denied",
                       "stale",
                       "load-failed",
+                      "warming",
                       "company-not-found",
                       "registry-unavailable",
                       "registry-not-configured"
