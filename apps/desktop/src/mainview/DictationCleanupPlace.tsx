@@ -18,7 +18,7 @@ const PLACE_LABELS = {
   cloud: "cleanupPlace.cloud",
 } as const;
 
-export type DictationCleanupPlaceValue = keyof typeof PLACE_LABELS;
+type DictationCleanupPlaceValue = keyof typeof PLACE_LABELS;
 
 const isPlace = (value: unknown): value is DictationCleanupPlaceValue =>
   typeof value === "string" && Object.hasOwn(PLACE_LABELS, value);
@@ -39,7 +39,7 @@ const REASONS = {
   usageLimit: "standing",
 } as const;
 
-export type DictationCleanupMiss = keyof typeof REASONS;
+type DictationCleanupMiss = keyof typeof REASONS;
 
 export type DictationCleanupPlaceState = {
   /** Where the speaker wants cleanup to run. */
