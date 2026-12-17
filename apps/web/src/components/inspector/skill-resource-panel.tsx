@@ -242,6 +242,17 @@ const InstalledSkillResourcePanel = ({
   );
   const [saveMarkdown] = useState(() => createSerializedSaver(writeMarkdown));
   const persistMarkdown = (markdown: string) => {
+    // Unmount flushes a debounced edit. A replaced editor no longer owns
+    // this file, but ordinary tab switches must still save their draft.
+    const current = useInspectorTabsStore
+      .getState()
+      .tabs.find((entry) => entry.id === tab.id);
+    if (
+      current?.type === "skill-resource" &&
+      current.editorGeneration !== tab.editorGeneration
+    ) {
+      return;
+    }
     saveMarkdown(tab.id, {
       tab: {
         content: tab.content,
@@ -301,7 +312,7 @@ const InstalledSkillResourcePanel = ({
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
         label={t("markdownEditor.rawLabel")}
         onOpenLink={openIsolatedWindow}
-        key={tab.id}
+        key={`${tab.id}:${String(tab.editorGeneration ?? 0)}`}
         markdown={toEditorMarkdown(tab.content)}
         onMarkdownChange={persistMarkdown}
       />

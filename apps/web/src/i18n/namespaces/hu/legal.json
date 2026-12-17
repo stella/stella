@@ -906,6 +906,9 @@
       "newFolder": "Új mappa",
       "pdfPreviewSoon": "A PDF-előnézet a bináris készségerőforrások támogatásával válik elérhetővé.",
       "renameFile": "Átnevezés",
+      "resourceDownloadFailed": "A fájl letöltése sikertelen. Próbálja újra.",
+      "resourceTooLong": "Válasszon kisebb fájlt (legfeljebb {limit, number} karakter).",
+      "resourceTypeMismatch": "Válasszon a(z) {name} fájllal azonos kiterjesztésű UTF-8 szövegfájlt.",
       "scopePrivate": "Csak én",
       "scopeTeam": "Mindenki a csapatban",
       "selectSkillToImport": "Válasszon legalább egy készséget.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Megfigyelés",
       "uploadHelp": "Használjon SKILL.md fájlt vagy olyan .zip/.skill mappát, amely SKILL.md fájlt és opcionális csak olvasható erőforrásokat tartalmaz.",
       "uploadPack": ".zip/.skill vagy SKILL.md feltöltése",
+      "uploadResourceVersion": "A(z) {name} új verziójának feltöltése",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/utvonal/keszseghez",
       "version": "Verzió: {version}"
     },

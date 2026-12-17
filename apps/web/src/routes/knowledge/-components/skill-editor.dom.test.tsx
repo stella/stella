@@ -1,6 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import {
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -43,6 +47,8 @@ const { organizationOptions } = await import("@/lib/organization/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
 const { SkillEditor } = await import("./skill-editor");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
@@ -133,7 +139,16 @@ afterEach(async () => {
 });
 afterAll(async () => await unregisterDomEnvironment());
 
+const resource = {
+  id: toSafeId<"agentSkillResource">("019a0000-0000-7000-8000-000000000102"),
+  path: "references/metody/příloha.md",
+  content: "old",
+  sizeBytes: 3,
+};
 type MountOptions = {
+  withFile?: boolean;
+  withOriginal?: boolean;
+
   /** Owner of the private skill; another user cannot edit it. */
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
@@ -144,6 +159,8 @@ type MountOptions = {
 };
 
 const mount = ({
+  withFile = false,
+  withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
   binding = UNBOUND,
@@ -184,7 +201,15 @@ const mount = ({
       features: { timeBilling: false },
     },
   );
-  let current = skillDetail(ownerUserId, "auto", binding);
+  let current: SkillDetail = {
+    ...skillDetail(ownerUserId, "auto", binding),
+    resources: withFile ? [resource] : [],
+  };
+  if (withOriginal) {
+    current.resources = [{ ...resource, originalMediaType: PDF_MIME_TYPE }];
+  }
+  const requests: PatchRequest[] = [];
+  const downloads: string[] = [];
   client.setQueryData(
     skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
     current,
@@ -216,6 +241,38 @@ const mount = ({
         const pathname = new URL(request.url).pathname;
         if (request.method === "POST") {
           posts.push(pathname);
+        }
+        if (
+          pathname === `/v1/skills/${SKILL_ID}/revisions` ||
+          pathname === `/v1/skills/${SKILL_ID}/proposals`
+        ) {
+          return Response.json({ items: [] });
+        }
+        if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
+          downloads.push(new URL(request.url).searchParams.get("path") ?? "");
+          return new Response(resource.content, {
+            headers: {
+              "content-type": MARKDOWN_MIME_TYPE,
+              "content-disposition":
+                "attachment; filename*=UTF-8''p%C5%99%C3%ADloha.md",
+            },
+          });
+        }
+        if (pathname.startsWith(`/v1/skills/${SKILL_ID}/resources`)) {
+          const body: unknown = await request.json();
+          requests.push({ method: request.method, pathname, body });
+          if (
+            typeof body === "object" &&
+            body !== null &&
+            "content" in body &&
+            typeof body.content === "string"
+          ) {
+            current = {
+              ...current,
+              resources: [{ ...resource, content: body.content }],
+            };
+          }
+          return Response.json({ ...current.resources[0], skillId: SKILL_ID });
         }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
           if (request.method === "PATCH") {
@@ -261,7 +318,7 @@ const mount = ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { patches, posts };
+  return { patches, posts, requests, downloads, client };
 };
 
 const openViewSelect = async () => {
@@ -458,4 +515,236 @@ test("suggesting improvements with AI available sends the request", async () => 
       `/v1/skills/${SKILL_ID}/proposals/suggest-improvements`,
     ]);
   });
+});
+
+const fileButton = () => screen.getByRole("button", { name: "příloha.md" });
+const uploadLabel = messages.fileDetail.uploadNewVersion;
+const openFileMenu = async () => {
+  fireEvent.contextMenu(fileButton());
+  return await screen.findByRole("menuitem", { name: uploadLabel });
+};
+
+test("right-click downloads the addressed resource under its UTF-8 name", async () => {
+  const { downloads } = mount({ withFile: true });
+  const names: string[] = [];
+  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function (this: HTMLAnchorElement) {
+      names.push(this.download);
+    },
+  );
+  spies.push(click);
+  await openFileMenu();
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: messages.common.download }),
+  );
+  await waitFor(() => expect(names).toEqual(["příloha.md"]));
+  expect(downloads).toEqual([resource.path]);
+});
+
+test.each([
+  { key: "F10", shiftKey: true },
+  { key: "ContextMenu", shiftKey: false },
+])(
+  "a reader can download with $key but cannot replace or drag",
+  async (keys) => {
+    mount({ withFile: true, ownerUserId: "other" });
+    const button = fileButton();
+    expect(button.closest('[draggable="true"]')).toBeNull();
+    fireEvent.keyDown(button, keys);
+    await screen.findByRole("menuitem", { name: messages.common.download });
+    expect(screen.queryByRole("menuitem", { name: uploadLabel })).toBeNull();
+  },
+);
+
+const pick = (file: File) => {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) {
+    throw new Error("Missing file picker");
+  }
+  Object.defineProperty(input, "files", { value: [file] });
+  fireEvent.change(input);
+};
+
+test("the row action replaces text at the same path and shows the new version in the inspector", async () => {
+  const { requests, client } = mount({ withFile: true });
+  fireEvent.click(fileButton());
+  const row = fileButton().parentElement;
+  const more = row?.querySelector(
+    `button[aria-label="${messages.common.actions}"]`,
+  );
+  if (!more) {
+    throw new Error("Missing row button");
+  }
+  fireEvent.click(more);
+  fireEvent.click(await screen.findByRole("menuitem", { name: uploadLabel }));
+  pick(new File(["new"], "other.md"));
+  await waitFor(() =>
+    expect(requests).toEqual([
+      {
+        method: "PATCH",
+        pathname: `/v1/skills/${SKILL_ID}/resources`,
+        body: { path: resource.path, content: "new" },
+      },
+    ]),
+  );
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({
+        type: "skill-resource",
+        resourcePath: resource.path,
+        editorGeneration: 1,
+        content: "new",
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      client.getQueryData(
+        skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+          .queryKey,
+      ),
+    ).toMatchObject({ resources: [{ content: "new" }] }),
+  );
+});
+
+test("a different file type is refused before a write", async () => {
+  const { requests } = mount({ withFile: true });
+  const toast = spyOn(stellaToast, "add").mockReturnValue("mismatch");
+  spies.push(toast);
+  fireEvent.click(await openFileMenu());
+  pick(new File(["content"], "report.pdf", { type: PDF_MIME_TYPE }));
+  await waitFor(() =>
+    expect(
+      toast.mock.calls.some(
+        ([options]) =>
+          typeof options.title === "string" &&
+          options.title.includes("příloha.md"),
+      ),
+    ).toBe(true),
+  );
+  expect(requests).toEqual([]);
+});
+
+const drag = (target: Element, file?: File) => {
+  const transfer = {
+    types: file ? ["Files"] : [],
+    items: file
+      ? [{ kind: "file", type: file.type, getAsFile: () => file }]
+      : [],
+    files: file ? [file] : [],
+    getData: () => "",
+    setData: () => undefined,
+    setDragImage: () => undefined,
+    dropEffect: "none",
+    effectAllowed: "all",
+  };
+  const dispatch = (type: string, element: Element) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperties(event, {
+      dataTransfer: { value: transfer },
+      relatedTarget: { value: null },
+      clientX: { value: 1 },
+      clientY: { value: 1 },
+    });
+    act(() => {
+      element.dispatchEvent(event);
+    });
+  };
+  const source = file ? null : fileButton().closest('[draggable="true"]');
+  if (!file) {
+    if (!source) {
+      throw new Error("Missing drag source");
+    }
+    dispatch("dragstart", source);
+  }
+  dispatch("dragenter", target);
+  dispatch("dragover", target);
+  return () => {
+    dispatch("drop", target);
+    if (source) {
+      dispatch("dragend", source);
+    }
+  };
+};
+
+test.each(["references", "metody", "příloha.md"])(
+  "disk drop creates a file once in %s",
+  async (folder) => {
+    const { requests } = mount({ withFile: true });
+    const target =
+      folder === "references"
+        ? screen.getByText(messages.chat.composerMenu.context)
+        : screen.getByRole("button", { name: folder });
+    const drop = drag(target, new File(["new"], "new.md"));
+    if (folder === "metody") {
+      expect(target.closest(".ring-2")).not.toBeNull();
+    }
+    drop();
+    const path =
+      folder === "references"
+        ? "references/new.md"
+        : "references/metody/new.md";
+    await waitFor(() =>
+      expect(requests).toEqual([
+        {
+          method: "POST",
+          pathname: `/v1/skills/${SKILL_ID}/resources`,
+          body: { path, content: "new" },
+        },
+      ]),
+    );
+  },
+);
+
+test("same-name drop offers replacement without creating a duplicate", async () => {
+  const { requests } = mount({ withFile: true });
+  drag(fileButton(), new File(["new"], "příloha.md"))();
+  const confirm = await screen.findByRole("button", { name: uploadLabel });
+  expect(requests).toEqual([]);
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(requests).toEqual([
+      {
+        method: "PATCH",
+        pathname: `/v1/skills/${SKILL_ID}/resources`,
+        body: { path: resource.path, content: "new" },
+      },
+    ]),
+  );
+});
+
+test("dragging an existing file to a folder moves it with rename", async () => {
+  const { requests } = mount({ withFile: true });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        pathname: `/v1/skills/${SKILL_ID}/resources/rename`,
+        body: { oldPath: resource.path, newPath: "references/příloha.md" },
+      },
+    ]),
+  );
+});
+
+test("a stored document under a Markdown path cannot be replaced with plain text", async () => {
+  const { requests } = mount({ withOriginal: true });
+  const toast = spyOn(stellaToast, "add").mockReturnValue("original");
+  spies.push(toast);
+  drag(fileButton(), new File(["new"], "příloha.md"))();
+  await waitFor(() => expect(toast).toHaveBeenCalled());
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  fireEvent.contextMenu(fileButton());
+  await screen.findByRole("menuitem", { name: messages.common.download });
+  expect(screen.queryByRole("menuitem", { name: uploadLabel })).toBeNull();
+  expect(requests).toEqual([]);
+});
+
+test("dropping a file in its own folder does not offer a move", () => {
+  const { requests } = mount({ withFile: true });
+  const parent = screen.getByRole("button", { name: "metody" });
+  const drop = drag(parent);
+  expect(parent.closest(".ring-2")).toBeNull();
+  drop();
+  expect(requests).toEqual([]);
 });

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { SKILL_RESOURCE_PATH_PATTERN } from "@stll/api-contract";
@@ -12,9 +13,14 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { compareByLocale } from "@stll/collation";
+import {
+  isKnownBinaryResourcePath,
+  SKILL_PACKAGE_LIMITS,
+} from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { DocumentMark } from "@stll/ui/document-mark";
 import { useLatestCallback } from "@stll/ui/effects";
+import { EntityActionsButton } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
   FileCodeIcon,
@@ -49,6 +55,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 import { Textarea } from "@stll/ui/textarea";
+import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
@@ -103,6 +110,11 @@ import {
   FILENAME_PATTERN,
   reserveReferencesPath,
 } from "./skill-resource-path.logic";
+import {
+  extensionOf,
+  type ResourceOperations,
+  SkillResourceRow,
+} from "./skill-resource-row";
 
 // Default name for a freshly created (still empty) folder. A path segment,
 // not user-facing copy: resource paths only allow lowercase ASCII, so a
@@ -116,6 +128,7 @@ const isBinaryUpload = (file: File) =>
   file.name.toLowerCase().endsWith(".pdf");
 
 type SkillResource = {
+  originalMediaType?: string | undefined;
   id: string;
   path: string;
   sizeBytes: number;
@@ -503,6 +516,25 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     onError: (error) => toastError(error, t("common.unexpectedError")),
   });
 
+  const replaceResource = useMutation({
+    mutationFn: async (payload: { path: string; content: string }) =>
+      unwrapApiResponse(
+        await api.skills({ skillId: safeSkillId }).resources.patch(payload),
+      ),
+    onSuccess: (data) => {
+      useInspectorTabsStore
+        .getState()
+        .updateSkillResourceTabContent(
+          buildSkillResourceTabId({ skillName, resourcePath: data.path }),
+          data.content,
+          { skillId },
+        );
+      onChanged();
+      stellaToast.add({ type: "success", title: t("common.saved") });
+    },
+    onError: (error) => toastError(error, t("errors.uploadFailed")),
+  });
+
   const deleteResource = useMutation({
     mutationFn: async (payload: { path: string; resourceId: string }) => {
       const response = await api
@@ -651,41 +683,99 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     patchMetadata.mutate({ command: next });
   };
 
-  // Upload one file, reserving its `knowledge/<name>` path against the shared
-  // `takenPaths` set. The set carries reservations between files in the same
-  // drop, so identically named files get distinct paths instead of colliding.
-  const handleUpload = async (file: File, takenPaths: Set<string>) => {
-    const binary = isBinaryUpload(file);
+  const handleUpload = async (
+    file: File,
+    target:
+      | { type: "new"; takenPaths: Set<string>; folder: string }
+      | { type: "replace"; path: string },
+  ) => {
+    if (!canEditContent) {
+      return;
+    }
     if (file.size > SKILL_RESOURCE_UPLOAD_MAX_BYTES) {
-      notifyUserProblem("expected", t("common.unexpectedError"), {
-        description: tSkills("uploadHelp"),
-      });
+      notifyUserProblem(
+        "expected",
+        t("chat.fileTooLarge", {
+          maxSize: `${String(SKILL_RESOURCE_UPLOAD_MAX_BYTES / (1024 * 1024))} MB`,
+        }),
+      );
       return;
     }
-    // Drop new uploads into references/ by default. The user can rename
-    // afterward if they want a different folder.
-    const reserved = reserveReferencesPath(file.name, binary, takenPaths);
-    if (reserved.type === "invalid") {
-      notifyUserProblem("expected", tSkills("invalidPath"));
+    let path: string;
+    const binary = isBinaryUpload(file);
+    if (target.type === "new") {
+      const reserved = reserveReferencesPath(
+        file.name,
+        target.takenPaths,
+        target.folder,
+      );
+      if (
+        reserved.type === "invalid" ||
+        !SKILL_RESOURCE_PATH_PATTERN.test(reserved.path)
+      ) {
+        notifyUserProblem("expected", tSkills("invalidPath"));
+        return;
+      }
+      path = reserved.path;
+      if (binary || isKnownBinaryResourcePath(path)) {
+        uploadResource.mutate({ path, file });
+        return;
+      }
+    } else {
+      path = target.path;
+    }
+    const fileName = path.split("/").at(-1) ?? path;
+    const mismatch = () =>
+      notifyUserProblem(
+        "expected",
+        tSkills("resourceTypeMismatch", { name: fileName }),
+      );
+    if (
+      binary ||
+      isKnownBinaryResourcePath(path) ||
+      (target.type === "replace" &&
+        extensionOf(fileName) !== extensionOf(file.name))
+    ) {
+      mismatch();
       return;
     }
-    const { path } = reserved;
-    if (binary) {
-      uploadResource.mutate({ path, file });
+    const read = await Result.tryPromise(async () =>
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        await file.arrayBuffer(),
+      ),
+    );
+    if (
+      Result.isError(read) ||
+      read.value.includes("\0") ||
+      read.value.startsWith("%PDF-")
+    ) {
+      mismatch();
       return;
     }
-    const content = await file.text();
-    createResource.mutate({ path, content });
+    if (read.value.length > SKILL_PACKAGE_LIMITS.resourceMaxChars) {
+      notifyUserProblem(
+        "expected",
+        tSkills("resourceTooLong", {
+          limit: SKILL_PACKAGE_LIMITS.resourceMaxChars,
+        }),
+      );
+      return;
+    }
+    const payload = { path, content: read.value };
+    if (target.type === "replace") {
+      replaceResource.mutate(payload);
+    } else {
+      createResource.mutate(payload);
+    }
   };
 
-  // Reserve every dropped/selected file's path up front against one set seeded
-  // from the current resources. `reserveReferencesPath` runs synchronously
-  // before each upload's first await, so path assignment stays ordered and two
-  // same-named files in one batch never resolve to the same path.
-  const handleUploadFiles = (files: readonly File[]) => {
+  const handleUploadFiles = (files: readonly File[], folder = "references") => {
     const takenPaths = new Set(existingPaths);
     for (const file of files) {
-      detached(handleUpload(file, takenPaths), "skill-editor.upload");
+      detached(
+        handleUpload(file, { type: "new", takenPaths, folder }),
+        "skill-editor.upload",
+      );
     }
   };
 
@@ -912,6 +1002,17 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                         createPending={createResource.isPending}
                         deletePending={deleteResource.isPending}
                         nodes={fileNodes}
+                        operations={{
+                          skillId,
+                          upload: handleUploadFiles,
+                          replace: (path, file) =>
+                            detached(
+                              handleUpload(file, { type: "replace", path }),
+                              "skill-editor.upload",
+                            ),
+                          move: onConfirmRename,
+                          replacing: replaceResource.isPending,
+                        }}
                         onCancelFolderRename={onCancelFolderRename}
                         onCancelRename={() => {
                           setRenamingResourceId(null);
@@ -1135,6 +1236,7 @@ function SkillSettingsPanel({
 }
 
 type SkillFileTreeProps = {
+  operations: ResourceOperations;
   access: SkillEditAccess;
   collapsedFolders: Set<string>;
   createPending: boolean;
@@ -1216,6 +1318,7 @@ function SkillInvocationField({
 }
 
 function SkillFileTree({
+  operations,
   access,
   collapsedFolders,
   createPending,
@@ -1282,11 +1385,36 @@ function SkillFileTree({
         }
       }}
       onToggle={onToggleCollapsed}
-      renderActions={(node) => {
-        if (access !== "content") {
-          return null;
+      renderRow={(node, row): ReactNode => {
+        const path =
+          node.kind === "folder" ? node.id : resourceById.get(node.id)?.path;
+        if (
+          !path ||
+          node.id === renamingResourceId ||
+          node.id === renamingFolderPath
+        ) {
+          return row;
         }
+        return (
+          <SkillResourceRow
+            key={node.id}
+            node={node}
+            path={path}
+            editable={access === "content"}
+            hasOriginal={
+              resourceById.get(node.id)?.originalMediaType !== undefined
+            }
+            operations={operations}
+          >
+            {row}
+          </SkillResourceRow>
+        );
+      }}
+      renderActions={(node) => {
         if (node.kind === "folder") {
+          if (access !== "content") {
+            return null;
+          }
           const isPending = pendingFolders.includes(node.id);
           return (
             <>
@@ -1307,21 +1435,26 @@ function SkillFileTree({
           );
         }
         const resource = resourceById.get(node.id);
-        if (!resource) {
+        if (!resource || node.id === renamingResourceId) {
           return null;
         }
         return (
-          <FileRowActions
-            deletePending={deletePending}
-            entry={{
-              id: resource.id,
-              path: resource.path,
-              fileName: node.name,
-            }}
-            onDeleteFile={onDeleteFile}
-            onStartRename={onStartRename}
-            renamePending={renamePending}
-          />
+          <>
+            <EntityActionsButton />
+            {access === "content" && (
+              <FileRowActions
+                deletePending={deletePending}
+                entry={{
+                  id: resource.id,
+                  path: resource.path,
+                  fileName: node.name,
+                }}
+                onDeleteFile={onDeleteFile}
+                onStartRename={onStartRename}
+                renamePending={renamePending}
+              />
+            )}
+          </>
         );
       }}
       renderIcon={(node) => {

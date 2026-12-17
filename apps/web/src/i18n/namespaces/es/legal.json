@@ -906,6 +906,9 @@
       "newFolder": "Nueva carpeta",
       "pdfPreviewSoon": "La vista previa de PDF estará disponible cuando se admitan recursos binarios en las habilidades.",
       "renameFile": "Cambiar nombre",
+      "resourceDownloadFailed": "No se pudo descargar el archivo. Vuelve a intentarlo.",
+      "resourceTooLong": "Elige un archivo más pequeño (máximo {limit, number} caracteres).",
+      "resourceTypeMismatch": "Elige un archivo de texto UTF-8 con la misma extensión que {name}.",
       "scopePrivate": "Solo yo",
       "scopeTeam": "Todos en el equipo",
       "selectSkillToImport": "Seleccione al menos una habilidad.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Supervisión",
       "uploadHelp": "Usa un archivo SKILL.md o una carpeta .zip/.skill que contenga SKILL.md y recursos opcionales de solo lectura.",
       "uploadPack": "Subir .zip/.skill o SKILL.md",
+      "uploadResourceVersion": "Subir una nueva versión de {name}",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/ruta/a/la/habilidad",
       "version": "Versión: {version}"
     },

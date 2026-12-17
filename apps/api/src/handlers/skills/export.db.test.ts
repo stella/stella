@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq } from "drizzle-orm";
 
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import {
@@ -13,6 +14,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { createSkillExport } from "@/api/handlers/skills/export";
+import { createResourceDownload } from "@/api/handlers/skills/resources/download";
 import { createUploadSkill } from "@/api/handlers/skills/upload";
 import {
   AUDIT_ACTION,
@@ -239,6 +241,73 @@ const colleague: () => Caller = () => ({
   workspaceIds: [ids.wsA2],
 });
 
+const downloadAs = async (
+  caller: Caller,
+  skillId: SafeId<"agentSkill">,
+  path: string,
+) => {
+  const handler = createResourceDownload(readObject);
+  const events: AuditEvent[] = [];
+  const response = await handler.handler(
+    createTestHandlerContext<Parameters<typeof handler.handler>[0]>({
+      audit: auditRecorderDouble((recorded) => {
+        events.push(...recorded);
+      }),
+      memberRole: sessionMemberRole("member"),
+      params: { skillId },
+      query: { path },
+      safeDb: callerDb(caller),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: caller.organizationId },
+      user: { id: caller.userId },
+    }),
+  );
+  return { response, events };
+};
+
+test("a team reader and the author can download a nested file under its UTF-8 name", async () => {
+  const path = "references/metody/příloha.md";
+  const content = "# Příloha\n";
+  const { id } = await seedSkill({
+    scope: "team",
+    userId: ids.userA1,
+    resources: [{ path, content }],
+  });
+  for (const caller of [owner(), colleague()]) {
+    const { response, events } = await downloadAs(caller, id, path);
+    if (!(response instanceof Response)) {
+      throw new TypeError("expected an attachment");
+    }
+    expect(response.headers.get("content-disposition")).toContain(
+      "filename*=UTF-8''p%C5%99%C3%ADloha.md",
+    );
+    expect(response.headers.get("content-type")).toBe(MARKDOWN_MIME_TYPE);
+    expect(await response.text()).toBe(content);
+    expect(events).toMatchObject([
+      { action: AUDIT_ACTION.DOWNLOAD, resourceId: id },
+    ]);
+  }
+  expect(
+    (await downloadAs(owner(), id, "references/missing.md")).response,
+  ).toMatchObject({ code: 404 });
+});
+
+test("a legacy extraction without its original downloads as Markdown", async () => {
+  const { id } = await seedSkill({ scope: "private", userId: ids.userA1 });
+  const { response } = await downloadAs(
+    owner(),
+    id,
+    "references/precedent.pdf",
+  );
+  if (!(response instanceof Response)) {
+    throw new TypeError("expected an attachment");
+  }
+  expect(response.headers.get("content-disposition")).toContain(
+    'filename="precedent.md"',
+  );
+  expect(response.headers.get("content-type")).toBe(MARKDOWN_MIME_TYPE);
+});
+
 const exportedBytes = async (
   skillId: SafeId<"agentSkill">,
   format: SkillPackageFormat,
@@ -459,6 +528,13 @@ describe("skill export", () => {
     },
   ])("$case is not found and nothing is stored or audited", async (row) => {
     const { id } = await row.seed();
+    const download = await downloadAs(
+      row.caller(),
+      id,
+      "references/checklist.md",
+    );
+    expect(download.response).toMatchObject({ code: 404 });
+    expect(download.events).toEqual([]);
 
     const { events, response, writes } = await exportAs({
       caller: row.caller(),
@@ -517,6 +593,11 @@ describe("skill export with stored originals", () => {
 
   test("a file kept with its original exports byte for byte and imports again", async () => {
     const { skillId, slug } = await importedWithLogo();
+    const { response } = await downloadAs(owner(), skillId, "assets/logo.png");
+    if (!(response instanceof Response)) {
+      throw new TypeError("expected the original file");
+    }
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG_BYTES);
     const key = await originalKey(skillId);
     expect(key === undefined ? undefined : objects.get(key)).toEqual(PNG_BYTES);
 
@@ -548,6 +629,9 @@ describe("skill export with stored originals", () => {
       throw new TypeError("expected a stored original");
     }
     objects.set(key, Uint8Array.from([...PNG_BYTES, 0x00]));
+    const download = await downloadAs(owner(), skillId, "assets/logo.png");
+    expect(download.response).toMatchObject({ code: 500 });
+    expect(download.events).toEqual([]);
 
     const { events, response, writes } = await exportAs({
       caller: owner(),
