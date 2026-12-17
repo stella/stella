@@ -1445,9 +1445,8 @@ const parseProvisionEntries = (
       type: "invalid",
       result: {
         index,
-        issues,
-        message:
-          issues.at(0)?.message ?? "This entry does not match items[]'s shape",
+        issues: [...issues],
+        message: issues[0].message,
         status: PROVISION_STATUS.invalid,
         basis: requestBasis(`items[${String(index)}]`),
       },

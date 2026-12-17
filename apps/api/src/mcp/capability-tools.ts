@@ -76,6 +76,7 @@ import type { McpRequestContext } from "@/api/mcp/context";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
   classifyHandlerRefusal,
+  hasIssues,
   projectMcpRefusal,
 } from "@/api/mcp/error-codes";
 import type { McpValidationIssue } from "@/api/mcp/error-codes";
@@ -1844,10 +1845,18 @@ const filelessFieldRefusal = (
   if (field === undefined || !isRecord(input.body) || !(field in input.body)) {
     return null;
   }
+  const message = `Capability "${id}" cannot take \`${field}\` through capability executors: that field carries file bytes, which JSON cannot express`;
   return structuredErrorResult({
     code: "validation_error",
-    message: `Capability "${id}" cannot take \`${field}\` through capability executors: that field carries file bytes, which JSON cannot express`,
+    message,
     hint: `Omit \`${field}\` and call again using this capability's other input modes; the file mode is only available through its REST route or the stella app.`,
+    issues: [
+      {
+        path: `body.${field}`,
+        message,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   });
 };
 
@@ -2299,10 +2308,14 @@ const invokeCapabilityHandler = async ({
   }
 
   if (entry.access !== access) {
+    const message = `Capability "${id}" requires the ${entry.access} executor`;
     return structuredErrorResult({
       code: "validation_error",
-      message: `Capability "${id}" requires the ${entry.access} executor`,
+      message,
       hint: `Call ${MCP_CAPABILITY_EXECUTORS[entry.access]} with the same capability and input.`,
+      issues: [
+        { path: "id", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+      ],
     });
   }
 
@@ -2489,7 +2502,7 @@ const validateInvokeInput = async ({
   const projectionIssues = projections.flatMap((projection) =>
     projection.ok ? [] : projection.issues,
   );
-  if (projectionIssues.length > 0) {
+  if (hasIssues(projectionIssues)) {
     return {
       status: "invalid" as const,
       result: structuredErrorResult({
@@ -2549,7 +2562,7 @@ const validateInvokeInput = async ({
   const issues = validations.flatMap((result) =>
     result.ok ? [] : result.issues.map(toPublicIssue),
   );
-  if (issues.length > 0) {
+  if (hasIssues(issues)) {
     const clarificationHints = validations.flatMap((result) =>
       !result.ok && result.hint !== undefined ? [result.hint] : [],
     );

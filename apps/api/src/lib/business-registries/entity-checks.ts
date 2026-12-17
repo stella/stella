@@ -315,6 +315,13 @@ const runRegisterCheck = async ({
           status: 400,
           code: "validation_error",
           message: error.message,
+          issues: [
+            {
+              path: error.input === "asOf" ? "as_of" : "subject",
+              message: error.message,
+              reason: error.reason,
+            },
+          ],
         }),
       );
     }
@@ -426,11 +433,13 @@ export const parseIsirFileNumber = (
   printed: Parameters<typeof parseCzInsolvencyFileNumber>[0],
 ) =>
   parseCzInsolvencyFileNumber(printed).mapError(
-    ({ message }) =>
+    ({ message, input, reason }) =>
       ({
         code: "validation_error",
         message,
-        hint: "Use KSPH 38 INS 1234/2024, or provide 38 INS 1234/2024 with court code KSPH.",
+        hint: "Use KSPH 38 INS 1234/2024, or provide 38 INS 1234/2024 with the court's code (KSPH) or name (Krajský soud v Praze).",
+        input,
+        reason,
       }) as const,
   );
 

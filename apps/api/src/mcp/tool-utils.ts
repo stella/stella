@@ -80,6 +80,7 @@ import type {
   McpErrorAttachment,
   McpErrorCode,
   McpValidationIssue,
+  McpValidationIssues,
 } from "@/api/mcp/error-codes";
 import {
   classifyHandlerRefusal,
@@ -426,38 +427,44 @@ export const oauthScopeRecoveryHint = ({
  * `hint`/`issues`/`retryable` are omitted so the serialized shape stays minimal
  * (an empty `issues` array is treated as absent). Agents branch on `code`;
  * `hint` tells them the next step; `issues` pinpoints the failing fields on a
- * `validation_error`. `requestId` is the receipt of the active request (when one
- * is scoped) so a caller can quote the failing server-side action back to an
- * operator. The companion CLI keys its exit codes off `error.code` and renders
- * the receipt dimly.
+ * `validation_error`, which always carries at least one. `requestId` is the
+ * receipt of the active request (when one is scoped) so a caller can quote the
+ * failing server-side action back to an operator. The companion CLI keys its
+ * exit codes off `error.code` and renders the receipt dimly.
  */
-export const structuredErrorResult = ({
-  legalAnswer,
-  code,
-  hint,
-  issues,
-  attachments,
-  message,
-  retryable,
-  retryAfterMs,
-  contactUrl,
-}: {
-  code: McpErrorCode;
+type StructuredErrorInput = {
   hint?: string | undefined;
-  issues?: readonly McpValidationIssue[] | undefined;
   legalAnswer?: InternalToolStructuredError["legalAnswer"];
   attachments?: readonly McpErrorAttachment[] | undefined;
   message: string;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
   contactUrl?: string | undefined;
-}): InternalToolErrorResult => {
+} & (
+  | { code: "validation_error"; issues: McpValidationIssues }
+  | {
+      code: Exclude<McpErrorCode, "validation_error">;
+      issues?: readonly McpValidationIssue[] | undefined;
+    }
+);
+
+export const structuredErrorResult = (
+  input: StructuredErrorInput,
+): InternalToolErrorResult => {
+  const {
+    legalAnswer,
+    hint,
+    attachments,
+    message,
+    retryable,
+    retryAfterMs,
+    contactUrl,
+  } = input;
   const requestId = getRequestId();
   const fields = {
     type: "structured",
     message,
     ...(hint === undefined ? {} : { hint }),
-    ...(issues === undefined || issues.length === 0 ? {} : { issues }),
     ...(legalAnswer === undefined ? {} : { legalAnswer }),
     ...(attachments === undefined ? {} : { attachments }),
     ...(retryable === undefined ? {} : { retryable }),
@@ -465,12 +472,27 @@ export const structuredErrorResult = ({
     ...(contactUrl === undefined ? {} : { contactUrl }),
     ...(requestId === undefined ? {} : { requestId }),
   } as const;
+  if (input.code === "validation_error") {
+    return {
+      status: "error",
+      error: { code: input.code, ...fields, issues: input.issues },
+    };
+  }
+  const issues =
+    input.issues === undefined || input.issues.length === 0
+      ? {}
+      : { issues: input.issues };
   return {
     status: "error",
     error:
-      code === "internal_error"
-        ? { code, ...fields, [MCP_INTERNAL_TOOL_FAILURE]: true }
-        : { code, ...fields },
+      input.code === "internal_error"
+        ? {
+            code: input.code,
+            ...fields,
+            ...issues,
+            [MCP_INTERNAL_TOOL_FAILURE]: true,
+          }
+        : { code: input.code, ...fields, ...issues },
   };
 };
 
@@ -558,6 +580,9 @@ const valibotIssueReason = (
     : AGENT_INPUT_REFUSAL_REASON.unrecognized;
 };
 
+/** What a failed Valibot parse reports: at least one issue. */
+type ValibotIssues = readonly [v.BaseIssue<unknown>, ...v.BaseIssue<unknown>[]];
+
 /**
  * Map Valibot issues to the envelope's `{ path, message, reason }` shape.
  * `path` is the issue's dot-path (`v.getDotPath`), falling back to "" for a
@@ -565,19 +590,21 @@ const valibotIssueReason = (
  * cross-field `partialCheck` forwarded to the root).
  */
 export const mapValibotIssues = (
-  issues: readonly v.BaseIssue<unknown>[],
+  [first, ...rest]: ValibotIssues,
   pathAliases: Readonly<Record<string, string>> = {},
-): McpValidationIssue[] =>
-  issues.map((issue) => {
+): McpValidationIssues => {
+  const toIssue = (issue: v.BaseIssue<unknown>): McpValidationIssue => {
     const path = v.getDotPath(issue) ?? "";
-    const [root, ...rest] = path.split(".");
+    const [root, ...segments] = path.split(".");
     const aliasedRoot = pathAliases[root ?? ""] ?? root;
     return {
-      path: [aliasedRoot, ...rest].filter(Boolean).join("."),
+      path: [aliasedRoot, ...segments].filter(Boolean).join("."),
       message: issue.message,
       reason: valibotIssueReason(issue),
     };
-  });
+  };
+  return [toIssue(first), ...rest.map(toIssue)];
+};
 
 /**
  * Build the shared validation envelope. Prefer an actionable cross-field issue
@@ -586,7 +613,7 @@ export const mapValibotIssues = (
  * handwritten fallback messages that can drift from the contract.
  */
 export const validationErrorResult = (
-  issues: readonly v.BaseIssue<unknown>[],
+  issues: ValibotIssues,
   hint?: string,
   pathAliases?: Readonly<Record<string, string>>,
 ): InternalToolErrorResult =>
@@ -596,8 +623,7 @@ export const validationErrorResult = (
     issues: mapValibotIssues(issues, pathAliases),
     message:
       issues.find((issue) => issue.type === "partial_check")?.message ??
-      issues.at(0)?.message ??
-      "Invalid tool input",
+      issues[0].message,
   });
 
 /**

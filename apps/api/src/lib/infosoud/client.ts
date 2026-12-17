@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
 import { readPrintedCourt } from "@stll/api-contract/court-identity";
 import {
   EXTRA_COURTS,
@@ -53,9 +55,12 @@ export const infoSoudFileNumberSchema = v.pipe(
   ),
 );
 
+/** The longest court input read: a full court name with its branch. */
+export const COURT_INPUT_MAX_CHARS = 160;
+
 export const infoSoudCourtSchema = v.pipe(
   v.string(),
-  v.maxLength(160),
+  v.maxLength(COURT_INPUT_MAX_CHARS),
   v.regex(/\S/u, "Enter a court code or the full Czech court name."),
   v.description(
     "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'.",
@@ -65,7 +70,13 @@ export const infoSoudCourtSchema = v.pipe(
 const LOOKUP_TIMEOUT_MS = 30_000;
 
 type LookupFailure =
-  | { code: "validation_error"; message: string; hint: string }
+  | {
+      code: "validation_error";
+      message: string;
+      hint: string;
+      /** Why the court was refused; the court is the only input checked. */
+      reason: AgentInputRefusalReason;
+    }
   | { code: "not_found"; message: string; hint: string }
   | {
       code: "upstream_unavailable";
@@ -134,6 +145,10 @@ export const lookupInfoSoudCase = async (
           code: "validation_error",
           message: "InfoSoud could not identify a single court",
           hint: "Repeat the lookup using the official court code or the full Czech court name, including its branch or district. If InfoSoud does not list the branch, use its main court.",
+          reason:
+            courtCode === null
+              ? AGENT_INPUT_REFUSAL_REASON.unrecognized
+              : AGENT_INPUT_REFUSAL_REASON.ambiguous,
         } satisfies LookupFailure);
       }
       const lookupResult = await client.searchCaseWithHearings({

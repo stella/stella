@@ -28,8 +28,10 @@
 // parser-output-unchanged: adapter stop kinds and TimeoutError reexport preserve successful parsed records.
 // parser-output-unchanged: AdapterFetchError is declared before its first use; the class and its stop kinds are identical.
 // parser-output-unchanged: declared failure grades and refusal stop kinds affect failed operations only, preserving parsed records.
+// parser-output-unchanged: a validation issue may name its refusal reason; parsed records are identical.
 import { panic, TaggedError } from "better-result";
 
+import type { AgentInputRefusalReason } from "@stll/agent-input";
 import type { ActionAdmissionRefusal } from "@stll/api-contract/action-admission";
 import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
@@ -171,6 +173,8 @@ export type HandlerErrorValidationIssue = {
   path: string;
   code?: string | undefined;
   message: string;
+  /** Why it was refused; absent reads as a value the domain does not admit. */
+  reason?: AgentInputRefusalReason | undefined;
 };
 
 // parser-output-unchanged: retry advice only shapes HTTP and capability error responses.

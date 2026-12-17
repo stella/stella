@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type { BusinessRegistrySlug, ChatSourceScope } from "@stll/api-contract";
 
 import { BUSINESS_REGISTRY_LOOKUP_TOOL_NAME } from "@/api/handlers/chat/tools/business-registry-tools";
@@ -158,14 +159,23 @@ const registryRefusal = ({
   registries: readonly ScopedRegistry[];
   message: string;
   hint: string;
-}): ChatToolError =>
-  toRegistryChatToolError({
+}): ChatToolError => {
+  const refusal = `The user limited business registry lookups to ${describeRegistries(registries)} for this turn. ${message}`;
+  return toRegistryChatToolError({
     type: "structured",
     code: "validation_error",
-    message: `The user limited business registry lookups to ${describeRegistries(registries)} for this turn. ${message}`,
+    message: refusal,
     hint,
     retryable: false,
+    issues: [
+      {
+        path: "",
+        message: refusal,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
   });
+};
 
 const describeRegistries = (registries: readonly ScopedRegistry[]): string =>
   registries.map(({ slug, country }) => `${slug} (${country})`).join(", ");

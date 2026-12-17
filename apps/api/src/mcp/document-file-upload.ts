@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   buildDocumentVersionUploadReservationInput,
   buildUploadAbortInput,
@@ -329,12 +330,26 @@ export const uploadRemoteDocumentVersion = async ({
       code: "validation_error",
       message: "The attached file could not be downloaded",
       hint: "Attach the file again and retry before its temporary download URL expires.",
+      issues: [
+        {
+          path: "file.download_url",
+          message: "The attached file could not be downloaded",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
     });
   }
   if (downloaded.value.body.byteLength === 0) {
     return structuredErrorResult({
       code: "validation_error",
       message: "The attached file is empty",
+      issues: [
+        {
+          path: "file.download_url",
+          message: "The attached file is empty",
+          reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+        },
+      ],
     });
   }
 

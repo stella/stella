@@ -1448,7 +1448,10 @@ describe("capability handler refusal metadata", () => {
     );
     expect(error).not.toHaveProperty("hint");
     expect(error).not.toHaveProperty("retryable");
-    expect(error).not.toHaveProperty("issues");
+    // The malformed issue is dropped; the refusal still names the request.
+    expect(error).toHaveProperty("issues", [
+      { path: "", message: "Invalid input", reason: "not_admitted" },
+    ]);
   });
 });
 

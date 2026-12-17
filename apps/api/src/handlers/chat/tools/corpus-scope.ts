@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type { ChatCorpus, ChatSourceScope } from "@stll/api-contract";
 
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
@@ -213,14 +214,19 @@ const foreignCountryError = ({
   corpus: ChatCorpus;
   allowed: readonly string[];
   hint: string;
-}): ChatToolError =>
-  toRegistryChatToolError({
+}): ChatToolError => {
+  const message = `The user limited ${CORPUS_LABELS[corpus]} to ${allowed.join(", ")} for this turn.`;
+  return toRegistryChatToolError({
     type: "structured",
     code: "validation_error",
-    message: `The user limited ${CORPUS_LABELS[corpus]} to ${allowed.join(", ")} for this turn.`,
+    message,
     hint,
     retryable: false,
+    issues: [
+      { path: "", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+    ],
   });
+};
 
 const SEARCH_TOOL = {
   case_law: "search_case_law",
