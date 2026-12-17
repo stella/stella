@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import type { InferErr, InferOk } from "better-result";
 import { TransactionRollbackError } from "drizzle-orm";
 
 import type {
@@ -71,20 +72,29 @@ export const withScopedTx = async <T>(
 ): Promise<Result<T, SafeDbError>> =>
   handle.tx ? Result.ok(await fn(handle.tx)) : await handle.safeDb(fn);
 
-/** Roll back a savepoint when a typed business refusal follows database writes. */
-export const withResultSavepoint = async <T>(
+/**
+ * Roll back a savepoint when a typed refusal follows database writes. The
+ * refusal comes back as the result's error, whatever its type.
+ *
+ * The signature reads the callback's whole Result (`InferOk`/`InferErr`), so
+ * refusals of different statuses or classes in one callback join into a
+ * union instead of the first one fixing the error type.
+ */
+export function withResultSavepoint<R extends Result<unknown, unknown>>(
   tx: Transaction,
-  run: (
-    savepoint: Transaction,
-  ) => Promise<Result<T, HandlerError | SafeDbError>>,
-) => {
-  let refusal: HandlerError | SafeDbError | undefined;
+  run: (savepoint: Transaction) => Promise<R>,
+): Promise<Result<InferOk<R>, InferErr<R> | SafeDbError>>;
+export async function withResultSavepoint(
+  tx: Transaction,
+  run: (savepoint: Transaction) => Promise<Result<unknown, unknown>>,
+): Promise<Result<unknown, unknown>> {
+  let refusal: { error: unknown } | undefined;
   const result = await Result.tryPromise(
     async () =>
       await withAggregateSavepoint(tx, async (savepoint) => {
         const outcome = await run(savepoint);
         if (outcome.isErr()) {
-          refusal = outcome.error;
+          refusal = { error: outcome.error };
           return savepoint.rollback();
         }
         return outcome.value;
@@ -93,24 +103,42 @@ export const withResultSavepoint = async <T>(
   if (
     result.isErr() &&
     result.error.cause instanceof TransactionRollbackError &&
-    refusal
+    refusal !== undefined
   ) {
-    return Result.err(refusal);
+    return Result.err(refusal.error);
   }
   return result;
-};
+}
 
-/** Abort the database transaction when its callback returns a business failure. */
-export const resultTx = async <T>(
+/**
+ * Abort the database transaction when its callback returns a typed failure,
+ * which comes back as the result's error, whatever its type. A `HandlerError`
+ * thrown deeper in the callback to abort arrives as itself (`abortableTx`).
+ * The signature reads the callback's whole Result, as `withResultSavepoint`.
+ */
+export function resultTx<R extends Result<unknown, unknown>>(
   safeDb: SafeDb,
-  run: (tx: Transaction) => Promise<Result<T, HandlerError>>,
-): Promise<Result<T, HandlerError | SafeDbError>> => {
+  run: (tx: Transaction) => Promise<R>,
+): Promise<Result<InferOk<R>, InferErr<R> | HandlerError | SafeDbError>>;
+export async function resultTx(
+  safeDb: SafeDb,
+  run: (tx: Transaction) => Promise<Result<unknown, unknown>>,
+): Promise<Result<unknown, unknown>> {
+  let refusal: { error: unknown } | undefined;
   const result = await abortableTx(safeDb, async (tx) => {
+    // A retried callback answers afresh.
+    refusal = undefined;
     const outcome = await run(tx);
     if (outcome.isErr()) {
+      refusal = { error: outcome.error };
       abortTransaction(outcome.error);
     }
     return outcome.value;
   });
-  return result;
-};
+  return result.mapError((error) =>
+    refusal !== undefined &&
+    (error === refusal.error || error.cause === refusal.error)
+      ? refusal.error
+      : error,
+  );
+}

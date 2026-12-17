@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
@@ -6,6 +6,7 @@ import { organization } from "@/api/db/auth-schema";
 import {
   abortableTx,
   abortTransaction,
+  resultTx,
   transactionAbortError,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -168,6 +169,31 @@ test("a database failure is not mistaken for an abort", async () => {
   }
   expect(HandlerError.is(outcome.error)).toBe(false);
   expect(await workspaceCount(organizationId)).toBe(0);
+});
+
+class WorkspaceFixtureRefusal extends TaggedError("WorkspaceFixtureRefusal")<{
+  message: string;
+}> {}
+
+test("resultTx rolls back a typed refusal of any error type and returns it as itself", async () => {
+  const organizationId = await seedOrganization();
+  const refusal = new WorkspaceFixtureRefusal({ message: "No slug left" });
+
+  const outcome = await resultTx(testSafeDb, async (tx) => {
+    await insertWorkspace(tx, organizationId);
+    return Result.err(refusal);
+  });
+
+  expect(outcome.isErr() && outcome.error).toBe(refusal);
+  expect(await workspaceCount(organizationId)).toBe(0);
+
+  const committed = await resultTx(testSafeDb, async (tx) => {
+    await insertWorkspace(tx, organizationId);
+    return Result.ok("written");
+  });
+
+  expect(committed).toEqual(Result.ok("written"));
+  expect(await workspaceCount(organizationId)).toBe(1);
 });
 
 test("transactionAbortError hands back a non-abort error unchanged", () => {

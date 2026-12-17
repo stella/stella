@@ -1,5 +1,6 @@
 // parser-output-unchanged: [case-law-citations] the admitted mode is kept in a WeakMap keyed by the transaction; extracted citations are unchanged.
 import { panic } from "better-result";
+import type { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -12,6 +13,7 @@ import {
   runTransactionIfAfter,
   type TransactionRunner,
 } from "@/api/lib/db/fenced-transaction";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { isLocalTestRun } from "@/api/runtime-mode";
 
 /*
@@ -113,6 +115,23 @@ export const runCitationGraphTransaction = async <
   );
 };
 
+/**
+ * `runCitationGraphTransaction` for work that refuses with a typed failure:
+ * an err rolls the whole transaction back and comes back as the result
+ * (`transactionResult`).
+ */
+export const runCitationGraphResultTransaction = async <
+  TTx extends CitationGraphExecutor,
+  R extends Result<unknown, unknown>,
+>(
+  transact: TransactionRunner<TTx>,
+  run: (tx: CitationGraphTransaction<TTx>) => Promise<R>,
+) =>
+  await transactionResult(
+    async (body) => await runCitationGraphTransaction(transact, body),
+    run,
+  );
+
 /** The mode each admitted transaction holds, keyed by the handle itself. */
 const heldModes = new WeakMap<object, CitationGraphGateMode>();
 
@@ -169,6 +188,23 @@ export const runExclusiveCitationGraphTransaction = async <
   await runExclusiveCitationGraphTransactionAfter(
     transact,
     async () => await Promise.resolve(),
+    run,
+  );
+
+/**
+ * `runExclusiveCitationGraphTransaction` for work that refuses with a typed
+ * failure: an err rolls the whole transaction back and comes back as the
+ * result (`transactionResult`).
+ */
+export const runExclusiveCitationGraphResultTransaction = async <
+  TTx extends CitationGraphExecutor,
+  R extends Result<unknown, unknown>,
+>(
+  transact: TransactionRunner<TTx>,
+  run: (tx: CitationGraphTransaction<TTx, "exclusive">) => Promise<R>,
+) =>
+  await transactionResult(
+    async (body) => await runExclusiveCitationGraphTransaction(transact, body),
     run,
   );
 
