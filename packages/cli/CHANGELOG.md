@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 9.7.0
+
+### Minor Changes
+
+- [#11459](https://github.com/stella/stella/pull/11459) [`865253b`](https://github.com/stella/stella/commit/865253b4206ad3532f29a2aec9d968b51fcd9563) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `skills.proposals.create` with `submitRule` and `summary` to append a rule to the latest skill revision and submit the proposal for review in one request. Omitting `submitRule` still creates a draft.
+
 ## 9.6.0
 
 ### Minor Changes
