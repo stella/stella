@@ -730,10 +730,9 @@ export const createDuplicateWorkspace = (
         copyCleanupIntentIds = copyResult.value;
       }
 
-      // Every rejection below throws rather than returning: returning from a
-      // transaction callback commits whatever it has already written, so a
-      // rejection raised part-way through would persist half a matter and then
-      // have the caller delete the objects those committed rows point at.
+      // Every rejection below is an err, which `resultTx` rolls back: a
+      // committed partial matter would leave rows pointing at the objects the
+      // caller deletes on failure.
       const txResult = await resultTx(safeDb, async (tx) => {
         abortCopyPublicationTransaction(
           await lockCopyPublicationIntentsInTransaction({
@@ -792,17 +791,21 @@ export const createDuplicateWorkspace = (
 
         const activeCount = countResult.at(0)?.total ?? 0;
         if (activeCount >= LIMITS.workspacesCount) {
-          throw new HandlerError({
-            status: 400,
-            message: "Workspaces limit reached",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Workspaces limit reached",
+            }),
+          );
         }
 
         if (orgMembers.length !== snapshot.members.length) {
-          throw new HandlerError({
-            status: 400,
-            message: "Some users are not members of this organization",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 400,
+              message: "Some users are not members of this organization",
+            }),
+          );
         }
 
         const newName = duplicatedMatterName(
@@ -982,10 +985,12 @@ export const createDuplicateWorkspace = (
 
           for (const source of entitiesToDuplicate) {
             if (!source.currentVersion) {
-              throw new HandlerError({
-                status: 400,
-                message: "Entity has no current version",
-              });
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  message: "Entity has no current version",
+                }),
+              );
             }
 
             const newEntityId = createSafeId<"entity">();
