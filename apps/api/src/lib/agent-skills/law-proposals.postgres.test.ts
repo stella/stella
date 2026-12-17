@@ -13,6 +13,7 @@ import {
   prepareSkillCitations,
   rewriteSkillCitations,
 } from "@/api/lib/agent-skills/citations";
+import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { processSkillLawChange } from "@/api/lib/scheduler/tasks/skill-law-watch";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -22,6 +23,10 @@ import { seedSkillLawHistory } from "@/api/tests/helpers/skill-law-history";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { seedSkillMonitorScaling } from "@/api/tests/read-scaling/skill-monitor";
 
+import {
+  loadSkillLawNotices,
+  refreshSkillLawNotices,
+} from "./chat-law-notices";
 import { runSkillLawProposal } from "./law-proposals";
 
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
@@ -46,7 +51,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               await owner.scopedDb(async (tx) => {
                 await tx
                   .update(agentSkills)
-                  .set({ body, contentHash: "1".repeat(64) })
+                  .set({ body, scope: "team", contentHash: "1".repeat(64) })
                   .where(eq(agentSkills.id, skillId));
                 await rewriteSkillCitations(tx, {
                   organizationId,
@@ -73,6 +78,22 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 .from(signals)
                 .where(eq(signals.organizationId, organizationId));
               const signalId = alert?.id ?? panic("Missing signal");
+              const reader = {
+                organizationId,
+                scopedDb: owner.scopedDb,
+                memberRole: sessionMemberRole("owner"),
+              };
+              const notices = async () =>
+                await loadSkillLawNotices({ ...reader, skillIds: [skillId] });
+              const pending = await notices();
+              expect(pending).toEqual([
+                {
+                  signalId,
+                  provision: alert?.title ?? panic("Missing title"),
+                  inForce: "2099-01-01",
+                  review: null,
+                },
+              ]);
               const run = async (instant: string) =>
                 await runSkillLawProposal({
                   db,
@@ -121,6 +142,31 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 }),
               );
               expect((await read()).at(0)?.status).toBe("scheduled");
+              const scheduled = await notices();
+              expect(scheduled).toEqual([
+                {
+                  ...(pending.at(0) ?? panic("Missing notice")),
+                  review: { skillId, proposalId: proposal.id },
+                },
+              ]);
+              const reload = async (memberRole: typeof reader.memberRole) =>
+                (
+                  await refreshSkillLawNotices({ ...reader, memberRole }, [
+                    {
+                      id: createSafeId<"chatMessage">(),
+                      role: "assistant",
+                      revision: 1,
+                      edited: false,
+                      createdAt: "2098-02-01T10:00:00Z",
+                      parts: [],
+                      metadata: { skillLawNotices: scheduled },
+                    },
+                  ])
+                ).at(0)?.metadata?.skillLawNotices;
+              expect(await reload(reader.memberRole)).toEqual(scheduled);
+              expect(await reload(sessionMemberRole("member"))).toEqual(
+                pending,
+              );
               if (expected === "stale") {
                 await owner.scopedDb((tx) =>
                   tx
@@ -148,6 +194,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               expect((await read()).at(0)?.status).toBe(
                 expected === "stale" ? "stale" : "accepted",
               );
+              expect(await notices()).toEqual([]);
+              expect(await reload(reader.memberRole)).toBeUndefined();
             } finally {
               await history.cleanup();
               await owner.cleanup();

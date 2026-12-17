@@ -220,6 +220,7 @@ import { NeedsMatterCard } from "@/components/chat/needs-matter-card";
 import type { CreateDocumentDestination } from "@/components/chat/needs-matter-card";
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { RequestSecretCard } from "@/components/chat/request-secret-card";
+import { SkillLawNotices } from "@/components/chat/skill-law-notices";
 import { collectSourceChipEntries } from "@/components/chat/source-chips.logic";
 import { SpawnSubagentsCard } from "@/components/chat/spawn-subagents-card";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
@@ -3169,6 +3170,7 @@ const isProcessRenderEntry = (entry: AssistantPartRenderEntry): boolean => {
 /** A message without metadata carries no notice of its own. */
 const carriesAnswerNotice = (message: ChatUIMessage): boolean =>
   message.metadata?.contextNotice !== undefined ||
+  (message.metadata?.skillLawNotices?.length ?? 0) > 0 ||
   message.metadata?.localRunFilesNotShared !== undefined ||
   // Only an earlier answer is asked, whose turn no longer runs.
   shownLocalRunNotices(message.metadata, false).length > 0;
@@ -3524,7 +3526,6 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     onAskUserSubmit,
     onCreateDocumentResolve,
     onOpenCreateDocumentDraft,
-    onOpenCreatedDocument,
     onOpenPlaybook,
     readOnly,
     shouldShowToolCalls,
@@ -3715,7 +3716,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       return (
         <NeedsMatterCard
           key={part.id}
-          onOpenCreated={onOpenCreatedDocument}
+          onOpenCreated={props.onOpenCreatedDocument}
           onOpenDraft={readOnly ? undefined : onOpenCreateDocumentDraft}
           onResolve={readOnly ? undefined : onCreateDocumentResolve}
           part={part}
@@ -3753,6 +3754,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
   return (
     <>
       <ContextNotice metadata={message.metadata} />
+      <SkillLawNotices notices={message.metadata?.skillLawNotices} />
       {renderGroups.map((group) => {
         if (group.kind === "standard") {
           return renderEntry(group.item, group.index);

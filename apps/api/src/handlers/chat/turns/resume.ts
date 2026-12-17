@@ -20,6 +20,7 @@ import {
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { readerRunReplay } from "@/api/handlers/chat/thread-shares/reader-view";
+import { loadSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
   HandlerConfig,
@@ -135,6 +136,7 @@ const createResumeHandler = (
     request,
     safeDb,
     scopedDb,
+    memberRole,
     session,
     user,
   }): SafeHandlerGenerator<Response | ChatTurnResumeProbe> {
@@ -290,7 +292,18 @@ const createResumeHandler = (
       withSseHeartbeat(
         toServerSentEventsResponse(source, {
           durability: {
-            adapter: readerView ? readerRunReplay(replay) : replay,
+            adapter: readerView
+              ? readerRunReplay(
+                  replay,
+                  async (signalIds) =>
+                    await loadSkillLawNotices({
+                      scopedDb,
+                      organizationId: session.activeOrganizationId,
+                      memberRole,
+                      signalIds,
+                    }),
+                )
+              : replay,
           },
           abortController: new AbortController(),
         }),

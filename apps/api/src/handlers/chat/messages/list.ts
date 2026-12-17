@@ -53,6 +53,7 @@ import {
   isWebSearchAvailable,
 } from "@/api/handlers/chat/tools/chat-tools";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { refreshSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -241,6 +242,8 @@ const getMessages = createSafeRootHandler(
   config,
   async function* ({
     getWorkspaceAccess,
+    memberRole,
+    scopedDb,
     params: { threadId },
     query: { allowMissingThread, workspaceId },
     safeDb,
@@ -662,11 +665,14 @@ const getMessages = createSafeRootHandler(
         forkedFromMessageId: thread.forkedFromMessageId,
         parent,
       }),
-      messages: callerVisibleMessages({
-        authorship,
-        callerId: user.id,
-        messages: page.messages,
-      }),
+      messages: await refreshSkillLawNotices(
+        { scopedDb, memberRole, organizationId: session.activeOrganizationId },
+        callerVisibleMessages({
+          authorship,
+          callerId: user.id,
+          messages: page.messages,
+        }),
+      ),
       olderCursor: page.olderCursor,
       contextMatterIds: thread.contextMatterIds,
       lastActivityAt: page.lastActivityAt,

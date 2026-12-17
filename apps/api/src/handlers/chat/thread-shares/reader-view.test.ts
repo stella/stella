@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import {
   callerVisibleMessages,
+  readerReplayChunk,
   readerStreamChunk,
   readerVisibleMessages,
 } from "@/api/handlers/chat/thread-shares/reader-view";
@@ -42,6 +43,55 @@ describe("what a reader of a shared thread receives", () => {
         snapshot: { queue: ["Další otázka"] },
       }),
     ).toBeNull();
+  });
+
+  test("a shared replay keeps the notice without the sender's review link", async () => {
+    const notice = {
+      signalId: createSafeId<"signal">(),
+      provision: "§ 204",
+      inForce: null,
+      review: {
+        skillId: createSafeId<"agentSkill">(),
+        proposalId: createSafeId<"agentSkillProposal">(),
+      },
+    };
+    const event = {
+      type: EventType.TEXT_MESSAGE_END,
+      messageId: "answer",
+      metadata: { skillLawNotices: [notice] },
+    } as const;
+    expect(
+      await readerReplayChunk(event, async (ids) => {
+        expect(ids).toEqual([notice.signalId]);
+        return await Promise.resolve([{ ...notice, review: null }]);
+      }),
+    ).toEqual({
+      ...event,
+      metadata: { skillLawNotices: [{ ...notice, review: null }] },
+    });
+    expect(
+      await readerReplayChunk(event, async () => await Promise.resolve([])),
+    ).toEqual({
+      ...event,
+      metadata: { skillLawNotices: undefined },
+    });
+    const message = {
+      id: "answer",
+      role: "assistant" as const,
+      content: "Answer",
+      metadata: { skillLawNotices: [notice] },
+    };
+    const snapshot = {
+      type: EventType.MESSAGES_SNAPSHOT as const,
+      messages: [message],
+    };
+    expect(
+      await readerReplayChunk(snapshot, async () => await Promise.resolve([])),
+    ).toEqual({
+      ...snapshot,
+      messages: [{ ...message, metadata: { skillLawNotices: undefined } }],
+    });
+    expect(notice.review.proposalId).toBeDefined();
   });
 
   test("a run's end reaches a reader as its identity alone", () => {

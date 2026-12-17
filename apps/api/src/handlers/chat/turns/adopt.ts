@@ -43,6 +43,7 @@ import {
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
+import { loadSkillLawNotices } from "@/api/lib/agent-skills/chat-law-notices";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { detached } from "@/api/lib/analytics/capture";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
@@ -540,7 +541,16 @@ const adoptChatTurn = async ({
     },
   });
   const { registry } = context.refs;
+  const usedSkillIds = new Set(checkpoint.metadata?.pendingLawSkillIds);
   const production = produceChatTurn({
+    usedSkillIds,
+    readSkillLawNotices: async () =>
+      await loadSkillLawNotices({
+        scopedDb: caller.scopedDb,
+        organizationId,
+        memberRole: caller.memberRole,
+        skillIds: [...usedSkillIds],
+      }),
     source: localRun.withResourceOrigin(visualOrigin).stream({
       chatRunId: adopted.runId,
       chatTurnId: turnId,

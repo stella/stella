@@ -12,7 +12,12 @@ import type {
 } from "@stll/api-contract/chat-thread-shares";
 
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
-import type { ChatMessageMetadata } from "@/api/handlers/chat/persisted-chat-types";
+import type {
+  ChatMessageMetadata,
+  SkillLawNotice,
+} from "@/api/handlers/chat/persisted-chat-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { brandPersistedSignalId } from "@/api/lib/safe-id-boundaries";
 
 // What a reader a thread is shared with sees of it, beside what its owner
 // sees: the same messages and the same answer as it forms, without anything
@@ -116,6 +121,72 @@ export const readerStreamChunk = (chunk: StreamChunk): StreamChunk | null => {
   }
 };
 
+type ReadNotices = (ids: SafeId<"signal">[]) => Promise<SkillLawNotice[]>;
+
+const noticeIds = (metadata: Record<string, unknown> | undefined) => {
+  const values = metadata?.["skillLawNotices"];
+  return Array.isArray(values)
+    ? values.flatMap((n: unknown) =>
+        typeof n === "object" &&
+        n !== null &&
+        "signalId" in n &&
+        typeof n.signalId === "string"
+          ? [brandPersistedSignalId(n.signalId)]
+          : [],
+      )
+    : [];
+};
+
+// A large replay gap folds terminal metadata into a snapshot. Re-resolve
+// all observations as the reader before sending either representation.
+export const readerReplayChunk = async (
+  event: StreamChunk,
+  readNotices: ReadNotices,
+): Promise<StreamChunk | null> => {
+  const chunk = readerStreamChunk(event);
+  if (chunk?.type === EventType.MESSAGES_SNAPSHOT) {
+    const ids = new Set(chunk.messages.flatMap((m) => noticeIds(m.metadata)));
+    if (!ids.size) {
+      return chunk;
+    }
+    const current = new Map(
+      (await readNotices([...ids])).map((n) => [n.signalId, n]),
+    );
+    return {
+      ...chunk,
+      messages: chunk.messages.map((message) => {
+        const previous = noticeIds(message.metadata);
+        if (!previous.length) {
+          return message;
+        }
+        const notices = previous.flatMap((id) => current.get(id) ?? []);
+        return {
+          ...message,
+          metadata: {
+            ...message.metadata,
+            skillLawNotices: notices.length ? notices : undefined,
+          },
+        };
+      }),
+    };
+  }
+  if (chunk?.type !== EventType.TEXT_MESSAGE_END) {
+    return chunk;
+  }
+  const ids = noticeIds(chunk.metadata);
+  if (!ids.length) {
+    return chunk;
+  }
+  const notices = await readNotices(ids);
+  return {
+    ...chunk,
+    metadata: {
+      ...chunk.metadata,
+      skillLawNotices: notices.length ? notices : undefined,
+    },
+  };
+};
+
 /**
  * A rejoined run's delivery as a reader receives it: the same offsets, so a
  * reconnect resumes where it left off, with each event passed through
@@ -123,21 +194,27 @@ export const readerStreamChunk = (chunk: StreamChunk): StreamChunk | null => {
  */
 export const readerRunReplay = (
   replay: StreamDurability,
+  readNotices: ReadNotices,
 ): StreamDurability => ({
   ...replay,
   async *read(offset, signal) {
     for await (const entry of replay.read(offset, signal)) {
-      const chunk = readerStreamChunk(entry.chunk);
+      const chunk = await readerReplayChunk(entry.chunk, readNotices);
       if (chunk !== null) {
         yield { offset: entry.offset, chunk };
       }
     }
   },
-  snapshot: async () =>
-    (await replay.snapshot()).flatMap((entry) => {
-      const chunk = readerStreamChunk(entry.chunk);
-      return chunk === null ? [] : [{ offset: entry.offset, chunk }];
-    }),
+  snapshot: async () => {
+    const visible: { offset: string; chunk: StreamChunk }[] = [];
+    for (const entry of await replay.snapshot()) {
+      const chunk = await readerReplayChunk(entry.chunk, readNotices);
+      if (chunk !== null) {
+        visible.push({ offset: entry.offset, chunk });
+      }
+    }
+    return visible;
+  },
 });
 
 /**
@@ -171,6 +248,7 @@ export const QUEUE_READING_ROLES = CHAT_THREAD_PARTICIPANT_ROLES.filter(
  */
 const READER_SHOWN_METADATA = [
   "answerQuotes",
+  "skillLawNotices",
   "anonRestorations",
   "contextNotice",
   "localRunModel",
@@ -192,6 +270,7 @@ const OWNER_ONLY_METADATA = [
   "localRunFilesNotShared",
   "localRunNotices",
   "localRunRequests",
+  "pendingLawSkillIds",
   "resumeSnapshot",
   "turnSpend",
   "usage",
@@ -219,6 +298,12 @@ const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
   const picked: ChatMessageMetadata = {};
   for (const key of READER_SHOWN_METADATA) {
     copyMetadata(picked, source, key);
+  }
+  if (picked.skillLawNotices) {
+    picked.skillLawNotices = picked.skillLawNotices.map((n) => ({
+      ...n,
+      review: null,
+    }));
   }
   return picked;
 };

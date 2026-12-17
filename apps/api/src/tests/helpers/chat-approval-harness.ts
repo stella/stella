@@ -307,6 +307,7 @@ export const createApprovalHarness = ({
   grantableApprovalConnectorId,
   ids,
   localRunOf,
+  loadSkillLawNotices,
   model: provider,
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
@@ -319,6 +320,7 @@ export const createApprovalHarness = ({
   withDirectRefTool = false,
   workspaceId: homeWorkspaceId,
 }: {
+  loadSkillLawNotices?: SendMessageDependencies["loadSkillLawNotices"];
   /** Observe or control the real send's pre-model compaction boundary. */
   compactMessages?: typeof compactMessagesForContext | undefined;
   /**
@@ -473,6 +475,7 @@ export const createApprovalHarness = ({
    *  accept its turn. */
   let nextAcceptanceRace: (() => Promise<void>) | undefined;
   const sendMessageDependencies = {
+    loadSkillLawNotices,
     // Admission is the last step before acceptance: the thread and its
     // history are read, and no turn is owned yet.
     startAdmission: async (options) => {
