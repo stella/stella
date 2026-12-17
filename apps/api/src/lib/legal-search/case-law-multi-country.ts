@@ -4,10 +4,11 @@ import {
   type PublicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
 import {
+  CASE_LAW_SEARCH_STOPS,
   type CaseLawSearchPaginationOutcome,
+  type CaseLawSearchStop,
   mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -42,7 +43,8 @@ import {
 /**
  * One country's position, keyed by country. A key absent means that country
  * has not been asked yet (its first page); a key holding `null` means its
- * pages ended on an earlier call and it is not asked again.
+ * pages ended on an earlier call and it is not asked again, and one holding
+ * a stop means they ended on that stop, which every later page still reports.
  *
  * Keyed by country rather than by position in a list, so neither the order
  * the countries are asked in nor a change to the practice jurisdictions
@@ -51,7 +53,32 @@ import {
  * others at their first page: nothing already returned repeats and nothing is
  * skipped.
  */
-export type CorpusSubCursors = Readonly<Record<string, string | null>>;
+export type CorpusSubCursors = Readonly<
+  Record<string, string | CorpusSubCursorEnd>
+>;
+
+/** How a country's pages ended: `null` completely, or on a stop. */
+type CorpusSubCursorEnd = null | { readonly stop: CaseLawSearchStop["reason"] };
+
+/**
+ * A country's position after a page: its cursor, or how its pages ended. A
+ * page with no cursor ends the country on its outcome, so nothing runs its
+ * first page again, which would repeat its hits.
+ */
+export const corpusSubCursorAfter = ({
+  nextCursor,
+  paginationOutcome,
+}: {
+  nextCursor: string | null;
+  paginationOutcome: CaseLawSearchPaginationOutcome;
+}): string | CorpusSubCursorEnd => {
+  if (nextCursor !== null) {
+    return nextCursor;
+  }
+  return paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type
+    ? null
+    : { stop: paginationOutcome.reason };
+};
 
 /** A practice jurisdiction in the corpus's alpha-3 spelling. */
 export type PractisedCountry = { alpha3: string; isPrimary: boolean };
@@ -151,28 +178,44 @@ export const corpusCountryQuotas = <TCountry>(
 };
 
 /**
- * A country whose first page runs again: its partial matches were due and
- * unread. Carried explicitly, since an absent entry beside ended ones would
- * read as a finished search.
- */
-const COUNTRY_FIRST_PAGE_PENDING = "";
-
-/**
- * Four states, as in `search_case_law`: a string continues this country, an
- * absent entry or `COUNTRY_FIRST_PAGE_PENDING` is its first page, and `null`
- * means it ended on an earlier one.
+ * A string continues this country, an absent entry is its first page, and
+ * `null` or a stop means it ended on an earlier one, as that stop says.
  */
 export const subCursorArgument = (
   cursors: CorpusSubCursors,
   country: string,
-): { exhausted: true } | { exhausted: false; cursor?: string } => {
+):
+  | { exhausted: true; end: CaseLawSearchPaginationOutcome }
+  | { exhausted: false; cursor?: string } => {
   const cursor = cursors[country];
   if (cursor === null) {
-    return { exhausted: true };
+    return { exhausted: true, end: SEARCH_PAGINATION_COMPLETE };
   }
-  return cursor === undefined || cursor === COUNTRY_FIRST_PAGE_PENDING
+  if (typeof cursor === "object") {
+    return { exhausted: true, end: CASE_LAW_SEARCH_STOPS[cursor.stop] };
+  }
+  return cursor === undefined
     ? { exhausted: false }
     : { exhausted: false, cursor };
+};
+
+const readSubCursor = (
+  cursor: unknown,
+): { read: string | CorpusSubCursorEnd } | null => {
+  if (cursor === null || typeof cursor === "string") {
+    return { read: cursor };
+  }
+  if (typeof cursor !== "object" || Array.isArray(cursor)) {
+    return null;
+  }
+  const [entry, ...rest] = Object.entries(cursor);
+  const stop =
+    entry?.[0] === "stop" && rest.length === 0
+      ? Object.values(CASE_LAW_SEARCH_STOPS).find(
+          ({ reason }) => reason === entry[1],
+        )
+      : undefined;
+  return stop === undefined ? null : { read: { stop: stop.reason } };
 };
 
 /** A sub-cursor record read back from untrusted JSON, or null. */
@@ -183,12 +226,13 @@ export const readCorpusSubCursors = (
     return null;
   }
   const entries: [string, unknown][] = Object.entries(value);
-  const cursors: [string, string | null][] = [];
+  const cursors: [string, string | CorpusSubCursorEnd][] = [];
   for (const [country, cursor] of entries) {
-    if (cursor !== null && typeof cursor !== "string") {
+    const sub = readSubCursor(cursor);
+    if (sub === null) {
       return null;
     }
-    cursors.push([country, cursor]);
+    cursors.push([country, sub.read]);
   }
   return Object.fromEntries(cursors);
 };
@@ -230,7 +274,7 @@ export const CASE_LAW_COUNTRIES_CURSOR_MAX_LENGTH =
 
 /** Whether any country can still answer a further page. */
 export const hasMoreCountryPages = (cursors: CorpusSubCursors): boolean =>
-  Object.values(cursors).some((cursor) => cursor !== null);
+  Object.values(cursors).some((cursor) => typeof cursor === "string");
 
 export type CaseLawCountrySearch = typeof defaultSearchDecisionsHandler;
 
@@ -251,7 +295,7 @@ export type CaseLawMultiCountryOutcome<
         country: PublicCaseLawCountry;
         hits: readonly CaseLawProjectedHit<Projection>[];
       }[];
-      cursors: Record<string, string | null>;
+      cursors: CorpusSubCursors;
       paginationOutcome: CaseLawSearchPaginationOutcome;
     }
   | {
@@ -326,9 +370,10 @@ export const searchCaseLawCountries = async <
     }) => {
       const position = subCursorArgument(cursors, country);
       if (position.exhausted) {
-        return { country, result: null } as const;
+        return { type: "ended", country, end: position.end } as const;
       }
       return {
+        type: "answered",
         country,
         result: await search({
           body: {
@@ -352,26 +397,27 @@ export const searchCaseLawCountries = async <
     country: PublicCaseLawCountry;
     hits: CaseLawProjectedHit<Projection>[];
   }[] = [];
-  const nextCursors: [PublicCaseLawCountry, string | null][] = [];
+  const nextCursors: [PublicCaseLawCountry, string | CorpusSubCursorEnd][] = [];
   const ends: CaseLawSearchPaginationOutcome[] = [];
-  for (const { country, result } of outcomes) {
-    if (result === null) {
-      nextCursors.push([country, null]);
+  for (const outcome of outcomes) {
+    const { country } = outcome;
+    if (outcome.type === "ended") {
+      // An ended country keeps its stop on every later page.
+      nextCursors.push([
+        country,
+        corpusSubCursorAfter({
+          nextCursor: null,
+          paginationOutcome: outcome.end,
+        }),
+      ]);
+      ends.push(outcome.end);
       continue;
     }
+    const { result } = outcome;
     if (!isSearchCaseLawSuccess(result)) {
       return { type: "failed", country, answer: result };
     }
-    // The partial phase runs on a first page only, so running the page again
-    // is what reads it.
-    const firstPagePending =
-      result.paginationOutcome.type === "truncated" &&
-      result.paginationOutcome.reason ===
-        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
-    nextCursors.push([
-      country,
-      firstPagePending ? COUNTRY_FIRST_PAGE_PENDING : result.nextCursor,
-    ]);
+    nextCursors.push([country, corpusSubCursorAfter(result)]);
     ends.push(result.paginationOutcome);
     answered.push({ country, hits: result.hits });
   }

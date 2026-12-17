@@ -333,8 +333,9 @@ export const phrasingTimedOutWarning = ({
 /**
  * A short page whose top-up with partial matches did not finish. What it holds
  * is correct but not everything it would normally hold, which the caller cannot
- * tell from the hits, so the page is never `complete` and its cursor runs the
- * phrasing again. The phrasing is named for the same reason as above.
+ * tell from the hits, so the page is never `complete`. Its cursor does not
+ * run the phrasing again, which would repeat its hits. The phrasing is named
+ * for the same reason as above.
  */
 export const partialMatchesUnreadWarning = ({
   query,
@@ -343,7 +344,7 @@ export const partialMatchesUnreadWarning = ({
 }): AgentCaseLawSearchWarning => ({
   code: "partial_matches_unread",
   message: `Decisions holding only some of the words of ${JSON.stringify(query)} could not be read in time, so this page may hold fewer "some_terms" hits than usual, or none. Do not read the shorter list as all there is.`,
-  hint: "Pass the returned nextCursor as cursor, with the same queries in the same order, to run this phrasing again with its partial matches; it may repeat the hits above. If they stay unread after a rerun, search this phrasing on its own or narrow it with a court, date range or provision filter. Pass strict: true if only decisions holding every word are wanted.",
+  hint: "To read its partial matches, search this phrasing on its own or narrow it with a court, date range or provision filter; nextCursor does not run it again. Pass strict: true if only decisions holding every word are wanted.",
 });
 
 export const manyRequiredTermsWarning = ({

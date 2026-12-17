@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
@@ -180,6 +181,61 @@ describe("one page across countries", () => {
     });
   });
 
+  test.each([
+    SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  ])(
+    "a country that ended on $reason is not asked again, and every later page says so",
+    async (stop) => {
+      const first = searchMock(({ body }) =>
+        body.country === "CZE"
+          ? { ...pageFor(body.country, null), paginationOutcome: stop }
+          : pageFor(body.country, "SVK:next"),
+      );
+      const ask = async (
+        cursors: Parameters<typeof searchCaseLawCountries>[0]["cursors"],
+        search: CaseLawCountrySearch,
+      ) =>
+        await searchCaseLawCountries({
+          query: "smlouva",
+          projection: LEGAL_SEARCH_PROJECTION.reading,
+          countries: [country("CZE"), country("SVK")],
+          cursors,
+          cap: 10,
+          observer: "unobserved",
+          search,
+        });
+      const page = await ask({}, first.search);
+      expect(page.type).toBe("page");
+      if (page.type !== "page") {
+        return;
+      }
+      expect(page.cursors).toEqual({
+        CZE: { stop: stop.reason },
+        SVK: "SVK:next",
+      });
+      // Through the cursor as a caller carries it.
+      const carried =
+        decodeCaseLawCountriesCursor(
+          encodeCaseLawCountriesCursor(page.cursors),
+        ) ?? {};
+
+      const later = searchMock(({ body }) => pageFor(body.country, null));
+      const last = await ask(carried, later.search);
+      expect(later.calls.map(({ body }) => body.country)).toEqual(["SVK"]);
+      expect(last).toMatchObject({
+        type: "page",
+        cursors: { CZE: { stop: stop.reason }, SVK: null },
+        paginationOutcome: stop,
+      });
+      expect(
+        last.type === "page" ? hasMoreCountryPages(last.cursors) : true,
+      ).toBe(false);
+    },
+  );
+
   test("a truncated country page marks the merged page truncated", async () => {
     const { search } = searchMock(({ body }) => ({
       ...pageFor(body.country, null),
@@ -205,9 +261,9 @@ describe("one page across countries", () => {
   });
 
   test("the merged outcome does not depend on which country stopped last", async () => {
-    // Stops of the moment first, most to say first: partial matches another
-    // call reads, then a stop only a narrower search passes; then the end of
-    // a cursor chain, which repeats.
+    // Stops of the moment first, most to say first: partial matches only a
+    // narrower search reads, then a stop only a narrower search passes; then
+    // the end of a cursor chain, which repeats.
     const ends = [
       SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
       SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
@@ -284,7 +340,12 @@ describe("one page across countries", () => {
 
 describe("the cursor between pages", () => {
   test("round-trips each country's position, ended ones included", () => {
-    const cursors = { CZE: "abc", SVK: null, POL: "def" };
+    const cursors = {
+      CZE: "abc",
+      SVK: null,
+      POL: "def",
+      EU: { stop: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason },
+    };
     expect(
       decodeCaseLawCountriesCursor(encodeCaseLawCountriesCursor(cursors)),
     ).toEqual(cursors);
@@ -311,6 +372,14 @@ describe("the cursor between pages", () => {
   test("more pages remain while any country has a position", () => {
     expect(hasMoreCountryPages({ CZE: null, SVK: "x" })).toBe(true);
     expect(hasMoreCountryPages({ CZE: null, SVK: null })).toBe(false);
+    expect(
+      hasMoreCountryPages({
+        CZE: null,
+        SVK: {
+          stop: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason,
+        },
+      }),
+    ).toBe(false);
     expect(hasMoreCountryPages({})).toBe(false);
   });
 });

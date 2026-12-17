@@ -6,15 +6,14 @@ import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import type { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
 import {
+  CASE_LAW_SEARCH_STOPS,
+  type CaseLawSearchPaginationOutcome,
   type CaseLawSearchWarningCode,
   type DecisionSearchMatch,
   mergedScanOutcome,
   SEARCH_PAGE_END,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   searchPageEnd,
   searchPageOutcome,
@@ -288,21 +287,13 @@ const partialMatchesUnread = (outcome: {
 const CASE_LAW_PHRASING_FIRST_PAGE_PENDING = "";
 
 /**
- * The stops a phrasing can end on with no cursor to go on from. The merged
- * cursor keeps one, so every later merged page still reports that the
- * phrasing stopped short rather than reading it as complete. A search pages
- * an empty page on with its cursor, so `empty_page` is among them only for a
- * page that came without one: it ends there, still short.
+ * How a phrasing whose pages ended did: completely, or on any stop a page
+ * reports. A page with no cursor ends its phrasing on its outcome, since
+ * nothing runs a phrasing's first page again after it answered, which would
+ * repeat its hits. The merged cursor keeps the stop, so every later merged
+ * page still reports that the phrasing stopped short.
  */
-const CASE_LAW_PHRASING_STOPS = [
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
-] as const;
-
-/** How a phrasing whose pages ended did: completely, or on a stop. */
-type CaseLawPhrasingEnd =
-  typeof SEARCH_PAGINATION_COMPLETE | (typeof CASE_LAW_PHRASING_STOPS)[number];
+type CaseLawPhrasingEnd = CaseLawSearchPaginationOutcome;
 
 /**
  * Where a phrasing resumes: a string continues it, `undefined` is its first
@@ -332,7 +323,9 @@ const phrasingCursorOf = (
   const [entry, ...rest] = Object.entries(part);
   const stop =
     entry?.[0] === "stop" && rest.length === 0
-      ? CASE_LAW_PHRASING_STOPS.find(({ reason }) => reason === entry[1])
+      ? Object.values(CASE_LAW_SEARCH_STOPS).find(
+          ({ reason }) => reason === entry[1],
+        )
       : undefined;
   return stop === undefined ? null : { cursor: stop };
 };
@@ -342,33 +335,6 @@ type CaseLawPageEnd = Pick<
   SearchCaseLawSuccess,
   "nextCursor" | "paginationOutcome"
 >;
-
-/**
- * A phrasing's part of the merged cursor after a page: its cursor, a first
- * page to run again, or how it ended. Total over every outcome a page can
- * carry, with a cursor or without one.
- */
-const phrasingPartAfter = ({
-  nextCursor,
-  paginationOutcome: outcome,
-}: CaseLawPageEnd) => {
-  if (outcome.type === SEARCH_PAGINATION_COMPLETE.type) {
-    return nextCursor;
-  }
-  switch (outcome.reason) {
-    // A first page whose partial matches went unread runs again: the phase
-    // only runs on a first page, and its strict scan had ended.
-    case SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason:
-      return CASE_LAW_PHRASING_FIRST_PAGE_PENDING;
-    case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
-    case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
-    case SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason:
-      return nextCursor ?? endedPhrasingPart(outcome);
-    default:
-      outcome satisfies never;
-      return panic("Unhandled case-law page outcome");
-  }
-};
 
 /** The per-query cursors a call resumes from. */
 type CaseLawSearchCursors =
@@ -1023,7 +989,10 @@ const mergedCaseLawSearchCursor = (
       case "exhausted":
         return endedPhrasingPart(outcome.end);
       case "page":
-        return phrasingPartAfter(outcome.page);
+        return (
+          outcome.page.nextCursor ??
+          endedPhrasingPart(outcome.page.paginationOutcome)
+        );
       case "timed_out":
         // A continuation runs the page again; a first page runs for the
         // first time, so it is carried as pending rather than as ended.
@@ -1083,13 +1052,9 @@ export const mergedCaseLawPageEnd = ({
   single,
   hitCount,
 }: MergedCaseLawPageEndOptions) => {
-  // A single phrasing pages on the engine's cursor, except a page whose
-  // partial matches went unread: only the envelope can say "run this first
-  // page again".
+  // A single phrasing pages on the engine's cursor.
   const nextCursor =
-    single === undefined || partialMatchesUnread(single.paginationOutcome)
-      ? mergedCaseLawSearchCursor(pages)
-      : single.nextCursor;
+    single === undefined ? mergedCaseLawSearchCursor(pages) : single.nextCursor;
   return {
     nextCursor,
     // Over the merged hits: a phrasing that read empty keeps its stop beside

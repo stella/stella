@@ -5046,7 +5046,7 @@ describe("OpenAI-compatible MCP tools", () => {
         "partial_matches_unread",
       ]);
       expect(JSON.stringify(warnings)).toContain('\\"short\\"');
-      expect(warnings.at(0)?.hint).toContain("nextCursor");
+      expect(warnings.at(0)?.hint).toContain("on its own");
       // Which word is rare reaches the agent beside the phrasing it belongs to.
       expect(
         asTestRaw<{ searches: { termDecisionCounts?: unknown }[] }>(
@@ -5063,7 +5063,7 @@ describe("OpenAI-compatible MCP tools", () => {
       ["one phrasing", ["short"]],
       ["several phrasings", ["full", "short"]],
     ] as const)(
-      "the cursor of a page with unread partial matches reruns that phrasing (%s)",
+      "a phrasing whose partial matches went unread ends there, and later pages still say so (%s)",
       async (_name, queries) => {
         searchDecisionsHandlerMock.mockImplementation(
           async ({ body: { query } }: { body: { query: string } }) =>
@@ -5080,41 +5080,70 @@ describe("OpenAI-compatible MCP tools", () => {
             }),
           ),
         );
-        // The strict scan had ended, so the engine gave no cursor; the
-        // tool's own cursor is what keeps the phrasing open.
-        expect(first.nextCursor).not.toBeNull();
-
-        searchDecisionsHandlerMock.mockClear();
-        searchDecisionsHandlerMock.mockImplementation(
-          async ({ body: { query } }: { body: { query: string } }) => ({
-            ...answered(query, null),
-            relaxedHitCount: 0,
-          }),
+        // Every phrasing ended: running the unread one's first page again
+        // would repeat its hits, so no cursor does, and the page says what
+        // it left unread.
+        expect(first.nextCursor).toBeNull();
+        expect(first.paginationOutcome).toEqual(
+          SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
         );
-        const second = asTestRaw<PartialPage>(
-          parseToolPayload(
-            await handleMcpToolCall({
-              args: {
-                country: "CZE",
-                queries: [...queries],
-                cursor: first.nextCursor ?? "",
-              },
-              context: createContext(),
-              toolName: "search_case_law",
-            }),
-          ),
-        );
-        // Only the unread phrasing runs again, and from its first page,
-        // which is where its partial phase runs.
-        const bodies = searchDecisionsHandlerMock.mock.calls.map(([args]) =>
-          isRecord(args) && isRecord(args["body"]) ? args["body"] : {},
-        );
-        expect(bodies.map((body) => body["query"])).toEqual(["short"]);
-        expect(bodies.at(0)?.["cursor"]).toBeUndefined();
-        expect(second.paginationOutcome).toEqual(SEARCH_PAGINATION_COMPLETE);
-        expect(second.nextCursor).toBeNull();
       },
     );
+
+    test("a phrasing whose partial matches went unread is not run again beside one that continues", async () => {
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body: { query } }: { body: { query: string } }) =>
+          query === "short"
+            ? partialUnread(query)
+            : { ...answered(query, "engine-full-2"), relaxedHitCount: 0 },
+      );
+      const first = asTestRaw<PartialPage>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { country: "CZE", queries: ["full", "short"] },
+            context: createContext(),
+            toolName: "search_case_law",
+          }),
+        ),
+      );
+      expect(first.nextCursor).toBe(
+        encodePaginationCursor([
+          "engine-full-2",
+          { stop: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason },
+        ]),
+      );
+
+      searchDecisionsHandlerMock.mockClear();
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body: { query } }: { body: { query: string } }) => ({
+          ...answered(query, null),
+          relaxedHitCount: 0,
+        }),
+      );
+      const second = asTestRaw<PartialPage>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: {
+              country: "CZE",
+              queries: ["full", "short"],
+              cursor: first.nextCursor ?? "",
+            },
+            context: createContext(),
+            toolName: "search_case_law",
+          }),
+        ),
+      );
+      // Only the phrasing that continues runs, and the last page still says
+      // the other's partial matches went unread.
+      const bodies = searchDecisionsHandlerMock.mock.calls.map(([args]) =>
+        isRecord(args) && isRecord(args["body"]) ? args["body"] : {},
+      );
+      expect(bodies.map((body) => body["query"])).toEqual(["full"]);
+      expect(second.nextCursor).toBeNull();
+      expect(second.paginationOutcome).toEqual(
+        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+      );
+    });
 
     test("leaves the phrasings that finished on the page and says it timed out", async () => {
       searchDecisionsHandlerMock.mockImplementation(

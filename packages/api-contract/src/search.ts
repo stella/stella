@@ -268,8 +268,9 @@ export const SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET = {
 /**
  * A case-law first page whose phase for decisions holding only some of the
  * words was due and did not finish. The page holds what the finished phases
- * found, which is not the whole answer: it never ends `complete`, and the
- * agent tools rerun the phrasing from its next cursor.
+ * found, which is not the whole answer: it never ends `complete`. No cursor
+ * runs that first page again, which would repeat its hits: a search that
+ * wants them is a narrower one.
  */
 export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
   type: "truncated",
@@ -305,6 +306,29 @@ export type SearchScanTruncation = Exclude<
 export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+
+/** A case-law page that stopped before its results ended. */
+export type CaseLawSearchStop = Exclude<
+  CaseLawSearchPaginationOutcome,
+  typeof SEARCH_PAGINATION_COMPLETE
+>;
+
+/**
+ * Every stop a case-law page can report, by reason: what a cursor that
+ * carries a stop's reason reads back as.
+ */
+export const CASE_LAW_SEARCH_STOPS = {
+  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]:
+    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]:
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  [SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason]:
+    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]:
+    SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+} as const satisfies {
+  [Stop in CaseLawSearchStop as Stop["reason"]]: Stop;
+};
 
 /** Why any search surface may report a page that stopped early. */
 export type SearchStopReason =

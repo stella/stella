@@ -745,7 +745,7 @@ describe("compat search reaching the public corpus", () => {
     SEARCH_PAGINATION_COMPLETE,
     SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   ])(
-    "unread partial matches beside statutes that ended as %j still ask for another call",
+    "unread partial matches beside statutes that ended as %j end the search, saying so",
     async (statuteEnd) => {
       await withCorpus(async () => {
         searchDecisionsHandlerMock.mockResolvedValue({
@@ -766,11 +766,11 @@ describe("compat search reaching the public corpus", () => {
               "search",
             )({ args: { query: "contract" }, context: callContext }),
         });
-        // The reason a page stopped on a budget of the moment, and a cursor
-        // that runs the first page again.
+        // The reason a page stopped on a budget of the moment, and no
+        // cursor: running the first page again would repeat its hits.
         expect(payload).toMatchObject({
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-          nextCursor: expect.any(String),
+          nextCursor: null,
         });
       });
     },

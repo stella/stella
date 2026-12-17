@@ -47,6 +47,7 @@ import {
 import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
   corpusCountryQuotas,
+  corpusSubCursorAfter,
   type CorpusSubCursors,
   practisedCorpusCountries,
   rankCorpusCountries,
@@ -189,8 +190,8 @@ const caseLawDecisionHeading = ({
 
 type CorpusPage = {
   results: McpCompatSearchResult[];
-  cursors: Record<string, string | null>;
-  /** Case law may stop on unread partial matches; its cursor reruns them. */
+  cursors: CorpusSubCursors;
+  /** Case law may stop on unread partial matches, which no cursor reruns. */
   paginationOutcome: CaseLawSearchPaginationOutcome;
 };
 
@@ -376,12 +377,13 @@ const searchStatutes = async ({
     }) => {
       const position = subCursorArgument(cursors, jurisdiction);
       if (position.exhausted) {
-        return { jurisdiction, result: null } as const;
+        return { type: "ended", jurisdiction, end: position.end } as const;
       }
       const startedAt = performance.now();
       let admissionWaitMs = 0;
       try {
         return {
+          type: "answered",
           jurisdiction,
           result: await runWithCorpusAdmissionWaitSink(
             (waitedMs) => {
@@ -416,17 +418,30 @@ const searchStatutes = async ({
     },
   });
 
-  const cursorEntries = new Map<string, string | null>();
+  const cursorEntries = new Map<string, CorpusSubCursors[string]>();
   const page: CorpusPage = {
     results: [],
     cursors: {},
     paginationOutcome: SEARCH_PAGINATION_COMPLETE,
   };
-  for (const { jurisdiction, result } of outcomes) {
-    if (result === null) {
-      cursorEntries.set(jurisdiction, null);
+  for (const outcome of outcomes) {
+    const { jurisdiction } = outcome;
+    if (outcome.type === "ended") {
+      // An ended jurisdiction keeps its stop on every later page.
+      cursorEntries.set(
+        jurisdiction,
+        corpusSubCursorAfter({
+          nextCursor: null,
+          paginationOutcome: outcome.end,
+        }),
+      );
+      page.paginationOutcome = mergedScanOutcome([
+        page.paginationOutcome,
+        outcome.end,
+      ]);
       continue;
     }
+    const { result } = outcome;
     const refusal = searchRefusalResult(result);
     if (refusal !== null) {
       return { type: "failed", result: refusal };
@@ -437,7 +452,7 @@ const searchStatutes = async ({
         result: errorResult("Legislation search failed"),
       };
     }
-    cursorEntries.set(jurisdiction, result.nextCursor);
+    cursorEntries.set(jurisdiction, corpusSubCursorAfter(result));
     page.paginationOutcome = mergedScanOutcome([
       page.paginationOutcome,
       result.paginationOutcome,
@@ -645,7 +660,7 @@ export const hasMoreCorpusPages = (cursors: CompatCorpusCursors): boolean =>
   [
     ...Object.values(cursors.decisions),
     ...Object.values(cursors.statutes),
-  ].some((cursor) => cursor !== null);
+  ].some((cursor) => typeof cursor === "string");
 
 export type CompatCorpusRead =
   | {

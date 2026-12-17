@@ -15,6 +15,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  type CaseLawPhrasingCursor,
   mergeCaseLawSearchHits,
   mergedCaseLawPageEnd,
   resolveCaseLawSearchCursors,
@@ -294,20 +295,12 @@ const PAGE_OUTCOMES = [
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 ] as const;
 
-/** Every way a phrasing the cursor carries as ended may have ended. */
-const PHRASING_ENDS = [
-  SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
-] as const;
-
 const engineCursor = fc.nat().map((n) => `engine-${n}`);
 
 /** Any outcome of a phrasing, with any cursor beside any page outcome. */
 const phrasingOutcome = fc.oneof(
   fc
-    .constantFrom(...PHRASING_ENDS)
+    .constantFrom(...PAGE_OUTCOMES)
     .map((end): PhrasingOutcome => ({ type: "exhausted", end })),
   fc
     .record({
@@ -320,6 +313,17 @@ const phrasingOutcome = fc.oneof(
     .map((subCursor): PhrasingOutcome => ({ type: "timed_out", subCursor })),
 );
 
+/** A running phrasing's answer on one call: a page, or none in time. */
+const runningAnswer = fc.oneof(
+  fc
+    .record({
+      nextCursor: fc.option(engineCursor, { nil: null }),
+      paginationOutcome: fc.constantFrom(...PAGE_OUTCOMES),
+    })
+    .map((page) => ({ type: "page", page }) as const),
+  fc.constant({ type: "timed_out" } as const),
+);
+
 /** Where the next call resumes a phrasing: its cursor, or how it ended. */
 const resumedFrom = (outcome: PhrasingOutcome) => {
   switch (outcome.type) {
@@ -328,15 +332,9 @@ const resumedFrom = (outcome: PhrasingOutcome) => {
     case "timed_out":
       return outcome.subCursor;
     case "page": {
+      // A page with no cursor ends the phrasing on its outcome.
       const { nextCursor, paginationOutcome } = outcome.page;
-      if (paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type) {
-        return nextCursor ?? paginationOutcome;
-      }
-      // Unread partial matches run the first page again.
-      return paginationOutcome.reason ===
-        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason
-        ? undefined
-        : (nextCursor ?? paginationOutcome);
+      return nextCursor ?? paginationOutcome;
     }
     default:
       outcome satisfies never;
@@ -418,6 +416,77 @@ describe("the end of a merged page, over every phrasing outcome", () => {
                 part.type === SEARCH_PAGINATION_COMPLETE.type,
             ),
           );
+        },
+      ),
+    );
+  });
+
+  test("no sequence of merged pages runs a phrasing's first page again once it answered, nor an ended phrasing at all", () => {
+    assertProperty(
+      "merged case-law pages never revisit a phrasing that answered",
+      fc.property(
+        fc
+          .integer({ min: 2, max: 4 })
+          .chain((count) =>
+            fc.array(
+              fc.array(runningAnswer, { minLength: count, maxLength: count }),
+              { minLength: 1, maxLength: 6 },
+            ),
+          ),
+        (calls) => {
+          const count = calls.at(0)?.length ?? 0;
+          let cursors: readonly CaseLawPhrasingCursor[] = Array.from(
+            { length: count },
+            () => undefined,
+          );
+          const answered = Array.from({ length: count }, () => false);
+          for (const answers of calls) {
+            const pages = cursors.map((cursor, index): PhrasingOutcome => {
+              if (typeof cursor === "object") {
+                return { type: "exhausted", end: cursor };
+              }
+              const answer =
+                answers[index] ?? panic("Every phrasing has an answer");
+              return answer.type === "timed_out"
+                ? { type: "timed_out", subCursor: cursor }
+                : answer;
+            });
+            for (const [index, outcome] of pages.entries()) {
+              answered[index] ||= outcome.type === "page";
+            }
+            const end = mergedCaseLawPageEnd({
+              pages,
+              single: undefined,
+              hitCount: 1,
+            });
+            if (end.nextCursor === null) {
+              // Nothing left to run: every phrasing ended.
+              expect(pages.every(({ type }) => type !== "timed_out")).toBe(
+                true,
+              );
+              return;
+            }
+            const read = resolveCaseLawSearchCursors({
+              cursor: end.nextCursor,
+              queryCount: count,
+            });
+            expect(read.type).toBe("cursors");
+            if (read.type !== "cursors") {
+              return;
+            }
+            for (const [index, next] of read.cursors.entries()) {
+              const before = cursors[index];
+              // An ended phrasing stays ended, on the same stop.
+              if (typeof before === "object") {
+                expect(next).toEqual(before);
+              }
+              // A phrasing that answered never starts over.
+              if (answered[index]) {
+                expect(next).not.toBeUndefined();
+              }
+            }
+            cursors = read.cursors;
+          }
         },
       ),
     );
