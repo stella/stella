@@ -61,7 +61,7 @@ export const SkillCommentEditor = ({
   const clear = selection?.clear;
   useExternalSyncEffect(() => {
     if (!writable || !doc || !host || !clear) {
-      return;
+      return undefined;
     }
     const inside = (event: Event) =>
       event.target instanceof Node &&

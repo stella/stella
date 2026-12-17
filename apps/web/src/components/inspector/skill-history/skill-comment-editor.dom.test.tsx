@@ -141,7 +141,7 @@ test("a member comments on a read-only skill and sees one note over the saved so
     refresh(row);
   });
   expect(screen.getAllByText("Note")).toHaveLength(1);
-  expect(screen.getByText(markdown).dataset.ranges).toBe(
+  expect(screen.getByText(markdown).dataset["ranges"]).toBe(
     JSON.stringify([{ start: 2, end: 7 }]),
   );
 });
@@ -190,5 +190,5 @@ test("a mismatched quote stays readable without attaching to unrelated words", a
     refresh({ ...row, anchorText: "other" });
   });
   expect(screen.getByText("Note")).toBeTruthy();
-  expect(screen.getByText(markdown).dataset.ranges).toBe("[]");
+  expect(screen.getByText(markdown).dataset["ranges"]).toBe("[]");
 });

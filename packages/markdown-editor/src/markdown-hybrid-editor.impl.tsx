@@ -271,7 +271,7 @@ export const MarkdownHybridEditor = ({
     const view = viewRef.current;
     const host = hostRef.current;
     if (!view || !host || !observeSelection) {
-      return;
+      return undefined;
     }
     const clear = () => model.selection.set(undefined, undefined);
     const doc = host.ownerDocument;
@@ -344,8 +344,8 @@ export const MarkdownHybridEditor = ({
 
   useExternalSyncEffect(() => {
     const view = viewRef.current;
-    if (!view || !highlights?.length) {
-      return;
+    if (!view || highlights === undefined || highlights.length === 0) {
+      return undefined;
     }
     const layer = view.element.ownerDocument.createElement("div");
     layer.className = "pointer-events-none absolute inset-0";
