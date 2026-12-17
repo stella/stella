@@ -4,7 +4,10 @@ import { useState } from "react";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { STORED_DATA_BOX_ID_PATTERN } from "@stll/api-contract/data-box";
+import {
+  DATA_BOX_ID_LENGTH,
+  STORED_DATA_BOX_ID_PATTERN,
+} from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
 import { InboxIcon, MailIcon, PhoneIcon, Trash2Icon } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
@@ -221,7 +224,7 @@ export const ContactCommunicationEditor = ({
         <AddContactMethodForm
           buttonLabel={t("contacts.communication.addDataBox")}
           disabled={isPending}
-          maxLength={7}
+          maxLength={DATA_BOX_ID_LENGTH}
           onSubmit={addDataBox}
           onValueChange={setDataBoxDraft}
           placeholder={t("contacts.communication.dataBoxPlaceholder")}

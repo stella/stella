@@ -21,17 +21,37 @@ import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use
 import { DesktopConnectionStatus } from "@/features/desktop/desktop-connection-status";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
+import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { ClipboardWorkflowPreview } from "@/routes/onboarding/-components/clipboard-workflow-preview";
 
-/**
- * Single source of truth for the card order: drives the rendered card
- * list, the footer button's next-card lookup, and the last-card check,
- * so reordering cards can never desync the walkthrough flow.
- */
-const DOWNLOAD_TARGETS = ["desktop", "assistant", "browser"] as const;
-
-export type DownloadTarget = (typeof DOWNLOAD_TARGETS)[number];
+const DOWNLOAD_CARDS = {
+  desktop: {
+    title: "settings.account.desktop",
+    description: "settings.account.desktopAppDescription",
+    icon: () => <MonitorIcon className="text-muted-foreground size-4" />,
+  },
+  assistant: {
+    title: "onboarding.mcpCardTitle",
+    description: "onboarding.mcpCardDescription",
+    icon: () => <AssistantIconPair />,
+  },
+  browser: {
+    title: "settings.connections.browserExtensionTitle",
+    description: "onboarding.browserExtensionCardDescription",
+    icon: () => <GlobeIcon className="text-muted-foreground size-4" />,
+  },
+} as const satisfies Record<
+  string,
+  {
+    title: TranslationKey;
+    description: TranslationKey;
+    icon: () => React.ReactElement;
+  }
+>;
+export type DownloadTarget = keyof typeof DOWNLOAD_CARDS;
+const DOWNLOAD_TARGETS = keysOf(DOWNLOAD_CARDS);
 
 type DownloadStepProps = {
   onNext: () => void;
@@ -72,29 +92,19 @@ export const DownloadStep = ({
       </p>
 
       <div className="mt-8 flex flex-col gap-3">
-        <TargetCard
-          description={t("settings.account.desktopAppDescription")}
-          icon={<MonitorIcon className="text-muted-foreground size-4" />}
-          onSelect={() => onSelect("desktop")}
-          selected={selected === "desktop"}
-          title={t("settings.account.desktop")}
-        />
-        <TargetCard
-          description={t("onboarding.mcpCardDescription")}
-          icon={<AssistantIconPair />}
-          onSelect={() => onSelect("assistant")}
-          selected={selected === "assistant"}
-          title={t("onboarding.mcpCardTitle")}
-        />
-        {browserExtensionStoreUrl !== null && (
-          <TargetCard
-            description={t("onboarding.browserExtensionCardDescription")}
-            icon={<GlobeIcon className="text-muted-foreground size-4" />}
-            onSelect={() => onSelect("browser")}
-            selected={selected === "browser"}
-            title={t("settings.connections.browserExtensionTitle")}
-          />
-        )}
+        {targets.map((target) => {
+          const card = DOWNLOAD_CARDS[target];
+          return (
+            <TargetCard
+              description={t(card.description)}
+              icon={card.icon()}
+              key={target}
+              onSelect={() => onSelect(target)}
+              selected={selected === target}
+              title={t(card.title)}
+            />
+          );
+        })}
       </div>
 
       {/* Below md the wizard hides the whole preview column, which is the

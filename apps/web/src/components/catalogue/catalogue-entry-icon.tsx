@@ -44,17 +44,15 @@ const TONE_CLASS: Readonly<Record<CatalogueEntryIconTone, string>> = {
   muted: "text-muted-foreground",
 };
 
-type SlugLucideOverrideKey = "web-search" | "anonymize";
-
-const SLUG_LUCIDE_OVERRIDES: Readonly<
-  Record<SlugLucideOverrideKey, LucideIcon>
-> = {
+const BUILT_IN_ICONS = {
   "web-search": GlobeIcon,
   anonymize: AnonymizationIcon,
-};
+  "create-docx": "docx",
+} as const satisfies Record<string, LucideIcon | "docx">;
 
-const isSlugLucideOverrideKey = (slug: string): slug is SlugLucideOverrideKey =>
-  Object.hasOwn(SLUG_LUCIDE_OVERRIDES, slug);
+export const hasBuiltInCatalogueIcon = (
+  slug: string,
+): slug is keyof typeof BUILT_IN_ICONS => Object.hasOwn(BUILT_IN_ICONS, slug);
 
 export const CatalogueEntryIcon = ({
   slug,
@@ -66,12 +64,11 @@ export const CatalogueEntryIcon = ({
 }: CatalogueEntryIconProps) => {
   const proxiedIconSrc = useProxiedIconSrc(iconUrl);
 
-  if (slug === "create-docx") {
-    return <DocxIcon className={className} height={size} width={size} />;
-  }
-
-  if (slug && isSlugLucideOverrideKey(slug)) {
-    const Icon = SLUG_LUCIDE_OVERRIDES[slug];
+  if (slug && hasBuiltInCatalogueIcon(slug)) {
+    const Icon = BUILT_IN_ICONS[slug];
+    if (Icon === "docx") {
+      return <DocxIcon className={className} height={size} width={size} />;
+    }
     return (
       <Icon
         className={cn(TONE_CLASS[tone ?? "foreground"], className)}

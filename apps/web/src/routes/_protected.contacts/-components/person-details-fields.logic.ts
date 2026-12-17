@@ -1,7 +1,11 @@
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
+import {
+  CONTACT_BIRTH_DATE_DIGITS,
+  CONTACT_BIRTH_YEAR_MIN,
+  contactBirthDateSchema,
+} from "@stll/api-contract/contact-date";
 import { ARABIC_DIGIT_FOLDS, normalizeUnicode } from "@stll/text-normalize";
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 
@@ -34,12 +38,15 @@ export const birthDateDraft = (
 export const parseBirthDateDraft = (
   value: BirthDateDraft,
 ): PersonDateOfBirth | null => {
-  if (!/^\d{4}$/u.test(value.year)) {
+  if (
+    value.year.length !== CONTACT_BIRTH_DATE_DIGITS.year ||
+    !/^\d+$/u.test(value.year)
+  ) {
     return null;
   }
   const year = parseIntegerToken(value.year, {
     sign: "unsigned",
-    min: 1000,
+    min: CONTACT_BIRTH_YEAR_MIN,
   }).unwrapOr(null);
   if (year === null) {
     return null;
@@ -50,13 +57,16 @@ export const parseBirthDateDraft = (
       ? candidate
       : null;
   }
-  if (!/^\d{1,2}$/u.test(value.month)) {
+  if (
+    value.month.length > CONTACT_BIRTH_DATE_DIGITS.month ||
+    !/^\d+$/u.test(value.month)
+  ) {
     return null;
   }
   const month = parseIntegerToken(value.month, {
     sign: "unsigned",
   }).unwrapOr(null);
-  if (month === null || month < 1 || month > 12) {
+  if (month === null) {
     return null;
   }
   if (value.precision === "month") {
@@ -65,7 +75,10 @@ export const parseBirthDateDraft = (
       ? candidate
       : null;
   }
-  if (!/^\d{1,2}$/u.test(value.day)) {
+  if (
+    value.day.length > CONTACT_BIRTH_DATE_DIGITS.day ||
+    !/^\d+$/u.test(value.day)
+  ) {
     return null;
   }
   const day = parseIntegerToken(value.day, {

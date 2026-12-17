@@ -2,9 +2,15 @@ import { panic } from "better-result";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-export const PDF_COLOR_MODES = ["light", "dark", "system"] as const;
+import { keysOf } from "@/lib/arrays";
 
-export type PDFColorMode = (typeof PDF_COLOR_MODES)[number];
+const INVERT_BY_COLOR_MODE = {
+  light: false,
+  dark: true,
+  system: undefined,
+} as const;
+export type PDFColorMode = keyof typeof INVERT_BY_COLOR_MODE;
+export const PDF_COLOR_MODES = keysOf(INVERT_BY_COLOR_MODE);
 
 /**
  * Whether the PDF toolbar offers the colour-mode control for a file, by the
@@ -28,16 +34,8 @@ export const resolvePDFInvertColors = ({
   if (isImageOrigin) {
     return false;
   }
-  switch (colorMode) {
-    case "light":
-      return false;
-    case "dark":
-      return true;
-    case "system":
-      return undefined;
-    default: {
-      colorMode satisfies never;
-      return panic(`Unhandled color mode: ${String(colorMode)}`);
-    }
+  if (!Object.hasOwn(INVERT_BY_COLOR_MODE, colorMode)) {
+    return panic(`Unhandled color mode: ${colorMode}`);
   }
+  return INVERT_BY_COLOR_MODE[colorMode];
 };

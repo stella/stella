@@ -8,7 +8,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { CostBadge, SetupBadge } from "@/components/catalogue/catalogue-badges";
-import { CatalogueEntryIcon } from "@/components/catalogue/catalogue-entry-icon";
+import {
+  CatalogueEntryIcon,
+  hasBuiltInCatalogueIcon,
+} from "@/components/catalogue/catalogue-entry-icon";
 import {
   nativeToolDescriptionKey,
   nativeToolLabelKey,
@@ -98,17 +101,11 @@ export const ToolCatalogueCard = ({ entry }: ToolCatalogueCardProps) => {
   );
 };
 
-const DISTINCT_BUILT_IN_ICONS = [
-  "anonymize",
-  "create-docx",
-  "web-search",
-] as const;
-
 function PublicToolIcon({ entry }: { entry: LoadedCatalogueEntry }) {
   const hasCatalogueIcon =
     entry.icon !== null ||
     entry.iconUrl !== undefined ||
-    DISTINCT_BUILT_IN_ICONS.some((slug) => slug === entry.slug);
+    hasBuiltInCatalogueIcon(entry.slug);
 
   if (hasCatalogueIcon) {
     return (
