@@ -755,6 +755,27 @@ export const createCollabServer = async (
     );
   };
 
+  const handleRoomLeaseFailure = (
+    state: CollabRoomTokenState,
+    error: unknown,
+  ) => {
+    if (tokenStates.get(state.token) !== state) {
+      return;
+    }
+    // Both renewal endpoints recheck membership for the presenting token.
+    if (
+      CollabPermissionChangedError.is(error) ||
+      (error instanceof FetchBoundaryError && error.status === 403)
+    ) {
+      clearRoomHeartbeat(state);
+      clearRoomTokenRefresh(state);
+      closeTokenConnections(state);
+      return;
+    }
+    hocuspocus.closeConnections(state.roomName);
+    clearRoomTokens(state.roomName);
+  };
+
   const scheduleTokenRefresh = (
     state: CollabRoomTokenState,
     delayMs = tokenRefreshDelayMs(state.tokenExpiresAtMs),
@@ -762,9 +783,8 @@ export const createCollabServer = async (
     clearRoomTokenRefresh(state);
     state.refreshTimer = setTimeout(() => {
       state.refreshTimer = null;
-      void refreshRoomToken(state).catch(() => {
-        hocuspocus.closeConnections(state.roomName);
-        clearRoomTokens(state.roomName);
+      void refreshRoomToken(state).catch((error: unknown) => {
+        handleRoomLeaseFailure(state, error);
       });
     }, delayMs);
   };
@@ -932,13 +952,9 @@ export const createCollabServer = async (
           return undefined;
         })
         .catch((error: unknown) => {
-          if (CollabPermissionChangedError.is(error)) {
-            clearRoomHeartbeat(tokenState);
-            closeTokenConnections(tokenState);
-            return;
+          if (roomHeartbeatStates.get(tokenState) === state) {
+            handleRoomLeaseFailure(tokenState, error);
           }
-          hocuspocus.closeConnections(state.tokenState.roomName);
-          clearRoomTokens(state.tokenState.roomName);
         });
     }, roomHeartbeatIntervalMs);
   };
