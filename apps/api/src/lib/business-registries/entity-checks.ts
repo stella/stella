@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
+import { readPrintedCourt } from "@stll/api-contract/court-identity";
 import {
   ENTITY_CHECK_KINDS,
   lookupCzInsolvencyProceeding,
@@ -11,6 +12,7 @@ import {
 } from "@stll/business-registries/entity-checks";
 import type {
   CzInsolvencyFileNumber,
+  EntityCheckInput,
   EntityCheckKind,
   EntityCheckResult,
   EntityCheckSubject,
@@ -259,6 +261,33 @@ const toEntityCheckSubject = (
   }
 };
 
+/** The tool input an entity check refused, as the tool's input names it. */
+const refusedInputPath = (
+  input: EntityCheckInput,
+  subject: EntityCheckSubject,
+): string => {
+  switch (input) {
+    case "value":
+      return subject.type === "tax-id"
+        ? "subject.tax_id"
+        : "subject.company_id";
+    case "firstName":
+      return "subject.first_name";
+    case "lastName":
+      return "subject.last_name";
+    case "birthDate":
+      return "subject.birth_date";
+    case "asOf":
+      return "as_of";
+    case "fileNumber":
+    case "courtCode":
+      return panic(`An entity check refused ${input}`);
+    default:
+      input satisfies never;
+      return panic("Unhandled entity check input");
+  }
+};
+
 const runRegisterCheck = async ({
   check,
   observer,
@@ -317,7 +346,7 @@ const runRegisterCheck = async ({
           message: error.message,
           issues: [
             {
-              path: error.input === "asOf" ? "as_of" : "subject",
+              path: refusedInputPath(error.input, entitySubject.value),
               message: error.message,
               reason: error.reason,
             },
@@ -428,11 +457,26 @@ const isirProceedingUnavailable = () =>
     retryable: true,
   } as const);
 
+/**
+ * A court input as the register names it: a printed name the court directory
+ * reads (any case, diacritics, punctuation or alias) becomes the court's
+ * official name, which is the register's; anything else goes on as given.
+ */
+const registerCourtName = (court: string) => {
+  const named = readPrintedCourt("CZE", court);
+  return named.type === "court" ? named.court.name : court;
+};
+
 /** The proceeding a printed file number names, or why it names none. */
-export const parseIsirFileNumber = (
-  printed: Parameters<typeof parseCzInsolvencyFileNumber>[0],
-) =>
-  parseCzInsolvencyFileNumber(printed).mapError(
+export const parseIsirFileNumber = ({
+  fileNumber,
+  courtCode,
+}: Parameters<typeof parseCzInsolvencyFileNumber>[0]) =>
+  parseCzInsolvencyFileNumber({
+    fileNumber,
+    courtCode:
+      courtCode === undefined ? undefined : registerCourtName(courtCode),
+  }).mapError(
     ({ message, input, reason }) =>
       ({
         code: "validation_error",

@@ -2475,6 +2475,27 @@ describe("OpenAI-compatible MCP tools", () => {
     ]);
   });
 
+  // The court is read through the court directory, so a name without
+  // diacritics or with a comma for the branch dash names the same court:
+  // here it reads as KSOL and so conflicts with the file number's KSPH.
+  test("reads an insolvency court name as the court directory does", async () => {
+    const result = await handleMcpToolCall({
+      args: {
+        source: {
+          type: "cz-isir",
+          court: "Krajsky soud v Ostrave, pobocka v Olomouci",
+          file_number: "KSPH 25 INS 61432/2016",
+        },
+      },
+      context: createContext(),
+      toolName: "lookup_court_proceeding",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toMatchObject([
+      { path: "source.court", reason: "conflict" },
+    ]);
+  });
+
   test("takes an insolvency court by the full name the register prints", () => {
     expect(
       v.safeParse(courtProceedingInput, {
@@ -2694,7 +2715,7 @@ describe("OpenAI-compatible MCP tools", () => {
       );
       expect(validationEnvelope(result)["issues"]).toEqual([
         {
-          path: "subject",
+          path: "subject.company_id",
           message: "Company ID must be a valid Czech IČO (8 digits)",
           reason: "unrecognized",
         },
