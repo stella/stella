@@ -3693,7 +3693,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by each authorized member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3781,7 +3781,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-create"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require admin or owner, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require Edit or Admin access, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
     "name": "capability:skills.resources.create",
     "title": "skills.resources.create"
   },
@@ -3809,7 +3809,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-update"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require admin or owner, and private ones their author.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require Edit or Admin access, and private ones their author.",
     "name": "capability:skills.resources.update",
     "title": "skills.resources.update"
   },
