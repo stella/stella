@@ -20,6 +20,7 @@ import type {
 } from "./public-read-transports";
 
 type PublicReadWork = {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one read scope's own work, drained when the scope ends
   pending: Set<Promise<void>>;
   status: "active" | "settling" | "settled";
 };
@@ -193,6 +194,7 @@ const ownedResponse = ({
     | { status: "active" }
     | {
         status: "cancelling";
+        // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one response body's own cancellation
         completion: Promise<Result<void, PublicReadCleanupError>>;
       }
     | { status: "settled" } = { status: "active" };

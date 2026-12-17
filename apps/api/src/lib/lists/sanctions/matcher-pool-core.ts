@@ -89,6 +89,7 @@ type Slot = {
   /** A message was sent and its reply has not arrived; the worker is busy. */
   awaitingReply: boolean;
   fail: ((cause: SanctionsMatcherFailureCause, error?: unknown) => void) | null;
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- worker lifecycle: a slot's next lease waits for its old worker to exit; no answer is shared
   termination: Promise<void> | null;
 };
 
@@ -578,6 +579,7 @@ export const createSanctionsMatcherPoolCore = ({
       const failure: { outcome: MatcherUnavailable | null } = { outcome: null };
       // Written inside `work` and `fail`, read in `finally`: a holder, so
       // the checker does not pin either to its initial `null` across closures.
+      // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one run's own lease
       const lease: { slot: Slot | null; retirement: Promise<void> | null } = {
         slot: null,
         retirement: null,

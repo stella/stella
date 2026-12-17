@@ -323,6 +323,7 @@ type CorpusIoOptions = {
 };
 
 type StartedCorpusIo<T> = {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one call's own I/O, settled before the call returns
   result: Promise<T>;
   settle: () => Promise<void>;
 };

@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 13,
+  "reason": "no-retained-promise names each promise holder on a public read path that lives one call or belongs to a process warm-up no request awaits: the per-call search scope reads, one request's decision work, one call's corpus I/O and search outcome, one read scope's pending work, and the sanctions warm-up and matcher lease."
+}

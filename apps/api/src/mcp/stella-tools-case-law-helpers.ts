@@ -1148,6 +1148,7 @@ type CaseLawSearchCallOutcome =
        */
       type: "rejected";
       subCursor: string | undefined;
+      // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one call's own search outcome
       run: Promise<Parameters<typeof readCaseLawSearchAnswer>[0]>;
       error: unknown;
     };

@@ -429,6 +429,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-test-support-import.fixture.ts", [
     "no-test-support-import/no-test-support-import",
   ]),
+  fixtureRuleOverride("no-retained-promise.fixture.ts", [
+    "no-retained-promise/no-retained-promise",
+  ]),
   fixtureRuleOverride("no-eager-message-catalog.fixture.ts", [
     "no-eager-message-catalog/no-eager-message-catalog",
   ]),
@@ -2352,6 +2355,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-direct-lucide-import.ts",
     "./.oxlint-plugins/no-raw-property-assert.ts",
     "./.oxlint-plugins/no-test-support-import.ts",
+    "./.oxlint-plugins/no-retained-promise.ts",
     "./.oxlint-plugins/no-eager-message-catalog.ts",
     "./.oxlint-plugins/mutation-writes-type-only.ts",
     "./.oxlint-plugins/retention-source-independence.ts",
@@ -2886,6 +2890,22 @@ const config = defineConfig({
         "**/tests/**",
       ],
       rules: { "no-test-support-import/no-test-support-import": "error" },
+    },
+    // A promise kept beyond one call; see the rule's row in
+    // .oxlint-plugins/README.md. Same scope as no-test-support-import, and
+    // Tear model tests (`*.tear.ts`) are tests too.
+    {
+      files: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec}.{ts,tsx}",
+        "**/*.type-test.ts",
+        "**/*.tear.ts",
+        "**/__fixtures__/**",
+        "**/__tests__/**",
+        "**/test/**",
+        "**/tests/**",
+      ],
+      rules: { "no-retained-promise/no-retained-promise": "error" },
     },
     // Web message catalogs load by domain; see the rule's row in
     // .oxlint-plugins/restricted-import.ts. Tests and their support modules
