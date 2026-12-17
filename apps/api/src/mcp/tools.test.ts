@@ -1489,9 +1489,6 @@ const withKind = <
     .description,
 });
 
-const STRING_LIST_KIND = {
-  kind: AGENT_INPUT_NORMALIZATION_KIND.stringList,
-} as const;
 const FILTER_KIND = { kind: AGENT_INPUT_NORMALIZATION_KIND.filter } as const;
 const PAGE_SIZE_KIND = {
   kind: AGENT_INPUT_NORMALIZATION_KIND.number,
@@ -1641,17 +1638,15 @@ describe("OpenAI-compatible MCP tools", () => {
           description: "Opt-in facet names; first phrasing, page one only.",
           default: [],
         },
-        queries: withKind(
-          {
-            type: "array",
-            description:
-              "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
-            items: { type: "string", minLength: 1, maxLength: 500 },
-            minItems: 1,
-            maxItems: 5,
-          },
-          STRING_LIST_KIND,
-        ),
+        // The released surface: queries carries no string-list marker.
+        queries: {
+          type: "array",
+          description:
+            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+          items: { type: "string", minLength: 1, maxLength: 500 },
+          minItems: 1,
+          maxItems: 5,
+        },
         limit: withKind(
           {
             type: "integer",
