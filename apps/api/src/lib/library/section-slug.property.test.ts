@@ -6,7 +6,7 @@ import { CountedMap } from "@stll/property-testing/counted-map";
 
 import { claimSectionSlug } from "./section-slug";
 
-test("section names claim the first free suffix in a linear number of map operations", () => {
+test("library section slug allocation", () => {
   assertProperty(
     "library section slug allocation",
     fc.property(
