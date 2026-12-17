@@ -984,6 +984,7 @@
           "certificateLoaded": "Loaded",
           "clientIdLabel": "Client ID",
           "clientSecretLabel": "Client secret",
+          "importPhotos": "Import profile photos at first sign-in (User.Read)",
           "connectionCheck": "Your identity provider must have exactly these values. They contain this connection’s ID, which a setup continued from another administrator’s link keeps.",
           "connectionIdLabel": "Connection ID",
           "discoveryEndpointLabel": "Discovery endpoint (optional)",

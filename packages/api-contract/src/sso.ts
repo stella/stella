@@ -159,6 +159,9 @@ export const ssoDomainNameSchema = /* @__PURE__ */ v.pipe(
   v.regex(SSO_DOMAIN_PATTERN, "Enter a valid domain name"),
 );
 
+export const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
+export const GRAPH_USER_READ = "https://graph.microsoft.com/User.Read";
+
 export const createOidcSsoProviderBodySchema = /* @__PURE__ */ v.strictObject({
   displayName: displayNameSchema({ maxLength: 80 }),
   issuer: v.pipe(v.string(), v.trim(), v.url(), v.maxLength(512)),

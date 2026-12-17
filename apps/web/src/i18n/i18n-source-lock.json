@@ -6395,6 +6395,7 @@
   "settings.organization.sso.connect.idpCertLabel": "X.509 signing certificate (PEM)",
   "settings.organization.sso.connect.idpEntityIdLabel": "Identity provider Entity ID",
   "settings.organization.sso.connect.idpSignInUrlLabel": "Identity provider sign-in URL",
+  "settings.organization.sso.connect.importPhotos": "Import profile photos at first sign-in (User.Read)",
   "settings.organization.sso.connect.issuerLabel": "Issuer URL",
   "settings.organization.sso.connect.keepPrevious": "Keep previous details",
   "settings.organization.sso.connect.load": "Load",

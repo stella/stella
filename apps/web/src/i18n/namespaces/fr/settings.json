@@ -984,6 +984,7 @@
           "certificateLoaded": "Chargé",
           "clientIdLabel": "ID client",
           "clientSecretLabel": "Secret client",
+          "importPhotos": "Importer les photos de profil à la première connexion (User.Read)",
           "connectionCheck": "Votre fournisseur d’identité doit avoir exactement ces valeurs. Elles contiennent l’ID de cette connexion, conservé par une configuration reprise depuis le lien d’un autre administrateur.",
           "connectionIdLabel": "ID de connexion",
           "discoveryEndpointLabel": "Point de terminaison de découverte (facultatif)",

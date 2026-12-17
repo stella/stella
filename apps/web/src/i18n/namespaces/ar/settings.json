@@ -984,6 +984,7 @@
           "certificateLoaded": "تم الاستيراد",
           "clientIdLabel": "معرف العميل (Client ID)",
           "clientSecretLabel": "سر العميل (Client Secret)",
+          "importPhotos": "استيراد صور الملف الشخصي عند تسجيل الدخول لأول مرة (User.Read)",
           "connectionCheck": "يجب أن تكون لدى موفر الهوية هذه القيم تمامًا. فهي تتضمن معرّف هذا الاتصال، الذي يحتفظ به الإعداد المتابَع من رابط مسؤول آخر.",
           "connectionIdLabel": "معرّف الاتصال",
           "discoveryEndpointLabel": "نقطة نهاية الاكتشاف (اختياري)",

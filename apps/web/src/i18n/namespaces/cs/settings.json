@@ -984,6 +984,7 @@
           "certificateLoaded": "Načten",
           "clientIdLabel": "ID klienta",
           "clientSecretLabel": "Tajný klíč klienta",
+          "importPhotos": "Při prvním přihlášení načíst profilové fotky (User.Read)",
           "connectionCheck": "Poskytovatel identity musí mít přesně tyto hodnoty. Obsahují ID tohoto připojení, které si nastavení převzaté z odkazu jiného správce ponechává.",
           "connectionIdLabel": "ID připojení",
           "discoveryEndpointLabel": "Discovery endpoint (nepovinné)",

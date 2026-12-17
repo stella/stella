@@ -11,7 +11,7 @@ const originalFetch = globalThis.fetch;
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
-const { cleanup, render, screen, within } =
+const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { createTranslator, IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -72,10 +72,12 @@ const ENTRA_STEPS: readonly string[] = SSO_GUIDE_STEPS.entra;
 const CONNECT_STEP = ENTRA_STEPS.indexOf("connect") + 1;
 
 const mount = async ({
+  kind = "entra",
   connectionId,
   settings,
   step,
 }: {
+  kind?: "entra" | "oidc";
   connectionId: string;
   settings: OrganizationSsoSettingsResponse;
   step: number;
@@ -97,7 +99,7 @@ const mount = async ({
     component: () => (
       <SsoSetupWizard
         connectionId={connectionId}
-        kind="entra"
+        kind={kind}
         onChanged={async () => {}}
         organizationName="Northwind Legal"
         requestedStep={step}
@@ -108,7 +110,7 @@ const mount = async ({
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({
       initialEntries: [
-        `/settings/organization/sso?setup=entra&connection=${connectionId}`,
+        `/settings/organization/sso?setup=${kind}&connection=${connectionId}`,
       ],
     }),
     routeTree: root.addChildren([page]),
@@ -233,4 +235,35 @@ test("the save step shows the connection id it saves under, before saving", asyn
   expect(
     screen.getAllByText(/sso_saml_agreed01/u, { selector: "code" }).length,
   ).toBeGreaterThan(1);
+});
+
+test("directory photos are opt-in and scoped to the selected Microsoft issuer", async () => {
+  await mount({
+    kind: "oidc",
+    connectionId: "sso_oidc_draft",
+    settings: settingsWith([]),
+    step: SSO_GUIDE_STEPS.oidc.indexOf("connect") + 1,
+  });
+  const labels = messages.settings.organization.sso.connect;
+  const issuer = await screen.findByLabelText(labels.issuerLabel);
+  const photo = () =>
+    screen.queryByRole("checkbox", { name: labels.importPhotos });
+  expect(photo()).toBeNull();
+  const edit = (value: string) =>
+    fireEvent.change(issuer, { target: { value } });
+  edit(
+    "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0",
+  );
+  const checkbox = screen.getByRole("checkbox", { name: labels.importPhotos });
+  expect(checkbox.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(checkbox);
+  await waitFor(() =>
+    expect(photo()?.getAttribute("aria-checked")).toBe("true"),
+  );
+  edit(
+    "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000002/v2.0",
+  );
+  expect(photo()?.getAttribute("aria-checked")).toBe("false");
+  edit("https://login.microsoftonline.com.example.test");
+  expect(photo()).toBeNull();
 });

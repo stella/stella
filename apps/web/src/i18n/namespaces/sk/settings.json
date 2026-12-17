@@ -984,6 +984,7 @@
           "certificateLoaded": "Načítaný",
           "clientIdLabel": "ID klienta",
           "clientSecretLabel": "Tajný kľúč klienta",
+          "importPhotos": "Pri prvom prihlásení načítať profilové fotky (User.Read)",
           "connectionCheck": "Poskytovateľ identity musí mať presne tieto hodnoty. Obsahujú ID tohto pripojenia, ktoré si nastavenie prevzaté z odkazu iného správcu ponecháva.",
           "connectionIdLabel": "ID pripojenia",
           "discoveryEndpointLabel": "Koncový bod discovery (voliteľné)",

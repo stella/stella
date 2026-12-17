@@ -984,6 +984,7 @@
           "certificateLoaded": "Laaditud",
           "clientIdLabel": "Kliendi ID",
           "clientSecretLabel": "Kliendi saladus",
+          "importPhotos": "Impordi profiilipildid esimesel sisselogimisel (User.Read)",
           "connectionCheck": "Teie identiteedipakkujal peavad olema täpselt need väärtused. Need sisaldavad selle ühenduse ID-d, mille teise administraatori lingist jätkatud seadistus säilitab.",
           "connectionIdLabel": "Ühenduse ID",
           "discoveryEndpointLabel": "Discovery otspunkt (valikuline)",
