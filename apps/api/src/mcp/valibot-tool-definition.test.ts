@@ -472,7 +472,7 @@ describe("Valibot-backed MCP tool definitions", () => {
           minimum: LIMITS.mcpListPageSizeMin,
           maximum: LIMITS.mcpListPageSizeMax,
           description:
-            "Maximum rows. Use a JSON number; a value outside the range is clamped to it.",
+            "Maximum rows. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": { kind: "number", range: "clamp" },
         },
         score: {

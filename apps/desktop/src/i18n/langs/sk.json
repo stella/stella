@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automaticky",
       "automaticDescription": "Použije rýchly model vašej organizácie.",
-      "chosenDescription": "Keď tento model potrebuje viac ako pár sekúnd, text sa napíše bez úpravy.",
+      "chosenDescription": "Keď to tomuto modelu trvá príliš dlho, text sa napíše bez úpravy.",
       "title": "Model AI",
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
     },

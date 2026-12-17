@@ -557,13 +557,24 @@ const queryCursorSchema = v.tuple([
   v.string(),
 ]);
 
+/**
+ * What a cursor is bound to. The query counts by its words, as matching reads
+ * it, so a continuation that respaces, recases or repunctuates the same query
+ * still continues it.
+ */
 const queryCursorBinding = ({
   decisionId,
   query,
   section,
 }: DecisionQueryCursorScope): string =>
   createSha256()
-    .update(JSON.stringify([decisionId, query, section ?? null]))
+    .update(
+      JSON.stringify([
+        decisionId,
+        corpusTokens(query).map((word) => word.toLowerCase()),
+        section ?? null,
+      ]),
+    )
     .digest("base64url")
     .slice(0, QUERY_CURSOR_BINDING_CHARS);
 
@@ -592,29 +603,76 @@ export const encodeDecisionQueryCursor = ({
     ]),
   ).toString("base64url");
 
+/**
+ * What a `matches_cursor` says about this call. Every cursor this tool
+ * issued and the client returned whole is `continues` or one of the typed
+ * mismatches, each with its own next step; only a string this tool never
+ * issued, or one cut short, is `malformed`.
+ */
+export type DecisionQueryCursorRead =
+  | {
+      type: "continues";
+      after: number;
+      /** The text the cursor was issued against. */
+      textVersion: string;
+      /** The section the cursor continues, which the call may have left out. */
+      section: DecisionQuerySection | undefined;
+    }
+  /** Not this tool's encoding: invented, or truncated by the client. */
+  | { type: "malformed" }
+  /** This tool's shape, issued for another decision or another query. */
+  | { type: "foreign" }
+  /** Issued for this decision and query under another `section`. */
+  | { type: "section_conflict"; issuedFor: DecisionQuerySection | undefined };
+
+const SECTION_SCOPES: readonly (DecisionQuerySection | undefined)[] = [
+  undefined,
+  ...DECISION_QUERY_SECTIONS,
+];
+
+type DecodeDecisionQueryCursorOptions = Omit<
+  DecisionQueryCursorScope,
+  "decisionId"
+> & {
+  cursor: string;
+  /** Every id the call names the decision by; the cursor may bind any. */
+  decisionIds: readonly string[];
+};
+
 export const decodeDecisionQueryCursor = ({
   cursor,
-  decisionId,
+  decisionIds,
   query,
   section,
-}: DecisionQueryCursorScope & { cursor: string }): {
-  after: number;
-  textVersion: string;
-} | null => {
+}: DecodeDecisionQueryCursorOptions): DecisionQueryCursorRead => {
   const raw = Result.try((): unknown =>
     JSON.parse(Buffer.from(cursor, "base64url").toString()),
   );
   if (Result.isError(raw)) {
-    return null;
+    return { type: "malformed" };
   }
   const parsed = v.safeParse(queryCursorSchema, raw.value);
   if (!parsed.success) {
-    return null;
+    // JSON, but not this cursor's tuple: another tool's cursor.
+    return { type: "foreign" };
   }
   const [after, textVersion, binding] = parsed.output;
-  return binding === queryCursorBinding({ decisionId, query, section })
-    ? { after, textVersion }
-    : null;
+  const scopes = SECTION_SCOPES.filter((scope) =>
+    decisionIds.some(
+      (decisionId) =>
+        binding === queryCursorBinding({ decisionId, query, section: scope }),
+    ),
+  );
+  if (scopes.length === 0) {
+    return { type: "foreign" };
+  }
+  const issuedFor = scopes[0];
+  // A call that leaves `section` out while continuing a sectioned query has
+  // one reading: continue it as issued.
+  if (issuedFor === section || section === undefined) {
+    return { type: "continues", after, textVersion, section: issuedFor };
+  }
+  return { type: "section_conflict", issuedFor };
 };
 
 /**

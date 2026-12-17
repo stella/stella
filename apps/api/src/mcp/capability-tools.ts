@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -121,6 +122,7 @@ import {
   featureDisabledHint,
   getWorkspaceStatus,
   invalidCursorResult,
+  mapValibotIssues,
   MAX_LIST_LIMIT,
   MAX_TOOL_NAME_CHARS,
   MCP_INTERNAL_ERROR_HINT,
@@ -655,11 +657,15 @@ const issuesAt = async (
           {
             path: issuePath,
             message: `Unknown parameter: ${String(issue.input)}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
         ];
       }
       if (issue.type !== "union" || issue.issues === undefined) {
-        return [{ path: issuePath, message: issue.message }];
+        return mapValibotIssues([issue]).map((entry) => ({
+          ...entry,
+          path: issuePath,
+        }));
       }
       const union = schemaAtIssuePath(schema, issue);
       const discriminator = unionDiscriminator(union);
@@ -680,12 +686,16 @@ const issuesAt = async (
           {
             path: joinDot(issuePath, discriminator.key),
             message: `Invalid type: Expected one of ${allowed} but received ${receivedValue(provided)}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
           },
         ];
       }
       const decoded = await v.safeParseAsync(matched.schema, issue.input);
       return decoded.success
-        ? [{ path: issuePath, message: issue.message }]
+        ? mapValibotIssues([issue]).map((entry) => ({
+            ...entry,
+            path: issuePath,
+          }))
         : await issuesAt(issuePath, decoded.issues, matched.schema);
     }),
   );
@@ -1957,6 +1967,7 @@ const internalNameRefusal = (
 ): McpValidationIssue => ({
   path: joinDot(path, publicName),
   message: `${internal} is the internal name for ${publicName}; send ${publicName}`,
+  reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
 });
 
 /** The schema node describing one property of `schemaNode`, if it names one. */
@@ -2092,6 +2103,7 @@ const resolveCapabilityWorkspace = ({
           {
             path: "params.matterId",
             message: "Provide the target matter id as a non-empty string",
+            reason: AGENT_INPUT_REFUSAL_REASON.missing,
           },
         ],
       }),
@@ -2505,6 +2517,7 @@ const validateInvokeInput = async ({
           {
             path: prefixPartPath("body", filelessField),
             message: `Unknown parameter: ${filelessField}`,
+            reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
           },
         ]
       : [];

@@ -74,7 +74,7 @@ describe("MCP input contracts", () => {
         );
         const normalized = normalizeObjectInputAtBoundary({
           access: definition.access,
-          schema: definition.inputSchema,
+          tool: definition,
           value: { ...input, [unknownKey]: true },
         });
         if (!normalized.ok) {

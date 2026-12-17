@@ -56,9 +56,10 @@ export const readProvisionHistoryArgsSchema = nullAsAbsent(
         v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(LIMITS.legislationProvisionHistoryPageSizeMax),
         v.description(
-          `Versions per page; defaults to ${LIMITS.legislationProvisionHistoryPageSizeDefault}, at most ${LIMITS.legislationProvisionHistoryPageSizeMax}.`,
+          `Versions per page, at most ${LIMITS.legislationProvisionHistoryPageSizeMax}.`,
         ),
       ),
+      LIMITS.legislationProvisionHistoryPageSizeDefault,
     ),
     cursor: cursorInput({
       description: "nextCursor from the previous page",

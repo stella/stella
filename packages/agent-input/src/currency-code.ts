@@ -1,5 +1,9 @@
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 export const normalizeCurrencyCode = (input: unknown): Normalized<string> => {
   const value =
@@ -10,5 +14,6 @@ export const normalizeCurrencyCode = (input: unknown): Normalized<string> => {
         input,
         expected: "a three-letter currency code",
         hint: "Pass a three-letter currency code, such as EUR or CZK.",
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
       });
 };

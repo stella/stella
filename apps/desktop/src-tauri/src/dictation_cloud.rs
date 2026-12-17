@@ -64,8 +64,8 @@ pub const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 /// included; time spent waiting for the speaker's next stretch does not
 /// count. Past it the dictation falls back as any other failure does.
 pub const DEADLINE: Duration = Duration::from_secs(120);
-/// The account read, bounded as cleanup bounds it.
-const ACCOUNT_TIMEOUT: Duration = dictation_cleanup::TIMEOUT;
+/// The account read of a live dictation, whatever the dictation's length.
+const ACCOUNT_TIMEOUT: Duration = Duration::from_secs(5);
 const MODELS_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 const WAV_HEADER_BYTES: usize = 44;
@@ -399,7 +399,7 @@ async fn within<T>(
     .unwrap_or_else(|_elapsed| Err(elapsed.to_string()))
 }
 
-/// The dictation account, read within the cleanup bound, and only while the
+/// The dictation account, read within [`ACCOUNT_TIMEOUT`], and only while the
 /// server enables stella AI transcription for that same account.
 async fn cloud_account(app: &AppHandle) -> Result<AccountRequest, String> {
   cloud_account_within(app, ACCOUNT_TIMEOUT).await

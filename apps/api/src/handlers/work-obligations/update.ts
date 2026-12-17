@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { workflowReasonInputSchema } from "@stll/api-contract/domain-schemas";
 
 import {
   entities,
@@ -61,7 +62,7 @@ const updateWorkObligationBody = v.object({
   sourceDescription: v.optional(
     v.nullable(v.pipe(v.string(), v.maxLength(1000))),
   ),
-  reason: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(1000))),
+  reason: v.optional(workflowReasonInputSchema),
 });
 
 type UpdateWorkObligationBody = v.InferOutput<typeof updateWorkObligationBody>;

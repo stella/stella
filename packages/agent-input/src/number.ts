@@ -16,7 +16,12 @@
 import { Result } from "better-result";
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValue, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValue,
+  readValueAs,
+} from "./normalized";
 
 const NUMBER_EXPECTED = "a number";
 const NUMBER_HINT =
@@ -93,6 +98,7 @@ const ambiguousAsk = (input: unknown, body: string, separator: string) => {
       `"${body}" reads as ${grouped} with "${separator}" grouping the ` +
       `thousands, or as ${fractional} with "${separator}" as the decimal ` +
       `mark. Send ${grouped} or ${fractional} as a JSON number.`,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
   });
 };
 
@@ -131,10 +137,20 @@ export const normalizeNumber = (
   if (typeof input === "number") {
     return Number.isFinite(input)
       ? readValue(input)
-      : askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+      : askForFix({
+          input,
+          expected: NUMBER_EXPECTED,
+          hint: NUMBER_HINT,
+          reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+        });
   }
   if (typeof input !== "string") {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
+    });
   }
 
   const trimmed = input.trim();
@@ -146,19 +162,34 @@ export const normalizeNumber = (
     // is not a number a field can carry.
     return Number.isFinite(exponential)
       ? readValueAs(input, exponential)
-      : askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+      : askForFix({
+          input,
+          expected: NUMBER_EXPECTED,
+          hint: NUMBER_HINT,
+          reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+        });
   }
 
   const withoutCurrency = withoutCurrencyAffix(trimmed);
   if (withoutCurrency === null) {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
   const stripped = withoutCurrency
     .trim()
     .replace(ACCOUNTING_DASH_RE, "")
     .replace(GROUPING_SPACE_RE, "");
   if (!DIGITS_AND_SEPARATORS_RE.test(stripped)) {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
 
   const sign = stripped.startsWith("-") ? -1 : 1;
@@ -194,7 +225,12 @@ export const normalizeNumber = (
 
   const magnitude = toNumber(body, decimalMark);
   if (!Number.isFinite(magnitude)) {
-    return askForFix({ input, expected: NUMBER_EXPECTED, hint: NUMBER_HINT });
+    return askForFix({
+      input,
+      expected: NUMBER_EXPECTED,
+      hint: NUMBER_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    });
   }
   return readValueAs(input, sign * magnitude);
 };
@@ -238,6 +274,7 @@ export const normalizeNumberInRange = (
       input,
       expected: "a whole number",
       hint: `Send a whole number${rangeClause(options)} as a JSON number.`,
+      reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
     });
   }
   const clampTo = (value: number, why: string): Normalized<number> => {

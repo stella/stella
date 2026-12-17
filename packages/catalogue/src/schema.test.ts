@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { loadCatalogue } from "./loader";
-import { catalogueSlugSchema, mcpEntrySchema } from "./schema";
+import {
+  catalogueJurisdictionSchema,
+  catalogueSlugSchema,
+  mcpEntrySchema,
+} from "./schema";
 
 const UUIDS = [
   "550e8400-e29b-41d4-a716-446655440000",
@@ -66,5 +70,12 @@ test("catalogue authorization definitions use endpoint origins", () => {
       },
     });
     expect(parsed.success).toBe(origin === "https://authorization.example.com");
+  }
+});
+
+test("catalogue jurisdictions are exactly two uppercase ASCII letters", () => {
+  expect(v.is(catalogueJurisdictionSchema, "EU")).toBe(true);
+  for (const code of ["", "C", "CZE", "cz", "ÇZ", "C1", "CZ "]) {
+    expect(v.is(catalogueJurisdictionSchema, code)).toBe(false);
   }
 });

@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatycznie",
       "automaticDescription": "Używa szybkiego modelu Twojej organizacji.",
-      "chosenDescription": "Jeśli ten model potrzebuje więcej niż kilku sekund, tekst zostanie wpisany bez poprawiania.",
+      "chosenDescription": "Jeśli ten model potrzebuje zbyt dużo czasu, tekst zostanie wpisany bez poprawiania.",
       "title": "Model AI",
       "withdrawn": "Wybrany model nie jest już dostępny, więc poprawianie działa automatycznie."
     },

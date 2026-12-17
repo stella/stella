@@ -77,6 +77,10 @@ export const BUSINESS_REGISTRY_LOOKUP_DETAILS = ["standard", "full"] as const;
 export type BusinessRegistryLookupDetail =
   (typeof BUSINESS_REGISTRY_LOOKUP_DETAILS)[number];
 
+/** What a lookup reads when the caller names no detail, on every surface. */
+export const DEFAULT_BUSINESS_REGISTRY_LOOKUP_DETAIL =
+  "standard" satisfies BusinessRegistryLookupDetail;
+
 export const BUSINESS_REGISTRY_CONFIGURATION = {
   ares: "none",
   brreg: "none",

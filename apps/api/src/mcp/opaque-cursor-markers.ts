@@ -1,3 +1,9 @@
+import { panic } from "better-result";
+
+import {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_ABSENCE_KEY,
+} from "@stll/agent-input";
 import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
 
 import { isRecord } from "@/api/lib/type-guards";
@@ -6,24 +12,39 @@ import type { McpToolInputSchema } from "@/api/mcp/constants";
 /** Where in an input schema an opaque cursor sits, as keys from its root. */
 type SchemaPath = readonly string[];
 
-/**
- * The opaque cursors of each tool input, keyed by the Valibot schema the
- * tool parses with. The marker tells the released surface check that a
- * cursor's shorter bound refuses only cursors issued before it; a model has
- * no use for it and every listed character is read at connect, so the
- * advertised schema leaves it out and the surface export puts it back. The
- * key is the source rather than the advertised object, which mode scoping and
- * feature projection copy while keeping the source.
- */
-const OPAQUE_CURSOR_PATHS = new WeakMap<object, readonly SchemaPath[]>();
+/** A keyword the listing leaves out, where it stood and what it said. */
+type InputMarker = {
+  path: SchemaPath;
+  keyword: string;
+  value: unknown;
+};
 
+/**
+ * The markers of each tool input, keyed by the Valibot schema the tool parses
+ * with. An opaque cursor's marker tells the released surface check that a
+ * cursor's shorter bound refuses only cursors issued before it; an absence
+ * marker tells the input boundary what leaving a property out means. A model
+ * has no use for either and every listed character is read at connect, so the
+ * advertised schema leaves them out, and the surface export and the boundary
+ * put back the ones they read. The key is the source rather than the
+ * advertised object, which mode scoping and feature projection copy while
+ * keeping the source.
+ */
+const INPUT_MARKERS = new WeakMap<object, readonly InputMarker[]>();
+
+const ABSENCE_VALUES: ReadonlySet<unknown> = new Set(
+  Object.values(AGENT_INPUT_ABSENCE),
+);
+
+/** A property that happens to carry a marker's name holds a schema instead. */
 const isMarker = (key: string, value: unknown) =>
-  key === OPAQUE_CURSOR_KEYWORD && value === true;
+  (key === OPAQUE_CURSOR_KEYWORD && value === true) ||
+  (key === AGENT_INPUT_ABSENCE_KEY && ABSENCE_VALUES.has(value));
 
 const withoutMarkers = (
   value: unknown,
   path: SchemaPath,
-  found: SchemaPath[],
+  found: InputMarker[],
 ): unknown => {
   if (Array.isArray(value)) {
     return value.map((item: unknown, index) =>
@@ -33,8 +54,10 @@ const withoutMarkers = (
   if (!isRecord(value)) {
     return value;
   }
-  if (Object.entries(value).some(([key, nested]) => isMarker(key, nested))) {
-    found.push(path);
+  for (const [keyword, nested] of Object.entries(value)) {
+    if (isMarker(keyword, nested)) {
+      found.push({ path, keyword, value: nested });
+    }
   }
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, nested]) =>
@@ -45,11 +68,40 @@ const withoutMarkers = (
   );
 };
 
+const isSamePlace = (left: InputMarker, right: InputMarker): boolean =>
+  left.keyword === right.keyword &&
+  left.path.length === right.path.length &&
+  left.path.every((key, at) => key === right.path.at(at));
+
 /**
- * The advertised input schema without opaque-cursor markers, remembering
- * where each stood in `source` for {@link withOpaqueCursorMarkers}.
+ * One source can be projected twice (a tool, and an app's contract of its
+ * input, which names no absences), so a later projection adds to what an
+ * earlier one found instead of replacing it.
  */
-export const advertisedWithoutOpaqueCursorMarkers = (
+const rememberMarkers = (source: object, found: readonly InputMarker[]) => {
+  const known = INPUT_MARKERS.get(source);
+  if (known === undefined) {
+    INPUT_MARKERS.set(source, found);
+    return;
+  }
+  const added = found.filter((marker) => {
+    const same = known.find((earlier) => isSamePlace(earlier, marker));
+    if (same !== undefined && same.value !== marker.value) {
+      return panic(
+        `One input schema declares ${marker.path.join(".")} two ways`,
+      );
+    }
+    return same === undefined;
+  });
+  INPUT_MARKERS.set(source, [...known, ...added]);
+};
+
+/**
+ * The advertised input schema without its markers, remembering where each
+ * stood in `source` for {@link withOpaqueCursorMarkers} and
+ * {@link boundaryInputSchema}.
+ */
+export const advertisedWithoutInputMarkers = (
   schema: McpToolInputSchema,
   source: object,
 ): McpToolInputSchema => {
@@ -57,7 +109,7 @@ export const advertisedWithoutOpaqueCursorMarkers = (
   if (properties === undefined) {
     return schema;
   }
-  const found: SchemaPath[] = [];
+  const found: InputMarker[] = [];
   const advertised: McpToolInputSchema = {
     ...schema,
     properties: Object.fromEntries(
@@ -67,38 +119,55 @@ export const advertisedWithoutOpaqueCursorMarkers = (
       ]),
     ),
   };
-  OPAQUE_CURSOR_PATHS.set(source, found);
+  rememberMarkers(source, found);
   return advertised;
 };
 
-const markedAt = (value: unknown, [key, ...rest]: SchemaPath): unknown => {
+const markedAt = (
+  value: unknown,
+  [key, ...rest]: SchemaPath,
+  marker: InputMarker,
+): unknown => {
   if (key === undefined) {
     return isRecord(value)
-      ? { ...value, [OPAQUE_CURSOR_KEYWORD]: true }
+      ? { ...value, [marker.keyword]: marker.value }
       : value;
   }
   if (Array.isArray(value)) {
     return value.map((item: unknown, at) =>
-      String(at) === key ? markedAt(item, rest) : item,
+      String(at) === key ? markedAt(item, rest, marker) : item,
     );
   }
   return isRecord(value) && Object.hasOwn(value, key)
-    ? { ...value, [key]: markedAt(value[key], rest) }
+    ? { ...value, [key]: markedAt(value[key], rest, marker) }
     : value;
 };
 
-const markedAtEach = (
-  value: unknown,
-  paths: readonly SchemaPath[] | undefined,
-) => {
-  if (paths === undefined) {
-    return value;
+const withMarkers = (
+  source: unknown,
+  listed: McpToolInputSchema,
+  reads: (marker: InputMarker) => boolean,
+): McpToolInputSchema => {
+  const markers =
+    typeof source === "object" && source !== null
+      ? INPUT_MARKERS.get(source)?.filter(reads)
+      : undefined;
+  const { properties } = listed;
+  if (
+    markers === undefined ||
+    markers.length === 0 ||
+    properties === undefined
+  ) {
+    return listed;
   }
-  let marked = value;
-  for (const path of paths) {
-    marked = markedAt(marked, path);
+  const marked = new Map<string, unknown>(Object.entries(properties));
+  for (const marker of markers) {
+    const [, name, ...rest] = marker.path;
+    if (name !== undefined && marked.has(name)) {
+      marked.set(name, markedAt(marked.get(name), rest, marker));
+    }
   }
-  return marked;
+  return { ...listed, properties: Object.fromEntries(marked) };
 };
 
 /**
@@ -110,34 +179,26 @@ const markedAtEach = (
 export const withOpaqueCursorMarkers = (
   source: unknown,
   listed: McpToolInputSchema,
-): McpToolInputSchema => {
-  const paths =
-    typeof source === "object" && source !== null
-      ? OPAQUE_CURSOR_PATHS.get(source)
-      : undefined;
-  const { properties } = listed;
-  if (paths === undefined || paths.length === 0 || properties === undefined) {
-    return listed;
-  }
-  const pathsByProperty = new Map<string, SchemaPath[]>();
-  for (const [, name, ...rest] of paths) {
-    if (name === undefined) {
-      continue;
-    }
-    const known = pathsByProperty.get(name);
-    if (known === undefined) {
-      pathsByProperty.set(name, [rest]);
-    } else {
-      known.push(rest);
-    }
-  }
-  return {
-    ...listed,
-    properties: Object.fromEntries(
-      Object.entries(properties).map(([name, property]) => [
-        name,
-        markedAtEach(property, pathsByProperty.get(name)),
-      ]),
-    ),
-  };
+): McpToolInputSchema =>
+  withMarkers(
+    source,
+    listed,
+    ({ keyword }) => keyword === OPAQUE_CURSOR_KEYWORD,
+  );
+
+/** What the input boundary reads of a tool: the listing and its source. */
+export type BoundaryTool = {
+  inputSchema: McpToolInputSchema;
+  inputSchemaSource?: unknown;
 };
+
+/**
+ * The schema the input boundary reads a call against: the advertised one with
+ * every marker back, so it knows which properties are cursors and which may
+ * be left out without narrowing the result.
+ */
+export const boundaryInputSchema = ({
+  inputSchema,
+  inputSchemaSource,
+}: BoundaryTool): McpToolInputSchema =>
+  withMarkers(inputSchemaSource, inputSchema, () => true);

@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automaatne",
       "automaticDescription": "Kasutab teie organisatsiooni kiiret mudelit.",
-      "chosenDescription": "Kui see mudel vajab rohkem kui paar sekundit, sisestatakse tekst parandamata.",
+      "chosenDescription": "Kui see mudel vajab liiga palju aega, sisestatakse tekst parandamata.",
       "title": "Tehisintellekti mudel",
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
     },

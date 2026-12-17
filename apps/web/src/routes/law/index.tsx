@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { panic } from "better-result";
-import * as v from "valibot";
+import type * as v from "valibot";
 
 import {
   createCaseLawDecisionPath,
@@ -30,16 +30,10 @@ import {
 import { statuteCountryOf } from "@/routes/law/-law-home/jurisdictions";
 import { LawHomePage } from "@/routes/law/-law-home/law-home.page";
 import { LawHomePending } from "@/routes/law/-law-home/law-home.pending";
+import { optionalLawCountrySchema } from "@/routes/law/-search-query.logic";
 
 const searchSchema = routeSearchSchema({
-  country: v.optional(
-    v.pipe(
-      v.string(),
-      v.trim(),
-      v.maxLength(3),
-      v.transform((value) => (value.length > 0 ? value : undefined)),
-    ),
-  ),
+  country: optionalLawCountrySchema,
   /** Set by a decision link that resolved to nothing; shown once, then cleared. */
   notFound: optionalFlagSearchSchema,
 });
