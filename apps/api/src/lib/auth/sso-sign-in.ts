@@ -30,6 +30,8 @@ import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
 import { rememberProviderProof } from "@/api/lib/auth/address-proof";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
+import { classifyEntraIssuer } from "@/api/lib/auth/microsoft-identity";
+import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
 import { parseSsoOidcConfig } from "@/api/lib/db/sso-provider-config";
@@ -150,7 +152,11 @@ const reject = (
   code: (typeof SSO_REJECTION_CODE)[keyof typeof SSO_REJECTION_CODE],
 ): SSOUserResolution => ({ action: "reject", code });
 
-type AuthenticatedProvider = { providerId: string; recordId: string };
+type AuthenticatedProvider = {
+  providerId: string;
+  recordId: string;
+  photoSource: "entra" | "none";
+};
 
 /**
  * The provider row this request's sign-in was verified against, set by the
@@ -165,14 +171,14 @@ const authenticatedProvider = defineRequestState<
  * The provider row this request's callback verified for `providerId`; a
  * write the callback did not verify is refused.
  */
-const verifiedProviderRecord = async (providerId: unknown): Promise<string> => {
+const verifiedProvider = async (providerId: unknown) => {
   const verified = await authenticatedProvider.get();
   if (verified === undefined || verified.providerId !== providerId) {
     throw new APIError("UNAUTHORIZED", {
       message: "The SSO sign-in could not be verified.",
     });
   }
-  return verified.recordId;
+  return verified;
 };
 
 /**
@@ -258,14 +264,18 @@ const resolveSsoUser = async (
   if (bound !== null && bound.ssoProviderId !== source.recordId) {
     return reject(SSO_REJECTION_CODE.providerReplaced);
   }
+  let photoSource: AuthenticatedProvider["photoSource"] = "none";
   if (bound === null) {
-    const provider = await database.findOne<{ domain: string }>({
+    const provider = await database.findOne<{
+      domain: string;
+      oidcConfig: string | null;
+    }>({
       model: "ssoProvider",
       where: [
         { field: "id", value: source.recordId },
         { field: "providerId", value: input.providerId },
       ],
-      select: ["domain"],
+      select: ["domain", "oidcConfig"],
     });
     const domain = email.slice(email.lastIndexOf("@") + 1);
     if (provider === null || !providerDomains(provider.domain).has(domain)) {
@@ -279,11 +289,28 @@ const resolveSsoUser = async (
     if (existing !== null) {
       return reject(SSO_REJECTION_CODE.accountLinkUnavailable);
     }
+    if (
+      input.protocol === "oidc" &&
+      classifyEntraIssuer(input.accountKey.issuer).type === "tenant" &&
+      !input.providerUser.image &&
+      provider.oidcConfig !== null
+    ) {
+      const stored = parseSsoOidcConfig(provider.oidcConfig);
+      if (
+        stored.isOk() &&
+        stored.value.config.scopes?.some(
+          (scope) => typeof scope === "string" && grantsProfileRead(scope),
+        )
+      ) {
+        photoSource = "entra";
+      }
+    }
   }
 
   await authenticatedProvider.set({
     providerId: input.providerId,
     recordId: source.recordId,
+    photoSource,
   });
   await rememberProviderProof({ email, providerId: input.providerId });
   return { action: "continue" };
@@ -309,7 +336,9 @@ export const ssoSessionProvenance = async (
 ): Promise<{ ssoProviderId: string | null }> => {
   const callbackProviderId = ssoCallbackProviderId(ctx);
   if (callbackProviderId !== undefined) {
-    return { ssoProviderId: await verifiedProviderRecord(callbackProviderId) };
+    return {
+      ssoProviderId: (await verifiedProvider(callbackProviderId)).recordId,
+    };
   }
   // A session created outside any endpoint, by a server call, replaces no
   // signed-in session and authenticates through no provider.
@@ -413,15 +442,20 @@ export const ssoAccountUpdateFields = (
 export const ssoAccountCreateFields = async (
   account: Record<string, unknown>,
   ctx: SsoEndpoint | null | undefined,
+  onEntraSignup: () => Promise<void>,
 ): Promise<
   (IdentityProviderTokensCleared & { ssoProviderId: string }) | undefined
 > => {
   if (!isSsoAccountWrite(account, ctx)) {
     return undefined;
   }
+  const verified = await verifiedProvider(account["providerId"]);
+  if (verified.photoSource === "entra") {
+    await onEntraSignup();
+  }
   return {
     ...clearedTokens(account),
-    ssoProviderId: await verifiedProviderRecord(account["providerId"]),
+    ssoProviderId: verified.recordId,
   };
 };
 
@@ -437,7 +471,7 @@ export const ssoUserCreateFields = async (
   if (callbackProviderId === undefined) {
     return undefined;
   }
-  await verifiedProviderRecord(callbackProviderId);
+  await verifiedProvider(callbackProviderId);
   return { emailVerified: true };
 };
 

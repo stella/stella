@@ -747,6 +747,7 @@
     "fillForm": "Fill template",
     "generate": "Generate document",
     "generating": "Generating…",
+    "importFromDocument": "Import from a document",
     "inputTypes": {
       "boolean": "Yes / No",
       "company": "Company ID",

@@ -8,7 +8,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { ConflictParty } from "@stll/api-contract/conflict-checks";
 
@@ -17,6 +17,7 @@ import {
   conflictChecks,
   contacts,
   workspaceContacts,
+  workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb } from "@/api/db/scoped";
@@ -25,6 +26,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   decideConflictCheck,
+  linkConflictCheckMatter,
   readConflictCheck,
   runConflictCheck,
 } from "@/api/lib/conflict-check/operation";
@@ -188,6 +190,44 @@ const hitFor = (
 };
 
 describe("conflict check against walled matters", () => {
+  test("linking a check follows current matter assignments on the same scoped database", async () => {
+    const userId = ids.userA2;
+    const check = expectOk(await run(userId, [ACME_ADVERSE]));
+    const safeDb = safeDbFor(userId);
+    const link = async (workspaceId: SafeId<"workspace">) =>
+      await linkConflictCheckMatter({
+        safeDb,
+        organizationId: ids.orgA,
+        checkId: toCheckId(check.id),
+        workspaceId,
+        userId,
+        isReviewer: false,
+        recordAuditEvent: collectAudit,
+      });
+
+    expect(statusOf(await link(ids.wsB1))).toBe(404);
+    expect(statusOf(await link(walledMatterId))).toBe(404);
+    await testDb
+      .insert(workspaceMembers)
+      .values({ workspaceId: walledMatterId, userId });
+    try {
+      expect(expectOk(await link(walledMatterId)).workspaceId).toBe(
+        walledMatterId,
+      );
+    } finally {
+      await testDb
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, walledMatterId),
+            eq(workspaceMembers.userId, userId),
+          ),
+        );
+    }
+    // Even an idempotent relink must check the matter again.
+    expect(statusOf(await link(walledMatterId))).toBe(404);
+  });
+
   test("a match in a matter the runner cannot open shows only a count, a severity and whom to ask", async () => {
     const { view, hit } = hitFor(await run(ids.userA2, [ACME_ADVERSE]), acmeId);
     expect(view.outcome).toBe("potential_conflict");

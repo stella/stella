@@ -261,6 +261,10 @@ test("bulk bootstrap uses the same contract for legislation", async () => {
   expect(result.entityIds).toHaveLength(2);
 });
 
+/** The decision page's lock: the named rows no other transaction holds. */
+const DECISION_ROW_LOCK =
+  /FROM case_law_decisions\s+WHERE id = ANY\(.*\)\s+ORDER BY case_law_decisions\.id\s+FOR NO KEY UPDATE SKIP LOCKED\s*$/u;
+
 test("bootstrap key-share locks the source before canonical rows for every family", async () => {
   const statements: string[] = [];
   const loggedDb = drizzle({
@@ -290,19 +294,22 @@ test("bootstrap key-share locks the source before canonical rows for every famil
 
   const assertSourceBeforeDocument = (
     sourceTable: string,
-    documentTable: string,
+    documentLockPattern: RegExp,
   ): void => {
     const sourceLock = statements.findIndex((query) =>
       query.includes(`for key share of "${sourceTable}"`),
     );
     const documentLock = statements.findIndex((query) =>
-      query.includes(`for update of "${documentTable}"`),
+      documentLockPattern.test(query),
     );
     expect(sourceLock).toBeGreaterThanOrEqual(0);
     expect(documentLock).toBeGreaterThan(sourceLock);
   };
-  assertSourceBeforeDocument("case_law_sources", "case_law_decisions");
-  assertSourceBeforeDocument("legislation_sources", "legislation_documents");
+  assertSourceBeforeDocument("case_law_sources", DECISION_ROW_LOCK);
+  assertSourceBeforeDocument(
+    "legislation_sources",
+    /for update of "legislation_documents"/u,
+  );
 });
 
 test("a cursor page is an id-range seek, never an anti-join over the corpus", async () => {
@@ -350,16 +357,25 @@ test("a cursor page is an id-range seek, never an anti-join over the corpus", as
       'left join "corpus_index_projection_states"',
     );
 
-    const seedingReads = statements.filter((query) =>
-      query.includes(`for update of "${canonicalTable}"`),
+    const seedingReads = statements.filter(
+      (query) =>
+        query.includes(`from "${canonicalTable}"`) &&
+        query.includes('left join "corpus_index_projection_states"'),
     );
     expect(seedingReads).toHaveLength(1);
-    const seedingRead = seedingReads.at(0);
-    expect(seedingRead).toContain('left join "corpus_index_projection_states"');
-    expect(seedingRead).toContain(`"${canonicalTable}"."id" in (`);
+    expect(seedingReads.at(0)).toContain(`"${canonicalTable}"."id" in (`);
   };
   assertPagedByIdRange("case_law_decisions", "case_law_sources");
   assertPagedByIdRange("legislation_documents", "legislation_sources");
+  // Only the rows a page seeds are locked, and none is waited for.
+  expect(
+    statements.filter((query) => DECISION_ROW_LOCK.test(query)),
+  ).toHaveLength(1);
+  expect(
+    statements.filter((query) =>
+      query.includes('for update of "legislation_documents" skip locked'),
+    ),
+  ).toHaveLength(1);
 });
 
 test("a page's work is bounded by its limit, not by how many rows are already seeded", async () => {

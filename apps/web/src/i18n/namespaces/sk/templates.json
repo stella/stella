@@ -747,6 +747,7 @@
     "fillForm": "Vyplniť vzor",
     "generate": "Vygenerovať dokument",
     "generating": "Generovanie…",
+    "importFromDocument": "Importovať z dokumentu",
     "inputTypes": {
       "boolean": "Áno / Nie",
       "company": "ID spoločnosti",

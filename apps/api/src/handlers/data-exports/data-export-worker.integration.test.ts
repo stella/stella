@@ -220,6 +220,34 @@ describe("organisation data export revocation", () => {
     },
   );
 
+  test("a queued export checks the current role before reading matters or opening a part", async () => {
+    await setRole("admin");
+    const exportId = await queueExport();
+    await setRole("member");
+    let reads = 0;
+    let manifests = 0;
+    const { outcome, parts, row } = await run(exportId, {
+      wrapSource: (source) => ({
+        ...source,
+        listMatters: async (scope) => {
+          reads += 1;
+          return await source.listMatters(scope);
+        },
+      }),
+      beforeManifestWrite: async () => {
+        manifests += 1;
+      },
+    });
+    expect(outcome).toBe(DATA_EXPORT_RUN_OUTCOME.FAILED);
+    expect(row).toMatchObject({
+      status: "failed",
+      error: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
+    });
+    expect(reads).toBe(0);
+    expect(parts).toEqual([]);
+    expect(manifests).toBe(0);
+  });
+
   test("a run stops when its requester has left the organization", async () => {
     const [membership] = await testDb
       .select()

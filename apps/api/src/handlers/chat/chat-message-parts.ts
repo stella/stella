@@ -2440,6 +2440,8 @@ const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
   metadata.activeDraftContext === undefined &&
   metadata.anonRestorations === undefined &&
   metadata.answerQuotes === undefined &&
+  metadata.skillLawNotices === undefined &&
+  metadata.pendingLawSkillIds === undefined &&
   metadata.contextNotice === undefined &&
   metadata.localFilesUndone === undefined &&
   metadata.localRunContext === undefined &&

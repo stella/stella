@@ -195,6 +195,7 @@
     "./desktop-dictation-transcription": "./src/desktop-dictation-transcription.ts",
     "./dictation-learned-fixes": "./src/dictation-learned-fixes.ts",
     "./dictation-preferences": "./src/dictation-preferences.ts",
+    "./organization-groups": "./src/organization-groups.ts",
     "./dictation-vocabulary": "./src/dictation-vocabulary.ts",
     "./desktop-feature-access": "./src/desktop-feature-access.ts",
     "./feature-enrolments": "./src/feature-enrolments.ts",

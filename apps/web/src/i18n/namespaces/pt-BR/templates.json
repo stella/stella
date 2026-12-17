@@ -747,6 +747,7 @@
     "fillForm": "Preencher modelo",
     "generate": "Gerar documento",
     "generating": "Gerando…",
+    "importFromDocument": "Importar de um documento",
     "inputTypes": {
       "boolean": "Sim / Não",
       "company": "ID da empresa",

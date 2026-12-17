@@ -2646,6 +2646,12 @@ describe("opening an invoice link", () => {
 
   test("a revoked link opens nothing, and revoking keeps the first revocation", async () => {
     const { invoiceId, token } = await sentInvoice("revoked@example.test");
+    expect((await post(server, "view", { token })).status).toBe(200);
+    for (const file of ["pdf", "e_invoice"]) {
+      const response = await post(server, "download", { token, file });
+      expect(response.status).toBe(200);
+      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    }
     const [row] = await sendRows(invoiceId);
     const sendId = row?.id ?? "";
     const first = await revoke(invoiceId, sendId);

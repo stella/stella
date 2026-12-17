@@ -890,6 +890,9 @@
         "title": "Typy dokumentů"
       },
       "enterSlug": "Zadejte identifikátor organizace pro adresu URL.",
+      "knowhowGroupNameTaken": "Skupina s tímto názvem už existuje.",
+      "knowhowGroups": "Skupiny pro sdílení know-how",
+      "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
         "title": "Oprávnění chatu",
@@ -984,6 +987,7 @@
           "certificateLoaded": "Načten",
           "clientIdLabel": "ID klienta",
           "clientSecretLabel": "Tajný klíč klienta",
+          "importPhotos": "Při prvním přihlášení načíst profilové fotky (User.Read)",
           "connectionCheck": "Poskytovatel identity musí mít přesně tyto hodnoty. Obsahují ID tohoto připojení, které si nastavení převzaté z odkazu jiného správce ponechává.",
           "connectionIdLabel": "ID připojení",
           "discoveryEndpointLabel": "Discovery endpoint (nepovinné)",

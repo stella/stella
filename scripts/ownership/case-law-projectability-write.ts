@@ -13,6 +13,11 @@ export default {
     columns: ["corpusMirrorStatus", "contentHash"],
     allowed: [
       {
+        path: "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts",
+        reason:
+          "A settled replacement writes rows that stay settled and projects them under the source lock its transaction took before the rows.",
+      },
+      {
         path: "apps/api/src/handlers/case-law/erasure.ts",
         reason:
           "Erasure settles the scrubbed decision and projects it with the source lock it took before the rows, in the same transaction.",

@@ -711,6 +711,7 @@ export type GetChatToolsProps = {
   /** The operation a skill loaded in this turn counts as a use for; absent
    *  where loads are not counted. */
   skillUseOperationKey?: LibraryUseOperationKey | undefined;
+  onSkillLoaded?: Parameters<typeof createSkillTools>[0]["onSkillLoaded"];
   /**
    * Execution-time matter provenance for durable memories created during this
    * turn. The resolver must include the initial prompt/thread scope and refs
@@ -1279,6 +1280,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     recordAuditEvent,
     recordReadAuditEvent,
     skillUseOperationKey,
+    onSkillLoaded,
     resolveMemorySourceWorkspaceIds,
     workspaceStatusById,
     editApplyMode = DEFAULT_CHAT_EDIT_APPLY_MODE,
@@ -1376,6 +1378,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     safeDb,
     skills: skillMetadata,
     skillUseOperationKey,
+    onSkillLoaded,
     userId,
   });
   const skillPackageTools = createSkillPackageTools({

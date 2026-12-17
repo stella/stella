@@ -176,6 +176,7 @@ export const MembersToolbarFace = ({
 /** The active members table and invitations share this frame in either phase. */
 export const MembersShell = ({
   aiClientPolicy,
+  groups,
   billingHeaderHelp,
   busy,
   toolbar,
@@ -185,6 +186,7 @@ export const MembersShell = ({
 }: {
   /** Who may connect AI assistants; shown to owners and admins once read. */
   aiClientPolicy?: ReactNode;
+  groups?: ReactNode;
   billingHeaderHelp?: ReactNode;
   busy?: boolean;
   toolbar: ReactNode;
@@ -223,6 +225,7 @@ export const MembersShell = ({
         </SettingsPanel>
       </SettingsSection>
     </section>
+    {groups}
     {aiClientPolicy}
     {invitations}
   </>

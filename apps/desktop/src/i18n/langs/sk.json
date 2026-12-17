@@ -817,7 +817,7 @@
       "title": "Formátovať právne citácie"
     },
     "cleanup": {
-      "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu. Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
+      "description": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "descriptionCloud": "stella AI navyše opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“ alebo „tučne“, a prispôsobí text aplikácii, napríklad e-mailu.",
       "title": "Upraviť pomocou AI"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automaticky",
       "automaticDescription": "Použije rýchly model vašej organizácie.",
+      "automaticDescriptionPlaced": "V cloude používa rýchly model vašej organizácie. Keď tu vyberiete model, voľba Automaticky pobeží vždy v cloude.",
       "chosenDescription": "Keď to tomuto modelu trvá príliš dlho, text sa napíše bez úpravy.",
       "title": "Model AI",
       "withdrawn": "Zvolený model už nie je k dispozícii, úprava preto beží automaticky."
+    },
+    "cleanupPlace": {
+      "cloud": "Cloud",
+      "cloudDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
+      "computer": "Váš počítač",
+      "computerDescription": "Text, nie zvuk, sa spolu s vlastnými slovami, pokynmi a tým, čo nižšie zdieľate, odošle cez Claude Code na tomto počítači do vášho vlastného účtu Claude. Keď sa Claude Code nedá použiť alebo mu to trvá príliš dlho, odošle sa to isté cez aplikáciu stella poskytovateľovi AI vašej organizácie; stella to neukladá.",
+      "lastInCloud": "Posledná úprava prebehla v cloude.",
+      "nowInCloud": "Úprava zatiaľ beží v cloude.",
+      "reason": {
+        "answerRefused": "Odpoveď z Claude Code sa nedala použiť.",
+        "failed": "Claude Code neodpovedal.",
+        "notConnected": "Claude Code nie je na tomto počítači nainštalovaný alebo prihlásený.",
+        "notOffered": "Claude Code nie je pre váš účet dostupný.",
+        "notPermitted": "Vaša rola v organizácii nezahŕňa AI, diktát sa preto vkladá tak, ako bol rozpoznaný.",
+        "notReady": "Claude Code nebol včas pripravený.",
+        "slower": "Cloud odpovedal skôr.",
+        "usageLimit": "Váš plán Claude vyčerpal limit využitia."
+      },
+      "title": "Kde beží"
     },
     "cleanupStyle": {
       "casual": {
@@ -980,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Podržte ho samotný a hovorte. Krátke stlačenie ani skratka, ktorá ho používa, nič nespustí.",
+      "openKeyboardSettings": "Otvoriť nastavenia Klávesnice",
       "right": "Pravý {key}",
+      "systemResponds": "Na {shortcut} reaguje aj macOS, napríklad otvorí výber emoji. V nastaveniach Klávesnice vyberte pre tento kláves „Neurobí nič“.",
       "title": "Kláves na podržanie",
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."

@@ -86,6 +86,9 @@ const RESOURCE_ARBS = {
   chat: fc
     .subarray([...statements.chat], { minLength: 1 })
     .map((v): PermissionInput => ({ chat: v })),
+  organizationGroup: fc
+    .subarray([...statements.organizationGroup], { minLength: 1 })
+    .map((v): PermissionInput => ({ organizationGroup: v })),
   organizationSettings: fc
     .subarray([...statements.organizationSettings], { minLength: 1 })
     .map((v): PermissionInput => ({ organizationSettings: v })),

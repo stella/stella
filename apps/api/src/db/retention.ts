@@ -226,6 +226,14 @@ export const TABLE_RETENTION = {
     boundedBy:
       "At most one claim per organization, taken over in place once expired and deleted with its owner.",
   },
+  organization_groups: {
+    boundedBy:
+      "One row per distinct group name in the organization, deleted with its group or organization.",
+  },
+  organization_group_members: {
+    boundedBy:
+      "One row per group and organization member, deleted with either.",
+  },
   organization_professional_use_acceptances: {
     boundedBy:
       "One acceptance per organization, written once and deleted with its owner.",

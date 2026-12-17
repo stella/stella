@@ -35,6 +35,7 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { SIGNED_DOSSIER_FORMATS } from "@stll/api-contract/signed-dossier-formats";
+import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-document-formats";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -84,6 +85,7 @@ import { signedDossierPreviewEndpoint } from "@/api/handlers/files/signed-dossie
 import structuredDocumentEndpoint from "@/api/handlers/files/structured-document";
 import { zipArchivePreviewEndpoint } from "@/api/handlers/files/zip-archive";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createResponseSet } from "@/api/http/context";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -96,7 +98,6 @@ import { dataBoxPayloadIdentity } from "@/api/lib/email/correspondence/data-box/
 import { parseDataBoxMessage } from "@/api/lib/email/correspondence/data-box/zfo";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
-import { readFileDeliveryGrant } from "@/api/lib/file-delivery/grant";
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
 import { xmlDocumentPreviewText } from "@/api/lib/files/e-invoice-text";
 import {
@@ -747,78 +748,117 @@ const redeemThroughEndpoint = async (grant: string, now: number) => {
 };
 
 describe("file URL grants", () => {
-  test("a scoped file delivery stops opening storage when its source matter starts deleting", async () => {
-    const { workspaceId } = await seedAssignedMatterFile();
-    const bytes = new TextEncoder().encode("reformatted document");
-    const delivery = (
-      await deliverFile({
-        bytes,
-        fileName: "agreement.docx",
-        contentType: DOCX_MIME_TYPE,
-        downloadUrl: "https://storage.example.test/object",
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        owner: {
-          organizationId: ids.orgA,
-          userId: ids.userA1,
-          source: {
-            type: "temporary",
-            uploadId: createSafeId<"fileComparisonUpload">(),
-            workspaceId,
+  test.each(["temporary", "stored"] as const)(
+    "%s delivery checks the matter on every fetch and navigation",
+    async (type) => {
+      const { workspaceId, assignmentId } = await seedAssignedMatterFile();
+      const exportKey = `exports/${ids.orgA}/${workspaceId}/chat/answer.docx`;
+      const bytes = new TextEncoder().encode("reformatted document");
+      const delivery = (
+        await deliverFile({
+          bytes,
+          fileName: "agreement.docx",
+          contentType: DOCX_MIME_TYPE,
+          downloadUrl: "https://storage.example.test/object",
+          expiresAt: "2099-01-01T00:00:00.000Z",
+          owner: {
+            organizationId: ids.orgA,
+            userId: ids.userA1,
+            source:
+              type === "temporary"
+                ? {
+                    type,
+                    uploadId: createSafeId<"fileComparisonUpload">(),
+                    workspaceId,
+                  }
+                : { type, workspaceId, key: exportKey, keyspace: "exports" },
           },
-        },
-      })
-    ).unwrap();
-    const grant = contentGrantFromUrl(delivery.downloadUrl);
-    const caller = (await readFileDeliveryGrant(grant)).unwrap();
-    if (caller === null) {
-      panic("Expected the issued delivery grant");
-    }
-    let opens = 0;
-    const endpoint = createRedeemDeliveryEndpoint({
-      database: (grantee) =>
-        driverScopedDb(
-          createScopedDb(
-            testDb,
-            CURRENT_MEMBERSHIP,
-            grantee.organizationId,
-            grantee.userId,
+        })
+      ).unwrap();
+      const grant = contentGrantFromUrl(delivery.downloadUrl);
+      let opens = 0;
+      const endpoint = createRedeemDeliveryEndpoint({
+        database: (grantee) =>
+          driverScopedDb(
+            createScopedDb(
+              testDb,
+              CURRENT_MEMBERSHIP,
+              grantee.organizationId,
+              grantee.userId,
+            ),
           ),
-        ),
-      openObject: async () => {
-        opens += 1;
-        return await Promise.resolve({
-          body: new ReadableStream({
-            start(controller) {
-              controller.enqueue(bytes);
-              controller.close();
-            },
-          }),
-          contentLength: bytes.byteLength,
+        openObject: async (key) => {
+          if (type === "stored") {
+            expect(key).toBe(exportKey);
+          }
+          opens += 1;
+          return await Promise.resolve({
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(bytes);
+                controller.close();
+              },
+            }),
+            contentLength: bytes.byteLength,
+          });
+        },
+      });
+      const route = "/v1/file-content/delivery/:grant" satisfies ApiRoutePath;
+      const redeem = async (deliveryMode: string) => {
+        const url = new URL(delivery.downloadUrl);
+        url.searchParams.set("delivery", deliveryMode);
+        return await endpoint.run({
+          route,
+          ctx: {
+            route,
+            routeEntry: undefined,
+            path: url.pathname,
+            params: { grant },
+            request: new Request(url.href),
+            query: { delivery: deliveryMode },
+            server: null,
+            set: createResponseSet(),
+          },
+          readBody: async () => await Promise.resolve(undefined),
         });
-      },
-    });
-    const redeem = async () =>
-      await endpoint.handler(
-        asTestRaw<Parameters<typeof endpoint.handler>[0]>({
-          route: "/v1/file-content/delivery/:grant" satisfies ApiRoutePath,
-          caller,
-          params: { grant },
-          request: new Request(delivery.downloadUrl),
-        }),
-      );
-    const active = await redeem();
-    if (!(active instanceof Response)) {
-      panic("Expected the active matter's delivery response");
-    }
-    expect(await active.text()).toBe("reformatted document");
-    await testDb
-      .update(workspaces)
-      .set({ status: WORKSPACE_STATUS.deleting })
-      .where(eq(workspaces.id, workspaceId));
-
-    expect(await redeem()).toMatchObject({ code: 404 });
-    expect(opens).toBe(1);
-  });
+      };
+      const modes = Object.values(LINK_DELIVERY);
+      for (const mode of modes) {
+        const active = await redeem(mode);
+        if (!(active instanceof Response)) {
+          panic("Expected the active matter's delivery response");
+        }
+        expect(active.headers.get("location")).toBeNull();
+        expect(active.headers.get("content-disposition")).toContain(
+          "attachment",
+        );
+        expect(await active.text()).toBe("reformatted document");
+      }
+      await testDb
+        .delete(workspaceMembers)
+        .where(eq(workspaceMembers.id, assignmentId));
+      for (const mode of modes) {
+        expect(await redeem(mode)).toMatchObject({ code: 404 });
+      }
+      expect(opens).toBe(modes.length);
+      await testDb
+        .insert(workspaceMembers)
+        .values({ id: assignmentId, workspaceId, userId: ids.userA1 });
+      const restored = await redeem(LINK_DELIVERY.link);
+      if (!(restored instanceof Response)) {
+        panic("Expected the restored matter's delivery response");
+      }
+      expect(await restored.text()).toBe("reformatted document");
+      await testDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.deleting })
+        .where(eq(workspaces.id, workspaceId));
+      for (const mode of modes) {
+        expect(await redeem(mode)).toMatchObject({ code: 404 });
+      }
+      expect(opens).toBe(modes.length + 1);
+    },
+  );
 
   test("a dedicated principal receives a session-bound signed URL", async () => {
     const { download } = await setupDedicatedDownload();

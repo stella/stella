@@ -35,6 +35,7 @@ import { graphResponseFailureReason } from "@/api/lib/auth/microsoft365/graph-re
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { Page } from "@/api/lib/pagination";
 import type { AccessToken } from "@/api/lib/secret-brands";
@@ -54,6 +55,62 @@ const reconnectRequiredError = (): HandlerError<409> =>
     message: "SharePoint connection must be reconnected",
     hint: "Reconnect the Microsoft account in stella's SharePoint settings.",
   });
+
+const accountRefusedError = (): HandlerError<403> =>
+  new HandlerError({
+    status: 403,
+    code: SHAREPOINT_REFUSAL_CODE.accountRefused,
+    message: "SharePoint does not accept this Microsoft account",
+    hint: "Ask your Microsoft 365 administrator to check this account's SharePoint access and policies.",
+  });
+
+const GRAPH_ERROR_BODY_MAX_BYTES = 16 * 1024;
+const GRAPH_ERROR_CODE_MAX_CHARS = 128;
+const TOKEN_AUTH_FAILURE_CODES = new Set([
+  "invalidauthenticationtoken",
+  "expiredauthenticationtoken",
+]);
+
+const graphErrorBodySchema = v.looseObject({
+  error: v.optional(
+    v.looseObject({
+      code: v.optional(
+        v.pipe(v.string(), v.maxLength(GRAPH_ERROR_CODE_MAX_CHARS)),
+      ),
+    }),
+  ),
+});
+
+type GraphErrorCodeRead =
+  | { readonly type: "code"; readonly code: string }
+  | { readonly type: "absent" }
+  | { readonly type: "unreadable" };
+
+const readGraphErrorCode = async (
+  response: Response,
+): Promise<GraphErrorCodeRead> => {
+  const parsedBody = await Result.tryPromise({
+    try: async () =>
+      await readBodyJsonWithIdleDeadline(response, {
+        idleMs: GRAPH_FETCH_TIMEOUT_MS,
+        maxBytes: GRAPH_ERROR_BODY_MAX_BYTES,
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(parsedBody)) {
+    return { type: "unreadable" };
+  }
+  const parsed = v.safeParse(graphErrorBodySchema, parsedBody.value);
+  if (!parsed.success) {
+    return { type: "absent" };
+  }
+  const code = parsed.output.error?.code?.trim();
+  return code ? { type: "code", code } : { type: "absent" };
+};
+
+const isTokenAuthFailureCode = (graphErrorCode: string | null): boolean =>
+  graphErrorCode === null ||
+  TOKEN_AUTH_FAILURE_CODES.has(graphErrorCode.toLowerCase());
 
 const meResponseSchema = v.looseObject({
   userPrincipalName: v.optional(v.string()),
@@ -215,12 +272,14 @@ export const graphRefusal = ({
   retryAfter,
   retryAfterMaxMs,
   cursorSent,
+  graphErrorCode = null,
 }: {
   status: number;
   retryAfter: string | null;
   /** The longest `Retry-After` the caller follows. */
   retryAfterMaxMs: number;
   cursorSent: boolean;
+  graphErrorCode?: string | null | undefined;
 }): SharepointGraphError => {
   switch (status) {
     case 400:
@@ -228,7 +287,9 @@ export const graphRefusal = ({
         ? invalidCursorError()
         : upstreamError("Microsoft Graph rejected the request (HTTP 400)");
     case 401:
-      return reconnectRequiredError();
+      return isTokenAuthFailureCode(graphErrorCode)
+        ? reconnectRequiredError()
+        : accountRefusedError();
     case 403:
       return new HandlerError({
         status: 403,
@@ -418,6 +479,46 @@ export const sendGraphPost = async ({
   });
 };
 
+const refusalFromGraphResponse = async (
+  response: Response,
+  {
+    retryAfterMaxMs,
+    cursorSent,
+  }: {
+    retryAfterMaxMs: number;
+    cursorSent: boolean;
+  },
+): Promise<SharepointGraphError> => {
+  const retryAfter = response.headers.get("retry-after");
+  if (response.status === 401) {
+    const graphCode = await readGraphErrorCode(response);
+    const graphErrorCode = graphCode.type === "code" ? graphCode.code : null;
+    const refusal = isTokenAuthFailureCode(graphErrorCode)
+      ? SHAREPOINT_REFUSAL_CODE.reconnectRequired
+      : SHAREPOINT_REFUSAL_CODE.accountRefused;
+    logger.warn("sharepoint.graph_unauthorized", {
+      status: response.status,
+      ...(graphErrorCode === null ? {} : { graphErrorCode }),
+      refusal,
+    });
+    return graphRefusal({
+      status: response.status,
+      retryAfter,
+      retryAfterMaxMs,
+      cursorSent,
+      graphErrorCode,
+    });
+  }
+  // Non-401 Graph error bodies are not read: the status and Retry-After decide.
+  await Promise.allSettled([response.body?.cancel()]);
+  return graphRefusal({
+    status: response.status,
+    retryAfter,
+    retryAfterMaxMs,
+    cursorSent,
+  });
+};
+
 /** One delegated Graph GET whose JSON body the caller validates. */
 const getGraphJson = async ({
   accessToken,
@@ -432,12 +533,8 @@ const getGraphJson = async ({
     return response;
   }
   if (!response.value.ok) {
-    // Graph error bodies are not read: the status and Retry-After decide.
-    await Promise.allSettled([response.value.body?.cancel()]);
     return Result.err(
-      graphRefusal({
-        status: response.value.status,
-        retryAfter: response.value.headers.get("retry-after"),
+      await refusalFromGraphResponse(response.value, {
         retryAfterMaxMs: retryAfterMaxMs ?? REQUEST_RETRY_AFTER_MAX_MS,
         cursorSent,
       }),
@@ -811,6 +908,7 @@ export const getSharepointChildByName = async ({
  */
 export const endsSharepointBatch = (error: SharepointGraphError): boolean =>
   error.code === SHAREPOINT_REFUSAL_CODE.reconnectRequired ||
+  error.code === SHAREPOINT_REFUSAL_CODE.accountRefused ||
   error.code === SHAREPOINT_REFUSAL_CODE.throttled;
 
 /** One drive item's current metadata, as the caller may see it. */
@@ -878,11 +976,8 @@ export const getSharepointDriveItemIfChanged = async ({
     return Result.ok({ type: DRIVE_ITEM_READ.notModified });
   }
   if (!response.value.ok) {
-    await Promise.allSettled([response.value.body?.cancel()]);
     return Result.err(
-      graphRefusal({
-        status: response.value.status,
-        retryAfter: response.value.headers.get("retry-after"),
+      await refusalFromGraphResponse(response.value, {
         retryAfterMaxMs:
           request.retryAfterMaxMs ?? BACKGROUND_RETRY_AFTER_MAX_MS,
         cursorSent: false,
@@ -1013,10 +1108,10 @@ export const downloadSharepointFile = async ({
   }
 
   if (!response.ok) {
-    await Promise.allSettled([response.body?.cancel()]);
     // The file host answers for a short-lived pre-authenticated link, not
     // for the stored grant: its refusal fails this file, never the grant.
     if (redirected && (response.status === 401 || response.status === 403)) {
+      await Promise.allSettled([response.body?.cancel()]);
       return Result.err(
         upstreamError(
           `The SharePoint download link was refused (HTTP ${response.status})`,
@@ -1024,9 +1119,7 @@ export const downloadSharepointFile = async ({
       );
     }
     return Result.err(
-      graphRefusal({
-        status: response.status,
-        retryAfter: response.headers.get("retry-after"),
+      await refusalFromGraphResponse(response, {
         retryAfterMaxMs: retryAfterMaxMs ?? REQUEST_RETRY_AFTER_MAX_MS,
         cursorSent: false,
       }),

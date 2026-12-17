@@ -95,7 +95,8 @@ const visible = (rect: ToolbarRect, bounds: ToolbarRect): boolean =>
   rect.top < bounds.bottom;
 
 type SelectionToolbarAnchorOptions = {
-  range: Range;
+  /** EditContext editors paint the selection themselves and supply its active end. */
+  range: Range | { caretRect: DOMRect };
   root: HTMLElement;
   pointer?: { x: number; y: number };
 };
@@ -109,6 +110,10 @@ export const selectionToolbarAnchor = ({
   const bounds = selectionToolbarBounds(root);
   if (bounds === null) {
     return null;
+  }
+  if ("caretRect" in range) {
+    const rect = range.caretRect;
+    return rect.height > 0 && visible(rect, bounds) ? { rect, bounds } : null;
   }
   let lastVisible: DOMRect | null = null;
   let extentTop = Number.POSITIVE_INFINITY;

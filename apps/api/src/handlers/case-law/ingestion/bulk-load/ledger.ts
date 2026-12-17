@@ -9,6 +9,7 @@ import {
   type CaseLawBulkLoadExceptionKind,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
+  type CaseLawBulkLoadWrites,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -42,7 +43,11 @@ export type BulkLoadShardProgress = {
   /** Decisions, in file order, whose outcome committed. */
   nextRecord: number;
   decisions: number;
+  /** What the shard's load does with its decisions. */
+  writes: CaseLawBulkLoadWrites;
   inserted: number;
+  replaced: number;
+  unchanged: number;
   excepted: number;
   loaded: boolean;
   objectsMarked: boolean;
@@ -51,7 +56,10 @@ export type BulkLoadShardProgress = {
 const progressColumns = {
   nextRecord: caseLawBulkLoadShards.nextRecord,
   decisions: caseLawBulkLoadShards.decisions,
+  writes: caseLawBulkLoadShards.writes,
   inserted: caseLawBulkLoadShards.inserted,
+  replaced: caseLawBulkLoadShards.replaced,
+  unchanged: caseLawBulkLoadShards.unchanged,
   excepted: caseLawBulkLoadShards.excepted,
   loadedAt: caseLawBulkLoadShards.loadedAt,
   objectsMarkedAt: caseLawBulkLoadShards.objectsMarkedAt,
@@ -62,17 +70,18 @@ const progressColumns = {
   quarantined: caseLawBulkLoadShards.quarantined,
 };
 
-const progressOf = (row: {
-  nextRecord: number;
-  decisions: number;
-  inserted: number;
-  excepted: number;
-  loadedAt: Date | null;
-  objectsMarkedAt: Date | null;
-}): BulkLoadShardProgress => ({
+const progressOf = (
+  row: Omit<BulkLoadShardProgress, "loaded" | "objectsMarked"> & {
+    loadedAt: Date | null;
+    objectsMarkedAt: Date | null;
+  },
+): BulkLoadShardProgress => ({
   nextRecord: row.nextRecord,
   decisions: row.decisions,
+  writes: row.writes,
   inserted: row.inserted,
+  replaced: row.replaced,
+  unchanged: row.unchanged,
   excepted: row.excepted,
   loaded: row.loadedAt !== null,
   objectsMarked: row.objectsMarkedAt !== null,
@@ -118,14 +127,16 @@ const completeVersions = (pins: LoadedBulkShard["versions"] | undefined) =>
  * The first open records the manifest's digest and counts, and the shard's
  * quarantined records, in this transaction: a quarantined record is kept
  * from the moment its shard is first loaded, whatever happens to the shard's
- * objects later. A later open must find the same manifest, part and extract,
- * or the shard was written again (or admitted under another part) since, and
- * the load is refused rather than resumed from a position in other records.
+ * objects later. A later open must find the same manifest, part, extract and
+ * writes, or the shard was written again (or admitted under another part)
+ * since, and the load is refused rather than resumed from a position in other
+ * records, or in records another kind of load settled.
  */
 export const openBulkLoadShardTx = async (
   tx: Transaction,
   {
     key,
+    writes,
     extract,
     part,
     shard,
@@ -133,6 +144,7 @@ export const openBulkLoadShardTx = async (
     location,
     versions,
   }: {
+    writes: CaseLawBulkLoadWrites;
     location: string;
     versions: LoadedBulkShard["versions"];
     key: BulkLoadShardKey;
@@ -171,6 +183,7 @@ export const openBulkLoadShardTx = async (
     .insert(caseLawBulkLoadShards)
     .values({
       ...key,
+      writes,
       extract,
       part,
       finalization,
@@ -221,6 +234,14 @@ export const openBulkLoadShardTx = async (
     .where(shardWhere(key));
   const row =
     held.at(0) ?? panic(`Shard ${key.shardId}'s ledger row went away`);
+  if (row.writes !== writes) {
+    return Result.err(
+      new BulkLoadRefusedError({
+        message: `Shard ${key.shardId} of run ${key.runId} was opened by a load that ${row.writes}s; transform the part again to ${writes} its decisions`,
+        refusal: { type: "ledger-mismatch" },
+      }),
+    );
+  }
   const pinned = completeVersions(row.finalization?.versions);
   if (
     (pinned && !isDeepStrictEqual(versions, pinned)) ||
@@ -268,6 +289,12 @@ export type BulkLoadDecisionException = {
   kind: Exclude<CaseLawBulkLoadExceptionKind, "quarantined">;
 };
 
+/** What a chunk did with the lines it left no exception for. */
+export type BulkChunkCounts = Pick<
+  BulkLoadShardProgress,
+  "inserted" | "replaced" | "unchanged"
+>;
+
 const ledgerMoved = (key: BulkLoadShardKey, fromRecord: number) =>
   new BulkLoadRefusedError({
     message: `Shard ${key.shardId} of run ${key.runId} is no longer at line ${fromRecord}: another load moved it`,
@@ -301,8 +328,9 @@ export const claimBulkLoadChunkTx = async (
 
 /**
  * Record a chunk's outcome in its transaction, after its row work: the
- * shard's position moves from `fromRecord` to `toRecord`, counting
- * `inserted` rows and the exceptions, which are written with it. The move is
+ * shard's position moves from `fromRecord` to `toRecord`, counting the rows
+ * inserted or replaced, the stored rows left unchanged and the exceptions,
+ * which are written with it. The move is
  * conditional on the position the chunk started from, so two loads of one
  * shard cannot both commit a chunk: the second finds the position moved and
  * its transaction is aborted whole (`ledger-moved`), rows included.
@@ -314,27 +342,27 @@ export const recordBulkLoadChunkTx = async (
     key,
     fromRecord,
     toRecord,
-    inserted,
+    inserted = 0,
+    replaced = 0,
+    unchanged = 0,
     exceptions,
   }: {
     key: BulkLoadShardKey;
     fromRecord: number;
     toRecord: number;
-    inserted: number;
     exceptions: readonly BulkLoadDecisionException[];
-  },
+  } & Partial<BulkChunkCounts>,
 ): Promise<BulkLoadShardProgress> => {
   if (
-    !Number.isSafeInteger(fromRecord) ||
-    !Number.isSafeInteger(toRecord) ||
-    !Number.isSafeInteger(inserted) ||
-    fromRecord < 0 ||
+    ![fromRecord, toRecord, inserted, replaced, unchanged].every(
+      (count) => Number.isSafeInteger(count) && count >= 0,
+    ) ||
     toRecord <= fromRecord ||
-    inserted < 0 ||
-    inserted + exceptions.length !== toRecord - fromRecord
+    inserted + replaced + unchanged + exceptions.length !==
+      toRecord - fromRecord
   ) {
     return panic(
-      `A chunk of lines ${fromRecord}..${toRecord} cannot count ${inserted} rows and ${exceptions.length} exceptions`,
+      `A chunk of lines ${fromRecord}..${toRecord} cannot count ${inserted} inserted, ${replaced} replaced and ${unchanged} unchanged rows and ${exceptions.length} exceptions`,
     );
   }
   const lines = new Set(exceptions.map(({ line }) => line));
@@ -351,6 +379,8 @@ export const recordBulkLoadChunkTx = async (
     values: {
       nextRecord: toRecord,
       inserted: sql`${shards.inserted} + ${inserted}`,
+      replaced: sql`${shards.replaced} + ${replaced}`,
+      unchanged: sql`${shards.unchanged} + ${unchanged}`,
       excepted: sql`${shards.excepted} + ${exceptions.length}`,
       loadedAt: sql`CASE WHEN ${toRecord}::int = ${shards.decisions} THEN now() END`,
     },

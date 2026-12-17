@@ -13,6 +13,7 @@ import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import {
   movedPackDecisionIds,
   packPointerChange,
@@ -419,6 +420,7 @@ const movePayload = async ({
   }
 
   const moved = await scopedDb(async (tx) => {
+    await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
     const current = (
       await tx
         .select({
@@ -427,7 +429,7 @@ const movePayload = async ({
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, row.id))
-        .for("update")
+        .limit(1)
     ).at(0);
     if (current === undefined || current.redactedAt !== null) {
       // Erased or removed while this ran: what was just written under its

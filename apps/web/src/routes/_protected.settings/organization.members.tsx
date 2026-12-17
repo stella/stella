@@ -1,11 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { roleOptions } from "@/lib/auth-queries";
-import { organizationOptions } from "@/lib/organization/queries";
 import { pageTitle } from "@/lib/page-title";
-import { ensureRouteQueryData } from "@/lib/react-query";
 import { routePresentation } from "@/routes/-route-presentation";
 
+import { loadOrganizationMembers } from "./-organization.members.loader";
 import { MembersPage } from "./-organization.members.page";
 import { MembersPending } from "./-organization.members.pending";
 
@@ -19,17 +17,8 @@ export const Route = createFileRoute(
       to: "/settings/organization/members",
     }),
   },
-  loader: async ({ context }) => {
-    // Prime the org + role queries the page suspends on so the fetch starts
-    // during navigation instead of after the component mounts and suspends.
-    await Promise.all([
-      ensureRouteQueryData(
-        context.queryClient,
-        organizationOptions(context.user.activeOrganizationId),
-      ),
-      ensureRouteQueryData(context.queryClient, roleOptions),
-    ]);
-  },
+  loader: async ({ context }) =>
+    await loadOrganizationMembers(context.queryClient, context.user),
   component: MembersPage,
   pendingComponent: MembersPending,
   head: () => ({ meta: [{ title: pageTitle("common.members") }] }),

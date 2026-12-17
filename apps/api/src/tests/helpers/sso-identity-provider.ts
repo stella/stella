@@ -59,7 +59,8 @@ export type TokenFault = {
  */
 export const createIdentityProvider = async ({
   issuer = IDP_ORIGIN,
-}: { issuer?: string } = {}) => {
+  grantedScope,
+}: { issuer?: string; grantedScope?: string } = {}) => {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const foreign = await generateKeyPair("RS256");
   const publicJwk = {
@@ -145,6 +146,7 @@ export const createIdentityProvider = async ({
           refresh_token: "fixture-idp-refresh-token",
           id_token: await signIdToken(),
           token_type: "Bearer",
+          scope: grantedScope,
           expires_in: 300,
         });
       }

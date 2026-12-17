@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { SHARED_TEXT_RULE_CURRENT_VERSIONS } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import type {
   BULK_REASONS,
@@ -293,6 +294,7 @@ export const planBulkDecision = async ({
         ? {}
         : { judges: [...composed.judges] }),
       parseProof: {
+        sharedTextRuleVersions: { ...SHARED_TEXT_RULE_CURRENT_VERSIONS },
         ...(composed.sharedTextRuleEvidence === undefined
           ? {}
           : { sharedTextRuleEvidence: composed.sharedTextRuleEvidence }),

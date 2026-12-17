@@ -934,6 +934,7 @@
     "signInToChat": "سجّل الدخول للدردشة حول هذا المستند",
     "signInToChatAbout": "سجّل الدخول للدردشة حول",
     "skills": {
+      "provisionChanged": "تغيّر حكم قانوني تستند إليه المهارة (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "مهاراتك",
         "team": "مهارات الفريق"

@@ -1,0 +1,5 @@
+{
+  "create-table-references": "Both group tables start empty. The foreign keys take short catalog locks on organization, user, member and the new groups table under a 1s lock timeout and 10s statement timeout.",
+  "row-level-security": "Enabling and forcing RLS affects only the two new empty tables under the same timeouts.",
+  "create-policy": "Member read and management write policies are metadata on the empty group tables, bounded by the 1s lock timeout and 10s statement timeout."
+}

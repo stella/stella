@@ -968,6 +968,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             onFolderCreated={setEditingEntityId}
             parentId={currentFolderId}
             showTaskOption={false}
+            toolbarMode="files-bar"
             workspaceId={workspaceId}
           />
         </div>

@@ -1676,9 +1676,9 @@ export const isLocalCliRequest = (request: Request | undefined): boolean =>
 
 /**
  * Refuse a capability call built from a catalog this caller no longer has.
- * A client that sends a digest is held to it; the command-line client always
- * sends one, so a call from it without one comes from a release that built its
- * commands from a catalog it carried.
+ * A client that sends a digest is held to it. Every CLI the support floor
+ * admits sends one, so a CLI call without one was not built from the catalog
+ * this server serves.
  */
 const capabilityCatalogRefusal = async (
   context: McpRequestContext,
@@ -1691,7 +1691,7 @@ const capabilityCatalogRefusal = async (
       ? structuredErrorResult({
           code: "client_too_old",
           message:
-            "This version of the stella CLI builds capability commands from a list it carries. The server now serves that list, and the CLI must read it first.",
+            "This stella CLI call carries no capability list digest, so it was not built from the list the server serves.",
           hint: `Update the CLI with ${LOCAL_CLIENT_SUPPORT.cli.update.command}, then run the command again.`,
         })
       : null;
