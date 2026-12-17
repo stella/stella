@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { statuteEliParts } from "@stll/api-contract/statute-act-number";
@@ -22,6 +22,10 @@ import {
   STATUTE_CITATION_COUNT_STATUS,
   STATUTE_CITATION_TARGET_TYPE,
 } from "@/api/db/schema";
+import {
+  statuteCitationCaseCount,
+  statuteCitationCountStateJoin,
+} from "@/api/handlers/legislation/citation-count";
 import {
   buildListStatutesQuery,
   listStatutesHandler,
@@ -317,9 +321,18 @@ describe("ordering the statute list by a column", () => {
       decisionCount: 3,
     });
 
-    const polish = await readPage({ country: "POL" });
+    // Read through the count's owner: whether a country's statutes are public
+    // is a separate gate, and the count must hold before it opens.
+    const polish = await db
+      .select({
+        eli: legislationDocuments.eli,
+        citationCaseCount: statuteCitationCaseCount,
+      })
+      .from(legislationDocuments)
+      .leftJoin(caseLawStatuteCitationCountState, statuteCitationCountStateJoin)
+      .where(inArray(legislationDocuments.eli, [polishAct(1), polishAct(2)]));
     expect(
-      new Map(polish.items.map((row) => [row.eli, row.citationCaseCount])),
+      new Map(polish.map((row) => [row.eli, row.citationCaseCount])),
     ).toEqual(
       new Map([
         [polishAct(1), 3],
