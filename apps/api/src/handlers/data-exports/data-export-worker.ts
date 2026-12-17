@@ -16,7 +16,7 @@
  * It never deletes what it wrote: objects under `exports/` are removed by
  * the bucket lifecycle (see `lib/data-export/queue.ts`).
  */
-import { panic, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
@@ -65,6 +65,7 @@ import {
 import type { DataExportJobData } from "@/api/lib/data-export/queue";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { transition } from "@/api/lib/db/transitions";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { startNonOverlappingInterval } from "@/api/lib/non-overlapping-interval";
@@ -316,7 +317,8 @@ type MarkReadyArgs = {
 
 /**
  * Mark the export ready and audit it, only if `attempt` still owns the row.
- * Returns false when a newer attempt has taken over.
+ * Answers false when a newer attempt has taken over, and refuses when the
+ * requester lost the export permission.
  */
 const markReady = async ({
   db,
@@ -324,28 +326,32 @@ const markReady = async ({
   attempt,
   values,
   audit,
-}: MarkReadyArgs): Promise<boolean> => {
-  const moved = await db(async (tx) => {
+}: MarkReadyArgs) => {
+  const moved = await transactionResult(db, async (tx) => {
     if (!(await readAuthorized(tx, ids))) {
-      throw new DataExportNotAuthorizedError({
-        message: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
-      });
+      return Result.err(
+        new DataExportNotAuthorizedError({
+          message: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
+        }),
+      );
     }
-    return await transition({
-      tx,
-      spec: DATA_EXPORT_TRANSITIONS,
-      id: ids.exportId,
-      options: {
-        from: ["running"],
-        to: "ready",
-        fence: attempt,
-        set: { heartbeatAt: values.completedAt, ...values },
-      },
-      recordTransitionAuditEvent: recordStatusChange(ids, audit),
-    });
+    return Result.ok(
+      await transition({
+        tx,
+        spec: DATA_EXPORT_TRANSITIONS,
+        id: ids.exportId,
+        options: {
+          from: ["running"],
+          to: "ready",
+          fence: attempt,
+          set: { heartbeatAt: values.completedAt, ...values },
+        },
+        recordTransitionAuditEvent: recordStatusChange(ids, audit),
+      }),
+    );
   });
   // Stale: superseded by a newer attempt, which owns the row now.
-  return moved.type === "transitioned";
+  return moved.map((transitioned) => transitioned.type === "transitioned");
 };
 
 type ClaimedRun = {
@@ -703,7 +709,11 @@ export const runDataExport = async (
         problems: manifest.problems.length,
       },
     });
-    return finished
+    if (finished.isErr()) {
+      await markFailed(deps.db, ids, run.attempt, finished.error.message);
+      return DATA_EXPORT_RUN_OUTCOME.FAILED;
+    }
+    return finished.value
       ? DATA_EXPORT_RUN_OUTCOME.READY
       : DATA_EXPORT_RUN_OUTCOME.SKIPPED;
   } catch (error) {
