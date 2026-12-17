@@ -710,6 +710,7 @@ describe("policy coverage", () => {
   // History tables whose writes belong to a privileged operation.
   const SELECT_ONLY = new Set([
     "agent_skill_revisions",
+    "agent_skill_grants",
     "folio_collab_room_records",
   ]);
   const GLOBAL_CASE_LAW_TABLES = [

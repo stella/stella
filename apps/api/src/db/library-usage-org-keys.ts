@@ -69,9 +69,12 @@ export const LIBRARY_USAGE_ORGANIZATION_KEY_CONSTRAINTS =
       }) satisfies OnlineConstraintValidation,
   );
 
-const organizationKeyRepair = (key: TenantKey): OnlineRepair => ({
+export const organizationKeyRepair = (
+  key: TenantKey,
+  introducedBy: string,
+): OnlineRepair => ({
   name: key.foreignKey.name,
-  introducedBy: INTRODUCED_BY,
+  introducedBy,
   readCompletion: async (connection) => {
     const state = await readTenantKeyState(connection, key);
     switch (state.type) {
@@ -115,4 +118,6 @@ const organizationKeyRepair = (key: TenantKey): OnlineRepair => ({
 });
 
 export const LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS =
-  LIBRARY_USAGE_ORGANIZATION_KEYS.map(organizationKeyRepair);
+  LIBRARY_USAGE_ORGANIZATION_KEYS.map((key) =>
+    organizationKeyRepair(key, INTRODUCED_BY),
+  );

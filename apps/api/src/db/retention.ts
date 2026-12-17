@@ -226,6 +226,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "At most one claim per organization, taken over in place once expired and deleted with its owner.",
   },
+  agent_skill_grants: {
+    boundedBy:
+      "One tier per organization, skill scope and grantee. Deleting the organization, skill, group or target membership removes its grants.",
+  },
   organization_groups: {
     boundedBy:
       "One row per distinct group name in the organization, deleted with its group or organization.",
