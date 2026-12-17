@@ -747,6 +747,7 @@
     "fillForm": "Vorlage ausfüllen",
     "generate": "Dokument generieren",
     "generating": "Generierung…",
+    "importFromDocument": "Aus einem Dokument importieren",
     "inputTypes": {
       "boolean": "Ja / Nein",
       "company": "Firmen-ID",
