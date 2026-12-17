@@ -78,7 +78,6 @@ export const APP_RESOLVE_FIXTURE = {
     kind: "decision" as const,
     decisionId: "00000000-0000-4000-8000-0000000d0041",
     identifier: "ECLI:CZ:US:2024:1.US.123.24.1",
-    identityMatch: "exact" as const,
     country: "CZE",
     caseNumber: "I. ÚS 123/24",
     ecli: "ECLI:CZ:US:2024:1.US.123.24.1",
@@ -86,6 +85,7 @@ export const APP_RESOLVE_FIXTURE = {
     decisionDate: "2024-04-15",
     language: "cs",
     languageAlternates: [],
+    identityMatch: "exact" as const,
     readerUrl: "https://stll.app/case-law/fixture-decision",
     text: {
       status: "readable",
