@@ -221,6 +221,29 @@ describe.serial("BullMQ worker ownership", () => {
       }),
     ).toEqual([]);
   });
+
+  // The repository gives test files a scope of their own (the Git path list
+  // alone), and one rule instance lints both kinds of file in a single run.
+  test("each file is held to the entries of its own configuration scope", async () => {
+    const worker = 'import { Worker } from "bullmq";\n';
+    expect(
+      await lintRuleAcrossFiles(
+        "confine-owner",
+        { "a.ts": worker, "b.test.ts": worker, "c.ts": worker },
+        {
+          ruleOptions: { entries: [entry] },
+          overrides: [
+            {
+              files: ["*.test.ts"],
+              rules: {
+                "confine-owner/confine-owner": ["error", { entries: [] }],
+              },
+            },
+          ],
+        },
+      ),
+    ).toEqual({ "a.ts": [1], "b.test.ts": [], "c.ts": [1] });
+  });
 });
 
 describe.serial("parallel dynamic import ownership", () => {
