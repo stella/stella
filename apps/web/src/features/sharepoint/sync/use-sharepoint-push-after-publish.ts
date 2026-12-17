@@ -30,7 +30,7 @@ import {
   sharepointPushPlan,
   sharepointPushRefusal,
 } from "./sharepoint-conflict-dialog.logic";
-import { holdingSharepointSave } from "./sharepoint-save-underway";
+import { holdSharepointSave } from "./sharepoint-save-underway";
 
 export type SharepointPublishSync = {
   /**
@@ -181,7 +181,10 @@ export const useSharepointPushAfterPublish = (
   };
 
   // Held until the push and the reads it refreshes settle.
-  const pushVersion = holdingSharepointSave(document.entityId, pushVersionNow);
+  const pushVersion = async (options: PushVersionOptions) => {
+    const release = holdSharepointSave(document.entityId);
+    await pushVersionNow(options).finally(release);
+  };
 
   return {
     // The push runs after the publish answers: closing the editor need not
