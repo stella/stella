@@ -458,7 +458,8 @@ describe("pinning a decision into a matter", () => {
             country: "CZE",
             language: "cs",
             decisionType: "rozsudek",
-            citationCount: 0,
+            // No citation sweep has run over the fixture.
+            citationCount: "not_counted",
             // Trimmed by the same reader the search hit uses.
             headnote: {
               type: "present",

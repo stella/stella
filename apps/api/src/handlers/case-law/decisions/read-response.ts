@@ -214,6 +214,10 @@ const readableDecisionResponseSchema = v.object({
       type: v.literal(DECISION_READ_RESOLUTION.RETIRED_COPY),
       retiredDecisionId: resourceIdSchema("caseLawDecision"),
     }),
+    v.object({
+      type: v.literal(DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT),
+      absorbedDecisionId: resourceIdSchema("caseLawDecision"),
+    }),
   ]),
   caseNumber: boundedString(DECISION_READER_TEXT_BYTES.caseNumber),
   caseNumberType: v.picklist([...DECISION_PRIMARY_REFERENCE_TYPES]),

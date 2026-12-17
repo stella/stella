@@ -31,6 +31,8 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import {
+  DECISION_ABSORPTION_KIND,
+  type DecisionAbsorptionKind,
   metadataWithDecisionAbsorption,
   supplementAnchorPrefix,
 } from "@/api/lib/case-law/decision-absorption";
@@ -480,16 +482,21 @@ type AbsorbedRowOptions = {
   slug: string;
   sourceDocumentId: string;
   judgmentId: SafeId<"caseLawDecision">;
+  kind?: DecisionAbsorptionKind;
+  /** The prefix of a decision between the row and `judgmentId`. */
+  outerAnchorPrefix?: string;
 };
 
 /**
- * A supplement row absorbed into `judgmentId`, marked through the writers
- * the absorption itself uses.
+ * A row absorbed into `judgmentId`, a supplement unless `kind` says
+ * otherwise, marked through the writers the absorption itself uses.
  */
 const insertAbsorbedRow = async ({
   slug,
   sourceDocumentId,
   judgmentId,
+  kind = DECISION_SUPPLEMENT_KIND.REASONS,
+  outerAnchorPrefix = "",
 }: AbsorbedRowOptions): Promise<SafeId<"caseLawDecision">> => {
   const db = drizzle({ client });
   const id = createSafeId<"caseLawDecision">();
@@ -508,11 +515,7 @@ const insertAbsorbedRow = async ({
     .set({
       metadata: metadataWithDecisionAbsorption(
         metadataMarkedListingOnly(caseLawDecisions.metadata),
-        {
-          decisionId: judgmentId,
-          kind: DECISION_SUPPLEMENT_KIND.REASONS,
-          sourceDocumentId,
-        },
+        { decisionId: judgmentId, kind, sourceDocumentId, outerAnchorPrefix },
       ),
     })
     .where(eq(caseLawDecisions.id, id));
@@ -564,6 +567,74 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
+
+test("another publisher's row of the same document resolves as that copy, with no supplement prefix", async () => {
+  const absorbedId = await insertAbsorbedRow({
+    slug: "same-document-copy",
+    sourceDocumentId: "syn-official-1",
+    judgmentId: openId,
+    kind: DECISION_ABSORPTION_KIND.SAME_DOCUMENT,
+  });
+  // Not a supplement with an empty prefix, which a client would read as
+  // reasons whose blocks are every block of the decision.
+  const resolution = {
+    type: DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT,
+    absorbedDecisionId: absorbedId,
+  };
+
+  for (const path of [
+    `/d/${absorbedId}`,
+    "/s/same-document-copy?country=CZE",
+  ]) {
+    const response = await get(path);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      reached: openId,
+      readOnHandle: 0,
+      resolution,
+    });
+  }
+
+  const read = await withRedistributableSubject(
+    caseLawDb,
+    "pages",
+    { kind: "id", id: absorbedId },
+    async (subject) =>
+      await readDecisionHandler({
+        subject,
+        readCourtWeights: async () => await Promise.resolve(new Map()),
+      }),
+  );
+  expect(read).toMatchObject({ id: openId, caseNumber: "open", resolution });
+});
+
+test("a copy of a document that is now a part of the decision resolves as that part", async () => {
+  // Absorbed as a copy of reasons that then went into the judgment: its
+  // anchors are the reasons', under their prefix in the judgment.
+  const anchorPrefix = supplementAnchorPrefix({
+    kind: DECISION_SUPPLEMENT_KIND.REASONS,
+    sourceDocumentId: "syn-reasons-2",
+  });
+  const absorbedId = await insertAbsorbedRow({
+    slug: "copy-of-absorbed-reasons",
+    sourceDocumentId: "syn-official-2",
+    judgmentId: openId,
+    kind: DECISION_ABSORPTION_KIND.SAME_DOCUMENT,
+    outerAnchorPrefix: anchorPrefix,
+  });
+
+  const response = await get(`/d/${absorbedId}`);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    reached: openId,
+    readOnHandle: 0,
+    resolution: {
+      type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
+      absorbedDecisionId: absorbedId,
+      anchorPrefix,
+    },
+  });
+});
 
 test(
   "an absorbed supplement is not found unless its judgment passes the gate",

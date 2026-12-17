@@ -235,7 +235,7 @@ const CONTENT_WRITES = {
 const UNCHANGED_WRITES = [
   sql`document_url = 'https://example.org/unchanged'`,
   sql`source_url = 'https://example.org/source'`,
-  sql`citation_count = citation_count + 1`,
+  sql`citation_count = coalesce(citation_count, 0) + 1`,
   sql`updated_at = clock_timestamp()`,
   sql`extraction_warnings = '[{"code": "fixture"}]'::jsonb`,
   // A rewrite of the same text, and a new text of the same stored size.

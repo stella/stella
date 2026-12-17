@@ -12028,6 +12028,29 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("read_case_law_decision answers another publisher's row of the same document as that copy, not as reasons", async () => {
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      resolution: {
+        type: DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT,
+        absorbedDecisionId: CITING_DECISION_ID,
+      },
+    });
+
+    const payload = await readDecisions({ decision_ids: [CITING_DECISION_ID] });
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          decisionId: CITING_DECISION_ID,
+          message: `This id named another publisher's copy of decision ${DECISION_ID}, returned here. Cite ${DECISION_ID} from now on.`,
+          status: "found",
+          decision: { decisionId: DECISION_ID },
+        },
+      ],
+    });
+  });
+
   test("read_case_law_decision types a primary reference that is not a docket", async () => {
     const docket = {
       type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

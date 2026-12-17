@@ -245,11 +245,14 @@ const crossingDecisionIds = async (client: SQL): Promise<CrossingIds> => {
   };
 };
 
-/** The citation count stored on each of the crossing's decisions. */
+/**
+ * The citation count stored on each of the crossing's decisions: null on one
+ * no sweep has counted.
+ */
 const storedCounts = async (
   db: ReturnType<typeof createDatabase>,
   ids: CrossingIds,
-): Promise<Record<keyof CrossingIds, number | undefined>> => {
+): Promise<Record<keyof CrossingIds, number | null | undefined>> => {
   const rows = await db
     .select({ id: caseLawDecisions.id, count: caseLawDecisions.citationCount })
     .from(caseLawDecisions)
@@ -272,8 +275,11 @@ type LockCrossing = {
   a: CrossingStep[];
   b: CrossingStep[];
   schedule: InterleavingToken[];
-  /** The stored citation counts a sweep among the steps leaves. */
-  authorityCounts?: Record<"low" | "middle" | "high", number>;
+  /**
+   * The stored citation counts a sweep among the steps leaves: null on a
+   * decision it skipped, as another transaction held its row.
+   */
+  authorityCounts?: Record<"low" | "middle" | "high", number | null>;
 };
 
 const SWEEP_INSTANT = new Date("2026-06-05T00:00:00.000Z");
@@ -507,7 +513,7 @@ const LOCK_CROSSINGS: readonly {
           "b.commit",
           "a.commit",
         ],
-        authorityCounts: { low: 0, middle: 1, high: 1 },
+        authorityCounts: { low: null, middle: 1, high: 1 },
       };
     },
   },
@@ -534,7 +540,7 @@ const LOCK_CROSSINGS: readonly {
           "a.commit",
         ],
         // The edge arrives after the sweep's value; the next pass counts it.
-        authorityCounts: { low: 1, middle: 0, high: 0 },
+        authorityCounts: { low: 1, middle: null, high: null },
       };
     },
   },
@@ -1318,7 +1324,8 @@ if (!databaseUrl || !runPostgresTests) {
               ),
           );
           expect(arrivals).toBe(1);
-          expect(batch).toMatchObject({ written: 3, skipped: [] });
+          // Three cited ones, and the first count of the one nobody cites.
+          expect(batch).toMatchObject({ written: 4, skipped: [] });
           expect(await storedCounts(db, ids)).toEqual({
             low: 2,
             middle: 1,

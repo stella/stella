@@ -9,6 +9,11 @@
  *
  * One decision can also be stored twice. One copy is then the decision's own
  * address, and a read of the other copy's id or slug returns that one.
+ *
+ * Two publishers can also serve one official document, one of them without
+ * its text. The textless row is absorbed into the one holding the text, and
+ * a read of its old address returns that decision: the same document, whose
+ * blocks carry the same anchors.
  */
 export const DECISION_READ_RESOLUTION = {
   /** The address names the returned decision itself. */
@@ -17,6 +22,11 @@ export const DECISION_READ_RESOLUTION = {
   ABSORBED_SUPPLEMENT: "absorbed-supplement",
   /** The address names a copy retired in favour of the returned decision. */
   RETIRED_COPY: "retired-copy",
+  /**
+   * The address names another publisher's row of the same document,
+   * absorbed into the returned decision.
+   */
+  ABSORBED_SAME_DOCUMENT: "absorbed-same-document",
 } as const;
 
 export type DecisionReadResolution<TDecisionId extends string = string> =
@@ -39,4 +49,12 @@ export type DecisionReadResolution<TDecisionId extends string = string> =
        * into it names nothing in the returned decision's document.
        */
       retiredDecisionId: TDecisionId;
+    }
+  | {
+      type: typeof DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT;
+      /**
+       * The absorbed row the address named. An anchor into it names the
+       * same block in the returned decision.
+       */
+      absorbedDecisionId: TDecisionId;
     };

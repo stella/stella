@@ -1,13 +1,15 @@
-// parser-output-unchanged: [case-law-citations] the record of an absorbed row; citation extraction calls nothing here.
+// parser-output-unchanged: [case-law-citations] the record of an absorbed row and why it was absorbed; citation extraction calls nothing here.
 /**
- * The record an absorbed supplement row keeps of the judgment it went into.
+ * The record an absorbed row keeps of the decision it went into.
  *
- * Ingestion absorbs a standalone supplement row once its judgment composes it
- * (`supplement-absorption.ts`): the row keeps its id, loses its document and
- * publication, and names the judgment here. Public reads of that id follow
- * the record to the judgment, so every link, bookmark and citation of the
- * old id keeps resolving. One owner for the stored shape, because the writer,
- * the fold's selection and the public gate all read it.
+ * Ingestion absorbs a row in two cases (`supplement-absorption.ts`): a
+ * standalone supplement once its judgment composes it, and a row without a
+ * text once another source holds the text of the same official document
+ * (`same-document`). The row keeps its id, loses its publication, and names
+ * the decision here. Reads of that id follow the record to the decision, so
+ * every link, annotation and citation of the old id keeps resolving. One
+ * owner for the stored shape, because the writer, the fold's selection and
+ * the public gate all read it.
  *
  * The record lives in the row's metadata, beside the listing-only marker the
  * absorption sets in the same statement: an observation that makes the row a
@@ -30,28 +32,44 @@ import { isRecord } from "@/api/lib/type-guards";
 /** Pipeline-owned metadata key of the record. */
 export const ABSORBED_INTO_METADATA_KEY = "_stellaAbsorbedInto";
 
+/**
+ * Why a row was absorbed: a supplement kind, or `same-document`, a row
+ * without a text whose official document another source holds with one.
+ */
+export const DECISION_ABSORPTION_KIND = {
+  SAME_DOCUMENT: "same-document",
+} as const;
+
+const DECISION_ABSORPTION_KINDS = [
+  ...DECISION_SUPPLEMENT_KINDS,
+  DECISION_ABSORPTION_KIND.SAME_DOCUMENT,
+] as const;
+
+export type DecisionAbsorptionKind = (typeof DECISION_ABSORPTION_KINDS)[number];
+
 export type DecisionAbsorption = {
-  /** The judgment the row went into. */
+  /** The decision the row went into. */
   decisionId: SafeId<"caseLawDecision">;
-  kind: DecisionSupplementKind;
+  kind: DecisionAbsorptionKind;
   /**
-   * The supplement's publisher id, which is also the row's own. Kept in the
-   * record so a public read can address the supplement's blocks in the
-   * judgment without being granted the row's publisher id column.
+   * For a supplement, its publisher id, which is also the row's own: kept so
+   * a public read can address the supplement's blocks in the judgment
+   * without being granted the row's publisher id column. For
+   * `same-document`, the official document id both rows name.
    */
   sourceDocumentId: string;
   /**
-   * The prefix the judgment's anchors take in front of the supplement's own,
-   * when the row went into a decision that was itself absorbed: the record
-   * names the last decision, and this is the way there. Absent otherwise.
+   * The prefix the decision's anchors take in front of the row's own, when
+   * the row went into a decision that was itself absorbed: the record names
+   * the last decision, and this is the way there. Absent otherwise.
    */
   outerAnchorPrefix?: string;
 };
 
-const isDecisionSupplementKind = (
+const isDecisionAbsorptionKind = (
   value: unknown,
-): value is DecisionSupplementKind =>
-  DECISION_SUPPLEMENT_KINDS.some((kind) => kind === value);
+): value is DecisionAbsorptionKind =>
+  DECISION_ABSORPTION_KINDS.some((kind) => kind === value);
 
 /** The stored record, or null when the value is not one. */
 export const readDecisionAbsorption = (
@@ -62,7 +80,7 @@ export const readDecisionAbsorption = (
   }
   const { decisionId, kind, sourceDocumentId, outerAnchorPrefix } = marker;
   return typeof decisionId === "string" &&
-    isDecisionSupplementKind(kind) &&
+    isDecisionAbsorptionKind(kind) &&
     typeof sourceDocumentId === "string" &&
     (outerAnchorPrefix === undefined || typeof outerAnchorPrefix === "string")
     ? {
@@ -111,7 +129,7 @@ export const ABSORBED_ROWS_MAX_CONSTRAINT =
 export const isDecisionAbsorptionSql = (record: SQLWrapper): SQL<boolean> =>
   sql<boolean>`(coalesce(jsonb_typeof(${record} -> 'decisionId') = 'string', false)
     AND coalesce(${record} ->> 'kind' IN (${sql.join(
-      DECISION_SUPPLEMENT_KINDS.map((kind) => sql`${kind}`),
+      DECISION_ABSORPTION_KINDS.map((kind) => sql`${kind}`),
       sql`, `,
     )}) AND jsonb_typeof(${record} -> 'kind') = 'string', false)
     AND coalesce(jsonb_typeof(${record} -> 'sourceDocumentId') = 'string', false)
@@ -171,10 +189,10 @@ export const metadataWithAbsorptionMoved = (
   return sql`jsonb_set(${metadata}, ${sql.raw(`'{${ABSORBED_INTO_METADATA_KEY}}'`)}, (${record}) || jsonb_build_object('decisionId', ${decisionId}::text, 'outerAnchorPrefix', ${anchorPrefix}::text || coalesce(${record} ->> 'outerAnchorPrefix', '')))`;
 };
 
-type SupplementAnchorPrefixOptions = Pick<
-  DecisionAbsorption,
-  "kind" | "sourceDocumentId"
->;
+type SupplementAnchorPrefixOptions = {
+  kind: DecisionSupplementKind;
+  sourceDocumentId: string;
+};
 
 /**
  * The prefix a supplement's block ids and anchors take inside its judgment's
@@ -189,7 +207,15 @@ export const supplementAnchorPrefix = ({
 
 /**
  * The prefix an absorbed row's anchors take in the decision its record
- * names: the supplement's own, behind that of any decision between the two.
+ * names: the row's own, behind that of any decision between the two. A
+ * supplement has one; `same-document` has none, since its two rows name one
+ * document and so one numbering of its blocks.
  */
-export const absorbedAnchorPrefix = (absorption: DecisionAbsorption): string =>
-  `${absorption.outerAnchorPrefix ?? ""}${supplementAnchorPrefix(absorption)}`;
+export const absorbedAnchorPrefix = ({
+  kind,
+  sourceDocumentId,
+  outerAnchorPrefix = "",
+}: DecisionAbsorption): string =>
+  kind === DECISION_ABSORPTION_KIND.SAME_DOCUMENT
+    ? outerAnchorPrefix
+    : `${outerAnchorPrefix}${supplementAnchorPrefix({ kind, sourceDocumentId })}`;

@@ -36,6 +36,7 @@ import {
   citationContributionWeight,
   createCitationAuthoritySweep,
   hasResolvedCitations,
+  invalidateRemovedCitationAuthorityTx,
   recomputeCitationAuthorityBatch,
 } from "@/api/lib/case-law/citation-authority";
 import {
@@ -294,7 +295,7 @@ const countOf = async (id: SafeId<"caseLawDecision">): Promise<number> => {
 };
 
 const snapshot = async (): Promise<
-  { id: string; authority: number | null; count: number }[]
+  { id: string; authority: number | null; count: number | null }[]
 > =>
   await db
     .select({
@@ -366,6 +367,33 @@ test("a listing-only citing decision weighs on nothing", async () => {
 
   expect(await countOf(citedId)).toBe(before);
   expect(await authorityOf(citedId)).toBeCloseTo(beforeAuthority, 9);
+});
+
+test("a decision nobody cites is stored as counted, at zero", async () => {
+  // NULL says no pass has reached the row, so the pass that does writes the
+  // zero it finds.
+  await db
+    .update(caseLawDecisions)
+    .set({ citationCount: null })
+    .where(eq(caseLawDecisions.id, orphanId));
+  expect(await countOf(orphanId)).toBeNaN();
+  await sweep(1000);
+  expect(await countOf(orphanId)).toBe(0);
+});
+
+test("a removed decision's citations leave no count until the next pass", async () => {
+  const counted = await countOf(citedId);
+  const uncited = await countOf(orphanId);
+  await db.transaction(
+    async (tx) =>
+      await invalidateRemovedCitationAuthorityTx(tx, supremeCitingId),
+  );
+  // NaN is how `countOf` reads a row that holds no count.
+  expect(await countOf(citedId)).toBeNaN();
+  expect(await authorityOf(citedId)).toBe(0);
+  expect(await countOf(orphanId)).toBe(uncited);
+  await sweep(1000);
+  expect(await countOf(citedId)).toBe(counted);
 });
 
 test("a decision with no incoming citations has zero authority", async () => {

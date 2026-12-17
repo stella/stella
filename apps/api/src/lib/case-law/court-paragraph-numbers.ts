@@ -1,4 +1,3 @@
-import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { courtParagraphNumbersByAnchor } from "@stll/legal-ast/court-paragraph-number";
 import type { Block } from "@stll/legal-ast/document-ast";
 
@@ -12,6 +11,7 @@ import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
 import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import {
   decisionIdOf,
+  openedThroughOf,
   requestedIdOf,
   withRedistributableDecisions,
 } from "@/api/lib/case-law/public-subject";
@@ -70,11 +70,7 @@ export const loadDecisionBlocks = async ({
       requested: subjects.map((subject) => ({
         id: requestedIdOf(subject),
         decisionId: decisionIdOf(subject.id),
-        anchorPrefix:
-          subject.resolution.type ===
-          DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
-            ? subject.resolution.anchorPrefix
-            : "",
+        anchorPrefix: openedThroughOf(subject)?.anchorPrefix ?? "",
       })),
       rows: await readDecisionDocuments(subjects),
     }),

@@ -21,7 +21,9 @@ type RedirectDocumentOptions = {
  * `anchorAfterResolution`). A page read carries the decision's head, and
  * reasons absorbed into a long judgment can sit past it, so a redirect that
  * must find them reads the whole decision. Only that redirect does: it renders
- * nothing, so the whole read never reaches a server render.
+ * nothing, so the whole read never reaches a server render. Another
+ * publisher's row of the same document needs no whole read: its anchors name
+ * the decision's own blocks.
  */
 export const redirectDocumentAst = async ({
   queryClient,

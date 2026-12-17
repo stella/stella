@@ -1,0 +1,3 @@
+{
+  "alter-column": "Dropping NOT NULL and the default from citation_count changes only the catalog of case_law_decisions and reads or rewrites no row, under 1s lock_timeout and 5s statement_timeout."
+}
