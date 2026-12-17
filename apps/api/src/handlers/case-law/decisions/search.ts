@@ -851,11 +851,17 @@ const answerDecisionsSearch = async ({
 
   const scopedBody = { ...body, country };
   if (envBase.LEGAL_SEARCH_PROVIDER === "corpus-index") {
-    const readServingTarget = corpusIndexRequestConfiguration({
+    const readOwnServingTarget = corpusIndexRequestConfiguration({
       body: scopedBody,
       caseLawDb,
       dependencies: {},
     }).readServingTarget;
+    // Every phrasing of a call searches the country's one served generation.
+    const readServingTarget =
+      callScope === undefined
+        ? readOwnServingTarget
+        : async () =>
+            await callScope.servingTarget(country, readOwnServingTarget);
     const servingTarget = await timeCaseLawSearchRead(
       trace,
       { stage: CASE_LAW_SEARCH_STAGE.servingTarget, phase: "serving_target" },
@@ -4371,6 +4377,9 @@ export const searchCorpusIndexDecisions = async (
   return answer;
 };
 
+/** The court registry's key in a call's reads: one registry serves every country. */
+const COURT_REGISTRY_CALL_KEY = "court-registry";
+
 const answerCorpusIndexSearch = async (
   {
     signal,
@@ -4551,13 +4560,19 @@ const answerCorpusIndexSearch = async (
   // loader caches for a minute, but the ranking must see one registry across a
   // whole page. The timer brackets the query rather than the call, so a
   // request served from the cache reports no read instead of a phantom one.
+  // One registry for the whole call too: its phrasings rank against the same
+  // courts, and only the first to ask reads it.
   const courtWeights = await stages.time(
     CASE_LAW_SEARCH_STAGE.courtWeights,
     async () =>
-      await loadCourtWeights({
-        onRead: async (run) =>
-          await dbTimer.time(CASE_LAW_SEARCH_DB_READ.courtWeights, run),
-      }),
+      await callScope.courtWeights(
+        COURT_REGISTRY_CALL_KEY,
+        async () =>
+          await loadCourtWeights({
+            onRead: async (run) =>
+              await dbTimer.time(CASE_LAW_SEARCH_DB_READ.courtWeights, run),
+          }),
+      ),
   );
 
   /**
