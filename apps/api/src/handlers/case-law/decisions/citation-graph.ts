@@ -46,7 +46,7 @@ import type {
 import { decisionCourtAbbreviation } from "@/api/lib/case-law/court-presentation";
 import {
   decisionCitationTracking,
-  unlinkedCitationJurisdictions,
+  ecliOnlyCitationJurisdictions,
 } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   canonicalRuleApplies,
@@ -595,7 +595,7 @@ export const listDecisionCitationsHandler = async ({
       query: cursorQuery,
     }),
     tracking: decisionCitationTracking(subject.country)[query.direction],
-    unlinkedJurisdictions: unlinkedCitationJurisdictions(
+    linkedOnlyByEcli: ecliOnlyCitationJurisdictions(
       subject.country,
       query.direction,
     ),

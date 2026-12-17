@@ -24,7 +24,7 @@ const page = ({
 } = {}) =>
   ({
     tracking: "tracked",
-    unlinkedJurisdictions: [],
+    linkedOnlyByEcli: [],
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,

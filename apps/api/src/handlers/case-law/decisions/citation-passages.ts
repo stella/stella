@@ -156,8 +156,8 @@ export type CitationWithPassage = Omit<
 type DecisionCitationsPage = {
   /** How far the citations in this direction are read; see its owner. */
   tracking: CitationTracking;
-  /** Jurisdictions whose citations here stay text; see its owner. */
-  unlinkedJurisdictions: readonly CaseLawJurisdiction[];
+  /** Jurisdictions whose citations here link only by ECLI; see its owner. */
+  linkedOnlyByEcli: readonly CaseLawJurisdiction[];
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -1214,7 +1214,7 @@ export const completeDecisionCitations = async ({
           : items.filter(({ passage }) => passage !== null),
       nextCursor: gated.page.nextCursor,
       tracking: gated.page.tracking,
-      unlinkedJurisdictions: gated.page.unlinkedJurisdictions,
+      linkedOnlyByEcli: gated.page.linkedOnlyByEcli,
       doctrineAvailability: gated.page.doctrineAvailability,
       ...(passageFilter === undefined
         ? {}

@@ -58,11 +58,11 @@ export const decisionCitationTracking = (
 };
 
 /**
- * Jurisdictions whose citations in this direction are kept as text and never
- * linked to a decision. A citation to one of them that names no decision does
- * not show that the decision is missing.
+ * Jurisdictions whose citations in this direction link to a decision only
+ * where they print an ECLI; one by number is kept as text. Such a citation
+ * naming no decision does not show that the decision is missing.
  */
-export const unlinkedCitationJurisdictions = (
+export const ecliOnlyCitationJurisdictions = (
   country: string,
   direction: "incoming" | "outgoing",
 ): readonly CaseLawJurisdiction[] => {

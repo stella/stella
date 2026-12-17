@@ -1493,6 +1493,52 @@ test("an empty list and summary say when the country's citations are not tracked
   }
 });
 
+test("a page names the courts it links only by ECLI, in its own direction", async () => {
+  const countries = ["CZE", "COE"];
+  const pagesOf = async (country: string) => {
+    const id = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      caseNumber: `ecli-only-${country}`,
+      country,
+      court: "Court",
+      id,
+      language: "en",
+      sourceId: openSourceId,
+    });
+    return await withRedistributableSubject(
+      caseLawDb,
+      {
+        surface: "pages",
+        surfaceCountries: {
+          identity: countries,
+          pages: countries,
+          search: countries,
+        },
+      },
+      { kind: "id", id },
+      async (subject) => ({
+        incoming: await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "incoming" },
+        }),
+        outgoing: await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "outgoing" },
+        }),
+      }),
+    );
+  };
+  const czech = await pagesOf("CZE");
+  expect(czech?.outgoing).toMatchObject({ linkedOnlyByEcli: ["COE"] });
+  expect(czech?.incoming).toMatchObject({ linkedOnlyByEcli: [] });
+
+  const strasbourg = await pagesOf("COE");
+  expect(strasbourg?.outgoing).toMatchObject({ linkedOnlyByEcli: [] });
+  expect(strasbourg?.incoming).toMatchObject({
+    linkedOnlyByEcli: expect.arrayContaining(["CZE", "SVK"]),
+  });
+});
+
 test("exact totals follow source redistribution changes without rebuilding buckets", async () => {
   const read = async () =>
     await withSubject(subjectId, async (subject) =>

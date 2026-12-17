@@ -31,8 +31,11 @@ export const READ_CASE_LAW_CITATIONS_PROJECTION = v.strictObject({
   appealReviews: DECISION_REVIEWS_PROJECTION,
   // An empty list means that nothing is cited only where this is `tracked`.
   tracking: v.picklist(CITATION_TRACKINGS),
-  // Their citations are kept as text, so one without a decision is not missing.
-  unlinkedJurisdictions: v.array(v.picklist(CASE_LAW_JURISDICTIONS)),
+  // Their citations by number stay text, so one without a decision is not missing.
+  linkedOnlyByEcli: v.pipe(
+    v.array(v.picklist(CASE_LAW_JURISDICTIONS)),
+    v.maxLength(CASE_LAW_JURISDICTIONS.length),
+  ),
   doctrineAvailability: v.picklist(["available", "unavailable"]),
   doctrine: v.optional(
     v.picklist(DOCTRINAL_TREATMENTS.filter((value) => value !== "not_stated")),

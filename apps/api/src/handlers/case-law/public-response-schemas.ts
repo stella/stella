@@ -335,7 +335,7 @@ const leadingCitation = v.object({
 export const citationsResponseSchema = v.object({
   ...page(citation, LIMITS.caseLawSearchPageSizeMax).entries,
   tracking: v.picklist(CITATION_TRACKINGS),
-  unlinkedJurisdictions: v.pipe(
+  linkedOnlyByEcli: v.pipe(
     v.array(v.picklist(CASE_LAW_JURISDICTIONS)),
     v.maxLength(CASE_LAW_JURISDICTIONS.length),
   ),

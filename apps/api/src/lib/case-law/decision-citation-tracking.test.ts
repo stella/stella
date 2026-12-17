@@ -8,8 +8,8 @@ import {
 } from "@/api/lib/case-law/citation-mode";
 import {
   decisionCitationTracking,
+  ecliOnlyCitationJurisdictions,
   servedCitationCount,
-  unlinkedCitationJurisdictions,
 } from "@/api/lib/case-law/decision-citation-tracking";
 
 describe("decisionCitationTracking", () => {
@@ -50,12 +50,12 @@ describe("decisionCitationTracking", () => {
   });
 });
 
-test("a jurisdiction whose citations stay text is named from both ends", () => {
-  expect(unlinkedCitationJurisdictions("CZE", "outgoing")).toEqual(["COE"]);
-  expect(unlinkedCitationJurisdictions("CZE", "incoming")).toEqual([]);
-  expect(unlinkedCitationJurisdictions("COE", "incoming")).toContain("CZE");
-  expect(unlinkedCitationJurisdictions("COE", "outgoing")).toEqual([]);
-  expect(unlinkedCitationJurisdictions("XXX", "outgoing")).toEqual([]);
+test("a jurisdiction linked only by ECLI is named from both ends", () => {
+  expect(ecliOnlyCitationJurisdictions("CZE", "outgoing")).toEqual(["COE"]);
+  expect(ecliOnlyCitationJurisdictions("CZE", "incoming")).toEqual([]);
+  expect(ecliOnlyCitationJurisdictions("COE", "incoming")).toContain("CZE");
+  expect(ecliOnlyCitationJurisdictions("COE", "outgoing")).toEqual([]);
+  expect(ecliOnlyCitationJurisdictions("XXX", "outgoing")).toEqual([]);
 });
 
 test("a decision is cited zero times only where its citing decisions are read", () => {

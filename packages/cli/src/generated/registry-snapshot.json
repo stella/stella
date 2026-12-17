@@ -1681,7 +1681,7 @@
           "examples": ["tracked", "partly_tracked", "not_tracked"],
           "type": "string"
         },
-        "unlinkedJurisdictions": {
+        "linkedOnlyByEcli": {
           "type": "array",
           "items": {
             "examples": [
@@ -1697,7 +1697,8 @@
               "USA"
             ],
             "type": "string"
-          }
+          },
+          "maxItems": 10
         },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],
@@ -1868,7 +1869,7 @@
       "required": [
         "appealReviews",
         "tracking",
-        "unlinkedJurisdictions",
+        "linkedOnlyByEcli",
         "doctrineAvailability",
         "decisionId",
         "direction",

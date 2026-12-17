@@ -57,7 +57,7 @@ const citationsRead = {
         citations: [],
         nextCursor: null,
         tracking: "tracked",
-        unlinkedJurisdictions: [],
+        linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
       },
     },
