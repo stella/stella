@@ -406,10 +406,13 @@
       },
       "open": "Megnyitás a SharePointban vagy a OneDrive-on",
       "pulled": "Új verzió hozzáadva a SharePointból vagy a OneDrive-ról ({versionNumber, number}. verzió).",
+      "send": "Küldés a SharePointba vagy a OneDrive-ra",
+      "sent": "Az aktuális verzió mentve a SharePointba vagy a OneDrive-ra.",
       "status": {
         "accessLost": "A dokumentumot naprakészen tartó Microsoft-fiók már nem tudja megnyitni a fájlt.",
         "inSync": "Szinkronban",
         "nobody": "Nincs ellenőrizve",
+        "notInSharepoint": "Az aktuális verzió még nincs a SharePointban vagy a OneDrive-on.",
         "paused": "Szüneteltetve, amíg újra nem csatlakoztatja Microsoft-fiókját.",
         "pushBlocked": "Az újabb verzió nem lett a SharePointba mentve, mert a fájl zárolva volt, vagy a SharePoint foglalt volt. Újra oda kell menteni.",
         "pushRefused": "A fájl megváltozott a SharePointban, és lehet, hogy az itteni újabb verzió nem lett oda mentve. A változások keresése a SharePointban lévő fájlt adja hozzá legújabb verzióként.",

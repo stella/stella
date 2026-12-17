@@ -406,10 +406,13 @@
       },
       "open": "Apri in SharePoint o OneDrive",
       "pulled": "Versione {versionNumber, number} aggiunta da SharePoint o OneDrive.",
+      "send": "Invia a SharePoint o OneDrive",
+      "sent": "Versione attuale salvata su SharePoint o OneDrive.",
       "status": {
         "accessLost": "L’account Microsoft che mantiene aggiornato questo documento non può più aprire il file.",
         "inSync": "Sincronizzato",
         "nobody": "Non verificato",
+        "notInSharepoint": "La versione attuale non è ancora su SharePoint o OneDrive.",
         "paused": "In pausa finché non riconnetti il tuo account Microsoft.",
         "pushBlocked": "La versione più recente non è stata salvata su SharePoint perché il file era bloccato o SharePoint era occupato. Deve essere salvata di nuovo su SharePoint.",
         "pushRefused": "Il file è cambiato in SharePoint e la versione più recente presente qui potrebbe non esservi stata salvata. Verificando le modifiche, il file di SharePoint viene aggiunto come versione più recente.",

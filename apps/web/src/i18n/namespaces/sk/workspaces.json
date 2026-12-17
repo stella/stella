@@ -406,10 +406,13 @@
       },
       "open": "Otvoriť v SharePointe alebo OneDrive",
       "pulled": "Verzia {versionNumber, number} pridaná zo SharePointu alebo OneDrive.",
+      "send": "Odoslať do SharePointu alebo OneDrive",
+      "sent": "Aktuálna verzia uložená do SharePointu alebo OneDrive.",
       "status": {
         "accessLost": "Účet Microsoft, ktorý tento dokument udržiava aktuálny, už súbor nedokáže otvoriť.",
         "inSync": "Synchronizované",
         "nobody": "Nekontroluje sa",
+        "notInSharepoint": "Aktuálna verzia zatiaľ nie je v SharePointe ani OneDrive.",
         "paused": "Pozastavené, kým znova nepripojíte svoj účet Microsoft.",
         "pushBlocked": "Novšia verzia nebola uložená do SharePointu, pretože súbor bol zamknutý alebo bol SharePoint zaneprázdnený. Treba ju tam uložiť znova.",
         "pushRefused": "Súbor sa v SharePointe zmenil a novšia verzia odtiaľto doň možno nebola uložená. Kontrola zmien pridá súbor zo SharePointu ako najnovšiu verziu.",

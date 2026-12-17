@@ -406,10 +406,13 @@
       },
       "open": "Atvērt pakalpojumā SharePoint vai OneDrive",
       "pulled": "No SharePoint vai OneDrive pievienota {versionNumber, number}. versija.",
+      "send": "Sūtīt uz SharePoint vai OneDrive",
+      "sent": "Pašreizējā versija saglabāta pakalpojumā SharePoint vai OneDrive.",
       "status": {
         "accessLost": "Microsoft konts, kas uztur šo dokumentu aktuālu, vairs nevar atvērt failu.",
         "inSync": "Sinhronizēts",
         "nobody": "Netiek pārbaudīts",
+        "notInSharepoint": "Pašreizējā versija vēl nav pakalpojumā SharePoint vai OneDrive.",
         "paused": "Pauzēts, līdz atkārtoti pievienosiet savu Microsoft kontu.",
         "pushBlocked": "Jaunākā versija netika saglabāta SharePoint, jo fails bija bloķēts vai SharePoint bija aizņemts. Tā tur jāsaglabā vēlreiz.",
         "pushRefused": "Fails SharePoint mainījās, un šeit esošā jaunākā versija, iespējams, netika tajā saglabāta. Pārbaudot izmaiņas, SharePoint fails tiek pievienots kā jaunākā versija.",

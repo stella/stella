@@ -614,7 +614,11 @@ describe("pushing a document to its file", () => {
 
     expect(await push(entityId)).toMatchObject({
       result: "pushed",
-      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+      // The answer names the version SharePoint now holds.
+      link: {
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        syncedVersionId: versionId,
+      },
     });
     expect(await push(entityId)).toMatchObject({ result: "in_sync" });
 

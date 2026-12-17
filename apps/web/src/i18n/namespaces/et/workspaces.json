@@ -406,10 +406,13 @@
       },
       "open": "Ava SharePointis või OneDrive'is",
       "pulled": "Versioon {versionNumber, number} lisati SharePointist või OneDrive'ist.",
+      "send": "Saada SharePointi või OneDrive'i",
+      "sent": "Praegune versioon salvestati SharePointi või OneDrive'i.",
       "status": {
         "accessLost": "Microsofti konto, mis hoiab seda dokumenti ajakohasena, ei saa faili enam avada.",
         "inSync": "Sünkroonis",
         "nobody": "Ei kontrollita",
+        "notInSharepoint": "Praegune versioon pole veel SharePointis ega OneDrive'is.",
         "paused": "Peatatud, kuni ühendate oma Microsofti konto uuesti.",
         "pushBlocked": "Uuemat versiooni ei salvestatud SharePointi, sest fail oli lukus või SharePoint oli hõivatud. See tuleb sinna uuesti salvestada.",
         "pushRefused": "Fail muutus SharePointis ja siinne uuem versioon ei pruugi olla sinna salvestatud. Muudatuste kontrollimine lisab SharePointi faili uusima versioonina.",

@@ -7,6 +7,7 @@ import type { DocxEditorCollaboration } from "@stll/folio-react";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { env } from "@/env";
+import { holdingSharepointSave } from "@/features/sharepoint/sync/sharepoint-save-underway";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { getDisplayName } from "@/lib/get-display-name";
 
@@ -145,7 +146,11 @@ export const useDocxBrowserCollaboration = ({
       collaborationSession !== null && collaborationState.status !== "readOnly",
     discardPendingPublication,
     isCollaborativeEditing: collaborationSession !== null,
-    publishCollaborationVersion,
+    // The published version shows before its push starts.
+    publishCollaborationVersion: holdingSharepointSave(
+      entityId,
+      publishCollaborationVersion,
+    ),
     requestCollaboration,
   };
 };

@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
@@ -32,6 +33,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { SharepointLinkStatus } = await import("./sharepoint-link-status");
+const { holdSharepointSave } = await import("./sharepoint-save-underway");
+const { stellaToast } = await import("@stll/ui/toast");
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -47,8 +50,13 @@ const VIEWER = "user";
 const MEMBER = "member";
 const WEB_URL = "https://contoso.sharepoint.com/Engagement%20letter.docx";
 const FILE_NAME = "Engagement letter.docx";
+const CURRENT_VERSION = "version-current";
+const UPLOADED_VERSION = "version-uploaded";
 
-const linkOf = (syncUserId: string) => ({
+const linkOf = (
+  syncUserId: string,
+  syncedVersionId: string | null = CURRENT_VERSION,
+) => ({
   entityId: ENTITY_ID,
   driveId: "b!engagementLetters",
   itemId: "01LETTER",
@@ -59,6 +67,7 @@ const linkOf = (syncUserId: string) => ({
   seenAt: "2026-12-01T09:00:00Z",
   observedAt: "2026-12-07T09:00:00Z",
   failureCode: null,
+  syncedVersionId,
 });
 
 type Stored =
@@ -84,14 +93,28 @@ const mount = (
   {
     currentFileName = FILE_NAME,
     accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
+    granted = ["files.read", "files.readwrite"],
+    role = "member",
+    currentVersionId = CURRENT_VERSION,
+    conflicts = [],
   }: {
     currentFileName?: string | null;
+    /** The current version, as the version history reads it. */
+    currentVersionId?: string | null;
+    /** Refused versions waiting for a decision. */
+    conflicts?: unknown[];
     accessPolicy?: SharepointAccessPolicy;
+    /** The viewer's own Microsoft grant. */
+    granted?: Microsoft365Capability[];
+    /** An external user may read the document but not edit it. */
+    role?: "member" | "external";
   } = {},
 ) => {
   const writes: { method: string; path: string; body: unknown }[] = [];
   let current = stored;
   let linkReads = 0;
+  // A link read waits while a test holds it, as a slow network would.
+  let linkGate: Promise<undefined> | null = null;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
@@ -102,7 +125,7 @@ const mount = (
             id: "connection",
             status: "connected",
             scope: "Files.ReadWrite.All",
-            capabilities: ["files.read", "files.readwrite"],
+            capabilities: granted,
             accountLabel: "lawyer@example.test",
             expiresAt: null,
             lastUsedAt: null,
@@ -139,9 +162,15 @@ const mount = (
           },
         ]);
       }
+      if (
+        pathname.endsWith(`/sharepoint/conflicts/${WORKSPACE_ID}/${ENTITY_ID}`)
+      ) {
+        return Response.json({ conflicts });
+      }
       if (pathname.includes(`/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}`)) {
         if (request.method === "GET") {
           linkReads += 1;
+          await linkGate;
           return current === "not-linked"
             ? Response.json(
                 {
@@ -170,6 +199,10 @@ const mount = (
         }
         // Every write here leaves the link kept by the viewer.
         current = linkOf(VIEWER);
+        if (pathname.endsWith("/push")) {
+          current = linkOf(VIEWER, currentVersionId);
+          return Response.json({ result: "pushed", link: current });
+        }
         return pathname.endsWith("/sync")
           ? Response.json({
               result: SHAREPOINT_LINK_SYNC_RESULT.inSync,
@@ -187,8 +220,8 @@ const mount = (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  queryClient.setQueryData(roleOptions.queryKey, "member");
-  const view = render(
+  queryClient.setQueryData(roleOptions.queryKey, role);
+  const tree = (shownVersionId: string | null) => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -206,15 +239,39 @@ const mount = (
           >
             <SharepointLinkStatus
               currentFileName={currentFileName}
+              currentVersionId={shownVersionId}
               entityId={ENTITY_ID}
               workspaceId={WORKSPACE_ID}
             />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { view, writes, linkReads: () => linkReads };
+  const view = render(tree(currentVersionId));
+  return {
+    view,
+    writes,
+    linkReads: () => linkReads,
+    queryClient,
+    /** Shows another current version, as the version history would. */
+    showVersion: (versionId: string) => view.rerender(tree(versionId)),
+    /** Makes SharePoint's file hold another version. */
+    syncTo: (versionId: string) => {
+      if (current === "not-linked") {
+        throw new Error("The document has no link");
+      }
+      current = { ...current, syncedVersionId: versionId };
+    },
+    holdLinkReads: () => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      linkGate = promise;
+      return () => {
+        linkGate = null;
+        resolve(undefined);
+      };
+    },
+  };
 };
 
 const link = messages.sharepoint.link;
@@ -312,4 +369,123 @@ test("keeping a document up to date asks who will read it when the organization 
     },
   });
   expect(await screen.findByText(link.keeping.viewer)).toBeDefined();
+});
+
+// A current version SharePoint's file does not hold.
+const notInSharepoint = link.status.notInSharepoint;
+
+test("a version uploaded here says it is not in SharePoint yet, and sends it on request", async () => {
+  const toasts = spyOn(stellaToast, "add").mockImplementation(() => "toast");
+  try {
+    const server = mount(linkOf(VIEWER), {
+      currentVersionId: UPLOADED_VERSION,
+    });
+
+    expect(await screen.findByText(notInSharepoint)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: link.send }));
+
+    expect(await screen.findByText(link.status.inSync)).toBeDefined();
+    expect(server.writes).toEqual([
+      {
+        method: "POST",
+        path: `/v1/sharepoint/links/${WORKSPACE_ID}/${ENTITY_ID}/push`,
+        body: null,
+      },
+    ]);
+    expect(screen.queryByRole("button", { name: link.send })).toBeNull();
+    expect(toasts.mock.calls.map(([toast]) => toast)).toEqual([
+      { type: "success", title: link.sent },
+    ]);
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("another member's link offers the send too", async () => {
+  mount(linkOf(MEMBER), { currentVersionId: UPLOADED_VERSION });
+
+  expect(await screen.findByText(notInSharepoint)).toBeDefined();
+  expect(screen.getByRole("button", { name: link.send })).toBeDefined();
+});
+
+test("a viewer without the grant to write files sees the status without the send", async () => {
+  mount(linkOf(VIEWER), {
+    currentVersionId: UPLOADED_VERSION,
+    granted: ["files.read"],
+  });
+
+  expect(await screen.findByText(notInSharepoint)).toBeDefined();
+  expect(screen.queryByRole("button", { name: link.send })).toBeNull();
+});
+
+test("someone who cannot edit the document sees the status without the send", async () => {
+  mount(linkOf(MEMBER), {
+    currentVersionId: UPLOADED_VERSION,
+    role: "external",
+  });
+
+  expect(await screen.findByText(notInSharepoint)).toBeDefined();
+  expect(screen.queryByRole("button", { name: link.send })).toBeNull();
+});
+
+test("a refused version waiting for a decision speaks first", async () => {
+  mount(linkOf(VIEWER), {
+    currentVersionId: UPLOADED_VERSION,
+    conflicts: [
+      {
+        id: "conflict",
+        reason: "remote_changed",
+        status: "open",
+        resolution: null,
+        localVersionId: "version-refused",
+        remoteVersionId: CURRENT_VERSION,
+        filePropertyId: "property-file",
+        userId: VIEWER,
+        createdAt: "2026-12-01T09:00:00Z",
+        decisions: [],
+      },
+    ],
+  });
+
+  expect(
+    await screen.findByText(messages.sharepoint.conflict.notice),
+  ).toBeDefined();
+  expect(screen.getByText(link.status.inSync)).toBeDefined();
+  expect(screen.queryByText(notInSharepoint)).toBeNull();
+});
+
+test("a version this tab is still saving and sending does not read as missing", async () => {
+  const server = mount(linkOf(VIEWER));
+  expect(await screen.findByText(link.status.inSync)).toBeDefined();
+
+  const release = holdSharepointSave(ENTITY_ID);
+  act(() => server.showVersion(UPLOADED_VERSION));
+  expect(screen.getByText(link.status.inSync)).toBeDefined();
+  expect(screen.queryByText(notInSharepoint)).toBeNull();
+
+  // The save ended without reaching SharePoint: now it says so.
+  act(() => release());
+  expect(await screen.findByText(notInSharepoint)).toBeDefined();
+});
+
+test("a pulled version shown before the link is read again does not read as missing", async () => {
+  const server = mount(linkOf(VIEWER));
+  expect(await screen.findByText(link.status.inSync)).toBeDefined();
+
+  // A pull makes SharePoint's file the current version on both sides; the
+  // version history lands first.
+  server.syncTo(UPLOADED_VERSION);
+  const release = server.holdLinkReads();
+  await act(async () => {
+    void server.queryClient.invalidateQueries();
+  });
+  await waitFor(() => expect(server.linkReads()).toBe(2));
+  act(() => server.showVersion(UPLOADED_VERSION));
+  expect(screen.getByText(link.status.inSync)).toBeDefined();
+  expect(screen.queryByText(notInSharepoint)).toBeNull();
+
+  await act(async () => release());
+  await waitFor(() => expect(server.queryClient.isFetching()).toBe(0));
+  expect(screen.getByText(link.status.inSync)).toBeDefined();
+  expect(screen.queryByText(notInSharepoint)).toBeNull();
 });
