@@ -4,7 +4,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
-import { assertProperty } from "@stll/property-testing";
+import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { Temporal } from "@stll/time";
 
@@ -55,87 +55,125 @@ const arrivals = fc
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "versions of one Work written at once (postgres)",
   () => {
-    test("concurrent legislation versions settle as sequential ones", async () => {
-      await withArrivalSource(async ({ openClient, first, sourceId }) => {
-        const clients = [
-          first,
-          ...Array.from({ length: WRITERS - 1 }, () => openClient().db),
-        ];
-        let act = 0;
-        await assertProperty(
-          "concurrent legislation versions settle as sequential ones",
-          fc.asyncProperty(
-            arrivals,
-            fc.scheduler(),
-            async ({ versions, order }, scheduler) => {
-              act += 1;
-              const documents = historyOf(versions);
+    // Give each history its own Bun deadline. Use offsets into the same
+    // fast-check stream so we keep all 25 draws, shrinking and seed replay.
+    // Nightly scales the number of draws per offset.
+    const { path: replay, numRuns = 1 } = propertyConfig({ numRuns: 1 });
+    const paths =
+      replay === undefined
+        ? Array.from({ length: 25 }, (_, index) => String(index * numRuns))
+        : [replay];
+    test.each(paths)(
+      "concurrent legislation versions settle as sequential ones [path %s]",
+      async (path) => {
+        await withArrivalSource(async ({ openClient, first, sourceId }) => {
+          const clients = [
+            first,
+            ...Array.from({ length: WRITERS - 1 }, () => openClient().db),
+          ];
+          let act = 0;
+          await assertProperty(
+            "concurrent legislation versions settle as sequential ones",
+            fc.asyncProperty(
+              arrivals,
+              fc.scheduler(),
+              async ({ versions, order }, scheduler) => {
+                act += 1;
+                const documents = historyOf(versions);
 
-              const sequential = `eli/cz/sb/2040/${act}-sequential`;
-              for (const document of documents) {
-                await store(first, document(sourceId, sequential));
-              }
+                const sequential = arrivalEli(sourceId, act, "sequential");
+                for (const document of documents) {
+                  await store(first, document(sourceId, sequential));
+                }
 
-              const concurrent = `eli/cz/sb/2040/${act}-concurrent`;
-              const queue = [...order];
-              // The scheduler picks which writer's next transaction starts;
-              // ones already started overlap in the database.
-              await scheduler.waitFor(
-                Promise.all(
-                  clients.map(async (client) => {
-                    for (
-                      let index = queue.shift();
-                      index !== undefined;
-                      index = queue.shift()
-                    ) {
-                      const document =
-                        documents[index] ??
-                        panic("expected a version to store");
-                      await store(
-                        client,
-                        document(sourceId, concurrent),
-                        async () => await scheduler.schedule(Promise.resolve()),
-                      );
-                    }
-                  }),
-                ),
-              );
+                const concurrent = arrivalEli(sourceId, act, "concurrent");
+                const queue = [...order];
+                // The scheduler picks which writer's next transaction starts;
+                // ones already started overlap in the database.
+                await scheduler.waitFor(
+                  Promise.all(
+                    clients.map(async (client) => {
+                      for (
+                        let index = queue.shift();
+                        index !== undefined;
+                        index = queue.shift()
+                      ) {
+                        const document =
+                          documents[index] ??
+                          panic("expected a version to store");
+                        await store(
+                          client,
+                          document(sourceId, concurrent),
+                          async () =>
+                            await scheduler.schedule(Promise.resolve()),
+                        );
+                      }
+                    }),
+                  ),
+                );
 
-              const chain = await chainOf(first, concurrent);
-              expect(chain).toEqual(await chainOf(first, sequential));
-              expect(chain).toHaveLength(versions.length);
-              // Edge to edge: each text ends the day the next one opens.
-              expect(chain.map(({ validTo }) => validTo)).toEqual([
-                ...chain.slice(1).map(({ validFrom }) => validFrom),
-                null,
-              ]);
-              expect(
-                defectiveJunctions(
-                  chain.map(({ validFrom, validTo }) => ({
-                    validFrom: validFrom ?? panic("expected a dated version"),
-                    validTo,
-                  })),
-                ),
-              ).toEqual([]);
+                const chain = await chainOf(first, concurrent);
+                expect(chain).toEqual(await chainOf(first, sequential));
+                expect(chain).toHaveLength(versions.length);
+                // Edge to edge: each text ends the day the next one opens.
+                expect(chain.map(({ validTo }) => validTo)).toEqual([
+                  ...chain.slice(1).map(({ validFrom }) => validFrom),
+                  null,
+                ]);
+                expect(
+                  defectiveJunctions(
+                    chain.map(({ validFrom, validTo }) => ({
+                      validFrom: validFrom ?? panic("expected a dated version"),
+                      validTo,
+                    })),
+                  ),
+                ).toEqual([]);
 
-              // The audit names every version a successor closed, whichever
-              // write did it, and none whose end its publisher states.
-              const closed = chain
-                .slice(0, -1)
-                .filter((_, index) => versions[index]?.statesEnd === false)
-                .map(({ validFrom }) => validFrom);
-              expect(await closesOf(first, sequential)).toEqual(closed);
-              expect(await closesOf(first, concurrent)).toEqual(closed);
-            },
-          ),
-          { numRuns: 25 },
-        );
+                // The audit names every version a successor closed, whichever
+                // write did it, and none whose end its publisher states.
+                const closed = chain
+                  .slice(0, -1)
+                  .filter((_, index) => versions[index]?.statesEnd === false)
+                  .map(({ validFrom }) => validFrom);
+                expect(await closesOf(first, sequential)).toEqual(closed);
+                expect(await closesOf(first, concurrent)).toEqual(closed);
+              },
+            ),
+            { numRuns: 1, path },
+          );
+        });
+      },
+    );
+
+    test("a new history is isolated while the previous source still awaits cleanup", async () => {
+      const [older, newer] = historyOf([
+        { days: 10, statesEnd: false },
+        { days: 10, statesEnd: false },
+      ]);
+      if (!older || !newer) {
+        panic("expected two versions");
+      }
+      // Delay cleanup across a second run of the same act number, as when
+      // Bun advances to the next test while a timed-out writer is draining.
+      await withArrivalSource(async (previous) => {
+        const prior = arrivalEli(previous.sourceId, 1, "concurrent");
+        await store(previous.first, older(previous.sourceId, prior));
+        await withArrivalSource(async ({ first, sourceId }) => {
+          const current = arrivalEli(sourceId, 1, "concurrent");
+          await store(first, newer(sourceId, current));
+          expect(
+            (await chainOf(first, current)).map((row) => row.validFrom),
+          ).toEqual([dayAt(10)]);
+          expect(
+            (await chainOf(previous.first, prior)).map((row) => row.validFrom),
+          ).toEqual([dayAt(0)]);
+        });
       });
     });
 
     test("a writer that lost a first insert locks its rows in id order", async () => {
       await withArrivalSource(async ({ openClient, first, sourceId }) => {
-        const eli = "eli/cz/sb/2041/1";
+        const eli = `eli/cz/sb/2041/${sourceId}`;
         const [older, newer] = historyOf([
           { days: 10, statesEnd: false },
           { days: 10, statesEnd: false },
@@ -236,6 +274,12 @@ const withArrivalSource = async (
     }
   });
 };
+
+const arrivalEli = (
+  sourceId: SafeId<"legislationSource">,
+  act: number,
+  order: "sequential" | "concurrent",
+) => `eli/cz/sb/2040/${sourceId}/${act}-${order}`;
 
 const versionsOf = async (client: GatedTestDb, eli: string) =>
   await client
