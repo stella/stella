@@ -8,7 +8,7 @@ import { publicationTiming } from "./law-publication-date";
 
 test("a scheduled proposal cannot publish before the legal day starts", () => {
   assertProperty(
-    "skill law proposal starts on the jurisdiction's date",
+    "a scheduled proposal cannot publish before the legal day starts",
     fc.property(
       fc.integer({ min: 0, max: 36_524 }),
       fc.integer({ min: 1, max: 2_147_483_647 }),
