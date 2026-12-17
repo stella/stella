@@ -74,6 +74,7 @@ const START_FAILURES = {
   "in-use":
     "The stella browser's profile is in use by another program, so it was not started. Ask the member to close it, then try again.",
   "did-not-start": "The stella browser did not start. Try again.",
+  "invalid-deadline": "The browser test could not read its turn deadline.",
   "no-answer": "The stella browser started but did not answer. Try again.",
   "too-old":
     "The browser on this computer is too old for the stella browser. Ask the member to update Chrome or Edge, then try again.",

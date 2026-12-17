@@ -1649,6 +1649,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "RUST_LOG",
   // The fixture page the fake harness CLIs' `browse` scenario opens first.
   "FAKE_BROWSER_START",
+  // The fake agent reads the browser turn expiry shared with the holder.
+  "FAKE_BROWSER_DEADLINE_FILE",
   // `read` makes the `browse` scenario only open and read pages, for a
   // browser that cannot click or type.
   "FAKE_BROWSER_SCENARIO",

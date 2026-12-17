@@ -50,6 +50,7 @@ export type BrowserInstance = {
 export type StartFailure =
   | { type: "in-use" }
   | { type: "did-not-start" }
+  | { type: "invalid-deadline" }
   | { type: "too-old"; product: string }
   | { type: "no-answer" };
 
@@ -184,7 +185,7 @@ export const startBrowserInstance = async ({
   );
   if (Result.isError(prepared)) {
     await close();
-    throw prepared.error;
+    return Result.err({ type: "invalid-deadline" });
   }
   const budget = prepared.value;
   const version = await client

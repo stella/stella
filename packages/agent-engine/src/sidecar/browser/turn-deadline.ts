@@ -6,11 +6,19 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
 // The desktop test, fake agent and holder are separate processes. Share an
 // absolute expiry, then use local timers. Only one turn runs at a time.
+const expiry = v.pipe(
+  v.string(),
+  v.digits(),
+  v.toNumber(),
+  v.safeInteger(),
+  v.minValue(1),
+);
 const now = () => Temporal.Now.instant().epochMilliseconds;
 const failureFile = (file: string) => `${file}.timeout`;
 
@@ -38,10 +46,7 @@ export const browserOperation = (
   file: string,
   operation: "Browser.getVersion" | `MCP ${string}`,
 ) => {
-  const end = Number(readFileSync(file, "utf-8"));
-  if (!Number.isSafeInteger(end) || end <= 0) {
-    panic("Invalid browser turn deadline");
-  }
+  const end = v.parse(expiry, readFileSync(file, "utf-8"));
   const reserve = operation === "Browser.getVersion" ? 2000 : 1000;
   const controller = new AbortController();
   const expire = () => {

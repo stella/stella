@@ -555,6 +555,21 @@ describe("the stella browser host", () => {
     });
   });
 
+  test("closes the browser when the turn deadline is invalid", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "browser-turn-"));
+    cleanups.push(() => rmSync(dir, { force: true, recursive: true }));
+    const file = path.join(dir, "deadline");
+    writeFileSync(file, "invalid");
+    const { send, methods } = start({
+      firstAnswerBudget: () => browserOperation(file, "Browser.getVersion"),
+    });
+    expect(await send(OPEN)).toMatchObject({
+      code: BROWSER_CONTROL_ERROR_CODE.disconnected,
+      message: "The browser test could not read its turn deadline.",
+    });
+    expect(methods()).toEqual(["Browser.close"]);
+  });
+
   test("reports a stalled Browser.getVersion before the turn expires", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "browser-turn-"));
     cleanups.push(() => rmSync(dir, { force: true, recursive: true }));
