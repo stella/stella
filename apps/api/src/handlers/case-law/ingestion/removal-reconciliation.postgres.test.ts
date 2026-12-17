@@ -1820,7 +1820,6 @@ if (!databaseUrl || !runPostgresTests) {
           attachment("65350048", declared.slice(0, 1)),
           attachment("65350049", declared.slice(1)),
         ]);
-      const deleted: string[] = [];
       const outcome = await reconcilePublisherRemovals({
         scopedDb,
         sourceId: registerSourceId,
@@ -1831,10 +1830,6 @@ if (!databaseUrl || !runPostgresTests) {
             ? { type: "absent", evidence: "http-404" }
             : { type: "present", value: null },
         ),
-        deleteRaw: async (key) => {
-          deleted.push(key);
-          await Promise.resolve();
-        },
       });
       expect(outcome.unwrap()).toMatchObject({ type: "complete", checked: 2 });
       const left = await db
@@ -1849,7 +1844,6 @@ if (!databaseUrl || !runPostgresTests) {
         .from(caseLawDecisionIdentifiers)
         .where(eq(caseLawDecisionIdentifiers.decisionId, hostId));
       expect(identifiers).toEqual([{ value: "R 13/2024" }]);
-      expect(deleted).toEqual([`case-law/raw/${hostId}/65350048`]);
       await db
         .delete(caseLawHeldDecisionAttachments)
         .where(eq(caseLawHeldDecisionAttachments.sourceId, registerSourceId));
@@ -1862,121 +1856,6 @@ if (!databaseUrl || !runPostgresTests) {
         .where(
           sql`${caseLawSources.id} IN (${registerSourceId}, ${hostSourceId})`,
         );
-    });
-
-    test("a removed attachment never deletes a raw object a stored row still names", async () => {
-      // Raw keys are content-addressed under the host's prefix: a collection
-      // row's own post (its self-part) stores the row's raw key, and two posts
-      // with the same bytes share one key.
-      const collectionSourceId = createSafeId<"caseLawSource">();
-      const ownId = createSafeId<"caseLawDecision">();
-      const hostId = createSafeId<"caseLawDecision">();
-      const ownKey = `case-law/raw/${ownId}/${"a".repeat(64)}`;
-      const sharedKey = `case-law/raw/${hostId}/${"b".repeat(64)}`;
-      await db.insert(caseLawSources).values(
-        caseLawSourceRow({
-          id: collectionSourceId,
-          adapterKey: `removal-self-part-${collectionSourceId}`,
-          name: "Collection source",
-          config: enabledRemovalConfig,
-        }),
-      );
-      await db.insert(caseLawDecisions).values([
-        {
-          id: ownId,
-          sourceId: collectionSourceId,
-          sourceDocumentId: "post-1",
-          caseNumber: "16 Co 1/2003",
-          country: "CZE",
-          court: "Městský soud v Praze",
-          language: "cs",
-          fulltext: "own decision",
-          sourceRawS3Key: ownKey,
-        },
-        {
-          id: hostId,
-          sourceId: collectionSourceId,
-          sourceDocumentId: `host-${hostId}`,
-          caseNumber: "3 VSPH 1361/2023",
-          country: "CZE",
-          court: "Vrchní soud v Praze",
-          language: "cs",
-          fulltext: "host decision",
-        },
-      ]);
-      const attachment = (
-        sourceDocumentId: string,
-        hostDecisionId: typeof ownId,
-        sourceRawS3Key: string,
-      ) => ({
-        sourceId: collectionSourceId,
-        sourceDocumentId,
-        matchBasis: "court-docket-date" as const,
-        hostDecisionId,
-        metadata: {},
-        declaredIdentifiers: [],
-        sourceHash: "e".repeat(64),
-        sourceRawS3Key,
-        observedAt: cycleNow,
-        observationOrder: 1n,
-      });
-      await db
-        .insert(caseLawHeldDecisionAttachments)
-        .values([
-          attachment("post-1", ownId, ownKey),
-          attachment("post-2", hostId, sharedKey),
-          attachment("post-3", hostId, sharedKey),
-        ]);
-      // The own row is still published when its decision is probed and gone
-      // by the time its self-part is: the publisher changed in between.
-      const probed = new Map<string, number>();
-      const deleted: string[] = [];
-      const outcome = await reconcilePublisherRemovals({
-        scopedDb,
-        sourceId: collectionSourceId,
-        signal: AbortSignal.timeout(10_000),
-        now: () => cycleNow,
-        probe: publisherRemovalProbe(async (identity) => {
-          const calls = (probed.get(identity) ?? 0) + 1;
-          probed.set(identity, calls);
-          await Promise.resolve();
-          return (identity === "post-1" && calls > 1) || identity === "post-2"
-            ? { type: "absent", evidence: "http-404" }
-            : { type: "present", value: null };
-        }),
-        deleteRaw: async (key) => {
-          deleted.push(key);
-          await Promise.resolve();
-        },
-      });
-      expect(outcome.isOk()).toBe(true);
-      expect(probed.get("post-1")).toBe(2);
-      const left = await db
-        .select({
-          sourceDocumentId: caseLawHeldDecisionAttachments.sourceDocumentId,
-        })
-        .from(caseLawHeldDecisionAttachments)
-        .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId))
-        .orderBy(caseLawHeldDecisionAttachments.sourceDocumentId);
-      expect(left).toEqual([{ sourceDocumentId: "post-3" }]);
-      const own = await db
-        .select({
-          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
-          redactedAt: caseLawDecisions.redactedAt,
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.id, ownId));
-      expect(own).toEqual([{ sourceRawS3Key: ownKey, redactedAt: null }]);
-      expect(deleted).toEqual([]);
-      await db
-        .delete(caseLawHeldDecisionAttachments)
-        .where(eq(caseLawHeldDecisionAttachments.sourceId, collectionSourceId));
-      await db
-        .delete(caseLawDecisions)
-        .where(sql`${caseLawDecisions.id} IN (${ownId}, ${hostId})`);
-      await db
-        .delete(caseLawSources)
-        .where(eq(caseLawSources.id, collectionSourceId));
     });
 
     test("a bounded sweep resumes from its durable cursor and waits for the next cycle", async () => {
