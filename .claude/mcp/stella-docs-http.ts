@@ -31,9 +31,13 @@ if (HTTP_HOST !== "127.0.0.1") {
   process.exit(1);
 }
 
-if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+if (
+  !Number.isInteger(port) ||
+  (port < 1 && portValue !== "0") ||
+  port > 65_535
+) {
   process.stderr.write(
-    `[stella-docs] Invalid STELLA_DOCS_PORT: ${portValue}. Expected an integer from 1 to 65535.\n`,
+    `[stella-docs] Invalid STELLA_DOCS_PORT: ${portValue}. Expected an integer from 1 to 65535, or 0 for automatic assignment.\n`,
   );
   process.exit(1);
 }
@@ -52,12 +56,10 @@ type Session = {
 };
 
 const sessions = new Map<string, Session>();
-const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+const allowedHosts = new Set<string>();
 // Browsers send Origin; command-line MCP clients do not. Any Origin other than this
 // loopback endpoint is a cross-site request and is refused.
-const allowedOrigins = new Set(
-  [...allowedHosts].map((host) => `http://${host}`),
-);
+const allowedOrigins = new Set<string>();
 
 const sendJson = (response: ServerResponse, status: number, body: unknown) => {
   response.writeHead(status, { "content-type": "application/json" });
@@ -332,7 +334,15 @@ process.once("SIGINT", handleSignal);
 process.once("SIGTERM", handleSignal);
 
 httpServer.listen(port, HTTP_HOST, () => {
+  const address = httpServer.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected the HTTP server to bind a TCP socket");
+  }
+  for (const host of [HTTP_HOST, "localhost"]) {
+    allowedHosts.add(`${host}:${address.port}`);
+    allowedOrigins.add(`http://${host}:${address.port}`);
+  }
   process.stderr.write(
-    `[stella-docs] HTTP server listening on http://${HTTP_HOST}:${port}/mcp\n`,
+    `[stella-docs] HTTP server listening on http://${HTTP_HOST}:${address.port}/mcp\n`,
   );
 });
