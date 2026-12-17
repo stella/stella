@@ -14,7 +14,6 @@ import type { TemplateOrigin } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { scanUpload } from "@/api/lib/file-scan/scan-upload";
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -29,7 +28,7 @@ import { createStoredTemplate } from "./create-template";
 
 let fixture: Awaited<ReturnType<typeof getRlsFixture>>;
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 testState.beforeAll(async () => {
   fixture = await getRlsFixture();
   testState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);

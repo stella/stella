@@ -16,7 +16,6 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { bufferObjectCleanupIntents, workspaces } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { injectStamp, stripStamp } from "@/api/lib/docx-stamp";
@@ -43,7 +42,7 @@ import {
 } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 
 beforeEach(() => {
   broadcastMock.mockReset();

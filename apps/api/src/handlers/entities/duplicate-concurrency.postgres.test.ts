@@ -28,7 +28,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
+import { envBase } from "@/api/env-base";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -54,7 +54,7 @@ setDefaultTimeout(60_000);
 
 const workerState = createTestState({
   file: import.meta.path,
-  config: envDocumentProcessingWorker,
+  config: envBase,
 });
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests =

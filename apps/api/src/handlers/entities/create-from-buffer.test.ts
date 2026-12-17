@@ -31,7 +31,6 @@ import {
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
-import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -69,7 +68,7 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
-const workerState = testState.forConfig(envDocumentProcessingWorker);
+const workerState = testState.forConfig(envBase);
 
 beforeEach(() => {
   broadcastMock.mockReset();
