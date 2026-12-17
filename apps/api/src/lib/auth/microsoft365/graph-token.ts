@@ -181,10 +181,6 @@ type TokenPass =
   | { type: typeof TOKEN_PASS.token; token: UsableSharepointToken }
   | { type: typeof TOKEN_PASS.stale };
 
-// A request reads the stored row again at most once, so a row that keeps
-// changing cannot hold it (or call Microsoft more than twice).
-const MAX_TOKEN_PASSES = 2;
-
 type TokenOptions = {
   connection: SharepointConnectionTokens;
   safeDb: SafeDb;
@@ -581,33 +577,32 @@ export const acquireSharepointAccessToken = async (
   >
 > =>
   await Result.gen(async function* () {
-    let connection = options.connection;
-    for (let pass = 1; ; pass += 1) {
-      // db-await-in-loop: at most MAX_TOKEN_PASSES passes, each on the row the last one left.
-      const outcome = yield* Result.await(
-        acquireFromSnapshot({ ...options, connection }, collaborators),
-      );
-      switch (outcome.type) {
-        case TOKEN_PASS.token:
-          return Result.ok(outcome.token);
-        case TOKEN_PASS.stale:
-          break;
-        default:
-          outcome satisfies never;
-          return panic("Unknown SharePoint token pass");
-      }
-      // db-await-in-loop: at most MAX_TOKEN_PASSES passes, each on the row the last one left.
-      const current = yield* Result.await(
-        readCurrentConnection({ connection, safeDb: options.safeDb }),
-      );
-      if (current?.status !== "connected") {
-        return Result.err(reconnectRequiredError());
-      }
-      if (pass === MAX_TOKEN_PASSES) {
-        return Result.err(connectionChangedError());
-      }
-      connection = current;
+    const first = yield* Result.await(
+      acquireFromSnapshot(options, collaborators),
+    );
+    if (first.type === TOKEN_PASS.token) {
+      return Result.ok(first.token);
     }
+
+    const current = yield* Result.await(readCurrentConnection(options));
+    if (current?.status !== "connected") {
+      return Result.err(reconnectRequiredError());
+    }
+    const retry = yield* Result.await(
+      acquireFromSnapshot({ ...options, connection: current }, collaborators),
+    );
+    if (retry.type === TOKEN_PASS.token) {
+      return Result.ok(retry.token);
+    }
+
+    // A second stale result can mean a revoked grant or another winning
+    // refresh. Distinguish them without starting a third Microsoft request.
+    const latest = yield* Result.await(readCurrentConnection(options));
+    return Result.err(
+      latest?.status === "connected"
+        ? connectionChangedError()
+        : reconnectRequiredError(),
+    );
   });
 
 export const ensureSharepointAccessToken = async (
