@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -12,6 +12,7 @@ import {
   corpusProjectionCleanupDecisionQuery,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { advanceCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { legacyProjectionDatabase } from "@/api/tests/helpers/corpus-projection-legacy-database";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import {
   corpusProjectionMigrationDdl,
@@ -19,7 +20,6 @@ import {
 } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
  * Queued copies a state still names after the desired state moved more than
@@ -29,7 +29,6 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * be claimed as before.
  */
 
-let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const caseLaw = corpusProjectionLegacyFixture(() => db, "case_law");
@@ -56,19 +55,19 @@ const {
 
 type Served = { entityId: string; revision: string };
 
-beforeEach(async () => {
-  client = await createTestPglite();
-  await optOutOfCorpusProjectionSeedingGuard(client, {
-    reason:
-      "Stands canonical rows, desired states and an earlier release's queued copies up as direct fixture writes the seeding rule does not hold for (`changeDesired`, `previousPrepare`, the canonical updates). Several tests then move desired state through this release's writer (`advanceCorpusProjectionDesiredStateTx`, directly or through the fixture's `thisReleaseChanges`) on top of those fixtures, so the guard would judge the fixtures, not the writer; the writer suites keep the guard.",
-  });
-  db = drizzle({ client });
-  await caseLaw.seedGeneration();
-  await legislation.seedGeneration();
-});
-
-afterEach(async () => {
-  await client.close();
+const setupDatabase = legacyProjectionDatabase({
+  connect: async (client) => {
+    await optOutOfCorpusProjectionSeedingGuard(client, {
+      reason:
+        "Stands canonical rows, desired states and an earlier release's queued copies up as direct fixture writes the seeding rule does not hold for (`changeDesired`, `previousPrepare`, the canonical updates). Several tests then move desired state through this release's writer (`advanceCorpusProjectionDesiredStateTx`, directly or through the fixture's `thisReleaseChanges`) on top of those fixtures, so the guard would judge the fixtures, not the writer; the writer suites keep the guard.",
+    });
+    db = drizzle({ client });
+  },
+  installProjectionDdl,
+  seed: async () => {
+    await caseLaw.seedGeneration();
+    await legislation.seedGeneration();
+  },
 });
 
 /** The copy is queued one change behind, then a second change goes by. */
@@ -223,9 +222,7 @@ const guardAdmitsRestore = async (revision: string): Promise<boolean> => {
 };
 
 describe("the claim's decision about a drifted copy a state still names", () => {
-  beforeEach(async () => {
-    await installProjectionDdl(true);
-  });
+  setupDatabase("current");
 
   test("keeps it serving when no erasure is recorded", async () => {
     const served = await servedEntity();
@@ -426,9 +423,7 @@ describe("the claim's decision about a drifted copy a state still names", () => 
 });
 
 describe("dispositions the erasure records do not change", () => {
-  beforeEach(async () => {
-    await installProjectionDdl(true);
-  });
+  setupDatabase("current");
 
   test("a copy whose state desires an erasure is ordinary cleanup", async () => {
     const served = await servedEntity();
@@ -531,9 +526,7 @@ describe("dispositions the erasure records do not change", () => {
 });
 
 describe("a copy the claim kept", () => {
-  beforeEach(async () => {
-    await installProjectionDdl(true);
-  });
+  setupDatabase("current");
 
   test("serves through the next canonical change and is un-named by an undone erasure", async () => {
     const served = await servedEntity();
@@ -612,6 +605,8 @@ describe("a copy the claim kept", () => {
 });
 
 describe("the restore guard", () => {
+  setupDatabase("migration");
+
   const RESTORE_MIGRATION =
     "20261124143000_corpus_projection_superseded_copy_restore";
 
