@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
@@ -44,6 +45,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { readQueryResult } from "@/lib/errors/query-result";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -122,18 +124,22 @@ const SharepointEnablement = ({
   // Whether the deployment keeps files up to date is known only once
   // SharePoint is on, so the gate is read again after the switch.
   const turnOnFileWrite = async () => {
-    const capabilities = sharepointCapabilitiesOnTurningOn(
-      await queryClient.query({
-        ...sharepointAccessOptions(viewer),
-        staleTime: 0,
-      }),
-    );
-    if (capabilities === null) {
+    const current = await queryClient.query({
+      ...sharepointAccessOptions(viewer),
+      staleTime: 0,
+    });
+    const capabilities = sharepointCapabilitiesOnTurningOn(current);
+    if (
+      current.type !== SHAREPOINT_ACCESS.enabled ||
+      !current.enabledCapabilities.includes("files.read") ||
+      capabilities === null
+    ) {
       return;
     }
     await invokeAppOnlyWrite("sharepoint.capabilities.update", async () =>
       unwrapApiResponse(
         await api.sharepoint.capabilities.put({
+          expectedCapabilities: [...current.enabledCapabilities],
           capabilities: [...capabilities],
         }),
       ),
@@ -233,6 +239,10 @@ const SharepointEnablement = ({
   );
 };
 
+class SharepointSavingUnavailableError extends TaggedError(
+  "SharepointSavingUnavailableError",
+)<{ message: string }> {}
+
 /**
  * Whether members may save files to SharePoint and OneDrive: new files, and
  * their edits to files kept up to date. Each member then gives Microsoft the
@@ -247,25 +257,56 @@ const SharepointFileWriteRow = ({
 }) => {
   const t = useTranslations();
   const switchId = useId();
+  const queryClient = useQueryClient();
+  const viewer = useSharepointViewer();
+  const saveCapabilities = resourceMutation({
+    mutation: "setSharepointCapabilities",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (fileWrite: boolean) => {
+      // The endpoint replaces all capabilities. Preserve changes made in
+      // another tab and bind the write to the policy we just read.
+      const current = await queryClient.query({
+        ...sharepointAccessOptions(viewer),
+        staleTime: 0,
+      });
+      if (
+        current.type !== SHAREPOINT_ACCESS.enabled ||
+        current.sync !== SHAREPOINT_SYNC_AVAILABILITY.available ||
+        !current.enabledCapabilities.includes("files.read")
+      ) {
+        return readQueryResult(
+          Result.err(
+            new SharepointSavingUnavailableError({
+              message: "SharePoint saving is no longer available",
+            }),
+          ),
+        );
+      }
+      const capabilities = sharepointCapabilitiesWithFileWrite({
+        enabledCapabilities: current.enabledCapabilities,
+        fileWrite,
+      });
+      return await invokeAppOnlyWrite(
+        "sharepoint.capabilities.update",
+        async () =>
+          unwrapApiResponse(
+            await api.sharepoint.capabilities.put({
+              expectedCapabilities: [...current.enabledCapabilities],
+              capabilities: [...capabilities],
+            }),
+          ),
+      );
+    },
+  });
   const mutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
       handlerId: "SharepointFileWrite.update:failure",
     },
-    mutationFn: async (fileWrite: boolean) =>
-      await invokeAppOnlyWrite("sharepoint.capabilities.update", async () =>
-        unwrapApiResponse(
-          await api.sharepoint.capabilities.put({
-            capabilities: [
-              ...sharepointCapabilitiesWithFileWrite({
-                enabledCapabilities,
-                fileWrite,
-              }),
-            ],
-          }),
-        ),
-      ),
+    mutationFn: saveCapabilities,
     invalidate: sharepointKeys.root(),
+    invalidateOn: "settled",
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },
   });

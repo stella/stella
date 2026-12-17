@@ -63,6 +63,8 @@ const mount = ({
   const writes: { path: string; body: unknown }[] = [];
   let capabilities = enabledCapabilities;
   let on = sharepointOn;
+  let offered = true;
+  let availability = sync;
   let reads = 0;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -84,6 +86,9 @@ const mount = ({
       }
       if (pathname.endsWith("/sharepoint/connection")) {
         reads += 1;
+        if (!offered) {
+          return Response.json({ message: "Not found" }, { status: 404 });
+        }
         if (!on) {
           return Response.json(
             { message: "SharePoint is not enabled" },
@@ -93,7 +98,7 @@ const mount = ({
         return Response.json({
           connection: null,
           enabledCapabilities: capabilities,
-          sync,
+          sync: availability,
           accessPolicy: SHAREPOINT_ACCESS_POLICY.off,
         });
       }
@@ -148,7 +153,22 @@ const mount = ({
       </AuthenticatedUserProvider>
     </QueryClientProvider>,
   );
-  return { writes, reads: () => reads };
+  return {
+    writes,
+    reads: () => reads,
+    enableCalendar: () => {
+      capabilities = [...capabilities, "calendar.read"];
+    },
+    withdraw: (gate: "organization" | "deployment" | "sync") => {
+      if (gate === "organization") {
+        on = false;
+      } else if (gate === "deployment") {
+        offered = false;
+      } else {
+        availability = SHAREPOINT_SYNC_AVAILABILITY.unavailable;
+      }
+    },
+  };
 };
 
 const fileWriteSwitch = async () =>
@@ -165,6 +185,7 @@ test("allowing members to save files keeps calendar reading on", async () => {
 
   await waitFor(() => expect(server.writes).toHaveLength(1));
   expect(server.writes.at(0)?.body).toEqual({
+    expectedCapabilities: ["files.read", "calendar.read"],
     capabilities: ["files.read", "calendar.read", "files.readwrite"],
   });
   await waitFor(async () =>
@@ -183,9 +204,43 @@ test("turning saving off keeps reading files and calendars on", async () => {
 
   await waitFor(() => expect(server.writes).toHaveLength(1));
   expect(server.writes.at(0)?.body).toEqual({
+    expectedCapabilities: ["files.read", "calendar.read", "files.readwrite"],
     capabilities: ["files.read", "calendar.read"],
   });
 });
+
+test("saving preserves newly granted calendar access", async () => {
+  const server = mount({ enabledCapabilities: ["files.read"] });
+  const toggle = await fileWriteSwitch();
+  server.enableCalendar();
+  fireEvent.click(toggle);
+
+  await waitFor(() => expect(server.writes).toHaveLength(1));
+  expect(server.writes.at(0)?.body).toEqual({
+    expectedCapabilities: ["files.read", "calendar.read"],
+    capabilities: ["files.read", "calendar.read", "files.readwrite"],
+  });
+});
+
+for (const { gate } of [
+  { gate: "organization" },
+  { gate: "deployment" },
+  { gate: "sync" },
+] as const) {
+  test(`a stale switch sends no write after losing ${gate} access`, async () => {
+    const server = mount({ enabledCapabilities: ["files.read"] });
+    const toggle = await fileWriteSwitch();
+    server.withdraw(gate);
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("switch", { name: fileWrite.title }) === null,
+      ).toBe(true);
+    });
+    expect(server.writes).toEqual([]);
+  });
+}
 
 test("a deployment that keeps no file up to date offers no saving", async () => {
   mount({
@@ -242,7 +297,10 @@ test("turning SharePoint on turns saving on with it where files are kept up to d
     { path: "/v1/sharepoint/enablement", body: { enabled: true } },
     {
       path: "/v1/sharepoint/capabilities",
-      body: { capabilities: ["files.read", "files.readwrite"] },
+      body: {
+        expectedCapabilities: ["files.read"],
+        capabilities: ["files.read", "files.readwrite"],
+      },
     },
   ]);
   await waitFor(async () =>
@@ -288,7 +346,10 @@ test("saving turned off stays off while SharePoint stays on", async () => {
   expect(server.writes).toEqual([
     {
       path: "/v1/sharepoint/capabilities",
-      body: { capabilities: ["files.read"] },
+      body: {
+        expectedCapabilities: ["files.read", "files.readwrite"],
+        capabilities: ["files.read"],
+      },
     },
   ]);
 });
