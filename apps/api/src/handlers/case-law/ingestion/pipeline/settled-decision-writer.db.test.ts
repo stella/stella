@@ -915,6 +915,55 @@ test("a row whose every slug is taken is declined as such, beside rows that land
   });
 });
 
+test("a chunk skips slugs other decisions gave up, and a row whose every slug was given up is declined as exhausted", async () => {
+  const [skipping, crowded] = [decisionAt(0), decisionAt(1)];
+  const holders = [
+    slugOf(skipping, caseNumberOf(0), 0),
+    ...CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map((attempt) =>
+      slugOf(crowded, caseNumberOf(1), attempt),
+    ),
+  ].map((slug, index) => ({
+    id: toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+    caseNumber: `9 As ${index}/2009`,
+    slug,
+  }));
+  await db.insert(caseLawDecisions).values(
+    holders.map(({ id, caseNumber, slug }) => ({
+      id,
+      sourceId: SOURCE_ID,
+      caseNumber,
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      slug,
+    })),
+  );
+  // Each holder moves on: its old slug is retired, held by no row.
+  await db
+    .update(caseLawDecisions)
+    .set({ slug: sql`${caseLawDecisions.slug} || '-moved'` })
+    .where(
+      inArray(
+        caseLawDecisions.id,
+        holders.map(({ id }) => id),
+      ),
+    );
+
+  const result = await write(
+    [inlineRow(skipping, 0), inlineRow(crowded, 1)],
+    "canonical",
+  );
+
+  // Skipped before the insert, so the trigger never refuses the chunk.
+  expect(result).toEqual({
+    inserted: [skipping],
+    declined: [{ decisionId: crowded, reason: "slugs-exhausted" }],
+  });
+  expect((await storedRows([skipping])).map(({ slug }) => slug)).toEqual([
+    slugOf(skipping, caseNumberOf(0), 1),
+  ]);
+});
+
 test("a slug a chunk row takes at the same attempt counts as taken, so a row left without slugs is declined as exhausted", async () => {
   const [first, second] = [decisionAt(0), decisionAt(1)].toSorted();
   if (first === undefined || second === undefined) {

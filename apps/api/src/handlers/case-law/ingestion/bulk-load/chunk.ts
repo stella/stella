@@ -15,6 +15,7 @@ import {
   caseLawDecisionSourceIdentities,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { CASE_LAW_DECISION_RETIRED_SLUGS_PKEY } from "@/api/handlers/case-law/decisions/retired-slugs";
 import { generationRefusalOf } from "@/api/handlers/case-law/ingestion/bulk-load/admission";
 import {
   type BulkLoadDecisionException,
@@ -76,6 +77,7 @@ import {
   parsePersistedCorpusSections,
 } from "@/api/lib/legal-search/corpus-storage";
 import { LIMITS } from "@/api/lib/limits";
+import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
 /** Identifier rows inserted per statement: 5 columns, far under the parameter bound. */
 const IDENTIFIER_INSERT_BATCH = 2000;
@@ -541,6 +543,36 @@ type LoadBulkChunkOptions = {
 };
 
 /**
+ * The refusal a chunk transaction aborted with. A slug another decision gave
+ * up after the writer read the retired slugs is `slug-raced`: the trigger
+ * refused the row, and the next attempt skips the slug or declines the row.
+ * Anything else means the database or a store failed the chunk, and the load
+ * stops loudly.
+ */
+const chunkRefusalOf = (cause: unknown) => {
+  if (BulkLoadRefusedError.is(cause)) {
+    return cause;
+  }
+  const refusal = generationRefusalOf(cause);
+  if (refusal !== null) {
+    return refusal;
+  }
+  if (
+    isPgConstraintError(
+      cause,
+      PG_ERROR.UNIQUE_VIOLATION,
+      CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
+    )
+  ) {
+    return refused(
+      { type: "slug-raced" },
+      "A decision gave up a slug this chunk was taking",
+    );
+  }
+  return panic("A bulk load chunk failed to run", cause);
+};
+
+/**
  * Load one prepared chunk of a shard the ledger opened.
  *
  * Outside the graph: the read-only pre-check, so only decisions nothing
@@ -740,16 +772,7 @@ export const loadBulkChunk = async ({
     catch: (cause: unknown) => cause,
   });
   if (committed.isErr()) {
-    const cause = committed.error;
-    if (BulkLoadRefusedError.is(cause)) {
-      return Result.err(cause);
-    }
-    const refusal = generationRefusalOf(cause);
-    if (refusal !== null) {
-      return Result.err(refusal);
-    }
-    // No refusal: the database or a store failed the chunk. Stop the load loudly.
-    return panic("A bulk load chunk failed to run", cause);
+    return Result.err(chunkRefusalOf(committed.error));
   }
   const committedAt = clock();
   const { gateHeld, phases, commitStarted, ...loaded } = committed.value;

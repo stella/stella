@@ -69,6 +69,7 @@ export const FAILURE_TAGS = [
   "CaseLawServingFlipNotAttestedError",
   "CaseLawServingFlipNotBuildingError",
   "CaseLawServingFlipUndeclaredError",
+  "CaseLawSlugsExhaustedError",
   "CaseLawWithdrawalReadError",
   "CatalogSnapshotError",
   "CatalogSnapshotRefreshTimeoutError",

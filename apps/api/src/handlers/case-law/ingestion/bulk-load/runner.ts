@@ -144,6 +144,7 @@ type BulkLoadRunStop =
 type ChunkRetry =
   | "payloads-unstaged"
   | "identity-raced"
+  | "slug-raced"
   | "ledger-moved"
   | "gate-busy"
   | "lane-busy";
@@ -698,6 +699,7 @@ const attemptChunk = async (
         : { type: "retry", reason: refusal.type };
     }
     case "identity-raced":
+    case "slug-raced":
     case "ledger-moved":
       return { type: "retry", reason: refusal.type };
     // A try again would meet the same refusal: stop with its reason.

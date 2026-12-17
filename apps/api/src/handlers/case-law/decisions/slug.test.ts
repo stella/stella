@@ -1,8 +1,24 @@
 import { describe, expect, test } from "bun:test";
 
-import { createCaseLawDecisionSlugCandidate } from "@/api/handlers/case-law/decisions/slug";
+import {
+  caseLawDecisionSlugNeedsRefresh,
+  createCaseLawDecisionSlugCandidate,
+} from "@/api/handlers/case-law/decisions/slug";
 
 describe("case-law public slugs", () => {
+  test.each([
+    ["4 C 71/2020", "4c-17-2020", true],
+    ["4 C 71/2020", "4c-17-2020-0123456789abcdef", true],
+    ["4 C 71/2020", null, false],
+    ["4C/71/2020", "4c-71-2020", false],
+    ["4C/71/2020", "4c-71-2020-0123456789abcdef", false],
+    ["III SA/Łd 223/21", "iii-sa-d-223-21", false],
+    ["III SA/Łd 223/21", "iii-sa-ld-223-21", false],
+    ["A".repeat(256), `${"a".repeat(239)}-0123456789abcdef`, false],
+  ] as const)("checks docket %s against slug %s", (caseNumber, slug, stale) => {
+    expect(caseLawDecisionSlugNeedsRefresh({ caseNumber, slug })).toBe(stale);
+  });
+
   test("keeps the base first, then derives stable collision candidates", () => {
     const baseSlug = "nao-66-2026";
     const identity = "source-id\u0000document\u0000publisher-id";

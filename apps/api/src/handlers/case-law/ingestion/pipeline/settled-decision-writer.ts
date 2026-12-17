@@ -9,6 +9,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { retiredCaseLawSlugsTx } from "@/api/handlers/case-law/decisions/retired-slugs";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
@@ -252,8 +253,9 @@ type LadderDeclineReason = Exclude<
 
 /**
  * What held each row the ladder left unplaced off, in two statements for
- * all of them. A slug counts as taken at an attempt unless only a row this
- * chunk placed at a later attempt holds it, as the attempt itself saw it.
+ * all of them. A slug counts as taken at an attempt when another decision
+ * gave it up, or when a row holds it, unless only a row this chunk placed at
+ * a later attempt holds it, as the attempt itself saw it.
  * A row that found its slug taken at every attempt exhausted its ladder;
  * any other met another unique key: its own row, or another decision's
  * identity.
@@ -265,6 +267,7 @@ const declinedLadderReasonsTx = async (
     SafeId<"caseLawDecision">,
     CaseLawDecisionSlugAllocationAttempt
   >,
+  retired: ReadonlySet<string>,
 ): Promise<Map<SafeId<"caseLawDecision">, LadderDeclineReason>> => {
   if (unplaced.length === 0) {
     return new Map();
@@ -300,7 +303,11 @@ const declinedLadderReasonsTx = async (
     settled: SettledDecisionRow,
     attempt: CaseLawDecisionSlugAllocationAttempt,
   ) => {
-    const holder = holders.get(slugAt(settled, attempt));
+    const slug = slugAt(settled, attempt);
+    if (retired.has(slug)) {
+      return true;
+    }
+    const holder = holders.get(slug);
     if (holder === undefined) {
       return false;
     }
@@ -353,16 +360,30 @@ const placeSettledRowsTx = async (
     SafeId<"caseLawDecision">,
     CaseLawDecisionSlugAllocationAttempt
   >();
+  // A slug another decision gave up holds no unique key, and the trigger's
+  // refusal would fail the whole statement: a row skips it to its next
+  // attempt instead.
+  const retired = await retiredCaseLawSlugsTx(
+    tx,
+    writable.flatMap((settled) =>
+      CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map((attempt) =>
+        slugAt(settled, attempt),
+      ),
+    ),
+  );
   let pending = writable;
   for (const attempt of CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS) {
-    if (pending.length === 0) {
-      break;
+    const placing = pending.filter(
+      (settled) => !retired.has(slugAt(settled, attempt)),
+    );
+    if (placing.length === 0) {
+      continue;
     }
     // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
     const placed = await tx
       .insert(caseLawDecisions)
       .values(
-        pending.map((settled) =>
+        placing.map((settled) =>
           settledRowValues(settled, mode, projected, attempt),
         ),
       )
@@ -375,7 +396,7 @@ const placeSettledRowsTx = async (
   }
   return {
     inserted: new Set(placedAt.keys()),
-    declined: await declinedLadderReasonsTx(tx, pending, placedAt),
+    declined: await declinedLadderReasonsTx(tx, pending, placedAt, retired),
   };
 };
 

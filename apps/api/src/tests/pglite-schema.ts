@@ -2870,6 +2870,31 @@ export const installPgliteCaseLawRetiredDecisions = async (
   }
 };
 
+/** The trigger that keeps a decision's replaced slugs and guards them. */
+export const installPgliteCaseLawRetiredSlugs = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261217190847_case_law_decision_retired_slugs",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("CREATE TRIGGER")
+    );
+  });
+  if (statements.length !== 4) {
+    panic("Expected the two retired-slug functions and their triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** The owner-side read that lets a decision's removal refuse while a matter links it. */
 export const installPgliteCaseLawMatterLinkExists = async (
   db: PgliteSchemaDb,

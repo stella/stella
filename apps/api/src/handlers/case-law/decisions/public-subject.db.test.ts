@@ -14,6 +14,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   caseLawDecisionAliases,
+  caseLawDecisionRetiredSlugs,
   caseLawDecisions,
   caseLawSources,
   relations,
@@ -1088,4 +1089,161 @@ test(
     }
   },
   DB_TEST_TIMEOUT_MS,
+);
+
+/** Insert a decision under `slug`, then move it through `moves` in order. */
+const insertMovedDecision = async ({
+  slug,
+  sourceId,
+  moves,
+}: {
+  slug: string;
+  sourceId: SafeId<"caseLawSource">;
+  moves: readonly string[];
+}): Promise<SafeId<"caseLawDecision">> => {
+  const db = drizzle({ client });
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    caseNumber: slug,
+    country: "CZE",
+    court: "Court",
+    id,
+    language: "cs",
+    slug,
+    sourceId,
+  });
+  for (const next of moves) {
+    // Each move retires the slug the one before it set.
+    await db
+      .update(caseLawDecisions)
+      .set({ slug: next })
+      .where(eq(caseLawDecisions.id, id));
+  }
+  return id;
+};
+
+const retiredSlugRows = async (decisionId: SafeId<"caseLawDecision">) =>
+  (
+    await drizzle({ client })
+      .select({
+        slug: caseLawDecisionRetiredSlugs.slug,
+        decisionId: caseLawDecisionRetiredSlugs.decisionId,
+      })
+      .from(caseLawDecisionRetiredSlugs)
+      .where(eq(caseLawDecisionRetiredSlugs.decisionId, decisionId))
+  ).toSorted((left, right) => (left.slug < right.slug ? -1 : 1));
+
+test(
+  "every slug a decision gave up leads straight to it, and taking one back makes it current",
+  async () => {
+    const id = await insertMovedDecision({
+      slug: "moving-a",
+      sourceId: openSourceId,
+      moves: ["moving-b", "moving-c"],
+    });
+    // Each old slug names the decision, never the slug that replaced it.
+    expect(await retiredSlugRows(id)).toEqual([
+      { slug: "moving-a", decisionId: id },
+      { slug: "moving-b", decisionId: id },
+    ]);
+    for (const slug of ["moving-a", "moving-b", "moving-c"]) {
+      const response = await get(`/s/${slug}?country=CZE`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ reached: id });
+    }
+    // The country and language rules are the current slug's.
+    for (const path of [
+      "/s/moving-a?country=POL",
+      "/s/moving-a?country=XAA",
+      "/s/moving-b?country=CZE&language=en",
+    ]) {
+      const response = await get(path);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ message: "Decision not found" });
+    }
+
+    await drizzle({ client })
+      .update(caseLawDecisions)
+      .set({ slug: "moving-a" })
+      .where(eq(caseLawDecisions.id, id));
+    expect(await retiredSlugRows(id)).toEqual([
+      { slug: "moving-b", decisionId: id },
+      { slug: "moving-c", decisionId: id },
+    ]);
+    for (const slug of ["moving-a", "moving-b", "moving-c"]) {
+      const response = await get(`/s/${slug}?country=CZE`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ reached: id });
+    }
+  },
+  DB_TEST_TIMEOUT_MS, // timeout: nine requests, each its own engine transaction under the reader role
+);
+
+test(
+  "a slug a hidden decision gave up answers exactly like an unknown one",
+  async () => {
+    await insertMovedDecision({
+      slug: "hidden-a",
+      sourceId: closedSourceId,
+      moves: ["hidden-b"],
+    });
+    const unknown = await get("/s/never-a-slug?country=CZE");
+    for (const slug of ["hidden-a", "hidden-b"]) {
+      const response = await get(`/s/${slug}?country=CZE`);
+      expect(response.status).toBe(unknown.status);
+      expect(await response.json()).toEqual({ message: "Decision not found" });
+    }
+    expect(await unknown.json()).toEqual({ message: "Decision not found" });
+  },
+  DB_TEST_TIMEOUT_MS, // timeout: three requests, each its own engine transaction under the reader role
+);
+
+test(
+  "no other decision takes a slug a decision gave up",
+  async () => {
+    const owner = await insertMovedDecision({
+      slug: "given-up",
+      sourceId: openSourceId,
+      moves: ["kept"],
+    });
+    const db = drizzle({ client });
+    const other = createSafeId<"caseLawDecision">();
+    const refusal = {
+      cause: {
+        code: "23505",
+        constraint: "case_law_decision_retired_slugs_pkey",
+      },
+    };
+    expect(
+      await rejectionOf(
+        db
+          .insert(caseLawDecisions)
+          .values({
+            caseNumber: "given-up",
+            country: "CZE",
+            court: "Court",
+            id: other,
+            language: "cs",
+            slug: "given-up",
+            sourceId: openSourceId,
+          })
+          .execute(),
+      ),
+    ).toMatchObject(refusal);
+    expect(
+      await rejectionOf(
+        db
+          .update(caseLawDecisions)
+          .set({ slug: "given-up" })
+          .where(eq(caseLawDecisions.id, openId))
+          .execute(),
+      ),
+    ).toMatchObject(refusal);
+    expect(await retiredSlugRows(owner)).toEqual([
+      { slug: "given-up", decisionId: owner },
+    ]);
+    const response = await get("/s/given-up?country=CZE");
+    expect(await response.json()).toMatchObject({ reached: owner });
+  },
+  DB_TEST_TIMEOUT_MS, // timeout: two refused engine writes and one request under the reader role
 );

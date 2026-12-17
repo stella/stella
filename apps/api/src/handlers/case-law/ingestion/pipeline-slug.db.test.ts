@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -10,13 +11,21 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
+import {
+  caseLawDecisionRetiredSlugs,
+  caseLawDecisions,
+  caseLawSources,
+  relations,
+} from "@/api/db/schema";
 import { CITATION_ARRIVAL_DRAIN_OWNER } from "@/api/handlers/case-law/citation-arrivals";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
+import { CaseLawSlugsExhaustedError } from "@/api/handlers/case-law/decisions/retired-slugs";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
+  type CaseLawDecisionSlugAllocationAttempt,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { backfillCaseLawSlugs } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -128,6 +137,132 @@ afterAll(async () => {
 });
 
 describe("case-law decision slug allocation", () => {
+  test("a corrected docket follows the same decision into its new slug ladder", async () => {
+    const old = decisionAt("4C/17/2020", "corrected-docket");
+    const corrected = decisionAt("4C/71/2020", "corrected-docket");
+    await ingest(old);
+    await ingest(decisionAt(corrected.caseNumber, "same-docket"));
+    expect(await slugOfDocument("corrected-docket")).toBe("4c-17-2020");
+    const readDecision = async () =>
+      (
+        await db
+          .select({
+            id: caseLawDecisions.id,
+            caseNumber: caseLawDecisions.caseNumber,
+            slug: caseLawDecisions.slug,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "corrected-docket"))
+      ).at(0);
+    const before = (await readDecision()) ?? panic("Missing original docket");
+    const refresh = async (input: IngestionResult, observationOrder: bigint) =>
+      (
+        await processDecision({
+          input,
+          observationOrder,
+          sourceId,
+          scopedDb,
+          observedAt: new Date("2026-07-31T12:01:00.000Z"),
+        })
+      ).unwrap();
+    await refresh(corrected, 2n);
+    const after = (await readDecision()) ?? panic("Missing corrected docket");
+    expect(after.id).toBe(before.id);
+    expect(after.caseNumber).toBe(corrected.caseNumber);
+    expect(after.slug).toMatch(/^4c-71-2020-[a-f0-9]{16}$/u);
+    expect(await slugOfDocument("same-docket")).toBe("4c-71-2020");
+    await refresh(old, 1n);
+    await refresh(corrected, 3n);
+    expect(await readDecision()).toEqual(after);
+
+    await db
+      .update(caseLawDecisions)
+      .set({ slug: "4c-17-2020" })
+      .where(eq(caseLawDecisions.sourceDocumentId, "corrected-docket"));
+    const { fulltext: _fulltext, ...listing } = old;
+    await refresh({ ...listing, isListingOnly: true }, 4n);
+    expect(await readDecision()).toEqual({ ...after, slug: "4c-17-2020" });
+  });
+
+  test("a new decision skips a slug another decision gave up, in the same row write", async () => {
+    await ingest(decisionAt("5C/3/2021", "giving-up"));
+    (
+      await processDecision({
+        input: decisionAt("5C/33/2021", "giving-up"),
+        observationOrder: 2n,
+        sourceId,
+        scopedDb,
+        observedAt: new Date("2026-07-31T12:01:00.000Z"),
+      })
+    ).unwrap();
+    expect(await slugOfDocument("giving-up")).toBe("5c-33-2021");
+
+    const asking = newLog();
+    await ingest(decisionAt("5C/3/2021", "asking"), recordingDb(asking));
+
+    expect(await slugOfDocument("asking")).toBe(
+      createCaseLawDecisionSlugCandidate({
+        baseSlug: "5c-3-2021",
+        identity: `${sourceId}\u0000document\u0000asking`,
+        attempt: 1,
+      }),
+    );
+    // Read as retired inside the write, not refused by the trigger.
+    expect(asking.failures).toEqual([]);
+    const giver =
+      (
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "giving-up"))
+      ).at(0) ?? panic("Missing the decision that gave its slug up");
+    expect(
+      await db
+        .select({
+          slug: caseLawDecisionRetiredSlugs.slug,
+          decisionId: caseLawDecisionRetiredSlugs.decisionId,
+        })
+        .from(caseLawDecisionRetiredSlugs)
+        .where(eq(caseLawDecisionRetiredSlugs.slug, "5c-3-2021")),
+    ).toEqual([{ slug: "5c-3-2021", decisionId: giver.id }]);
+  });
+
+  test("only the refresh run moves a slug its stored docket no longer matches, keeping the old one", async () => {
+    await ingest(decisionAt("6C/9/2022", "stale-docket"));
+    await ingest(decisionAt("6C/10/2022", "current-docket"));
+    // A docket rewritten in place, as a normalization run writes it: the
+    // slug stays until the operator's refresh run.
+    await db
+      .update(caseLawDecisions)
+      .set({ caseNumber: "6C/99/2022" })
+      .where(eq(caseLawDecisions.sourceDocumentId, "stale-docket"));
+    await backfillCaseLawSlugs(scopedDb);
+    expect(await slugOfDocument("stale-docket")).toBe("6c-9-2022");
+
+    const refreshed = await backfillCaseLawSlugs(scopedDb, "refresh-stale");
+    expect(refreshed.failed).toBe(0);
+    expect(await slugOfDocument("stale-docket")).toBe("6c-99-2022");
+    expect(await slugOfDocument("current-docket")).toBe("6c-10-2022");
+    const moved =
+      (
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "stale-docket"))
+      ).at(0) ?? panic("Missing the refreshed decision");
+    expect(
+      await db
+        .select({ decisionId: caseLawDecisionRetiredSlugs.decisionId })
+        .from(caseLawDecisionRetiredSlugs)
+        .where(eq(caseLawDecisionRetiredSlugs.slug, "6c-9-2022")),
+    ).toEqual([{ decisionId: moved.id }]);
+    // Nothing is left to move.
+    expect(await backfillCaseLawSlugs(scopedDb, "refresh-stale")).toEqual({
+      written: 0,
+      failed: 0,
+    });
+  });
+
   test("a colliding base slug takes the same candidate in the one row write", async () => {
     const free = newLog();
     await ingest(decisionAt("1C/7/2020", "free-a"), recordingDb(free));
@@ -321,6 +456,12 @@ describe("case-law decision slug allocation", () => {
             "case_law_decisions_slug_uidx",
           ),
       ).toBe(true);
+      expect(
+        outcome.settled === "rejected" &&
+          outcome.error instanceof Error &&
+          CaseLawSlugsExhaustedError.is(outcome.error.cause),
+      ).toBe(true);
+      expect(log.failures).toHaveLength(1);
       expect(await slugOfDocument("exhausted")).toBeUndefined();
 
       const exhausted = warn.mock.calls.filter(
@@ -335,5 +476,118 @@ describe("case-law decision slug allocation", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  /**
+   * Hold a ladder: each candidate but the last as another decision's current
+   * slug, the last as a slug another decision gave up.
+   */
+  const holdLadder = async (
+    label: string,
+    candidate: (attempt: CaseLawDecisionSlugAllocationAttempt) => string,
+  ) => {
+    const last =
+      CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.at(-1) ??
+      panic("A slug ladder has candidates");
+    const occupant = (attempt: CaseLawDecisionSlugAllocationAttempt) =>
+      `${label}-occupant-${String(attempt)}`;
+    const setSlug = async (
+      attempt: CaseLawDecisionSlugAllocationAttempt,
+      slug: string,
+    ) =>
+      await db
+        .update(caseLawDecisions)
+        .set({ slug })
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, sourceId),
+            eq(caseLawDecisions.sourceDocumentId, occupant(attempt)),
+          ),
+        );
+    await Promise.all(
+      CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map(async (attempt) => {
+        await ingest(
+          decisionAt(`occupant/${occupant(attempt)}`, occupant(attempt)),
+        );
+        await setSlug(attempt, candidate(attempt));
+      }),
+    );
+    // The last occupant moves on; the trigger keeps its slug as retired.
+    await setSlug(last, `${label}-moved-on`);
+    expect(
+      await db
+        .select({ slug: caseLawDecisionRetiredSlugs.slug })
+        .from(caseLawDecisionRetiredSlugs)
+        .where(eq(caseLawDecisionRetiredSlugs.slug, candidate(last))),
+    ).toEqual([{ slug: candidate(last) }]);
+  };
+
+  const exhaustedOnce = (
+    outcome: Awaited<ReturnType<typeof processDecision>>,
+    log: TransactionLog,
+  ) => {
+    expect(
+      outcome.isErr() && CaseLawSlugsExhaustedError.is(outcome.error),
+    ).toBe(true);
+    // Terminal on the first attempt: contention would retry the write.
+    expect(log.failures).toHaveLength(1);
+    expect(CaseLawSlugsExhaustedError.is(log.failures.at(0))).toBe(true);
+  };
+
+  test("a new decision whose candidates are held, the last one retired, ends as exhaustion", async () => {
+    const caseNumber = "7Cdo/1/2024";
+    const baseSlug = createCaseLawDecisionSlug(caseNumber);
+    await holdLadder("fresh", (attempt) =>
+      createCaseLawDecisionSlugCandidate({
+        baseSlug,
+        identity: `${sourceId}\u0000document\u0000fresh-held`,
+        attempt,
+      }),
+    );
+
+    const log = newLog();
+    const outcome = await processDecision({
+      input: decisionAt(caseNumber, "fresh-held"),
+      observationOrder: 1n,
+      sourceId,
+      scopedDb: recordingDb(log),
+      observedAt: new Date("2026-07-31T12:00:00.000Z"),
+    });
+
+    exhaustedOnce(outcome, log);
+    expect(await slugOfDocument("fresh-held")).toBeUndefined();
+  });
+
+  test("a docket move whose candidates are held, the last one retired, ends as exhaustion", async () => {
+    await ingest(decisionAt("8Cdo/1/2024", "moving-held"));
+    const moving =
+      (
+        await db
+          .select({ id: caseLawDecisions.id, slug: caseLawDecisions.slug })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "moving-held"))
+      ).at(0) ?? panic("Missing the decision whose docket moves");
+    const movedTo = "8Cdo/2/2024";
+    const baseSlug = createCaseLawDecisionSlug(movedTo);
+    // The refresh draws its ladder from the stored decision's id.
+    await holdLadder("moving", (attempt) =>
+      createCaseLawDecisionSlugCandidate({
+        baseSlug,
+        identity: moving.id,
+        attempt,
+      }),
+    );
+
+    const log = newLog();
+    const outcome = await processDecision({
+      input: decisionAt(movedTo, "moving-held"),
+      observationOrder: 2n,
+      sourceId,
+      scopedDb: recordingDb(log),
+      observedAt: new Date("2026-07-31T12:01:00.000Z"),
+    });
+
+    exhaustedOnce(outcome, log);
+    expect(await slugOfDocument("moving-held")).toBe(moving.slug);
   });
 });

@@ -2261,6 +2261,42 @@ export const caseLawDecisionAnchorRedirects = p.pgTable(
   ],
 );
 
+/**
+ * The slugs a decision held before its current one. An old link resolves
+ * through its row to the decision, never to another slug. The
+ * `case_law_decision_retire_slug` triggers on `case_law_decisions` write it
+ * when a slug changes and refuse another decision's retired slug; a decision
+ * taking its own back deletes the row.
+ */
+export const caseLawDecisionRetiredSlugs = p.pgTable(
+  "case_law_decision_retired_slugs",
+  {
+    slug: p.varchar({ length: 256 }).primaryKey(),
+    decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p.index("case_law_decision_retired_slugs_decision_idx").on(t.decisionId),
+    p
+      .foreignKey({
+        columns: [t.decisionId],
+        foreignColumns: [caseLawDecisions.id],
+        name: "case_law_decision_retired_slugs_decision_id_fk",
+      })
+      .onDelete("cascade"),
+    p.check("case_law_decision_retired_slugs_slug_shape", sql`${t.slug} <> ''`),
+    ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
+    // The slug trigger runs for the owner's decision writes too.
+    p.pgPolicy("case_law_decision_retired_slugs_owner", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_decision_retired_slugs'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_decision_retired_slugs'::regclass)`,
+    }),
+  ],
+);
+
 /** Exact source identities moved by a reversible decision-alias repair. */
 export const caseLawDecisionAliasMovedIdentities = p.pgTable(
   "case_law_decision_alias_moved_identities",
