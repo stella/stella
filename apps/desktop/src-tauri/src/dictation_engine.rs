@@ -2508,6 +2508,7 @@ mod tests {
       Cleanup::Off,
       Cleanup::AppliedWithoutInstructions,
       Cleanup::Skipped,
+      Cleanup::SkippedBySpeaker,
       Cleanup::TimedOut,
       Cleanup::TooLong,
     ] {

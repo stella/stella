@@ -108,6 +108,7 @@ const activeSkillContext: ActiveChatSkillContext = {
   resources: [{ path: "references/canary.md" }],
   source: "installed",
   toolName: "provider-schema-canary",
+  updatedAt: "2026-03-01T10:00:00.000Z",
   version: null,
 };
 

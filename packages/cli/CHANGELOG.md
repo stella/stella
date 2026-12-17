@@ -1,5 +1,41 @@
 # @stll/cli
 
+## 9.7.2
+
+### Patch Changes
+
+- [#11458](https://github.com/stella/stella/pull/11458) [`2ac137a`](https://github.com/stella/stella/commit/2ac137a33d7ec3268941ce3c48ce9d02cda0d9bc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The CLI reference explains how to pass `updatedAt` from the last read as `expectedUpdatedAt` when editing a skill, its files or a proposal. If the version has changed, reload the latest copy and reconcile your edits.
+
+## 9.7.1
+
+### Patch Changes
+
+- [#11348](https://github.com/stella/stella/pull/11348) [`ad3d098`](https://github.com/stella/stella/commit/ad3d0989ab73364dcef92a6c1b0ef60dabb11c8a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tool inputs whose omission narrows the result declare that value as their schema `default` (list `detail` is `summary`, `list_tasks` `assignee` is `any`, `search_case_law` `sort` is `relevance`, page sizes state theirs, and the registry lookup, citation, comparison and reformat options likewise), and a refused field names its reason. A cursor the server did not issue is refused with the way to start again, instead of returning the first page.
+- Updated dependencies [[`ad3d098`](https://github.com/stella/stella/commit/ad3d0989ab73364dcef92a6c1b0ef60dabb11c8a)]:
+  - @stll/agent-input@0.7.0
+
+## 9.7.0
+
+### Minor Changes
+
+- [#11459](https://github.com/stella/stella/pull/11459) [`865253b`](https://github.com/stella/stella/commit/865253b4206ad3532f29a2aec9d968b51fcd9563) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use `skills.proposals.create` with `submitRule` and `summary` to append a rule to the latest skill revision and submit the proposal for review in one request. Omitting `submitRule` still creates a draft.
+
+## 9.6.0
+
+### Minor Changes
+
+- [#11400](https://github.com/stella/stella/pull/11400) [`e39f2ae`](https://github.com/stella/stella/commit/e39f2ae2335ade273a482577ac0915956f912dd3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A case-law or statute search reads on until a page has a hit to show; a page that read all it may without one says `empty_page` and carries the cursor for the rest.
+
+- [#11250](https://github.com/stella/stella/pull/11250) [`c8fe38e`](https://github.com/stella/stella/commit/c8fe38e3331d383183df56c7ccda75dd11e08148) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export selected contacts by ID as a portable CSV string.
+
+- [#11212](https://github.com/stella/stella/pull/11212) [`d0af980`](https://github.com/stella/stella/commit/d0af9803e944dec693263adb1134a84fb362e12e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Organization settings report `notificationDetailsHidden`: whether notification emails and push alerts leave out the item's name and who caused it. `@stll/ui` rows gain `RowsGrid` and `GridRow`, a section whose rows each turn on one box per column.
+
+- [#11292](https://github.com/stella/stella/pull/11292) [`bd97a1b`](https://github.com/stella/stella/commit/bd97a1b4e972d250c9cad112eb7e6b813c99479d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `expressionKind` of a statute version can be `as-published`: the text as first published, which applied in its window until the publisher's first consolidation.
+
+### Patch Changes
+
+- [#11256](https://github.com/stella/stella/pull/11256) [`ef80306`](https://github.com/stella/stella/commit/ef80306dca8c51fe590a00a97f4252ce34ad3862) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Extend MCP capability request timeouts for `stella library import` preview and commit operations so multi-volume uploads do not time out at the default 30-second limit.
+
 ## 9.5.0
 
 ### Minor Changes

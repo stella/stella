@@ -1,5 +1,22 @@
 # @stll/workspace-ui
 
+## 0.27.17
+
+### Patch Changes
+
+- Updated dependencies [[`26961a7`](https://github.com/stella/stella/commit/26961a758f775335a585179418f8f6c7215b2b0b)]:
+  - @stll/ui@0.120.0
+
+## 0.27.16
+
+### Patch Changes
+
+- [#11298](https://github.com/stella/stella/pull/11298) [`fdb160a`](https://github.com/stella/stella/commit/fdb160ac82c82fb396928257ec31abb5f4ec2c2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `use-intl` to `4.16.2`.
+- Updated dependencies [[`45c8262`](https://github.com/stella/stella/commit/45c8262573c7f2dc03d55136abb6fe42551013d8), [`1734570`](https://github.com/stella/stella/commit/1734570af8b153cf54dc0251af6f49ac69094bd6), [`1193c4e`](https://github.com/stella/stella/commit/1193c4e222904e950f235e2a8ece7ca067b2aa7b), [`39139b2`](https://github.com/stella/stella/commit/39139b2d29a5d0554cc8fab90e5ede40b501b6e3), [`f817485`](https://github.com/stella/stella/commit/f817485cfefb37907648c66bf37c4b736bf5aebf), [`d0af980`](https://github.com/stella/stella/commit/d0af9803e944dec693263adb1134a84fb362e12e), [`c7de3f3`](https://github.com/stella/stella/commit/c7de3f399caad0b9b70df0842d60dd869ae3d8f9), [`8a07d4d`](https://github.com/stella/stella/commit/8a07d4dc48ae4dac5bf0836a8a6685c7921f376f), [`a2a4e21`](https://github.com/stella/stella/commit/a2a4e218444690723b88319d927aa4b4153c7868), [`e9ed15a`](https://github.com/stella/stella/commit/e9ed15aaacf405afe30da08ce4c58c2104614fe4)]:
+  - @stll/ui@0.119.0
+  - @stll/money@0.5.0
+  - @stll/calculations@0.1.7
+
 ## 0.27.15
 
 ### Patch Changes

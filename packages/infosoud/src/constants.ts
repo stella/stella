@@ -34,6 +34,7 @@ export const PRAGUE_DISTRICT_CODES: readonly string[] = Array.from(
 
 export const COURT_CODE_ALIASES: Record<string, string> = {
   KSSEMOC: "KSSEMOS",
+  VSSEMOC: "VSSEMOL",
   VSSTCAB: "VSPHAAB",
 };
 

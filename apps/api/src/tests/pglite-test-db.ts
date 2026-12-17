@@ -1192,6 +1192,12 @@ export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
   const client = await openTestPglite(snapshot);
   observeReadOnlyRefusals(client);
   readOnlyProbeClients.add(client);
+  // A database-only suite may never run another route to prune the set.
+  const close = client.close.bind(client);
+  client.close = async () => {
+    await close();
+    readOnlyProbeClients.delete(client);
+  };
   installReadOnlyRouteProbe();
   return client;
 };
@@ -1215,6 +1221,8 @@ const openTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
 
 /** The test databases a declared read runs against, read only while it runs. */
 const readOnlyProbeClients = new Set<PGlite>();
+export const isReadOnlyProbeClient = (client: PGlite) =>
+  readOnlyProbeClients.has(client);
 /** The declared reads that ran read only in this process, `METHOD path`. */
 const provenReads = new Set<string>();
 /**

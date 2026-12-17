@@ -206,6 +206,7 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   description: "Review closing files.",
   displayName: "Closing Review",
   editable: true,
+  updatedAt: "2026-03-01T10:00:00.000Z",
   documentedChatReads: [],
   excludedChatTools: [],
   id: skillId,

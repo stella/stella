@@ -10,7 +10,10 @@ import {
   watchTestProcessMemory,
 } from "@stll/scripts/src/process-memory";
 import { spawnTestProcess } from "@stll/scripts/src/process-spawn";
-import { TRUNCATED_BATCH_OUTPUT } from "@stll/scripts/src/test-batch-output-markers";
+import {
+  apiProcessStart,
+  TRUNCATED_BATCH_OUTPUT,
+} from "@stll/scripts/src/test-batch-output-markers";
 import type { WindowsProcessOwnership } from "@stll/scripts/src/windows-process-ownership";
 
 // A measured CI solo batch (254 chat turn tests) took 250.9s. Ten minutes
@@ -416,10 +419,7 @@ export class TestProcessSupervisor {
     const streams: Promise<void>[] = [];
     try {
       this.writeRegistry("active.json");
-      this.options.onProgress(
-        `${entry.startedAt} API ${identity.kind} start: ${identity.label}; ` +
-          `lane ${identity.lane}; PID ${entry.pid}; files: ${identity.files.join(", ")}`,
-      );
+      this.options.onProgress(apiProcessStart(entry));
       streams.push(
         collect(stdout, this.options.onStdout),
         collect(stderr, this.options.onStderr),

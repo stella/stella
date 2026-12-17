@@ -360,15 +360,12 @@ const MattersContent = ({
               noRecords={
                 status === WORKSPACE_STATUS.active ? (
                   <EmptyScreen
-                    className="min-h-full"
                     description={t("workspaces.emptyMatters.description")}
-                    primaryAction={{
-                      label: t("workspaces.createNewWorkspace"),
-                      icon: PlusIcon,
-                      onClick: (event) =>
-                        openCreateMatter({ opener: event.currentTarget }),
-                    }}
-                    title={t("workspaces.emptyMatters.title")}
+                    icon={PlusIcon}
+                    label={t("workspaces.emptyMatters.title")}
+                    onClick={(event) =>
+                      openCreateMatter({ opener: event.currentTarget })
+                    }
                   />
                 ) : (
                   t("workspaces.emptyArchivedMatters")

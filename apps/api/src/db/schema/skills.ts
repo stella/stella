@@ -1,6 +1,9 @@
 import * as p from "drizzle-orm/pg-core";
 
-import { denyStellaAccessPolicies } from "@/api/db/rls";
+import {
+  agentSkillCitationPolicies,
+  denyStellaAccessPolicies,
+} from "@/api/db/rls";
 
 import {
   agentSkillChildPolicies,
@@ -70,16 +73,14 @@ export const agentSkills = p.pgTable(
     // unique per (org, user). Null means "no command" and never
     // collides.
     command: p.varchar({ length: 50 }),
-    // Who last changed the skill, written with `updated_at` by every
-    // person's edit (`libraryEdit` in lib/library/last-editor.ts). Null when
+    // Who last edited the skill. Null when
     // no person is known: system writes (starter seeding) and older rows
     // history cannot attribute.
     updatedBy: p.text("updated_by").references(() => user.id, {
       onDelete: "set null",
     }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    // Set only by a person's edit, together with `updatedBy`: no automatic
-    // update stamp, so a system write leaves the time a list shows alone.
+    // The database advances this write base on every update, including file changes.
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
@@ -241,6 +242,9 @@ export const agentSkillRevisions = p.pgTable(
     p
       .index("agent_skill_revisions_org_skill_idx")
       .on(table.organizationId, table.skillId),
+    p
+      .uniqueIndex("agent_skill_revisions_org_skill_id_uidx")
+      .on(table.organizationId, table.skillId, table.id),
     ...agentSkillRevisionPolicies(),
   ],
 );
@@ -300,10 +304,8 @@ export const agentSkillProposals = p.pgTable(
     decidedAt: timestamptz("decided_at"),
     resultRevisionId: safeUuid<"agentSkillRevision">("result_revision_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at")
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    // The database advances this write base on every update.
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
     p.check(
@@ -493,3 +495,53 @@ export const USAGE_PROVIDER_WEBHOOK_RESULTS = [
 ] as const;
 export type UsageProviderWebhookResult =
   (typeof USAGE_PROVIDER_WEBHOOK_RESULTS)[number];
+
+/** The citations of the active body only. A coalesced edit replaces these too. */
+export const agentSkillCitations = p.pgTable(
+  "agent_skill_citations",
+  {
+    id: p.uuid().defaultRandom().primaryKey(),
+    organizationId: safeOrganizationId("organization_id").notNull(),
+    skillId: safeUuid<"agentSkill">("skill_id").notNull(),
+    revisionId: safeUuid<"agentSkillRevision">("revision_id").notNull(),
+    country: p.varchar({ length: 3 }).notNull(),
+    eli: p.varchar({ length: 512 }).notNull(),
+    anchor: p.text().notNull(),
+    provision: p.text().notNull(),
+    passage: p.text().notNull(),
+    documentId: safeUuid<"legislationDocument">("document_id").notNull(),
+    kind: p.text({ enum: ["dated", "undated"] }).notNull(),
+    appliedVersion: p.date("applied_version"),
+    snapshotHash: p.varchar("snapshot_hash", { length: 64 }),
+    snapshotText: p.text("snapshot_text"),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        name: "agent_skill_citations_skill_fk",
+        columns: [t.skillId, t.organizationId],
+        foreignColumns: [agentSkills.id, agentSkills.organizationId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "agent_skill_citations_revision_fk",
+        columns: [t.organizationId, t.skillId, t.revisionId],
+        foreignColumns: [
+          agentSkillRevisions.organizationId,
+          agentSkillRevisions.skillId,
+          agentSkillRevisions.id,
+        ],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "agent_skill_citations_basis_check",
+      sql`(kind = 'dated' AND applied_version IS NOT NULL AND snapshot_hash IS NULL AND snapshot_text IS NULL) OR (kind = 'undated' AND applied_version IS NULL AND snapshot_hash IS NOT NULL AND snapshot_text IS NOT NULL)`,
+    ),
+    p
+      .index("agent_skill_citations_org_skill_idx")
+      .on(t.organizationId, t.skillId, t.revisionId),
+    p.index("agent_skill_citations_work_idx").on(t.country, t.eli, t.id),
+    ...agentSkillCitationPolicies(),
+  ],
+);

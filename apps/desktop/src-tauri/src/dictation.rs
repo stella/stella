@@ -40,6 +40,7 @@ use crate::{
   dictation_cleanup::{
     self, CleanupForm, CleanupModels, CleanupPreferences, CleanupStyle,
   },
+  dictation_cleanup_skip::{SkipKeyReport, Skipped},
   dictation_cloud::{self, CloudModels, Destination, ModelClass},
   dictation_context::{self, Sharing},
   dictation_edits::{self, LearnFromEdits, LearnFromEditsState},
@@ -1348,6 +1349,18 @@ pub fn ended_without_key(app: &AppHandle, id: DictationId) {
   }
 }
 
+/// Takes Escape for the cleanup that starts now, where the dictation key's
+/// listener takes it; `report` hears whether it is. Without a listener,
+/// dictation having been turned off since the key was let go, nothing is taken
+/// and nothing skips. A listener that is replaced meanwhile gives Escape up,
+/// and the new one does not take it for a cleanup that already runs.
+pub fn claim_escape_for_cleanup(
+  app: &AppHandle,
+  report: SkipKeyReport,
+) -> Option<(dictation_gesture::CleanupClaim, Skipped)> {
+  gesture_inputs(app).map(|inputs| inputs.claim_for_cleanup(report))
+}
+
 /// Starts the gesture for the chosen key and mode, reporting to the engine
 /// as listener `generation`.
 fn start_gesture(
@@ -1439,9 +1452,13 @@ fn listen_for_hold_key(
   // Edges reported before the gesture starts wait for it.
   let pending = dictation_gesture::prepare();
   let inputs = pending.inputs();
+  #[cfg(target_os = "windows")]
+  let hook_inputs = inputs.clone();
   let on_edge = move |edge: HoldEdge| inputs.key(gesture_input(edge));
   let state_app = app.clone();
   let on_listening = move |listening: bool| {
+    #[cfg(target_os = "windows")]
+    hook_inputs.listening(listening);
     change(&state_app, |inner| {
       if inner.listener_generation == generation {
         inner.hold_key_waiting = !listening;
@@ -1473,7 +1490,7 @@ fn hold_key_claimer(
   _choice: HoldChoice,
   listener: &stella_desktop_macos::HoldKeyListener,
 ) -> Claimer {
-  Claimer::Hook(listener.escape_claim())
+  Claimer::hook(listener.escape_claim())
 }
 
 /// The Mac listener sees modifier changes only: Escape and Space are

@@ -76,12 +76,14 @@ export const SCOUT_KEY = {
   DOCUMENT_DEADLINES: "document.deadlines",
   DOCUMENT_REVIEW: "document.review",
   WORK_ATTENTION: "work.attention",
+  LAW_CHANGE: "law.change",
 } as const;
 export type ScoutKey = (typeof SCOUT_KEY)[keyof typeof SCOUT_KEY];
 
 export const SIGNAL_KIND = {
   REQUEST_SUBMITTED: "request.submitted",
   HEARING_CHANGED: "hearing.changed",
+  LAW_CHANGE: "law.change",
   DEADLINE_DETECTED: "deadline.detected",
   CONTRACT_REVIEWED: "contract.reviewed",
   WORK_UNACKNOWLEDGED: "work.unacknowledged",
@@ -91,6 +93,7 @@ export type SignalKind = (typeof SIGNAL_KIND)[keyof typeof SIGNAL_KIND];
 export const SIGNAL_KINDS = [
   SIGNAL_KIND.REQUEST_SUBMITTED,
   SIGNAL_KIND.HEARING_CHANGED,
+  SIGNAL_KIND.LAW_CHANGE,
   SIGNAL_KIND.DEADLINE_DETECTED,
   SIGNAL_KIND.CONTRACT_REVIEWED,
   SIGNAL_KIND.WORK_UNACKNOWLEDGED,
@@ -101,6 +104,7 @@ export const SIGNAL_KINDS = [
 export const SIGNAL_KIND_ORIGIN = {
   [SIGNAL_KIND.REQUEST_SUBMITTED]: SIGNAL_ORIGIN.MANUAL,
   [SIGNAL_KIND.HEARING_CHANGED]: SIGNAL_ORIGIN.SOURCE,
+  [SIGNAL_KIND.LAW_CHANGE]: SIGNAL_ORIGIN.SOURCE,
   [SIGNAL_KIND.DEADLINE_DETECTED]: SIGNAL_ORIGIN.MODEL,
   [SIGNAL_KIND.CONTRACT_REVIEWED]: SIGNAL_ORIGIN.MODEL,
   [SIGNAL_KIND.WORK_UNACKNOWLEDGED]: SIGNAL_ORIGIN.SOURCE,
@@ -136,6 +140,18 @@ export type SignalEvidence =
       currentAt: string;
       hearingType: string | null;
       sourceUrl: string | null;
+    }
+  | {
+      kind: typeof SIGNAL_KIND.LAW_CHANGE;
+      skillId: string;
+      skillName: string;
+      provision: string;
+      versionKey: string;
+      passageCount: number;
+      previously: string;
+      now: string;
+      inForce: string | null;
+      transitional: string | null;
     }
   | {
       kind: typeof SIGNAL_KIND.DEADLINE_DETECTED;

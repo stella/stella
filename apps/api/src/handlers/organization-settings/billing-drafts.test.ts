@@ -285,9 +285,15 @@ describe("billing draft configuration authorization", () => {
 test("billing read response contracts reject oversized guideline content without truncation", () => {
   const content = "x".repeat(LIMITS.agentSkillResourceMaxChars);
   const schema = readBillingKnowledgeFile.config.response[200];
-  const accepted = v.parse(schema, { content });
+  const snapshot = {
+    updatedAt: "2026-03-01T10:00:00.000Z",
+    path: "references/billing.md",
+  };
+  const accepted = v.parse(schema, { ...snapshot, content });
   expect(accepted.content).toBe(content);
-  expect(v.safeParse(schema, { content: `${content}x` }).success).toBe(false);
+  expect(
+    v.safeParse(schema, { ...snapshot, content: `${content}x` }).success,
+  ).toBe(false);
   const file = {
     fileId: createSafeId<"agentSkillResource">(),
     fileName: "references/billing.md",

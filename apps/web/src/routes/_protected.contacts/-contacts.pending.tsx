@@ -111,7 +111,7 @@ export const ContactsToolbar = ({
 );
 
 /** The search field's width in the toolbar, as the page's field sets it. */
-const CONTACTS_SEARCH_CLASS = "sm:max-w-sm";
+export const CONTACTS_SEARCH_CLASS = "sm:max-w-sm";
 
 /** The type filters, in their order, with the words each one reads. */
 export const CONTACT_FILTERS = [
@@ -123,12 +123,14 @@ export const CONTACT_FILTERS = [
   labelKey: PendingTextKey;
 }[];
 
-/** A type filter's button: raised while it is the chosen filter. */
-export const contactFilterButton = (active: boolean) =>
-  ({ size: "sm", variant: active ? "default" : "outline" }) as const;
-
-/** A toolbar action's size, in both phases. */
 export const CONTACTS_TOOLBAR_BUTTON_SIZE = "sm";
+export const CONTACTS_TRANSFER_VARIANT = "ghost";
+
+export const contactFilterButton = (active: boolean) =>
+  ({
+    size: CONTACTS_TOOLBAR_BUTTON_SIZE,
+    variant: active ? "secondary" : "muted",
+  }) as const;
 
 /** A toolbar action's content: its icon, with the label beside it from `sm`
  *  up. */
@@ -221,7 +223,7 @@ const ContactsToolbarActionFace = ({
 }: {
   icon: ReactNode;
   labelKey: PendingTextKey;
-  variant: "default" | "outline";
+  variant: "default" | typeof CONTACTS_TRANSFER_VARIANT;
 }) => (
   <ButtonFace size={CONTACTS_TOOLBAR_BUTTON_SIZE} variant={variant}>
     <ContactsToolbarButtonContent
@@ -248,13 +250,13 @@ const ContactsToolbarFace = ({
           <ContactsToolbarActionFace
             icon={<UploadIcon />}
             labelKey="common.import"
-            variant="outline"
+            variant={CONTACTS_TRANSFER_VARIANT}
           />
         )}
         <ContactsToolbarActionFace
           icon={<DownloadIcon />}
           labelKey="workspaces.views.exportCsv"
-          variant="outline"
+          variant={CONTACTS_TRANSFER_VARIANT}
         />
         {canCreateContact && (
           <ContactsToolbarActionFace

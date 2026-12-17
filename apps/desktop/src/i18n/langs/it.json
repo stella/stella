@@ -813,11 +813,11 @@
   },
   "dictation": {
     "citations": {
-      "description": "Le citazioni dettate in ceco o slovacco vengono scritte come nella legislazione: «paragraf dva odstavec jedna písmeno a» diventa «§ 2 odst. 1 písm. a)».",
+      "description": "Le citazioni dettate vengono scritte come nei testi normativi: «articolo due comma uno lettera a» diventa «articolo 2, comma 1, lettera a)».",
       "title": "Formatta le citazioni normative"
     },
     "cleanup": {
-      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Attraverso stella viene inviato al provider AI della tua organizzazione solo il testo, non l’audio; stella non lo conserva.",
+      "description": "Corregge gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica. Il testo, non l’audio, viene inviato attraverso stella al provider AI della tua organizzazione, insieme alle tue parole personalizzate, alle tue istruzioni e a ciò che condividi qui sotto; stella non lo conserva.",
       "descriptionCloud": "stella AI corregge anche gli errori di riconoscimento e i comandi di formattazione pronunciati, come «nuova riga» o «grassetto», e adatta il testo all’app, per esempio alla posta elettronica.",
       "title": "Pulisci con l’AI"
     },
@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Premi di nuovo Esc per scartare questa dettatura.",
+      "cleaningUpHint": "Premi Esc per inserire il testo così come è stato riconosciuto.",
       "finishing": "Completamento…",
       "label": "Ciò che hai detto finora",
       "listening": "In ascolto…",

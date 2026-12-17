@@ -6,7 +6,7 @@ import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { agentSkillResources } from "@/api/db/schema";
+import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { resolveCaching } from "@/api/lib/ai-config";
@@ -56,7 +56,7 @@ const config = {
   description:
     "Rewrite one file of an agent skill with the model, from a free-text " +
     "instruction and the file's current content. Returns the proposed " +
-    "content without saving it: persist it with skills.resources.update. " +
+    "content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. " +
     "Consumes AI usage.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -125,9 +125,14 @@ export const createRewriteSkillResource = (
           tx
             .select({
               content: agentSkillResources.content,
+              updatedAt: agentSkills.updatedAt,
               path: agentSkillResources.path,
             })
             .from(agentSkillResources)
+            .innerJoin(
+              agentSkills,
+              eq(agentSkills.id, agentSkillResources.skillId),
+            )
             .where(
               and(
                 eq(agentSkillResources.skillId, params.skillId),
@@ -251,10 +256,15 @@ export const createRewriteSkillResource = (
       }
 
       return Result.ok({
+        updatedAt: resource.updatedAt,
         content: rewritten,
         path: resource.path,
         ranOn: ranOnOf(generation.value.execution),
-      } satisfies OwnedResult<{ content: string; path: string }>);
+      } satisfies OwnedResult<{
+        updatedAt: Date;
+        content: string;
+        path: string;
+      }>);
     },
   );
 

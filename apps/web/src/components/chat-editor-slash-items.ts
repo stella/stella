@@ -6,17 +6,10 @@ import type {
   SlashItem,
   SlashSkillScope,
 } from "@/components/chat/prompt-slash-extension";
-import type { api } from "@/lib/api";
+import type { InstalledSkillListRow } from "@/lib/knowledge/queries";
 import type { ChatPrompt } from "@/lib/prompts/types";
 import { getReservedChatCommands } from "@/lib/reserved-chat-commands";
 import type { ReservedChatCommandContext } from "@/lib/reserved-chat-commands";
-
-type SkillListResponse = Awaited<ReturnType<typeof api.skills.get>>;
-
-type InstalledSkillListRow = Exclude<
-  NonNullable<Extract<SkillListResponse, { data: unknown }>["data"]>,
-  Response
->["installed"][number];
 
 type SkillChangeFields = Pick<
   InstalledSkillListRow,

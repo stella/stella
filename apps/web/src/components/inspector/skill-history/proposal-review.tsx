@@ -38,7 +38,6 @@ export const ProposalReview = ({
   userId,
   onClose,
 }: ProposalReviewProps) => {
-  const actions = useSkillHistoryActions({ organizationId, skillId, userId });
   const proposalQuery = useQuery(
     skillProposalOptions(organizationId, userId, skillId, proposalId),
   );
@@ -47,6 +46,12 @@ export const ProposalReview = ({
   const proposal =
     proposalView.type === "items" ? proposalView.items : undefined;
 
+  const actions = useSkillHistoryActions({
+    organizationId,
+    skillId,
+    userId,
+    proposal,
+  });
   const isAuthor = proposal?.authorId === userId;
   const isOpen =
     proposal !== undefined && isOpenProposalStatus(proposal.status);

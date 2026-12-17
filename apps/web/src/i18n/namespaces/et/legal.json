@@ -906,6 +906,9 @@
       "newFolder": "Uus kaust",
       "pdfPreviewSoon": "PDF eelvaade muutub saadavaks, kui binaarseid oskuseressursse hakatakse toetama.",
       "renameFile": "Nimeta ümber",
+      "resourceDownloadFailed": "Faili ei saanud alla laadida. Proovige uuesti.",
+      "resourceTooLong": "Valige väiksem fail (kuni {limit, number} märki).",
+      "resourceTypeMismatch": "Valige UTF-8 tekstifail, mille laiend on sama mis failil {name}.",
       "scopePrivate": "Ainult mina",
       "scopeTeam": "Kõik meeskonnas",
       "selectSkillToImport": "Valige vähemalt üks oskus.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Jälgimine",
       "uploadHelp": "Kasuta SKILL.md-faili või .zip/.skill-kausta, mis sisaldab faili SKILL.md ja valikulisi kirjutuskaitstud ressursse.",
       "uploadPack": "Laadi üles .zip/.skill või SKILL.md",
+      "uploadResourceVersion": "Laadi üles faili {name} uus versioon",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/tee/oskuseni",
       "version": "Versioon: {version}"
     },

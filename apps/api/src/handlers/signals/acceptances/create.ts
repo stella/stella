@@ -35,11 +35,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
-import {
-  canTriageSignals,
-  loadVisibleSignal,
-  serializeSignal,
-} from "@/api/lib/signals/read";
+import { loadVisibleSignal, serializeSignal } from "@/api/lib/signals/read";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { deployedTaskFeatures } from "@/api/lib/tasks/deployment-features";
 
@@ -65,6 +61,7 @@ const config = {
 const toDateOnly = (iso: string): string => iso.slice(0, 10);
 
 const SIGNAL_WORK_OBLIGATION_SOURCE = {
+  [SIGNAL_KIND.LAW_CHANGE]: "manual",
   [SIGNAL_KIND.REQUEST_SUBMITTED]: "manual",
   // Hearings come from the court registry scout, not from a calendar feed.
   [SIGNAL_KIND.HEARING_CHANGED]: "court",
@@ -103,11 +100,10 @@ export const createAcceptSignal = (
       recordAuditEvent,
     }) {
       const organizationId = session.activeOrganizationId;
-      const canTriage = canTriageSignals(memberRole);
       const existing = yield* yield* loadVisibleSignal({
         safeDb,
         organizationId,
-        canTriage,
+        memberRole,
         signalId: params.signalId,
       });
 
@@ -262,7 +258,7 @@ export const createAcceptSignal = (
           const row = yield* yield* loadVisibleSignal({
             safeDb,
             organizationId,
-            canTriage,
+            memberRole,
             signalId: params.signalId,
           });
           return Result.ok(serializeSignal(row));
@@ -355,7 +351,7 @@ export const createAcceptSignal = (
       const row = yield* yield* loadVisibleSignal({
         safeDb,
         organizationId,
-        canTriage,
+        memberRole,
         signalId: params.signalId,
       });
       return Result.ok(serializeSignal(row));

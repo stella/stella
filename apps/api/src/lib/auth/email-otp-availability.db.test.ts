@@ -6,10 +6,15 @@ import { createTestState } from "@stll/test-state";
 
 import { user, verification } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
-import { createAuth } from "@/api/lib/auth";
+import {
+  createAuth,
+  getNewAccountEmailOtpAction,
+  NEW_ACCOUNT_OTP_RATE_LIMIT_MODE,
+} from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
+import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { isSelfhostFirstUserRequired } from "@/api/lib/selfhost-auth";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
@@ -21,6 +26,34 @@ import {
 const testState = createTestState({ file: import.meta.path, config: env });
 
 afterAll(releaseAgentAuthTestDb);
+
+test("sign-in delivery uses the saved language from the account row", async () => {
+  const db = await initAgentAuthTestDb();
+  const id = mintAuthProviderId<"user">();
+  const email = normalizeEmail(`${id}@sign-in.test`);
+  await db
+    .insert(user)
+    .values({ id, name: "Sofia Ricci", email, locale: "it" });
+
+  const action = await getNewAccountEmailOtpAction(
+    {
+      body: { email, type: "sign-in" },
+      path: "/email-otp/send-verification-otp",
+      request: new Request(
+        getAuthEndpointUrl("email-otp/send-verification-otp"),
+        {
+          headers: { "Accept-Language": "en-US" },
+        },
+      ),
+    },
+    { rateLimitMode: NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.bypassed },
+  );
+  expect(action).toEqual({
+    type: "continue",
+    audience: "any_address",
+    lang: "it",
+  });
+});
 
 test("email OTP remains a sign-in method after bootstrap without any linked account", async () => {
   const db = await initAgentAuthTestDb();

@@ -80,6 +80,7 @@ if (!runPostgresTests) {
       expect(await capturePostureRejection()).toBeNull();
     });
 
+    // timeout: initialize and dispose a separate PostgreSQL cluster for role changes.
     test("rejects application roles with superuser or bypass privileges", async () => {
       await withElevatedApplicationRole(async (db, admin) => {
         const applicationPosture = async () =>
@@ -109,8 +110,9 @@ if (!runPostgresTests) {
           message: "Application RLS role must not bypass row security.",
         });
       });
-    }, 30_000);
+    }, 600_000);
 
+    // timeout: initialize and dispose a separate PostgreSQL cluster for role changes.
     test("admits demoted authenticated logins and requires a local development opt-in for elevated attributes", async () => {
       await withElevatedApplicationRole(async (db, admin) => {
         for (const attributes of [
@@ -154,8 +156,9 @@ if (!runPostgresTests) {
           }
         }
       });
-    }, 30_000);
+    }, 600_000);
 
+    // timeout: initialize and dispose a separate PostgreSQL cluster for role changes.
     test("inspects the authenticated login while a transaction assumes another role", async () => {
       await withElevatedApplicationRole(async (db) => {
         await db.transaction(async (tx) => {
@@ -172,7 +175,7 @@ if (!runPostgresTests) {
           });
         });
       });
-    }, 30_000);
+    }, 600_000);
 
     // timeout: initialize and dispose a separate PostgreSQL cluster for role changes.
     test("checks the configured application login before accepting work", async () => {
@@ -242,7 +245,7 @@ if (!runPostgresTests) {
           testState.setConfig("DATABASE_RUNTIME_LOGIN", undefined);
         }
       });
-    }, 30_000);
+    }, 600_000);
 
     test("reports the connecting login's attributes", async () => {
       const [current] = await rootDb.execute<{ name: string }>(

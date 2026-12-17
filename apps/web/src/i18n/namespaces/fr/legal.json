@@ -906,6 +906,9 @@
       "newFolder": "Nouveau dossier",
       "pdfPreviewSoon": "L'aperçu PDF sera disponible une fois les ressources de compétence binaires prises en charge.",
       "renameFile": "Renommer",
+      "resourceDownloadFailed": "Le téléchargement du fichier a échoué. Réessayez.",
+      "resourceTooLong": "Choisissez un fichier plus petit ({limit, number} caractères maximum).",
+      "resourceTypeMismatch": "Choisissez un fichier texte UTF-8 avec la même extension que {name}.",
       "scopePrivate": "Moi uniquement",
       "scopeTeam": "Toute l’équipe",
       "selectSkillToImport": "Sélectionnez au moins une compétence.",
@@ -940,6 +943,7 @@
       "tabMonitor": "Suivi",
       "uploadHelp": "Utilisez un fichier SKILL.md ou un dossier .zip/.skill contenant SKILL.md et des ressources facultatives en lecture seule.",
       "uploadPack": "Importer un .zip/.skill ou SKILL.md",
+      "uploadResourceVersion": "Importer une nouvelle version de {name}",
       "urlPlaceholder": "https://github.com/org/repo/tree/main/chemin/vers/competence",
       "version": "Version : {version}"
     },

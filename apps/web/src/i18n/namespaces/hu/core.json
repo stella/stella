@@ -204,9 +204,7 @@
     "empty": "Üres",
     "emptyScreen": {
       "letUsKnowAt": "Írjon nekünk ide:",
-      "needHelp": "Segítségre van szüksége?",
-      "orLetUsKnowAt": "vagy írjon nekünk ide:",
-      "viewDocumentation": "Dokumentáció megtekintése"
+      "needHelp": "Segítségre van szüksége?"
     },
     "enterConfirmationPhrase": "Írja be a megerősítő szöveget.",
     "enterContactMethod": "Adja meg az elérhetőséget.",

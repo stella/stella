@@ -179,6 +179,7 @@ const SQL_HELPER_CALLERS = {
     "search",
   "apps/api/src/lib/legal-search/statute-sitemap-shard-sql.ts": "pages",
   // Search, listing, facets, agent and reader surfaces.
+  "apps/api/src/lib/agent-skills/law-history.ts": "search",
   "apps/api/src/handlers/legislation/search.ts": "search",
   "apps/api/src/handlers/legislation/list.ts": "search",
   "apps/api/src/handlers/legislation/shelf.ts": "search",

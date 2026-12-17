@@ -204,9 +204,7 @@
     "empty": "Prázdné",
     "emptyScreen": {
       "letUsKnowAt": "Napište nám na",
-      "needHelp": "Potřebujete pomoc?",
-      "orLetUsKnowAt": "nebo nám napište na",
-      "viewDocumentation": "Zobrazit dokumentaci"
+      "needHelp": "Potřebujete pomoc?"
     },
     "enterConfirmationPhrase": "Zadejte potvrzovací frázi.",
     "enterContactMethod": "Zadejte kontaktní údaje.",

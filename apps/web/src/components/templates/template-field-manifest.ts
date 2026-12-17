@@ -2,6 +2,7 @@ import {
   type BusinessRegistrySlug,
   isBusinessRegistrySlug,
 } from "@stll/api-contract";
+import { TEMPLATE_INPUT_TYPES } from "@stll/api-contract/template-recipe";
 
 export type LookupRegistry = BusinessRegistrySlug;
 
@@ -10,13 +11,7 @@ export type LookupRegistry = BusinessRegistrySlug;
 export const isLookupRegistry = (value: unknown): value is LookupRegistry =>
   isBusinessRegistrySlug(value);
 
-export const INPUT_TYPES = [
-  "text",
-  "number",
-  "boolean",
-  "date",
-  "select",
-] as const;
+export const INPUT_TYPES = TEMPLATE_INPUT_TYPES;
 
 export type InputType = (typeof INPUT_TYPES)[number];
 

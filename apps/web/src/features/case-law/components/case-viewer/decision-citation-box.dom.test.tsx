@@ -7,6 +7,8 @@ import type {
   DecisionCitation,
   DecisionCitationSummary,
 } from "@/features/case-law/citation-treatment";
+import type { CitationDirection } from "@/features/case-law/queries/citations";
+import { keysOf } from "@/lib/arrays";
 import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
@@ -19,11 +21,8 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { WebReaderPresentationProvider } =
   await import("@/components/legal-reader/web-reader-presentation");
 const { DecisionCitationBox } = await import("./decision-citation-box");
-const {
-  CITATION_DIRECTIONS,
-  decisionCitationSummaryOptions,
-  decisionCitationsInfiniteOptions,
-} = await import("@/features/case-law/queries/citations");
+const { decisionCitationSummaryOptions, decisionCitationsInfiniteOptions } =
+  await import("@/features/case-law/queries/citations");
 const { decisionProvisionsInfiniteOptions } =
   await import("@/features/case-law/queries/provisions");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -131,13 +130,17 @@ const mount = (
     decisionCitationSummaryOptions(decisionId).queryKey,
     summary,
   );
-  for (const direction of CITATION_DIRECTIONS) {
+  const itemsByDirection = {
+    incoming: incomingItems,
+    outgoing: outgoingItems,
+  } satisfies Record<CitationDirection, DecisionCitation[]>;
+  for (const direction of keysOf(itemsByDirection)) {
     const options = decisionCitationsInfiniteOptions(decisionId, direction);
     client.setQueryData(options.queryKey, {
       pageParams: [null],
       pages: [
         {
-          items: direction === "incoming" ? incomingItems : outgoingItems,
+          items: itemsByDirection[direction],
           nextCursor: null,
           limit: 20,
           doctrineAvailability: "unavailable",

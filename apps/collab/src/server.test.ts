@@ -54,6 +54,7 @@ type FakeStellaApi = {
   loadRequestBodies: () => Record<string, unknown>[];
   refreshRequests: () => number;
   releaseFirstStore: () => void;
+  revokeWriter: () => void;
   setCanEdit: (canEdit: boolean) => void;
   setGeneration: (generation: number) => void;
   setAuthorizedGeneration: (generation: number) => void;
@@ -176,6 +177,7 @@ const createFakeStellaApi = ({
   let storeRequests = 0;
   let storeFailureStatus: number | null = null;
   let currentToken = token;
+  let writerRevoked = false;
   let currentCanEdit = canEdit;
   let tokenGeneration = generation;
   const firstStoreGate = Promise.withResolvers<undefined>();
@@ -185,6 +187,10 @@ const createFakeStellaApi = ({
     fetch: async (request) => {
       const url = new URL(request.url);
       const body = await requestBody(request);
+
+      if (writerRevoked && body["token"] === currentToken) {
+        return Response.json({ message: "Access revoked" }, { status: 403 });
+      }
 
       if (url.pathname === "/v1/folio-collab-rooms/authorize") {
         authorizeRequests += 1;
@@ -376,6 +382,9 @@ const createFakeStellaApi = ({
     loadRequestBodies: () => loadRequestBodies,
     refreshRequests: () => refreshRequests,
     releaseFirstStore: () => firstStoreGate.resolve(undefined),
+    revokeWriter: () => {
+      writerRevoked = true;
+    },
     setCanEdit: (nextCanEdit) => {
       currentCanEdit = nextCanEdit;
     },
@@ -877,77 +886,89 @@ describe("collaboration server", () => {
     }
   });
 
-  test("a writer's downgrade reconnects only the writer, not a reader in the same room", async () => {
-    const fakeApi = createFakeStellaApi({ readerToken: "collab_token_reader" });
-    const collabServer = await createCollabServer({
-      apiUrl: fakeApi.url,
-      debounceMs: 20,
-      maxDebounceMs: 100,
-      port: 0,
-      roomActivityHeartbeatIntervalMs: 20,
-      serviceToken: TEST_SERVICE_TOKEN,
-    });
-    const writerCloses: number[] = [];
-    const readerCloses: number[] = [];
-    const writerDocument = new Doc();
-    const readerDocument = new Doc();
-    const writer = createProvider({
-      name: TEST_ROOM_NAME,
-      onClose: (code) => {
-        writerCloses.push(code);
-      },
-      token: "collab_token_test",
-      url: collabServer.websocketUrl,
-      ydoc: writerDocument,
-    });
-    const reader = createProvider({
-      name: TEST_ROOM_NAME,
-      onClose: (code) => {
-        readerCloses.push(code);
-      },
-      token: "collab_token_reader",
-      url: collabServer.websocketUrl,
-      ydoc: readerDocument,
-    });
-
-    try {
-      await waitFor(
-        () => writer.isAuthenticated && reader.isAuthenticated,
-        "Writer and reader did not both authenticate.",
-      );
-      const heartbeatsWithBoth = fakeApi.heartbeatRequestBodies().length;
-      await waitFor(
-        () => fakeApi.heartbeatRequestBodies().length > heartbeatsWithBoth + 4,
-        "Room heartbeats did not run for both participants.",
-      );
-      expect({ writerCloses, readerCloses }).toEqual({
-        writerCloses: [],
-        readerCloses: [],
+  test.each(["downgrade", "revocation"])(
+    "a heartbeat %s reconnects only the writer in a shared room",
+    async (change) => {
+      const fakeApi = createFakeStellaApi({
+        readerToken: "collab_token_reader",
+      });
+      const collabServer = await createCollabServer({
+        apiUrl: fakeApi.url,
+        debounceMs: 20,
+        maxDebounceMs: 100,
+        port: 0,
+        roomActivityHeartbeatIntervalMs: 20,
+        serviceToken: TEST_SERVICE_TOKEN,
+      });
+      const writerCloses: number[] = [];
+      const readerCloses: number[] = [];
+      const writerDocument = new Doc();
+      const readerDocument = new Doc();
+      const writer = createProvider({
+        name: TEST_ROOM_NAME,
+        onClose: (code) => {
+          writerCloses.push(code);
+        },
+        token: "collab_token_test",
+        url: collabServer.websocketUrl,
+        ydoc: writerDocument,
+      });
+      const reader = createProvider({
+        name: TEST_ROOM_NAME,
+        onClose: (code) => {
+          readerCloses.push(code);
+        },
+        token: "collab_token_reader",
+        url: collabServer.websocketUrl,
+        ydoc: readerDocument,
       });
 
-      fakeApi.setCanEdit(false);
+      try {
+        await waitFor(
+          () => writer.isAuthenticated && reader.isAuthenticated,
+          "Writer and reader did not both authenticate.",
+        );
+        const heartbeatsWithBoth = fakeApi.heartbeatRequestBodies().length;
+        await waitFor(
+          () =>
+            fakeApi.heartbeatRequestBodies().length > heartbeatsWithBoth + 4,
+          "Room heartbeats did not run for both participants.",
+        );
+        expect({ writerCloses, readerCloses }).toEqual({
+          writerCloses: [],
+          readerCloses: [],
+        });
 
-      await waitFor(
-        () => writerCloses.length > 0,
-        "The writer's downgrade did not reconnect the writer.",
-      );
-      const heartbeatsAfterDowngrade = fakeApi.heartbeatRequestBodies().length;
-      await waitFor(
-        () =>
-          fakeApi.heartbeatRequestBodies().length >
-          heartbeatsAfterDowngrade + 4,
-        "Room heartbeats stopped after the writer's downgrade.",
-      );
-      expect(readerCloses).toEqual([]);
-    } finally {
-      writer.destroy();
-      reader.destroy();
-      writerDocument.destroy();
-      readerDocument.destroy();
-      await collabServer.destroy();
-      await fakeApi.destroy();
-    }
-  });
+        if (change === "revocation") {
+          fakeApi.revokeWriter();
+        } else {
+          fakeApi.setCanEdit(false);
+        }
+
+        await waitFor(
+          () => writerCloses.length > 0,
+          "The permission change did not reconnect the writer.",
+        );
+        expect(writerCloses.at(0)).toBe(
+          FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE,
+        );
+        const heartbeatsAfterChange = fakeApi.heartbeatRequestBodies().length;
+        await waitFor(
+          () =>
+            fakeApi.heartbeatRequestBodies().length > heartbeatsAfterChange + 4,
+          "Room heartbeats stopped after the permission change.",
+        );
+        expect(readerCloses).toEqual([]);
+      } finally {
+        writer.destroy();
+        reader.destroy();
+        writerDocument.destroy();
+        readerDocument.destroy();
+        await collabServer.destroy();
+        await fakeApi.destroy();
+      }
+    },
+  );
 
   test("authenticates and keeps a room open against an API of the previous release", async () => {
     const fakeApi = createFakeStellaApi({

@@ -10,6 +10,7 @@
   "library.editions.create",
   "library.imports.create",
   "library.imports.previews.create",
+  "skills.resources.download",
   "skills.resources.upload",
   "skills.upload",
   "style-sets.create",

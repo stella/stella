@@ -28,6 +28,8 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
+const SKILL_UPDATED_AT = "2026-09-10T12:00:00.000Z";
+
 type BillingKnowledgeState = {
   clientId: SafeId<"contact">;
   files: Pick<
@@ -122,6 +124,7 @@ const withBillingKnowledgeFixture = async <TResult>(
         description: "Fixture guidance",
         contentHash: "0".repeat(64),
         body: "# Billing guidance",
+        updatedAt: new Date(SKILL_UPDATED_AT),
       })),
     );
     await db.insert(agentSkillResources).values(
@@ -303,7 +306,11 @@ export const measureBillingKnowledgeFile = async (fixture: ReadFixture) =>
         if (response instanceof HttpStatusResponse) {
           return panic("Billing content scaling requires success");
         }
-        expect(response).toEqual({ content: file.content });
+        expect(response).toEqual({
+          content: file.content,
+          path: file.path,
+          updatedAt: SKILL_UPDATED_AT,
+        });
         return {
           statements: counter.count,
           transactionRoundTrips: counter.transactions,

@@ -90,3 +90,30 @@ describe("ingestEpubChapters", () => {
     }
   });
 });
+
+describe("ingestPdfPages paragraph and heading segmentation", () => {
+  test("splits whitespace-padded blank lines into paragraphs, joins hyphen wraps, and ignores footnote numbers", () => {
+    const res = ingestPdfPages([
+      {
+        pageNumber: 1,
+        text: "1. Introduction\n \nFirst para-\ngraph text with - 500 EUR.\n \n72 Author, op. cit. sub 6\n \nArticle 2 15 business fall outside scope",
+        lineBoxes: [],
+      },
+    ]);
+    expect(Result.isOk(res)).toBe(true);
+    if (Result.isOk(res)) {
+      expect(res.value.sections).toHaveLength(1);
+      expect(res.value.sections.at(0)?.title).toBe("1. Introduction");
+      const blocks = res.value.sections.at(0)?.blocks ?? [];
+      expect(blocks.map((b) => b.type)).toEqual([
+        "heading",
+        "paragraph",
+        "paragraph",
+        "paragraph",
+      ]);
+      expect(blocks.at(1)?.plainText).toBe(
+        "First paragraph text with - 500 EUR.",
+      );
+    }
+  });
+});

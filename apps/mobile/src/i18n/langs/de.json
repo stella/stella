@@ -1020,7 +1020,7 @@
     "dictationBuiltInMicrophone": "Immer iPhone-Mikrofon verwenden",
     "dictationBuiltInMicrophoneHint": "Nimmt mit dem Mikrofon des iPhone auf, auch wenn AirPods oder ein Auto verbunden sind. So spielen sie in voller Qualität weiter und wechseln nicht in den Anrufmodus.",
     "dictationCitations": "Rechtszitate formatieren",
-    "dictationCitationsHint": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
+    "dictationCitationsHint": "Diktierte Zitate werden wie in Rechtstexten geschrieben: Aus „Paragraf zwei Absatz eins Buchstabe a“ wird „§ 2 Absatz 1 Buchstabe a“.",
     "dictationCleanup": "Mit KI überarbeiten",
     "dictationCleanupHint": "Behebt Erkennungsfehler und gesprochene Formatierung wie „neue Zeile“. Nur der Text, nicht das Audio, geht über stella an den KI-Anbieter Ihrer Organisation; stella speichert ihn nicht.",
     "dictationEnabled": "Diktat auf diesem Gerät",

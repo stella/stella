@@ -173,6 +173,8 @@ describe("every profile-taking reader of the public entry refuses an unregistere
         profile,
         citedOn: "2026-01-01",
       }),
+    provisionSectionOffsets: (profile: AdmittedProfile) =>
+      facade.provisionSectionOffsets("§ 1 OZ", profile),
     readSectionSubdivisions: (profile: AdmittedProfile) =>
       facade.readSectionSubdivisions("odst. 1", profile),
     renderProvisionAnchor: (profile: AdmittedProfile) =>

@@ -240,3 +240,8 @@ in memory) lists every suppressed capability, so a newly suppressed capability
 cannot appear without a reviewed ledger line. It lists a capability, not a
 flag, and excludes an optional file input — so exposing a fileless mode is a
 real burn-down that deletes its line, and re-suppressing one fails the guard.
+
+`skills.resources.download` returns the bytes of a single attachment with its
+filename and media type. Generic JSON clients can read the resource text
+through `skills.get` or retrieve the original as part of the archive from
+`skills.export`. Neither operation returns an individual HTTP attachment.
