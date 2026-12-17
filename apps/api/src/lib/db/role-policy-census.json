@@ -232,6 +232,16 @@
   {
     "schema": "public",
     "table": "agent_skill_citations",
+    "policy": "agent_skill_citation_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_citations'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_citations'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "agent_skill_citations",
     "policy": "agent_skill_citation_select",
     "command": "SELECT",
     "roles": ["stella"],

@@ -2,7 +2,9 @@ SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- On a fresh database the library usage online phase has not built this key yet.
+-- stella-migration-safety: reviewed add-unique-constraint - writers: apps/api/src/handlers/skills/create.ts, apps/api/src/lib/agent-skills/default-skills.ts, apps/api/src/lib/skills/install.ts; the id primary key enforces uniqueness for all writers. Keep the shared index on rollback.
 CREATE UNIQUE INDEX IF NOT EXISTS "agent_skills_id_org_uidx" ON "agent_skills" ("id","organization_id");--> statement-breakpoint
+-- stella-migration-safety: reviewed add-unique-constraint - writers: apps/api/drizzle/20260827080000_agent_skill_revisions/migration.sql; the revision trigger writes rows with primary key id, already unique across all skills. Drop the index after the citation FK on rollback.
 CREATE UNIQUE INDEX "agent_skill_revisions_org_skill_id_uidx" ON "agent_skill_revisions" ("organization_id","skill_id","id");--> statement-breakpoint
 CREATE TABLE "agent_skill_citations" (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -26,6 +28,10 @@ CREATE TABLE "agent_skill_citations" (
 CREATE INDEX agent_skill_citations_org_skill_idx ON agent_skill_citations (organization_id,skill_id,revision_id);--> statement-breakpoint
 CREATE INDEX agent_skill_citations_work_idx ON agent_skill_citations (country,eli,id);--> statement-breakpoint
 ALTER TABLE agent_skill_citations ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE agent_skill_citations FORCE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE POLICY agent_skill_citation_owner ON agent_skill_citations FOR ALL TO PUBLIC
+ USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_citations'::regclass))
+ WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_citations'::regclass));--> statement-breakpoint
 CREATE POLICY "agent_skill_citation_select" ON "agent_skill_citations" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   organization_id = (SELECT current_setting('app.organization_id', true))
   AND EXISTS (
@@ -150,7 +156,7 @@ ALTER TABLE "signals"
 -- its skill. Recheck each distinct work after the new pins become visible.
 -- stella-migration-safety: reviewed security-definer - trigger-only, fixed search path and no public execute. Appends only public work identities from accepted citations.
 CREATE FUNCTION enqueue_skill_citation_works() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   INSERT INTO public.legislation_work_changes (country,eli)
     SELECT DISTINCT country,eli FROM inserted_citations;

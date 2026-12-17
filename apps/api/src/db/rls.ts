@@ -2273,7 +2273,15 @@ const agentSkillChildWriteCheck = (table: string) => sql`(
   )
 )`;
 
+const agentSkillCitationOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_citations'::regclass)`;
+
 export const agentSkillCitationPolicies = () => [
+  p.pgPolicy("agent_skill_citation_owner", {
+    for: "all",
+    to: "public",
+    using: agentSkillCitationOwner,
+    withCheck: agentSkillCitationOwner,
+  }),
   p.pgPolicy("agent_skill_citation_select", {
     for: "select",
     to: stella,
