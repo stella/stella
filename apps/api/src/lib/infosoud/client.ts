@@ -7,11 +7,10 @@ import {
   InfoSoudClient,
   InfoSoudError,
   isPragueDistrictCourtsGroup,
-  resolveCourtCode,
-  resolveCourtCodeAlias,
   SPIS_ZN_WITHOUT_COURT_PATTERN,
 } from "@stll/infosoud";
 
+import { resolveInfoSoudCourtCode } from "./court-name";
 import { mapInfoSoudResult } from "./result";
 
 export const getKnownInfoSoudCourtName = (code: string) => EXTRA_COURTS[code];
@@ -88,14 +87,12 @@ export const lookupInfoSoudCase = async (
   const result = await Result.tryPromise({
     try: async () => {
       const courts = await client.buildCourtMap({ signal: lookupSignal });
-      const courtCode = resolveCourtCode(resolveCourtCodeAlias(court), courts, {
-        match: "exact",
-      });
+      const courtCode = resolveInfoSoudCourtCode(court, courts);
       if (courtCode === null || isPragueDistrictCourtsGroup(courtCode)) {
         return Result.err({
           code: "validation_error",
           message: "InfoSoud could not identify a single court",
-          hint: "Repeat the lookup using the official court code or the full Czech court name, including its branch or district.",
+          hint: "Repeat the lookup using the official court code or the full Czech court name, including its branch or district. If InfoSoud does not list the branch, use its main court.",
         } satisfies LookupFailure);
       }
       const lookupResult = await client.searchCaseWithHearings({

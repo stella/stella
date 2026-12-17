@@ -73,6 +73,7 @@ test(
           ["NS", { typOrganizace: "NEJVYSSI" }],
           ["KSSEMOC", { druhOrganizace: "KSSEMOS" }],
           ["MSPHAAB", { druhOrganizace: "MSPHAAB" }],
+          ["VSSEMOC", { druhOrganizace: "VSSEMOL" }],
           ["VSSTCAB", { druhOrganizace: "VSPHAAB" }],
           ["OSPHA09", { okresniSoud: "OSPHA09" }],
         ] as const) {
