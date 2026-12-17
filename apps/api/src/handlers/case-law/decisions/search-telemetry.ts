@@ -730,6 +730,8 @@ type CaseLawSearchCall = {
     jurisdictions: number;
     slowestMs: number;
     slowestCountry: string;
+    /** The longest any one jurisdiction's reads waited for engine slots. */
+    admissionWaitMaxMs: number;
     firstStartedAt: number;
     lastSettledAt: number;
   } | null;
@@ -796,11 +798,14 @@ export const recordSearchCallStatute = ({
   country,
   startedAt,
   settledAt,
+  admissionWaitMs,
 }: {
   country: string;
   /** `performance.now()` when its search started and when it settled. */
   startedAt: number;
   settledAt: number;
+  /** How long its reads waited for engine slots, summed. */
+  admissionWaitMs: number;
 }): void => {
   const call = searchCallStore.getStore();
   if (call === undefined) {
@@ -811,10 +816,15 @@ export const recordSearchCallStatute = ({
     jurisdictions: 0,
     slowestMs: -1,
     slowestCountry: country,
+    admissionWaitMaxMs: 0,
     firstStartedAt: startedAt,
     lastSettledAt: settledAt,
   };
   statutes.jurisdictions += 1;
+  statutes.admissionWaitMaxMs = Math.max(
+    statutes.admissionWaitMaxMs,
+    admissionWaitMs,
+  );
   statutes.firstStartedAt = Math.min(statutes.firstStartedAt, startedAt);
   statutes.lastSettledAt = Math.max(statutes.lastSettledAt, settledAt);
   if (ms > statutes.slowestMs) {
@@ -1571,6 +1581,7 @@ const statuteAttributes = (
         statuteJurisdictions: statutes.jurisdictions,
         slowestStatuteCountry: statutes.slowestCountry,
         slowestStatuteMs: Math.round(statutes.slowestMs),
+        statuteAdmissionWaitMaxMs: Math.round(statutes.admissionWaitMaxMs),
       };
 
 const reportCaseLawSearchCall = ({

@@ -599,6 +599,7 @@ describe("the completed-search record", () => {
                         country: "CZE",
                         startedAt: statuteStartedAt,
                         settledAt: clock.nowMs,
+                        admissionWaitMs: 0,
                       });
                     },
                   }),
@@ -1074,15 +1075,19 @@ describe("the search-call record", () => {
             });
             // Both statute jurisdictions ran beside the countries, from the
             // call's start, and settled inside its case-law span.
+            // The faster one waited longer for engine slots: the record keeps
+            // the longest wait, whichever jurisdiction was slowest.
             recordSearchCallStatute({
               country: "CZE",
               startedAt: 1000,
               settledAt: 1030.4,
+              admissionWaitMs: 4,
             });
             recordSearchCallStatute({
               country: "SVK",
               startedAt: 1000,
               settledAt: 1012,
+              admissionWaitMs: 9.4,
             });
             return "answer";
           },
@@ -1159,6 +1164,7 @@ describe("the search-call record", () => {
         statuteJurisdictions: 2,
         slowestStatuteCountry: "CZE",
         slowestStatuteMs: 30,
+        statuteAdmissionWaitMaxMs: 9,
         beforePhrasingsMs: 0,
         phrasingSpanMs: 85,
         statuteTailMs: 0,
@@ -1244,6 +1250,7 @@ describe("the search-call record", () => {
           country: "CZE",
           startedAt: 1000,
           settledAt: 1040,
+          admissionWaitMs: 0,
         });
         clock.nowMs += 5;
         return "answer";
@@ -1266,6 +1273,7 @@ describe("the search-call record", () => {
           country: "CZE",
           startedAt: 1003,
           settledAt: 1020,
+          admissionWaitMs: 0,
         });
         clock.nowMs += 2;
         return "answer";
@@ -1371,7 +1379,12 @@ describe("the search-call record", () => {
   });
 
   test("a statute timed outside any call is dropped", async () => {
-    recordSearchCallStatute({ country: "CZE", startedAt: 0, settledAt: 5 });
+    recordSearchCallStatute({
+      country: "CZE",
+      startedAt: 0,
+      settledAt: 5,
+      admissionWaitMs: 0,
+    });
     await recordCaseLawSearchCall({
       surface: SEARCH_CALL_SURFACE.mcp,
       profile,
