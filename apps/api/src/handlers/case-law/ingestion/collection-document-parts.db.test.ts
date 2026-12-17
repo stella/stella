@@ -32,7 +32,7 @@ import { observeDecision } from "@/api/handlers/case-law/ingestion/pipeline/deci
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   type AttachToHeldDecisionOptions,
-  previewHostIdentifierChangeTx,
+  previewHostIdentifierChange,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -658,15 +658,12 @@ const previewThenWrite = async (
     input: plainTextIngestionResult(item),
     heldDecisionAttachment: f.declaration,
   }).unwrap();
-  const preview = await f.scopedDb(
-    async (tx) =>
-      await previewHostIdentifierChangeTx(tx, {
-        declaration: f.declaration,
-        observed: observation.observed,
-        sourceId: f.collection.id,
-        hostId,
-      }),
-  );
+  const preview = await previewHostIdentifierChange(f.scopedDb, {
+    declaration: f.declaration,
+    observed: observation.observed,
+    sourceId: f.collection.id,
+    hostId,
+  });
   const written = await f.ingestOutcome(item);
   const added = (await hostKeys()).filter((key) => !before.includes(key));
   return { preview, written, added };

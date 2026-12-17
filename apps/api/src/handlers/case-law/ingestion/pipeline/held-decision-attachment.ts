@@ -1,6 +1,6 @@
 // parser-output-unchanged: the held-decision identifier bound reads the stored cap; parsed output is unchanged.
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { docketFamilyKeysToRead } from "@stll/api-contract/decision-docket-reference";
@@ -68,6 +68,7 @@ import {
   lockCaseLawDecisionRows,
   shareCaseLawSourcePolicy,
 } from "@/api/lib/db/aggregate-lock";
+import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -287,11 +288,11 @@ type HostMatchOptions = Pick<
  * decision carries it as an identifier, otherwise by court, docket and
  * decision date. A redacted host still matches: the takedown covers the
  * record too, which is the caller's to settle. Without the graph held, a
- * concurrent writer may insert a row this read misses, so it answers only a
- * caller that writes nothing from it (a preview or a report); a writer
- * calls `matchHostDecisionsTx`.
+ * concurrent writer may insert a row this read misses, so only
+ * `matchHostDecisionsTx` (graph exclusive) and `readHostMatch` (read-only)
+ * reach it.
  */
-export const readHostMatchTx = async (
+const hostMatchTx = async (
   tx: Transaction,
   {
     declaration,
@@ -436,7 +437,35 @@ export const readHostMatchTx = async (
 export const matchHostDecisionsTx = async (
   tx: ExclusiveGraphTransaction,
   options: HostMatchOptions,
-): Promise<HostMatch> => await readHostMatchTx(tx, options);
+): Promise<HostMatch> => await hostMatchTx(tx, options);
+
+/**
+ * Runs `read` in a transaction it makes `READ ONLY` first, so nothing can be
+ * written from an answer read without the attach write's locks: a write in
+ * it, or in a caller's transaction a runner hands over, fails with SQLSTATE
+ * 25006.
+ */
+const readOnlyTransaction = async <T>(
+  transact: TransactionRunner<Transaction>,
+  read: (tx: Transaction) => Promise<T>,
+): Promise<T> =>
+  await transact(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION READ ONLY`);
+    return await read(tx);
+  });
+
+/**
+ * The held decisions the record names, for a caller that writes nothing
+ * from them (a preview or a report), in a read-only transaction of its own.
+ */
+export const readHostMatch = async (
+  transact: TransactionRunner<Transaction>,
+  options: HostMatchOptions,
+): Promise<HostMatch> =>
+  await readOnlyTransaction(
+    transact,
+    async (tx) => await hostMatchTx(tx, options),
+  );
 
 /** The host a stored attachment names, through any alias it was retired into. */
 const readHostTx = async (
@@ -735,12 +764,13 @@ const hostIdentifierChangeTx = async (
 };
 
 /**
- * Read-only: what attaching the record to `hostId` would declare there, by
- * the write's own rule. Nothing is locked, so a concurrent write may change
- * the answer; the write decides again under its locks.
+ * What attaching the record to `hostId` would declare there, by the write's
+ * own rule, in a read-only transaction of its own. Nothing is locked, so a
+ * concurrent write may change the answer; the write decides again under its
+ * locks.
  */
-export const previewHostIdentifierChangeTx = async (
-  tx: Transaction,
+export const previewHostIdentifierChange = async (
+  transact: TransactionRunner<Transaction>,
   {
     declaration,
     observed,
@@ -753,12 +783,16 @@ export const previewHostIdentifierChangeTx = async (
     hostId: SafeId<"caseLawDecision">;
   },
 ): Promise<HostIdentifierChange> =>
-  await hostIdentifierChangeTx(tx, {
-    sourceId,
-    hostId,
-    declared: declaredIdentifiersOf(declaration, observed),
-    read: "plan",
-  });
+  await readOnlyTransaction(
+    transact,
+    async (tx) =>
+      await hostIdentifierChangeTx(tx, {
+        sourceId,
+        hostId,
+        declared: declaredIdentifiersOf(declaration, observed),
+        read: "plan",
+      }),
+  );
 
 type PlanAttachmentOptions = AttachToHeldDecisionOptions & {
   sourceDocumentId: string;
