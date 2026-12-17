@@ -26,6 +26,7 @@ import {
   MCP_ALIAS_ARRAY_ITEMS,
   MCP_DEPRECATED_ALIASES,
   MCP_DEPRECATED_SINGLE_READS,
+  MCP_RETIRED_KEYS,
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
@@ -179,6 +180,10 @@ const deprecatedPaths = (side: McpDeprecatedAlias["side"]): Set<string> =>
       side === "input"
         ? [`${row.tool}.${row.old}`]
         : row.legacy.map(({ key }) => `${row.tool}.${key}`),
+    ),
+    // A key removed with nothing in its place, still declared for one release.
+    ...MCP_RETIRED_KEYS.filter((row) => row.side === side).map(
+      ({ tool, key }) => `${tool}.${key}`,
     ),
   ]);
 
@@ -445,6 +450,23 @@ describe("MCP deprecated aliases", () => {
       ok: true,
       value: untouched,
     });
+  });
+
+  test("a retired key is listed as the earlier release listed it, and an input under it is dropped", () => {
+    for (const row of MCP_RETIRED_KEYS) {
+      const tool = wireTools.find(({ name }) => name === row.tool);
+      const schema =
+        row.side === "input" ? tool?.inputSchema : tool?.outputSchema;
+      const listed = new Map(Object.entries(schema?.properties ?? {}));
+      expect(listed.get(row.key), `${row.tool} ${row.key}`).toEqual(row.schema);
+      expect(schema?.required ?? []).not.toContain(row.key);
+    }
+    expect(
+      resolveDeprecatedInputAliases("search_legislation", {
+        query: "nájem",
+        continuation_token: "0".repeat(32),
+      }),
+    ).toEqual({ ok: true, value: { query: "nájem" } });
   });
 
   test("an input with two names is listed under both and required under neither", () => {

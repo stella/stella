@@ -1661,6 +1661,11 @@ describe("OpenAI-compatible MCP tools", () => {
           // rejecting it is what makes the factory read it as absent.
           minLength: 1,
         },
+        // Retired, still listed for one stable release (MCP_RETIRED_KEYS).
+        continuation_token: {
+          type: "string",
+          description: "Ignored; the search answers in this call.",
+        },
         court: withKind(
           {
             type: "string",
@@ -4689,23 +4694,32 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(5);
     });
 
-    test("a continuation_token is refused with what to send instead", async () => {
-      const result = await handleMcpToolCall({
+    test("a call repeated with an earlier continuation_token answers as a fresh call", async () => {
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body: { query } }: { body: { query: string } }) =>
+          await Promise.resolve(answered(query)),
+      );
+      const context = createContext();
+      const fresh = await handleMcpToolCall({
+        args: { country: "CZE", queries: ["contract"] },
+        context,
+        toolName: "search_case_law",
+      });
+      const repeated = await handleMcpToolCall({
         args: {
           country: "CZE",
           queries: ["contract"],
           continuation_token: "0".repeat(32),
         },
-        context: createContext(),
+        context,
         toolName: uncheckedMcpToolName(
           "search_case_law",
-          "sends continuation_token, which the schema no longer declares",
+          "sends continuation_token, which the listing keeps for one stable release and the handler never reads",
         ),
       });
-      const error = validationEnvelope(result);
-      expect(error["code"]).toBe("validation_error");
-      expect(error["hint"]).toContain("Remove 'continuation_token'");
-      expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
+      expect(repeated.isError).not.toBe(true);
+      expect(parseToolPayload(repeated)).toEqual(parseToolPayload(fresh));
+      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(2);
     });
 
     describe("the OpenAI-compatible search", () => {
@@ -6103,6 +6117,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "as_of",
       "limit",
       "cursor",
+      "continuation_token",
     ]);
     // The admitted set is rendered from the contract, so a new jurisdiction
     // reaches the advertised schema without an edit here.
