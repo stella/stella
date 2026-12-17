@@ -9,7 +9,7 @@ import {
   resolveCourtCodeAlias,
 } from "@stll/infosoud";
 
-import { resolveInfoSoudCourtCode } from "./court-name";
+import { resolveInfoSoudCourtCode } from "./client";
 
 /** The courts InfoSoud lists, under the labels it gives them. */
 const COURTS = buildCourtMapFromEntries(
