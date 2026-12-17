@@ -934,6 +934,7 @@
     "signInToChat": "Jelentkezzen be, hogy erről a dokumentumról csevegjen",
     "signInToChatAbout": "Jelentkezzen be a csevegéshez:",
     "skills": {
+      "provisionChanged": "Megváltozott a készség által hivatkozott rendelkezés (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Saját készségek",
         "team": "A csapat készségei"

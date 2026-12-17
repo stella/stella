@@ -934,6 +934,7 @@
     "signInToChat": "Melden Sie sich an, um über dieses Dokument zu chatten",
     "signInToChatAbout": "Anmelden und chatten über",
     "skills": {
+      "provisionChanged": "Eine im Skill zitierte Vorschrift hat sich geändert (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Ihre Skills",
         "team": "Team-Skills"

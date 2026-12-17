@@ -934,6 +934,7 @@
     "signInToChat": "Přihlaste se a chatujte o tomto dokumentu",
     "signInToChatAbout": "Přihlaste se a chatujte o",
     "skills": {
+      "provisionChanged": "Ustanovení, na které se skill odkazuje, se změnilo (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vaše dovednosti",
         "team": "Týmové dovednosti"

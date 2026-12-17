@@ -365,6 +365,7 @@ const startOwner = async ({
     },
     visualOrigin: createVisualResourceOrigin({ persistedParts: [] }),
     passageStamper: knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
+    usedSkillIds: new Set([toSafeId<"agentSkill">(Bun.randomUUIDv7())]),
     answerQuoteChecker: NO_ANSWER_QUOTE_CHECKER,
     resolveAssistantTextRefs: undefined,
     resolveAssistantToolInputRefs: undefined,
@@ -611,6 +612,9 @@ if (!databaseUrl || !runPostgresTests) {
           releasedTurn.assistantMessageId ??
           panic("Expected the answer so far");
         released.answerId = checkpointId;
+        expect(
+          (await readAnswer(checkpointId)).metadata?.pendingLawSkillIds,
+        ).toHaveLength(1);
         expect(
           sayings((await readAnswer(checkpointId)).parts).flat(),
         ).toContain("Running the tests. ");
