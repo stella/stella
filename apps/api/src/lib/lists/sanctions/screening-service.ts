@@ -371,9 +371,9 @@ type SanctionsListMatchFailure =
       stage: "public-warmup";
       reason: null;
     }
-  // The index cache reports its own load failure once, with its cause, and
-  // remembers it: every screening that waits on that load or meets it in the
-  // memo window answers without a report of its own.
+  // The index cache reports its own load failure, with its cause, and
+  // remembers it: the screening whose load failed and every screening that
+  // meets it in the memo window answer without a report of their own.
   | {
       code: "load-failed";
       stage: "index-cache";

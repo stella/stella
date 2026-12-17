@@ -565,6 +565,56 @@ describe("sanctions screening service", () => {
     DB_TEST_TIMEOUT_MS,
   );
 
+  // timeout: concurrent screenings build every list's index twice against PGlite.
+  test(
+    "concurrent first screenings each build under their own read, and neither waits on the other",
+    async () => {
+      const firstBuild = Promise.withResolvers<undefined>();
+      const firstBuildReached = Promise.withResolvers<undefined>();
+      let chBuilds = 0;
+      const indexCache = createSanctionsIndexCache({
+        build: async (lists) => {
+          if (lists.at(0)?.version.source === "ch") {
+            chBuilds += 1;
+            if (chBuilds === 1) {
+              firstBuildReached.resolve(undefined);
+              await firstBuild.promise;
+            }
+          }
+          return buildScreeningIndex(lists);
+        },
+      });
+      const run = async () =>
+        (
+          await screenSanctionsSubject({
+            db: requestDb,
+            subject: {
+              type: "organization",
+              name: "Blue Meadow Bakery",
+              identifiers: [],
+            },
+            practiceJurisdictions: ["CH"],
+            now: FRESH_NOW,
+            indexCache,
+          })
+        ).unwrap();
+
+      const held = run();
+      await firstBuildReached.promise;
+      // The second screening answers while the first one's build is held.
+      const second = await run();
+      expect(listOf(second.lists, "ch").status).toBe("clear");
+      expect(chBuilds).toBe(2);
+
+      firstBuild.resolve(undefined);
+      expect(listOf((await held).lists, "ch").status).toBe("clear");
+      // Once built, the index answers every later screening.
+      await run();
+      expect(chBuilds).toBe(2);
+    },
+    DB_TEST_TIMEOUT_MS,
+  );
+
   test(
     "keeps the other lists answering when one list's index cannot be built, and retries it after a pause",
     async () => {
@@ -610,9 +660,7 @@ describe("sanctions screening service", () => {
           })
         ).unwrap();
 
-      // Two screenings wait on the same failing load.
-      const [first, concurrent] = await Promise.all([run(), run()]);
-      expect(listOf(concurrent.lists, "ch").reason).toBe("load-failed");
+      const first = await run();
       expect(first.status).toBe("unavailable");
       expect(listOf(first.lists, "ch")).toMatchObject({
         status: "unavailable",
@@ -633,8 +681,8 @@ describe("sanctions screening service", () => {
       expect(listOf(second.lists, "ch").reason).toBe("load-failed");
       expect(builds.get("ch")).toBe(1);
       expect(reported).toHaveLength(1);
-      // One failed load is one report, the cache's: neither the screening
-      // waiting on it nor one inside the pause reports it again.
+      // One failed load is one report, the cache's: a screening inside the
+      // pause does not report it again.
       expect(screeningReports).toEqual([]);
 
       // After it, the next screening tries again.

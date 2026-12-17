@@ -193,8 +193,8 @@ type CacheProps = {
 
 export type SanctionsIndexCache = {
   /**
-   * The index of one source's active edition, built once per edition. Never
-   * rejects: a load that fails for any reason is a `load-failed` error.
+   * The index of one source's active edition, kept once built. Never rejects:
+   * a load that fails for any reason is a `load-failed` error.
    */
   get: (props: CacheProps) => Promise<IndexResult>;
   /**
@@ -246,9 +246,15 @@ const buildGivingWay: BuildSanctionsIndex = async (lists) =>
  * from. Editions are immutable, so an index stays valid until the source
  * activates another edition; the next screening then replaces it.
  *
- * A failed load is reported, dropped from the cache and remembered for
- * `failureMemoMs`: screenings in that window answer `load-failed` without
- * re-reading the edition, and the first one after it tries again.
+ * Only built indexes are kept. A screening that finds none builds one under
+ * its own read and deadline, never waiting on another caller's build, so
+ * concurrent first screenings of an edition each build it; the newest edition
+ * asked for keeps its index. `refresh` builds a new edition before screenings
+ * meet it, so that cost falls on a process's first screenings only.
+ *
+ * A failed load is reported and remembered for `failureMemoMs`: screenings in
+ * that window answer `load-failed` without re-reading the edition, and the
+ * first one after it tries again.
  */
 export const createSanctionsIndexCache = ({
   build = buildGivingWay,
@@ -258,11 +264,13 @@ export const createSanctionsIndexCache = ({
 }: CreateSanctionsIndexCacheOptions = {}): SanctionsIndexCache => {
   const bySource = new Map<
     SanctionsSource,
-    {
-      editionId: SanctionsActiveEdition["id"];
-      load: symbol;
-      index: Promise<IndexResult>;
-    }
+    { editionId: SanctionsActiveEdition["id"]; index: ScreeningIndex }
+  >();
+  // The edition each source's latest load asked for: an older edition's load
+  // that settles after it does not replace the newer index.
+  const requestedEdition = new Map<
+    SanctionsSource,
+    SanctionsActiveEdition["id"]
   >();
   const failedAt = new Map<
     SanctionsSource,
@@ -274,27 +282,20 @@ export const createSanctionsIndexCache = ({
     source,
     edition,
   }: CacheProps): Promise<IndexResult> => {
-    const load = Symbol(source);
-    const settle = async (): Promise<IndexResult> => {
-      const loaded = await loadIndex({ db, source, edition, build });
-      if (loaded.isOk()) {
-        if (failedAt.get(source)?.editionId === edition.id) {
-          failedAt.delete(source);
-        }
-        return Result.ok(loaded.value);
-      }
-      // Only this load's own entry is dropped; a newer edition's load that
-      // replaced it in the meantime stays.
-      if (bySource.get(source)?.load === load) {
-        bySource.delete(source);
-      }
+    requestedEdition.set(source, edition.id);
+    const loaded = await loadIndex({ db, source, edition, build });
+    if (loaded.isErr()) {
       failedAt.set(source, { editionId: edition.id, at: nowMs() });
       reportFailure(loaded.error, { source, editionId: edition.id });
       return Result.err({ code: "load-failed" });
-    };
-    const index = settle();
-    bySource.set(source, { editionId: edition.id, load, index });
-    return await index;
+    }
+    if (failedAt.get(source)?.editionId === edition.id) {
+      failedAt.delete(source);
+    }
+    if (requestedEdition.get(source) === edition.id) {
+      bySource.set(source, { editionId: edition.id, index: loaded.value });
+    }
+    return Result.ok(loaded.value);
   };
 
   return {
@@ -302,7 +303,7 @@ export const createSanctionsIndexCache = ({
       const { source, edition } = props;
       const cached = bySource.get(source);
       if (cached !== undefined && cached.editionId === edition.id) {
-        return await cached.index;
+        return Result.ok(cached.index);
       }
       const failure = failedAt.get(source);
       if (
@@ -319,12 +320,9 @@ export const createSanctionsIndexCache = ({
       if (cached === undefined || cached.editionId === props.edition.id) {
         return;
       }
-      const rebuilt = await start(props);
-      if (rebuilt.isErr()) {
-        // A failed rebuild is reported and remembered like any other; the
-        // next screening answers from the memo or tries again.
-        return;
-      }
+      // A failed rebuild is reported and remembered like any other; the next
+      // screening answers from the memo or tries again.
+      await start(props);
     },
   };
 };
