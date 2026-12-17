@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -12,6 +12,7 @@ import type { GuideAnchorProps } from "@/features/guides/guide-anchor";
 const SUPPORT_EMAIL = "hello@stll.app";
 
 type EmptyScreenProps = GuideAnchorProps & {
+  secondaryAction?: ReactNode;
   label: string;
   description: string;
   icon: LucideIcon;
@@ -21,6 +22,7 @@ type EmptyScreenProps = GuideAnchorProps & {
 
 /** The first-use instruction is itself the action. */
 export const EmptyScreen = ({
+  secondaryAction,
   label,
   description,
   icon: Icon,
@@ -31,7 +33,7 @@ export const EmptyScreen = ({
   const t = useTranslations("common.emptyScreen");
   const help = t("needHelp");
   return (
-    <section className="flex min-w-0 items-center justify-center gap-1 px-2 py-12">
+    <section className="flex min-w-0 flex-wrap items-center justify-center gap-1 px-2 py-12">
       <h2 className="min-w-0">
         <Button
           data-guide-anchor={guideAnchorId}
@@ -44,6 +46,7 @@ export const EmptyScreen = ({
           {label}
         </Button>
       </h2>
+      {secondaryAction}
       <Popover>
         <PopoverTrigger
           render={
