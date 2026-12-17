@@ -476,7 +476,7 @@ if (!databaseUrl || !runPostgres) {
       const results = await withInterleaving({
         clock,
         databaseUrl,
-        timeoutMs: 500, // window under test: each step uses most of it
+        timeoutMs: 500, // timeout under test: each step uses most of it
         a: { steps: [slow("first"), slow("second")] },
         b: { steps: [slow("first"), slow("second")] },
         schedules: [
@@ -513,7 +513,7 @@ if (!databaseUrl || !runPostgres) {
           withInterleaving({
             clock,
             databaseUrl,
-            timeoutMs: 500, // window under test
+            timeoutMs: 500, // timeout under test
             a: {
               // Commits, then answers only once the schedule is aborted.
               transaction: async (run) => {

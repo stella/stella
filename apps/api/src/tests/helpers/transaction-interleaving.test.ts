@@ -9,6 +9,8 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock, deferred } from "@stll/test-kit";
 
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
 import {
   createProgressWatchdog,
   enumerateInterleavings,
@@ -71,6 +73,8 @@ test(
           expect(clock.pendingSleepers()).toBe(0);
         },
       ),
+      // Test clock only; the file names a database URL for its refusals.
+      { numRuns: 100 },
     );
   },
   propertyTestDefaultTimeout(),
@@ -121,7 +125,7 @@ test("a schedule that ends early stops its watch before it waits for the other p
       clock,
       // Neither participant runs a statement, so nothing connects.
       databaseUrl: "postgres://invalid.test/unused",
-      timeoutMs: WINDOW_MS,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       a: {
         steps: [],
         transaction: async () => await Promise.reject(refusal),
