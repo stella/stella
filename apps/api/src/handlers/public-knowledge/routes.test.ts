@@ -292,6 +292,50 @@ describe("public knowledge routes", () => {
     });
   });
 
+  test("a preview request never waits on another request's render", async () => {
+    await withFeature(true, async () => {
+      const pack = FIXTURE_TEMPLATE_PACKS.at(0);
+      const template = pack?.templates.at(0);
+      if (!pack || !template) {
+        throw new Error("Fixture template missing");
+      }
+      const catalogue = createFixtureTemplatePackCatalogue([
+        { ...pack, publicDisplay: true },
+      ]);
+      const held = Promise.withResolvers<undefined>();
+      let renders = 0;
+      await using route = serve(
+        createPublicKnowledgeRoute(() => catalogue, {
+          renderPreview: async () => {
+            renders += 1;
+            if (renders === 1) {
+              await held.promise;
+            }
+            return {
+              paragraphs: [],
+              charCount: 0,
+              structureErrors: [],
+              clauseSlots: [],
+            };
+          },
+        }),
+      );
+      const path = `/public/knowledge/template-packs/${pack.id}/templates/${template.slug}/preview`;
+      const requests = [
+        route.fetch(new Request(`http://localhost${path}`)),
+        route.fetch(new Request(`http://localhost${path}`)),
+      ];
+
+      // One request is answered by its own render while the other's is held.
+      expect((await Promise.race(requests)).status).toBe(200);
+      expect(renders).toBe(2);
+      held.resolve(undefined);
+      for (const response of await Promise.all(requests)) {
+        expect(response.status).toBe(200);
+      }
+    });
+  });
+
   test("a rejecting scan of bundled bytes is a server fault", async () => {
     await withFeature(true, async () => {
       const pack = FIXTURE_TEMPLATE_PACKS.at(0);

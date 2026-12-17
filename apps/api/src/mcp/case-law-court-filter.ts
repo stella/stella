@@ -9,7 +9,7 @@ import {
   readCourtCitation,
   storedCourtIdentity,
 } from "@stll/api-contract/court-citation-aliases";
-import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
+import { createTtlCache } from "@stll/concurrency/ttl-cache";
 import { Temporal } from "@stll/time";
 
 import {
@@ -498,7 +498,7 @@ const COURT_FILTER_VOCABULARY_SINK = failureSink({
 });
 
 /** One entry per country; a failed read is dropped, never served. */
-const courtNamesCache = createTtlFlightCache<readonly string[]>({
+const courtNamesCache = createTtlCache<readonly string[]>({
   ttlMs: COURT_NAMES_CACHE_TTL_MS,
   maxEntries: 64,
   now: () => Temporal.Now.instant().epochMilliseconds,

@@ -48,7 +48,9 @@ import {
   corpusFreeTextClause,
   type CorpusTermExpander,
 } from "@/api/lib/legal-search/corpus-query";
+import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import type { QueryExpansionMode } from "@/api/lib/legal-search/query-expansion-mode";
+import { requestBoundedTimeoutMs } from "@/api/lib/load/request-latency-budget";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
 import { logger } from "@/api/lib/observability/logger";
 import { readCorpusS3BytesBounded } from "@/api/lib/s3";
@@ -139,10 +141,10 @@ const MIN_FORM_COMMON_PREFIX = 3;
 const DICTIONARY_RESOLVE_TIMEOUT_MS = 30_000;
 
 /**
- * How long an unavailable dictionary stays unavailable before another request
- * retries the read. Long enough that an outage cannot turn every search into
- * an object-store round trip, short enough that a first publish or a
- * recovered store starts serving without a restart.
+ * How long the process waits before its background read retries a dictionary
+ * that resolved with nothing to serve. Long enough that an outage cannot turn
+ * every shadow search into an object-store round trip, short enough that a
+ * first publish or a recovered store starts serving without a restart.
  */
 const DICTIONARY_UNAVAILABLE_TTL_MS = 60_000;
 
@@ -210,8 +212,8 @@ type DictionaryPayload =
 const readDictionaryPayload = async (
   language: MorphologyLanguage,
   residentHash: string | undefined,
+  deadline: AbortSignal,
 ): Promise<DictionaryPayload> => {
-  const deadline = AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS);
   const pointer = await readCorpusS3BytesBounded({
     key: morphologyDictionaryPointerKey(language),
     maxBytes: POINTER_MAX_BYTES,
@@ -247,11 +249,12 @@ const readDictionaryPayload = async (
 
 const loadDictionary = async (
   language: MorphologyLanguage,
+  deadline: AbortSignal,
 ): Promise<DictionaryLoad> => {
   const resident = lastLoaded.get(language);
   const read = await Result.tryPromise({
     try: async () =>
-      await readDictionaryPayload(language, resident?.contentHash),
+      await readDictionaryPayload(language, resident?.contentHash, deadline),
     catch: (cause) => cause,
   });
 
@@ -313,22 +316,12 @@ const loadDictionary = async (
   return { contentHash: read.value.contentHash, entries, status: "loaded" };
 };
 
-type CacheEntry = {
-  expiresAt: number;
-  load: Promise<DictionaryLoad>;
-};
-
-const cache = new Map<MorphologyLanguage, CacheEntry>();
 /** The last payload that parsed, per language; a failed refresh falls back here. */
 const lastLoaded = new Map<MorphologyLanguage, LoadedDictionary>();
-/**
- * Languages whose read is currently in flight. Distinct from the cache entry's
- * expiry, which is set to the future the moment a refresh starts: without this,
- * every request arriving during a refresh window sees a live entry and awaits
- * the pending read, so only the caller that happened to start the refresh got
- * the stale-serving fast path.
- */
-const inFlight = new Set<MorphologyLanguage>();
+/** When the process next reads a language's pointer in the background. */
+const recheckAt = new Map<MorphologyLanguage, number>();
+/** Languages the process is reading in the background now; no request awaits it. */
+const rechecking = new Set<MorphologyLanguage>();
 /**
  * Languages whose most recent load resolved with nothing to serve. Tracked
  * rather than inferred from `lastLoaded` being empty: those two states look
@@ -338,97 +331,96 @@ const inFlight = new Set<MorphologyLanguage>();
  */
 const resolvedUnavailable = new Set<MorphologyLanguage>();
 
-/**
- * The per-language lazy singleton. Concurrent uses share one read, a loaded
- * dictionary is rechecked against the pointer on a slow cycle, and an
- * unavailable one is retried on a fast one, so neither a rebuild, a rollback,
- * an outage, nor a recovery needs a deploy.
- *
- * A refresh that fails keeps serving the payload that last parsed: losing
- * expansion because object storage blipped would be a recall regression the
- * reader sees, where serving a slightly stale dictionary is not.
- */
-// `async` only to satisfy the promise-returning convention; the body has no
-// await, so the cache entry below is installed synchronously by the caller's
-// own turn — which is what makes concurrent callers share this one read.
-const beginRefresh = async (
-  language: MorphologyLanguage,
-): Promise<DictionaryLoad> => {
-  inFlight.add(language);
-  const load = (async (): Promise<DictionaryLoad> => {
-    try {
-      const result = await loadDictionary(language);
-      if (result.status === "loaded") {
-        lastLoaded.set(language, {
-          contentHash: result.contentHash,
-          entries: result.entries,
-        });
-        resolvedUnavailable.delete(language);
-        return result;
-      }
-      resolvedUnavailable.add(language);
-      const previous = lastLoaded.get(language);
-      if (previous !== undefined) {
-        return { ...previous, status: "loaded" };
-      }
-      // Nothing to serve at all: retry on the fast cycle rather than the slow
-      // one. Re-read the entry rather than closing over the promise being built.
-      const entry = cache.get(language);
-      if (entry !== undefined) {
-        cache.set(language, {
-          load: entry.load,
-          expiresAt:
-            Temporal.Now.instant().epochMilliseconds +
-            DICTIONARY_UNAVAILABLE_TTL_MS,
-        });
-      }
-      return result;
-    } finally {
-      // `finally`, not a trailing statement: a leaked marker would pin the
-      // language to its stale payload for the life of the process.
-      inFlight.delete(language);
-    }
-  })();
+const nowMs = (): number => Temporal.Now.instant().epochMilliseconds;
 
-  // Set before anyone awaits, so concurrent callers share this one read.
-  cache.set(language, {
-    load,
-    expiresAt:
-      Temporal.Now.instant().epochMilliseconds + DICTIONARY_REFRESH_TTL_MS,
-  });
+/**
+ * Keep what a load settled on. A loaded payload replaces the resident one; a
+ * load that found nothing keeps serving the payload that last parsed, since
+ * losing expansion because object storage blipped would be a recall
+ * regression the reader sees, where a slightly stale dictionary is not.
+ */
+const settleDictionaryLoad = (
+  language: MorphologyLanguage,
+  load: DictionaryLoad,
+): DictionaryLoad => {
+  if (load.status === "loaded") {
+    lastLoaded.set(language, {
+      contentHash: load.contentHash,
+      entries: load.entries,
+    });
+    resolvedUnavailable.delete(language);
+    recheckAt.set(language, nowMs() + DICTIONARY_REFRESH_TTL_MS);
+    return load;
+  }
+  resolvedUnavailable.add(language);
+  const previous = lastLoaded.get(language);
+  if (previous !== undefined) {
+    recheckAt.set(language, nowMs() + DICTIONARY_REFRESH_TTL_MS);
+    return { ...previous, status: "loaded" };
+  }
+  recheckAt.set(language, nowMs() + DICTIONARY_UNAVAILABLE_TTL_MS);
   return load;
 };
 
+/**
+ * Read a language's pointer in the background when it is due: a loaded
+ * dictionary on the slow cycle, one with nothing to serve on the fast one, so
+ * neither a rebuild, a rollback, an outage nor a recovery needs a deploy. The
+ * read belongs to the process: it runs under its own bound, no request awaits
+ * it, and only its settled answer is kept.
+ */
+const recheckWhenDue = (language: MorphologyLanguage): void => {
+  if (rechecking.has(language) || (recheckAt.get(language) ?? 0) > nowMs()) {
+    return;
+  }
+  rechecking.add(language);
+  detached(async () => {
+    try {
+      settleDictionaryLoad(
+        language,
+        await loadDictionary(
+          language,
+          AbortSignal.timeout(DICTIONARY_RESOLVE_TIMEOUT_MS),
+        ),
+      );
+    } finally {
+      // `finally`, not a trailing statement: a leaked marker would pin the
+      // language to its stale payload for the life of the process.
+      rechecking.delete(language);
+    }
+  }, "legal-search.expansion-dictionary-refresh");
+};
+
+/**
+ * A cold load's deadline: the resolve bound, cut to what the caller's
+ * request has left and ended with its signal.
+ */
+const callerDictionaryDeadline = (): AbortSignal => {
+  const bound = AbortSignal.timeout(
+    requestBoundedTimeoutMs(DICTIONARY_RESOLVE_TIMEOUT_MS),
+  );
+  const request = getPublicReadSignal();
+  return request === undefined ? bound : AbortSignal.any([bound, request]);
+};
+
+/**
+ * A language's dictionary for one caller. A resident payload answers at once
+ * and is rechecked behind the request. With nothing resident the caller
+ * loads it itself under its own deadline: it never waits on another caller's
+ * read, and a load that fails is not kept, so the next caller reads again.
+ */
 const dictionaryFor = async (
   language: MorphologyLanguage,
 ): Promise<DictionaryLoad> => {
-  const previous = lastLoaded.get(language);
-
-  // A read in flight must not block a request that can already be answered.
-  // This is checked before the cache entry, because a refresh installs its
-  // entry with a future expiry the instant it starts.
-  if (previous !== undefined && inFlight.has(language)) {
-    return { ...previous, status: "loaded" };
+  const resident = lastLoaded.get(language);
+  if (resident !== undefined) {
+    recheckWhenDue(language);
+    return { ...resident, status: "loaded" };
   }
-
-  const cached = cache.get(language);
-  if (cached && cached.expiresAt > Temporal.Now.instant().epochMilliseconds) {
-    return await cached.load;
-  }
-
-  const refresh = beginRefresh(language);
-  if (previous === undefined) {
-    // Cold: there is nothing to answer with, so this caller waits for the read.
-    return await refresh;
-  }
-
-  // Warm: answer from the payload already in memory and let the refresh finish
-  // behind the request. Awaiting here would make every search that arrives
-  // during a refresh window inherit the read's latency — up to the full resolve
-  // deadline when object storage is slow — which is exactly the stall the
-  // fallback exists to prevent.
-  detached(async () => refresh, "legal-search.expansion-dictionary-refresh");
-  return { ...previous, status: "loaded" };
+  return settleDictionaryLoad(
+    language,
+    await loadDictionary(language, callerDictionaryDeadline()),
+  );
 };
 
 /** The languages a deployment can expand, for the shadow-mode invariant. */
@@ -542,8 +534,8 @@ type ResolvedExpander = {
  * nothing to serve until the read finishes. `shadow` must not: it executes the
  * unexpanded query whatever happens, so waiting on object storage would add
  * that latency to a search purely to observe it — and on a cold replica with a
- * slow store that is the full resolve deadline, paid by every request sharing
- * the load. An observational mode that can slow the request path is not one
+ * slow store that is the full resolve deadline, paid by every request that
+ * loads it. An observational mode that can slow the request path is not one
  * anybody can safely leave on.
  */
 type ExpanderAvailability = "await_cold_load" | "resident_only";
@@ -564,10 +556,7 @@ const corpusTermExpander = async (
   }
   if (availability === "resident_only" && !lastLoaded.has(language)) {
     // Warm it for the requests after this one, off the request path.
-    detached(
-      async () => dictionaryFor(language),
-      "legal-search.expansion-dictionary-warm",
-    );
+    recheckWhenDue(language);
     return null;
   }
   const dictionary = await dictionaryFor(language);

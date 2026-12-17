@@ -473,7 +473,7 @@ describe("public case-law route boundary", () => {
       source.indexOf("const publicLawReadGuards"),
     );
     const validation = source.slice(
-      source.indexOf("const startRoleValidation"),
+      source.indexOf("const validateRole"),
       source.indexOf("const ensureRoleValidated"),
     );
     const publicRead = source.slice(
@@ -536,8 +536,14 @@ describe("public case-law route boundary", () => {
     expect(publicRead.indexOf("configureReadTransaction(")).toBeLessThan(
       publicRead.indexOf("return await fn(tx)"),
     );
-    expect(validation).toContain(
-      'external.roleValidation = { status: "idle" }',
+    // Only a validation that succeeded is kept, and only once it settled:
+    // a failed one leaves the state unvalidated, so the next caller retries.
+    const validated = 'external.roleValidation = { status: "validated" }';
+    expect(validation.indexOf(validated)).toBeGreaterThan(
+      validation.indexOf('await withPublicReadIo("database"'),
+    );
+    expect(source).toContain(
+      'roleValidation: { status: "unvalidated" } | { status: "validated" };',
     );
   });
 

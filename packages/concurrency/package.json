@@ -14,6 +14,7 @@
     "./event-loop": "./src/event-loop.ts",
     "./backoff-delay": "./src/backoff-delay.ts",
     "./chunk": "./src/chunk.ts",
+    "./ttl-cache": "./src/ttl-cache.ts",
     "./ttl-flight-cache": "./src/ttl-flight-cache.ts",
     "./coalesced-drain": "./src/coalesced-drain.ts",
     "./hedged-attempts": "./src/hedged-attempts.ts"

@@ -274,10 +274,12 @@ export const assertPublicLawDatabaseRolePermissions = ({
 
 type ExternalPublicLawDatabase = {
   database: typeof rootDb;
-  roleValidation:
-    | { status: "idle" }
-    | { status: "pending"; promise: Promise<void> }
-    | { status: "validated" };
+  /**
+   * Only a validation that succeeded is kept. Until one has, every caller
+   * validates under its own deadline: none waits on another caller's check
+   * or inherits its failure.
+   */
+  roleValidation: { status: "unvalidated" } | { status: "validated" };
 };
 
 let externalPublicLawDatabase: ExternalPublicLawDatabase | null = null;
@@ -667,10 +669,10 @@ const publicLawReadGuards = (): readonly PublicLawReadGuard[] =>
     ? PUBLIC_LAW_READ_GUARDS
     : EXTERNAL_PUBLIC_LAW_READ_GUARDS;
 
-const startRoleValidation = async (
+const validateRole = async (
   external: ExternalPublicLawDatabase,
 ): Promise<void> => {
-  const validation = withPublicReadIo("database", async (io) => {
+  await withPublicReadIo("database", async (io) => {
     const resource = await openPublicReadDatabase(external.database, io.signal);
     try {
       await io.readTransaction(resource.database, async (tx) => {
@@ -686,32 +688,15 @@ const startRoleValidation = async (
       await resource.close();
     }
   });
-  const promise = Promise.allSettled([validation]).then(
-    async ([settlement]) => {
-      if (settlement.status === "fulfilled") {
-        external.roleValidation = { status: "validated" };
-        return undefined;
-      }
-      // Reset the cache so the next caller retries from `idle`, then hand
-      // back the rejected attempt itself. Every awaiter of the shared promise
-      // sees the original failure, unwrapped and unreclassified.
-      external.roleValidation = { status: "idle" };
-      return await validation;
-    },
-  );
-  external.roleValidation = { status: "pending", promise };
-  await promise;
+  external.roleValidation = { status: "validated" };
 };
 
 const ensureRoleValidated = async (
   external: ExternalPublicLawDatabase,
 ): Promise<void> => {
   switch (external.roleValidation.status) {
-    case "idle":
-      await startRoleValidation(external);
-      return;
-    case "pending":
-      await external.roleValidation.promise;
+    case "unvalidated":
+      await validateRole(external);
       return;
     case "validated":
       return;
@@ -751,7 +736,7 @@ const getPublicLawDatabase = async (): Promise<typeof rootDb> => {
     });
     externalPublicLawDatabase = {
       database,
-      roleValidation: { status: "idle" },
+      roleValidation: { status: "unvalidated" },
     };
   }
 
