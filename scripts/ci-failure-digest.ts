@@ -67,6 +67,7 @@ const FAILURE_KINDS = [
 export type FailureKind = (typeof FAILURE_KINDS)[number];
 
 export type FailureLine = {
+  readonly signal?: Signal;
   readonly message: string;
   readonly file?: string;
   readonly line?: number;
@@ -106,34 +107,44 @@ const SIGNALS = {
 } as const;
 type Signal = keyof typeof SIGNALS;
 
+const diagnosticSignal = (text: string): Signal | undefined => {
+  if (isInfraFailure(text)) {
+    return "infrastructure";
+  }
+  if (
+    BUN_TIMEOUT.test(text) ||
+    DEADLINE_EXIT.test(text) ||
+    text.includes(EVENT_LOOP_BLOCKED_MARKER)
+  ) {
+    return "deadline";
+  }
+  if (/^(?:(?:error|Error): expect\(received\)|AssertionError:)/u.test(text)) {
+    return "assertion";
+  }
+  if (/(?:\berror|:\d+) TS\d{4,5}:/u.test(text)) {
+    return "compiler";
+  }
+  return undefined;
+};
+
 const failureSignals = ({ kind, lines }: FailureRecord) => {
   const signals = new Set<Signal>();
   if (kind === "infra") {
     signals.add("infrastructure");
   }
-  for (const { message } of lines) {
-    const text = withoutErrorCommand(message).trim();
-    if (isInfraFailure(text)) {
-      signals.add("infrastructure");
-    }
-    if (/(?:\berror|:\d+) TS\d{4,5}:/u.test(text)) {
-      signals.add("compiler");
-    }
-    // Long test titles move the diagnostic in front of the name.
-    const diagnostic = text.replace(/^(?:\S+: )?\(fail\) /u, "");
-    for (const part of diagnostic.split(" -- ")) {
-      if (
-        BUN_TIMEOUT.test(part) ||
-        DEADLINE_EXIT.test(part) ||
-        part.includes(EVENT_LOOP_BLOCKED_MARKER)
-      ) {
-        signals.add("deadline");
-      }
-      if (
-        /^(?:(?:error|Error): expect\(received\)|AssertionError:)/u.test(part)
-      ) {
-        signals.add("assertion");
-      }
+  for (const { message, signal } of lines) {
+    const text = withoutErrorCommand(message)
+      .trim()
+      .replace(
+        /^(?:@[\w.-]+\/[\w.-]+|[\w.-]+): (?=\(fail\) |error: |TimeoutError:|AssertionError:|over budget: )/u,
+        "",
+      );
+    // A formatted test name can contain arbitrary diagnostic-looking text.
+    const evidence =
+      signal ??
+      (text.startsWith("(fail) ") ? undefined : diagnosticSignal(text));
+    if (evidence) {
+      signals.add(evidence);
     }
   }
   return [...signals];
@@ -574,6 +585,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
   const failures: PrintedFailure[] = [];
   // Turbo interleaves packages, so each scope keeps its own pending block.
   const pending = new Map<string, string[]>();
+  const precedingFailure = new Map<string, string[]>();
   const currentFile = new Map<string, string>();
   const runs = new Map<string, number>();
   // Scopes whose current run is printing Bun's closing failure list.
@@ -620,21 +632,22 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
     return true;
   };
   for (const [index, { text, scope }] of lines.entries()) {
-    if (readFileChange(scope, text)) {
+    // Bun prints the timeout immediately after the failure in the same scope.
+    const previous = precedingFailure.get(scope);
+    precedingFailure.delete(scope);
+    if (previous && BUN_TIMEOUT.test(text.trim())) {
+      previous.unshift(text.trim());
       continue;
     }
-    if (BUN_TIMEOUT.test(text.trim())) {
+    if (readFileChange(scope, text)) {
       continue;
     }
     const result = BUN_RESULT.exec(text);
     if (result) {
       if (result[1] === "fail") {
-        // Bun prints its timeout after the result, outside the pending block.
-        const next = lines.at(index + 1);
-        const timeout = next?.scope === scope ? next.text.trim() : "";
-        const block = BUN_TIMEOUT.test(timeout)
-          ? [timeout]
-          : cleanDetail(pending.get(scope) ?? []);
+        const block = cleanDetail(pending.get(scope) ?? []);
+        const detail = block.filter((item) => !isStackFrame(item));
+        precedingFailure.set(scope, detail);
         const frame = firstFrame(block);
         const source = currentFile.get(scope);
         const file = frame?.path ?? source;
@@ -644,7 +657,7 @@ export const testFailures = (rawLines: readonly string[]): TestFailure[] => {
           ...(source === undefined ? {} : { source }),
           ...(file === undefined ? {} : { file: shortPath(file) }),
           ...(frame === undefined ? {} : { line: Number(frame.line) }),
-          detail: block.filter((detail) => !isStackFrame(detail)),
+          detail,
         });
       }
       pending.set(scope, []);
@@ -922,9 +935,11 @@ const headline = (failure: TestFailure): string => {
 const testFailureLine = (failure: TestFailure): FailureLine => {
   const prefix = failure.scope === "" ? "" : `${failure.scope}: `;
   const reason = headline(failure);
+  const signal = diagnosticSignal(reason);
   const title = `${prefix}(fail) ${failure.name}${where(failure)}`;
   const message = `${title}${reason === "" ? "" : ` -- ${reason}`}`;
   return {
+    ...(signal && { signal }),
     message: truncate(
       message.length > MAX_LINE_WIDTH && reason !== ""
         ? `${prefix}(fail) ${reason} -- ${failure.name}${where(failure)}`
@@ -1005,7 +1020,7 @@ const ERROR_COMMAND = "##[error]";
 // Typed infrastructure annotations: detector crashes, installer stalls and
 // signals, and an E2E stack whose image pulls were rate limited.
 const INSTALL_INFRA_FAILURE =
-  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal)|e2e-stack-rate-limited)\b/u;
+  /^kind=infra\s+class=(?:scope-detector|install-(?:stall|signal)|registry-pull|e2e-stack-rate-limited)\b/u;
 const isInfraFailure = (message: string) =>
   INSTALL_INFRA_FAILURE.test(message) || REGISTRY_FAILURE.test(message);
 const GENERIC_PROCESS_EXIT =
@@ -1131,8 +1146,9 @@ const testDetail = (failure: TestFailure): string[] => {
   }
   // A headline ending in `:` already carries its continuation line.
   const skip = failure.detail.at(index)?.trimEnd().endsWith(":") ? 2 : 1;
-  return failure.detail
-    .slice(index + skip)
+  const timeout = failure.detail.at(0);
+  const extra = timeout && BUN_TIMEOUT.test(timeout) ? [timeout] : [];
+  return [...extra, ...failure.detail.slice(index + skip)]
     .filter(
       (text) =>
         !SOURCE_EXCERPT.test(text) &&
@@ -1265,7 +1281,20 @@ const causeLines = ({
   readonly logged: readonly LogLine[];
   readonly limit: number;
 }): FailureLine[] => {
-  const lines = logged.filter(({ text }) => !EXIT_MARKER.test(text));
+  const lines = logged
+    .filter(({ text }) => !EXIT_MARKER.test(text))
+    .map((line) => {
+      const message = withoutErrorCommand(line.text);
+      // Keep the registry classification even when a long manifest URL
+      // would push the response status beyond the digest width.
+      if (
+        REGISTRY_FAILURE.test(message) &&
+        !REGISTRY_FAILURE.test(truncate(message))
+      ) {
+        return { ...line, text: `kind=infra class=registry-pull ${message}` };
+      }
+      return line;
+    });
   const infraFailures = dedupe(
     lines.flatMap(({ text }) => {
       const message = withoutErrorCommand(text);
@@ -1994,15 +2023,20 @@ const testFailureTail = (
 
 const isString = (value: unknown): value is string => typeof value === "string";
 
+const isSignal = (value: unknown): value is Signal =>
+  typeof value === "string" && Object.hasOwn(SIGNALS, value);
+
 const parseLine = (value: unknown): FailureLine[] => {
   if (!isRecord(value) || !isString(value["message"])) {
     return [];
   }
   const file = value["file"];
   const line = value["line"];
+  const signal = value["signal"];
   return [
     {
       message: value["message"],
+      ...(isSignal(signal) && { signal }),
       ...(isString(file) ? { file } : {}),
       ...(typeof line === "number" ? { line } : {}),
     },
