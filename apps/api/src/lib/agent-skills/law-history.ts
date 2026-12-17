@@ -30,7 +30,6 @@ import {
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
-const SURFACE = "search";
 const version = legislationVersionRef(legislationDocuments);
 
 type ProvisionOptions = {
@@ -70,7 +69,7 @@ const readWordings = async (
         .where(
           and(
             inArray(legislationDocuments.id, ids),
-            redistributableLegislationVersionFor(SURFACE),
+            redistributableLegislationVersionFor("search"),
           ),
         )
         .limit(ids.length),
@@ -84,7 +83,7 @@ const readWordings = async (
   const versions = await readVersionBlocksBatch({
     rows,
     legislationDb,
-    surface: SURFACE,
+    surface: "search",
     step: "skillCitations.corpusAst",
     select: (structure) => {
       if (structure.type !== "blocks") {
@@ -182,7 +181,7 @@ export const readSkillLawChanges = async (
 > => {
   const { documentId, anchor, appliedVersion } = citation;
   const work = await legislationDb(
-    async (tx) => await selectWorkKey(tx, documentId, SURFACE),
+    async (tx) => await selectWorkKey(tx, documentId, "search"),
   );
   if (work === null) {
     return Result.ok({ items: [], next: null });
@@ -198,7 +197,7 @@ export const readSkillLawChanges = async (
           .from(legislationDocuments)
           .where(
             and(
-              ...workKeyConditions(work, SURFACE),
+              ...workKeyConditions(work, "search"),
               inForceToday(version),
               isCurrentVersionOfWork,
             ),
@@ -266,7 +265,7 @@ export const readSkillLawChanges = async (
         .from(legislationDocuments)
         .where(
           and(
-            ...workKeyConditions(work, SURFACE),
+            ...workKeyConditions(work, "search"),
             eligibleExpression(version),
             opensAfter(version, sql`${appliedVersion}::date`),
             or(

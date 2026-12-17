@@ -28,6 +28,7 @@ import {
   lockSkillCitation,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -72,24 +73,26 @@ export const watchSkillLawChanges = async (db: SchedulerDb) => {
     db,
     async (tx) => {
       // audit: skip - acknowledging uncited public work notifications is queue bookkeeping.
-      const page = await tx
-        .select({
-          work: changes,
-          cited: exists(
-            tx
-              .select({ id: citations.id })
-              .from(citations)
-              .where(
-                and(
-                  eq(citations.country, changes.country),
-                  eq(citations.eli, changes.eli),
+      const { rows: page } = await readCapped(
+        tx
+          .select({
+            work: changes,
+            cited: exists(
+              tx
+                .select({ id: citations.id })
+                .from(citations)
+                .where(
+                  and(
+                    eq(citations.country, changes.country),
+                    eq(citations.eli, changes.eli),
+                  ),
                 ),
-              ),
-          ).mapWith(Boolean),
-        })
-        .from(changes)
-        .orderBy(asc(changes.id))
-        .limit(WORK_PAGE);
+            ).mapWith(Boolean),
+          })
+          .from(changes)
+          .orderBy(asc(changes.id)),
+        WORK_PAGE,
+      );
       const empty = page.filter((row) => !row.cited).map((row) => row.work.id);
       if (empty.length) {
         await tx.delete(changes).where(inArray(changes.id, empty));
@@ -110,13 +113,14 @@ export const processSkillLawChange = async (
   work: Work,
   legislationDb: LegislationReadDb,
 ) => {
-  const rows = await db
-    .select()
-    .from(citations)
-    .where(workMatch(work))
-    .orderBy(asc(citations.id))
-    .limit(CITATION_PAGE + 1);
-  const batch = rows.slice(0, CITATION_PAGE);
+  const { rows: batch, truncated } = await readCapped(
+    db
+      .select()
+      .from(citations)
+      .where(workMatch(work))
+      .orderBy(asc(citations.id)),
+    CITATION_PAGE,
+  );
   const observations = new Map<
     string,
     {
@@ -231,7 +235,7 @@ export const processSkillLawChange = async (
       inserted += emitted.insertedIds.length;
     }
     const last = batch.at(-1);
-    if (!resume && rows.length > CITATION_PAGE && last) {
+    if (!resume && truncated && last) {
       resume = { skillCursor: last.id, skillVersion: null };
     }
     if (resume) {
