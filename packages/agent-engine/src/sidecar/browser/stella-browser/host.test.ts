@@ -18,10 +18,11 @@ import {
   type BrowserControlCommand,
 } from "@stll/api-contract/browser-control";
 import { pageScript } from "@stll/browser-page/page-script";
-import { waitFor } from "@stll/test-kit";
+import { deferred, rejectionOf, waitFor } from "@stll/test-kit";
 
 import { readFakeHarnessLog } from "../../../../scripts/fake-harness-peer";
 import { readLocalBrowserResult } from "../local-result";
+import { beginBrowserTurn, browserOperation } from "../turn-deadline";
 import { CDP_METHOD_ALLOWLIST } from "./cdp-client";
 import {
   chatQueues,
@@ -76,12 +77,14 @@ const start = ({
   answerSlowly = false,
   chatIdleMs,
   firstAnswerMs,
+  firstAnswerBudget = null,
   slowStart = false,
 }: {
   /** The stand-in answers its first message two seconds late. */
   answerSlowly?: boolean;
   chatIdleMs?: number;
   firstAnswerMs?: number;
+  firstAnswerBudget?: (() => ReturnType<typeof browserOperation>) | null;
   slowStart?: boolean;
 } = {}) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-browser-host-"));
@@ -109,6 +112,7 @@ const start = ({
     testHooks: {
       args: answerSlowly ? ["--answer-first-slowly"] : [],
       browserLog: null,
+      firstAnswerBudget,
       executable,
       methodLog: null,
     },
@@ -549,6 +553,39 @@ describe("the stella browser host", () => {
     expect(await send(OPEN)).toMatchObject({
       code: BROWSER_CONTROL_ERROR_CODE.needsMember,
     });
+  });
+
+  test("reports a stalled Browser.getVersion before the turn expires", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "browser-turn-"));
+    cleanups.push(() => rmSync(dir, { force: true, recursive: true }));
+    const deadlineFile = path.join(dir, "deadline");
+    // Inject the budget at the request so process startup cannot consume it.
+    const ready = deferred<ReturnType<typeof beginBrowserTurn>>();
+    const { send, methods } = start({
+      answerSlowly: true,
+      firstAnswerBudget: () => {
+        ready.resolve(beginBrowserTurn(deadlineFile, 3000));
+        return browserOperation(deadlineFile, "Browser.getVersion");
+      },
+    });
+    const opening = send(OPEN);
+    const turn = await ready.promise;
+    const error = await rejectionOf(
+      waitFor(
+        () => {
+          turn.check();
+          return undefined;
+        },
+        { timeoutMs: turn.remainingMs(), description: "the browser turn" },
+      ),
+    );
+    expect(String(error)).toContain("Browser.getVersion");
+    expect(turn.remainingMs()).toBeGreaterThan(0);
+    expect(await opening).toMatchObject({
+      code: BROWSER_CONTROL_ERROR_CODE.disconnected,
+    });
+    expect(methods()).toContain("Browser.getVersion");
+    expect(methods()).not.toContain("Target.createTarget");
   });
 
   test("ends a browser that does not answer within the first-answer deadline", async () => {

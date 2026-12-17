@@ -30,6 +30,7 @@ import {
   startFixtureSite,
 } from "../../../scripts/fixture-site";
 import { CDP_METHOD_ALLOWLIST } from "./stella-browser/cdp-client";
+import { beginBrowserTurn } from "./turn-deadline";
 
 const ALLOWED: readonly string[] = CDP_METHOD_ALLOWLIST;
 
@@ -192,6 +193,7 @@ const read = async (leg: HostLeg) => {
       return value === undefined ? [] : [[name, value]];
     }),
   );
+  const deadlineFile = path.join(root, "turn.deadline");
   const holder = Bun.spawn(
     [process.execPath, MAIN, "--dir", dir, "--endpoint", endpoint],
     {
@@ -202,6 +204,8 @@ const read = async (leg: HostLeg) => {
         PATH: process.env["PATH"] ?? "",
         HOME: home,
         ...display,
+        STELLA_BROWSER_TEST_DEADLINE_FILE: deadlineFile,
+        FAKE_BROWSER_DEADLINE_FILE: deadlineFile,
         FAKE_HARNESS_LOG: path.join(root, "fake.log"),
         FAKE_BROWSER_START: `${site.origin}/`,
         ...leg.environment(site, root),
@@ -237,15 +241,22 @@ const read = async (leg: HostLeg) => {
   /** A run of the chat, its harness told which turn to play. */
   const runChat = async (scenario: "continue" | "read") => {
     const runId = crypto.randomUUID();
+    const deadline = beginBrowserTurn(deadlineFile, WAIT.timeoutMs);
     desktop.send(runStart(runId, scenario));
     const finished = await waitFor(
-      () =>
-        desktop.messages.find(
+      () => {
+        deadline.check();
+        return desktop.messages.find(
           (message) =>
             message.type === "run.finished" && message.runId === runId,
-        ),
-      { ...WAIT, description: "the run to finish" },
+        );
+      },
+      {
+        timeoutMs: deadline.remainingMs(),
+        description: `the ${scenario} run to finish`,
+      },
     );
+    deadline.check();
     const chunks = desktop.messages.flatMap((message) =>
       message.type === "run.event" && message.runId === runId
         ? [message.chunk]

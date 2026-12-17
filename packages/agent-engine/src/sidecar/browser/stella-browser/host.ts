@@ -17,6 +17,7 @@ import { HOSTED_STELLA_ORIGINS } from "@stll/browser-page/stella-origins";
 import { createDetached } from "@stll/errors";
 import { sha256Hex } from "@stll/sha256/node";
 
+import type { StellaBrowserTestHooks } from "../../env";
 import type { BrowserHost, BrowserHostRequest } from "../browser-host";
 import { localBrowserResult } from "../local-result";
 import type { CdpMethod } from "./cdp-client";
@@ -151,6 +152,7 @@ export type StellaBrowserHostOptions = {
     executable: string;
     args: readonly string[];
     methodLog: string | null;
+    firstAnswerBudget: StellaBrowserTestHooks["firstAnswerBudget"];
     browserLog: string | null;
   } | null;
   log: (line: string) => void;
@@ -393,6 +395,7 @@ const startFor = async (
   const started = await startBrowserInstance({
     environment: browserEnvironment(environment),
     errorLog: testHooks?.browserLog ?? null,
+    firstAnswerBudget: testHooks?.firstAnswerBudget ?? null,
     executable: browser,
     ...(firstAnswerMs === undefined ? {} : { firstAnswerMs }),
     onMethod: recordMethod,
