@@ -323,7 +323,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
-  const { clearQueuedChangeCheckpoint, flushPendingChanges, handleChange } =
+  const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
     useDocxCheckpointAutosave({
       editorRef,
       hasSessionChangesRef,
@@ -337,7 +337,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const comments = useDocxComments(handleChange);
 
   const { handleCancel, handleFinalize } = useDocxSessionFinish({
-    clearQueuedChangeCheckpoint,
+    finishAfterCheckpoints,
     collaboration: collaborationRuntime,
     editSession,
     editorRef,

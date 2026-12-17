@@ -117,11 +117,17 @@ export const useDocxCheckpointAutosave = ({
     run: runCheckpointSave,
     onError: reportCheckpointSaveError,
   });
-  const triggerCheckpointSave = useCallback(
-    async () =>
-      await (triggerCheckpointSaveRef.current?.() ?? Promise.resolve()),
-    [],
-  );
+  const lastCheckpoint = useRef<Promise<void> | null>(null);
+  const closing = useRef<Promise<boolean> | null>(null);
+  const triggerCheckpointSave = useCallback(async () => {
+    if (closing.current && (await closing.current)) {
+      return;
+    }
+    const checkpoint =
+      triggerCheckpointSaveRef.current?.() ?? Promise.resolve();
+    lastCheckpoint.current = checkpoint;
+    await checkpoint;
+  }, []);
 
   const saveChangeCheckpoint = useCallback(() => {
     detached(
@@ -148,6 +154,28 @@ export const useDocxCheckpointAutosave = ({
     cancelChangeCheckpointRef.current?.();
     cancelChangeCheckpointRef.current = null;
   }, [queueChangeCheckpointSave]);
+
+  // The session queue sees a checkpoint only after the editor has serialized
+  // it. Wait for the latest trigger (including a coalesced trailing save)
+  // before taking the final snapshot or releasing the session token.
+  const finishAfterCheckpoints = async (finish: () => Promise<boolean>) => {
+    if (closing.current) {
+      return false;
+    }
+    clearQueuedChangeCheckpoint();
+    const pending = lastCheckpoint.current ?? Promise.resolve();
+    const result = pending.then(finish);
+    closing.current = result;
+    try {
+      const finished = await result;
+      if (finished) {
+        clearQueuedChangeCheckpoint();
+      }
+      return finished;
+    } finally {
+      closing.current = null;
+    }
+  };
 
   // Awaitable variant of `saveChangeCheckpoint` for callers that
   // need to wait for the round-trip before navigating (e.g. the
@@ -210,5 +238,5 @@ export const useDocxCheckpointAutosave = ({
     setAutosaveStatus,
   ]);
 
-  return { clearQueuedChangeCheckpoint, flushPendingChanges, handleChange };
+  return { finishAfterCheckpoints, flushPendingChanges, handleChange };
 };

@@ -20,6 +20,8 @@ const { resetSessionExpiredNoticeForTests, setSessionMemberSeen } =
 const { resetUserErrorReportDedupeForTests } =
   await import("@/lib/errors/user-toast");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { useDocxCheckpointAutosave } =
+  await import("./use-docx-checkpoint-autosave");
 const { useDocxSessionFinish } = await import("./use-docx-session-finish");
 const englishMessages = await loadLocaleMessages("en");
 
@@ -40,18 +42,12 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   </IntlProvider>
 );
 
-// A desktop session the person unlocked and left unchanged: finishing it
-// releases the lock instead of saving a version.
-const renderUnchangedDesktopSession = (
-  releaseFailure: InstanceType<typeof APIError>,
+const renderDesktopSession = (
+  editSession: UseDocxSessionFinishOptions["editSession"],
+  editorRef: UseDocxSessionFinishOptions["editorRef"],
 ) => {
   const onClose = mock(() => {});
-  const editSession: UseDocxSessionFinishOptions["editSession"] = {
-    cancel: async () => Result.err(releaseFailure),
-    finalize: async () => true,
-    isDirty: false,
-    saveCheckpoint: async () => ({ type: "saved" }),
-  };
+  const hasSessionChangesRef = { current: editSession.isDirty };
   const collaboration: UseDocxSessionFinishOptions["collaboration"] = {
     cancelCollaboration: () => {},
     collaborationSession: null,
@@ -60,27 +56,54 @@ const renderUnchangedDesktopSession = (
     publishCollaborationVersion: async () => true,
   };
   const { result } = renderHook(
-    () =>
-      useDocxSessionFinish({
-        clearQueuedChangeCheckpoint: () => {},
+    () => {
+      const { finishAfterCheckpoints, flushPendingChanges } =
+        useDocxCheckpointAutosave({
+          editorRef,
+          hasSessionChangesRef,
+          isCollaborativeEditing: false,
+          isUnlocked: true,
+          markDirty: () => {},
+          saveCheckpoint: editSession.saveCheckpoint,
+          setAutosaveStatus: () => {},
+          timingSurface: "full-view",
+        });
+      const finish = useDocxSessionFinish({
+        finishAfterCheckpoints,
         collaboration,
         editSession,
-        editorRef: { current: null },
+        editorRef,
         entityId: "entity-1",
         fieldId: "field-1",
         finalizedBufferRef: { current: null },
-        hasSessionChangesRef: { current: false },
+        hasSessionChangesRef,
         lastEditingBufferRef: { current: null },
         onClose,
         optimisticPreviewRef: { current: null },
         preservedLoadedBufferRef: { current: null },
         previewFile: null,
         setAutosaveStatus: () => {},
-      }),
+      });
+      return { ...finish, flushPendingChanges };
+    },
     { wrapper },
   );
   return { onClose, result };
 };
+
+// Leaving an unchanged session releases the lock without saving a version.
+const renderUnchangedDesktopSession = (
+  releaseFailure: InstanceType<typeof APIError>,
+) =>
+  renderDesktopSession(
+    {
+      cancel: async () => Result.err(releaseFailure),
+      finalize: async () => true,
+      isDirty: false,
+      saveCheckpoint: async () => ({ type: "saved" }),
+    },
+    { current: null },
+  );
 
 test("a release the expired session refused asks to sign in and reports nothing", async () => {
   setSessionMemberSeen(true);
@@ -131,7 +154,7 @@ test("a co-editing publish saves through the room only, so its version is pushed
   const { result } = renderHook(
     () =>
       useDocxSessionFinish({
-        clearQueuedChangeCheckpoint: () => {},
+        finishAfterCheckpoints: async (finish) => await finish(),
         collaboration: {
           cancelCollaboration: () => {},
           collaborationSession: null,
@@ -171,4 +194,115 @@ test("a co-editing publish saves through the room only, so its version is pushed
   expect(publishCollaborationVersion).toHaveBeenCalledTimes(1);
   expect(finalize).not.toHaveBeenCalled();
   expect(saveCheckpoint).not.toHaveBeenCalled();
+});
+
+test("leaving waits for an autosave still serializing, then checkpoints the latest bytes last", async () => {
+  const serializing = Promise.withResolvers<ArrayBuffer>();
+  const finalizing = Promise.withResolvers<boolean>();
+  const sent = Promise.withResolvers<undefined>();
+  const original = new ArrayBuffer(1);
+  const latest = new ArrayBuffer(2);
+  const save = mock(async () => latest).mockImplementationOnce(
+    async () => await serializing.promise,
+  );
+  const writes: ArrayBuffer[] = [];
+  const { result } = renderDesktopSession(
+    {
+      isDirty: true,
+      cancel: async () => Result.ok(),
+      saveCheckpoint: async (buffer) => {
+        writes.push(buffer);
+        return { type: "saved" };
+      },
+      finalize: async () => {
+        sent.resolve(undefined);
+        return await finalizing.promise;
+      },
+    },
+    { current: { save, hasPendingChanges: () => true } },
+  );
+
+  await act(async () => {
+    const autosave = result.current.flushPendingChanges();
+    expect(save).toHaveBeenCalledTimes(1);
+    const leaving = result.current.handleFinalize();
+    expect(await result.current.handleCancel()).toBe(false);
+    expect(save).toHaveBeenCalledTimes(1);
+    serializing.resolve(original);
+    await sent.promise;
+    expect(writes).toEqual([original, latest]);
+
+    const handoff = result.current.flushPendingChanges();
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "s", ctrlKey: true }),
+    );
+    finalizing.resolve(true);
+    expect(await leaving).toBe(true);
+    await Promise.all([autosave, handoff]);
+  });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(writes).toEqual([original, latest]);
+});
+
+test("cancel waits for the trailing checkpoint before releasing the session", async () => {
+  const serializing = Promise.withResolvers<ArrayBuffer>();
+  const events: string[] = [];
+  const save = mock(async () => new ArrayBuffer(2)).mockImplementationOnce(
+    async () => await serializing.promise,
+  );
+  const { result } = renderDesktopSession(
+    {
+      isDirty: true,
+      cancel: async () => {
+        events.push("release");
+        return Result.ok();
+      },
+      saveCheckpoint: async (buffer) => {
+        events.push(`checkpoint-${buffer.byteLength}`);
+        return { type: "saved" };
+      },
+      finalize: async () => true,
+    },
+    { current: { save, hasPendingChanges: () => true } },
+  );
+
+  await act(async () => {
+    const first = result.current.flushPendingChanges();
+    const trailing = result.current.flushPendingChanges();
+    expect(save).toHaveBeenCalledTimes(1);
+    const cancel = result.current.handleCancel();
+    serializing.resolve(new ArrayBuffer(1));
+    expect(await cancel).toBe(true);
+    await Promise.all([first, trailing]);
+  });
+  expect(events).toEqual(["checkpoint-1", "checkpoint-2", "release"]);
+});
+
+test("a handoff waiting on an unsuccessful close still saves its checkpoint", async () => {
+  const started = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<boolean>();
+  const save = mock(async () => new ArrayBuffer(1));
+  const { result } = renderDesktopSession(
+    {
+      isDirty: true,
+      cancel: async () => Result.ok(),
+      saveCheckpoint: async () => ({ type: "saved" }),
+      finalize: async () => {
+        started.resolve(undefined);
+        return await release.promise;
+      },
+    },
+    { current: { save, hasPendingChanges: () => true } },
+  );
+
+  await act(async () => {
+    const leaving = result.current.handleFinalize();
+    await started.promise;
+    const handoff = result.current.flushPendingChanges();
+    expect(save).toHaveBeenCalledTimes(1);
+    release.resolve(false);
+    expect(await leaving).toBe(false);
+    await handoff;
+  });
+  expect(save).toHaveBeenCalledTimes(2);
 });
