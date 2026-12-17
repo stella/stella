@@ -14,6 +14,7 @@ import {
   matrixScenariosToCheck,
   verifyMatrixScenarios,
 } from "@stll/scripts/src/chat-matrix-scenarios";
+import { apiBatchFinish } from "@stll/scripts/src/test-batch-output-markers";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { buildApiTestCommand } from "./api-test-command";
@@ -515,7 +516,7 @@ const runTests = async ({
     log.out(output);
   }
   const elapsedSeconds = ((performance.now() - startedAt) / 1000).toFixed(1);
-  log.out(`${label} finished in ${elapsedSeconds}s with exit code ${exitCode}`);
+  log.out(apiBatchFinish({ label, elapsedSeconds, exitCode }));
 
   if (usage) {
     // Bun exposes Subprocess.resourceUsage().maxRSS in bytes on every
