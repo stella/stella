@@ -992,6 +992,77 @@ describe("ensureDisplayName", () => {
 });
 
 describe("new-account email policy", () => {
+  const signInRequest = {
+    body: { email: "Sofia@example.test", type: "sign-in" },
+    path: "/email-otp/send-verification-otp",
+    request: new Request("https://example.test", {
+      headers: { "Accept-Language": "de-DE" },
+    }),
+  };
+
+  test("one policy lookup selects the account language or the browser fallback", async () => {
+    for (const account of [
+      undefined,
+      { locale: null },
+      { locale: "unsupported" },
+      { locale: "it" },
+    ]) {
+      const lookups: string[] = [];
+      const action = await getNewAccountEmailOtpAction(signInRequest, {
+        findAccount: async (email) => {
+          lookups.push(email);
+          return account;
+        },
+        rateLimitMode: NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.enforced,
+        rateLimitContext: {
+          increment: async () => ({
+            count: 1,
+            nextReset: new Date(testClock.now() + 60_000),
+            start: testClock.now(),
+          }),
+        },
+      });
+      expect(lookups).toEqual(["sofia@example.test"]);
+      expect(action).toEqual({
+        type: "continue",
+        audience: "any_address",
+        lang: account?.locale === "it" ? "it" : "de",
+      });
+    }
+  });
+
+  test("other verification emails keep the request language without an account lookup", async () => {
+    const action = await getNewAccountEmailOtpAction(
+      {
+        ...signInRequest,
+        body: { ...signInRequest.body, type: "email-verification" },
+      },
+      {
+        findAccount: async () => {
+          throw new Error("Unexpected account lookup");
+        },
+      },
+    );
+    expect(action).toEqual({
+      type: "continue",
+      audience: "any_address",
+      lang: "de",
+    });
+  });
+
+  test("an account read error stops delivery instead of using the browser language", async () => {
+    const failure = new Error("account lookup unavailable");
+    const error = await rejectionOf(
+      getNewAccountEmailOtpAction(signInRequest, {
+        findAccount: async () => {
+          throw failure;
+        },
+        rateLimitMode: NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.bypassed,
+      }),
+    );
+    expect(error).toBe(failure);
+  });
+
   test("does not reveal whether a disposable-address account exists when sending its OTP", async () => {
     const actions = await Promise.all(
       [false, true].map(async (accountExists) =>
@@ -1001,15 +1072,16 @@ describe("new-account email policy", () => {
             path: "/email-otp/send-verification-otp",
           },
           {
-            accountExists: async () => accountExists,
+            findAccount: async () =>
+              accountExists ? { locale: null } : undefined,
             rateLimitMode: NEW_ACCOUNT_OTP_RATE_LIMIT_MODE.bypassed,
           },
         ),
       ),
     );
     expect(actions).toEqual([
-      { type: "continue", audience: "any_address" },
-      { type: "continue", audience: "any_address" },
+      { type: "continue", audience: "any_address", lang: "en" },
+      { type: "continue", audience: "any_address", lang: "en" },
     ]);
   });
 
@@ -1033,7 +1105,7 @@ describe("new-account email policy", () => {
         path: "/email-otp/send-verification-otp",
       },
       {
-        accountExists: async () => false,
+        findAccount: async () => undefined,
         rateLimitContext: {
           increment: async () => ({
             count: 4,
@@ -1054,7 +1126,8 @@ describe("new-account email policy", () => {
           path: "/email-otp/send-verification-otp",
         },
         {
-          accountExists: async () => accountExists,
+          findAccount: async () =>
+            accountExists ? { locale: null } : undefined,
           rateLimitContext: {
             increment: async () => ({
               count: 4,
@@ -1070,6 +1143,7 @@ describe("new-account email policy", () => {
     expect(await limited(true)).toEqual({
       type: "continue",
       audience: "accounts_only",
+      lang: "en",
     });
     expect(await limited(false)).toEqual({ type: "suppress_otp" });
   });
@@ -1083,9 +1157,9 @@ describe("new-account email policy", () => {
         path: "/email-otp/send-verification-otp",
       },
       {
-        accountExists: async () => {
+        findAccount: async () => {
           accountLookupCount += 1;
-          return false;
+          return { locale: "it" };
         },
         rateLimitContext: {
           increment: async () => {
@@ -1101,8 +1175,12 @@ describe("new-account email policy", () => {
       },
     );
 
-    expect(action).toEqual({ type: "continue", audience: "any_address" });
-    expect(accountLookupCount).toBe(0);
+    expect(action).toEqual({
+      type: "continue",
+      audience: "any_address",
+      lang: "it",
+    });
+    expect(accountLookupCount).toBe(1);
     expect(incrementCount).toBe(0);
   });
 });
