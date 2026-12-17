@@ -43,8 +43,6 @@ const runChatContinuation = async ({
     const input = log.getByPlaceholder("Your answer");
     await expect(submit).toBeVisible(ready);
     const thread = page.url();
-    // Require the persisted reference to differ from the streamed token.
-    // Two cards with identical prefixes would also pass with the old replay floor.
     const threadId = v.parse(
       v.pipe(v.string(), v.uuid()),
       new URL(thread).pathname.split("/").at(-1),
@@ -60,15 +58,14 @@ const runChatContinuation = async ({
     ]);
     await expect(submit).toBeVisible(ready);
     await expect(log).toContainText("Which side?");
-    expect(await stored.text()).toContain(
-      toChatResourceHref({
+    const matterHref = toChatResourceHref({
+      type: RESOURCE_TYPE.WORKSPACE,
+      resource: resourceRef({
         type: RESOURCE_TYPE.WORKSPACE,
-        resource: resourceRef({
-          type: RESOURCE_TYPE.WORKSPACE,
-          id: toSafeId<"workspace">(matter.id),
-        }),
+        id: toSafeId<"workspace">(matter.id),
       }),
-    );
+    });
+    expect(await stored.text()).toContain(matterHref);
     await snap?.("pending-after-reload");
 
     const answer = async () => {
@@ -82,7 +79,9 @@ const runChatContinuation = async ({
         submit.click(),
       ]);
       expect(response.ok()).toBe(true);
-      expect(await response.text()).toContain("#stella-workspace-ref=mat_1");
+      const stream = await response.text();
+      expect(stream).toContain(matterHref);
+      expect(stream).not.toContain("#stella-workspace-ref=");
       await expect(
         page.getByRole("button", { name: "Stop", exact: true }),
       ).toBeHidden(ready);
