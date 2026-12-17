@@ -159,6 +159,7 @@ type MountOptions = {
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  resourceConflict?: boolean;
   /** What the skill is bound to. */
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
@@ -169,6 +170,7 @@ const mount = ({
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  resourceConflict = false,
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
 }: MountOptions = {}) => {
@@ -267,8 +269,22 @@ const mount = ({
           });
         }
         if (pathname.startsWith(`/v1/skills/${SKILL_ID}/resources`)) {
-          const body: unknown = await request.json();
+          const form = pathname.endsWith("/upload")
+            ? await request.formData()
+            : undefined;
+          const body: unknown = form
+            ? {
+                path: form.get("path"),
+                expectedUpdatedAt: form.get("expectedUpdatedAt"),
+              }
+            : await request.json();
           requests.push({ method: request.method, pathname, body });
+          if (resourceConflict) {
+            return Response.json(
+              { message: "Refused", code: "version_conflict" },
+              { status: 409 },
+            );
+          }
           if (
             typeof body === "object" &&
             body !== null &&
@@ -278,6 +294,22 @@ const mount = ({
             current = {
               ...current,
               resources: [{ ...resource, content: body.content }],
+            };
+          }
+          if (
+            typeof body === "object" &&
+            body !== null &&
+            "newPath" in body &&
+            typeof body.newPath === "string"
+          ) {
+            current = {
+              ...current,
+              resources: [
+                {
+                  ...(current.resources.at(0) ?? resource),
+                  path: body.newPath,
+                },
+              ],
             };
           }
           current = {
@@ -715,13 +747,15 @@ test("a different file type is refused before a write", async () => {
   expect(requests).toEqual([]);
 });
 
-const drag = (target: Element, file?: File) => {
+const drag = (target: Element, ...files: File[]) => {
   const transfer = {
-    types: file ? ["Files"] : [],
-    items: file
-      ? [{ kind: "file", type: file.type, getAsFile: () => file }]
-      : [],
-    files: file ? [file] : [],
+    types: files.length ? ["Files"] : [],
+    items: files.map((file) => ({
+      kind: "file",
+      type: file.type,
+      getAsFile: () => file,
+    })),
+    files,
     getData: () => "",
     setData: () => undefined,
     setDragImage: () => undefined,
@@ -740,8 +774,10 @@ const drag = (target: Element, file?: File) => {
       element.dispatchEvent(event);
     });
   };
-  const source = file ? null : fileButton().closest('[draggable="true"]');
-  if (!file) {
+  const source = files.length
+    ? null
+    : fileButton().closest('[draggable="true"]');
+  if (!files.length) {
     if (!source) {
       throw new Error("Missing drag source");
     }
@@ -786,6 +822,96 @@ test.each(["references", "metody", "příloha.md"])(
           },
         },
       ]),
+    );
+  },
+);
+
+test("a mixed drop uses each saved timestamp in disk order", async () => {
+  const { requests } = mount({ withFile: true });
+  drag(
+    screen.getByRole("button", { name: "metody" }),
+    new File(["first"], "note.md"),
+    new File(["%PDF-"], "file.pdf", { type: PDF_MIME_TYPE }),
+    new File(["last"], "note.md"),
+  )();
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      {
+        path: "references/metody/note.md",
+        content: "first",
+        expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      {
+        path: "references/metody/file.pdf",
+        expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+      },
+      {
+        path: "references/metody/note-2.md",
+        content: "last",
+        expectedUpdatedAt: "2026-01-01T00:00:02.000Z",
+      },
+    ]),
+  );
+});
+
+test("a move after replacement uses the replacement timestamp", async () => {
+  const { requests } = mount({ withFile: true });
+  fireEvent.click(fileButton());
+  drag(fileButton(), new File(["new"], "příloha.md"))();
+  fireEvent.click(await screen.findByRole("button", { name: uploadLabel }));
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({ editorGeneration: 1, content: "new" }),
+    ),
+  );
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(requests.at(1)?.body).toEqual({
+      oldPath: resource.path,
+      newPath: "references/příloha.md",
+      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    }),
+  );
+  await waitFor(() =>
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({
+        resourcePath: "references/příloha.md",
+        content: "new",
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      }),
+    ),
+  );
+});
+
+test.each(["replace", "move", "drop"])(
+  "a stale %s leaves the inspector intact and stops the batch",
+  async (action) => {
+    const { requests } = mount({ withFile: true, resourceConflict: true });
+    fireEvent.click(fileButton());
+    if (action === "replace") {
+      drag(fileButton(), new File(["new"], "příloha.md"))();
+      fireEvent.click(await screen.findByRole("button", { name: uploadLabel }));
+    } else if (action === "move") {
+      drag(screen.getByRole("button", { name: "references" }))();
+    } else {
+      drag(
+        screen.getByRole("button", { name: "metody" }),
+        new File(["one"], "one.md"),
+        new File(["two"], "two.md"),
+      )();
+    }
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        messages.errors.apiCodes.versionConflict,
+      ),
+    );
+    expect(requests).toHaveLength(1);
+    expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+      expect.objectContaining({
+        resourcePath: resource.path,
+        content: "old",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
     );
   },
 );

@@ -175,6 +175,9 @@ const resolveSkillMetadataDraft = ({
     ? skillMetadataDraft(next)
     : rebaseSkillMetadataDraft({ draft, next, previous });
 
+const isVersionConflict = (error: unknown) =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
 const useSkillDraft = (
   id: string,
   detail: { body: string; updatedAt: string } | undefined,
@@ -185,7 +188,7 @@ const useSkillDraft = (
   const [unsaved, setUnsaved] = useState<string>();
   const bodyContent = unsaved ?? detail?.body ?? "";
   const reportFailure = (error: unknown) => {
-    if (APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE) {
+    if (isVersionConflict(error)) {
       setConflict(true);
       return;
     }
@@ -791,8 +794,9 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       }
       path = reserved.path;
       if (binary || isKnownBinaryResourcePath(path)) {
-        uploadResource.mutate({ path, file });
-        return;
+        return Result.tryPromise(async () => {
+          await uploadResource.mutateAsync({ path, file });
+        });
       }
     } else {
       path = target.path;
@@ -837,19 +841,34 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     const payload = { path, content: read.value };
     if (target.type === "replace") {
       replaceResource.mutate(payload);
-    } else {
-      createResource.mutate(payload);
+      return;
     }
+    return Result.tryPromise(async () => {
+      await createResource.mutateAsync(payload);
+    });
   };
 
   const handleUploadFiles = (files: readonly File[], folder = "references") => {
     const takenPaths = new Set(existingPaths);
-    for (const file of files) {
-      detached(
-        handleUpload(file, { type: "new", takenPaths, folder }),
-        "skill-editor.upload",
-      );
-    }
+    // Keep disk order even when reads finish at different speeds. Each write
+    // uses the preceding acknowledgement. The mutation reports any conflict.
+    const uploadBatch = async () => {
+      for (const file of files) {
+        const result = await handleUpload(file, {
+          type: "new",
+          takenPaths,
+          folder,
+        });
+        if (
+          result &&
+          Result.isError(result) &&
+          isVersionConflict(result.error.cause)
+        ) {
+          break;
+        }
+      }
+    };
+    detached(uploadBatch(), "skill-editor.upload");
   };
 
   const onCreateFile = (path: string, content: string) => {
