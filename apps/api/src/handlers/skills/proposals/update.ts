@@ -2,13 +2,14 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
+
 import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
-import { proposalNotFound } from "@/api/lib/agent-skills/proposal-access";
 import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-write-access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -125,8 +126,16 @@ const updateSkillProposal = createSafeRootHandler(
           select: (lockTx) => lockTx.select().from(agentSkillProposals),
         });
         const existing = acquisition.rows.at(0);
+        // Inline, not proposalNotFound(): the write-contract trace reads the
+        // locked block's missing-row refusal as a literal HandlerError.
         if (!existing) {
-          return Result.err(proposalNotFound());
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+              message: "Proposal not found",
+            }),
+          );
         }
         const conflict = enforceWritePrecondition({
           type: "updatedAt",

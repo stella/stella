@@ -2,12 +2,14 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { SKILL_PROPOSAL_REVIEW_REFUSAL_CODE } from "@stll/api-contract";
+import {
+  SKILL_PROPOSAL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
+} from "@stll/api-contract";
 
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
-import { proposalNotFound } from "@/api/lib/agent-skills/proposal-access";
 import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-write-access";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -89,7 +91,13 @@ const updateSkillProposalBase = createSafeRootHandler(
         });
         const proposal = acquisition.rows.at(0);
         if (!proposal) {
-          return Result.err(proposalNotFound());
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: SKILL_PROPOSAL_NOT_FOUND_CODE,
+              message: "Proposal not found",
+            }),
+          );
         }
         const conflict = enforceWritePrecondition({
           type: "updatedAt",
