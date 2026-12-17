@@ -119,6 +119,7 @@ export const useDocxBrowserCollaboration = ({
   };
   const { canPublishCollaborationVersion, publishCollaborationVersion } =
     useCollaborationVersionPublisher({
+      userId: currentUser?.id ?? null,
       collaborationSession,
       collaborationStatus: collaborationState.status,
       hasSessionChangesRef,
