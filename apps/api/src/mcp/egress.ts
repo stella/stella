@@ -463,6 +463,9 @@ const finalizeCompatSearch = async ({
       ...(plan.paginationOutcome === undefined
         ? {}
         : { paginationOutcome: toolSearchOutcome(plan.paginationOutcome) }),
+      ...(plan.jurisdictionsNotSearched === undefined
+        ? {}
+        : { jurisdictionsNotSearched: plan.jurisdictionsNotSearched }),
       results,
     }),
   );

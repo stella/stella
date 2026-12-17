@@ -39,6 +39,7 @@ import {
   decodeCompatId,
 } from "@/api/mcp/compat-ids";
 import {
+  COMPAT_CORPUS_SCOPE_DESCRIPTION,
   COMPAT_PAIR_HOST_META,
   COMPAT_SEARCH_CURSOR_MAX_LENGTH,
   compatCorpusFetchResponse,
@@ -48,6 +49,7 @@ import {
   decodeCompatSearchCursor,
   encodeCompatSearchCursor,
   invalidCompatIdResult,
+  jurisdictionsNotSearchedField,
   publicLawDisabledResult,
 } from "@/api/mcp/compat-shared";
 import type { McpRequestResources } from "@/api/mcp/context";
@@ -302,8 +304,8 @@ const COMPAT_TOOL_DEFINITIONS = [
     description:
       "Search knowledge across accessible matters using the OpenAI-compatible " +
       "search tool shape. Where this deployment enables the public legal corpus, the same " +
-      "query also returns case-law decisions and statutes from every jurisdiction the corpus " +
-      `holds, the organization's practice jurisdictions first. ${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim. ` +
+      `query also returns case-law decisions and statutes ${COMPAT_CORPUS_SCOPE_DESCRIPTION}. ` +
+      `${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim. ` +
       "Use legal citation `url` for the reader and `source_url` for the publisher.",
     inputSchema: compatSearchArgsSchema,
     _meta: COMPAT_PAIR_HOST_META,
@@ -497,7 +499,7 @@ const handleCompatSearchTool: McpToolHandler<
   // that answered without one has ended: `undefined` and `null` are the same
   // position to a caller paging this page.
   const matterNext = matter.nextCursor ?? null;
-  const exhausted = matterNext === null && !hasMoreCorpusPages(corpus.cursors);
+  const exhausted = matterNext === null && !hasMoreCorpusPages(corpus);
 
   // Return the full per-workspace results (title included); the egress pipeline
   // strips `workspaceId` in default mode and anonymizes matter titles in
@@ -518,6 +520,7 @@ const handleCompatSearchTool: McpToolHandler<
     }),
     nextCursor,
     results,
+    ...jurisdictionsNotSearchedField(corpus.notSearched),
   };
 };
 

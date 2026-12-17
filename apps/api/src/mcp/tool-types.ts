@@ -16,7 +16,10 @@ import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
-import type { COMPAT_DECISION_TEXT_STATES } from "@/api/mcp/compat-contract";
+import type {
+  COMPAT_DECISION_TEXT_STATES,
+  COMPAT_SEARCH_OUTPUT_SCHEMA,
+} from "@/api/mcp/compat-contract";
 import type {
   MCP_ADVANCED_RESOURCE_SCOPES,
   McpReadClass,
@@ -592,6 +595,9 @@ export type McpEgressPlan<TPayload = unknown> =
         | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
       nextCursor: string | null | undefined;
       results: readonly McpCompatSearchResult[];
+      jurisdictionsNotSearched?: v.InferOutput<
+        typeof COMPAT_SEARCH_OUTPUT_SCHEMA
+      >["jurisdictionsNotSearched"];
     }
   | {
       egress: "compatFetch";
