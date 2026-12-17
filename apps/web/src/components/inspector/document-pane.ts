@@ -15,15 +15,16 @@
  * shared link all land on the same arrangement.
  */
 
-/** The values the route's search schema accepts. The default arrangement is
- *  the absence of the param, so it is not one of them. */
-export const DOCUMENT_PANE_SEARCH_VALUES = ["review", "margin"] as const;
-
 export const DOCUMENT_PANE = {
   document: "document",
   review: "review",
   margin: "margin",
 } as const;
+
+/** The default arrangement is the absence of the search parameter. */
+export const DOCUMENT_PANE_SEARCH_VALUES = Object.values(DOCUMENT_PANE).filter(
+  (pane) => pane !== DOCUMENT_PANE.document,
+);
 
 export type DocumentPane = (typeof DOCUMENT_PANE)[keyof typeof DOCUMENT_PANE];
 

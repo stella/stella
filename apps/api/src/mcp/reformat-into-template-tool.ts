@@ -13,6 +13,7 @@ import { panic, Result } from "better-result";
 import { and, arrayContains, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { templates } from "@/api/db/schema";
@@ -76,7 +77,6 @@ import {
   HOUSE_STYLE_TEMPLATE_TAG,
   REFORMAT_NUMBERING_MODES,
   REFORMAT_PARAGRAPH_ROLES,
-  REFORMAT_TRACKED_CHANGES,
 } from "@/api/lib/templates/reformat-into-template-contract";
 import { loadStoredTemplateSource } from "@/api/lib/templates/template-fill-service";
 import { withTimeout } from "@/api/lib/with-timeout";
@@ -182,7 +182,7 @@ const reformatIntoTemplateInput = {
   ),
   tracked_changes: v.optional(
     v.pipe(
-      v.picklist(REFORMAT_TRACKED_CHANGES),
+      v.picklist(TRACKED_CHANGE_DISPOSITIONS),
       v.description(
         "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
       ),

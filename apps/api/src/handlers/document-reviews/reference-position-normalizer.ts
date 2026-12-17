@@ -42,6 +42,7 @@ import type {
 } from "@/api/lib/document-review/reference-passages";
 import type { PreparedDocxFile } from "@/api/lib/workflow/generate-batch";
 import {
+  POSITION_LIMITS,
   POSITION_PURPOSE_MAX_LENGTH,
   POSITION_SEVERITIES,
   POSITION_TERM_KINDS,
@@ -55,7 +56,6 @@ import type {
 /** Matches `positionStandardSchema`'s `passages` bound. A position that needs
  *  more than this to state its standard is not one term. */
 const PASSAGES_PER_POSITION_MAX = 12;
-const ISSUE_MAX_LENGTH = 256;
 const GUIDANCE_MAX_LENGTH = 2000;
 
 /** Why a proposed term was turned into a skip instead of a position: the value
@@ -106,7 +106,11 @@ export const proposedPositionSchema = v.strictObject({
    *  edited, so it is chosen here, once, rather than per grading. Engine-only:
    *  the prompt forbids naming it in any text a reviewer reads. */
   termKind: v.picklist(POSITION_TERM_KINDS),
-  issue: v.pipe(v.string(), v.minLength(1), v.maxLength(ISSUE_MAX_LENGTH)),
+  issue: v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(POSITION_LIMITS.issueMaxLength),
+  ),
   /** The legal and economic function of the term in this kind of deal, from
    *  the side the review takes. What `guidance` never says: why anyone
    *  negotiates this at all. */

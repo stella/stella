@@ -11,6 +11,7 @@
     "./billing-money": "./src/billing-money.ts",
     "./case-law-research": "./src/case-law-research.ts",
     "./desktop-edit-file-types": "./src/desktop-edit-file-types.ts",
+    "./document-review": "./src/document-review.ts",
     "./document-reference": "./src/document-reference.ts",
     "./error": "./src/error.ts",
     "./public-law-table": "./src/public-law-table.ts",

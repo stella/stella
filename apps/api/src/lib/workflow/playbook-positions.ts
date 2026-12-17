@@ -1,10 +1,14 @@
 import * as v from "valibot";
 
+import {
+  POSITION_ISSUE_MAX_LENGTH,
+  POSITION_SEVERITIES,
+} from "@stll/api-contract/document-review";
+
 import { scalarPropertyContentSchema } from "@/api/db/schema-validators";
 import { tConditionNode } from "@/api/lib/conditions/contract";
 import type { ConstantMap } from "@/api/lib/constant-map";
 import {
-  POSITION_SEVERITIES,
   POSITION_TERM_KINDS,
   type positionRuleSchema,
   positionSeveritySchema,
@@ -28,7 +32,7 @@ const version3 = v.literal(3);
 // Named so the snake_case `save_playbook` input (`mcp/playbook-position-input.ts`)
 // advertises the bounds this schema enforces instead of a copy of them.
 export const POSITION_LIMITS = {
-  issueMaxLength: 256,
+  issueMaxLength: POSITION_ISSUE_MAX_LENGTH,
   tierRuleTextMaxLength: 500,
   tierRulesMaxItems: 50,
   fallbackEntriesMaxItems: 10,

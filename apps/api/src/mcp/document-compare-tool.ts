@@ -8,6 +8,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { entityVersions, fields, properties } from "@/api/db/schema";
@@ -107,11 +108,9 @@ const compareSourceSchema = v.variant("type", [
   }),
 ]);
 
-const TRACKED_CHANGES_VALUES = ["keep", "accept", "reject"] as const;
-
 const trackedChangesSchema = (side: "base" | "target") =>
   v.pipe(
-    v.picklist(TRACKED_CHANGES_VALUES),
+    v.picklist(TRACKED_CHANGE_DISPOSITIONS),
     v.description(
       `Tracked changes the ${side} version already carries: accept compares its ` +
         "final text, keep leaves them in place, reject compares its original text.",

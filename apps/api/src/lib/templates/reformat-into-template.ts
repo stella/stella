@@ -12,6 +12,7 @@
 
 import { panic, Result, TaggedError } from "better-result";
 
+import type { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { declareFingerprintFields } from "@stll/errors";
 import { stripUnicodeMarks } from "@stll/text-normalize";
 
@@ -41,7 +42,6 @@ import {
   type REFORMAT_PARAGRAPH_ROLES,
   type REFORMAT_REFUSAL_CODES,
   type REFORMAT_TEMPLATE_HEALTH_KINDS,
-  type REFORMAT_TRACKED_CHANGES,
 } from "@/api/lib/templates/reformat-into-template-contract";
 
 type ReformatNumberingMode = (typeof REFORMAT_NUMBERING_MODES)[number];
@@ -522,7 +522,7 @@ type ReformatOptions = {
   acceptSuggestedDecisions: boolean;
   /** What to do with the document's tracked changes. Left out, a document
    *  that has any is refused by name: the choice is the caller's. */
-  trackedChanges?: (typeof REFORMAT_TRACKED_CHANGES)[number];
+  trackedChanges?: (typeof TRACKED_CHANGE_DISPOSITIONS)[number];
   /** The caller's answers to role questions of an earlier call: a block and
    *  one of the roles it was offered. Any other answer is ignored. */
   roleDecisions?: readonly ReformatRoleDecision[];

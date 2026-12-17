@@ -1,35 +1,7 @@
 [
   {
-    "id": "apps/web/src/components/ai-config-role-models.logic.ts::PROVIDER_KEYS::domain:[\"google\",\"anthropic\",\"openai\",\"openrouter\",\"mistral\",\"bedrock\"]::1",
-    "reason": "Existing PROVIDER_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/ai-suggestions/review-position-row.tsx::PositionQuickRow::maxLength:256::1",
-    "reason": "Existing PositionQuickRow UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/ai-suggestions/review-position-row.tsx::SEVERITIES::domain:[\"blocker\",\"high\",\"medium\",\"low\"]::1",
-    "reason": "Existing SEVERITIES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/ai-suggestions/review-store.ts::SEVERITY_ORDER::domain:[\"high\",\"medium\",\"low\",\"unspecified\"]::1",
-    "reason": "Existing SEVERITY_ORDER domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/ai-suggestions/review-verdict.ts::SEVERITY_ORDER::domain:[\"blocker\",\"high\",\"medium\",\"low\"]::1",
-    "reason": "Existing SEVERITY_ORDER domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/api-version-mismatch-refresh.tsx::healthSchema::minLength:1::1",
-    "reason": "Existing healthSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/components/chat-pasted-text-extension.ts::PASTED_TEXT_SOURCES::domain:[\"paste\",\"prompt\",\"skill\",\"command\"]::1",
     "reason": "Existing PASTED_TEXT_SOURCES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/chat/chat-message-actions-menu.tsx::FORK_DESTINATIONS::domain:[\"main\",\"inspector\"]::1",
-    "reason": "Existing FORK_DESTINATIONS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/components/chat/chat-prompt-improve-button.tsx::PLAIN_TEXT_NODE_NAMES::domain:[\"doc\",\"hardBreak\",\"paragraph\",\"text\"]::1",
@@ -44,32 +16,12 @@
     "reason": "Existing MENU_NAVIGATION_KEYS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/chat/prompt-slash-list.logic.ts::SECTION_ORDER::domain:[\"private\",\"team\",\"built-in\",\"commands\"]::1",
-    "reason": "Existing SECTION_ORDER domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/components/chat/tool-approval-summary.ts::READER_ANNOTATION_EDIT_TOOL_NAMES::domain:[\"delete_reader_annotation\",\"update_reader_annotation\"]::1",
     "reason": "Existing READER_ANNOTATION_EDIT_TOOL_NAMES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/components/docx/evidence-reference.ts::evidenceReferenceSchema::maxLength:512::1",
     "reason": "Existing evidenceReferenceSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/inspector/anonymization-facet.tsx::LABEL_OPTIONS::domain:[\"misc\",\"organization\",\"person\",\"address\",\"country\",\"phone number\",\"email address\",\"date\",\"date of birth\",\"bank account number\",\"iban\",\"tax identification number\",\"identity card number\",\"registration number\",\"case number\",\"credit card number\",\"passport number\",\"monetary amount\",\"land parcel\"]::1",
-    "reason": "Existing LABEL_OPTIONS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/inspector/compare-versions-panel.tsx::TRACKED_CHANGE_DISPOSITIONS::domain:[\"keep\",\"accept\",\"reject\"]::1",
-    "reason": "Existing TRACKED_CHANGE_DISPOSITIONS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/inspector/counterparty-note.logic.test.ts::EVERY_BLOCK_REASON::domain:[\"pendingCompatibility\",\"unsafe\",\"collaboration\",\"collaborationReadOnly\",\"opening\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/inspector/document-pane.ts::DOCUMENT_PANE_SEARCH_VALUES::domain:[\"review\",\"margin\"]::1",
-    "reason": "Existing DOCUMENT_PANE_SEARCH_VALUES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/components/inspector/inspector-group-controls.tsx::InspectorGroupEditor::maxLength:80::1",
@@ -82,18 +34,6 @@
   {
     "id": "apps/web/src/components/inspector/playbook-facet.tsx::CounterpartyNotePopover::maxLength:2000::1",
     "reason": "Existing CounterpartyNotePopover UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/inspector/playbook-review-results.logic.ts::REVIEW_RESULT_FILTERS::domain:[\"coverage\",\"deviations\"]::1",
-    "reason": "Existing REVIEW_RESULT_FILTERS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/inspector/review-export-menu.tsx::REVIEW_EXPORT_FORMATS::domain:[\"xlsx\",\"docx\",\"csv\"]::1",
-    "reason": "Existing REVIEW_EXPORT_FORMATS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/inspector/skill-history/skill-history.logic.ts::SKILL_PROPOSAL_STATUSES::domain:[\"draft\",\"proposed\",\"accepted\",\"rejected\"]::1",
-    "reason": "Existing SKILL_PROPOSAL_STATUSES domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/components/pdf/versions-sidebar.tsx::MENU_OWNED_KEYS::domain:[\"Escape\",\"ArrowDown\",\"ArrowUp\"]::1",

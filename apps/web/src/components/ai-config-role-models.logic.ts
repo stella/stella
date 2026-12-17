@@ -17,6 +17,7 @@ import {
 import type {
   ModelOverrideGroup,
   OrganizationAIProvider,
+  TanStackAIProvider,
   TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
 import {
@@ -26,17 +27,19 @@ import {
 import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
 
 import type { TranslationKey } from "@/i18n/types";
+import { keysOf } from "@/lib/arrays";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
-/** Providers whose models stella's catalog lists, prices and defaults. */
-export const PROVIDER_KEYS = [
-  "google",
-  "anthropic",
-  "openai",
-  "openrouter",
-  "mistral",
-  "bedrock",
-] as const;
+const CATALOG_PROVIDER_LABELS = {
+  google: "Google",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  openrouter: "OpenRouter",
+  mistral: "Mistral",
+  bedrock: "Bedrock",
+} as const satisfies Record<TanStackAIProvider, string>;
+
+export const PROVIDER_KEYS = keysOf(CATALOG_PROVIDER_LABELS);
 
 /**
  * Every provider an organization can add. Azure AI Foundry runs the
@@ -49,17 +52,9 @@ export const ORGANIZATION_PROVIDER_KEYS = [
 ] as const;
 
 export const PROVIDER_LABELS = {
-  google: "Google",
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-  openrouter: "OpenRouter",
-  mistral: "Mistral",
-  bedrock: "Bedrock",
+  ...CATALOG_PROVIDER_LABELS,
   azure_foundry: "Azure AI Foundry",
-} as const satisfies Record<
-  (typeof ORGANIZATION_PROVIDER_KEYS)[number],
-  string
->;
+} as const satisfies Record<OrganizationAIProvider, string>;
 
 const MODEL_GROUP_DISPLAY_ORDER = {
   chat: 0,
