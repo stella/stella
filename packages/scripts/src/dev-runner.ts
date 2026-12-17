@@ -1849,7 +1849,7 @@ const waitForReadinessChecks = async (
     if (isShuttingDown) {
       throw new DevRunnerShutdownSignalError();
     }
-    return panic(
+    panic(
       `${label} exited with code ${String(exitCode)} before it became ready. Last output: ${output.sample().lastLine || "(none)"}`,
     );
   });

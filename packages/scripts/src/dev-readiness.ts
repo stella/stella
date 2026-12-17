@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import type { Writable } from "node:stream";
 
 // A retry loop can emit output indefinitely. Even noisy starts get at
 // most two hours, well beyond cold image pulls and desktop compilation.
@@ -49,7 +50,7 @@ export const startupOutput = () => {
   let lastLine = "";
   const forward = async (
     stream: ReadableStream<Uint8Array>,
-    destination: NodeJS.WritableStream,
+    destination: Writable,
   ) => {
     const decoder = new TextDecoder();
     let partial = "";
@@ -111,8 +112,7 @@ export const pollHttpStartup = async ({
   let received = 0;
   const transport = new AbortController();
   const requestSignal = AbortSignal.any([signal, transport.signal]);
-  let pending = false;
-  let ready = false;
+  const progress = { pending: false, ready: false };
   const probe = async () => {
     try {
       state = "waiting for headers";
@@ -136,17 +136,17 @@ export const pollHttpStartup = async ({
       if (failure) {
         state = failure;
       } else {
-        ready = true;
+        progress.ready = true;
       }
     } catch (error) {
       state = error instanceof Error ? error.message : String(error);
     } finally {
-      pending = false;
+      progress.pending = false;
     }
   };
   while (true) {
     requestSignal.throwIfAborted();
-    if (ready) {
+    if (progress.ready) {
       return undefined;
     }
     const { output, lastLine } = sample();
@@ -160,8 +160,8 @@ export const pollHttpStartup = async ({
       transport.abort();
       return stall;
     }
-    if (!pending) {
-      pending = true;
+    if (!progress.pending) {
+      progress.pending = true;
       probe().catch((error: unknown) => transport.abort(error));
     }
     await sleep();
