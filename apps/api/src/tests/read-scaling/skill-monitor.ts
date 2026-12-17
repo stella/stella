@@ -7,6 +7,12 @@ import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import getSkillMonitor from "@/api/handlers/skills/monitor/get";
 import { isHttpStatusResponse } from "@/api/http/status";
 import {
+  SKILL_READ_OUTCOME,
+  SKILL_READ_SURFACE,
+} from "@/api/lib/agent-skills/skill-read-audit";
+import type { SkillReadAuditMetadata } from "@/api/lib/agent-skills/skill-read-audit";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
+import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
@@ -18,6 +24,8 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+
+const OWNER_NAME = "Skill monitor owner";
 
 /** One private skill with `size` audit access rows in the 7-day monitor window. */
 export const seedSkillMonitorScaling = async (
@@ -53,7 +61,7 @@ export const seedSkillMonitorScaling = async (
     });
     await db.insert(user).values({
       id: userId,
-      name: "Skill monitor owner",
+      name: OWNER_NAME,
       email,
       emailVerified: true,
     });
@@ -86,7 +94,13 @@ export const seedSkillMonitorScaling = async (
         tx,
         Array.from({ length: size }, () => ({
           action: AUDIT_ACTION.ACCESS,
-          metadata: { outcome: "ok", surface: "chat" },
+          metadata: {
+            outcome: SKILL_READ_OUTCOME.success,
+            path: null,
+            skillSource: CHAT_SKILL_SOURCE.installed,
+            slug: "monitor-scaling",
+            surface: SKILL_READ_SURFACE.chat,
+          } satisfies SkillReadAuditMetadata,
           resourceId: skillId,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
         })),
@@ -143,9 +157,18 @@ export const skillMonitorScalingScenarios = [
         ) {
           panic("Skill monitor scaling requires a 7-day summary response");
         }
+        const serialized = JSON.stringify(response);
+        if (
+          response.uniqueUsers !== 1 ||
+          serialized.includes(fixture.userId) ||
+          serialized.includes(fixture.email) ||
+          serialized.includes(OWNER_NAME)
+        ) {
+          panic("Skill monitor must report usage as counts, not identities");
+        }
         return {
           rows: response.dailyTrend.length,
-          responseBytes: Buffer.byteLength(JSON.stringify(response)),
+          responseBytes: Buffer.byteLength(serialized),
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
         };

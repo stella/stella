@@ -17,8 +17,6 @@ import type { TableChartPoint } from "@stll/ui/table-chart";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import Tooltip from "@/components/tooltip";
-import { UserIdentityAvatar } from "@/components/user-avatar";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { skillMonitorOptions } from "@/lib/knowledge/queries";
@@ -26,7 +24,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 type MonitorWindowDays = 7 | 30 | 90;
-const MAX_VISIBLE_AVATARS = 5;
 
 const parseMonitorWindow = (value: string | null): MonitorWindowDays | null => {
   if (value === "7") {
@@ -167,14 +164,6 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
                   value={formatNumber(data.totalUses)}
                 />
                 <MetricCell
-                  extra={
-                    data.activeUsers.length > 0 ? (
-                      <ActiveUserAvatars
-                        formatNumber={formatNumber}
-                        users={data.activeUsers}
-                      />
-                    ) : undefined
-                  }
                   label={tMonitor("activeUsers")}
                   value={formatNumber(data.uniqueUsers)}
                 />
@@ -263,12 +252,10 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
 
 function MetricCell({
   detail,
-  extra,
   label,
   value,
 }: {
   detail?: string;
-  extra?: React.ReactNode;
   label: string;
   value: string;
 }) {
@@ -278,55 +265,8 @@ function MetricCell({
       <span className="text-foreground text-xl font-semibold tabular-nums">
         {value}
       </span>
-      {extra !== undefined ? <div className="mt-0.5">{extra}</div> : null}
       {detail && (
         <span className="text-muted-foreground text-xs">{detail}</span>
-      )}
-    </div>
-  );
-}
-
-function ActiveUserAvatars({
-  formatNumber,
-  users,
-}: {
-  formatNumber: (value: number) => string;
-  users: readonly {
-    id: string;
-    image: string | null;
-    name: string | null;
-    uses: number;
-  }[];
-}) {
-  const visible = users.slice(0, MAX_VISIBLE_AVATARS);
-  const overflow = users.length - visible.length;
-
-  return (
-    <div className="overlap-stack overlap-stack-1.5">
-      {visible.map((member) => {
-        const displayName = member.name ?? member.id;
-        return (
-          <span className="inline-flex rounded-full" key={member.id}>
-            <Tooltip
-              content={`${displayName} · ${formatNumber(member.uses)}`}
-              render={
-                <span className="inline-flex">
-                  <UserIdentityAvatar
-                    className="size-6 rounded-full"
-                    fallbackClassName="text-3xs"
-                    image={member.image}
-                    name={displayName}
-                  />
-                </span>
-              }
-            />
-          </span>
-        );
-      })}
-      {overflow > 0 && (
-        <span className="bg-muted text-muted-foreground text-3xs inline-flex size-6 items-center justify-center rounded-full font-medium">
-          +{overflow}
-        </span>
       )}
     </div>
   );
