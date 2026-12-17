@@ -796,7 +796,7 @@
                 "type": "string"
               },
               "citationCount": {
-                "type": ["number", "null"]
+                "type": "number"
               },
               "citationAuthority": {
                 "type": "number"
@@ -1552,28 +1552,6 @@
             "reviewsTruncated"
           ]
         },
-        "tracking": {
-          "examples": ["tracked", "partly_tracked", "not_tracked"],
-          "type": "string"
-        },
-        "unlinkedJurisdictions": {
-          "type": "array",
-          "items": {
-            "examples": [
-              "AUT",
-              "BRA",
-              "COE",
-              "CZE",
-              "EU",
-              "GBR",
-              "HUN",
-              "POL",
-              "SVK",
-              "USA"
-            ],
-            "type": "string"
-          }
-        },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],
           "type": "string"
@@ -1697,8 +1675,7 @@
                       "majority",
                       "dissent",
                       "concurrence",
-                      "not-stated",
-                      "not-checked"
+                      "not-stated"
                     ],
                     "type": "string"
                   },
@@ -1743,8 +1720,6 @@
       },
       "required": [
         "appealReviews",
-        "tracking",
-        "unlinkedJurisdictions",
         "doctrineAvailability",
         "decisionId",
         "direction",
@@ -2361,7 +2336,7 @@
       "type": "object",
       "properties": {
         "status": {
-          "examples": ["available", "withheld", "pending", "unavailable"],
+          "examples": ["available", "withheld", "unavailable"],
           "type": "string"
         },
         "metadata": {
@@ -2648,7 +2623,7 @@
           "type": "object",
           "properties": {
             "status": {
-              "examples": ["available", "withheld", "pending", "unavailable"],
+              "examples": ["available", "withheld", "unavailable"],
               "type": "string"
             },
             "phase": {
@@ -3573,27 +3548,8 @@
               ]
             },
             "pendingChanges": {
-              "type": "object",
-              "properties": {
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                },
-                "observedAt": {
-                  "type": ["string", "null"]
-                },
-                "coverage": {
-                  "type": "object",
-                  "additionalProperties": true
-                },
-                "truncated": {
-                  "type": "boolean"
-                }
-              },
-              "required": ["items", "observedAt", "coverage", "truncated"]
+              "type": ["object", "null"],
+              "additionalProperties": true
             },
             "versions": {
               "type": "array",
@@ -4545,12 +4501,7 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": [
-                    "readable",
-                    "withheld",
-                    "pending",
-                    "unavailable"
-                  ],
+                  "examples": ["readable", "withheld", "unavailable"],
                   "type": "string"
                 },
                 "charCount": {
@@ -4659,10 +4610,7 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked",
-                "repealed",
-                "draft",
-                "unknown"
+                "date_unchecked"
               ],
               "type": "string"
             },
@@ -5034,12 +4982,7 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": [
-                    "readable",
-                    "withheld",
-                    "pending",
-                    "unavailable"
-                  ],
+                  "examples": ["readable", "withheld", "unavailable"],
                   "type": "string"
                 },
                 "charCount": {
@@ -5148,10 +5091,7 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked",
-                "repealed",
-                "draft",
-                "unknown"
+                "date_unchecked"
               ],
               "type": "string"
             },
