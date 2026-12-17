@@ -22,9 +22,10 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { ShieldCheckIcon } from "@stll/ui/icons";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@stll/ui/input-otp";
+import { ItemRow } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
-import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -46,10 +47,6 @@ import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { downloadFile } from "@/lib/utils";
-import {
-  TWO_FACTOR_STATUS_CLASS,
-  TwoFactorCardFrame,
-} from "@/routes/_protected.settings/-components/account/two-factor-card.pending";
 
 const ERROR_CAPTURE = {
   enable: {
@@ -123,50 +120,40 @@ export const TwoFactorCard = () => {
       : undefined;
 
   return (
-    <TwoFactorCardFrame
-      action={
-        <Button
-          onClick={() => {
-            if (enabled) {
-              setIsDisableOpen(true);
-              return;
-            }
-            setIsEnableOpen(true);
-          }}
-          size="sm"
-          variant={enabled ? "destructive" : "default"}
-        >
-          {enabled
-            ? t("settings.account.twoFactor.disable")
-            : t("settings.account.twoFactor.enable")}
-        </Button>
-      }
-      footer={
-        enabled && (
-          <Button
-            onClick={() => setIsRegenerateOpen(true)}
-            size="sm"
-            variant="outline"
-          >
-            {t("settings.account.twoFactor.regenerateBackupCodes")}
-          </Button>
-        )
-      }
-      status={
-        <span
-          className={cn(
-            TWO_FACTOR_STATUS_CLASS,
-            enabled
-              ? "bg-success/16 text-success-foreground"
-              : "bg-muted text-muted-foreground",
-          )}
-        >
-          {enabled
-            ? t("settings.account.twoFactor.enabledStatus")
-            : t("settings.account.twoFactor.disabledStatus")}
-        </span>
-      }
-    >
+    <>
+      <ItemRow
+        media={{ type: "icon", icon: ShieldCheckIcon }}
+        title={t("settings.account.twoFactor.authenticatorApp")}
+        description={t("settings.account.twoFactor.description")}
+        status={
+          enabled
+            ? { tone: "ok", label: t("knowledge.mcp.on") }
+            : { tone: "inactive", label: t("knowledge.mcp.off") }
+        }
+        actions={
+          enabled
+            ? [
+                {
+                  kind: "button",
+                  label: t("settings.account.twoFactor.regenerateBackupCodes"),
+                  onPress: () => setIsRegenerateOpen(true),
+                },
+                {
+                  kind: "destructive-dialog",
+                  label: t("settings.account.twoFactor.disable"),
+                  onOpen: () => setIsDisableOpen(true),
+                },
+              ]
+            : [
+                {
+                  kind: "button",
+                  primary: true,
+                  label: t("settings.account.twoFactor.turnOn"),
+                  onPress: () => setIsEnableOpen(true),
+                },
+              ]
+        }
+      />
       <EnableTwoFactorDialog
         queryFeedback={
           <>
@@ -192,7 +179,7 @@ export const TwoFactorCard = () => {
         open={isRegenerateOpen}
         requiresPassword={requiresPassword}
       />
-    </TwoFactorCardFrame>
+    </>
   );
 };
 

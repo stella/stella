@@ -52,47 +52,7 @@ export const McpReconnectButton = ({
   useMcpConnectionOAuthRefresh(
     oauthRefresh === "self" && authType === "oauth2",
   );
-  const handleError = (error: unknown) => {
-    notifyUserError(error, t("knowledge.mcp.errorTitle"), {
-      description: userErrorFromThrown(
-        error,
-        t("knowledge.mcp.errorDescription"),
-      ),
-    });
-  };
-  const openOAuthWindow = useMcpOAuthWindow((outcome) => {
-    if (outcome.status === "error") {
-      handleError(undefined);
-    }
-  });
-  const queryClient = useQueryClient();
-  // Built outside useMutation so the connection start's result types the
-  // mutation instead of being inferred back from useMutation's own generics.
-  const reconnectMutationFn = resourceMutation({
-    mutation: "connectMcpServer",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async () => await mcpConnectorConnection.start(slug),
-  });
-  const reconnect = useMutation({
-    mutationFn: reconnectMutationFn,
-    onSuccess: (data) => {
-      switch (data.type) {
-        case "oauth2":
-          if (openOAuthWindow(data.authorizeUrl) === "invalid") {
-            handleError(undefined);
-          }
-          return;
-        case "bearer":
-        case "none":
-          handleError(undefined);
-          return;
-        default:
-          panic(data satisfies never);
-      }
-    },
-    onError: handleError,
-  });
+  const reconnect = useMcpReconnect(slug);
 
   switch (authType) {
     case "none":
@@ -125,4 +85,49 @@ export const McpReconnectButton = ({
     default:
       return panic(authType satisfies never);
   }
+};
+
+export const useMcpReconnect = (slug: string) => {
+  const t = useTranslations();
+  const handleError = (error: unknown) => {
+    notifyUserError(error, t("knowledge.mcp.errorTitle"), {
+      description: userErrorFromThrown(
+        error,
+        t("knowledge.mcp.errorDescription"),
+      ),
+    });
+  };
+  const openOAuthWindow = useMcpOAuthWindow((outcome) => {
+    if (outcome.status === "error") {
+      handleError(undefined);
+    }
+  });
+  const queryClient = useQueryClient();
+  // Built outside useMutation so the connection start's result types the
+  // mutation instead of being inferred back from useMutation's own generics.
+  const reconnectMutationFn = resourceMutation({
+    mutation: "connectMcpServer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () => await mcpConnectorConnection.start(slug),
+  });
+  return useMutation({
+    mutationFn: reconnectMutationFn,
+    onSuccess: (data) => {
+      switch (data.type) {
+        case "oauth2":
+          if (openOAuthWindow(data.authorizeUrl) === "invalid") {
+            handleError(undefined);
+          }
+          return;
+        case "bearer":
+        case "none":
+          handleError(undefined);
+          return;
+        default:
+          panic(data satisfies never);
+      }
+    },
+    onError: handleError,
+  });
 };

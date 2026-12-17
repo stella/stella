@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { Form } from "@stll/ui/form";
+import { RowsPanel, RowsSection } from "@stll/ui/rows";
 import {
   Select,
   SelectItem,
@@ -24,6 +25,7 @@ import {
   createFirmMemory,
   createMemory as createMemoryRequest,
 } from "@/lib/memory-api";
+import { MEMORY_COMPOSER_CLASS } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
 import { invalidateMemories } from "@/routes/_protected.settings/-queries/memories";
 import type { MemoryScope } from "@/routes/_protected.settings/-queries/memories";
 
@@ -123,58 +125,65 @@ export const MemoryCreateForm = (props: MemoryCreateFormProps) => {
   const canSubmit = content.trim().length > 0 && !createMemory.isPending;
 
   return (
-    <Form
-      density="compact"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (canSubmit) {
-          createMemory.mutate();
-        }
-      }}
-    >
-      <div className="flex items-start gap-2">
-        <Select
-          disabled={createMemory.isPending}
-          onValueChange={(value) => {
-            if (isMemoryKind(value)) {
-              setKind(value);
+    <RowsSection>
+      <RowsPanel>
+        <Form
+          density="compact"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canSubmit) {
+              createMemory.mutate();
             }
           }}
-          value={kind}
         >
-          <SelectTrigger aria-label={commonT("type")} className="w-44 shrink-0">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {kinds.map((option) => (
-              <SelectItem key={option} value={option}>
-                {tRoot(MEMORY_KIND_KEYS[option])}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-        <Textarea
-          aria-label={t("addPlaceholder")}
-          disabled={createMemory.isPending}
-          onChange={(event) => setContent(event.target.value)}
-          placeholder={t("addPlaceholder")}
-          size="sm"
-          value={content}
-        />
-      </div>
-      <Button
-        className="self-start"
-        disabled={!canSubmit}
-        disabledReason={
-          createMemory.isPending ? commonT("creating") : t("enterMemory")
-        }
-        loading={createMemory.isPending}
-        size="sm"
-        type="submit"
-      >
-        {commonT("add")}
-      </Button>
-    </Form>
+          <div className={MEMORY_COMPOSER_CLASS}>
+            <Select
+              disabled={createMemory.isPending}
+              onValueChange={(value) => {
+                if (isMemoryKind(value)) {
+                  setKind(value);
+                }
+              }}
+              value={kind}
+            >
+              <SelectTrigger
+                aria-label={commonT("type")}
+                className="w-40 shrink-0 max-sm:w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {kinds.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {tRoot(MEMORY_KIND_KEYS[option])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Textarea
+              aria-label={t("addPlaceholder")}
+              disabled={createMemory.isPending}
+              onChange={(event) => setContent(event.target.value)}
+              placeholder={t("addPlaceholder")}
+              size="sm"
+              value={content}
+            />
+          </div>
+          <Button
+            className="self-start"
+            disabled={!canSubmit}
+            disabledReason={
+              createMemory.isPending ? commonT("creating") : t("enterMemory")
+            }
+            loading={createMemory.isPending}
+            size="sm"
+            type="submit"
+          >
+            {commonT("add")}
+          </Button>
+        </Form>
+      </RowsPanel>
+    </RowsSection>
   );
 };
 

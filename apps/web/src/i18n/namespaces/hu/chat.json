@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Válasszon ügyet a memóriájának megtekintéséhez."
     },
-    "pageDescription": "Megjegyzések és kontextus, amelyekre az asszisztens a csevegések között is emlékszik.",
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "restoredToast": "Emlék visszaállítva",

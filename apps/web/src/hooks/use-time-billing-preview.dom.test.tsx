@@ -404,14 +404,16 @@ describe("time billing access follows the caller's server decision", () => {
     expect(paths).not.toContain(TIME_TIMERS_PATH);
     expectNoDeploymentFeaturesRequest(paths);
     expect(view.queryAllByText(messages.common.timeBilling)).toHaveLength(0);
-    // The failure and the retry that recovers it stand together in place.
+    // The failure and the retry that recovers it stand together in its row.
     await waitFor(() =>
-      expect(view.getByRole("alert").querySelector("p")?.textContent).toBe(
+      expect(view.getByRole("alert").textContent).toBe(
         messages.errors.actionFailed,
       ),
     );
+    const row = view.getByRole("alert").closest("li");
+    expect(row).not.toBeNull();
     expect(
-      within(view.getByRole("alert")).getByRole("button", {
+      within(row ?? document.body).getByRole("button", {
         name: messages.common.retry,
       }),
     ).toBeDefined();

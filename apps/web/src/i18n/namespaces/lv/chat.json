@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Izvēlieties lietu, lai skatītu tās atmiņu."
     },
-    "pageDescription": "Piezīmes un konteksts, ko asistents atceras visās tērzēšanās.",
     "pageTitle": "Atmiņa",
     "provenance": "{source} · {date}",
     "restoredToast": "Atmiņa atjaunota",

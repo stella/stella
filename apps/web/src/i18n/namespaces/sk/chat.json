@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Vyberte spis, aby ste zobrazili jeho pamäť."
     },
-    "pageDescription": "Poznámky a kontext, ktoré si asistent pamätá naprieč chatmi.",
     "pageTitle": "Pamäť",
     "provenance": "{source} · {date}",
     "restoredToast": "Pamäť bola obnovená",

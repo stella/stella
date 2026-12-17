@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { ComponentType, ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -11,7 +10,6 @@ import type {
   AccountSsoSignInResponse,
 } from "@stll/api-contract/sso";
 import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
-import { GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -25,15 +23,14 @@ import {
 } from "@stll/ui/dialog";
 import { KeyRoundIcon, MailIcon, SsoIcon } from "@stll/ui/icons";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@stll/ui/input-otp";
-import { ListItemMedia } from "@stll/ui/list";
-import { SettingsPanel, SettingsRow } from "@stll/ui/settings";
+import { ItemRow, type RowMedia, RowsPanel } from "@stll/ui/rows";
 
 import {
   type SocialProvider,
   socialProviderName,
   socialProviderSchema,
 } from "@/components/auth/access-reset.logic";
-import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
+import { BRAND_MARKS } from "@/components/auth/sso-provider-mark";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import {
@@ -52,7 +49,6 @@ import type { QueryView } from "@/lib/query-view.logic";
 import { useSignInMethodName } from "@/routes/_protected.settings/-components/account/sign-in-method-name";
 import {
   SIGN_IN_METHODS_SECTION_ID,
-  SignInMethodsGroup,
   SignInMethodsRowsPending,
 } from "@/routes/_protected.settings/-components/account/sign-in-methods.pending";
 
@@ -177,18 +173,18 @@ export const SignInMethods = () => {
     ssoView.type === "pending";
 
   return (
-    <SignInMethodsGroup>
+    <>
       {/* While either read loads, the rows' placeholders hold their place.
           A failed read offers its retry on its own, whatever the other read
           is doing; neither prints a loading line. */}
       {(readFailed(accountsView) ||
         readFailed(capabilitiesView) ||
         readFailed(ssoView)) && (
-        <SettingsPanel>
+        <RowsPanel>
           <QueryViewFeedback view={accountsView} />
           <QueryViewFeedback view={capabilitiesView} />
           <QueryViewFeedback view={ssoView} />
-        </SettingsPanel>
+        </RowsPanel>
       )}
       {loading && <SignInMethodsRowsPending />}
       {dataReady && (
@@ -222,48 +218,33 @@ export const SignInMethods = () => {
             } else if (!capabilitiesView.items.transactionalEmail) {
               note = t("settings.account.signInMethods.unavailable");
             }
-            const resolveDisconnectDisabledReason = () => {
-              if (pending) {
-                return pendingReason;
-              }
-              if (accountsView.items.length <= 1) {
-                return t("settings.account.signInMethods.lastMethod");
-              }
-              return t("settings.account.signInMethods.unavailable");
-            };
-
+            const restriction =
+              note === undefined
+                ? undefined
+                : ({ type: "disabled", reason: note } as const);
             return (
-              <SignInMethodTile
+              <ItemRow
                 key={account.id}
-                mark={
-                  provider.success ? (
-                    <ProviderMark provider={provider.output} />
-                  ) : (
-                    <KeyRoundIcon aria-hidden="true" className="size-4" />
-                  )
+                title={name}
+                media={
+                  provider.success
+                    ? providerMedia(provider.output)
+                    : { type: "icon", icon: KeyRoundIcon }
                 }
-                name={name}
-                note={note}
-                status={t("common.connected")}
-              >
-                <Button
-                  disabled={
-                    pending ||
-                    accountsView.items.length <= 1 ||
-                    !capabilitiesView.items.transactionalEmail
-                  }
-                  disabledReason={resolveDisconnectDisabledReason()}
-                  onClick={() => {
-                    setSelected({ id: account.id, provider: name });
-                    setCode("");
-                    setConfirmation("request");
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  {t("common.disconnect")}
-                </Button>
-              </SignInMethodTile>
+                status={{ tone: "ok", label: t("common.connected") }}
+                state={pending ? { type: "pending" } : restriction}
+                actions={[
+                  {
+                    kind: "button",
+                    label: t("common.disconnect"),
+                    onPress: () => {
+                      setSelected({ id: account.id, provider: name });
+                      setCode("");
+                      setConfirmation("request");
+                    },
+                  },
+                ]}
+              />
             );
           })}
           {AUTH_SOCIAL_PROVIDER_IDS.filter(
@@ -273,22 +254,21 @@ export const SignInMethods = () => {
                 (account) => account.providerId === provider,
               ),
           ).map((provider) => (
-            <SignInMethodTile
+            <ItemRow
               key={provider}
-              mark={<ProviderMark provider={provider} />}
-              name={socialProviderName(provider)}
-              status={t("common.notConnected")}
-            >
-              <Button
-                disabled={pending}
-                disabledReason={pendingReason}
-                onClick={() => connect.mutate(provider)}
-                size="sm"
-                variant="outline"
-              >
-                {t("common.connect")}
-              </Button>
-            </SignInMethodTile>
+              title={socialProviderName(provider)}
+              description={t("settings.account.signInMethods.description")}
+              media={providerMedia(provider)}
+              status={{ tone: "inactive", label: t("common.notConnected") }}
+              state={pending ? { type: "pending" } : undefined}
+              actions={[
+                {
+                  kind: "button",
+                  label: t("common.connect"),
+                  onPress: () => connect.mutate(provider),
+                },
+              ]}
+            />
           ))}
         </>
       )}
@@ -351,7 +331,7 @@ export const SignInMethods = () => {
           />
         </DialogPopup>
       </Dialog>
-    </SignInMethodsGroup>
+    </>
   );
 };
 
@@ -442,43 +422,6 @@ const readFailed = <TData, TError>(view: QueryView<TData, TError>) =>
   view.type === "error" ||
   (view.type === "items" && view.refetchError !== undefined);
 
-type SignInMethodTileProps = {
-  /** The provider's own mark, or a glyph for the email code. */
-  mark: ReactNode;
-  name: string;
-  status: string;
-  /** Why the row's action is unavailable, in words. */
-  note?: string | undefined;
-  children?: ReactNode;
-};
-
-/** One method: its mark's tile, its name and state, then its action. */
-const SignInMethodTile = ({
-  mark,
-  name,
-  status,
-  note,
-  children,
-}: SignInMethodTileProps) => (
-  <SettingsRow
-    description={
-      <>
-        {status}
-        {note !== undefined && (
-          <>
-            <span aria-hidden="true"> · </span>
-            <span>{note}</span>
-          </>
-        )}
-      </>
-    }
-    media={<ListItemMedia>{mark}</ListItemMedia>}
-    title={<bdi>{name}</bdi>}
-  >
-    {children}
-  </SettingsRow>
-);
-
 /**
  * The email code: always a fallback for the account, refused by any
  * organization that admits only its own SSO sign-in.
@@ -491,20 +434,24 @@ const EmailCodeTile = ({
   const t = useTranslations();
   const format = useFormatter();
   return (
-    <SignInMethodTile
-      mark={<MailIcon aria-hidden="true" className="size-4" />}
-      name={t("settings.account.signInMethods.emailCode")}
-      note={
-        requiredOrganizations.length === 0
-          ? undefined
-          : t("settings.account.signInMethods.emailCodeSsoRequired", {
-              count: requiredOrganizations.length,
-              organizations: format.list(
-                requiredOrganizations.map((organization) => organization.name),
-              ),
-            })
-      }
-      status={t("settings.account.signInMethods.emailCodeFallback")}
+    <ItemRow
+      media={{ type: "icon", icon: MailIcon }}
+      title={t("settings.account.signInMethods.emailCode")}
+      description={[
+        t("settings.account.signInMethods.emailCodeFallback"),
+        ...(requiredOrganizations.length === 0
+          ? []
+          : [
+              t("settings.account.signInMethods.emailCodeSsoRequired", {
+                count: requiredOrganizations.length,
+                organizations: format.list(
+                  requiredOrganizations.map(
+                    (organization) => organization.name,
+                  ),
+                ),
+              }),
+            ]),
+      ].join(" · ")}
     />
   );
 };
@@ -523,32 +470,20 @@ const SsoIdentityTile = ({
 }) => {
   const t = useTranslations();
   return (
-    <SignInMethodTile
-      mark={
-        identity.brand === null ? (
-          <SsoIcon aria-hidden="true" className="size-4" />
-        ) : (
-          <SsoBrandMark brand={identity.brand} />
-        )
+    <ItemRow
+      title={name}
+      media={
+        identity.brand === null
+          ? { type: "icon", icon: SsoIcon }
+          : { type: "mark", icon: BRAND_MARKS[identity.brand] }
       }
-      name={name}
-      note={t("settings.account.signInMethods.ssoManaged")}
-      status={t("common.connected")}
+      description={t("settings.account.signInMethods.ssoManaged")}
+      status={{ tone: "ok", label: t("common.connected") }}
     />
   );
 };
 
-const PROVIDER_MARKS = {
-  apple: undefined,
-  google: GoogleIcon,
-  microsoft: MicrosoftIcon,
-} as const satisfies Record<SocialProvider, ComponentType | undefined>;
-
-const ProviderMark = ({ provider }: { provider: SocialProvider }) => {
-  const Mark = PROVIDER_MARKS[provider];
-  return Mark === undefined ? (
-    <KeyRoundIcon aria-hidden="true" className="size-4" />
-  ) : (
-    <Mark />
-  );
-};
+const providerMedia = (provider: SocialProvider): RowMedia =>
+  provider === "apple"
+    ? { type: "icon", icon: KeyRoundIcon }
+    : { type: "mark", icon: BRAND_MARKS[provider] };

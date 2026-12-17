@@ -6,9 +6,9 @@ import {
   SearchFieldFace,
   TabsFace,
 } from "@stll/ui/control-face";
+import { RowsPanel, RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { PendingText } from "@/components/pending-text";
-import { MemoryRowSkeleton } from "@/routes/_protected.settings/-components/account/memory/memory-row.pending";
 
 /*
  * The memory panel's pieces in a pending phase (`MemoryPanel`): the tab
@@ -24,35 +24,32 @@ export const MEMORY_TABS = [
 ] as const;
 
 /** A tab's content column under the strip. */
-export const MEMORY_TAB_CONTENT_CLASS = "flex flex-col gap-6 pt-4";
+export const MEMORY_TAB_CONTENT_CLASS =
+  "flex flex-col gap-(--rows-section-gap) pt-4";
 
-/** The list's column: the search and the view filter over the cards. */
-export const MEMORY_LIST_CLASS = "flex flex-col gap-3";
+export const MEMORY_FILTERS_CLASS = "flex flex-wrap items-center gap-3";
+export const MEMORY_SEARCH_GROUP_CLASS = "min-w-40 flex-1 basis-52";
+export const MEMORY_COMPOSER_CLASS = "flex items-start gap-2 max-sm:flex-col";
+const MEMORY_KIND_TRIGGER_CLASS = "w-40 shrink-0 max-sm:w-full";
 
-/** The search box's width over the list. */
-export const MEMORY_SEARCH_GROUP_CLASS = "max-w-sm";
+const MEMORY_ROWS_PENDING = Array.from({ length: 3 }, (_, index) => index);
 
-/** The cards' column. */
-export const MEMORY_CARDS_CLASS = "flex flex-col gap-2";
-
-/** The kind picker's width in the composer. */
-const MEMORY_KIND_TRIGGER_CLASS = "w-44 shrink-0";
-
-const MEMORY_ROWS_PENDING = [{ key: "a" }, { key: "b" }, { key: "c" }] as const;
-
-/** The cards while a list loads. */
-export const MemoryCardsPending = () => (
-  <div className={MEMORY_CARDS_CLASS}>
-    {MEMORY_ROWS_PENDING.map((row, index) => (
-      <MemoryRowSkeleton index={index} key={row.key} />
+export const MemoryRowsPending = () => (
+  <>
+    {MEMORY_ROWS_PENDING.map((key) => (
+      <RowsSkeleton
+        key={key}
+        control="button"
+        description={{ type: "skeleton" }}
+      />
     ))}
-  </div>
+  </>
 );
 
 /** The composer's face: the kind picker, the text box, the add button. */
 const MemoryCreateFormPending = () => (
   <div aria-hidden="true" className="flex w-full flex-col gap-2">
-    <div className="flex items-start gap-2">
+    <div className={MEMORY_COMPOSER_CLASS}>
       <FieldTriggerFace className={MEMORY_KIND_TRIGGER_CLASS}>
         <FaceLabelPending className="w-20" />
       </FieldTriggerFace>
@@ -66,7 +63,7 @@ const MemoryCreateFormPending = () => (
 
 /** The view filter's faces: the active view, then the other two. */
 const MemoryViewFilterPending = () => (
-  <div aria-hidden="true" className="flex gap-2">
+  <div aria-hidden="true" className="flex flex-wrap gap-2">
     <ButtonFace size="sm" variant="secondary">
       <PendingText barClassName="w-10" id="common.active" />
     </ButtonFace>
@@ -90,14 +87,25 @@ export const MemoryPanelPending = () => (
     />
     <div className="flex-1">
       <div className={MEMORY_TAB_CONTENT_CLASS}>
-        <MemoryCreateFormPending />
-        <div className={MEMORY_LIST_CLASS}>
-          <SearchFieldFace className={MEMORY_SEARCH_GROUP_CLASS}>
-            <PendingText barClassName="w-24" id="memory.searchPlaceholder" />
-          </SearchFieldFace>
-          <MemoryViewFilterPending />
-          <MemoryCardsPending />
-        </div>
+        <RowsSection>
+          <RowsPanel>
+            <MemoryCreateFormPending />
+          </RowsPanel>
+        </RowsSection>
+        <RowsSection>
+          <RowsPanel>
+            <div className={MEMORY_FILTERS_CLASS}>
+              <SearchFieldFace className={MEMORY_SEARCH_GROUP_CLASS}>
+                <PendingText
+                  barClassName="w-24"
+                  id="memory.searchPlaceholder"
+                />
+              </SearchFieldFace>
+              <MemoryViewFilterPending />
+            </div>
+          </RowsPanel>
+          <MemoryRowsPending />
+        </RowsSection>
       </div>
     </div>
   </div>

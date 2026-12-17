@@ -1924,8 +1924,10 @@
       "RowsSummary",
       "SelectRow",
       "ShortcutRow",
+      "TextFieldRow",
       "ToggleRow"
     ],
+    "./rows-shell": ["RowsPage", "RowsPanel", "RowsSection", "RowsSkeleton"],
     "./run-state-mark": ["RunStateMark"],
     "./scroll-area": ["ScrollArea", "ScrollBar"],
     "./scroll-edge-fade": [
@@ -2511,6 +2513,7 @@
       "success",
       "warning"
     ],
+    "RowsSkeleton.control": ["button", "select", "toggle"],
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],
@@ -2604,6 +2607,7 @@
       "section",
       "title"
     ],
+    "TextFieldRow.dir": ["auto", "ltr"],
     "TextMark.state": ["active", "matched", "rest"],
     "TextMark.tone": [
       "destructive",

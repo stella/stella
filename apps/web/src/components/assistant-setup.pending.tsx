@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { RowsPanel, RowsSection } from "@stll/ui/rows-shell";
 
-import { PendingText } from "@/components/pending-text";
+import { PendingText, useRowsLabel } from "@/components/pending-text";
 
 /** The guide tile's box: one per assistant, side by side. */
 export const ASSISTANT_GUIDE_TILE_CLASS =
@@ -12,27 +13,15 @@ export const ASSISTANT_GUIDE_TILE_CLASS =
 export const ASSISTANT_ADDRESS_ROW_CLASS =
   "bg-muted flex items-center gap-2 rounded-lg py-1 ps-3 pe-1";
 
-/** The id the card's heading carries, which names the card. */
-const ASSISTANT_SETUP_TITLE_ID = "assistant-setup-title";
-
-/**
- * The assistant setup's card (`AssistantSetup`, `card` variant) in both
- * phases: the surface and its heading over the body.
- */
-export const AssistantSetupCard = ({ children }: { children: ReactNode }) => (
-  <section
-    aria-labelledby={ASSISTANT_SETUP_TITLE_ID}
-    className="bg-background ring-border flex flex-col gap-3 rounded-xl p-5 shadow-xs/5 ring-1"
-  >
-    <h2
-      className="text-foreground text-base font-medium text-balance"
-      id={ASSISTANT_SETUP_TITLE_ID}
-    >
-      <PendingText barClassName="w-48" id="agentSetup.title" />
-    </h2>
-    {children}
-  </section>
-);
+/** Setup shares its form surface with its pending view. */
+export const AssistantSetupCard = ({ children }: { children: ReactNode }) => {
+  const label = useRowsLabel();
+  return (
+    <RowsSection title={label("agentSetup.title")}>
+      <RowsPanel>{children}</RowsPanel>
+    </RowsSection>
+  );
+};
 
 /** The assistants a guide tile names, in order (brand names, not copy). */
 const GUIDE_TILES_PENDING = [{ name: "Claude" }, { name: "ChatGPT" }] as const;

@@ -16,6 +16,7 @@ import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
+import { ItemRow, RowsEmpty, RowsPanel, RowsSection } from "@stll/ui/rows";
 import { SearchField } from "@stll/ui/search-field";
 import {
   Select,
@@ -37,12 +38,11 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { MemoryCreateForm } from "@/routes/_protected.settings/-components/account/memory/memory-create-form";
 import { canManageMatterMemory } from "@/routes/_protected.settings/-components/account/memory/memory-panel.logic";
 import {
-  MEMORY_CARDS_CLASS,
-  MEMORY_LIST_CLASS,
+  MEMORY_FILTERS_CLASS,
   MEMORY_SEARCH_GROUP_CLASS,
   MEMORY_TAB_CONTENT_CLASS,
   MEMORY_TABS,
-  MemoryCardsPending,
+  MemoryRowsPending,
 } from "@/routes/_protected.settings/-components/account/memory/memory-panel.pending";
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
@@ -178,71 +178,74 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
 
   if (isError) {
     return (
-      <div className="flex items-center justify-between gap-3 py-4">
-        <p className="text-destructive text-sm">
-          {commonT("somethingWentWrong")}
-        </p>
-        <Button
-          onClick={() => {
-            detached(refetch(), "memory-panel.refetch");
+      <RowsSection>
+        <ItemRow
+          title={commonT("matter")}
+          state={{
+            type: "error",
+            message: commonT("somethingWentWrong"),
+            recovery: {
+              label: commonT("retry"),
+              onRecover: () => detached(refetch(), "memory-panel.refetch"),
+            },
           }}
-          size="sm"
-          variant="outline"
-        >
-          {commonT("retry")}
-        </Button>
-      </div>
+        />
+      </RowsSection>
     );
   }
 
   return (
     <div className={MEMORY_TAB_CONTENT_CLASS}>
-      <Field>
-        <FieldLabel htmlFor="memory-matter-picker">
-          {commonT("matter")}
-        </FieldLabel>
-        <Select
-          onValueChange={(value) => setWorkspaceId(value || null)}
-          value={workspaceId ?? ""}
-        >
-          <SelectTrigger className="w-full" id="memory-matter-picker">
-            <SelectValue placeholder={commonT("selectAMatter")} />
-          </SelectTrigger>
-          <SelectPopup>
-            {workspaces.map((workspace) => (
-              <SelectItem key={workspace.id} value={workspace.id}>
-                <span className="min-w-0 flex-1">
-                  <MatterOptionLabel matter={workspace} />
-                </span>
-                {workspace.status === WORKSPACE_STATUS.archived ? (
-                  <span className="text-muted-foreground">
-                    {t("views.archived")}
-                  </span>
-                ) : null}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-        {hasNextMatterPage ? (
-          <Button
-            disabled={isFetchingNextMatterPage}
-            disabledReason={commonT("loading")}
-            onClick={() => {
-              detached(
-                fetchNextMatterPage(),
-                "memory-panel.fetch-next-matter-page",
-              );
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            {isFetchingNextMatterPage
-              ? commonT("loading")
-              : commonT("loadMore")}
-          </Button>
-        ) : null}
-      </Field>
-
+      <RowsSection>
+        <RowsPanel>
+          <Field>
+            <FieldLabel htmlFor="memory-matter-picker">
+              {commonT("matter")}
+            </FieldLabel>
+            <Select
+              onValueChange={(value) => setWorkspaceId(value || null)}
+              value={workspaceId ?? ""}
+            >
+              <SelectTrigger className="w-full" id="memory-matter-picker">
+                <SelectValue placeholder={commonT("selectAMatter")} />
+              </SelectTrigger>
+              <SelectPopup>
+                {workspaces.map((workspace) => (
+                  <SelectItem key={workspace.id} value={workspace.id}>
+                    <span className="min-w-0 flex-1">
+                      <MatterOptionLabel matter={workspace} />
+                    </span>
+                    {workspace.status === WORKSPACE_STATUS.archived ? (
+                      <span className="text-muted-foreground">
+                        {t("views.archived")}
+                      </span>
+                    ) : null}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            {hasNextMatterPage ? (
+              <Button
+                disabled={isFetchingNextMatterPage}
+                disabledReason={commonT("loading")}
+                onClick={() => {
+                  detached(
+                    fetchNextMatterPage(),
+                    "memory-panel.fetch-next-matter-page",
+                  );
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                {isFetchingNextMatterPage
+                  ? commonT("loading")
+                  : commonT("loadMore")}
+              </Button>
+            ) : null}
+          </Field>
+        </RowsPanel>
+        {workspaceId ? null : <RowsEmpty message={t("matterPicker.empty")} />}
+      </RowsSection>
       {workspaceId ? (
         <>
           {canManageSelectedMatter ? (
@@ -258,11 +261,7 @@ const MatterMemories = ({ canManage }: MatterMemoriesProps) => {
             canManage={canManageSelectedMatter}
           />
         </>
-      ) : (
-        <p className="text-muted-foreground py-8 text-center text-sm">
-          {t("matterPicker.empty")}
-        </p>
-      )}
+      ) : null}
     </div>
   );
 };
@@ -314,66 +313,80 @@ const MemoryList = ({
   const items = data ? data.pages.flatMap((page) => page.items) : [];
 
   return (
-    <div className={MEMORY_LIST_CLASS}>
-      <SearchField
-        aria-label={t("searchPlaceholder")}
-        clearLabel={commonT("clearSearch")}
-        groupClassName={MEMORY_SEARCH_GROUP_CLASS}
-        maxLength={MEMORY_SEARCH_MAX_CHARS}
-        onValueChange={setSearchText}
-        placeholder={t("searchPlaceholder")}
-        value={searchText}
-      />
-      <div className="flex gap-2">
+    <>
+      <RowsSection>
+        <RowsPanel>
+          <div className={MEMORY_FILTERS_CLASS}>
+            <SearchField
+              aria-label={t("searchPlaceholder")}
+              clearLabel={commonT("clearSearch")}
+              groupClassName={MEMORY_SEARCH_GROUP_CLASS}
+              maxLength={MEMORY_SEARCH_MAX_CHARS}
+              onValueChange={setSearchText}
+              placeholder={t("searchPlaceholder")}
+              value={searchText}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                aria-pressed={view === "active"}
+                onClick={() => setView("active")}
+                size="sm"
+                variant={view === "active" ? "secondary" : "ghost"}
+              >
+                {commonT("active")}
+              </Button>
+              <Button
+                aria-pressed={view === "stale"}
+                onClick={() => setView("stale")}
+                size="sm"
+                variant={view === "stale" ? "secondary" : "ghost"}
+              >
+                {commonT("stale")}
+              </Button>
+              <Button
+                aria-pressed={view === "archived"}
+                onClick={() => setView("archived")}
+                size="sm"
+                variant={view === "archived" ? "secondary" : "ghost"}
+              >
+                {t("views.archived")}
+              </Button>
+            </div>
+          </div>
+        </RowsPanel>
+        <MemoryListBody
+          activeOrganizationId={activeOrganizationId}
+          canManage={canManage}
+          isError={isError}
+          isPending={isPending}
+          isPlaceholderData={isPlaceholderData}
+          items={items}
+          searchText={debouncedSearchText}
+          view={view}
+        />
+      </RowsSection>
+      {hasNextPage && !isError && items.length > 0 ? (
         <Button
-          aria-pressed={view === "active"}
-          onClick={() => setView("active")}
+          className="self-center"
+          disabled={isFetchingNextPage}
+          disabledReason={commonT("loading")}
+          onClick={() => {
+            detached(fetchNextPage(), "memory-panel.fetch-next-page");
+          }}
           size="sm"
-          variant={view === "active" ? "secondary" : "ghost"}
+          variant="ghost"
         >
-          {commonT("active")}
+          {isFetchingNextPage ? commonT("loading") : commonT("loadMore")}
         </Button>
-        <Button
-          aria-pressed={view === "stale"}
-          onClick={() => setView("stale")}
-          size="sm"
-          variant={view === "stale" ? "secondary" : "ghost"}
-        >
-          {commonT("stale")}
-        </Button>
-        <Button
-          aria-pressed={view === "archived"}
-          onClick={() => setView("archived")}
-          size="sm"
-          variant={view === "archived" ? "secondary" : "ghost"}
-        >
-          {t("views.archived")}
-        </Button>
-      </div>
-      <MemoryListBody
-        activeOrganizationId={activeOrganizationId}
-        canManage={canManage}
-        fetchNextPage={fetchNextPage}
-        hasNextPage={hasNextPage}
-        isError={isError}
-        isFetchingNextPage={isFetchingNextPage}
-        isPending={isPending}
-        isPlaceholderData={isPlaceholderData}
-        items={items}
-        searchText={debouncedSearchText}
-        view={view}
-      />
-    </div>
+      ) : null}
+    </>
   );
 };
 
 type MemoryListBodyProps = {
   activeOrganizationId: string;
   canManage: boolean;
-  fetchNextPage: () => Promise<unknown>;
-  hasNextPage: boolean;
   isError: boolean;
-  isFetchingNextPage: boolean;
   isPending: boolean;
   /** The previous search's list, shown while this one loads. */
   isPlaceholderData: boolean;
@@ -386,10 +399,7 @@ type MemoryListBodyProps = {
 const MemoryListBody = ({
   activeOrganizationId,
   canManage,
-  fetchNextPage,
-  hasNextPage,
   isError,
-  isFetchingNextPage,
   isPending,
   isPlaceholderData,
   items,
@@ -482,67 +492,66 @@ const MemoryListBody = ({
 
   // An empty previous answer is not this search's answer: load until it is.
   if (isPending || (isPlaceholderData && items.length === 0)) {
-    return <MemoryCardsPending />;
+    return <MemoryRowsPending />;
   }
   if (isError) {
     return (
-      <p className="text-destructive py-8 text-center text-sm">
-        {commonT("somethingWentWrong")}
-      </p>
+      <ItemRow
+        title={t("pageTitle")}
+        state={{ type: "error", message: commonT("somethingWentWrong") }}
+      />
     );
   }
   if (items.length === 0) {
-    return (
-      <p className="text-muted-foreground py-8 text-center text-sm">
-        {emptyMessage()}
-      </p>
-    );
+    return <RowsEmpty message={emptyMessage()} />;
   }
 
   return (
-    <div className={MEMORY_CARDS_CLASS}>
+    <>
       {canManage ? (
-        <div className="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              aria-label={commonT("selectAll")}
-              checked={allVisibleSelected}
-              indeterminate={someVisibleSelected}
-              onCheckedChange={(checked) => toggleSelectAll(checked)}
-            />
-            <span className="text-muted-foreground text-xs">
-              {activeSelectedIds.length > 0
-                ? commonT("selectedCount", {
-                    count: activeSelectedIds.length,
-                  })
-                : commonT("selectAll")}
-            </span>
-          </div>
-          {activeSelectedIds.length > 0 ? (
+        <RowsPanel>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {view !== "archived" ? (
+              <Checkbox
+                aria-label={commonT("selectAll")}
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected}
+                onCheckedChange={(checked) => toggleSelectAll(checked)}
+              />
+              <span className="text-muted-foreground text-xs">
+                {activeSelectedIds.length > 0
+                  ? commonT("selectedCount", {
+                      count: activeSelectedIds.length,
+                    })
+                  : commonT("selectAll")}
+              </span>
+            </div>
+            {activeSelectedIds.length > 0 ? (
+              <div className="flex items-center gap-2">
+                {view !== "archived" ? (
+                  <Button
+                    disabled={bulkMutation.isPending}
+                    disabledReason={commonT("loading")}
+                    onClick={() => bulkMutation.mutate("archive")}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {commonT("archive")}
+                  </Button>
+                ) : null}
                 <Button
                   disabled={bulkMutation.isPending}
                   disabledReason={commonT("loading")}
-                  onClick={() => bulkMutation.mutate("archive")}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   size="sm"
-                  variant="outline"
+                  variant="destructive-outline"
                 >
-                  {commonT("archive")}
+                  {commonT("delete")}
                 </Button>
-              ) : null}
-              <Button
-                disabled={bulkMutation.isPending}
-                disabledReason={commonT("loading")}
-                onClick={() => setConfirmDeleteOpen(true)}
-                size="sm"
-                variant="destructive-outline"
-              >
-                {commonT("delete")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+              </div>
+            ) : null}
+          </div>
+        </RowsPanel>
       ) : null}
       {items.map((memory) => (
         <MemoryRow
@@ -558,20 +567,6 @@ const MemoryListBody = ({
           selected={activeSelectedSet.has(memory.id)}
         />
       ))}
-      {hasNextPage ? (
-        <Button
-          className="self-center"
-          disabled={isFetchingNextPage}
-          disabledReason={commonT("loading")}
-          onClick={() => {
-            detached(fetchNextPage(), "memory-panel.fetch-next-page");
-          }}
-          size="sm"
-          variant="ghost"
-        >
-          {isFetchingNextPage ? commonT("loading") : commonT("loadMore")}
-        </Button>
-      ) : null}
       <DestructiveConfirmDialog
         cancelLabel={commonT("cancel")}
         confirmLabel={commonT("delete")}
@@ -586,6 +581,6 @@ const MemoryListBody = ({
         open={confirmDeleteOpen}
         title={t("deleteTitle")}
       />
-    </div>
+    </>
   );
 };

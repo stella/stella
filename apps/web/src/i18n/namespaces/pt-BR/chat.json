@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Selecione um caso para ver sua memória."
     },
-    "pageDescription": "Notas e contexto que o assistente lembra entre os chats.",
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "restoredToast": "Memória restaurada",

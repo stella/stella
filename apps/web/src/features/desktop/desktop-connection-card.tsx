@@ -4,30 +4,24 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
-import { ExternalLinkIcon, LinkIcon, MonitorIcon } from "@stll/ui/icons";
+import { DownloadIcon, ExternalLinkIcon, LinkIcon } from "@stll/ui/icons";
 import {
-  List,
-  ListGroup,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemTitle,
-} from "@stll/ui/list";
+  ItemRow,
+  type RowAction,
+  RowsSection,
+  type RowState,
+} from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
-import { DesktopDownloadButtons } from "@/components/desktop-download-buttons";
 import { env } from "@/env";
 import {
   desktopCardState,
   offersDesktopSetup,
 } from "@/features/desktop/desktop-connection-card.logic";
 import type { DesktopCardState } from "@/features/desktop/desktop-connection-card.logic";
-import { DesktopConnectionStatus } from "@/features/desktop/desktop-connection-status";
 import type { DesktopLinkApproval } from "@/features/desktop/desktop-connection-store.logic";
+import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-refusal";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
@@ -37,6 +31,7 @@ import {
   hasDesktopAccountChallenge,
   openDesktopUrl,
 } from "@/lib/desktop-bridge";
+import { DESKTOP_INSTALLERS } from "@/lib/desktop-downloads";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
@@ -144,110 +139,128 @@ export const DesktopConnectionGroup = () => {
   const identity =
     user.preferredName?.trim() || user.name?.trim() || user.email;
 
-  const actions = (
-    <>
-      {card.type === "verifying" ? (
-        <Button loading size="sm" variant="outline">
-          <ExternalLinkIcon />
-          {t("settings.account.desktopOpenApp")}
-        </Button>
-      ) : null}
-      {card.type === "opening" ? (
-        <Button
-          onClick={() => {
-            openDesktopUrl(card.desktopUrl);
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <ExternalLinkIcon />
-          {t("settings.account.desktopOpenApp")}
-        </Button>
-      ) : null}
-      {card.type === "approve" ? (
-        <Button
-          loading={connection.status === "connecting"}
-          onClick={onConnect}
-          size="sm"
-        >
-          <LinkIcon />
-          {t("common.approve")}
-        </Button>
-      ) : null}
-      {offersDesktopSetup(card) ? (
-        <>
-          <Button
-            loading={connection.status === "connecting"}
-            onClick={onConnect}
-            size="sm"
-            variant="outline"
-          >
-            {t("settings.account.desktopConnectInstalled")}
-          </Button>
-          <DesktopDownloadButtons
-            layout="inline"
-            platform={platform}
-            size="sm"
-          />
-        </>
-      ) : null}
-    </>
-  );
+  const setup = offersDesktopSetup(card);
+  const action = (): RowAction | undefined => {
+    switch (card.type) {
+      case "verifying":
+      case "opening":
+        return {
+          kind: "button",
+          icon: ExternalLinkIcon,
+          label: t("settings.account.desktopOpenApp"),
+          onPress: () => {
+            if (card.type === "opening") {
+              openDesktopUrl(card.desktopUrl);
+            }
+          },
+        };
+      case "approve":
+        return {
+          kind: "button",
+          icon: LinkIcon,
+          label: t("common.approve"),
+          onPress: onConnect,
+          primary: true,
+        };
+      case "missing":
+      case "connected":
+      case "outdated":
+        return setup
+          ? {
+              kind: "button",
+              label: t("settings.account.desktopConnectInstalled"),
+              onPress: onConnect,
+            }
+          : undefined;
+      default:
+        card satisfies never;
+        return panic("Unhandled desktop action");
+    }
+  };
 
+  const rowState = (): RowState => {
+    switch (connection.status) {
+      case "connecting":
+        return { type: "pending" };
+      case "refused":
+        return {
+          type: "error",
+          message: t(DESKTOP_LINK_REFUSAL_MESSAGE[connection.reason]),
+          recovery:
+            connection.reason === "account_conflict"
+              ? {
+                  label: t("settings.account.desktopSwitchAccount"),
+                  onRecover: switchAccount,
+                }
+              : undefined,
+        };
+      case "error":
+        return {
+          type: "error",
+          message: t("settings.account.desktopConnectFailed"),
+          recovery: { label: t("common.retry"), onRecover: onConnect },
+        };
+      case "update-required":
+        return {
+          type: "error",
+          message: t("workspaces.files.desktopEdit.updateRequiredTitle"),
+        };
+      case "idle":
+      case "opening":
+      case "connected":
+        return { type: "ready" };
+      default:
+        connection satisfies never;
+        return panic("Unhandled desktop connection state");
+    }
+  };
+
+  const device =
+    (card.type === "connected" || card.type === "outdated") &&
+    card.deviceName !== null
+      ? t.markup("settings.account.desktopCardDevice", {
+          bdi: (chunks) => `\u2068${chunks}\u2069`,
+          device: card.deviceName,
+        })
+      : undefined;
+  const detail = t.markup(copy.detailKey, {
+    bdi: (chunks) => `\u2066${chunks}\u2069`,
+    host,
+    identity,
+    version:
+      card.type === "connected" || card.type === "outdated" ? card.version : "",
+  });
+  const control = action();
+  const [primary, secondary] = DESKTOP_INSTALLERS[platform];
   return (
-    <ListGroup aria-label={t("settings.account.security.desktopApp")}>
-      <List>
-        <ListItem layout="wrap">
-          <ListItemMedia>
-            <MonitorIcon />
-          </ListItemMedia>
-          <ListItemContent>
-            <ListItemTitle>{t(copy.titleKey)}</ListItemTitle>
-            {(card.type === "connected" || card.type === "outdated") &&
-            card.deviceName !== null ? (
-              <ListItemDescription variant="paragraph">
-                {t.rich("settings.account.desktopCardDevice", {
-                  // A name the user gave the computer, in any script.
-                  bdi: (chunks) => <bdi>{chunks}</bdi>,
-                  device: card.deviceName,
-                })}
-              </ListItemDescription>
-            ) : null}
-            <ListItemDescription variant="paragraph">
-              {t.rich(copy.detailKey, {
-                bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
-                host,
-                identity,
-                version:
-                  card.type === "connected" || card.type === "outdated"
-                    ? card.version
-                    : "",
-              })}
-            </ListItemDescription>
-            <ListItemDescription variant="paragraph">
-              {t("settings.account.desktopPrivacyDescription")}
-            </ListItemDescription>
-            {env.VITE_SELFHOST ? (
-              <ListItemDescription variant="paragraph">
-                {t("settings.account.desktopSelfHostDescription")}
-              </ListItemDescription>
-            ) : null}
-            {connection.status === "error" ||
-            connection.status === "update-required" ||
-            connection.status === "refused" ? (
-              <div className="mt-2">
-                <DesktopConnectionStatus
-                  onRetry={onConnect}
-                  onSwitchAccount={switchAccount}
-                  state={connection}
-                />
-              </div>
-            ) : null}
-          </ListItemContent>
-          <ListItemActions>{actions}</ListItemActions>
-        </ListItem>
-      </List>
-    </ListGroup>
+    <RowsSection
+      title={t("settings.account.security.desktopApp")}
+      footnote={t("settings.account.desktopPrivacyDescription")}
+    >
+      <ItemRow
+        title={t(copy.titleKey)}
+        description={[
+          device,
+          detail,
+          env.VITE_SELFHOST
+            ? t("settings.account.desktopSelfHostDescription")
+            : undefined,
+        ]
+          .filter(Boolean)
+          .join("\n")}
+        actions={control ? [control] : undefined}
+        state={rowState()}
+      />
+      {setup || connection.status === "update-required" ? (
+        <ItemRow
+          title={t("common.download")}
+          actions={[
+            { kind: "link", icon: DownloadIcon, ...primary },
+            { kind: "link", icon: DownloadIcon, ...secondary },
+          ]}
+        />
+      ) : null}
+    </RowsSection>
   );
 };
 

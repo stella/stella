@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Wählen Sie eine Akte, um ihr Gedächtnis anzuzeigen."
     },
-    "pageDescription": "Notizen und Kontext, die sich der Assistent über Chats hinweg merkt.",
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
     "restoredToast": "Erinnerung wiederhergestellt",

@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import { BidiText } from "@stll/ui/bidi-text";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -17,30 +17,11 @@ import {
   DialogHeader,
   DialogPopup,
   DialogTitle,
-  DialogTrigger,
 } from "@stll/ui/dialog";
-import { CheckIcon } from "@stll/ui/icons";
-import {
-  List,
-  ListEmpty,
-  ListGroup,
-  ListGroupCount,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemMedia,
-  ListItemTitle,
-} from "@stll/ui/list";
-import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
+import { ItemRow, RowsEmpty, RowsSection } from "@stll/ui/rows";
 import { stellaToast } from "@stll/ui/toast";
 
-import Tooltip from "@/components/tooltip";
-import { useFormatter } from "@/i18n/formatting-context";
+import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -51,7 +32,7 @@ import {
   toOAuthScopeDisplayEntries,
   translateOAuthScopeEntry,
 } from "@/lib/oauth-scopes";
-import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
+import { FULL_DATE_MEDIUM_TIME_FORMAT } from "@/lib/relative-time";
 import type { ConnectedApp } from "@/routes/_protected.settings/-queries/connections";
 import {
   connectedAppsKeys,
@@ -87,120 +68,47 @@ export const AppsGroup = ({
   const format = useFormatter();
 
   return (
-    <ListGroup aria-labelledby="connections-apps">
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle id="connections-apps">
-            {t("settings.connections.connectedAppsTitle")}
-            {all.length > 0 && (
-              <ListGroupCount count={format.number(visible.length)} />
-            )}
-          </ListGroupTitle>
-          <ListGroupDescription>
-            {t("settings.connections.connectedAppsDescription")}
-          </ListGroupDescription>
-        </ListGroupHeading>
-      </ListGroupHeader>
-      <List>
-        {visible.map((connection) => (
-          <ConnectedAppRow connection={connection} key={connection.id} />
-        ))}
-        {all.length === 0 && (
-          <ListEmpty>{t("settings.connections.connectedAppsEmpty")}</ListEmpty>
-        )}
-      </List>
-    </ListGroup>
+    <RowsSection
+      title={t("settings.connections.connectedAppsTitle")}
+      description={t("settings.connections.connectedAppsDescription")}
+      count={all.length > 0 ? format.number(visible.length) : undefined}
+    >
+      {visible.map((connection) => (
+        <ConnectedAppRow connection={connection} key={connection.id} />
+      ))}
+      {all.length === 0 && (
+        <RowsEmpty message={t("settings.connections.connectedAppsEmpty")} />
+      )}
+    </RowsSection>
   );
 };
 
 const ConnectedAppRow = ({ connection }: { connection: ConnectedApp }) => {
   const t = useTranslations();
-  const displayName = connection.clientName ?? connection.clientId;
-
-  return (
-    <ListItem>
-      <ListItemMedia variant="initial">
-        {Array.from(displayName.trim()).at(0)?.toLocaleUpperCase() ?? "?"}
-      </ListItemMedia>
-      <ListItemContent>
-        <ListItemTitle>
-          <BidiText>{displayName}</BidiText>
-        </ListItemTitle>
-        <ListItemDescription>
-          {connection.organizationName ? (
-            <>
-              <BidiText>{connection.organizationName}</BidiText>
-              <span aria-hidden="true" className="px-1.5">
-                ·
-              </span>
-            </>
-          ) : null}
-          <Tooltip
-            content={formatFullTimestamp(connection.createdAt)}
-            render={<span />}
-          >
-            {t("settings.connections.connectedAgo", {
-              time: formatRelativeTime(connection.createdAt),
-            })}
-          </Tooltip>
-        </ListItemDescription>
-      </ListItemContent>
-      <ListItemActions>
-        <AccessPopover clientName={displayName} scopes={connection.scopes} />
-        <DisconnectButton clientName={displayName} consentId={connection.id} />
-      </ListItemActions>
-    </ListItem>
+  const format = useFormatter();
+  const relativeTime = useRelativeTime();
+  const clientName = stripDirectionalControls(
+    connection.clientName ?? connection.clientId,
   );
-};
-
-const AccessPopover = ({
-  clientName,
-  scopes,
-}: {
-  clientName: string;
-  scopes: readonly string[];
-}) => {
-  const t = useTranslations();
-  const labels = toOAuthScopeDisplayEntries(scopes).map((entry) =>
+  const labels = toOAuthScopeDisplayEntries(connection.scopes).map((entry) =>
     translateOAuthScopeEntry(t, entry),
   );
-
-  return (
-    <Popover>
-      <PopoverTrigger render={<Button size="xs" variant="muted" />}>
-        <span className="tabular-nums">
-          {t("common.permissionCount", { count: labels.length })}
-        </span>
-      </PopoverTrigger>
-      <PopoverPopup align="end" className="w-72" side="bottom">
-        <div className="flex flex-col gap-2 p-3">
-          <p className="text-foreground text-xs font-medium">
-            {t("settings.connections.accessTitle", { clientName })}
-          </p>
-          <ul className="flex flex-col gap-1.5">
-            {labels.map((label) => (
-              <li
-                className="text-muted-foreground flex items-start gap-2 text-xs"
-                key={label}
-              >
-                <CheckIcon className="text-foreground-muted mt-px size-3.5 shrink-0" />
-                <span className="text-pretty">{label}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </PopoverPopup>
-    </Popover>
+  const connected = t("settings.connections.connectedAgo", {
+    time: relativeTime(connection.createdAt),
+  });
+  const timestamp = format.dateTime(
+    new Date(connection.createdAt),
+    FULL_DATE_MEDIUM_TIME_FORMAT,
   );
-};
-
-type DisconnectButtonProps = {
-  clientName: string;
-  consentId: string;
-};
-
-const DisconnectButton = ({ clientName, consentId }: DisconnectButtonProps) => {
-  const t = useTranslations();
+  const details = [
+    connection.organizationName
+      ? `\u2068${stripDirectionalControls(connection.organizationName)}\u2069`
+      : undefined,
+    connected,
+    timestamp,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
@@ -208,7 +116,7 @@ const DisconnectButton = ({ clientName, consentId }: DisconnectButtonProps) => {
   const disconnect = useMutation({
     mutationFn: async () => {
       const response = await api.me["oauth-connections"]({
-        consentId,
+        consentId: connection.id,
       }).delete();
 
       return unwrapApiResponse(response);
@@ -236,9 +144,23 @@ const DisconnectButton = ({ clientName, consentId }: DisconnectButtonProps) => {
 
   return (
     <Dialog onOpenChange={setIsOpen} open={isOpen}>
-      <DialogTrigger render={<Button size="xs" variant="outline" />}>
-        {t("common.disconnect")}
-      </DialogTrigger>
+      <ItemRow
+        media={{ type: "avatar", name: clientName }}
+        title={clientName}
+        description={details}
+        help={{
+          label: t("common.permissionCount", { count: labels.length }),
+          title: t("settings.connections.accessTitle", { clientName }),
+          content: format.list(labels),
+        }}
+        actions={[
+          {
+            kind: "button",
+            label: t("common.disconnect"),
+            onPress: () => setIsOpen(true),
+          },
+        ]}
+      />
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>

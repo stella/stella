@@ -1232,7 +1232,6 @@
     "matterPicker": {
       "empty": "Valige toimik, et näha selle mälu."
     },
-    "pageDescription": "Märkused ja kontekst, mida assistent vestlustes meeles peab.",
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
     "restoredToast": "Mälu taastatud",

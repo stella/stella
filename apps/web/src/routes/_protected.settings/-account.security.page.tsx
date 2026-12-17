@@ -5,31 +5,27 @@ import { useSuspenseQueries } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
+import { RowsEmpty, RowsSection } from "@stll/ui/rows";
 
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
 import { sessionsOptions } from "@/lib/account/queries";
 import { sessionSignInsOptions } from "@/lib/account/session-sign-ins";
-import { isTwoFactorEnabledUser } from "@/lib/auth-client";
 import { sessionOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   otherDevices,
-  pendingReviews,
   reviewCardState,
   type ReviewOutcome,
   signedInDevices,
 } from "@/routes/_protected.settings/-account.security.logic";
 import {
   SecurityPageShell,
-  SecuritySummaryPending,
   SignedInDevicesPending,
 } from "@/routes/_protected.settings/-account.security.pending";
 import { PersonalDataExportCard } from "@/routes/_protected.settings/-components/account/personal-data-export-card";
 import { SecurityEmailsCard } from "@/routes/_protected.settings/-components/account/security/security-emails-card";
-import { SecuritySummary } from "@/routes/_protected.settings/-components/account/security/security-summary";
 import { SignInReviewCard } from "@/routes/_protected.settings/-components/account/security/sign-in-review-card";
 import {
   SignedInDevices,
@@ -64,14 +60,6 @@ export function SecurityPage() {
       }
       securityEmails={<SecurityEmailsCard />}
       signInMethods={<SignInMethods />}
-      summary={
-        <DevicesBoundary
-          area="account-security-summary"
-          pending={<SecuritySummaryPending />}
-        >
-          <SummarySection />
-        </DevicesBoundary>
-      }
       twoFactor={<TwoFactorCard />}
     />
   );
@@ -102,14 +90,12 @@ const DevicesBoundary = ({
 const DevicesError = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations();
   return (
-    <div className="flex flex-col items-start gap-3 rounded-2xl border p-4">
-      <p className="text-muted-foreground text-sm">
-        {t("common.somethingWentWrong")}
-      </p>
-      <Button onClick={onRetry} size="sm" variant="outline">
-        {t("common.retry")}
-      </Button>
-    </div>
+    <RowsSection>
+      <RowsEmpty
+        message={t("common.somethingWentWrong")}
+        action={{ kind: "button", label: t("common.retry"), onPress: onRetry }}
+      />
+    </RowsSection>
   );
 };
 
@@ -128,16 +114,6 @@ const useSecurityDevices = () => {
     devices: signedInDevices(sessions, signIns),
     session,
   };
-};
-
-const SummarySection = () => {
-  const { devices, session } = useSecurityDevices();
-  return (
-    <SecuritySummary
-      pendingReviews={pendingReviews(devices)}
-      twoFactorEnabled={isTwoFactorEnabledUser(session?.user)}
-    />
-  );
 };
 
 const DevicesSection = () => {

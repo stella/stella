@@ -21,6 +21,7 @@ const { QueryClient, QueryClientProvider } =
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { PendingTextIntlScope } = await import("@/components/pending-text");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { AuthenticatedUserProvider } =
@@ -40,8 +41,13 @@ afterAll(async () => {
 });
 
 /** Serves the enrolment list and its toggles the way the API answers them. */
-const serve = (initial: { timeBilling: boolean; activity: boolean }) => {
-  const enrolled = { ...initial };
+const serve = (initial: {
+  timeBilling: boolean;
+  activity: boolean;
+  save?: Promise<void>;
+}) => {
+  const { save, ...enrolled } = initial;
+  const writes: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -64,6 +70,8 @@ const serve = (initial: { timeBilling: boolean; activity: boolean }) => {
         });
       }
       if (url.pathname === `${FEATURE_ENROLMENTS_PATH}/time-billing`) {
+        writes.push(method);
+        await save;
         enrolled.timeBilling = method === "PUT";
         if (!enrolled.timeBilling) {
           enrolled.activity = false;
@@ -77,6 +85,7 @@ const serve = (initial: { timeBilling: boolean; activity: boolean }) => {
     },
     { preconnect: () => undefined },
   );
+  return writes;
 };
 
 const renderPage = () =>
@@ -100,7 +109,9 @@ const renderPage = () =>
           }}
         >
           <FormattingProvider locale="en-GB" timeZone="UTC">
-            <BetaFeaturesPage />
+            <PendingTextIntlScope formattingLocale="en-GB">
+              <BetaFeaturesPage />
+            </PendingTextIntlScope>
           </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
@@ -136,17 +147,15 @@ test("activity cannot be turned on before time billing and says why", async () =
   const activity = switchFor(view, messages.settings.account.betaActivity);
   expect(isDisabled(activity)).toBe(true);
   expect(isDisabled(switchFor(view, messages.common.timeBilling))).toBe(false);
+  const reason = messages.settings.account.betaRequiresFeatures.replace(
+    "{features}",
+    () => messages.common.timeBilling,
+  );
+  expect(view.getByText(reason)).toBeDefined();
   act(() => {
     hover(activity);
   });
-  await waitFor(() =>
-    expect(openTooltips()).toEqual([
-      messages.settings.account.betaRequiresFeatures.replace(
-        "{features}",
-        () => messages.common.timeBilling,
-      ),
-    ]),
-  );
+  await waitFor(() => expect(openTooltips()).toEqual([reason]));
 });
 
 test("with time billing on, activity can be turned on and time billing warns that it stops activity", async () => {
@@ -155,10 +164,12 @@ test("with time billing on, activity can be turned on and time billing warns tha
   await waitFor(() =>
     expect(
       view.getByText(
-        messages.settings.account.betaTurnsOffFeatures.replace(
+        `${
+          messages.settings.account.betaTimeBillingDescription
+        } ${messages.settings.account.betaTurnsOffFeatures.replace(
           "{features}",
           () => messages.settings.account.betaActivity,
-        ),
+        )}`,
       ),
     ).toBeDefined(),
   );
@@ -180,4 +191,33 @@ test("with time billing on, activity can be turned on and time billing warns tha
       isDisabled(switchFor(view, messages.settings.account.betaActivity)),
     ).toBe(true),
   );
+});
+
+test("saving a dependency pauses self-serve toggles until the change settles", async () => {
+  const save = Promise.withResolvers<undefined>();
+  const writes = serve({
+    timeBilling: false,
+    activity: false,
+    save: save.promise,
+  });
+  const view = renderPage();
+  const billing = messages.common.timeBilling;
+  const activity = messages.settings.account.betaActivity;
+  await view.findByRole("switch", { name: billing });
+  act(() => {
+    view.getByText(billing).click();
+  });
+  await waitFor(() => {
+    expect(writes).toEqual(["PUT"]);
+    expect(switchFor(view, billing).getAttribute("aria-checked")).toBe("true");
+    expect(isDisabled(switchFor(view, billing))).toBe(true);
+    expect(isDisabled(switchFor(view, activity))).toBe(true);
+  });
+  expect(isDisabled(switchFor(view, messages.common.workflows))).toBe(false);
+  save.resolve(undefined);
+  await waitFor(() => {
+    expect(isDisabled(switchFor(view, billing))).toBe(false);
+    expect(isDisabled(switchFor(view, activity))).toBe(false);
+  });
+  expect(switchFor(view, billing).getAttribute("aria-checked")).toBe("true");
 });

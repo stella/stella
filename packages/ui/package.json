@@ -123,6 +123,7 @@
     "./input-otp-face": "./src/components/input-otp-face.tsx",
     "./list": "./src/components/list.tsx",
     "./list-shell": "./src/components/list-shell.tsx",
+    "./rows-shell": "./src/components/rows/shell.tsx",
     "./rows": "./src/components/rows/index.tsx",
     "./settings": "./src/components/settings.tsx",
     "./kbd": "./src/components/kbd.tsx",

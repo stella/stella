@@ -12,6 +12,13 @@ import { cn } from "@stll/ui/utils";
 // Whether the app's intl is mounted above. A pending view also renders where
 // it is not (the server's cold-load paint, the locale gate), so it may not
 // call `useTranslations` itself.
+const RowsLabelContext = createContext<
+  ReturnType<typeof usePendingTextLabel> | undefined
+>(undefined);
+
+export const useRowsLabel = () => use(RowsLabelContext) ?? skeletonLabel;
+const skeletonLabel = () => ({ type: "skeleton" }) as const;
+
 const PendingIntlContext = createContext<
   ReturnType<typeof createFormatter> | undefined
 >(undefined);
@@ -32,7 +39,12 @@ export const PendingTextIntlScope = ({
     locale: formattingLocale,
     timeZone: "UTC",
   });
-  return <PendingIntlContext value={formatter}>{children}</PendingIntlContext>;
+  const label = usePendingTextLabel();
+  return (
+    <PendingIntlContext value={formatter}>
+      <RowsLabelContext value={label}>{children}</RowsLabelContext>
+    </PendingIntlContext>
+  );
 };
 
 // The static labels pending views show. A closed union keeps the
@@ -364,7 +376,6 @@ type PendingTextMessageKey =
   | "lawHome.recent"
   | "lawHome.signals"
   | "lawHome.topCourts"
-  | "memory.pageDescription"
   | "memory.pageTitle"
   | "memory.searchPlaceholder"
   | "memory.tabs.firm"
@@ -479,7 +490,6 @@ type PendingTextMessageKey =
   | "settings.account.beta"
   | "settings.account.betaActivity"
   | "settings.account.betaActivityDescription"
-  | "settings.account.betaDescription"
   | "settings.account.betaInbox"
   | "settings.account.betaInboxDescription"
   | "settings.account.betaLocalAgents"
@@ -490,42 +500,34 @@ type PendingTextMessageKey =
   | "settings.account.chatTechnicalDetails"
   | "settings.account.chatTechnicalDetailsDescription"
   | "settings.account.dangerZone"
-  | "settings.account.dangerZoneDescription"
   | "settings.account.deleteAccount"
   | "settings.account.deleteAccountWarning"
   | "settings.account.displayNameDescription"
   | "settings.account.personalDataExportDescription"
-  | "settings.account.personalDataExportRequest"
   | "settings.account.personalDataExportTitle"
   | "settings.account.preferredName"
   | "settings.account.preferredNameDescription"
-  | "settings.account.profileDescription"
   | "settings.account.security.description"
-  | "settings.account.security.devicesDescription"
+  | "settings.account.security.desktopApp"
+  | "settings.account.security.emails.title"
+  | "settings.account.security.emails.description"
+  | "settings.account.security.yourData"
   | "settings.account.security.devicesTitle"
-  | "settings.account.security.thisDevice"
   | "settings.account.security.title"
-  | "settings.account.signInMethods.description"
   | "settings.account.signInMethods.title"
   | "settings.account.timezone"
   | "settings.account.localePreferences"
   | "settings.account.timezoneDescription"
   | "settings.account.title"
   | "settings.account.twoFactor.description"
-  | "settings.account.twoFactor.title"
+  | "settings.account.twoFactor.authenticatorApp"
   | "settings.account.wordEditIdentity"
-  | "settings.account.wordEditIdentityDescription"
   | "settings.account.wordEditShortcut"
   | "settings.account.wordEditShortcutDescription"
-  | "settings.connections.cliDescription"
-  | "settings.connections.cliTitle"
   | "settings.connections.connectedAppsDescription"
   | "settings.connections.connectedAppsTitle"
-  | "settings.connections.description"
   | "settings.connections.integrationsDescription"
   | "settings.connections.integrationsTitle"
-  | "settings.connections.mcpSetupHint"
-  | "settings.connections.mcpTitle"
   | "settings.connections.searchPlaceholder"
   | "settings.connections.title"
   | "settings.organization.activeMembers"

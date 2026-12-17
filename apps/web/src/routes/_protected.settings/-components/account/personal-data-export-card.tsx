@@ -4,10 +4,8 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Temporal } from "@stll/time";
-import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
-import { Loader } from "@stll/ui/loader";
-import { cn } from "@stll/ui/utils";
+import { ItemRow, type RowAction, RowsPanel, RowsSection } from "@stll/ui/rows";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -23,11 +21,8 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { useQueryViewError } from "@/lib/use-query-view";
-import {
-  PersonalDataExportCardFrame,
-  PersonalDataExportDescription,
-  PersonalDataExportStatusPending,
-} from "@/routes/_protected.settings/-components/account/personal-data-export-card.pending";
+
+import { PersonalDataExportCardPending } from "./personal-data-export-card.pending";
 
 export const PersonalDataExportCard = () => {
   const t = useTranslations();
@@ -65,18 +60,12 @@ export const PersonalDataExportCard = () => {
     },
   });
 
-  const requestButton = (label: string) => (
-    <Button
-      disabled={requestExport.isPending}
-      disabledReason={t("common.preparing")}
-      loading={requestExport.isPending}
-      onClick={() => requestExport.mutate()}
-      size="sm"
-      variant="outline"
-    >
-      {label}
-    </Button>
-  );
+  const requestButton = (label: string): RowAction => ({
+    kind: "button",
+    label,
+    pending: requestExport.isPending,
+    onPress: () => requestExport.mutate(),
+  });
 
   const exportState = (status: AccountDataExportStatusData): ExportState => {
     switch (status.status) {
@@ -119,39 +108,28 @@ export const PersonalDataExportCard = () => {
     }
   };
 
-  const exportAction = (state: ExportState) => {
+  const exportAction = (state: ExportState): RowAction => {
     switch (state.action) {
       case "download":
-        return (
-          <Button
-            render={
-              <a
-                download
-                href={sanitizeHref(
-                  apiUrl(
-                    `/me/data-exports/${encodeURIComponent(state.id)}/download`,
-                  ),
-                )}
-              />
-            }
-            size="sm"
-          >
-            <DownloadIcon className="size-3.5" />
-            {t("common.download")}
-          </Button>
-        );
+        return {
+          kind: "link",
+          download: true,
+          href:
+            sanitizeHref(
+              apiUrl(
+                `/me/data-exports/${encodeURIComponent(state.id)}/download`,
+              ),
+            ) ?? panic("Invalid export download URL"),
+          label: t("common.download"),
+          icon: DownloadIcon,
+        };
       case "preparing":
-        return (
-          <Button
-            disabled
-            disabledReason={t("common.preparing")}
-            size="sm"
-            variant="outline"
-          >
-            <Loader size="sm" variant="decorative" />
-            {t("settings.account.personalDataExportPreparing")}
-          </Button>
-        );
+        return {
+          kind: "button",
+          pending: true,
+          label: t("settings.account.personalDataExportPreparing"),
+          onPress: () => requestExport.mutate(),
+        };
       case "prepareAgain":
         return requestButton(
           t("settings.account.personalDataExportRequestNew"),
@@ -162,66 +140,46 @@ export const PersonalDataExportCard = () => {
     }
   };
 
-  const noExport = (
-    <PersonalDataExportCardFrame
-      action={requestButton(t("settings.account.personalDataExportRequest"))}
-      description={<PersonalDataExportDescription />}
-    />
-  );
-
-  switch (latestView.type) {
-    case "pending":
-      return (
-        <PersonalDataExportCardFrame
-          action={<PersonalDataExportStatusPending />}
-          description={<PersonalDataExportDescription />}
-        />
-      );
-    case "error":
-      return (
-        <PersonalDataExportCardFrame
-          action={null}
-          description={<PersonalDataExportDescription />}
-          footer={<QueryViewFeedback view={latestView} />}
-        />
-      );
-    case "empty":
-      return noExport;
-    case "items": {
-      if (latestView.items === null) {
-        // A failed refresh of "no export yet" keeps its retry.
-        return (
-          <PersonalDataExportCardFrame
-            action={requestButton(
-              t("settings.account.personalDataExportRequest"),
-            )}
-            description={<PersonalDataExportDescription />}
-            footer={<QueryViewFeedback view={latestView} />}
-          />
-        );
-      }
-      const state = exportState(latestView.items);
-      return (
-        <PersonalDataExportCardFrame
-          action={exportAction(state)}
-          description={
-            <span
-              className={cn(
-                state.tone === "failed" && "text-destructive-foreground",
-              )}
-              role={state.tone === "failed" ? "alert" : "status"}
-            >
-              {state.line}
-            </span>
-          }
-          footer={<QueryViewFeedback view={latestView} />}
-        />
-      );
-    }
-    default:
-      latestView satisfies never;
-      return panic("Unhandled personal data export view");
+  if (latestView.type === "pending") {
+    return <PersonalDataExportCardPending />;
   }
+  const state =
+    latestView.type === "items" && latestView.items !== null
+      ? exportState(latestView.items)
+      : undefined;
+  const action =
+    state === undefined
+      ? requestButton(t("settings.account.personalDataExportRequest"))
+      : exportAction(state);
+  const statusLine = state?.tone === "failed" ? undefined : state?.line;
+  return (
+    <div aria-live="polite">
+      <RowsSection title={t("settings.account.security.yourData")}>
+        <ItemRow
+          title={t("settings.account.personalDataExportTitle")}
+          media={{ type: "icon", icon: DownloadIcon }}
+          description={
+            state === undefined
+              ? t("settings.account.personalDataExportDescription")
+              : statusLine
+          }
+          state={
+            state?.tone === "failed"
+              ? { type: "error", message: state.line }
+              : undefined
+          }
+          actions={latestView.type === "error" ? undefined : [action]}
+        />
+        {(latestView.type === "error" ||
+          (latestView.type === "items" &&
+            latestView.refetchError !== undefined)) && (
+          <RowsPanel>
+            <QueryViewFeedback view={latestView} />
+          </RowsPanel>
+        )}
+      </RowsSection>
+    </div>
+  );
 };
 
 /** What an export's state says, and the one step it offers next. */
