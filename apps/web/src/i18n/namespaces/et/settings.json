@@ -890,6 +890,9 @@
         "title": "Dokumendiliigid"
       },
       "enterSlug": "Sisestage organisatsiooni URL-i lühinimi.",
+      "knowhowGroupNameTaken": "Selle nimega rühm on juba olemas.",
+      "knowhowGroups": "Teadmiste jagamise rühmad",
+      "knowhowGroupsEmpty": "Rühmi veel pole.",
       "localRuns": {
         "description": "Kõige rohkem, mida vestlus tohib küsimata teha: programmeerimisagent, mis käitab vestlust liikme arvutis, ja sammud liikme brauseris. Madalam piir kehtib iga liikme järgmisest sõnumist; juba käimasolev käivitus säilitab oma õigused.",
         "title": "Vestluse õigused",

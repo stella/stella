@@ -2137,11 +2137,11 @@ export const organizationManagerCheck = sql`EXISTS (
     AND m.role IN (${organizationManagementRoleValues})
 )`;
 
-export const billingGuidelinePolicies = () => [
+const managementWritePolicies = (readCheck: SQL) => [
   p.pgPolicy("organization_select", {
     for: "select",
     to: stella,
-    using: organizationCheck,
+    using: readCheck,
   }),
   p.pgPolicy("admin_insert", {
     for: "insert",
@@ -2160,6 +2160,16 @@ export const billingGuidelinePolicies = () => [
     using: sql`${organizationCheck} AND ${organizationManagerCheck}`,
   }),
 ];
+
+export const billingGuidelinePolicies = () =>
+  managementWritePolicies(organizationCheck);
+
+export const organizationGroupPolicies = () =>
+  managementWritePolicies(sql`${organizationCheck} AND EXISTS (
+    SELECT 1 FROM member m
+    WHERE m.organization_id = (SELECT current_setting('${sql.raw(SETTING_ORGANIZATION_ID)}', true))
+      AND m.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
+  )`);
 
 // Internal work is visible to its owner and approvers, never every org member.
 const internalTimeEntryAccessCheck = sql`(

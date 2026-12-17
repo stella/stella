@@ -441,6 +441,8 @@ const TABLE_CLASSIFICATIONS = {
   organizationDataExports: FORMAT_SCOPE_EXCLUSION,
   organizationFileObjects: FORMAT_SCOPE_EXCLUSION,
   organizationFileUsage: FORMAT_SCOPE_EXCLUSION,
+  organizationGroups: FORMAT_SCOPE_EXCLUSION,
+  organizationGroupMembers: FORMAT_SCOPE_EXCLUSION,
   organizationProfessionalUseAcceptances: FORMAT_SCOPE_EXCLUSION,
   organizationSettings: FORMAT_SCOPE_EXCLUSION,
   outboundActions: FORMAT_SCOPE_EXCLUSION,

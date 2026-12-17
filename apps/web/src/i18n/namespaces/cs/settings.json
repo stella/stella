@@ -890,6 +890,9 @@
         "title": "Typy dokumentů"
       },
       "enterSlug": "Zadejte identifikátor organizace pro adresu URL.",
+      "knowhowGroupNameTaken": "Skupina s tímto názvem už existuje.",
+      "knowhowGroups": "Skupiny pro sdílení know-how",
+      "knowhowGroupsEmpty": "Zatím tu nejsou žádné skupiny.",
       "localRuns": {
         "description": "Nejvíc, co smí chat udělat bez ptaní: programovací agent, který spouští chat v počítači člena, a kroky v prohlížeči člena. Nižší limit platí od další zprávy každého člena; běh, který už probíhá, si svá oprávnění ponechá.",
         "title": "Oprávnění chatu",

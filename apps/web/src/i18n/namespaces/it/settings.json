@@ -890,6 +890,9 @@
         "title": "Tipi di documento"
       },
       "enterSlug": "Inserisci lo slug dell’URL dell’organizzazione.",
+      "knowhowGroupNameTaken": "Esiste già un gruppo con questo nome.",
+      "knowhowGroups": "Gruppi di condivisione delle conoscenze",
+      "knowhowGroupsEmpty": "Non ci sono ancora gruppi.",
       "localRuns": {
         "description": "Il massimo che la chat può fare senza chiedere: un agente di programmazione che esegue una chat sul computer di un membro e i passaggi nel browser di un membro. Un limite più basso si applica dal messaggio successivo di ogni membro; un’esecuzione già in corso mantiene i propri permessi.",
         "title": "Permessi della chat",

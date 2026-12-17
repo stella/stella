@@ -890,6 +890,9 @@
         "title": "Dokumentarten"
       },
       "enterSlug": "Geben Sie den URL-Kurznamen der Organisation ein.",
+      "knowhowGroupNameTaken": "Eine Gruppe mit diesem Namen ist bereits vorhanden.",
+      "knowhowGroups": "Know-how-Gruppen",
+      "knowhowGroupsEmpty": "Noch keine Gruppen vorhanden.",
       "localRuns": {
         "description": "Wie viel der Chat höchstens ohne Nachfrage tun darf: ein Coding-Agent, der einen Chat auf dem Computer eines Mitglieds ausführt, und Schritte im Browser eines Mitglieds. Ein niedrigeres Limit gilt ab der nächsten Nachricht jedes Mitglieds; ein bereits laufender Durchlauf behält seine Berechtigungen.",
         "title": "Chat-Berechtigungen",

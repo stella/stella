@@ -46,6 +46,7 @@ import {
 } from "@stll/api-contract/matter-visibility";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import type { ModelRunCapCode } from "@stll/api-contract/model-run-caps";
+import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -619,6 +620,11 @@ const CODE_ERROR_KEYS = {
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",
+  [ORGANIZATION_GROUP_ERROR.notFound]: STATUS_ERROR_KEYS.notFound,
+  [ORGANIZATION_GROUP_ERROR.memberNotFound]: STATUS_ERROR_KEYS.notFound,
+  [ORGANIZATION_GROUP_ERROR.nameTaken]:
+    "settings.organization.knowhowGroupNameTaken",
+  [ORGANIZATION_GROUP_ERROR.invalidCursor]: STATUS_ERROR_KEYS.validation,
   [SAVED_SEARCH_NOT_FOUND_ERROR_CODE]: STATUS_ERROR_KEYS.notFound,
 } as const satisfies Record<string, TranslationKey>;
 

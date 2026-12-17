@@ -890,6 +890,9 @@
         "title": "Document types"
       },
       "enterSlug": "Enter the organization URL slug.",
+      "knowhowGroupNameTaken": "A group with this name already exists.",
+      "knowhowGroups": "Knowhow groups",
+      "knowhowGroupsEmpty": "No groups yet.",
       "localRuns": {
         "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
         "title": "Chat permissions",

@@ -131,6 +131,7 @@ export type SafeIdType =
   | "desktopEditHandoff"
   | "desktopEditSession"
   | "dictationVocabularyTerm"
+  | "organizationGroup"
   | "legalListClaim"
   | "legalListClaimReviewEvent"
   | "legalGraphEdge"
