@@ -163,8 +163,13 @@ import {
  * - `registered-sources`: `case_law_sources` counted as one row per registered
  *   adapter. The seed holds one source, for which a probe per source costs
  *   no more than the country's own index.
+ * - `executed`: the plan of a run (`EXPLAIN ANALYZE`). A recursive query's
+ *   worktable scan builds its output only when it first runs, so an unrun
+ *   plan leaves out the subqueries that output computes. The read must not
+ *   write.
  */
-export type QueryPlanMode = "covering-index" | "registered-sources";
+export type QueryPlanMode =
+  "covering-index" | "registered-sources" | "executed";
 
 type QueryPlanEntry = {
   id: string;
@@ -1583,13 +1588,15 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.published-flag.sitemap-shard-read"],
   },
   {
-    // One descent of the court index per distinct court.
+    // One descent of the court index per distinct court: the first court's,
+    // then the recursive step's, which only a run of the walk plans.
     id: "case-law.published-flag.court-names",
     class: "point",
     role: "root",
     build: () =>
       onPublishedFlag(courtNamesQuery(QUERY_PLAN_SAMPLE.caseLaw.country)),
     seed: "case-law",
+    planMode: "executed",
     contract: planContracts["case-law.published-flag.court-names"],
   },
   {

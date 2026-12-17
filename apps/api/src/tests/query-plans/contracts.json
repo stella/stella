@@ -1632,6 +1632,12 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Only Scan",
         "index": "case_law_decisions_country_court_date_published_flag_idx"
+      },
+      {
+        "position": "root/0/1/0/0/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Only Scan",
+        "index": "case_law_decisions_country_court_date_published_flag_idx"
       }
     ]
   },
@@ -1640,8 +1646,8 @@
       {
         "position": "root/0/1/0",
         "relation": "case_law_decisions",
-        "nodeType": "Index Scan",
-        "index": "case_law_decisions_country_language_date_published_flag_idx"
+        "nodeType": "Index Only Scan",
+        "index": "case_law_decisions_country_language_source_published_flag_idx"
       }
     ]
   },

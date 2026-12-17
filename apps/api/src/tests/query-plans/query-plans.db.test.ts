@@ -184,6 +184,12 @@ const explainPlanOn =
           await roleTx.execute(sql`ROLLBACK TO SAVEPOINT registered_sources`);
           return plan;
         }
+        case "executed":
+          return explainRoot(
+            await roleTx.execute(
+              sql`EXPLAIN (ANALYZE, FORMAT JSON) ${build(roleTx).getSQL()}`,
+            ),
+          );
         default:
           return planMode satisfies never;
       }
