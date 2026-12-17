@@ -22,7 +22,7 @@ const config = {
     "version, license, compatibility, source URL, slash command, invocation " +
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
-    "resource file with its content. A team skill is readable by every " +
+    "resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -63,6 +63,7 @@ const getSkill = createSafeRootHandler(
             body: agentSkills.body,
             command: agentSkills.command,
             createdAt: agentSkills.createdAt,
+            updatedAt: agentSkills.updatedAt,
           })
           .from(agentSkills)
           .where(

@@ -18,6 +18,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { createSerializedSaver } from "./serialized-save";
 import { proposalReviewRefusalNotice } from "./skill-history.logic";
 import type { SkillProposalStatus } from "./skill-history.logic";
+import { useSkillWrites } from "./use-skill-writes";
 
 // The comment endpoint stores the quoted source alongside the offsets so the
 // comment survives the text moving on; it is capped server-side.
@@ -28,6 +29,7 @@ type AuthoringProposalStatus = Extract<
 >;
 
 type SkillHistoryActionsOptions = {
+  proposal?: { id: string; updatedAt: string } | undefined;
   organizationId: string;
   skillId: string;
   userId: string;
@@ -59,6 +61,31 @@ const reviewedProposalKeys = (
   knowledgeKeys.skills.revisions(organizationId, userId, skillId),
   knowledgeKeys.skills.detail(organizationId, userId, skillId),
 ];
+
+const useProposalPatch = (
+  { skillId, proposal }: SkillHistoryActionsOptions,
+  report: (error: Parameters<typeof toAPIError>[0]) => void,
+) => {
+  const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
+  const write = useSkillWrites(proposal?.id ?? skillId, proposal?.updatedAt);
+  return async (
+    proposalId: string,
+    patch:
+      | { body: string }
+      | { summary: string }
+      | { status: AuthoringProposalStatus },
+  ) =>
+    write(async (expectedUpdatedAt) => {
+      const response = await skill
+        .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
+        .patch({ ...patch, expectedUpdatedAt });
+      if (response.error) {
+        report(response.error);
+        return null;
+      }
+      return response.data;
+    });
+};
 
 /**
  * Every write the skill history surface makes: comments, proposals, and the
@@ -162,16 +189,14 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     return response.data.id;
   };
 
+  const patchProposal = useProposalPatch(options, report);
+
   // Authoring statuses only: a decision goes through `reviewProposal`.
   const setProposalStatus = async (
     proposalId: string,
     status: AuthoringProposalStatus,
   ) => {
-    const response = await skill
-      .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-      .patch({ status });
-    if (response.error) {
-      report(response.error);
+    if (!(await patchProposal(proposalId, { status }))) {
       return;
     }
     invalidateProposals();
@@ -228,11 +253,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 
   const writeProposalBody = useLatestCallback(
     async (proposalId: string, body: string) => {
-      const response = await skill
-        .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-        .patch({ body });
-      if (response.error) {
-        report(response.error);
+      if (!(await patchProposal(proposalId, { body }))) {
         return;
       }
       invalidate(
@@ -247,11 +268,7 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
   );
   const writeProposalSummary = useLatestCallback(
     async (proposalId: string, summary: string) => {
-      const response = await skill
-        .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-        .patch({ summary });
-      if (response.error) {
-        report(response.error);
+      if (!(await patchProposal(proposalId, { summary }))) {
         return;
       }
       invalidateProposals();

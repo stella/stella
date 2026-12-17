@@ -2,7 +2,8 @@
 // who last changed it in `updated_by`, beside `updated_at`. A write that moves
 // one without the other shows a stale person next to a fresh time, so every
 // Drizzle `.insert(<table>)` and `.update(<table>)` on these tables must name
-// its editor:
+// its editor. For agentSkills, the database owns updatedAt on every update
+// and the writer supplies updatedBy alone.
 //
 //   - `.set({ ...libraryEdit(editorId), ... })`, or both `updatedBy` and
 //     `updatedAt` in the `.set()` object; an `updatedBy` in the `.values()`
@@ -798,6 +799,11 @@ export default eslintCompatPlugin({
               context.report({ node, messageId: "unresolvedTable" });
               return;
             }
+            // The agent_skills BEFORE UPDATE trigger supplies the time for
+            // every update. The caller still has to identify the editor.
+            const databaseTime =
+              resolveImport(context, node.arguments.at(0))?.imported ===
+              "agentSkills";
             const payloads = writePayloads(context, method, node);
             const line = context.sourceCode.getLocFromIndex(node.range[0]).line;
             if (excused(line)) {
@@ -814,8 +820,10 @@ export default eslintCompatPlugin({
             if (
               payloads === null ||
               !payloads.every((payload) =>
-                payload.keys.every((key) =>
-                  surelyWrites(context, payload.node, key),
+                payload.keys.every(
+                  (key) =>
+                    (databaseTime && key === TIME_KEY) ||
+                    surelyWrites(context, payload.node, key),
                 ),
               )
             ) {

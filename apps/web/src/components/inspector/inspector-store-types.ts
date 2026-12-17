@@ -154,6 +154,7 @@ export const parseSkillResourceSource = (
 };
 
 type SkillResourceTabFields = {
+  updatedAt?: string | undefined;
   type: "skill-resource";
   id: SkillResourceTabId;
   label: string;
@@ -434,6 +435,7 @@ type InspectorTabsActions = {
   updateSkillResourceTabContent: (
     tabId: SkillResourceTabId,
     content: string,
+    updatedAt?: string,
   ) => void;
   openChat: (args: {
     id?: ChatThreadId;

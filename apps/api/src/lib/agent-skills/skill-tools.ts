@@ -35,8 +35,10 @@ import { CHAT_TOOL_SET_PURPOSE } from "@/api/lib/chat/chat-tool-types";
 import type { ChatToolSetPurpose } from "@/api/lib/chat/chat-tool-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
-import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import { libraryEdit } from "@/api/lib/library/last-editor";
+import {
+  ChatToolError,
+  type HandlerError,
+} from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { toTanStackValibotSchema as toTanStackToolSchema } from "@/api/lib/tanstack-ai-schema";
 import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
@@ -48,8 +50,10 @@ import {
   refreshSkillContentHash,
   skillContentHashAfter,
 } from "./content-hash";
+import { skillConflict } from "./write-base";
 
 type CreateSkillToolsProps = {
+  editSnapshot?: ActiveEditableSkillContext | null;
   activeSkillContext?: ActiveSkillContext | null | undefined;
   /** Where the conversation may use a bound skill; reads resolve within it. */
   bindingScope: SkillBindingScope;
@@ -87,6 +91,7 @@ type CreateSkillToolsProps = {
 
 export const createSkillTools = ({
   activeSkillContext,
+  editSnapshot = toActiveEditableSkillContext(activeSkillContext),
   bindingScope,
   organizationId,
   purpose = CHAT_TOOL_SET_PURPOSE.run,
@@ -125,12 +130,10 @@ export const createSkillTools = ({
     skills === undefined ? undefined : skills.map((skill) => skill.name),
   );
   const activeSkillId = activeSkillContext?.id ?? undefined;
-  const activeEditableSkillContext =
-    toActiveEditableSkillContext(activeSkillContext);
   const currentSkillEditTools =
-    activeEditableSkillContext && recordAuditEvent !== undefined
+    editSnapshot && recordAuditEvent !== undefined
       ? createCurrentSkillEditTools({
-          activeSkillContext: activeEditableSkillContext,
+          activeSkillContext: editSnapshot,
           editorId: userId,
           organizationId,
           recordAuditEvent,
@@ -320,11 +323,27 @@ const staleResourceCursorError = () =>
       "resource again without cursor.",
   });
 
-type ActiveEditableSkillContext = ActiveSkillContext & {
+export type ActiveEditableSkillContext = ActiveSkillContext & {
   editable: true;
 };
 
-const toActiveEditableSkillContext = (
+// Only advance the turn-local copy after the transaction commits.
+const acknowledgeSkillWrite = (
+  skill: ActiveEditableSkillContext,
+  result: Date | HandlerError,
+) => {
+  if (!(result instanceof Date)) {
+    throw new ChatToolError({
+      kind: "invalid-input",
+      message:
+        "The skill changed. Reload the latest version and reconcile the edits before retrying.",
+      cause: result,
+    });
+  }
+  skill.updatedAt = result.toISOString();
+};
+
+export const toActiveEditableSkillContext = (
   activeSkillContext: ActiveSkillContext | null | undefined,
 ): ActiveEditableSkillContext | null => {
   if (
@@ -476,12 +495,24 @@ const updateCurrentSkillBody = async ({
   recordAuditEvent,
   safeDb,
 }: UpdateCurrentSkillBodyProps) => {
+  const expectedUpdatedAt = activeSkillContext.updatedAt;
   const result = await safeDb(
     async (tx) =>
       await withAggregateSavepoint(tx, async (innerTx) => {
+        const lockedSkill = await lockSkillForResourceWrite(
+          innerTx,
+          activeSkillContext.id,
+        );
+        const conflict = skillConflict(
+          lockedSkill.updatedAt,
+          expectedUpdatedAt,
+        );
+        if (conflict) {
+          return conflict;
+        }
         // The content hash covers the body and goes out in the same write:
         // the revision trigger snapshots whatever hash the row carries.
-        await innerTx
+        const [written] = await innerTx
           .update(agentSkills)
           .set({
             body: content,
@@ -489,9 +520,10 @@ const updateCurrentSkillBody = async ({
               skillId: activeSkillContext.id,
               patch: { body: content },
             }),
-            ...libraryEdit(editorId),
+            updatedBy: editorId,
           })
-          .where(eq(agentSkills.id, activeSkillContext.id));
+          .where(eq(agentSkills.id, activeSkillContext.id))
+          .returning({ updatedAt: agentSkills.updatedAt });
 
         await recordAuditEvent(innerTx, {
           action: AUDIT_ACTION.UPDATE,
@@ -505,6 +537,10 @@ const updateCurrentSkillBody = async ({
           },
           metadata: { slug: activeSkillContext.toolName },
         });
+        return (
+          written?.updatedAt ??
+          panic("Locked skill disappeared during body write")
+        );
       }),
   );
   if (Result.isError(result)) {
@@ -515,6 +551,8 @@ const updateCurrentSkillBody = async ({
     });
   }
 
+  acknowledgeSkillWrite(activeSkillContext, result.value);
+  activeSkillContext.body = content;
   return formatCurrentSkillFileOutput({
     activeSkillContext,
     content,
@@ -582,6 +620,7 @@ const updateCurrentSkillResource = async ({
   }
 
   const nextSizeBytes = Buffer.byteLength(content);
+  const expectedUpdatedAt = activeSkillContext.updatedAt;
   const result = await safeDb(
     async (tx) =>
       await withAggregateSavepoint(tx, async (innerTx) => {
@@ -589,11 +628,22 @@ const updateCurrentSkillResource = async ({
           innerTx,
           activeSkillContext.id,
         );
+        const conflict = skillConflict(
+          lockedSkill.updatedAt,
+          expectedUpdatedAt,
+        );
+        if (conflict) {
+          return conflict;
+        }
         await innerTx
           .update(agentSkillResources)
           .set({ content, sizeBytes: nextSizeBytes })
           .where(eq(agentSkillResources.id, row.id));
-        await refreshSkillContentHash(innerTx, lockedSkill, editorId);
+        const updatedAt = await refreshSkillContentHash(
+          innerTx,
+          lockedSkill,
+          editorId,
+        );
 
         await recordAuditEvent(innerTx, {
           action: AUDIT_ACTION.UPDATE,
@@ -607,6 +657,7 @@ const updateCurrentSkillResource = async ({
           },
           metadata: { slug: activeSkillContext.toolName, path: row.path },
         });
+        return updatedAt;
       }),
   );
   if (Result.isError(result)) {
@@ -617,6 +668,7 @@ const updateCurrentSkillResource = async ({
     });
   }
 
+  acknowledgeSkillWrite(activeSkillContext, result.value);
   return formatCurrentSkillFileOutput({
     activeSkillContext,
     content,
@@ -696,6 +748,7 @@ const createCurrentSkillResource = async ({
   }
 
   const sizeBytes = Buffer.byteLength(content);
+  const expectedUpdatedAt = activeSkillContext.updatedAt;
   const result = await safeDb(
     async (tx) =>
       await withAggregateSavepoint(tx, async (innerTx) => {
@@ -703,6 +756,13 @@ const createCurrentSkillResource = async ({
           innerTx,
           activeSkillContext.id,
         );
+        const conflict = skillConflict(
+          lockedSkill.updatedAt,
+          expectedUpdatedAt,
+        );
+        if (conflict) {
+          return conflict;
+        }
         const rows = await innerTx
           .insert(agentSkillResources)
           .values({
@@ -713,7 +773,11 @@ const createCurrentSkillResource = async ({
             sizeBytes,
           })
           .returning({ id: agentSkillResources.id });
-        await refreshSkillContentHash(innerTx, lockedSkill, editorId);
+        const updatedAt = await refreshSkillContentHash(
+          innerTx,
+          lockedSkill,
+          editorId,
+        );
         const row = rows.at(0);
         if (row) {
           await recordAuditEvent(innerTx, {
@@ -733,7 +797,7 @@ const createCurrentSkillResource = async ({
           });
         }
 
-        return row ?? null;
+        return row ? updatedAt : null;
       }),
   );
   if (Result.isError(result)) {
@@ -750,6 +814,7 @@ const createCurrentSkillResource = async ({
     });
   }
 
+  acknowledgeSkillWrite(activeSkillContext, result.value);
   return formatCurrentSkillFileOutput({
     activeSkillContext,
     content,

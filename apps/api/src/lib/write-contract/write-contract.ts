@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  HandlerError,
+  type HandlerErrorCode,
+} from "@/api/lib/errors/tagged-errors";
 import {
   isValibotSchema,
   toRouteJsonSchema,
@@ -32,9 +35,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/playbooks/update.ts",
   "apps/api/src/handlers/properties/update.ts",
   "apps/api/src/handlers/rates/arrangement/update.ts",
-  "apps/api/src/handlers/skills/proposals/update.ts",
-  "apps/api/src/handlers/skills/resources/update.ts",
-  "apps/api/src/handlers/skills/update.ts",
   "apps/api/src/handlers/style-sets/from-editor/update.ts",
   "apps/api/src/handlers/style-sets/replace.ts",
   "apps/api/src/handlers/tasks/update.ts",
@@ -71,6 +71,13 @@ type WritePreconditionArgs =
       type: "updatedAt";
       field: "expectedUpdatedAt";
       storedUpdatedAt: Date;
+      recovery?: "editor";
+      /** A finalized row cannot be edited even after reloading. */
+      terminal?: {
+        finalizedAt: Date | null;
+        code: HandlerErrorCode;
+        message: string;
+      };
       expectedUpdatedAt: string;
       resource: string;
     }
@@ -88,6 +95,13 @@ export const enforceWritePrecondition = (
 ): HandlerError<409> | null => {
   switch (args.type) {
     case "updatedAt":
+      if (args.terminal?.finalizedAt) {
+        return new HandlerError({
+          status: 409,
+          code: args.terminal.code,
+          message: args.terminal.message,
+        });
+      }
       return assertUnchangedSince(args);
     case "revision":
       if (args.storedRevision === args.expectedRevision) {

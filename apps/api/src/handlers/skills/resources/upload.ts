@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/mime-types";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadSkillForNewResource } from "@/api/handlers/skills/resources/new-resource-skill";
@@ -28,6 +29,7 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
+import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -37,6 +39,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
+import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { extractFileText } from "@/api/lib/search/extract-content";
 
@@ -68,6 +71,7 @@ const uploadSkillResourceParamsSchema = v.object({
 });
 
 const uploadSkillResourceBodySchema = v.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema,
   path: v.pipe(
     v.string(),
     v.minLength(1),
@@ -85,6 +89,7 @@ const config = {
       "Stores an uploaded skill file and its original without delivering stored-file bytes.",
   },
   description:
+    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
     "Add one file to an agent skill by uploading it. A DOCX or PDF is stored " +
     "as its extracted text and a UTF-8 text file as its text; a DOCX, a PDF " +
     "and a file with no text (an image, an archive) also keep the uploaded " +
@@ -165,6 +170,7 @@ export const createUploadSkillResource = (
         loadSkillForNewResource({
           safeDb,
           skillId: params.skillId,
+          expectedUpdatedAt: body.expectedUpdatedAt,
           organizationId: session.activeOrganizationId,
           memberRole,
           userId: user.id,
@@ -269,14 +275,23 @@ export const createUploadSkillResource = (
       );
       const storedOriginal = stored.originals.get(path);
 
-      const insertResult = await safeDb(
+      const insertResult = await abortableTx(
+        safeDb,
         async (tx) =>
           await withAggregateSavepoint(tx, async (innerTx) => {
-            await publishSkillResourceOriginals(innerTx, stored);
             const lockedSkill = await lockSkillForResourceWrite(
               innerTx,
               params.skillId,
             );
+            const conflict = skillConflict(
+              lockedSkill.updatedAt,
+              body.expectedUpdatedAt,
+            );
+            if (conflict) {
+              abortTransaction(conflict);
+            }
+
+            await publishSkillResourceOriginals(innerTx, stored);
             const rows = await innerTx
               .insert(agentSkillResources)
               .values({
@@ -295,7 +310,11 @@ export const createUploadSkillResource = (
                 content: agentSkillResources.content,
                 sizeBytes: agentSkillResources.sizeBytes,
               });
-            await refreshSkillContentHash(innerTx, lockedSkill, user.id);
+            const updatedAt = await refreshSkillContentHash(
+              innerTx,
+              lockedSkill,
+              user.id,
+            );
 
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.CREATE,
@@ -310,7 +329,7 @@ export const createUploadSkillResource = (
               metadata: { slug: skill.slug, path, origin: "upload" },
             });
 
-            return rows;
+            return { rows, updatedAt };
           }),
       );
       if (Result.isError(insertResult)) {
@@ -318,7 +337,7 @@ export const createUploadSkillResource = (
       }
       const inserted = yield* insertResult;
 
-      const row = inserted.at(0);
+      const row = inserted.rows.at(0);
       if (!row) {
         return Result.err(
           new HandlerError({ status: 500, message: "Could not create file" }),
@@ -326,6 +345,7 @@ export const createUploadSkillResource = (
       }
 
       return Result.ok({
+        updatedAt: inserted.updatedAt,
         id: row.id,
         skillId: params.skillId,
         path: row.path,

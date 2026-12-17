@@ -172,6 +172,7 @@ export type ActiveSkillContext = {
   | {
       source: typeof CHAT_SKILL_SOURCE.installed;
       editable: boolean;
+      updatedAt: string;
       id: SafeId<"agentSkill">;
       origin: AgentSkillOrigin;
     }
@@ -277,6 +278,7 @@ const resolveInstalledActiveSkill = async ({
       .select({
         id: agentSkills.id,
         body: agentSkills.body,
+        updatedAt: agentSkills.updatedAt,
         boundClientId: agentSkills.boundClientId,
         boundWorkspaceId: agentSkills.boundWorkspaceId,
         description: agentSkills.description,
@@ -352,6 +354,7 @@ const resolveInstalledActiveSkill = async ({
     description: skill.description,
     displayName: skill.name,
     documentedChatReads: readDocumentedChatReads(skill.metadata),
+    updatedAt: skill.updatedAt.toISOString(),
     editable: canEditActiveSkill({
       boundClientId: skill.boundClientId,
       boundWorkspaceId: skill.boundWorkspaceId,

@@ -1200,6 +1200,8 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "memory"
       | "searchProjectionRepair"
       | "searchHistory"
+      | "agentSkill"
+      | "agentSkillProposal"
       | "savedSearch";
   }
 >;
@@ -1208,6 +1210,21 @@ const auxiliaryRowResource = (
   options: AuxiliaryRowIdentityOptions,
 ): RowResource => {
   switch (options.aggregate) {
+    case "agentSkill":
+      return byIdWithin(
+        "agent_skills",
+        options.id.id,
+        "organization_id",
+        options.id.organizationId,
+      );
+    case "agentSkillProposal":
+      return {
+        table: "agent_skill_proposals",
+        columns: ["id"],
+        values: [options.id.id],
+        scopeColumns: ["organization_id", "skill_id"],
+        scopeValues: [options.id.organizationId, options.id.skillId],
+      };
     case "savedSearch":
       return {
         table: "saved_searches",
@@ -1320,6 +1337,8 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "desktopMembership":
     case "memory":
     case "searchProjectionRepair":
+    case "agentSkill":
+    case "agentSkillProposal":
     case "savedSearch":
     case "searchHistory":
       return auxiliaryRowResource(options);
