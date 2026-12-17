@@ -6,5 +6,6 @@
     "desktop-dictation-cloud",
     "desktop-dictation-retaining-models",
     "local-agents"
-  ]
+  ],
+  "aiUseStatuses": ["permitted", "withheld"]
 }

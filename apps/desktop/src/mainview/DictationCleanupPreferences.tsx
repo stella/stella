@@ -72,9 +72,15 @@ const useCleanupModels = (): ModelsState => {
 export const DictationCleanupModelRow = ({
   cleanupModel,
   onChange,
+  placed,
 }: {
+  /** The model the speaker chose, as the list names it; null: automatic, the
+   *  organization's fast model. */
   cleanupModel: string | null;
   onChange: (model: string | null) => Promise<boolean>;
+  /** Whether the speaker can also choose where cleanup runs: these models are
+   *  the cloud's alone. */
+  placed: boolean;
 }) => {
   const t = useTranslations("dictation.cleanupModel");
   const ids = settingsRowIds("dictation-cleanup-model");
@@ -101,7 +107,10 @@ export const DictationCleanupModelRow = ({
         </span>
       );
     }
-    return chosen === null ? t("automaticDescription") : t("chosenDescription");
+    if (chosen !== null) {
+      return t("chosenDescription");
+    }
+    return placed ? t("automaticDescriptionPlaced") : t("automaticDescription");
   };
   return (
     <SettingsRow

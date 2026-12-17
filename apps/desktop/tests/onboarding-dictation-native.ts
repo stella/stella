@@ -15,6 +15,9 @@ import type { PermissionsSnapshot } from "../src/shared/permissions";
 export const DICTATION_OFF = {
   access: "available",
   cleanup: true,
+  cleanupComputerMiss: "notOffered",
+  cleanupModel: null,
+  cleanupPlace: "automatic",
   cloudAccess: "unavailable",
   cloudModel: null,
   customWords: [],

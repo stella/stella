@@ -51,6 +51,7 @@ import {
 } from "./harness/codex/protocol";
 import { HARNESS_CONTINUATION_EVENT } from "./harness/stream-chunks";
 import {
+  SIDECAR_DICTATION_FAILURES,
   SIDECAR_DIFF_OUTCOMES,
   SIDECAR_HOLDER_MODES,
   SIDECAR_HOST_MESSAGE,
@@ -58,6 +59,7 @@ import {
   SIDECAR_REJECTIONS,
   SIDECAR_RESTORE_OUTCOMES,
   SIDECAR_RUN_SESSION,
+  type SidecarDictationOutcome,
   type SidecarHostMessage,
   type SidecarMessage,
   type SidecarProbeOutcome,
@@ -1242,6 +1244,15 @@ const SIDECAR_HOST_FIELDS: Readonly<
     runId: IDENTIFIER,
     workspaceDir: SIZE,
   },
+  "dictation.warm": { ...SIDECAR_LAUNCH, owner: OPAQUE, idleMs: NUMBER },
+  "dictation.cool": { requestId: IDENTIFIER },
+  // What the member dictated, and where it goes: its size only.
+  "dictation.clean_up": {
+    requestId: IDENTIFIER,
+    owner: OPAQUE,
+    request: SIZE,
+  },
+  "dictation.cancel": { requestId: IDENTIFIER },
   drain: {},
   shutdown: {},
 };
@@ -1255,6 +1266,13 @@ const PROBE_OUTCOME_TYPES = vocabulary(
     unsupported: true,
     failed: true,
   } satisfies Record<SidecarProbeOutcome["type"], true>),
+);
+
+const DICTATION_OUTCOME_TYPES = vocabulary(
+  Object.keys({
+    cleaned: true,
+    failed: true,
+  } satisfies Record<SidecarDictationOutcome["type"], true>),
 );
 
 /** A TanStack stream chunk; fields of every event type, each by its rule. */
@@ -1347,6 +1365,16 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
   "run.session_lost": {
     runId: IDENTIFIER,
     reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
+  },
+  "dictation.cooled": { requestId: IDENTIFIER },
+  "dictation.cleaned": {
+    requestId: IDENTIFIER,
+    outcome: object({
+      type: DICTATION_OUTCOME_TYPES,
+      reason: vocabulary(SIDECAR_DICTATION_FAILURES),
+      warm: BOOLEAN,
+      segments: SIZE,
+    }),
   },
   rejected: {
     reason: vocabulary(SIDECAR_REJECTIONS),

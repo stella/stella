@@ -17,6 +17,7 @@ import type {
   DESKTOP_RUNNER_RUN_OUTCOMES,
   DesktopRunnerCheckpointEvent,
 } from "@stll/api-contract/desktop-runner";
+import { DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT } from "@stll/api-contract/dictation-cleanup-model";
 import { createDetached } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -40,8 +41,10 @@ import {
   scheduleTimeout,
 } from "../harness/chunk-coalescer";
 import {
+  type ClaudeCodeHarnessAdapterOptions,
   claudeCodeLaunch,
   createClaudeCodeHarnessAdapter,
+  openClaudeWarmCompletion,
 } from "../harness/claude-code/adapter";
 import {
   codexAppServerLaunch,
@@ -85,6 +88,10 @@ import {
   diffCheckpoint,
   restoreCheckpoint,
 } from "./checkpoints";
+import {
+  DICTATION_WARM_UP_PROMPT,
+  DictationCleanup,
+} from "./dictation-cleanup";
 import { readInputFiles } from "./input-files";
 import { type McpProxy, startMcpProxy } from "./mcp-proxy";
 import {
@@ -182,6 +189,8 @@ const HARNESS_REQUEST_TIMEOUT_MS = 30_000;
  * which the CLI itself gives up to 30 seconds.
  */
 const HARNESS_STARTUP_REQUEST_TIMEOUT_MS = 2 * 60_000;
+/** The plan's fastest model, by the name every supported release knows. */
+const DICTATION_CLEANUP_MODEL = "haiku";
 const MAX_PROBED_MODELS = 100;
 /**
  * How long a chat's harness process kept for its background work waits for
@@ -435,6 +444,35 @@ const isStopped = (run: HeldRun) => run.stop !== RUN_STOP.none;
 type Config = { appVersion: string; apiOrigin: string; proxy: McpProxy };
 
 /** Adapters by harness; `null` until the harness has one. */
+const claudeCodeOptions = (
+  launch: Pick<HarnessLaunch, "executable" | "configDir" | "launch">,
+  options: Pick<
+    AdapterOptions,
+    "environment" | "onBackgroundError" | "protocolLog"
+  >,
+): ClaudeCodeHarnessAdapterOptions => {
+  // Claude Code takes no configuration overrides or client name, and
+  // nothing on the desktop authorizes its processes.
+  if (
+    launch.launch.configOverrides.length > 0 ||
+    launch.launch.clientName !== null ||
+    launch.launch.processGrant
+  ) {
+    panic("Claude Code adapter: launch settings it cannot apply");
+  }
+  return {
+    launch: claudeCodeLaunch(launch.executable),
+    claudeConfigDir: launch.configDir,
+    environment: launchEnvironment(options.environment, launch.launch),
+    gracePeriodMs: HARNESS_GRACE_MS,
+    requestTimeoutMs: HARNESS_REQUEST_TIMEOUT_MS,
+    startupRequestTimeoutMs: HARNESS_STARTUP_REQUEST_TIMEOUT_MS,
+    onBackgroundError: options.onBackgroundError,
+    protocolLog: options.protocolLog,
+    platform: process.platform,
+  };
+};
+
 const ADAPTERS = {
   codex: (launch: HarnessLaunch, options: AdapterOptions) =>
     createCodexHarnessAdapter({
@@ -455,28 +493,8 @@ const ADAPTERS = {
         ? {}
         : { clientName: launch.launch.clientName }),
     }),
-  "claude-code": (launch: HarnessLaunch, options: AdapterOptions) => {
-    // Claude Code takes no configuration overrides or client name, and
-    // nothing on the desktop authorizes its processes.
-    if (
-      launch.launch.configOverrides.length > 0 ||
-      launch.launch.clientName !== null ||
-      launch.launch.processGrant
-    ) {
-      panic("Claude Code adapter: launch settings it cannot apply");
-    }
-    return createClaudeCodeHarnessAdapter({
-      launch: claudeCodeLaunch(launch.executable),
-      claudeConfigDir: launch.configDir,
-      environment: launchEnvironment(options.environment, launch.launch),
-      gracePeriodMs: HARNESS_GRACE_MS,
-      requestTimeoutMs: HARNESS_REQUEST_TIMEOUT_MS,
-      startupRequestTimeoutMs: HARNESS_STARTUP_REQUEST_TIMEOUT_MS,
-      onBackgroundError: options.onBackgroundError,
-      protocolLog: options.protocolLog,
-      platform: process.platform,
-    });
-  },
+  "claude-code": (launch: HarnessLaunch, options: AdapterOptions) =>
+    createClaudeCodeHarnessAdapter(claudeCodeOptions(launch, options)),
   opencode: null,
   antigravity: (launch: HarnessLaunch, options: AdapterOptions) => {
     // Antigravity takes no configuration overrides or client name.
@@ -877,11 +895,40 @@ export class SidecarHost {
   private readonly lateLosses = new Map<string, HarnessSessionLoss>();
   private stopping = false;
   private readonly detached: ReturnType<typeof createDetached>;
+  private readonly dictation: DictationCleanup;
 
   constructor(options: SidecarHostOptions) {
     this.options = options;
     this.detached = createDetached((_error, context) => {
       options.log(`background work failed: ${context}`);
+    });
+    this.dictation = new DictationCleanup({
+      open: async (message, { workspaceDir, signal }) =>
+        await openClaudeWarmCompletion(
+          claudeCodeOptions(message, {
+            environment: options.environment,
+            onBackgroundError: (_error, context) => {
+              options.log(`harness background work failed: ${context}`);
+            },
+            protocolLog: options.protocolLog,
+          }),
+          {
+            workspaceDir,
+            signal,
+            model: DICTATION_CLEANUP_MODEL,
+            reasoningEffort: "low",
+            systemPrompt: DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT,
+            warmUp: DICTATION_WARM_UP_PROMPT,
+          },
+        ),
+      send: (message) => {
+        if (!options.send(message)) {
+          options.log("a dictation cleanup's answer could not be written");
+        }
+      },
+      log: options.log,
+      detached: this.detached,
+      schedule: scheduleTimeout,
     });
   }
 
@@ -950,6 +997,18 @@ export class SidecarHost {
         return;
       case "completion.start":
         this.startCompletion(message, config);
+        return;
+      case "dictation.warm":
+        this.dictation.warm(message);
+        return;
+      case "dictation.cool":
+        this.dictation.coolFor(message.requestId);
+        return;
+      case "dictation.clean_up":
+        this.dictation.cleanUp(message);
+        return;
+      case "dictation.cancel":
+        this.dictation.cancel(message.requestId);
         return;
       case "run.input":
         this.withRun(message, (run) => {
@@ -1071,8 +1130,13 @@ export class SidecarHost {
     for (const entry of [...this.live.values()]) {
       this.track(this.endLive(entry));
     }
-    await Promise.allSettled([...this.finished]);
+    await Promise.allSettled([...this.finished, this.dictation.stopped()]);
     await this.config?.proxy.stop();
+  }
+
+  /** The desktop is gone: nobody waits for a dictation's cleanup. */
+  desktopClosed() {
+    this.dictation.stop();
   }
 
   private track(work: Promise<void>) {

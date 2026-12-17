@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import type { DesktopFeatureId } from "@stll/api-contract/desktop-feature-access";
+import { DESKTOP_AI_USE_STATUSES } from "@stll/api-contract/desktop-feature-access";
+import type {
+  DesktopAiUseStatus,
+  DesktopFeatureId,
+} from "@stll/api-contract/desktop-feature-access";
 
 import {
   ACCOUNT_ACCESS,
@@ -9,6 +13,7 @@ import {
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
 import type { PublicHandlerConfig } from "@/api/lib/api-handlers";
+import { mayUseAI } from "@/api/lib/auth/ai-use-permission";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 
@@ -31,6 +36,7 @@ const config = {
         "desktop-dictation-retaining-models": decisionSchema,
         "local-agents": decisionSchema,
       } satisfies Record<DesktopFeatureId, typeof decisionSchema>),
+      aiUse: v.object({ status: v.picklist(DESKTOP_AI_USE_STATUSES) }),
     }),
   ),
 } satisfies PublicHandlerConfig;
@@ -57,9 +63,12 @@ export const createDesktopFeatureAccessReadEndpoint = (
   const authorizeAccount =
     dependencies?.authorizeAccount ?? authorizeDesktopAccount;
   return createSafeBoundedPublicHandler(config, async function* ({ request }) {
-    const { featureAccessSnapshot: snapshot } = yield* Result.await(
+    const { featureAccessSnapshot: snapshot, memberRole } = yield* Result.await(
       authorizeAccount(request),
     );
+    const aiUse: DesktopAiUseStatus = mayUseAI(memberRole)
+      ? "permitted"
+      : "withheld";
     return Result.ok({
       features: {
         "activity-timeline": decide(snapshot, "activity-timeline"),
@@ -71,6 +80,7 @@ export const createDesktopFeatureAccessReadEndpoint = (
         ),
         "local-agents": decide(snapshot, "local-agents"),
       } satisfies Record<DesktopFeatureId, unknown>,
+      aiUse: { status: aiUse },
     });
   });
 };
