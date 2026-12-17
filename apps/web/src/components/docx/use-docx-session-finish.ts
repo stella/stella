@@ -135,7 +135,7 @@ export const useDocxEditSession = ({
   });
 
 export type UseDocxSessionFinishOptions = {
-  clearQueuedChangeCheckpoint: () => void;
+  finishAfterCheckpoints: (finish: () => Promise<boolean>) => Promise<boolean>;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
@@ -148,7 +148,10 @@ export type UseDocxSessionFinishOptions = {
     EditSession,
     "cancel" | "finalize" | "isDirty" | "saveCheckpoint"
   >;
-  editorRef: RefObject<DocxEditorRef | null>;
+  editorRef: RefObject<Pick<
+    DocxEditorRef,
+    "save" | "hasPendingChanges"
+  > | null>;
   entityId: string;
   fieldId: string;
   /** Receives the saved bytes until the finalize callback takes them. */
@@ -167,7 +170,7 @@ export type UseDocxSessionFinishOptions = {
  * (a published version for a collaboration room), cancel leaves without one.
  */
 export const useDocxSessionFinish = ({
-  clearQueuedChangeCheckpoint,
+  finishAfterCheckpoints,
   collaboration,
   editSession,
   editorRef,
@@ -243,7 +246,7 @@ export const useDocxSessionFinish = ({
     return true;
   };
 
-  const handleFinalize = async () => {
+  const finalize = async () => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -261,12 +264,8 @@ export const useDocxSessionFinish = ({
     }
 
     if (isCollaborativeEditing) {
-      clearQueuedChangeCheckpoint();
       return await publishCollaborationVersion();
     }
-
-    // Save the final version before finalizing
-    clearQueuedChangeCheckpoint();
 
     const ref = editorRef.current;
     if (
@@ -334,8 +333,7 @@ export const useDocxSessionFinish = ({
     return await holdingSharepointSave(entityId, finalizeActiveSession)();
   };
 
-  const handleCancel = async () => {
-    clearQueuedChangeCheckpoint();
+  const cancel = async () => {
     if (!(await cancelActiveSession())) {
       return false;
     }
@@ -344,5 +342,8 @@ export const useDocxSessionFinish = ({
     return true;
   };
 
-  return { handleCancel, handleFinalize };
+  return {
+    handleCancel: async () => await finishAfterCheckpoints(cancel),
+    handleFinalize: async () => await finishAfterCheckpoints(finalize),
+  };
 };
