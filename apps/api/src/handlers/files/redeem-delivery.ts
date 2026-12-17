@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { linkDeliveryQuerySchema } from "@stll/api-contract/storage-link";
@@ -22,6 +22,7 @@ import { deliverStorageLink } from "@/api/lib/files/storage-link-delivery";
 import { openWithinDeadline } from "@/api/lib/files/storage-open-deadline";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
+import { isS3KeyInSigningScope } from "@/api/lib/s3-presign";
 import {
   brandPersistedFileComparisonUploadId,
   brandPersistedOrganizationId,
@@ -88,8 +89,8 @@ export const createRedeemDeliveryEndpoint = ({
       const file = caller.ownedFile;
       const source = file?.source;
       if (
-        source?.type === "temporary" &&
-        source.workspaceId !== undefined &&
+        source?.workspaceId !== undefined &&
+        source.workspaceId !== null &&
         file !== undefined
       ) {
         const workspaceId = brandPersistedWorkspaceId(source.workspaceId);
@@ -116,10 +117,30 @@ export const createRedeemDeliveryEndpoint = ({
         if (workspace === undefined) {
           return Result.err(unavailable());
         }
-        const key = fileComparisonObjectKey({
-          organizationId,
-          uploadId: brandPersistedFileComparisonUploadId(source.uploadId),
-        });
+        let key: string;
+        switch (source.type) {
+          case "temporary":
+            key = fileComparisonObjectKey({
+              organizationId,
+              uploadId: brandPersistedFileComparisonUploadId(source.uploadId),
+            });
+            break;
+          case "stored":
+            if (
+              !isS3KeyInSigningScope(source.key, {
+                organizationId,
+                workspaceId,
+                keyspace: source.keyspace,
+              })
+            ) {
+              return Result.err(unavailable());
+            }
+            key = source.key;
+            break;
+          default:
+            source satisfies never;
+            return panic("Unhandled matter delivery source");
+        }
         // Serve matter reads here so the grant is checked on every download.
         const opened = yield* Result.await(
           Result.tryPromise(
