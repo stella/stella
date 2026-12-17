@@ -12,9 +12,9 @@ test("a stalled MCP request reports its tool before the turn expires", async () 
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: () => {
+      fetch: async () => {
         received.resolve();
-        return response.promise;
+        return await response.promise;
       },
     });
     try {
