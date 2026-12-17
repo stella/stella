@@ -2,6 +2,7 @@ import type { BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -9,6 +10,8 @@ import {
   apiDeleteStatus,
   apiDownloadFileField,
   apiGet,
+  apiPut,
+  apiStatus,
   apiUploadDocx,
 } from "../helpers/api";
 import {
@@ -29,6 +32,12 @@ import {
 
 const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
+const publicationReceipt = v.object({
+  status: v.literal("published"),
+  idempotent: v.boolean(),
+  versionId: v.string(),
+  versionNumber: v.number(),
+});
 
 const readDocumentText = async (page: Page) =>
   (await page.locator(".layout-run-text").allTextContents()).join("");
@@ -273,6 +282,25 @@ test.describe("lockless DOCX collaboration", () => {
       stopTrackingCollaborator();
       await collaboratorContext.close();
       collaboratorContext = null;
+      await test.step("change matter access while the owner keeps editing", async () => {
+        const matter = `/workspaces/${testWorkspace.id}`;
+        const entity = `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`;
+        expect(await apiStatus(member.api, entity)).toBe(200);
+        const removed = await apiDeleteStatus(
+          request,
+          `${matter}/members/${member.userId}`,
+        );
+        expect(removed.status).toBe(200);
+        expect(await apiStatus(member.api, matter)).toBe(404);
+        expect(await apiStatus(member.api, entity)).toBe(404);
+        expect(await apiStatus(request, entity)).toBe(200);
+        await expectCollaborativeDocumentReady({
+          page,
+          expectedText: whilePublishingToken,
+        });
+        await apiPut(request, `${matter}/members`, { userId: member.userId });
+        expect(await apiStatus(member.api, entity)).toBe(200);
+      });
       await page.reload({ timeout: 90_000, waitUntil: "commit" });
       await expectCollaborativeDocumentReady({
         expectedText: whilePublishingToken,
@@ -370,6 +398,27 @@ test.describe("lockless DOCX collaboration", () => {
       });
 
       const convergedText = await readDocumentText(page);
+      // The server commits, but the browser receives only the replay response.
+      const committed: v.InferOutput<typeof publicationReceipt>[] = [];
+      await page.route(
+        "**/folio-collab-rooms/publish-version",
+        async (route) => {
+          if (route.request().method() === "POST") {
+            const response = await route.fetch({
+              timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+            });
+            try {
+              expect(response.ok()).toBe(true);
+              committed.push(
+                v.parse(publicationReceipt, await response.json()),
+              );
+            } finally {
+              await response.dispose();
+            }
+          }
+          await route.continue();
+        },
+      );
       const secondPublishResponse = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -380,12 +429,22 @@ test.describe("lockless DOCX collaboration", () => {
         .getByRole("button", { exact: true, name: "Create version" })
         .first()
         .click();
-      expect((await secondPublishResponse).ok()).toBe(true);
+      const replay = await secondPublishResponse;
+      expect(replay.ok()).toBe(true);
+      const receipt = v.parse(publicationReceipt, await replay.json());
+      expect(receipt.idempotent).toBe(true);
+      expect(committed).toEqual([{ ...receipt, idempotent: false }]);
       await expect(page.getByText("Version created").first()).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
       });
       const secondFileField = await currentFile();
       expect(secondFileField.id).not.toBe(publishedFileField.id);
+      expect(
+        await apiGet(
+          request,
+          `/entities/${testWorkspace.id}/entity/${uploaded.entityId}/field/${secondFileField.id}/file`,
+        ),
+      ).toMatchObject({ entityVersionId: receipt.versionId });
       const secondPublication = await publishedText(secondFileField.id);
       expect(secondPublication).toBe(convergedText);
       expect(secondPublication.split(onlineToken)).toHaveLength(2);
