@@ -149,6 +149,34 @@ const importSpecifiers = (source: string): string[] => {
   return found;
 };
 
+type ScannedModule = {
+  imports: readonly { specifier: string; resolved: string | null }[];
+  doors: readonly string[];
+};
+
+const scannedModules = new Map<string, ScannedModule>();
+
+/**
+ * One file's imports and doors, read and parsed once. The scripts share most
+ * of their import graphs, so reading per script costs scripts times files.
+ */
+const scanModule = (file: string): ScannedModule => {
+  const known = scannedModules.get(file);
+  if (known !== undefined) {
+    return known;
+  }
+  const source = readFileSync(file, "utf-8");
+  const scanned = {
+    imports: importSpecifiers(source).map((specifier) => ({
+      specifier,
+      resolved: resolveImport(file, specifier),
+    })),
+    doors: doorsImported(source),
+  };
+  scannedModules.set(file, scanned);
+  return scanned;
+};
+
 type ImportGraph = {
   /** Every file reachable from the entry, the entry itself included. */
   files: readonly string[];
@@ -164,9 +192,8 @@ const importGraph = (entry: string): ImportGraph => {
       return;
     }
     files.add(file);
-    for (const specifier of importSpecifiers(readFileSync(file, "utf-8"))) {
+    for (const { specifier, resolved } of scanModule(file).imports) {
       specifiers.add(specifier);
-      const resolved = resolveImport(file, specifier);
       if (resolved !== null) {
         walk(resolved, depth + 1);
       }
@@ -208,9 +235,9 @@ const doorsImported = (source: string): string[] =>
  * census would read that one entry as no entry at all.
  */
 const doorsOpened = (name: string): string[] =>
-  importGraph(path.join(SCRIPTS_DIR, name)).files.flatMap((file) =>
-    doorsImported(readFileSync(file, "utf-8")),
-  );
+  importGraph(path.join(SCRIPTS_DIR, name)).files.flatMap((file) => [
+    ...scanModule(file).doors,
+  ]);
 
 describe("case-law maintenance lane", () => {
   test("an aborted bounded door refuses work before database initialization", async () => {
