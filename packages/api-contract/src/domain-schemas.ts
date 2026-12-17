@@ -52,6 +52,14 @@ export const matterBillingReferenceSchema = v.pipe(
 /** Contact display-name search query (up to 512 chars). */
 export const contactSearchQuerySchema = v.pipe(v.string(), v.maxLength(512));
 
+export const BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH = 512;
+
+export const businessRegistryCredentialSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH),
+);
+
 /** Business registry lookup identifier or company name (1..256 chars). */
 export const businessRegistryQuerySchema = v.pipe(
   v.string(),

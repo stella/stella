@@ -100,10 +100,6 @@
     "reason": "Existing MENU_OWNED_KEYS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/registry-credential-setup.tsx::inputProps::maxLength:2000::1",
-    "reason": "Existing inputProps UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/components/templates/registry-format-config.ts::REGISTRY_BASE_RETURN_FIELDS::domain:[\"company name\",\"legal form\",\"seat\",\"address\",\"registry number\",\"postal code\",\"country\"]::1",
     "reason": "Existing REGISTRY_BASE_RETURN_FIELDS domain; contract ownership pending migration."
   },
