@@ -400,6 +400,7 @@ export const useFolioCollaborationRoom = ({
     }
 
     let disposed = false;
+    let synchronizedStatus: "readOnly" | "synced" = "synced";
     let hasConnected = false;
     let hasSynchronized = false;
     let seedReceipt: "pending" | "acknowledged" = "pending";
@@ -430,7 +431,8 @@ export const useFolioCollaborationRoom = ({
         setState({ status: "connecting", room: null });
         return;
       }
-      if (seedReceipt === "pending") {
+      // A late disconnect must not turn a view-only document back into an editable offline one.
+      if (seedReceipt === "pending" || synchronizedStatus === "readOnly") {
         setState(connectedState("readOnly", activeRoom));
         return;
       }
@@ -475,7 +477,6 @@ export const useFolioCollaborationRoom = ({
         const roomId = data.roomId;
         let token = data.token;
         let tokenExpiresAtMs = new Date(data.tokenExpiresAt).getTime();
-        let synchronizedStatus: "readOnly" | "synced" = "synced";
         const seedDocumentBuffer = await fetchSeedDocumentBuffer(
           data.seedDownloadUrl,
         );
@@ -585,7 +586,9 @@ export const useFolioCollaborationRoom = ({
                       },
                     });
                   }
-                  if (status === 403) {
+                  // The matter access check conceals inaccessible documents with a 404.
+                  if (status === 403 || status === 404) {
+                    synchronizedStatus = "readOnly";
                     setConnectedState("readOnly");
                     resolve();
                     return;

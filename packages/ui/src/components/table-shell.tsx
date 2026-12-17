@@ -3,7 +3,7 @@ import type * as React from "react";
 import { ArrowDownIcon, ArrowUpIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { buttonFaceClassName } from "./control-face";
-import { InlineSkeleton } from "./skeleton";
+import { InlineSkeleton, SKELETON_ROW_KEYS } from "./skeleton";
 import {
   PROSE_CELL_CLASS,
   resolveTableAlign,
@@ -331,21 +331,6 @@ type TableSkeletonColumn = {
   className?: string | undefined;
   align?: TableAlign | undefined;
 } & ({ bar: string } | { placeholder: React.ReactNode });
-
-const SKELETON_ROW_KEYS = [
-  "a",
-  "b",
-  "c",
-  "d",
-  "e",
-  "f",
-  "g",
-  "h",
-  "i",
-  "j",
-  "k",
-  "l",
-];
 
 /** Rows that share the table's cell geometry and its caller's column order. */
 const TableSkeletonRows = ({

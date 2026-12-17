@@ -31,7 +31,6 @@ import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { McpAuthenticationError } from "@/api/mcp/errors";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
-import { verifyWithLocalJwks } from "@/api/tests/helpers/local-jwks";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -56,9 +55,7 @@ const tokenSchema = v.looseObject({
   scope: v.string(),
 });
 const authenticateIssuedToken = async (token: string) =>
-  await authenticateLegalResolveToken(token, {
-    verifyToken: await verifyWithLocalJwks(),
-  });
+  await authenticateLegalResolveToken(token);
 const issue = async (
   client: { clientId: string; clientSecret: string },
   scope = "stella:law_read",

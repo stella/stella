@@ -1,7 +1,9 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
+
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
@@ -29,6 +31,14 @@ const createSkillProposalBodySchema = v.object({
       v.maxLength(LIMITS.agentSkillBodyMaxChars),
     ),
   ),
+  submitRule: v.optional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.minLength(1),
+      v.maxLength(LIMITS.agentSkillBodyMaxChars),
+    ),
+  ),
   summary: v.optional(
     v.pipe(v.string(), v.maxLength(LIMITS.agentSkillProposalSummaryMaxChars)),
   ),
@@ -38,10 +48,11 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Open a draft change proposal against an agent skill, branched from its " +
-    "newest revision. Omit body to start from that revision's text. The " +
-    "skill itself is untouched until someone with edit rights accepts the " +
-    "proposal; bundled skills are refused.",
+    "Create a proposal against the newest skill revision. For a draft, " +
+    "supply body or omit it to copy that revision. To send a rule for " +
+    "review immediately, supply submitRule and a nonempty summary without " +
+    "body. The rule is appended to the revision in the proposal only. " +
+    "Bundled skills are read-only.",
   permissions: { agentSkill: ["propose"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: skillRealtimeUpdates,
@@ -58,8 +69,20 @@ const config = {
 const createSkillProposal = createSafeRootHandler(
   config,
   async function* ({ body, params, recordAuditEvent, safeDb, session, user }) {
+    if (
+      body.submitRule !== undefined &&
+      (body.body !== undefined || !body.summary?.trim())
+    ) {
+      return Result.err(
+        new HandlerError({
+          code: API_VALIDATION_ERROR_CODE,
+          status: 422,
+          message: "To submit a rule, include a summary and omit body.",
+        }),
+      );
+    }
     const created = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
+      resultTx(safeDb, async (tx) => {
         const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
@@ -67,18 +90,35 @@ const createSkillProposal = createSafeRootHandler(
 
         const editableOrigin = requireEditableSkillOrigin(skill.origin);
         if (Result.isError(editableOrigin)) {
-          throw editableOrigin.error;
+          return Result.err(editableOrigin.error);
         }
 
         await lockSkillForAnchor(tx, params.skillId);
 
         const baseRevision = await loadLatestSkillRevision(tx, {
           skillId: params.skillId,
-
           organizationId: session.activeOrganizationId,
         });
         if (!baseRevision) {
           panic("agent skill has no revision");
+        }
+
+        // Publish the complete proposal in one insert so a disconnected
+        // caller can never leave a draft between creation and submission.
+        const status = body.submitRule === undefined ? "draft" : "proposed";
+        const proposedBody =
+          body.submitRule === undefined
+            ? (body.body ?? baseRevision.body)
+            : `${baseRevision.body}\n\n${body.submitRule}\n`;
+        if (proposedBody.length > LIMITS.agentSkillBodyMaxChars) {
+          return Result.err(
+            new HandlerError({
+              code: API_VALIDATION_ERROR_CODE,
+              status: 422,
+              message:
+                "The proposed instructions are too long. Shorten the rule and try again.",
+            }),
+          );
         }
 
         const rows = await tx
@@ -87,19 +127,21 @@ const createSkillProposal = createSafeRootHandler(
             organizationId: session.activeOrganizationId,
             skillId: params.skillId,
             baseRevisionId: baseRevision.id,
-            body: body.body ?? baseRevision.body,
+            body: proposedBody,
             summary: body.summary ?? "",
-            status: "draft",
+            status,
             authorId: user.id,
           })
           .returning({ id: agentSkillProposals.id });
 
         const row = rows.at(0);
         if (!row) {
-          throw new HandlerError({
-            status: 500,
-            message: "Could not create proposal",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 500,
+              message: "Could not create proposal",
+            }),
+          );
         }
 
         await recordAuditEvent(tx, {
@@ -107,7 +149,7 @@ const createSkillProposal = createSafeRootHandler(
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
           resourceId: row.id,
           changes: {
-            status: { old: null, new: "draft" },
+            status: { old: null, new: status },
           },
           metadata: {
             skillId: params.skillId,
@@ -115,7 +157,7 @@ const createSkillProposal = createSafeRootHandler(
           },
         });
 
-        return row;
+        return Result.ok(row);
       }),
     );
 

@@ -12,7 +12,12 @@
 import { Result } from "better-result";
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValue, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValue,
+  readValueAs,
+} from "./normalized";
 
 export type StringListOptions = {
   /** `"delimiters"` splits a scalar on commas, semicolons and newlines, for
@@ -54,6 +59,7 @@ export const normalizeStringList = (
       input,
       expected: STRING_LIST_EXPECTED,
       hint: STRING_LIST_HINT,
+      reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
     });
   }
 

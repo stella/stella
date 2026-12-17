@@ -80,9 +80,7 @@ describe("protected Docker runtime recovery", () => {
       }),
     ).toMatchObject({
       error: {
-        message: expect.stringContaining(
-          "did not recover Docker within 120 seconds",
-        ),
+        message: expect.stringContaining("stalled for 120s"),
       },
     });
     expect(elapsed).toBe(120_000);

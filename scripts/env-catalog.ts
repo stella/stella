@@ -162,6 +162,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DEV_PUBLIC_LAW_CONNECT_COMMAND",
   "DOCUMENT_OCR_BATCH_INTERVAL_MINUTES",
   "DOCUMENT_OCR_MODEL_DIR",
+  "DOCUMENT_PROCESSING_ASSIGNMENT_KEY",
   "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
@@ -525,6 +526,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Interval for releasing queued OCR requests, in minutes.",
   DOCUMENT_OCR_MODEL_DIR:
     "Directory holding the local OCR models; populate it with `bun run ocr:fetch-models`.",
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY:
+    "Independent 32-byte hex key for encrypted handoffs between a leased reader and its dispatcher.",
   DOCUMENT_PROCESSING_CLAIM_MODE:
     "Document processing dispatch locks. Use direct (default) or leased with DATABASE_RUNTIME_LOGIN and the database assignment function.",
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES:
@@ -786,7 +789,10 @@ const CONDITIONAL_REQUIREMENT_NOTES: Record<string, string> = {
   AGENT_SANDBOX_HARNESS_MODEL: "AGENT_SANDBOX_RUNS_ENABLED is true",
   AGENT_SANDBOX_IMAGE: "AGENT_SANDBOX_RUNS_ENABLED is true",
   AGENT_SANDBOX_MCP_URL: "AGENT_SANDBOX_RUNS_ENABLED is true",
-  CONTENT_ENCRYPTION_KEY: "the process runs without local development access",
+  CONTENT_ENCRYPTION_KEY:
+    "a direct process runs without local development access",
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY:
+    "the process handles assigned document inputs or results",
   DB_LOAD_GATE_EBS_SIGNAL: "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER is unset",
   DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER:
     "the database is RDS and DB_LOAD_GATE_EBS_SIGNAL is unset",
@@ -947,6 +953,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEV_PUBLIC_LAW_CONNECT_COMMAND: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_OCR_BATCH_INTERVAL_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_OCR_MODEL_DIR: ENV_CREDENTIAL_KIND.notCredential,
+  DOCUMENT_PROCESSING_ASSIGNMENT_KEY: ENV_CREDENTIAL_KIND.credential,
   DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
@@ -1649,6 +1656,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "RUST_LOG",
   // The fixture page the fake harness CLIs' `browse` scenario opens first.
   "FAKE_BROWSER_START",
+  // The fake agent reads the browser turn expiry shared with the holder.
+  "FAKE_BROWSER_DEADLINE_FILE",
   // `read` makes the `browse` scenario only open and read pages, for a
   // browser that cannot click or type.
   "FAKE_BROWSER_SCENARIO",

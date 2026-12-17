@@ -28,8 +28,9 @@ Object.defineProperties(document, {
   queryCommandValue: { value: () => "", configurable: true, writable: true },
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { contentDir } = await import("@stll/ui/use-content-dir");
 const { stellaToast } = await import("@stll/ui/toast");
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -47,6 +48,9 @@ const { organizationOptions } = await import("@/lib/organization/queries");
 const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const markdown = await import("@stll/markdown-editor");
+const { acknowledgeSkillFile, useSkillWrites } =
+  await import("@/components/inspector/skill-history/use-skill-writes");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { SkillEditor } = await import("./skill-editor");
@@ -98,6 +102,7 @@ const skillDetail = (
     ...binding,
     body: "Instructions",
     command: null,
+    updatedAt: "2026-01-01T00:00:00.000Z",
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
@@ -250,7 +255,9 @@ const mount = ({
           return Response.json({ items: [] });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
-          downloads.push(new URL(request.url).searchParams.get("path") ?? "");
+          downloads.push(
+            new URL(request.url).searchParams.get("resourceId") ?? "",
+          );
           return new Response(resource.content, {
             headers: {
               "content-type": MARKDOWN_MIME_TYPE,
@@ -273,7 +280,17 @@ const mount = ({
               resources: [{ ...resource, content: body.content }],
             };
           }
-          return Response.json({ ...current.resources[0], skillId: SKILL_ID });
+          current = {
+            ...current,
+            updatedAt: new Date(
+              Date.parse(current.updatedAt) + 1000,
+            ).toISOString(),
+          };
+          return Response.json({
+            ...current.resources[0],
+            skillId: SKILL_ID,
+            updatedAt: current.updatedAt,
+          });
         }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
           if (request.method === "PATCH") {
@@ -281,7 +298,10 @@ const mount = ({
             patches.push({ method: request.method, pathname, body });
             if (patchStatus !== 200) {
               return Response.json(
-                { message: "Refused" },
+                {
+                  message: "Refused",
+                  ...(patchStatus === 409 ? { code: "version_conflict" } : {}),
+                },
                 { status: patchStatus },
               );
             }
@@ -331,17 +351,18 @@ const openViewSelect = async () => {
   });
 };
 
-const openSettings = async () => {
+const selectView = async (name: string) => {
   await openViewSelect();
-  const option = await screen.findByRole("option", {
-    name: messages.knowledge.agentSkills.howItRuns,
-  });
+  const option = await screen.findByRole("option", { name });
   await act(async () => {
     fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
     fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+const openSettings = async () =>
+  selectView(messages.knowledge.agentSkills.howItRuns);
 
 const invocationControl = () =>
   screen.getByRole("combobox", {
@@ -359,6 +380,66 @@ const choose = async (optionName: string) => {
     fireEvent.click(option, { button: 0, detail: 1 });
   });
 };
+
+test("file acknowledgements can precede the body response they follow", async () => {
+  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
+  await result.current(async (base) => {
+    expect(base).toBe("t0");
+    acknowledgeSkillFile({
+      skillId: SKILL_ID,
+      expectedUpdatedAt: "t1",
+      updatedAt: "t2",
+    });
+    return { updatedAt: "t1" };
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t2");
+    return null;
+  });
+});
+
+test("out-of-order file saves wait for their predecessor across editor saves", async () => {
+  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "t2",
+    updatedAt: "t3",
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t0");
+    return { updatedAt: "t1" };
+  });
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "t1",
+    updatedAt: "t2",
+  });
+  await result.current(async (base) => {
+    expect(base).toBe("t3");
+    return null;
+  });
+});
+
+test("only file saves based on this editor advance its write timestamp", async () => {
+  const { patches } = mount();
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.001Z",
+  });
+  acknowledgeSkillFile({
+    skillId: SKILL_ID,
+    expectedUpdatedAt: "2026-01-01T00:00:00.002Z",
+    updatedAt: "2026-01-01T00:00:00.003Z",
+  });
+  await openSettings();
+  await choose(messages.knowledge.agentSkills.invocationManual);
+  await waitFor(() => {
+    expect(patches.at(0)?.body).toMatchObject({
+      expectedUpdatedAt: "2026-01-01T00:00:00.001Z",
+    });
+  });
+});
 
 test("the invocation control shows the skill's current setting", async () => {
   mount();
@@ -381,7 +462,10 @@ test("choosing only when invoked saves the manual invocation", async () => {
       {
         method: "PATCH",
         pathname: `/v1/skills/${SKILL_ID}`,
-        body: { invocation: "manual" },
+        body: {
+          invocation: "manual",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     ]);
   });
@@ -539,7 +623,7 @@ test("right-click downloads the addressed resource under its UTF-8 name", async 
     screen.getByRole("menuitem", { name: messages.common.download }),
   );
   await waitFor(() => expect(names).toEqual(["příloha.md"]));
-  expect(downloads).toEqual([resource.path]);
+  expect(downloads).toEqual([resource.id]);
 });
 
 test.each([
@@ -584,7 +668,11 @@ test("the row action replaces text at the same path and shows the new version in
       {
         method: "PATCH",
         pathname: `/v1/skills/${SKILL_ID}/resources`,
-        body: { path: resource.path, content: "new" },
+        body: {
+          path: resource.path,
+          content: "new",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     ]),
   );
@@ -594,6 +682,7 @@ test("the row action replaces text at the same path and shows the new version in
         type: "skill-resource",
         resourcePath: resource.path,
         editorGeneration: 1,
+        updatedAt: "2026-01-01T00:00:01.000Z",
         content: "new",
       }),
     ),
@@ -690,7 +779,11 @@ test.each(["references", "metody", "příloha.md"])(
         {
           method: "POST",
           pathname: `/v1/skills/${SKILL_ID}/resources`,
-          body: { path, content: "new" },
+          body: {
+            path,
+            content: "new",
+            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          },
         },
       ]),
     );
@@ -708,7 +801,11 @@ test("same-name drop offers replacement without creating a duplicate", async () 
       {
         method: "PATCH",
         pathname: `/v1/skills/${SKILL_ID}/resources`,
-        body: { path: resource.path, content: "new" },
+        body: {
+          path: resource.path,
+          content: "new",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     ]),
   );
@@ -722,7 +819,11 @@ test("dragging an existing file to a folder moves it with rename", async () => {
       {
         method: "POST",
         pathname: `/v1/skills/${SKILL_ID}/resources/rename`,
-        body: { oldPath: resource.path, newPath: "references/příloha.md" },
+        body: {
+          oldPath: resource.path,
+          newPath: "references/příloha.md",
+          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
       },
     ]),
   );
@@ -748,4 +849,61 @@ test("dropping a file in its own folder does not offer a move", () => {
   expect(parent.closest(".ring-2")).toBeNull();
   drop();
   expect(requests).toEqual([]);
+});
+
+test("a stale save leaves the typed description available for reconciliation", async () => {
+  const { patches } = mount({ patchStatus: 409 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const text = "Apply the negotiated notice period.";
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      messages.errors.apiCodes.versionConflict,
+    ),
+  );
+  expect(patches.at(0)?.body).toEqual({
+    description: text,
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  expect(screen.getByDisplayValue(text)).toBe(input);
+});
+
+test("an autosave conflict keeps the local instructions through a remount", async () => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label, onMarkdownChange }) => (
+      <textarea
+        dir={contentDir(value)}
+        aria-label={label}
+        value={value}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
+      />
+    ),
+  );
+  try {
+    const { patches } = mount({ patchStatus: 409 });
+    const text = "Keep the original termination notice.";
+    fireEvent.change(
+      screen.getByRole("textbox", { name: messages.markdownEditor.rawLabel }),
+      { target: { value: text } },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        messages.errors.apiCodes.versionConflict,
+      ),
+    );
+    expect(patches.at(0)?.body).toEqual({
+      body: text,
+      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(screen.getByDisplayValue(text)).toBeTruthy();
+    await openSettings();
+    expect(screen.queryByDisplayValue(text)).toBeNull();
+    await selectView(messages.organization.aiConfig.configure);
+    expect(await screen.findByDisplayValue(text)).toBeTruthy();
+  } finally {
+    editor.mockRestore();
+  }
 });

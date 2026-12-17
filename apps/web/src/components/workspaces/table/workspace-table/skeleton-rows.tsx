@@ -8,7 +8,7 @@
  * neither can grow a loading state the other does not have.
  */
 
-import { Skeleton } from "@stll/ui/skeleton";
+import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -26,7 +26,6 @@ import {
   isPinnedBoundaryColumn,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import type { GridColumnGeometry } from "@/components/workspaces/table/workspace-table/internals-helpers";
-import { SKELETON_ROW_KEYS } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
 
 type WorkspaceTableSkeletonRowsProps = {
   addPropertyColumn?: GridColumnGeometry | null;

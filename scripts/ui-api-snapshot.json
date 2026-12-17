@@ -340,6 +340,7 @@
       "SIDE_RAIL_ICON_BUTTON_SIZE",
       "SIDE_RAIL_TAB_ICON_SIZE",
       "SIDE_RAIL_WIDTH",
+      "SKELETON_ROW_KEYS",
       "ScrollArea",
       "ScrollBar",
       "ScrollToTop",
@@ -999,7 +1000,11 @@
       "useSidebarInlineSize",
       "useSidebarLayout"
     ],
-    "./components/skeleton": ["InlineSkeleton", "Skeleton"],
+    "./components/skeleton": [
+      "InlineSkeleton",
+      "SKELETON_ROW_KEYS",
+      "Skeleton"
+    ],
     "./components/stella-mark": ["StellaMark"],
     "./components/stella-wordmark": ["StellaWordmarkLatin"],
     "./components/table": [
@@ -2010,7 +2015,7 @@
       "SIDEWAYS_SCROLLER_ATTRIBUTE",
       "SIDEWAYS_SCROLLER_PROPS"
     ],
-    "./skeleton": ["InlineSkeleton", "Skeleton"],
+    "./skeleton": ["InlineSkeleton", "SKELETON_ROW_KEYS", "Skeleton"],
     "./sparkline": ["Sparkline"],
     "./split-button": ["SplitButton"],
     "./status-mark": ["StatusMark"],

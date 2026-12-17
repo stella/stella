@@ -362,7 +362,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard.";
+  "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.";
 
 const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =

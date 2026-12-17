@@ -246,6 +246,15 @@ const downloadAs = async (
   skillId: SafeId<"agentSkill">,
   path: string,
 ) => {
+  const [file] = await testDb
+    .select({ id: agentSkillResources.id })
+    .from(agentSkillResources)
+    .where(
+      and(
+        eq(agentSkillResources.skillId, skillId),
+        eq(agentSkillResources.path, path),
+      ),
+    );
   const handler = createResourceDownload(readObject);
   const events: AuditEvent[] = [];
   const response = await handler.handler(
@@ -255,7 +264,7 @@ const downloadAs = async (
       }),
       memberRole: sessionMemberRole("member"),
       params: { skillId },
-      query: { path },
+      query: { resourceId: file?.id ?? testId<"agentSkillResource">() },
       safeDb: callerDb(caller),
       scopedDb: NO_DB,
       session: { activeOrganizationId: caller.organizationId },

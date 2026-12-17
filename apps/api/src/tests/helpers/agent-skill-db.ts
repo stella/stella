@@ -4,7 +4,11 @@ import { desc, eq } from "drizzle-orm";
 import type { roles } from "@stll/permissions";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { agentSkillRevisions, agentSkills } from "@/api/db/schema";
+import {
+  agentSkillProposals,
+  agentSkillRevisions,
+  agentSkills,
+} from "@/api/db/schema";
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { isHttpStatusResponse } from "@/api/http/status";
@@ -93,6 +97,7 @@ export const handlerFailure = (result: unknown): HandlerFailure | null => {
 };
 
 type InsertTestSkillOptions = {
+  edit?: { updatedAt: Date; updatedBy: string | null } | undefined;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   scope?: AgentSkillScope;
@@ -111,6 +116,7 @@ export const insertTestSkill = async (
   {
     organizationId,
     userId,
+    edit,
     scope = "private",
     origin = "authored",
     slug = `skill-${Bun.randomUUIDv7()}`,
@@ -136,6 +142,7 @@ export const insertTestSkill = async (
     contentHash,
     body,
     enabled: true,
+    ...edit,
     command,
     sourceUrl,
   });
@@ -157,4 +164,23 @@ export const latestTestSkillRevisionId = async (
     return panic("agent skill fixture has no revision");
   }
   return row.id;
+};
+
+export const skillBase = async (db: TestDatabase, id: SafeId<"agentSkill">) => {
+  const [row] = await db
+    .select({ updatedAt: agentSkills.updatedAt })
+    .from(agentSkills)
+    .where(eq(agentSkills.id, id));
+  return row?.updatedAt.toISOString() ?? panic("Missing skill fixture");
+};
+
+export const proposalBase = async (
+  db: TestDatabase,
+  id: SafeId<"agentSkillProposal">,
+) => {
+  const [row] = await db
+    .select({ updatedAt: agentSkillProposals.updatedAt })
+    .from(agentSkillProposals)
+    .where(eq(agentSkillProposals.id, id));
+  return row?.updatedAt.toISOString() ?? panic("Missing proposal fixture");
 };

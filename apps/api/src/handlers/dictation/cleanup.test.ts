@@ -5,7 +5,13 @@ import * as v from "valibot";
 import {
   DESKTOP_DICTATION_CLEANUP_LIMITS,
   desktopDictationCleanupResponseSchema,
+  dictationCleanupApiDeadlineMs,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import {
+  DICTATION_CLEANUP_SYSTEM_PROMPT,
+  type DictationCleanupModelOutput,
+  dictationCleanupModelOutputSchema,
+} from "@stll/api-contract/dictation-cleanup-model";
 
 import { HttpStatusResponse } from "@/api/http/status";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -31,11 +37,6 @@ import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { createDictationCleanupEndpoint } from "./cleanup";
-import {
-  DICTATION_CLEANUP_SYSTEM_PROMPT,
-  type DictationCleanupModelOutput,
-  dictationCleanupModelOutputSchema,
-} from "./cleanup-model";
 import { listDictationCleanupModels } from "./cleanup-models";
 import { createMemberDictationCleanupEndpoint } from "./member-cleanup";
 
@@ -121,6 +122,7 @@ test("a linked desktop gets the model's segments for its transcript text", async
   expect(calls).toHaveLength(1);
   expect(calls.at(0)?.schema).toBe(dictationCleanupModelOutputSchema);
   expect(calls.at(0)?.system).toBe(DICTATION_CLEANUP_SYSTEM_PROMPT);
+  expect(calls.at(0)?.reasoningEffortDefault).toBe("low");
   // The transcript reaches the model as a JSON value, never as instructions.
   expect(JSON.parse(calls.at(0)?.prompt ?? "null")).toEqual({
     languages: ["cs", "en"],
@@ -128,6 +130,18 @@ test("a linked desktop gets the model's segments for its transcript text", async
     transcript: TRANSCRIPT,
   });
   expect(limit.mock.calls.at(0)?.[0]).toMatchObject({ operation: "cleanup" });
+});
+
+test("the model gets the time the contract allows this transcript", async () => {
+  const paragraph = "nájemce uhradí nájemné do patnáctého dne měsíce ".repeat(
+    12,
+  );
+  for (const transcript of [TRANSCRIPT, paragraph]) {
+    const { calls } = await exercise({ input: { transcript } });
+    expect(calls.at(0)?.deadlineMs).toBe(
+      dictationCleanupApiDeadlineMs(transcript),
+    );
+  }
 });
 
 test("the organization's words the transcript mentions follow the speaker's own", async () => {

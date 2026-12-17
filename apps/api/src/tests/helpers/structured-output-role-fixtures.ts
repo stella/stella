@@ -5,6 +5,7 @@ import {
   desktopBillingDraftModelResponseSchema,
   desktopBillingPlainDraftModelResponseSchema,
 } from "@stll/api-contract/desktop-billing-drafts";
+import { dictationCleanupModelOutputSchema } from "@stll/api-contract/dictation-cleanup-model";
 
 import { analysisOutputSchema } from "@/api/handlers/case-law/analysis/analysis-output";
 import { significanceOutputSchema } from "@/api/handlers/case-law/analysis/significance";
@@ -13,7 +14,6 @@ import { caseLawRefineOutputSchema } from "@/api/handlers/case-law/decisions/sea
 import { outputSchema as spanEditOutputSchema } from "@/api/handlers/chat/messages/revisions/span-edit";
 import { rewriteOutputSchema } from "@/api/handlers/clauses/rewrite";
 import { extractProcuracaoOutputSchema } from "@/api/handlers/contacts/extract-procuracao";
-import { dictationCleanupModelOutputSchema } from "@/api/handlers/dictation/cleanup-model";
 import { recordingCleanupModelOutputSchema } from "@/api/handlers/dictation/recording-cleanup-model";
 import { proposedPositionsSchema } from "@/api/handlers/document-reviews/reference-position-normalizer";
 import { suggestionsAIOutputSchema } from "@/api/handlers/entities/placements/suggest";

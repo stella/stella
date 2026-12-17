@@ -830,7 +830,7 @@
     "cleanupModel": {
       "automatic": "Automatique",
       "automaticDescription": "Utilise le modèle rapide de votre organisation.",
-      "chosenDescription": "Si ce modèle met plus de quelques secondes, le texte est saisi sans correction.",
+      "chosenDescription": "Si ce modèle met trop de temps, le texte est saisi sans correction.",
       "title": "Modèle d’IA",
       "withdrawn": "Le modèle choisi n’est plus disponible ; la correction utilise donc le mode automatique."
     },

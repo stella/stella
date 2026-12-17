@@ -7,6 +7,7 @@ import { Result } from "better-result";
  */
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
 import { createSha256 } from "@stll/sha256/bun";
 
@@ -196,7 +197,13 @@ const linkIssue = ({
   structuredErrorResult({
     code: "validation_error",
     message,
-    issues: [{ path: `${side}.url`, message: reason }],
+    issues: [
+      {
+        path: `${side}.url`,
+        message: reason,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      },
+    ],
     hint,
   });
 

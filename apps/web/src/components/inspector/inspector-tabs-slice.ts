@@ -610,6 +610,10 @@ export const createInspectorTabsSlice = (
         state.tabs[index] = {
           ...fields,
           ...source,
+          updatedAt:
+            sourceChanged || refreshContent
+              ? source.updatedAt
+              : existing.updatedAt,
           editorGeneration: sourceChanged
             ? undefined
             : existing.editorGeneration,
@@ -621,7 +625,7 @@ export const createInspectorTabsSlice = (
       }
     }),
 
-  updateSkillResourceTabContent: (tabId, content, replacement) =>
+  updateSkillResourceTabContent: (tabId, content, updatedAt, replacement) =>
     set((state) => {
       const tab = state.tabs.find((candidate) => candidate.id === tabId);
       if (tab?.type === "skill-resource") {
@@ -632,6 +636,7 @@ export const createInspectorTabsSlice = (
           tab.editorGeneration = (tab.editorGeneration ?? 0) + 1;
         }
         tab.content = content;
+        tab.updatedAt = updatedAt;
       }
     }),
 

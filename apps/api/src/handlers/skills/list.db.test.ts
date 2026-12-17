@@ -6,7 +6,6 @@ import { listSkillMetadata } from "@stll/skills";
 import { readSkillDisplayName } from "@stll/skills/frontmatter";
 
 import { member, user } from "@/api/db/auth-schema";
-import { agentSkills } from "@/api/db/schema";
 import type { AgentSkillOrigin } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
@@ -83,13 +82,8 @@ const insertListedSkill = async (
     organizationId: ids.orgB,
     userId: ids.userB1,
     origin,
+    edit,
   });
-  if (edit !== undefined) {
-    await testDb
-      .update(agentSkills)
-      .set(edit)
-      .where(eq(agentSkills.id, skillId));
-  }
   return skillId;
 };
 

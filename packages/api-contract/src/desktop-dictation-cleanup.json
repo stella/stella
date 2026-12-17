@@ -11,6 +11,13 @@
   "modelsPath": "/v1/desktop/dictation/cleanup-models",
   "maxModels": 500,
   "maxModelDisplayNameLength": 120,
+  "timeLimit": {
+    "baseMs": 8000,
+    "perCharacterMs": 10,
+    "maxMs": 20000,
+    "apiMarginMs": 1000,
+    "timedOutCode": "ai_deadline_exceeded"
+  },
   "appKinds": [
     "email",
     "chat",

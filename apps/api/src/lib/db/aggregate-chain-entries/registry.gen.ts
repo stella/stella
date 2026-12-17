@@ -1,113 +1,117 @@
 import entry0 from "./accountDeletionRequest";
 import entry1 from "./accountExport";
-import entry2 from "./automated";
-import entry3 from "./automatedFlowRunCap";
-import entry4 from "./billingCodeCapacity";
-import entry5 from "./billingDraftSettings";
-import entry6 from "./caseLawRepublication";
-import entry7 from "./caseLawSitemapMonth";
-import entry8 from "./chatRevision";
-import entry9 from "./chatSecret";
-import entry10 from "./chatStoredContent";
-import entry11 from "./chatToolGrants";
-import entry12 from "./contact";
-import entry13 from "./contactCapacity";
-import entry14 from "./corpusProjectionOfflineRequest";
-import entry15 from "./correspondenceSource";
-import entry16 from "./deadlineAcceptance";
-import entry17 from "./deadlineClaim";
-import entry18 from "./deadlineEmission";
-import entry19 from "./desktopBatch";
-import entry20 from "./desktopRenewal";
-import entry21 from "./desktopRunnerCapacity";
-import entry22 from "./dictationVocabularyCapacity";
-import entry23 from "./documentSource";
-import entry24 from "./existing";
-import entry25 from "./expenseCapacity";
-import entry26 from "./fileComparisonCapacity";
-import entry27 from "./flowEffect";
-import entry28 from "./flowSchedule";
-import entry29 from "./folioPublication";
-import entry30 from "./invoiceSends";
-import entry31 from "./legislationAmendments";
-import entry32 from "./mcpOAuthState";
-import entry33 from "./memberPrefix";
-import entry34 from "./memory";
-import entry35 from "./organizationDataBoxes";
-import entry36 from "./organizationObjectIntentLifecycle";
-import entry37 from "./organizationObjectIntentWriter";
-import entry38 from "./organizationSettings";
-import entry39 from "./outboundAction";
-import entry40 from "./personalCatalog";
-import entry41 from "./professionalUseAcceptance";
-import entry42 from "./rateCardOrganization";
-import entry43 from "./rateTableWorkspace";
-import entry44 from "./readerAnnotation";
-import entry45 from "./readerAnswer";
-import entry46 from "./requestReceipt";
-import entry47 from "./sampleCase";
-import entry48 from "./savedSearch";
-import entry49 from "./scoutRun";
-import entry50 from "./searchHistory";
-import entry51 from "./searchProjectionRepair";
-import entry52 from "./sharepointConsent";
-import entry53 from "./signal";
-import entry54 from "./signingSession";
+import entry2 from "./agentSkill";
+import entry3 from "./agentSkillProposal";
+import entry4 from "./automated";
+import entry5 from "./automatedFlowRunCap";
+import entry6 from "./billingCodeCapacity";
+import entry7 from "./billingDraftSettings";
+import entry8 from "./caseLawRepublication";
+import entry9 from "./caseLawSitemapMonth";
+import entry10 from "./chatRevision";
+import entry11 from "./chatSecret";
+import entry12 from "./chatStoredContent";
+import entry13 from "./chatToolGrants";
+import entry14 from "./contact";
+import entry15 from "./contactCapacity";
+import entry16 from "./corpusProjectionOfflineRequest";
+import entry17 from "./correspondenceSource";
+import entry18 from "./deadlineAcceptance";
+import entry19 from "./deadlineClaim";
+import entry20 from "./deadlineEmission";
+import entry21 from "./desktopBatch";
+import entry22 from "./desktopRenewal";
+import entry23 from "./desktopRunnerCapacity";
+import entry24 from "./dictationVocabularyCapacity";
+import entry25 from "./documentSource";
+import entry26 from "./existing";
+import entry27 from "./expenseCapacity";
+import entry28 from "./fileComparisonCapacity";
+import entry29 from "./flowEffect";
+import entry30 from "./flowSchedule";
+import entry31 from "./folioPublication";
+import entry32 from "./invoiceSends";
+import entry33 from "./legislationAmendments";
+import entry34 from "./mcpOAuthState";
+import entry35 from "./memberPrefix";
+import entry36 from "./memory";
+import entry37 from "./organizationDataBoxes";
+import entry38 from "./organizationObjectIntentLifecycle";
+import entry39 from "./organizationObjectIntentWriter";
+import entry40 from "./organizationSettings";
+import entry41 from "./outboundAction";
+import entry42 from "./personalCatalog";
+import entry43 from "./professionalUseAcceptance";
+import entry44 from "./rateCardOrganization";
+import entry45 from "./rateTableWorkspace";
+import entry46 from "./readerAnnotation";
+import entry47 from "./readerAnswer";
+import entry48 from "./requestReceipt";
+import entry49 from "./sampleCase";
+import entry50 from "./savedSearch";
+import entry51 from "./scoutRun";
+import entry52 from "./searchHistory";
+import entry53 from "./searchProjectionRepair";
+import entry54 from "./sharepointConsent";
+import entry55 from "./signal";
+import entry56 from "./signingSession";
 
 export default {
   "accountDeletionRequest": entry0,
   "accountExport": entry1,
-  "automated": entry2,
-  "automatedFlowRunCap": entry3,
-  "billingCodeCapacity": entry4,
-  "billingDraftSettings": entry5,
-  "caseLawRepublication": entry6,
-  "caseLawSitemapMonth": entry7,
-  "chatRevision": entry8,
-  "chatSecret": entry9,
-  "chatStoredContent": entry10,
-  "chatToolGrants": entry11,
-  "contact": entry12,
-  "contactCapacity": entry13,
-  "corpusProjectionOfflineRequest": entry14,
-  "correspondenceSource": entry15,
-  "deadlineAcceptance": entry16,
-  "deadlineClaim": entry17,
-  "deadlineEmission": entry18,
-  "desktopBatch": entry19,
-  "desktopRenewal": entry20,
-  "desktopRunnerCapacity": entry21,
-  "dictationVocabularyCapacity": entry22,
-  "documentSource": entry23,
-  "existing": entry24,
-  "expenseCapacity": entry25,
-  "fileComparisonCapacity": entry26,
-  "flowEffect": entry27,
-  "flowSchedule": entry28,
-  "folioPublication": entry29,
-  "invoiceSends": entry30,
-  "legislationAmendments": entry31,
-  "mcpOAuthState": entry32,
-  "memberPrefix": entry33,
-  "memory": entry34,
-  "organizationDataBoxes": entry35,
-  "organizationObjectIntentLifecycle": entry36,
-  "organizationObjectIntentWriter": entry37,
-  "organizationSettings": entry38,
-  "outboundAction": entry39,
-  "personalCatalog": entry40,
-  "professionalUseAcceptance": entry41,
-  "rateCardOrganization": entry42,
-  "rateTableWorkspace": entry43,
-  "readerAnnotation": entry44,
-  "readerAnswer": entry45,
-  "requestReceipt": entry46,
-  "sampleCase": entry47,
-  "savedSearch": entry48,
-  "scoutRun": entry49,
-  "searchHistory": entry50,
-  "searchProjectionRepair": entry51,
-  "sharepointConsent": entry52,
-  "signal": entry53,
-  "signingSession": entry54,
+  "agentSkill": entry2,
+  "agentSkillProposal": entry3,
+  "automated": entry4,
+  "automatedFlowRunCap": entry5,
+  "billingCodeCapacity": entry6,
+  "billingDraftSettings": entry7,
+  "caseLawRepublication": entry8,
+  "caseLawSitemapMonth": entry9,
+  "chatRevision": entry10,
+  "chatSecret": entry11,
+  "chatStoredContent": entry12,
+  "chatToolGrants": entry13,
+  "contact": entry14,
+  "contactCapacity": entry15,
+  "corpusProjectionOfflineRequest": entry16,
+  "correspondenceSource": entry17,
+  "deadlineAcceptance": entry18,
+  "deadlineClaim": entry19,
+  "deadlineEmission": entry20,
+  "desktopBatch": entry21,
+  "desktopRenewal": entry22,
+  "desktopRunnerCapacity": entry23,
+  "dictationVocabularyCapacity": entry24,
+  "documentSource": entry25,
+  "existing": entry26,
+  "expenseCapacity": entry27,
+  "fileComparisonCapacity": entry28,
+  "flowEffect": entry29,
+  "flowSchedule": entry30,
+  "folioPublication": entry31,
+  "invoiceSends": entry32,
+  "legislationAmendments": entry33,
+  "mcpOAuthState": entry34,
+  "memberPrefix": entry35,
+  "memory": entry36,
+  "organizationDataBoxes": entry37,
+  "organizationObjectIntentLifecycle": entry38,
+  "organizationObjectIntentWriter": entry39,
+  "organizationSettings": entry40,
+  "outboundAction": entry41,
+  "personalCatalog": entry42,
+  "professionalUseAcceptance": entry43,
+  "rateCardOrganization": entry44,
+  "rateTableWorkspace": entry45,
+  "readerAnnotation": entry46,
+  "readerAnswer": entry47,
+  "requestReceipt": entry48,
+  "sampleCase": entry49,
+  "savedSearch": entry50,
+  "scoutRun": entry51,
+  "searchHistory": entry52,
+  "searchProjectionRepair": entry53,
+  "sharepointConsent": entry54,
+  "signal": entry55,
+  "signingSession": entry56,
 } as const;

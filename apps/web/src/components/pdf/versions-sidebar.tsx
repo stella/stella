@@ -35,6 +35,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
@@ -717,11 +718,6 @@ const VersionItem = ({
 
 const DEFAULT_LABEL_COLOR = "bg-foreground-disabled";
 
-// Keys the surrounding menu keeps: Escape closes it and the arrows move
-// between items. Every other key, Enter included, stays in the field so the
-// menu's typeahead cannot eat the typed label and Enter submits the form.
-const MENU_OWNED_KEYS = ["Escape", "ArrowDown", "ArrowUp"] as const;
-
 // Uncontrolled custom-label field (the form action reads it via FormData). It
 // is free text in any language; `Input` resolves its direction from the typed
 // content (empty inherits the UI direction; first character sets LTR vs RTL).
@@ -731,7 +727,7 @@ const VersionLabelInput = ({ placeholder }: { placeholder: string }) => (
     maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
     name="customLabel"
     onKeyDown={(event) => {
-      if (!MENU_OWNED_KEYS.some((key) => key === event.key)) {
+      if (!isMenuNavigationKey(event.key, "field")) {
         event.stopPropagation();
       }
     }}

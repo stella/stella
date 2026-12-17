@@ -3,12 +3,15 @@ import { useId, useState } from "react";
 
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
+import * as v from "valibot";
 
 import {
   CATALOGUE_COST,
+  CATALOGUE_JURISDICTION_LENGTH,
   CATALOGUE_LICENSES,
   CATALOGUE_SETUP,
   type CatalogueCost,
+  catalogueJurisdictionSchema,
   type CatalogueSetup,
   PRACTICE_AREAS,
 } from "@stll/catalogue/schema";
@@ -53,7 +56,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { PRACTICE_AREA_LABEL_KEY } from "@/lib/tools-catalogue";
 
 const COMMIT_FETCH_TIMEOUT_MS = 10_000;
-const JURISDICTION_INPUT = /^[A-Za-z]{2}$/u;
 
 const COST_LABEL_KEY = {
   free: "catalogue.cost.free",
@@ -197,7 +199,10 @@ const AddSkillForm = () => {
 
   const addJurisdiction = () => {
     const code = jurisdictionInput.trim().toUpperCase();
-    if (!JURISDICTION_INPUT.test(code) || form.jurisdictions.includes(code)) {
+    if (
+      !v.is(catalogueJurisdictionSchema, code) ||
+      form.jurisdictions.includes(code)
+    ) {
       return;
     }
     setForm((prev) => ({
@@ -413,7 +418,7 @@ const AddSkillForm = () => {
             className="font-mono uppercase"
             dir="ltr"
             id="skill-jurisdictions"
-            maxLength={2}
+            maxLength={CATALOGUE_JURISDICTION_LENGTH}
             onChange={(event) =>
               setJurisdictionInput(event.currentTarget.value)
             }

@@ -286,6 +286,7 @@ describe("skill-documented chat reads", () => {
       excludedChatTools: [SPAWN_SUBAGENTS_TOOL_NAME, "not_a_tool"],
       id: toSafeId<"agentSkill">("44444444-4444-4444-8444-444444444444"),
       origin: "authored",
+      updatedAt: "2026-03-01T10:00:00.000Z",
       source: "installed",
     };
     const logs = installRecordingLogger();

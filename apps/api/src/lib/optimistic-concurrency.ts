@@ -24,6 +24,7 @@ export const expectedUpdatedAtSchema = apiDateTimeSchema;
 type AssertUnchangedSinceArgs = {
   /** `updatedAt` of the row, read under the same lock as the write. */
   storedUpdatedAt: Date;
+  recovery?: "editor";
   /**
    * What the caller expects that `updatedAt` to be. `undefined` opts out of
    * the check entirely, for endpoints whose non-editor callers (MCP, CLI)
@@ -41,6 +42,7 @@ type AssertUnchangedSinceArgs = {
  * row is locked — otherwise the check races the very update it guards.
  */
 export const assertUnchangedSince = ({
+  recovery,
   storedUpdatedAt,
   expectedUpdatedAt,
   resource,
@@ -58,6 +60,9 @@ export const assertUnchangedSince = ({
   return new HandlerError({
     code: VERSION_CONFLICT_ERROR_CODE,
     status: 409,
-    message: `${resource} changed while it was being edited; reload and try again`,
+    message:
+      recovery === "editor"
+        ? `${resource} changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.`
+        : `${resource} changed while it was being edited; reload and try again`,
   });
 };

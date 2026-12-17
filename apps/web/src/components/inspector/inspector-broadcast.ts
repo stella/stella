@@ -471,6 +471,7 @@ const isInspectorSkillResourceTab = (
     typeof label === "string" &&
     typeof value["skillName"] === "string" &&
     isOptionalString(value["skillDisplayName"]) &&
+    isOptionalString(value["updatedAt"]) &&
     parseSkillResourceSource(value["skillId"], value["origin"]) !== undefined &&
     (target === undefined || target === "body" || target === "resource") &&
     typeof value["resourcePath"] === "string" &&

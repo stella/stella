@@ -4,7 +4,7 @@ import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
 
 import type { McpToolInputSchema } from "@/api/mcp/constants";
 import {
-  advertisedWithoutOpaqueCursorMarkers,
+  advertisedWithoutInputMarkers,
   withOpaqueCursorMarkers,
 } from "@/api/mcp/opaque-cursor-markers";
 
@@ -37,7 +37,7 @@ const source = {};
 
 describe("opaque cursor markers", () => {
   test("the listing drops every marker and the export restores each in place", () => {
-    const advertised = advertisedWithoutOpaqueCursorMarkers(derived, source);
+    const advertised = advertisedWithoutInputMarkers(derived, source);
 
     expect(JSON.stringify(advertised)).not.toContain(
       `"${OPAQUE_CURSOR_KEYWORD}":true`,
@@ -50,7 +50,7 @@ describe("opaque cursor markers", () => {
   });
 
   test("a projection keeps the markers of what it still lists, and only those", () => {
-    const advertised = advertisedWithoutOpaqueCursorMarkers(derived, source);
+    const advertised = advertisedWithoutInputMarkers(derived, source);
     const { cursor: _removed, ...rest } = advertised.properties ?? {};
     const listed: McpToolInputSchema = {
       ...advertised,
@@ -68,13 +68,13 @@ describe("opaque cursor markers", () => {
   });
 
   test("a tool without a derived source gains no marker", () => {
-    const advertised = advertisedWithoutOpaqueCursorMarkers(derived, {});
+    const advertised = advertisedWithoutInputMarkers(derived, {});
     expect(withOpaqueCursorMarkers({}, advertised)).toBe(advertised);
     expect(withOpaqueCursorMarkers(undefined, advertised)).toBe(advertised);
   });
 
   test("a copy of the advertised schema, as mode scoping makes, keeps its markers", () => {
-    const advertised = advertisedWithoutOpaqueCursorMarkers(derived, source);
+    const advertised = advertisedWithoutInputMarkers(derived, source);
     expect(
       withOpaqueCursorMarkers(source, structuredClone(advertised)),
     ).toEqual(derived);

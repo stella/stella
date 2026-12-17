@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { AI_FAILURE_CODES } from "./ai-errors";
 import contract from "./desktop-dictation-cleanup.json";
 import { STELLA_API_VERSION_PREFIX } from "./index";
 import {
@@ -93,6 +94,33 @@ export const countDictationCodePoints = (text: string): number => {
   }
   return count;
 };
+
+/** How long one cleanup may take. The model writes the whole text again, so
+ *  the time it needs grows with the text: `baseMs`, plus `perCharacterMs` for
+ *  each code point of the transcript, up to `maxMs`. Well above the usual
+ *  time, so it ends a request that is stuck rather than a slow one. The API
+ *  ends `apiMarginMs` earlier and answers `timedOutCode`, so a client gets
+ *  that answer instead of cutting the connection. */
+export const DESKTOP_DICTATION_CLEANUP_TIME_LIMIT = {
+  ...contract.timeLimit,
+  timedOutCode: AI_FAILURE_CODES.deadline_exceeded,
+} as const;
+
+/** The longest a client waits for `transcript` to be cleaned, everything
+ *  included; past it the raw transcript is used. */
+export const dictationCleanupTimeLimitMs = (transcript: string): number => {
+  const { baseMs, perCharacterMs, maxMs } =
+    DESKTOP_DICTATION_CLEANUP_TIME_LIMIT;
+  return Math.min(
+    baseMs + perCharacterMs * countDictationCodePoints(transcript),
+    maxMs,
+  );
+};
+
+/** When the API gives up on the model for `transcript`. */
+export const dictationCleanupApiDeadlineMs = (transcript: string): number =>
+  dictationCleanupTimeLimitMs(transcript) -
+  DESKTOP_DICTATION_CLEANUP_TIME_LIMIT.apiMarginMs;
 
 const maxCodePoints = (limit: number) =>
   v.check(

@@ -420,7 +420,11 @@ describe("MCP knowledge tools", () => {
         code: "validation_error",
         message: "Clause body has an unrecognized format",
         issues: [
-          { path: "body", message: "Clause body has an unrecognized format" },
+          {
+            path: "body",
+            message: "Clause body has an unrecognized format",
+            reason: "unrecognized",
+          },
         ],
       },
     });
@@ -505,8 +509,13 @@ describe("MCP knowledge tools", () => {
               path: "",
               code: CLAUSE_DIRECTIVES_INVALID_CODE,
               message: expect.stringContaining("invalid directives"),
+              reason: "not_admitted",
             },
-            { path: "body.0", message: expect.stringContaining("Unclosed") },
+            {
+              path: "body.0",
+              message: expect.stringContaining("Unclosed"),
+              reason: "not_admitted",
+            },
           ]),
         },
       });
@@ -1378,7 +1387,14 @@ describe("MCP knowledge tools", () => {
         error: {
           code: "validation_error",
           ...details,
-          issues: [{ path: "", code, message: refusal.message }],
+          issues: [
+            {
+              path: "",
+              code,
+              message: refusal.message,
+              reason: "not_admitted",
+            },
+          ],
         },
       });
       expect(createPlaybookTableRunsMock).not.toHaveBeenCalled();
@@ -1414,6 +1430,7 @@ describe("MCP knowledge tools", () => {
             code: "playbook_scope_unresolved",
             message:
               "This playbook is scoped to a document type, but the workspace has no matching Document Type classifier to gate on.",
+            reason: "not_admitted",
           },
         ],
       },

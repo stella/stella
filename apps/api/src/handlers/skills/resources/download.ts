@@ -26,7 +26,6 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { secureDocumentResponse } from "@/api/lib/secure-document-response";
 
@@ -64,7 +63,7 @@ const config = {
   },
   contentDelivery: { type: "audited" },
   description:
-    "Download one file of a readable skill by path, including the original bytes when stored.",
+    "Download one file of a readable skill by ID, including the original bytes when stored.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -95,11 +94,7 @@ const config = {
   },
   params: v.strictObject({ skillId: resourceIdSchema("agentSkill") }),
   query: v.strictObject({
-    path: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(LIMITS.agentSkillResourcePathMaxChars),
-    ),
+    resourceId: resourceIdSchema("agentSkillResource"),
   }),
 } satisfies HandlerConfig;
 
@@ -108,7 +103,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
     config,
     async function* ({
       params: { skillId },
-      query: { path },
+      query: { resourceId },
       session,
       user,
       safeDb,
@@ -120,6 +115,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
         safeDb((tx) =>
           tx
             .select({
+              path: agentSkillResources.path,
               content: agentSkillResources.content,
               mediaType: agentSkillResources.originalMediaType,
               s3Key: agentSkillResources.originalS3Key,
@@ -135,7 +131,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
               and(
                 eq(agentSkills.organizationId, organizationId),
                 eq(agentSkills.id, skillId),
-                eq(agentSkillResources.path, path),
+                eq(agentSkillResources.id, resourceId),
                 or(
                   eq(agentSkills.scope, "team"),
                   eq(agentSkills.userId, user.id),
@@ -155,6 +151,7 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
           }),
         );
       }
+      const { path } = row;
       const original = originalFromColumns(row);
       // Earlier uploads used a Markdown path for text extracted from a
       // stored original. Give those bytes their actual document extension.

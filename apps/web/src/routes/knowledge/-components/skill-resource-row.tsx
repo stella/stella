@@ -145,7 +145,7 @@ export function SkillResourceRow({
   }
 
   const download = async () => {
-    const query = new URLSearchParams({ path });
+    const query = new URLSearchParams({ resourceId: node.id });
     const result = await fetchAuthenticatedDownload({
       url: apiUrl(
         `/skills/${encodeURIComponent(skillId)}/resources/download?${query.toString()}`,

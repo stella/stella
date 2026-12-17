@@ -3630,7 +3630,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3658,7 +3658,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-create"],
-    "description": "Open a draft change proposal against an agent skill, branched from its newest revision. Omit body to start from that revision's text. The skill itself is untouched until someone with edit rights accepts the proposal; bundled skills are refused.",
+    "description": "Create a proposal against the newest skill revision. For a draft, supply body or omit it to copy that revision. To send a rule for review immediately, supply submitRule and a nonempty summary without body. The rule is appended to the revision in the proposal only. Bundled skills are read-only.",
     "name": "capability:skills.proposals.create",
     "title": "skills.proposals.create"
   },
@@ -3711,42 +3711,42 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-update"],
-    "description": "Edit a change proposal for an agent skill: its proposed body, its summary, or whether it is still a draft or now up for review. Only the author or someone who may edit the skill can, and only until the proposal is decided.",
+    "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Edit a change proposal for an agent skill: its proposed body, its summary, or whether it is still a draft or now up for review. Only the author or someone who may edit the skill can, and only until the proposal is decided.",
     "name": "capability:skills.proposals.update",
     "title": "skills.proposals.update"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-create"],
-    "description": "Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require admin or owner, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require admin or owner, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
     "name": "capability:skills.resources.create",
     "title": "skills.resources.create"
   },
   {
     "access": "destructive",
     "command": ["capability", "skills", "resources-delete"],
-    "description": "Delete one resource file from an agent skill, addressed by its path; the skill and its other resources are untouched. Bundled skills are read-only and are refused.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Delete one resource file from an agent skill, addressed by its path; the skill and its other resources are untouched. Bundled skills are read-only and are refused.",
     "name": "capability:skills.resources.delete",
     "title": "skills.resources.delete"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rename"],
-    "description": "Move one file of an agent skill to a new path, leaving its content untouched. A path identical to the old one, a path already used by another file in the same skill, and a bundled skill are all refused.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move one file of an agent skill to a new path, leaving its content untouched. A path identical to the old one, a path already used by another file in the same skill, and a bundled skill are all refused.",
     "name": "capability:skills.resources.rename",
     "title": "skills.resources.rename"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rewrite"],
-    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update. Consumes AI usage.",
+    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. Consumes AI usage.",
     "name": "capability:skills.resources.rewrite",
     "title": "skills.resources.rewrite"
   },
   {
     "access": "write",
     "command": ["capability", "skills", "resources-update"],
-    "description": "Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require admin or owner, and private ones their author.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Replace the content of one file of an agent skill, addressed by its path. The path stays as it is; use skills.resources.rename to change it. Bundled skills are read-only, team skills require admin or owner, and private ones their author.",
     "name": "capability:skills.resources.update",
     "title": "skills.resources.update"
   },
@@ -3767,7 +3767,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "update"],
-    "description": "Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, but editing the content of a bundled skill is refused. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, but editing the content of a bundled skill is refused. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
     "name": "capability:skills.update",
     "title": "skills.update"
   },

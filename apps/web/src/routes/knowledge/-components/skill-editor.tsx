@@ -5,7 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { SKILL_RESOURCE_PATH_PATTERN } from "@stll/api-contract";
+import {
+  API_VERSION_CONFLICT_ERROR_CODE,
+  SKILL_RESOURCE_PATH_PATTERN,
+} from "@stll/api-contract";
 import { SKILL_RESOURCE_UPLOAD_MAX_BYTES } from "@stll/api-contract/limits";
 import {
   DOCX_MIME_TYPE,
@@ -77,6 +80,7 @@ import {
 import { SkillBodyWorkspace } from "@/components/inspector/skill-history/skill-body-workspace";
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
+import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import {
   splitFrontmatter,
   toEditorMarkdown,
@@ -88,7 +92,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
@@ -170,6 +174,26 @@ const resolveSkillMetadataDraft = ({
   previous === undefined
     ? skillMetadataDraft(next)
     : rebaseSkillMetadataDraft({ draft, next, previous });
+
+const useSkillDraft = (
+  id: string,
+  detail: { body: string; updatedAt: string } | undefined,
+) => {
+  const write = useSkillWrites(id, detail?.updatedAt);
+  const t = useTranslations();
+  const [conflict, setConflict] = useState(false);
+  const [unsaved, setUnsaved] = useState<string>();
+  const bodyContent = unsaved ?? detail?.body ?? "";
+  const reportFailure = (error: unknown) => {
+    if (APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE) {
+      setConflict(true);
+      return;
+    }
+    toastError(error, t("common.unexpectedError"));
+  };
+
+  return { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure };
+};
 
 export function SkillEditor({ skillId }: SkillEditorProps) {
   const t = useTranslations();
@@ -346,8 +370,8 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
   const safeSkillId = toSafeId<"agentSkill">(skillId);
   // The slug identifies the skill in tab ids; the name is only its title.
   const skillName = detail.data?.slug ?? "";
-  const bodyContent = detail.data?.body ?? "";
-
+  const { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure } =
+    useSkillDraft(skillId, detail.data);
   // Inline Instructions (SKILL.md) autosave: preserves the frontmatter block
   // owned by the metadata fields above and refreshes the detail cache.
   const writeBodyMarkdown = useLatestCallback(
@@ -359,17 +383,25 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       }: SerializedSaveContext<{ markdown: string; storedBase: string }>,
     ) => {
       const stored = toStoredMarkdown(markdown, storedBase);
-      const response = await invokeCapability(
-        "skills.update",
-        async (request) =>
-          api.skills({ skillId: safeSkillId }).patch({ body: stored }, request),
+      const saved = await Result.tryPromise(async () =>
+        write(async (expectedUpdatedAt) =>
+          invokeCapability("skills.update", async (request) =>
+            unwrapApiResponse(
+              await api
+                .skills({ skillId: safeSkillId })
+                .patch({ body: stored, expectedUpdatedAt }, request),
+            ),
+          ),
+        ),
       );
-      if (response.error) {
-        if (hasPending()) {
-          return;
+      if (saved.isErr()) {
+        if (!hasPending()) {
+          reportFailure(saved.error.cause);
         }
-        toastError(toAPIError(response.error), t("common.unexpectedError"));
         return;
+      }
+      if (!hasPending()) {
+        setUnsaved(undefined);
       }
       onChanged();
     },
@@ -378,6 +410,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
     createSerializedSaver(writeBodyMarkdown),
   );
   const persistBody = (editorMarkdown: string) => {
+    setUnsaved(toStoredMarkdown(editorMarkdown, bodyContent));
     saveBodyMarkdown(skillId, {
       markdown: editorMarkdown,
       storedBase: bodyContent,
@@ -395,16 +428,32 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         : current,
     );
     onChanged();
-    detached(detail.refetch(), "skill-editor.adopt-body");
+    // Review returns a revision id. Adopt a new base only after reading
+    // the accepted body back, never from an unrelated background refetch.
+    detached(
+      write(async () => {
+        const current = await detail.refetch();
+        if (
+          !current.isSuccess ||
+          unsaved !== undefined ||
+          conflict ||
+          toEditorMarkdown(current.data.body) !== editorMarkdown
+        ) {
+          return null;
+        }
+        return current.data;
+      }),
+      "skill-editor.adopt-body",
+    );
   };
   const restoreBody = (editorMarkdown: string) => {
     persistBody(editorMarkdown);
-    adoptBody(editorMarkdown);
   };
 
   const openResourceInInspector = (resource: {
     path: string;
     content: string;
+    updatedAt?: string;
   }) => {
     if (!detail.data) {
       return;
@@ -421,6 +470,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       mimeType: isMarkdownFile({ fileName: resource.path })
         ? MARKDOWN_MIME_TYPE
         : "text/plain",
+      updatedAt: resource.updatedAt ?? detail.data.updatedAt,
       content: resource.content,
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
@@ -450,22 +500,27 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         invocation: SkillInvocation;
         command: string | null;
       }>,
-    ) => {
-      const response = await api
-        .skills({ skillId: safeSkillId })
-        .patch({ ...payload });
-      return unwrapApiResponse(response);
-    },
+    ) =>
+      write(async (expectedUpdatedAt) => {
+        const response = await api
+          .skills({ skillId: safeSkillId })
+          .patch({ ...payload, expectedUpdatedAt });
+        return unwrapApiResponse(response);
+      }),
     onSuccess: () => {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
     },
     onError: (error) => {
-      if (APIError.is(error) && error.status === 409) {
+      if (
+        APIError.is(error) &&
+        error.status === 409 &&
+        error.code !== API_VERSION_CONFLICT_ERROR_CODE
+      ) {
         setCommandError(t("knowledge.skills.commandConflict"));
         return;
       }
-      toastError(error, t("common.unexpectedError"));
+      reportFailure(error);
       // The power toggle and the invocation choice apply optimistically; snap
       // them back so the UI doesn't show a change the server rejected. Text
       // fields commit on blur and keep the user's draft for another attempt.
@@ -478,12 +533,13 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   const createResource = useIdempotentMutation({
     idempotencyScope: safeSkillId,
-    mutationFn: async (payload: { path: string; content: string }) => {
-      const response = await api
-        .skills({ skillId: safeSkillId })
-        .resources.post({ ...payload });
-      return unwrapApiResponse(response);
-    },
+    mutationFn: async (payload: { path: string; content: string }) =>
+      write(async (expectedUpdatedAt) => {
+        const response = await api
+          .skills({ skillId: safeSkillId })
+          .resources.post({ ...payload, expectedUpdatedAt });
+        return unwrapApiResponse(response);
+      }),
     onSuccess: (data) => {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
@@ -493,18 +549,20 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       setSelected({ type: "resource", resourceId: data.id, path: data.path });
       openResourceInInspector(data);
     },
-    onError: (error) => toastError(error, t("common.unexpectedError")),
+    onError: (error) => reportFailure(error),
   });
 
   const uploadResource = useMutation({
-    mutationFn: async (payload: { path: string; file: File }) => {
-      const response = await api
-        .skills({ skillId: safeSkillId })
-        .resources.upload.post({
-          ...payload,
-        });
-      return unwrapApiResponse(response);
-    },
+    mutationFn: async (payload: { path: string; file: File }) =>
+      write(async (expectedUpdatedAt) => {
+        const response = await api
+          .skills({ skillId: safeSkillId })
+          .resources.upload.post({
+            ...payload,
+            expectedUpdatedAt,
+          });
+        return unwrapApiResponse(response);
+      }),
     onSuccess: (data) => {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
@@ -514,7 +572,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         path: data.path,
       });
     },
-    onError: (error) => toastError(error, t("common.unexpectedError")),
+    onError: (error) => reportFailure(error),
   });
 
   const replaceResource = useResourceMutation({
@@ -524,11 +582,13 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         "onChanged invalidates organization-scoped skill details, revisions and catalogue queries after replacement.",
     },
     mutationFn: async (payload: { path: string; content: string }) =>
-      unwrapApiResponse(
-        await invokeCapability("skills.resources.update", async (request) =>
-          api
-            .skills({ skillId: safeSkillId })
-            .resources.patch(payload, request),
+      write(async (expectedUpdatedAt) =>
+        unwrapApiResponse(
+          await invokeCapability("skills.resources.update", async (request) =>
+            api
+              .skills({ skillId: safeSkillId })
+              .resources.patch({ ...payload, expectedUpdatedAt }, request),
+          ),
         ),
       ),
     onSuccess: (data) => {
@@ -537,25 +597,27 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         .updateSkillResourceTabContent(
           buildSkillResourceTabId({ skillName, resourcePath: data.path }),
           data.content,
+          data.updatedAt,
           { skillId },
         );
       onChanged();
       stellaToast.add({ type: "success", title: t("common.saved") });
     },
-    onError: (error) => toastError(error, t("errors.uploadFailed")),
+    onError: (error) => reportFailure(error),
   });
 
   const deleteResource = useMutation({
-    mutationFn: async (payload: { path: string; resourceId: string }) => {
-      const response = await api
-        .skills({ skillId: safeSkillId })
-        .resources.delete({ path: payload.path });
-      return {
-        ...unwrapApiResponse(response),
-        resourceId: payload.resourceId,
-        path: payload.path,
-      };
-    },
+    mutationFn: async (payload: { path: string; resourceId: string }) =>
+      write(async (expectedUpdatedAt) => {
+        const response = await api
+          .skills({ skillId: safeSkillId })
+          .resources.delete({ path: payload.path, expectedUpdatedAt });
+        return {
+          ...unwrapApiResponse(response),
+          resourceId: payload.resourceId,
+          path: payload.path,
+        };
+      }),
     onSuccess: (result) => {
       // If the deleted file was selected, jump back to SKILL.md.
       if (
@@ -577,16 +639,17 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
     },
-    onError: (error) => toastError(error, t("common.unexpectedError")),
+    onError: (error) => reportFailure(error),
   });
 
   const renameResource = useMutation({
-    mutationFn: async (payload: { oldPath: string; newPath: string }) => {
-      const response = await api
-        .skills({ skillId: safeSkillId })
-        .resources.rename.post({ ...payload });
-      return unwrapApiResponse(response);
-    },
+    mutationFn: async (payload: { oldPath: string; newPath: string }) =>
+      write(async (expectedUpdatedAt) => {
+        const response = await api
+          .skills({ skillId: safeSkillId })
+          .resources.rename.post({ ...payload, expectedUpdatedAt });
+        return unwrapApiResponse(response);
+      }),
     onSuccess: (data, variables) => {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
@@ -611,10 +674,10 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       const openTab = tabs.find((tab) => tab.id === oldTabId);
       if (openTab?.type === "skill-resource") {
         closeTab(oldTabId);
-        openResourceInInspector({ path: data.path, content: openTab.content });
+        openResourceInInspector(data);
       }
     },
-    onError: (error) => toastError(error, t("common.unexpectedError")),
+    onError: (error) => reportFailure(error),
   });
 
   const fileNodes = buildSkillNodes(resources, emptyPendingFolders, locale);
@@ -822,6 +885,12 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
+      {conflict && (
+        <p role="alert" className="text-destructive px-6 py-2 text-sm">
+          {t("errors.apiCodes.versionConflict")}{" "}
+          {t("folio.editSessionReleasedUnsaved")}
+        </p>
+      )}
       {/* Ultra-clean header: title on the left, just view switcher + Preview on the right. */}
       <div className="border-b px-6 py-4" data-slot="skill-editor-identity">
         <div className="mx-auto flex w-full max-w-4xl items-start gap-4">
