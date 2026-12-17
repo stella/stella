@@ -19,8 +19,8 @@ const config = {
   contract: "patch",
   description:
     "Permanently delete an agent skill from the organization, with every " +
-    "resource file attached to it. Team skills may only be deleted by an admin " +
-    "or owner and private skills only by their author; bundled skills, which " +
+    "resource file attached to it. Team skills require Admin access " +
+    "and private skills require their author. Bundled skills, which " +
     "cannot be edited, can still be deleted here.",
   permissions: { agentSkill: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

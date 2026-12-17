@@ -34,9 +34,9 @@ import type {
   SkillProposalNavigation,
 } from "./skill-history.logic";
 import {
-  canManageSkill,
   createMemberNameLookup,
   isProposableOrigin,
+  skillEditAccess,
 } from "./skill-history.logic";
 import { SkillRevisionComparison } from "./skill-revision-comparison";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
@@ -181,14 +181,7 @@ export const SkillBodyWorkspace = ({
   const isProposable =
     detail.data !== undefined && isProposableOrigin(detail.data.origin);
   const canManage =
-    detail.status === "success" &&
-    role.status === "success" &&
-    canManageSkill({
-      scope: detail.data.scope,
-      ownerUserId: detail.data.userId,
-      memberRole: role.data,
-      userId: user.id,
-    });
+    detail.status === "success" && skillEditAccess(detail.data) !== "none";
 
   // Every body change records a revision, so the newest one is what the live
   // text corresponds to; comment mode is read-only, so the text cannot drift

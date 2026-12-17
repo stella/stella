@@ -110,6 +110,7 @@ const registrationProps = (memberRole: MemberRole) =>
       excludedChatTools: [],
       // The active-skill resolver supplies this preauthorized field in production.
       editable: canEditActiveSkill({
+        databaseTier: "admin",
         ...UNBOUND,
         memberRole: sessionMemberRole(memberRole),
         origin: "authored",

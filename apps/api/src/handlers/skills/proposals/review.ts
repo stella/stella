@@ -12,14 +12,12 @@ import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import { mayEditSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -147,14 +145,7 @@ const reviewSkillProposal = createSafeRootHandler(
           organizationId: session.activeOrganizationId,
           lock: "update",
         });
-        if (
-          !canManageSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-            spends: "update",
-          })
-        ) {
+        if (!mayEditSkill({ skill, memberRole, userId: user.id })) {
           throw new HandlerError({ status: 403, message: "Forbidden" });
         }
 

@@ -17,7 +17,7 @@ import { member, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkills, signals, workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { canManageSkill } from "@/api/lib/agent-skills/access";
+import { mayEditSkillQuery } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -47,7 +47,7 @@ const signalVisibilityCondition = (memberRole: AuthorizedMemberRole): SQL => {
     SELECT 1 FROM ${agentSkills}
     WHERE ${agentSkills.organizationId} = ${signals.organizationId}
       AND ${agentSkills.id} = (${signals.evidence}->>'skillId')::uuid
-      AND ${canManageSkill({ type: "query", memberRole, spends: "update" })}
+      AND ${mayEditSkillQuery(memberRole)}
   ) ELSE ${ordinary} END`;
 };
 

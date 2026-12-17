@@ -667,6 +667,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 
 | Capability | Access | Scope | Feature | Reachable via |
 | --- | --- | --- | --- | --- |
+| `skills.access.list` | read | stella:skills | — | generic invoke → `stella capability skills access-list` |
+| `skills.access.remove` | write, destructive | stella:skills | — | generic invoke → `stella capability skills access-remove` |
+| `skills.access.update` | write | stella:skills | — | generic invoke → `stella capability skills access-update` |
 | `skills.commands.list` | read | stella:skills | — | generic invoke → `stella capability skills commands-list` |
 | `skills.comments.create` | write | stella:skills | — | generic invoke → `stella capability skills comments-create` |
 | `skills.comments.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills comments-delete` |

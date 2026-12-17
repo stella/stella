@@ -1136,20 +1136,6 @@ const SEEDS = {
 
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
-  "agent-skill-default-grants": {
-    kind: "row-work",
-    ...repairedWhen(
-      "agent-skill-default-grants",
-      "SELECT EXISTS(SELECT 1 FROM agent_skill_grants WHERE skill_id = $1::uuid AND grantee_type = 'organization' AND tier = 'view') AS repaired",
-    ),
-    seed: async (client) => {
-      await seedTeamSkill(client);
-      await client.unsafe(
-        `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
-      );
-    },
-    writerLock: { id: ID, table: "agent_skills" },
-  },
   agent_skill_grants_skill_fk: {
     kind: "no-row-work",
     tables: ["agent_skill_grants"],

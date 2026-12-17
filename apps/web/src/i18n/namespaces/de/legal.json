@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Personen oder Gruppen hinzufügen",
+      "accessAdmin": "Admin",
+      "accessAll": "Alle Skills",
+      "accessChoose": "Skills auswählen",
+      "accessEdit": "Kann bearbeiten",
+      "accessHelp": "Es gilt die höchste Berechtigungsstufe. Admins verwalten den Zugriff. Wer bearbeiten darf, kann Änderungen veröffentlichen. Wer lesen darf, kann kommentieren und Änderungen vorschlagen. Inhaber und Admins der Organisation haben immer Adminrechte.",
+      "accessInherited": "Von allen Skills geerbt",
+      "accessTitle": "Zugriffsrechte",
+      "accessView": "Kann lesen",
       "availabilityClient": "Ein Klient",
       "availabilityClientBadgeHelp": "Nur in den Akten eines Klienten verfügbar.",
       "availabilityClientHelp": "Nur in den Akten dieses Klienten nutzbar. Das lässt sich später nicht ändern.",

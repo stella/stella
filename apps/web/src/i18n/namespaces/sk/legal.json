@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pridať ľudí alebo skupiny",
+      "accessAdmin": "Admin",
+      "accessAll": "Všetky zručnosti",
+      "accessChoose": "Vybrať zručnosti",
+      "accessEdit": "Úpravy",
+      "accessHelp": "Platí najvyššia úroveň prístupu. Admin spravuje prístupy, Úpravy umožňujú zverejňovať zmeny a Čítanie umožňuje komentovať a navrhovať zmeny. Vlastníci a správcovia organizácie majú vždy úroveň Admin.",
+      "accessInherited": "Zdedené zo všetkých zručností",
+      "accessTitle": "Prístupy",
+      "accessView": "Čítanie",
       "availabilityClient": "Jeden klient",
       "availabilityClientBadgeHelp": "Dostupná iba v spisoch jedného klienta.",
       "availabilityClientHelp": "Použiteľná iba v spisoch tohto klienta. Neskôr to nemožno zmeniť.",

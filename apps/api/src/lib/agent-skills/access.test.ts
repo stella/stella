@@ -1,10 +1,11 @@
 import { expect, expectTypeOf, test } from "bun:test";
 
-import {
-  canEditActiveSkill,
-  canManageSkill,
-} from "@/api/lib/agent-skills/access";
+import { canEditActiveSkill } from "@/api/lib/agent-skills/access";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
+import {
+  mayEditSkill,
+  type SkillAuthority,
+} from "@/api/lib/agent-skills/skill-tier";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 
@@ -14,7 +15,7 @@ const matterId = toSafeId<"workspace">("0199a1b2-0000-7000-8000-00000000000a");
 const clientId = toSafeId<"contact">("0199a1b2-0000-7000-8000-0000000000c1");
 
 test("management and active edit decisions require both binding fields", () => {
-  type ManagedSkill = Parameters<typeof canManageSkill>[0]["skill"];
+  type ManagedSkill = SkillAuthority;
   type ActiveSkill = Parameters<typeof canEditActiveSkill>[0];
   expectTypeOf<
     Omit<ManagedSkill, "boundClientId">
@@ -84,16 +85,17 @@ const cases = [
 for (const { name, binding, expected, role, scope, skillUserId } of cases) {
   test(name, () => {
     const memberRole = sessionMemberRole(role);
+    const databaseTier = scope === "private" || expected ? "admin" : "view";
     expect(
-      canManageSkill({
+      mayEditSkill({
         memberRole,
-        skill: { ...binding, scope, userId: skillUserId },
-        spends: "update",
+        skill: { ...binding, databaseTier, scope, userId: skillUserId },
         userId: authorId,
       }),
     ).toBe(expected);
     expect(
       canEditActiveSkill({
+        databaseTier,
         ...binding,
         memberRole,
         origin: "authored",

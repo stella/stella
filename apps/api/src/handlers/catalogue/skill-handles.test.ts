@@ -16,6 +16,7 @@ describe("resolveCatalogueSkillHandleMaps", () => {
       rows: [
         {
           ...UNBOUND,
+          databaseTier: "view",
           enabled: true,
           id: teamSkillId,
           invocation: "auto",
@@ -33,12 +34,13 @@ describe("resolveCatalogueSkillHandleMaps", () => {
     expect(handles.enabledBySlug.get("review")).toBe(true);
   });
 
-  test("does not expose disabled bundled team skills as active chat context", () => {
+  test("allows disabled bundled skill context with admin access", () => {
     const handles = resolveCatalogueSkillHandleMaps({
       memberRole: sessionMemberRole("admin"),
       rows: [
         {
           ...UNBOUND,
+          databaseTier: "admin",
           enabled: false,
           id: teamSkillId,
           invocation: "auto",
@@ -52,16 +54,17 @@ describe("resolveCatalogueSkillHandleMaps", () => {
     });
 
     expect(handles.installedSkillIdBySlug.get("review")).toBe(teamSkillId);
-    expect(handles.chatSkillIdBySlug.get("review")).toBeUndefined();
+    expect(handles.chatSkillIdBySlug.get("review")).toBe(teamSkillId);
     expect(handles.enabledBySlug.get("review")).toBe(false);
   });
 
-  test("allows disabled editable team skills as active chat context for managers", () => {
+  test("edit grants provide a disabled skill handle without deletion", () => {
     const handles = resolveCatalogueSkillHandleMaps({
-      memberRole: sessionMemberRole("admin"),
+      memberRole: sessionMemberRole("member"),
       rows: [
         {
           ...UNBOUND,
+          databaseTier: "edit",
           enabled: false,
           id: teamSkillId,
           invocation: "auto",
@@ -74,7 +77,8 @@ describe("resolveCatalogueSkillHandleMaps", () => {
       userId,
     });
 
-    expect(handles.installedSkillIdBySlug.get("review")).toBe(teamSkillId);
+    expect(handles.installedSkillIdBySlug.get("review")).toBeUndefined();
+    expect(handles.editableSkillIdBySlug.get("review")).toBe(teamSkillId);
     expect(handles.chatSkillIdBySlug.get("review")).toBe(teamSkillId);
     expect(handles.enabledBySlug.get("review")).toBe(false);
   });

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { eq, getColumns } from "drizzle-orm";
 import * as v from "valibot";
 
 import { abortTransaction } from "@/api/db/safe-db";
@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/agent-skills/citations";
 import { skillContentHashAfter } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -292,7 +293,13 @@ const updateSkill = createSafeRootHandler(
           },
           tx,
           mode: "update",
-          select: (lockTx) => lockTx.select().from(agentSkills),
+          select: (lockTx) =>
+            lockTx
+              .select({
+                ...getColumns(agentSkills),
+                databaseTier: visibleSkillTier,
+              })
+              .from(agentSkills),
         });
         const existing = acquisition.rows.at(0);
         if (!existing) {

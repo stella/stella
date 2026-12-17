@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
 import { canEditActiveSkill } from "@/api/lib/agent-skills/access";
 import {
   NO_SKILL_BINDING_SCOPE,
@@ -18,6 +19,7 @@ import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -48,6 +50,7 @@ describe("canEditActiveSkill", () => {
   test("requires agent skill update permission for private owned skills", () => {
     expect(
       canEditActiveSkill({
+        databaseTier: "admin",
         ...UNBOUND,
         memberRole: sessionMemberRole("intern"),
         origin: "authored",
@@ -59,6 +62,7 @@ describe("canEditActiveSkill", () => {
 
     expect(
       canEditActiveSkill({
+        databaseTier: "admin",
         ...UNBOUND,
         memberRole: sessionMemberRole("member"),
         origin: "authored",
@@ -69,9 +73,10 @@ describe("canEditActiveSkill", () => {
     ).toBe(true);
   });
 
-  test("keeps team skills limited to owners and admins", () => {
+  test("uses the projected tier for team skills", () => {
     expect(
       canEditActiveSkill({
+        databaseTier: "view",
         ...UNBOUND,
         memberRole: sessionMemberRole("member"),
         origin: "authored",
@@ -83,6 +88,7 @@ describe("canEditActiveSkill", () => {
 
     expect(
       canEditActiveSkill({
+        databaseTier: "admin",
         ...UNBOUND,
         memberRole: sessionMemberRole("admin"),
         origin: "authored",
@@ -157,10 +163,12 @@ describe("resolveActiveSkillContext", () => {
 
     const result = await resolveActiveSkillContext({
       activeSkill: { skillId, skillName: "Disabled Team Skill" },
-      memberRole: sessionMemberRole("admin"),
+      memberRole: sessionMemberRole("owner"),
       organizationId: ids.orgA,
-      safeDb,
-      userId: ids.userA2,
+      safeDb: asTestRaw<SafeDb>(
+        createSafeDb(testDb, [], ids.orgA, ids.userAdmin),
+      ),
+      userId: ids.userAdmin,
     });
 
     if (Result.isError(result)) {
@@ -171,7 +179,7 @@ describe("resolveActiveSkillContext", () => {
     expect(result.value?.editable).toBe(true);
   });
 
-  test("blocks disabled non-editable team skill bodies for admins", async () => {
+  test("an owner can inspect a disabled bundled skill without editing its content", async () => {
     const skillId = await insertSkill({
       enabled: false,
       origin: "bundled",
@@ -182,17 +190,19 @@ describe("resolveActiveSkillContext", () => {
 
     const result = await resolveActiveSkillContext({
       activeSkill: { skillId, skillName: "Disabled Bundled Skill" },
-      memberRole: sessionMemberRole("admin"),
+      memberRole: sessionMemberRole("owner"),
       organizationId: ids.orgA,
-      safeDb,
-      userId: ids.userA2,
+      safeDb: asTestRaw<SafeDb>(
+        createSafeDb(testDb, [], ids.orgA, ids.userAdmin),
+      ),
+      userId: ids.userAdmin,
     });
 
-    expectHandlerStatus({
-      message: "Expected disabled bundled team skill to be rejected",
-      result,
-      status: 403,
-    });
+    if (Result.isError(result)) {
+      throw result.error;
+    }
+    expect(result.value?.body).toBe("Use this only for chat tests.");
+    expect(result.value?.editable).toBe(false);
   });
 
   test("keeps private active skill bodies owner-scoped", async () => {

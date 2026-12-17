@@ -815,6 +815,15 @@
   },
   "knowledge": {
     "agentSkills": {
+      "accessAdd": "Pridėti žmonių arba grupių",
+      "accessAdmin": "Administratorius",
+      "accessAll": "Visi įgūdžiai",
+      "accessChoose": "Pasirinkti įgūdžius",
+      "accessEdit": "Gali redaguoti",
+      "accessHelp": "Taikomas aukščiausias prieigos lygis. Administratoriai valdo prieigą, redaktoriai gali skelbti pakeitimus, o skaitytojai gali komentuoti ir siūlyti pakeitimus. Organizacijos savininkai ir administratoriai visada turi administratoriaus teises.",
+      "accessInherited": "Paveldėta iš visų įgūdžių",
+      "accessTitle": "Prieiga",
+      "accessView": "Gali peržiūrėti",
       "availabilityClient": "Vienas klientas",
       "availabilityClientBadgeHelp": "Prieinamas tik vieno kliento bylose.",
       "availabilityClientHelp": "Naudojamas tik šio kliento bylose. Vėliau to pakeisti negalima.",

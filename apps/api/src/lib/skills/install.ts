@@ -32,6 +32,7 @@ import {
 import type { SkillResourceOriginalFile } from "@/api/lib/agent-skills/resource-originals";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import {
@@ -116,7 +117,6 @@ type InstallSkillTransactionResult =
   | { id: SafeId<"agentSkill">; type: "installed" }
   | { id: SafeId<"agentSkill">; type: "unchanged" }
   | { type: "conflict" }
-  | { type: "insert-failed" }
   | { type: "limit-reached" }
   | { type: "team-limit-reached" };
 
@@ -469,7 +469,10 @@ export const installSkill = async (props: InstallSkillProps) => {
               and(scopeRows, eq(agentSkills.command, command)),
             )) > 0;
 
+          // Read the generated id in the next statement after the grant trigger.
+          const id = createSafeId<"agentSkill">();
           const insert = innerTx.insert(agentSkills).values({
+            id,
             organizationId: session.activeOrganizationId,
             userId: user.id,
             scope,
@@ -490,26 +493,26 @@ export const installSkill = async (props: InstallSkillProps) => {
             ...binding,
             updatedBy: user.id,
           });
-          const rows = urlReplayIdentity
-            ? await insert
-                .onConflictDoNothing()
-                .returning({ id: agentSkills.id })
-            : await insert.returning({ id: agentSkills.id });
-
-          const row = rows.at(0);
-          if (!row) {
-            if (urlReplayIdentity) {
+          if (urlReplayIdentity) {
+            await insert.onConflictDoNothing();
+            const [created] = await innerTx
+              .select({ id: agentSkills.id })
+              .from(agentSkills)
+              .where(eq(agentSkills.id, id))
+              .limit(1);
+            if (!created) {
               const unchangedAfterConflict = await unchangedSkill();
               return unchangedAfterConflict
                 ? { id: unchangedAfterConflict.id, type: "unchanged" }
                 : { type: "conflict" };
             }
-            return { type: "insert-failed" };
+          } else {
+            await insert.execute();
           }
 
           await rewriteSkillCitations(innerTx, {
             organizationId: session.activeOrganizationId,
-            skillId: row.id,
+            skillId: id,
             prepared,
             operation: "create",
           });
@@ -534,7 +537,7 @@ export const installSkill = async (props: InstallSkillProps) => {
             await innerTx.insert(agentSkillResources).values(
               resourceRows.map((resource) => ({
                 organizationId: session.activeOrganizationId,
-                skillId: row.id,
+                skillId: id,
                 ...resource,
               })),
             );
@@ -543,7 +546,7 @@ export const installSkill = async (props: InstallSkillProps) => {
           await recordAuditEvent(innerTx, {
             action: AUDIT_ACTION.CREATE,
             resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-            resourceId: row.id,
+            resourceId: id,
             changes: {
               created: {
                 old: null,
@@ -557,9 +560,9 @@ export const installSkill = async (props: InstallSkillProps) => {
               },
             },
           });
-          await onInstalled?.(innerTx, { id: row.id });
+          await onInstalled?.(innerTx, { id });
 
-          return { id: row.id, type: "installed" };
+          return { id, type: "installed" };
         },
       ),
   );
@@ -608,16 +611,6 @@ export const installSkill = async (props: InstallSkillProps) => {
         code: SKILL_INSTALL_ERROR_CODE.TEAM_LIMIT_REACHED,
         status: 400,
         message: "Team skill limit reached for this organization",
-      }),
-    );
-  }
-
-  if (insertResult.value.type === "insert-failed") {
-    return Result.err(
-      new HandlerError({
-        code: SKILL_INSTALL_ERROR_CODE.INSTALL_FAILED,
-        status: 500,
-        message: "Failed to install skill",
       }),
     );
   }

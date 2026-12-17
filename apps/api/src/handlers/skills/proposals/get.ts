@@ -4,12 +4,10 @@ import * as v from "valibot";
 
 import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
-import {
-  canManageSkill,
-  loadVisibleSkill,
-} from "@/api/lib/agent-skills/access";
+import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
+import { mayEditSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -97,11 +95,10 @@ const getSkillProposal = createSafeRootHandler(
           organizationId: session.activeOrganizationId,
         });
         const baseIsCurrent = latest?.id === row.baseRevisionId;
-        const canReview = canManageSkill({
+        const canReview = mayEditSkill({
           skill,
           userId: user.id,
           memberRole,
-          spends: "update",
         });
         const canSchedule =
           canReview &&

@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { toAgentSkillResponse } from "@/api/handlers/skills/response";
+import { skillTier, visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -22,7 +23,7 @@ const config = {
     "version, license, compatibility, source URL, slash command, invocation " +
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
-    "resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every " +
+    "resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by each authorized " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -39,12 +40,13 @@ const config = {
 
 const getSkill = createSafeRootHandler(
   config,
-  async function* ({ params, safeDb, session, user }) {
+  async function* ({ memberRole, params, safeDb, session, user }) {
     const rows = yield* Result.await(
       safeDb((tx) =>
         tx
           .select({
             id: agentSkills.id,
+            databaseTier: visibleSkillTier,
             scope: agentSkills.scope,
             origin: agentSkills.origin,
             userId: agentSkills.userId,
@@ -82,9 +84,6 @@ const getSkill = createSafeRootHandler(
       );
     }
 
-    // Team skills run on behalf of every member, and members propose and
-    // comment on them, so their bodies are readable org-wide (the row policy
-    // says the same). Editing stays gated on admin/owner in skills.update.
     if (skill.scope === "private" && skill.userId !== user.id) {
       return Result.err(
         new HandlerError({ status: 403, message: "Forbidden" }),
@@ -108,7 +107,10 @@ const getSkill = createSafeRootHandler(
       ),
     );
 
-    return Result.ok(toAgentSkillResponse(skill, resources));
+    return Result.ok({
+      ...toAgentSkillResponse(skill, resources),
+      tier: skillTier({ skill, userId: user.id, memberRole }) ?? "view",
+    });
   },
 );
 

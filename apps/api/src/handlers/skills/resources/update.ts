@@ -41,8 +41,8 @@ const config = {
     "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
     "Replace the content of one file of an agent skill, addressed by its " +
     "path. The path stays as it is; use skills.resources.rename " +
-    "to change it. Bundled skills are read-only, team skills require admin " +
-    "or owner, and private ones their author.",
+    "to change it. Bundled skills are read-only, team skills require Edit " +
+    "or Admin access, and private ones their author.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: skillRealtimeUpdates,

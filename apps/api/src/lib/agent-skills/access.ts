@@ -1,19 +1,20 @@
 import { Result } from "better-result";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
-import { SETTING_USER_ID } from "@/api/db/rls";
 import { agentSkills } from "@/api/db/schema";
-import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
+import type {
+  AgentSkillOrigin,
+  AgentSkillScope,
+  SkillTier,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import {
-  hasManagementPermission,
-  hasMemberPermission,
-} from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+
+import { skillTier, visibleSkillTier } from "./skill-tier";
 
 type LoadVisibleSkillOptions = {
   skillId: SafeId<"agentSkill">;
@@ -23,6 +24,7 @@ type LoadVisibleSkillOptions = {
 };
 
 type VisibleSkill = {
+  databaseTier: SkillTier;
   boundClientId: SafeId<"contact"> | null;
   boundWorkspaceId: SafeId<"workspace"> | null;
   id: SafeId<"agentSkill">;
@@ -54,6 +56,7 @@ export const loadVisibleSkill = async (
       boundClientId: agentSkills.boundClientId,
       boundWorkspaceId: agentSkills.boundWorkspaceId,
       id: agentSkills.id,
+      databaseTier: visibleSkillTier,
       scope: agentSkills.scope,
       userId: agentSkills.userId,
       origin: agentSkills.origin,
@@ -82,136 +85,37 @@ export const loadVisibleSkill = async (
   return skill;
 };
 
-type CanManageSkillOptions = {
-  skill: Pick<
-    VisibleSkill,
-    "scope" | "userId" | "boundClientId" | "boundWorkspaceId"
-  >;
-  memberRole: AuthorizedMemberRole;
-  userId: SafeId<"user">;
-  /** The skill permission the write spends: `delete` removes the skill,
-   *  `update` covers every other direct write. */
-  spends: "update" | "delete";
-};
-
-/**
- * Who may write to a skill directly (edit it, accept a proposal against it,
- * remove someone else's proposal or comment, delete it), each spending the
- * permission the write needs:
- * - team skills: admins and owners, or the author of one bound to a matter;
- * - private skills: the author, and a client-bound one only as a manager.
- * Everyone else who can see the skill proposes and comments instead. Row
- * security adds the binding's reach; this mirrors `agentSkillWriteRule`.
- */
-function managementRule<T>(
-  [manager, author, boundMatter, noClient]: [T, T, T, T],
-  both: (a: T, b: T) => T,
-  either: (a: T, b: T) => T,
-) {
-  return {
-    team: either(manager, both(boundMatter, author)),
-    private: both(author, either(noClient, manager)),
-  } satisfies Record<AgentSkillScope, T>;
-}
-
-type ManageSkillQuery = Pick<CanManageSkillOptions, "memberRole" | "spends"> & {
-  type: "query";
-};
-export function canManageSkill(options: ManageSkillQuery): SQL;
-export function canManageSkill(options: CanManageSkillOptions): boolean;
-export function canManageSkill(
-  options: CanManageSkillOptions | ManageSkillQuery,
-): boolean | SQL {
-  const { memberRole, spends } = options;
-  const permission = { agentSkill: [spends] };
-  const manager = hasManagementPermission(memberRole, permission);
-  const member = hasMemberPermission(memberRole, permission);
-  if ("skill" in options) {
-    const { skill, userId } = options;
-    return managementRule<boolean>(
-      [
-        manager,
-        member && skill.userId === userId,
-        skill.boundWorkspaceId !== null,
-        skill.boundClientId === null,
-      ],
-      (a, b) => a && b,
-      (a, b) => a || b,
-    )[skill.scope];
-  }
-  // SQL form for paginated queries. The caller's scoped transaction supplies
-  // both the actor and the binding reach through agent_skills RLS.
-  const rules = managementRule<SQL>(
-    [
-      sql`${manager}`,
-      sql`(${member} AND ${agentSkills.userId} = (SELECT current_setting(${SETTING_USER_ID},true)))`,
-      sql`${agentSkills.boundWorkspaceId} IS NOT NULL`,
-      sql`${agentSkills.boundClientId} IS NULL`,
-    ],
-    (a, b) => sql`(${a} AND ${b})`,
-    (a, b) => sql`(${a} OR ${b})`,
-  );
-  return sql`CASE ${agentSkills.scope} WHEN 'team' THEN ${rules.team} WHEN 'private' THEN ${rules.private} ELSE false END`;
-}
-
 type ActiveSkillAccessOptions = SkillBinding & {
+  databaseTier: SkillTier;
   memberRole: AuthorizedMemberRole;
   origin: AgentSkillOrigin;
   scope: "private" | "team";
   skillUserId: string;
   userId: SafeId<"user">;
 };
-
-export const canEditActiveSkill = ({
-  boundClientId,
-  boundWorkspaceId,
-  memberRole,
-  origin,
-  scope,
-  skillUserId,
-  userId,
-}: ActiveSkillAccessOptions): boolean => {
-  if (
-    !canManageSkill({
-      memberRole,
-      skill: { boundClientId, boundWorkspaceId, scope, userId: skillUserId },
-      userId,
-      spends: "update",
-    })
-  ) {
-    return false;
-  }
-
-  return !Result.isError(requireEditableSkillOrigin(origin));
-};
-
-export const canReadActiveSkillBody = ({
-  boundClientId,
-  boundWorkspaceId,
-  enabled,
-  memberRole,
-  origin,
-  scope,
-  skillUserId,
-  userId,
-}: ActiveSkillAccessOptions & {
-  enabled: boolean;
-}): boolean => {
-  if (scope === "private") {
-    return skillUserId === userId;
-  }
-
-  if (enabled) {
-    return true;
-  }
-
-  return canEditActiveSkill({
-    boundClientId,
-    boundWorkspaceId,
-    memberRole,
-    origin,
-    scope,
-    skillUserId,
-    userId,
+const activeTier = (options: ActiveSkillAccessOptions) =>
+  skillTier({
+    skill: { ...options, userId: options.skillUserId },
+    userId: options.userId,
+    memberRole: options.memberRole,
   });
+export const canEditActiveSkill = (
+  options: ActiveSkillAccessOptions,
+): boolean => {
+  const tier = activeTier(options);
+  return (
+    (tier === "edit" || tier === "admin") &&
+    !Result.isError(requireEditableSkillOrigin(options.origin))
+  );
+};
+export const canReadActiveSkillBody = (
+  options: ActiveSkillAccessOptions & { enabled: boolean },
+): boolean => {
+  const tier = activeTier(options);
+  // Private drafts stay readable by their author even after losing the
+  // management permission needed to edit a client binding.
+  return (
+    tier !== null &&
+    (options.scope === "private" || options.enabled || tier !== "view")
+  );
 };

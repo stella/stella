@@ -87,6 +87,7 @@ const skillDetail = (
   ({
     id: toSafeId<"agentSkill">(SKILL_ID),
     scope: "private",
+    tier: ownerUserId === user.id ? "admin" : "view",
     origin: "authored",
     userId: ownerUserId,
     slug: "clause-review",

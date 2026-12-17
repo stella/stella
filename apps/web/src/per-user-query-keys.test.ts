@@ -52,6 +52,7 @@ import {
   skillsOptions,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import { skillAccessOptions } from "@/lib/knowledge/skill-access";
 import { notificationsOptions } from "@/lib/notifications/notification-queries";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
 import { organizationListOptions } from "@/lib/organization/queries";
@@ -861,6 +862,25 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     keys: () => [inboxCountOptions(ORG, USER).queryKey],
   },
   "signals/list.ts": { kind: "no-web-caller", calls: ["api.signals.get"] },
+  "skills/access/list.ts": {
+    kind: "keyed",
+    calls: ["api.skills.access.list.get"],
+    files: ["lib/knowledge/skill-access.ts"],
+    keys: () => [
+      skillAccessOptions({
+        type: "skill",
+        organizationId: ORG,
+        userId: USER,
+        skillId: "skill",
+      }).queryKey,
+      skillAccessOptions({
+        type: "group",
+        organizationId: ORG,
+        userId: USER,
+        groupId: "group",
+      }).queryKey,
+    ],
+  },
   "skills/commands/list.ts": {
     kind: "no-web-caller",
     calls: ["api.skills.commands.get"],

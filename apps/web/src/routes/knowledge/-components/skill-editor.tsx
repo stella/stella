@@ -84,6 +84,7 @@ import type {
 } from "@/components/inspector/skill-history/skill-history.logic";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
 import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
+import { SkillAccess } from "@/components/skill-access";
 import {
   splitFrontmatter,
   toEditorMarkdown,
@@ -1266,7 +1267,7 @@ function SkillSettingsPanel({
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground rounded-md border px-2 py-0.5 text-xs">
                 {scope === "team"
-                  ? tSkills("scopeTeam")
+                  ? t("workspaces.team")
                   : tSkills("scopePrivate")}
               </span>
               <SkillExportMenu skillId={skillId} />
@@ -1284,7 +1285,7 @@ function SkillSettingsPanel({
               )}
             </div>
           </div>
-          <div className="grid max-w-2xl grid-cols-[10rem_minmax(0,1fr)] items-start gap-x-4 gap-y-4">
+          <div className="grid max-w-2xl grid-cols-1 items-start gap-x-4 gap-y-4 md:grid-cols-[10rem_minmax(0,1fr)]">
             <Label
               className="mt-1.5"
               htmlFor="edit-skill-command"
@@ -1334,6 +1335,7 @@ function SkillSettingsPanel({
               boundWorkspaceId={boundWorkspaceId}
               scope={scope}
             />
+            {scope === "team" && <SkillAccess skillId={skillId} />}
           </div>
         </div>
       </div>

@@ -24,6 +24,7 @@ import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
+import { GroupSkillAccess } from "@/components/skill-access";
 import { UserIdentity } from "@/components/user-avatar";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
@@ -209,7 +210,7 @@ const GroupMembers = ({
 
 type Editor =
   | { type: "create" }
-  | { type: "rename" | "delete" | "members"; groupId: string };
+  | { type: "rename" | "delete" | "members" | "skills"; groupId: string };
 
 export const KnowhowGroups = ({
   groups,
@@ -286,6 +287,9 @@ export const KnowhowGroups = ({
           );
         }
         const expanded = editor?.type === "members" && editor.groupId === id;
+        const showSkills = editor?.type === "skills" && editor.groupId === id;
+        const toggleSkills = () =>
+          setEditor(showSkills ? null : { type: "skills", groupId: id });
         const toggle = () =>
           setEditor(expanded ? null : { type: "members", groupId: id });
         return (
@@ -296,6 +300,11 @@ export const KnowhowGroups = ({
             actions={
               management
                 ? [
+                    {
+                      label: t("catalogue.filter.skills"),
+                      onClick: toggleSkills,
+                      disabled: management.isPending,
+                    },
                     {
                       label: t("common.members"),
                       onClick: toggle,
@@ -327,19 +336,33 @@ export const KnowhowGroups = ({
                 count: group.userIds.length,
               })}
               footer={
-                management &&
-                expanded && (
-                  <GroupMembers
-                    group={group}
-                    rosterReady={rosterReady}
-                    members={members}
-                    management={management}
-                  />
+                management && showSkills ? (
+                  <GroupSkillAccess groupId={group.id} />
+                ) : (
+                  management &&
+                  expanded && (
+                    <GroupMembers
+                      group={group}
+                      rosterReady={rosterReady}
+                      members={members}
+                      management={management}
+                    />
+                  )
                 )
               }
             >
               {management && (
                 <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-expanded={showSkills}
+                    onClick={toggleSkills}
+                    disabled={management.isPending}
+                    disabledReason={t("common.saving")}
+                  >
+                    {t("catalogue.filter.skills")}
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"

@@ -30,6 +30,7 @@ import type {
   SkillBinding,
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
+import { visibleSkillTier } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -286,6 +287,7 @@ const resolveInstalledActiveSkill = async ({
         metadata: agentSkills.metadata,
         name: agentSkills.name,
         origin: agentSkills.origin,
+        databaseTier: visibleSkillTier,
         scope: agentSkills.scope,
         slug: agentSkills.slug,
         userId: agentSkills.userId,
@@ -318,6 +320,7 @@ const resolveInstalledActiveSkill = async ({
   }
   if (
     !canReadActiveSkillBody({
+      databaseTier: skill.databaseTier,
       boundClientId: skill.boundClientId,
       boundWorkspaceId: skill.boundWorkspaceId,
       enabled: skill.enabled,
@@ -356,6 +359,7 @@ const resolveInstalledActiveSkill = async ({
     documentedChatReads: readDocumentedChatReads(skill.metadata),
     updatedAt: skill.updatedAt.toISOString(),
     editable: canEditActiveSkill({
+      databaseTier: skill.databaseTier,
       boundClientId: skill.boundClientId,
       boundWorkspaceId: skill.boundWorkspaceId,
       memberRole,

@@ -64,12 +64,13 @@ const mount = (target: InstalledSkillResourceTab["target"] = "resource") => {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
-  client.setQueryData(roleOptions.queryKey, "admin");
+  client.setQueryData(roleOptions.queryKey, "member");
   client.setQueryData(
     skillDetailOptions("organization", "user", "skill").queryKey,
     {
       id: toSafeId<"agentSkill">("skill"),
       scope: "team",
+      tier: "edit",
       origin: "authored",
       userId: "user",
       slug: "test-skill",

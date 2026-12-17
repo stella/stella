@@ -204,6 +204,7 @@ describe("billing draft configuration authorization", () => {
       expect(
         requireSkillManager({
           skill: {
+            databaseTier: allowed ? "admin" : "view",
             scope: "team",
             userId,
             boundClientId: null,

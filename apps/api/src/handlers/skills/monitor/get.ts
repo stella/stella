@@ -79,8 +79,8 @@ const config = {
   description:
     "Read usage monitoring metrics for one agent skill over a 7, 30, or 90 " +
     "day window: runs, unique users, average DAU, Chat vs. MCP reads, daily " +
-    "trend, and per-file context reads. Restricted to skill managers " +
-    "(private skill owner, or org admins/owners for team skills).",
+    "trend, and per-file context reads. Available to private skill authors " +
+    "or anyone with Edit or Admin access to the team skill.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
