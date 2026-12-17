@@ -337,6 +337,10 @@
       "disableTitle": "Vypnout SharePoint a OneDrive?",
       "disabledToast": "SharePoint a OneDrive byly pro vaši organizaci vypnuty.",
       "enabledToast": "SharePoint a OneDrive byly pro vaši organizaci zapnuty.",
+      "fileWrite": {
+        "description": "Členové mohou ukládat dokumenty do SharePointu a OneDrivu a úpravy souborů udržovaných aktuální se ukládají zpět. Každý člen pak jednou znovu připojí svůj účet Microsoft.",
+        "title": "Povolit ukládání do SharePointu a OneDrivu"
+      },
       "toggleLabel": "Povolit SharePoint a OneDrive"
     },
     "askAdmin": "Pro vaši organizaci vypnuto. Požádejte správce, aby funkci zapnul.",
@@ -470,7 +474,11 @@
       "consent": "Aplikace stella čte soubory udržované aktuální na pozadí pomocí vašeho účtu Microsoft, i když jste pryč.",
       "keepUpToDate": "Udržovat aktuální"
     },
-    "title": "SharePoint a OneDrive"
+    "title": "SharePoint a OneDrive",
+    "write": {
+      "allow": "Povolit ukládání",
+      "notGranted": "Vaše úpravy se do SharePointu ani OneDrivu neukládají, dokud to nepovolíte."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Jeho obsah neodpovídá otisku uvedenému v podpisu.",

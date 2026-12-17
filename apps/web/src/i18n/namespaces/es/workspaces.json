@@ -337,6 +337,10 @@
       "disableTitle": "¿Desactivar SharePoint y OneDrive?",
       "disabledToast": "SharePoint y OneDrive se desactivaron para tu organización.",
       "enabledToast": "SharePoint y OneDrive se activaron para tu organización.",
+      "fileWrite": {
+        "description": "Los miembros pueden guardar documentos en SharePoint y OneDrive, y los cambios en los archivos que se mantienen actualizados también se guardan allí. Después, cada miembro vuelve a conectar su cuenta de Microsoft una vez.",
+        "title": "Permitir guardar en SharePoint y OneDrive"
+      },
       "toggleLabel": "Permitir SharePoint y OneDrive"
     },
     "askAdmin": "Desactivada para tu organización. Pide a un administrador que la active.",
@@ -470,7 +474,11 @@
       "consent": "stella lee en segundo plano, con tu cuenta de Microsoft, los archivos que se mantienen actualizados, también cuando no estás.",
       "keepUpToDate": "Mantener actualizado"
     },
-    "title": "SharePoint y OneDrive"
+    "title": "SharePoint y OneDrive",
+    "write": {
+      "allow": "Permitir guardar",
+      "notGranted": "Tus cambios no se guardan en SharePoint ni en OneDrive hasta que lo permitas."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Su contenido no coincide con el hash indicado en la firma.",

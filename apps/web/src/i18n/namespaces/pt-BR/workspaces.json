@@ -337,6 +337,10 @@
       "disableTitle": "Desativar o SharePoint e o OneDrive?",
       "disabledToast": "O SharePoint e o OneDrive foram desativados para a sua organização.",
       "enabledToast": "O SharePoint e o OneDrive foram ativados para a sua organização.",
+      "fileWrite": {
+        "description": "Os membros podem salvar documentos no SharePoint e no OneDrive, e as alterações nos arquivos mantidos atualizados também são salvas lá. Depois, cada membro reconecta a própria conta da Microsoft uma vez.",
+        "title": "Permitir salvar no SharePoint e no OneDrive"
+      },
       "toggleLabel": "Permitir o SharePoint e o OneDrive"
     },
     "askAdmin": "Desativada para sua organização. Peça a um administrador para ativá-la.",
@@ -470,7 +474,11 @@
       "consent": "A stella lê em segundo plano, com sua conta da Microsoft, os arquivos mantidos atualizados, inclusive quando você não está.",
       "keepUpToDate": "Manter atualizado"
     },
-    "title": "SharePoint e OneDrive"
+    "title": "SharePoint e OneDrive",
+    "write": {
+      "allow": "Permitir salvar",
+      "notGranted": "Suas alterações não são salvas no SharePoint nem no OneDrive até que você permita."
+    }
   },
   "signedFile": {
     "bindingDiffers": "O conteúdo não corresponde ao hash informado na assinatura.",

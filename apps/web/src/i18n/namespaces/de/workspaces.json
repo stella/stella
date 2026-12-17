@@ -337,6 +337,10 @@
       "disableTitle": "SharePoint und OneDrive ausschalten?",
       "disabledToast": "SharePoint und OneDrive wurden für Ihre Organisation ausgeschaltet.",
       "enabledToast": "SharePoint und OneDrive wurden für Ihre Organisation eingeschaltet.",
+      "fileWrite": {
+        "description": "Mitglieder können Dokumente in SharePoint und OneDrive speichern, und Änderungen an aktuell gehaltenen Dateien werden dorthin zurückgespeichert. Jedes Mitglied verbindet danach sein Microsoft-Konto einmal erneut.",
+        "title": "Speichern in SharePoint und OneDrive zulassen"
+      },
       "toggleLabel": "SharePoint und OneDrive zulassen"
     },
     "askAdmin": "Für Ihre Organisation ausgeschaltet. Bitten Sie eine Organisationsadministration, die Funktion einzuschalten.",
@@ -470,7 +474,11 @@
       "consent": "stella liest aktuell gehaltene Dateien im Hintergrund mit Ihrem Microsoft-Konto, auch wenn Sie nicht da sind.",
       "keepUpToDate": "Aktuell halten"
     },
-    "title": "SharePoint und OneDrive"
+    "title": "SharePoint und OneDrive",
+    "write": {
+      "allow": "Speichern erlauben",
+      "notGranted": "Ihre Änderungen werden erst in SharePoint oder OneDrive gespeichert, wenn Sie es erlauben."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Ihr Inhalt entspricht nicht dem in der Signatur angegebenen Hashwert.",

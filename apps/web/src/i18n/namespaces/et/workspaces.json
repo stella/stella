@@ -337,6 +337,10 @@
       "disableTitle": "Lülitada SharePoint ja OneDrive välja?",
       "disabledToast": "SharePoint ja OneDrive lülitati teie organisatsiooni jaoks välja.",
       "enabledToast": "SharePoint ja OneDrive lülitati teie organisatsiooni jaoks sisse.",
+      "fileWrite": {
+        "description": "Liikmed saavad salvestada dokumente SharePointi ja OneDrive'i ning ajakohasena hoitavate failide muudatused salvestatakse ka sinna. Seejärel ühendab iga liige oma Microsofti konto ühe korra uuesti.",
+        "title": "Luba salvestamine SharePointi ja OneDrive'i"
+      },
       "toggleLabel": "Luba SharePoint ja OneDrive"
     },
     "askAdmin": "Teie organisatsioonile välja lülitatud. Paluge administraatoril see sisse lülitada.",
@@ -470,7 +474,11 @@
       "consent": "stella loeb ajakohasena hoitavaid faile taustal teie Microsofti kontoga, ka siis, kui te eemal olete.",
       "keepUpToDate": "Hoia ajakohasena"
     },
-    "title": "SharePoint ja OneDrive"
+    "title": "SharePoint ja OneDrive",
+    "write": {
+      "allow": "Luba salvestamine",
+      "notGranted": "Teie muudatusi ei salvestata SharePointi ega OneDrive'i enne, kui te selle lubate."
+    }
   },
   "signedFile": {
     "bindingDiffers": "Selle sisu ei vasta allkirjas märgitud räsile.",
