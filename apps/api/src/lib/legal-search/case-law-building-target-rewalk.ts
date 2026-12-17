@@ -147,6 +147,10 @@ export const rewalkBuildingTargetBatchTx = async (
     seedLimit: limit,
     ...(afterEntityId === null ? {} : { afterEntityId }),
   });
+  if (seeded.status === "date_walk_pending") {
+    // Seeding by id would number a route walked by date out of date order.
+    return panic(seeded.message);
+  }
   return {
     ...counts,
     seeded: seeded.status === "advanced" ? seeded.seededCount : 0,

@@ -337,6 +337,9 @@ export const ENUM_COLUMN_ROLES = {
     pass_expectation: ATTRIBUTE,
     revoke_reason: ATTRIBUTE,
   },
+  corpus_index_route_date_walks: {
+    family: ATTRIBUTE,
+  },
   corpus_index_route_seedings: {
     family: ATTRIBUTE,
   },

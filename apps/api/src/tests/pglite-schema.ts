@@ -2996,6 +2996,12 @@ const CORPUS_INDEX_ROUTE_SEEDINGS_MIGRATION_PATH = nodePath.join(
   "migration.sql",
 );
 
+const CORPUS_INDEX_ROUTE_DATE_WALKS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261217202704_corpus_index_route_date_walks",
+  "migration.sql",
+);
+
 /**
  * Apply what schema push omits from the seeding tables: forced row security
  * and the status trigger that deletes a generation's seeding pass when it
@@ -3021,7 +3027,25 @@ export const installPgliteCorpusIndexSeedingLifecycle = async (
       `Corpus index seeding lifecycle migration statements changed: ${statements.length}`,
     );
   }
-  for (const statement of statements) {
+  // The date walks: forced row security, and the status trigger's function
+  // replaced so it deletes them too.
+  const dateWalkStatements = readMigrationStatements(
+    CORPUS_INDEX_ROUTE_DATE_WALKS_MIGRATION_PATH,
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      (source.startsWith("ALTER TABLE") &&
+        source.endsWith("FORCE ROW LEVEL SECURITY;")) ||
+      source.startsWith("CREATE OR REPLACE FUNCTION") ||
+      source.startsWith("REVOKE ALL ON FUNCTION")
+    );
+  });
+  if (dateWalkStatements.length !== 3) {
+    panic(
+      `Corpus index date walk migration statements changed: ${dateWalkStatements.length}`,
+    );
+  }
+  for (const statement of [...statements, ...dateWalkStatements]) {
     await db.execute(sql.raw(statement));
   }
 };

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/scripts/corpus-generation.ts",
+  "delta": 1,
+  "reason": "walk-dates walks a generation's date-walked routes one after the other, each under its own load-braked page runtime from its stored cursor, sharing one page budget; walking them at once would double the load the brake paces and split the budget unevenly."
+}

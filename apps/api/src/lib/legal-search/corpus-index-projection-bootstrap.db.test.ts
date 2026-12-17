@@ -226,6 +226,9 @@ test("bulk bootstrap advances a keyset cursor and reaches a fixed point", async 
     deferredCount: 0,
     entityIds: [],
     nextAfterEntityId: CASE_LAW_DECISION_ID,
+    // Undated: its order date is the one the date index stores for it.
+    nextAfterDecisionDate: "-infinity",
+    createdSeqs: null,
   });
 
   expect(

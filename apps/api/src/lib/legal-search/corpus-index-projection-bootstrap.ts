@@ -10,12 +10,18 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  type CaseLawBootstrapWalkOrder,
   caseLawWalkCountryCondition,
   lockCaseLawBootstrapCandidateSources,
   lockCaseLawProjectionRepairIdentifiers,
   lockFreeCaseLawDecisionRows,
   lockLegislationBootstrapCandidateSources,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  type CorpusIndexDateWalkPending,
+  corpusIndexDateWalkPendingMessage,
+  readPendingCorpusIndexDateWalksTx,
+} from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import { readCaseLawJurisdictionVacatedTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -58,14 +64,40 @@ import {
  */
 const CORPUS_INDEX_PROJECTION_BOOTSTRAP_MAX_BATCH_SIZE = 1000;
 
+/**
+ * The decision a date-ordered page resumes after: its order date as Postgres
+ * prints it (`-infinity` for an undated decision) and its id.
+ */
+export type CaseLawDecisionDateCursor = {
+  date: string;
+  entityId: SafeId<"caseLawDecision">;
+};
+
 export type CorpusIndexProjectionBootstrapOptions =
   | {
       family: "case_law";
+      /** Id order, the default. */
+      order?: "id";
       generation: string;
       limit: number;
       /** Most rows the page may seed, from 1 to `limit`; defaults to `limit`. */
       seedLimit?: number;
       afterEntityId?: SafeId<"caseLawDecision">;
+    }
+  | {
+      family: "case_law";
+      /**
+       * By `coalesce(decision_date, '-infinity'), id`, over the decisions of
+       * `jurisdictions` the generation upserts: the order the page inserts
+       * states in, so their `created_seq` follows the dates.
+       */
+      order: "decision_date";
+      jurisdictions: readonly string[];
+      generation: string;
+      limit: number;
+      /** Most rows the page may seed, from 1 to `limit`; defaults to `limit`. */
+      seedLimit?: number;
+      after?: CaseLawDecisionDateCursor;
     }
   | {
       family: "legislation";
@@ -75,6 +107,8 @@ export type CorpusIndexProjectionBootstrapOptions =
       seedLimit?: number;
       afterEntityId?: SafeId<"legislationDocument">;
     };
+
+type CreatedSeqRange = { first: number; last: number };
 
 export type CorpusIndexProjectionBootstrapResult =
   | {
@@ -92,6 +126,10 @@ export type CorpusIndexProjectionBootstrapResult =
       deferredCount: number;
       entityIds: readonly SafeId<"caseLawDecision">[];
       nextAfterEntityId: SafeId<"caseLawDecision">;
+      /** The order date of that decision, as `CaseLawDecisionDateCursor` has it. */
+      nextAfterDecisionDate: string;
+      /** The `created_seq` range of the states the page wrote; null for none. */
+      createdSeqs: CreatedSeqRange | null;
     }
   | {
       status: "advanced";
@@ -116,6 +154,21 @@ export type CorpusIndexProjectionBootstrapResult =
       claimedCount: 0;
       seededCount: 0;
       entityIds: readonly [];
+    }
+  | {
+      /**
+       * An id-ordered page refused: a route of the generation is walked by
+       * date and its walk has not completed. Nothing moved.
+       */
+      status: "date_walk_pending";
+      family: "case_law";
+      generation: string;
+      claimedCount: 0;
+      seededCount: 0;
+      entityIds: readonly [];
+      walks: readonly CorpusIndexDateWalkPending[];
+      /** Names the command that runs the walks. */
+      message: string;
     };
 
 const emptyBootstrapResult = (
@@ -350,6 +403,7 @@ type CorpusBootstrapPage<TEntityId extends string> =
       deferredCount: number;
       entityIds: TEntityId[];
       nextAfterEntityId: TEntityId;
+      createdSeqs: CreatedSeqRange | null;
     };
 
 type CorpusBootstrapPageOptions<
@@ -491,6 +545,7 @@ const runCorpusBootstrapPage = async <
       deferredCount,
       entityIds: [],
       nextAfterEntityId: pageEndEntityId,
+      createdSeqs: null,
     };
   }
 
@@ -528,15 +583,26 @@ const runCorpusBootstrapPage = async <
             `Corpus projection bootstrap lost source descriptor for ${family} source ${sourceId}`,
           ),
   });
+  // One statement in the candidates' order: the insert trigger takes each
+  // row's `created_seq` in that order, so a date-ordered walk's states are
+  // numbered by date.
   const inserted = await tx
     .insert(corpusIndexProjectionStates)
     .values(values)
-    .returning({ entityId: corpusIndexProjectionStates.entityId });
+    .returning({
+      entityId: corpusIndexProjectionStates.entityId,
+      createdSeq: corpusIndexProjectionStates.createdSeq,
+    });
   if (inserted.length !== rows.length) {
     return panic(
       `Corpus projection bootstrap inserted ${inserted.length} of ${rows.length} ${family} states`,
     );
   }
+  const seqs = inserted.map(
+    ({ entityId, createdSeq }) =>
+      createdSeq ??
+      panic(`Corpus projection state ${entityId} inserted without created_seq`),
+  );
   // Seeded so the generation accounts for them; quarantined so nothing
   // projects them until a writer can derive them.
   await quarantineCanonicalInvalidCorpusProjectionStatesTx(tx, {
@@ -555,6 +621,7 @@ const runCorpusBootstrapPage = async <
     deferredCount,
     entityIds,
     nextAfterEntityId: pageEndEntityId,
+    createdSeqs: { first: Math.min(...seqs), last: Math.max(...seqs) },
   };
 };
 
@@ -601,48 +668,111 @@ const sameWalkScope = (
     : sameList(left.countries, right.countries)) &&
   sameList(left.excluded, right.excluded);
 
+/**
+ * A walk confined to `jurisdictions` reads, of the generation's scope, only
+ * those: the scope's countries among them, or them less its exclusions.
+ */
+const confineWalkScope = (
+  scope: CorpusIndexCaseLawWalkScope,
+  jurisdictions: readonly string[] | null,
+): CorpusIndexCaseLawWalkScope => {
+  if (jurisdictions === null) {
+    return scope;
+  }
+  const { countries, excluded } = scope;
+  return {
+    countries: jurisdictions.filter(
+      (jurisdiction) =>
+        (countries === null || countries.includes(jurisdiction)) &&
+        !excluded.includes(jurisdiction),
+    ),
+    excluded: [],
+  };
+};
+
+type CaseLawBootstrapOptions = Omit<
+  FamilyBootstrapOptions<SafeId<"caseLawDecision">>,
+  "afterEntityId"
+> & {
+  order: CaseLawBootstrapWalkOrder;
+  /** The jurisdictions a date walk is confined to; null for the whole scope. */
+  jurisdictions: readonly string[] | null;
+};
+
+type CaseLawBootstrapPage =
+  | Exclude<
+      CorpusBootstrapPage<SafeId<"caseLawDecision">>,
+      { status: "advanced" }
+    >
+  | (Extract<
+      CorpusBootstrapPage<SafeId<"caseLawDecision">>,
+      { status: "advanced" }
+    > & {
+      nextAfterDecisionDate: string;
+    });
+
 const bootstrapCaseLaw = async ({
   tx,
   generation,
   limit,
   seedLimit,
-  afterEntityId,
-}: FamilyBootstrapOptions<SafeId<"caseLawDecision">>): Promise<
-  CorpusBootstrapPage<SafeId<"caseLawDecision">>
-> => {
+  order,
+  jurisdictions,
+}: CaseLawBootstrapOptions): Promise<CaseLawBootstrapPage> => {
   // The rows the generation upserts: a partial generation holds some
   // jurisdictions only, and an erase-only route takes no new rows.
   const declared = requireCorpusIndexManifest("case_law", generation);
   const readScope = async () =>
-    corpusIndexCaseLawWalkScope(
-      declared,
-      await readCorpusIndexGenerationRouteModesTx(tx, {
-        family: "case_law",
-        generation,
-      }),
+    confineWalkScope(
+      corpusIndexCaseLawWalkScope(
+        declared,
+        await readCorpusIndexGenerationRouteModesTx(tx, {
+          family: "case_law",
+          generation,
+        }),
+      ),
+      jurisdictions,
     );
   const scope = await readScope();
+  const afterEntityId = (() => {
+    switch (order.type) {
+      case "id":
+        return order.afterId;
+      case "decision_date":
+        return order.after?.id;
+      default:
+        order satisfies never;
+        return panic(`Unhandled walk order: ${String(order)}`);
+    }
+  })();
+  // Each candidate's order date, so the page can name where it ended.
+  const orderDates = new Map<string, string>();
   const projectionConditions = [
     eq(corpusIndexProjectionStates.family, "case_law"),
     eq(corpusIndexProjectionStates.generation, generation),
     eq(corpusIndexProjectionStates.entityId, caseLawDecisions.id),
   ];
-  return await runCorpusBootstrapPage({
+  const page = await runCorpusBootstrapPage({
     tx,
     family: "case_law",
     generation,
     seedLimit,
     afterEntityId,
-    selectCandidates: async () =>
-      await lockCaseLawBootstrapCandidateSources(tx, {
+    selectCandidates: async () => {
+      const candidates = await lockCaseLawBootstrapCandidateSources(tx, {
         decisions: caseLawDecisions,
-        afterId: afterEntityId,
+        order,
         // The walk never visits (or seeds) a decision the generation does
         // not upsert.
         countries: scope.countries === null ? null : [...scope.countries],
         excludedCountries: [...scope.excluded],
         limit,
-      }),
+      });
+      for (const { documentId, orderDate } of candidates) {
+        orderDates.set(documentId, orderDate);
+      }
+      return candidates;
+    },
     // A route mode set after the candidates were read and before the page
     // joined the fence: seed nothing, the next page reads the new modes.
     routingChanged: async () => !sameWalkScope(scope, await readScope()),
@@ -777,6 +907,16 @@ const bootstrapCaseLaw = async ({
       return { values, invalid };
     },
   });
+  return page.status === "advanced"
+    ? {
+        ...page,
+        nextAfterDecisionDate:
+          orderDates.get(page.nextAfterEntityId) ??
+          panic(
+            `Corpus projection bootstrap lost the order date of decision ${page.nextAfterEntityId}`,
+          ),
+      }
+    : page;
 };
 
 const bootstrapLegislation = async ({
@@ -880,6 +1020,10 @@ const bootstrapLegislation = async ({
  * generation is fully seeded; complete means the corpus holds no rows at all.
  * A caller concludes a generation is seeded from a whole sweep that claimed
  * nothing and met no busy page.
+ *
+ * An id-ordered case-law page refuses a generation while a route it walks by
+ * date has a walk not begun or under way (`corpus-index-date-walk-gate.ts`),
+ * whoever calls it.
  */
 export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
   tx: Transaction,
@@ -890,12 +1034,49 @@ export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
   const { generation } = options;
   switch (options.family) {
     case "case_law": {
+      if (options.order !== "decision_date") {
+        // A route walked by date takes its states in date order first; an
+        // id-ordered page would number them by id, so every id-ordered
+        // caller is refused until those walks have completed.
+        const target = { family: "case_law", generation } as const;
+        const walks = await readPendingCorpusIndexDateWalksTx(
+          tx,
+          target,
+          requireCorpusIndexManifest("case_law", generation),
+        );
+        if (walks.length > 0) {
+          return {
+            status: "date_walk_pending",
+            family: "case_law",
+            generation,
+            claimedCount: 0,
+            seededCount: 0,
+            entityIds: [],
+            walks,
+            message: corpusIndexDateWalkPendingMessage(target, walks),
+          };
+        }
+      }
       const page = await bootstrapCaseLaw({
         tx,
         generation,
         limit,
         seedLimit,
-        afterEntityId: options.afterEntityId,
+        ...(options.order === "decision_date"
+          ? {
+              order: {
+                type: "decision_date",
+                after:
+                  options.after === undefined
+                    ? undefined
+                    : { date: options.after.date, id: options.after.entityId },
+              },
+              jurisdictions: options.jurisdictions,
+            }
+          : {
+              order: { type: "id", afterId: options.afterEntityId },
+              jurisdictions: null,
+            }),
       });
       if (page.status !== "advanced") {
         return emptyBootstrapResult(page.status, "case_law", generation);
@@ -910,6 +1091,8 @@ export const bootstrapCorpusProjectionDesiredStateBatchTx = async (
         deferredCount: page.deferredCount,
         entityIds: page.entityIds,
         nextAfterEntityId: page.nextAfterEntityId,
+        nextAfterDecisionDate: page.nextAfterDecisionDate,
+        createdSeqs: page.createdSeqs,
       };
     }
     case "legislation": {
