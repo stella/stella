@@ -122,6 +122,11 @@ test("the owner states an order for every lock that may wait for several rows", 
     'const decisions = tx.select().from(caseLawDecisions).limit(10).as("decisions"); await tx.select().from(decisions).orderBy(decisions.id).for("update");',
     // A limit that only starts with 1 takes more than one row.
     "await tx.execute(sql`SELECT id FROM case_law_decisions LIMIT 1 + ${n} FOR UPDATE`);",
+    // PostgreSQL also locks the rows an offset skips.
+    "await tx.execute(sql`SELECT id FROM case_law_decisions LIMIT 1 OFFSET 1 FOR UPDATE`);",
+    "await tx.execute(sql`SELECT id FROM case_law_decisions OFFSET ${n} LIMIT 1 FOR UPDATE`);",
+    'await tx.select().from(decisions).limit(1).offset(1).for("update");',
+    'await tx.select().from(decisions).limit(1).offset(n).for("update");',
     // The fragment is read in the statement it completes.
     'await tx.execute(sql`SELECT id FROM case_law_decisions ${sql.raw("FOR UPDATE")}`);',
   ];
@@ -134,6 +139,7 @@ test("the owner states an order for every lock that may wait for several rows", 
         'await tx.select().from(decisions).orderBy(asc(decisions.id)).for("update");',
         'await tx.select().from(decisions).limit(1).for("update");',
         'await tx.select().from(decisions).for("update").limit(1);',
+        'await tx.select().from(decisions).limit(1).offset(0).for("update");',
         'await tx.select().from(decisions).for("update", { skipLocked: true });',
         "const page = () => tx.select().from(decisions).orderBy(decisions.id);",
         'await page().for("update");',
@@ -227,6 +233,10 @@ test("the owner locks decisions and upload reservations in id order, by whatever
       `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY id DESC FOR UPDATE\`);`,
       `await tx.execute(sql\`SELECT parent_id AS id FROM ${table} ORDER BY id FOR UPDATE\`);`,
       `await tx.execute(sql\`SELECT d.id FROM ${table} d JOIN tags t ON true ORDER BY t.id FOR UPDATE OF d\`);`,
+      // A bare key may be another relation's output column.
+      `await tx.execute(sql\`SELECT t.id FROM tags t JOIN ${table} d ON true ORDER BY id FOR UPDATE OF d\`);`,
+      // A lookup that may find its row by another key follows no page order.
+      `await tx.execute(sql\`WITH page AS MATERIALIZED (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.id = page.id OR d.id = page.alternate_id LIMIT 1 FOR UPDATE) held ON true\`);`,
       `await tx.execute(sql\`WITH page AS MATERIALIZED (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.parent_id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
       // PostgreSQL may fold a CTE that is not materialized, order and all.
       ...["", "NOT MATERIALIZED "].map(
@@ -248,6 +258,7 @@ test("the owner locks decisions and upload reservations in id order, by whatever
           ]),
           `await tx.execute(sql\`SELECT id FROM public.${table} ORDER BY id ASC FOR UPDATE\`);`,
           `await tx.execute(sql\`SELECT d.id::text AS id FROM ${table} d ORDER BY d.id FOR UPDATE\`);`,
+          `await tx.execute(sql\`SELECT t.id FROM tags t JOIN ${table} d ON true ORDER BY d.id FOR UPDATE OF d\`);`,
           `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY created_at FOR UPDATE SKIP LOCKED\`);`,
           `await tx.execute(sql\`WITH page AS MATERIALIZED (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
         ].join("\n"),

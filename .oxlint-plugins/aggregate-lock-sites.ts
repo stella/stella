@@ -143,8 +143,10 @@ type SqlRowLock = {
   target: RowLockTarget;
   /** The other names the statement gives its relations, in lower case. */
   aliases: ReadonlyMap<string, string>;
+  /** How many relations the statement reads, locked or not. */
+  reads: number;
 };
-const UNREAD: SqlRowLock = { target: UNWRITTEN, aliases: new Map() };
+const UNREAD: SqlRowLock = { target: UNWRITTEN, aliases: new Map(), reads: 0 };
 /**
  * The relations a SQL row-locking clause locks: its `OF` list, or else every
  * relation its statement reads FROM or JOINs before it, subqueries included,
@@ -218,11 +220,19 @@ const sqlRowLock = ({
       }
       named.push(aliases.get(relation.toLowerCase()) ?? relation);
     }
-    return { target: { type: "relations", relations: named }, aliases };
+    return {
+      target: { type: "relations", relations: named },
+      aliases,
+      reads: relations.length,
+    };
   }
   return relations.length === 0
     ? UNREAD
-    : { target: { type: "relations", relations }, aliases };
+    : {
+        target: { type: "relations", relations },
+        aliases,
+        reads: relations.length,
+      };
 };
 /**
  * The text on the nesting level a scan starts on, from the text's end
@@ -266,6 +276,10 @@ const SQL_SKIPS_LOCKED = new RegExp(
 );
 // A longer expression that starts with 1 (`1 + n`) states no single row.
 const SQL_SINGLE_ROW = /\bLIMIT\s+1(?=\s*(?:$|(?:OFFSET|FOR)\b))/iu;
+// PostgreSQL also locks the rows an offset skips; only a literal zero skips none.
+const SQL_SKIPS_ROWS = /\bOFFSET\b(?!\s+0(?=\s*(?:$|(?:LIMIT|FETCH|FOR)\b)))/iu;
+/** A WHERE that matches a row by an alternative may find it by another key. */
+const SQL_ALTERNATIVE = /\bOR\b/iu;
 /** A relation the query reads from a group of its own, as `ownLevel` spells it. */
 const SQL_DERIVED_RELATION = /\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?\(\)/iu;
 const SQL_NAMES_LOCKED = /^\s*OF\s/iu;
@@ -336,7 +350,8 @@ const lateralRowLockOrdering = (
   const repeated = sqlOrdering(
     ownLevel(outer.slice(declared.index + declared[0].length), "after"),
   );
-  if (repeated?.key === undefined) {
+  // Every row the lookup finds must be found by the page's key.
+  if (repeated?.key === undefined || SQL_ALTERNATIVE.test(query)) {
     return { order: "unordered" };
   }
   const found = new RegExp(
@@ -365,7 +380,10 @@ const sqlRowLockOrdering = ({
     return { order: "unordered" };
   }
   // PostgreSQL also accepts LIMIT after the locking clause.
-  const isSingleRow = SQL_SINGLE_ROW.test(query) || SQL_SINGLE_ROW.test(rest);
+  const isSingleRow =
+    (SQL_SINGLE_ROW.test(query) || SQL_SINGLE_ROW.test(rest)) &&
+    !SQL_SKIPS_ROWS.test(query) &&
+    !SQL_SKIPS_ROWS.test(rest);
   const opening = openingOf(masked);
   const outer = opening === -1 ? "" : masked.slice(0, opening);
   if (/\bLATERAL\s*$/iu.test(outer)) {
@@ -381,14 +399,15 @@ const sqlRowLockOrdering = ({
 const readSqlRowLock = (
   options: SqlRowLockOptions,
 ): { rowLock: RowLockTarget; rowLockOrdering: RowLockOrdering } => {
-  const { target, aliases } = sqlRowLock(options);
+  const { target, aliases, reads } = sqlRowLock(options);
   const { order, key } = sqlRowLockOrdering(options);
   if (key === undefined) {
     return { rowLock: target, rowLockOrdering: { order } };
   }
-  // A bare column is the table's own only where the lock reads one table.
+  // A bare column is the table's own only where the statement reads one
+  // table: with more, it may be another relation's output column.
   const sole =
-    target.type === "relations" && target.relations.length === 1
+    reads === 1 && target.type === "relations" && target.relations.length === 1
       ? (target.relations[0] ?? null)
       : null;
   const relation =
@@ -611,12 +630,19 @@ const builderRowLockOrdering = ({
     const key = builderOrderKey(ordering.argument, textOf);
     return key === null ? { order: "ordered" } : { order: "ordered", key };
   }
-  const isSingleRow = steps.some(
-    ({ method, argument }) =>
-      method === "limit" &&
-      argument?.type === "Literal" &&
-      argument.value === 1,
-  );
+  // PostgreSQL also locks the rows an offset skips.
+  const isSingleRow =
+    steps.some(
+      ({ method, argument }) =>
+        method === "limit" &&
+        argument?.type === "Literal" &&
+        argument.value === 1,
+    ) &&
+    steps.every(
+      ({ method, argument }) =>
+        method !== "offset" ||
+        (argument?.type === "Literal" && argument.value === 0),
+    );
   // A query given a name may be joined LATERAL, one row for each outer row.
   const isNamed = continuation.some(({ method }) => method === "as");
   return { order: isSingleRow && !isNamed ? "single-row" : "unordered" };
