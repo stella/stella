@@ -23,7 +23,10 @@ import {
   relations,
 } from "@/api/db/schema";
 import { observeDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
-import { matchHostDecisionsTx } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import {
+  matchHostDecisionsTx,
+  readHostMatchTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
@@ -112,15 +115,22 @@ const fixture = async (index: number) => {
       input: plainTextIngestionResult(observedInput),
       heldDecisionAttachment: policy,
     }).unwrap();
-    return await runExclusiveCitationGraphTransaction(
+    const options = {
+      sourceId: collection.id,
+      declaration: policy,
+      observation,
+    };
+    const matched = await runExclusiveCitationGraphTransaction(
       createIngestionRoleScopedDb(db),
-      async (tx) =>
-        await matchHostDecisionsTx(tx, {
-          sourceId: collection.id,
-          declaration: policy,
-          observation,
-        }),
+      async (tx) => await matchHostDecisionsTx(tx, options),
     );
+    // A read-only caller's match answers what the writer's does.
+    expect(
+      await createIngestionRoleScopedDb(db)(
+        async (tx) => await readHostMatchTx(tx, options),
+      ),
+    ).toEqual(matched);
+    return matched;
   };
   return {
     publisher,

@@ -277,24 +277,27 @@ const orderMarkFor = (
     : { ...mark, metadataKey: declaration.metadataKey };
 };
 
+type HostMatchOptions = Pick<
+  AttachToHeldDecisionOptions,
+  "declaration" | "observation" | "sourceId"
+>;
+
 /**
  * The held decisions the record names: by its stated ECLI where any host
  * decision carries it as an identifier, otherwise by court, docket and
  * decision date. A redacted host still matches: the takedown covers the
- * record too, which is the caller's to settle. A writer acts on this read's
- * misses too, so it runs only with the graph held exclusive: no host or
- * publisher post can insert a row it would match beside it.
+ * record too, which is the caller's to settle. Without the graph held, a
+ * concurrent writer may insert a row this read misses, so it answers only a
+ * caller that writes nothing from it (a preview or a report); a writer
+ * calls `matchHostDecisionsTx`.
  */
-export const matchHostDecisionsTx = async (
-  tx: ExclusiveGraphTransaction,
+export const readHostMatchTx = async (
+  tx: Transaction,
   {
     declaration,
     observation: { observed, persistedDecisionDate },
     sourceId,
-  }: Pick<
-    AttachToHeldDecisionOptions,
-    "declaration" | "observation" | "sourceId"
-  >,
+  }: HostMatchOptions,
 ): Promise<HostMatch> => {
   const ecliIdentity = heldDecisionEcliIdentity(
     observed.country,
@@ -424,6 +427,16 @@ export const matchHostDecisionsTx = async (
       otherDates.type === "complete" ? otherDates.rows.map(({ id }) => id) : [],
   };
 };
+
+/**
+ * The held decisions the record names, for a writer: it acts on this read's
+ * misses too, so it runs only with the graph held exclusive, and no host or
+ * publisher post can insert a row it would match beside it.
+ */
+export const matchHostDecisionsTx = async (
+  tx: ExclusiveGraphTransaction,
+  options: HostMatchOptions,
+): Promise<HostMatch> => await readHostMatchTx(tx, options);
 
 /** The host a stored attachment names, through any alias it was retired into. */
 const readHostTx = async (
@@ -665,6 +678,87 @@ const identifierKey = ({
   type,
   normalizedValue,
 }: HeldDecisionDeclaredIdentifier) => `${type}\u0000${normalizedValue}`;
+
+/** The identifiers an attachment would declare on its host, or why it cannot. */
+type HostIdentifierChange =
+  | {
+      type: "admitted";
+      /** What the attachment stores as declared: none for a source that may not redistribute. */
+      admitted: HeldDecisionDeclaredIdentifier[];
+      /** The admitted identifiers the host does not hold yet. */
+      added: HeldDecisionDeclaredIdentifier[];
+    }
+  | { type: "too-many-identifiers" };
+
+/**
+ * The attach write's identifier rule, one owner for the write and its
+ * preview: a source that may not redistribute declares nothing, and the host
+ * gains the declared identifiers it does not hold yet, refused past the
+ * stored cap. The write reads the source policy under its share lock.
+ */
+const hostIdentifierChangeTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    hostId,
+    declared,
+    read,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    hostId: SafeId<"caseLawDecision">;
+    declared: HeldDecisionDeclaredIdentifier[];
+    read: "plan" | "write";
+  },
+): Promise<HostIdentifierChange> => {
+  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, read))
+    ? declared
+    : [];
+  const hostIdentifiers = await tx
+    .select({
+      type: caseLawDecisionIdentifiers.type,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, hostId));
+  const held = new Set(
+    hostIdentifiers.map((identifier) =>
+      identifierKey({ ...identifier, value: "" }),
+    ),
+  );
+  const added = admitted.filter(
+    (identifier) => !held.has(identifierKey(identifier)),
+  );
+  return hostIdentifiers.length + added.length >
+    DECISION_IDENTIFIER_STORED_MAX_COUNT
+    ? { type: "too-many-identifiers" }
+    : { type: "admitted", admitted, added };
+};
+
+/**
+ * Read-only: what attaching the record to `hostId` would declare there, by
+ * the write's own rule. Nothing is locked, so a concurrent write may change
+ * the answer; the write decides again under its locks.
+ */
+export const previewHostIdentifierChangeTx = async (
+  tx: Transaction,
+  {
+    declaration,
+    observed,
+    sourceId,
+    hostId,
+  }: {
+    declaration: HeldDecisionAttachment<string>;
+    observed: ObservedDecision["observed"];
+    sourceId: SafeId<"caseLawSource">;
+    hostId: SafeId<"caseLawDecision">;
+  },
+): Promise<HostIdentifierChange> =>
+  await hostIdentifierChangeTx(tx, {
+    sourceId,
+    hostId,
+    declared: declaredIdentifiersOf(declaration, observed),
+    read: "plan",
+  });
 
 type PlanAttachmentOptions = AttachToHeldDecisionOptions & {
   sourceDocumentId: string;
@@ -998,13 +1092,6 @@ type AttachmentWrite =
   | { type: "contention" }
   | { type: "too-many-identifiers" };
 
-/**
- * Write the attachment and its declared identifiers, with the host's
- * projection, under the record's identity locks and a lock on the host
- * row: an erasure that takes the host after this commits sees the attachment
- * and parks it, and one that took it before leaves this write nothing to
- * attach to.
- */
 const heldEcliDiscrepancy = (
   basis: HeldDecisionAttachingBasis,
   observation: ObservedDecision,
@@ -1037,6 +1124,13 @@ const attachmentMatchesPlan = ({
   current?.documentBodySha256 === planned?.documentBodySha256 &&
   (current?.hostWithdrawnAt ?? null) === null;
 
+/**
+ * Write the attachment and its declared identifiers, with the host's
+ * projection, under the record's identity locks and a lock on the host
+ * row: an erasure that takes the host after this commits sees the attachment
+ * and parks it, and one that took it before leaves this write nothing to
+ * attach to.
+ */
 const writeAttachmentTx = async (
   tx: ExclusiveGraphTransaction,
   {
@@ -1098,35 +1192,21 @@ const writeAttachmentTx = async (
   }
   // Read again under the write, which decides what is stored: callers pass
   // every identifier the record declares.
-  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, "write"))
-    ? declared
-    : [];
+  const change = await hostIdentifierChangeTx(tx, {
+    sourceId,
+    hostId: host.id,
+    declared,
+    read: "write",
+  });
+  if (change.type === "too-many-identifiers") {
+    return change;
+  }
+  const { admitted, added } = change;
   const previous = current === undefined ? [] : current.declaredIdentifiers;
   const incoming = new Set(admitted.map(identifierKey));
   const withdrawn = previous.filter(
     (identifier) => !incoming.has(identifierKey(identifier)),
   );
-  const hostIdentifiers = await tx
-    .select({
-      type: caseLawDecisionIdentifiers.type,
-      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(eq(caseLawDecisionIdentifiers.decisionId, host.id));
-  const held = new Set(
-    hostIdentifiers.map((identifier) =>
-      identifierKey({ ...identifier, value: "" }),
-    ),
-  );
-  const added = admitted.filter(
-    (identifier) => !held.has(identifierKey(identifier)),
-  );
-  if (
-    hostIdentifiers.length + added.length >
-    DECISION_IDENTIFIER_STORED_MAX_COUNT
-  ) {
-    return { type: "too-many-identifiers" };
-  }
 
   const values = {
     matchBasis: basis,
