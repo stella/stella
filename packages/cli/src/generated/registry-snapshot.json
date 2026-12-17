@@ -10927,7 +10927,7 @@
       "scope": "read"
     },
     "name": "lookup_court_proceeding",
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "inputSchema": {
       "type": "object",
       "required": ["source"],
@@ -10971,13 +10971,19 @@
                 "court": {
                   "type": "string",
                   "maxLength": 16,
-                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                  "description": "Court code, such as KSPH, if file_number does not start with it."
                 },
                 "file_number": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                  "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "cursor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "nextCursor, for older filings."
                 }
               },
               "required": ["type", "file_number"],
@@ -11075,6 +11081,52 @@
             },
             "source_url": {
               "type": ["string", "null"]
+            },
+            "docket": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "examples": ["listed", "unavailable"],
+                  "type": "string"
+                },
+                "readAt": {
+                  "type": "string"
+                },
+                "disputes": {
+                  "description": "Incidental disputes (ICm), on the first page only. Look one up with cz-infosoud, passing this proceeding's court (the name, not courtCode).",
+                  "type": ["array", "null"],
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "filings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "description": "Filings of sections A to D, newest first. Creditors' claims (section P) are only at source_url."
+                },
+                "filingsTotal": {
+                  "type": "number"
+                },
+                "nextCursor": {
+                  "type": ["string", "null"]
+                },
+                "reason": {
+                  "examples": [
+                    "daily_limit_reached",
+                    "register_unavailable",
+                    "page_not_readable"
+                  ],
+                  "type": "string"
+                },
+                "hint": {
+                  "type": "string"
+                }
+              },
+              "required": ["status"]
             }
           },
           "required": ["source", "court", "courtCode"]

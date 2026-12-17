@@ -5233,7 +5233,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -5293,13 +5293,19 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "court": {
                   "type": "string",
                   "maxLength": 16,
-                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                  "description": "Court code, such as KSPH, if file_number does not start with it."
                 },
                 "file_number": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                  "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "cursor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "nextCursor, for older filings."
                 }
               },
               "required": [
@@ -8649,7 +8655,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "lookup_court_proceeding": "1fe048c231741b63",
+  "lookup_court_proceeding": "1d530db8aac06927",
   "mint_web_handoff": "33a4fe7b9ececdb1",
   "open_case_law_decision": "b98ee749e3d18b61",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
@@ -13938,7 +13944,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -13998,13 +14004,19 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "court": {
                   "type": "string",
                   "maxLength": 16,
-                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                  "description": "Court code, such as KSPH, if file_number does not start with it."
                 },
                 "file_number": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                  "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "cursor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "nextCursor, for older filings."
                 }
               },
               "required": [
@@ -17090,7 +17102,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "lookup_court_proceeding": "1fe048c231741b63",
+  "lookup_court_proceeding": "1d530db8aac06927",
   "mint_web_handoff": "33a4fe7b9ececdb1",
   "open_case_law_decision": "b98ee749e3d18b61",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
