@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Zaktualizuj propozycję do bieżącej wersji i sprawdź nowsze zmiany przed jej zaakceptowaniem.",
     "reviewNotSubmitted": "Autor wycofał tę propozycję zmian, aby ją edytować",
     "reviewNotSubmittedDescription": "Będzie można ją zrecenzować, gdy autor ponownie wyśle ją do recenzji.",
+    "reviewResubmit": "Umiejętność się zmieniła. Otwórz ją ponownie i prześlij zmiany jako nową propozycję.",
     "revisionLabel": "Wersja {number} · {author} · {date}",
     "rulePlacement": "Reguła zostanie dodana na końcu instrukcji. Osoby sprawdzające mogą ją przenieść.",
     "ruleToAppend": "Proponowane brzmienie",

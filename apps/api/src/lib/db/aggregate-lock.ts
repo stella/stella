@@ -1949,6 +1949,11 @@ const workspaceKeyed = ({
 });
 const LEGISLATION_ADDRESS_NAMESPACE = 0x0f_10_cc_ba;
 const LEGISLATION_WORK_NAMESPACE = 0x0f_10_cc_ad;
+const capacityNamespace = {
+  invoiceSendCapacity: sql`hashtext('invoice-send-capacity')`,
+  contactCapacity: sql`hashtext('contact_capacity')`,
+  skillReviewPolicyCapacity: sql`hashtext('skill-review-policy-capacity')`,
+};
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -2019,13 +2024,10 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         ...hashedId(options),
       };
     case "invoiceSendCapacity":
-      return {
-        first: sql`hashtext('invoice-send-capacity')`,
-        ...organizationKeyed(options),
-      };
     case "contactCapacity":
+    case "skillReviewPolicyCapacity":
       return {
-        first: sql`hashtext('contact_capacity')`,
+        first: capacityNamespace[options.aggregate],
         ...organizationKeyed(options),
       };
     case "dictationVocabularyCapacity":
@@ -7044,7 +7046,11 @@ export const lockSkillForPublication = async (
 ) =>
   (
     await tx
-      .select({ id: agentSkills.id, body: agentSkills.body })
+      .select({
+        id: agentSkills.id,
+        body: agentSkills.body,
+        reviewPolicy: agentSkills.reviewPolicy,
+      })
       .from(agentSkills)
       .where(predicate)
       .limit(1)

@@ -9,7 +9,7 @@ import {
   SKILL_PROPOSAL_SELF_REVIEW_CODE,
 } from "@stll/api-contract";
 
-import { resultTx } from "@/api/db/safe-db";
+import { abortTransaction, resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -19,7 +19,7 @@ import { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
 import { publicationTiming } from "@/api/lib/agent-skills/law-publication-date";
 import { publishSkillProposal } from "@/api/lib/agent-skills/publish-proposal";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
-import { mayEditSkill } from "@/api/lib/agent-skills/skill-tier";
+import { mayReviewSkill } from "@/api/lib/agent-skills/skill-tier";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -27,6 +27,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 
 const reviewSkillProposalParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -45,7 +46,7 @@ const config = {
     "has submitted for review (status proposed); a draft is a 409. Accepting writes " +
     "the proposed body to the skill and records the revision it produced; " +
     "scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. " +
-    "Requires the rights to edit the skill itself. Authors cannot approve their own proposals. " +
+    "Requires edit access for direct saves or an administrator for second_admin. Authors cannot approve their own proposals. " +
     "For an outdated ordinary proposal, call skills.proposals.base.update and review the new diff before accepting.",
   permissions: { agentSkill: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -148,7 +149,7 @@ const reviewSkillProposal = createSafeRootHandler(
           lock: "update",
         });
         if (
-          !mayEditSkill({
+          !mayReviewSkill({
             skill,
             memberRole,
             userId: user.id,
@@ -201,19 +202,27 @@ const reviewSkillProposal = createSafeRootHandler(
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
-        const staleBase = currentRevision?.id !== proposal.baseRevisionId;
+        const staleBase =
+          currentRevision?.id !== proposal.baseRevisionId ||
+          (proposal.baseSkillUpdatedAt !== null &&
+            proposal.baseSkillUpdatedAt.getTime() !==
+              skill.updatedAt.getTime());
         const invalidDate =
           body.decision === "scheduled" &&
           publicationTiming(proposal, decidedAt) !== "future";
         if (body.decision !== "rejected" && (staleBase || invalidDate)) {
+          const guidance =
+            proposal.lawSignalId === null
+              ? "Update the proposal to the current version and review its changes before accepting."
+              : "The proposal cannot be published with this base revision or schedule.";
           return Result.err(
             new HandlerError({
               status: 409,
               code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
               message:
-                proposal.lawSignalId === null
-                  ? "Update the proposal to the current version and review its changes before accepting."
-                  : "The proposal cannot be published with this base revision or schedule.",
+                proposal.baseSkillUpdatedAt !== null
+                  ? "The skill changed. Reopen it and submit the changes again."
+                  : guidance,
             }),
           );
         }
@@ -253,18 +262,33 @@ const reviewSkillProposal = createSafeRootHandler(
           );
         }
 
-        return Result.ok(
-          await publishSkillProposal(tx, {
-            organizationId: session.activeOrganizationId,
-            skillId: params.skillId,
-            reviewerId: user.id,
-            previousBody: skill.body,
-            proposal,
-            decidedAt,
-            prepared,
-            recordAuditEvent,
-          }),
+        const publication = await Result.tryPromise(
+          async () =>
+            await publishSkillProposal(tx, {
+              organizationId: session.activeOrganizationId,
+              skillId: params.skillId,
+              reviewerId: user.id,
+              previousBody: skill.body,
+              proposal,
+              decidedAt,
+              prepared,
+              recordAuditEvent,
+            }),
         );
+        if (publication.isErr()) {
+          if (!isPgError(publication.error.cause, PG_ERROR.UNIQUE_VIOLATION)) {
+            abortTransaction(publication.error.cause);
+          }
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: "skill_name_conflict",
+              message:
+                "A skill already uses this name or command. Choose another and submit the changes again.",
+            }),
+          );
+        }
+        return Result.ok(publication.value);
       }),
     );
 

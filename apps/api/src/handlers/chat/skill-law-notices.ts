@@ -17,7 +17,7 @@ import {
   provisionKey,
 } from "@/api/lib/agent-skills/law-change-key";
 import { sameProvisionWording } from "@/api/lib/agent-skills/law-history";
-import { mayEditSkillQuery } from "@/api/lib/agent-skills/skill-tier";
+import { mayReviewSkillQuery } from "@/api/lib/agent-skills/skill-tier";
 import type { SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
@@ -60,7 +60,7 @@ export const loadSkillLawNotices = async (
           snapshotText: citations.snapshotText,
           snapshotHash: citations.snapshotHash,
           proposalId: proposals.id,
-          canReview: mayEditSkillQuery(memberRole),
+          canReview: mayReviewSkillQuery(memberRole),
         })
         .from(citations)
         .innerJoin(

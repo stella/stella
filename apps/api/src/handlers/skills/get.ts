@@ -48,6 +48,7 @@ const getSkill = createSafeRootHandler(
             id: agentSkills.id,
             databaseTier: visibleSkillTier,
             scope: agentSkills.scope,
+            reviewPolicy: agentSkills.reviewPolicy,
             origin: agentSkills.origin,
             userId: agentSkills.userId,
             slug: agentSkills.slug,
@@ -109,6 +110,7 @@ const getSkill = createSafeRootHandler(
 
     return Result.ok({
       ...toAgentSkillResponse(skill, resources),
+      reviewPolicy: skill.reviewPolicy,
       tier: skillTier({ skill, userId: user.id, memberRole }) ?? "view",
     });
   },

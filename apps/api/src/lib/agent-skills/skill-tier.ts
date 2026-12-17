@@ -2,7 +2,11 @@ import { sql } from "drizzle-orm";
 
 import { SETTING_USER_ID } from "@/api/db/rls";
 import { agentSkills } from "@/api/db/schema";
-import type { agentSkillGrants, SkillTier } from "@/api/db/schema";
+import type {
+  agentSkillGrants,
+  SkillReviewPolicy,
+  SkillTier,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type AuthorizedMemberRole,
@@ -133,3 +137,20 @@ export const mayEditSkill = (options: Projected): boolean => {
   const tier = skillTier(options);
   return tier === "admin" || tier === "edit";
 };
+
+export const permitsSkillReview = (
+  tier: SkillTier | null,
+  policy: SkillReviewPolicy,
+) => tier === "admin" || (tier === "edit" && policy === "direct");
+
+export const mayReviewSkill = (
+  options: Projected & { skill: { reviewPolicy: SkillReviewPolicy } },
+) => permitsSkillReview(skillTier(options), options.skill.reviewPolicy);
+
+export const mayReviewSkillQuery = (
+  memberRole: AuthorizedMemberRole,
+) => sql<boolean>`(
+ ${mayEditSkillQuery(memberRole)} AND (${agentSkills.reviewPolicy} = 'direct'
+ OR (${hasMemberPermission(memberRole, { agentSkill: ["delete"] })}
+ AND agent_skill_has_tier(${agentSkills.organizationId}, ${agentSkills.id}, 'admin')))
+)`;

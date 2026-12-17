@@ -3,7 +3,9 @@ import { and, eq } from "drizzle-orm";
 
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 
+import { abortableTx } from "@/api/db/safe-db";
 import { organizationGroupMembers } from "@/api/db/schema";
+import { guardSkillGroupRemoval } from "@/api/lib/agent-skills/grant-store";
 import { createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -17,9 +19,8 @@ const removeGroupMember = createSafeRootHandler(
     realtime: groupWrite.realtime,
     accountAccess: groupWrite.accountAccess,
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "One membership is deleted by group and user ID without a read of aggregate state.",
+      type: "aggregate",
+      aggregates: ["skillReviewPolicyCapacity"],
     },
     contract: "patch",
     mcp: {
@@ -39,7 +40,8 @@ const removeGroupMember = createSafeRootHandler(
   }) {
     const organizationId = session.activeOrganizationId;
     const removed = yield* Result.await(
-      safeDb(async (tx) => {
+      abortableTx(safeDb, async (tx) => {
+        await guardSkillGroupRemoval(tx, organizationId, groupId, userId);
         const [row] = await tx
           .delete(organizationGroupMembers)
           .where(

@@ -34,6 +34,12 @@ const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const {
+  RouterContextProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -87,6 +93,7 @@ const skillDetail = (
   ({
     id: toSafeId<"agentSkill">(SKILL_ID),
     scope: "private",
+    reviewPolicy: "direct",
     tier: ownerUserId === user.id ? "admin" : "view",
     origin: "authored",
     userId: ownerUserId,
@@ -153,6 +160,7 @@ const resource = {
   sizeBytes: 3,
 };
 type MountOptions = {
+  reviewPolicy?: SkillDetail["reviewPolicy"];
   withFile?: boolean;
   withOriginal?: boolean;
 
@@ -167,6 +175,7 @@ type MountOptions = {
 };
 
 const mount = ({
+  reviewPolicy = "direct",
   withFile = false,
   withOriginal = false,
   ownerUserId = user.id,
@@ -212,6 +221,7 @@ const mount = ({
   );
   let current: SkillDetail = {
     ...skillDetail(ownerUserId, "auto", binding),
+    reviewPolicy,
     resources: withFile ? [resource] : [],
   };
   if (withOriginal) {
@@ -338,6 +348,12 @@ const mount = ({
                 { status: patchStatus },
               );
             }
+            if (reviewPolicy === "second_admin") {
+              return Response.json({
+                ...current,
+                proposalId: "019a0000-0000-7000-8000-000000000205",
+              });
+            }
             if (
               typeof body === "object" &&
               body !== null &&
@@ -359,13 +375,20 @@ const mount = ({
     ),
   );
   spies.push(boundary);
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+  });
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
         <AuthenticatedUserProvider user={user}>
           <QueryClientProvider client={client}>
             <AIAvailabilityProvider>
-              <SkillEditor skillId={SKILL_ID} />
+              <RouterContextProvider router={router}>
+                <SkillEditor skillId={SKILL_ID} />
+              </RouterContextProvider>
             </AIAvailabilityProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
@@ -465,10 +488,17 @@ test("only file saves based on this editor advance its write timestamp", async (
     expectedUpdatedAt: "2026-01-01T00:00:00.002Z",
     updatedAt: "2026-01-01T00:00:00.003Z",
   });
-  await openSettings();
-  await choose(messages.knowledge.agentSkills.invocationManual);
+  // A metadata write uses the same serialized clock as a body save. Commit
+  // it in place so the proof does not depend on mounting the settings menus.
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const description = "Review notices before drafting.";
+  fireEvent.change(input, { target: { value: description } });
+  fireEvent.blur(input);
   await waitFor(() => {
-    expect(patches.at(0)?.body).toMatchObject({
+    expect(patches.at(0)?.body).toEqual({
+      description,
       expectedUpdatedAt: "2026-01-01T00:00:00.001Z",
     });
   });
@@ -1032,5 +1062,51 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
     expect(await screen.findByDisplayValue(text)).toBeTruthy();
   } finally {
     editor.mockRestore();
+  }
+});
+
+test("protected instructions and metadata stay local until one explicit proposal save", async () => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label, onMarkdownChange }) => (
+      <textarea
+        dir={contentDir(value)}
+        aria-label={label}
+        value={value}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
+      />
+    ),
+  );
+  const toast = spyOn(stellaToast, "add").mockReturnValue("proposed");
+  try {
+    const { patches } = mount({ reviewPolicy: "second_admin" });
+    const labels = messages.knowledge.agentSkills;
+    expect(screen.getByText(labels.reviewNotice)).toBeDefined();
+    const name = screen.getByRole("textbox", { name: messages.common.name });
+    fireEvent.change(name, { target: { value: "Review appeals" } });
+    fireEvent.blur(name);
+    const body = screen.getByRole("textbox", {
+      name: messages.markdownEditor.rawLabel,
+    });
+    fireEvent.change(body, { target: { value: "Draft" } });
+    fireEvent.change(body, { target: { value: "Check the deadline." } });
+    expect(patches).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: labels.reviewSave }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        type: "success",
+        title: labels.reviewSaved,
+      }),
+    );
+    expect(patches).toHaveLength(1);
+    expect(patches.at(0)?.body).toEqual({
+      name: "Review appeals",
+      body: "Check the deadline.",
+      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(screen.getByDisplayValue("Clause review")).toBeDefined();
+    expect(screen.getByDisplayValue("Instructions")).toBeDefined();
+  } finally {
+    editor.mockRestore();
+    toast.mockRestore();
   }
 });

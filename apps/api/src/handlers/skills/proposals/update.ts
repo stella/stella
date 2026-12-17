@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import type { AgentSkillProposalStatus } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -101,18 +102,16 @@ const updateSkillProposal = createSafeRootHandler(
       );
     }
 
-    const skill = yield* Result.await(
-      authorizeProposalWrite({
-        safeDb,
-        params,
-        organizationId: session.activeOrganizationId,
-        memberRole,
-        userId: user.id,
-        notFoundCode: "not_found",
-      }),
-    );
     const outcome = yield* Result.await(
-      safeDb(async (tx) => {
+      abortableTx(safeDb, async (tx) => {
+        const skill = await authorizeProposalWrite({
+          tx,
+          params,
+          organizationId: session.activeOrganizationId,
+          memberRole,
+          userId: user.id,
+          notFoundCode: "not_found",
+        });
         const acquisition = await withAggregateRowQuery({
           aggregate: "agentSkillProposal",
           id: {
@@ -148,11 +147,12 @@ const updateSkillProposal = createSafeRootHandler(
         }
         if (
           existing.authorId !== user.id &&
-          !mayEditSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-          })
+          (skill.reviewPolicy === "second_admin" ||
+            !mayEditSkill({
+              skill,
+              memberRole,
+              userId: user.id,
+            }))
         ) {
           return Result.err(
             new HandlerError({ status: 403, message: "Forbidden" }),

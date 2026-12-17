@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Aktualizujte návrh na aktuální znění a před přijetím zkontrolujte novější úpravy.",
     "reviewNotSubmitted": "Autor si tento návrh změny vzal zpět k úpravám",
     "reviewNotSubmittedDescription": "Posoudit ho budete moci, až ho znovu odešle.",
+    "reviewResubmit": "Skill se změnil. Znovu ho otevřete a odešlete změny jako nový návrh.",
     "revisionLabel": "Revize {number} · {author} · {date}",
     "rulePlacement": "Pravidlo se přidá na konec pokynů. Při kontrole ho lze přesunout.",
     "ruleToAppend": "Navržené znění",

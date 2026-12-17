@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Aggiorna la proposta alla versione corrente e controlla le modifiche più recenti prima di accettarla.",
     "reviewNotSubmitted": "L’autore ha ritirato questa proposta per modificarla",
     "reviewNotSubmittedDescription": "Potrai esaminarla quando verrà inviata di nuovo.",
+    "reviewResubmit": "La skill è cambiata. Riaprila e invia le modifiche come nuova proposta.",
     "revisionLabel": "Revisione {number} · {author} · {date}",
     "rulePlacement": "La regola viene aggiunta alla fine delle istruzioni. Chi la esamina può spostarla.",
     "ruleToAppend": "Testo proposto",

@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Atualize a proposta para a versão atual e confira as edições mais recentes antes de aceitá-la.",
     "reviewNotSubmitted": "O autor retirou esta proposta para editá-la",
     "reviewNotSubmittedDescription": "Você poderá analisá-la quando ela for enviada novamente.",
+    "reviewResubmit": "A habilidade mudou. Abra-a novamente e envie as alterações como uma nova proposta.",
     "revisionLabel": "Revisão {number} · {author} · {date}",
     "rulePlacement": "A regra será adicionada ao fim das instruções. Quem fizer a revisão poderá movê-la.",
     "ruleToAppend": "Redação sugerida",

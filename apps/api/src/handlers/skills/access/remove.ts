@@ -21,9 +21,8 @@ const removeAccess = createSafeRootHandler(
       consumesServices: false,
     },
     aggregateMutation: {
-      type: "independent",
-      reason:
-        "Only the grant identified by organization, scope and grantee is removed in the authorizing transaction.",
+      type: "aggregate",
+      aggregates: ["skillReviewPolicyCapacity"],
     },
     description:
       "Remove one grant for a team skill you administer. Pass only skillId, granteeType, granteeGroupId and granteeUserId from skills.access.list, retaining null IDs. Only organization owners and admins may remove a grant with null skillId, which covers all team skills. Other grants can still give access.",

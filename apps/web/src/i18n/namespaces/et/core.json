@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "See vestlus töötab teie arvutis, seega ei looda sellest pilves oskust.",
       "skillFromChatThreadNotFound": "Seda vestlust ei leitud.",
       "skillFromChatWithdrawn": "Selle vestluse sisu on tagasi võetud, seega ei saa sellest oskust luua.",
+      "skillReviewKeepAdmins": "Jätke igale mõjutatud oskusele vähemalt kaks administraatorit või valige esmalt otsene kinnitamine.",
+      "skillReviewNeedsAdmins": "Lisage sellele oskusele esmalt veel üks administraator.",
       "skillSourceUnreachable": "Oskuse allikat ei saanud laadida. Kontrollige, kas link viitab avalikule GitHubi hoidlale, või proovige hiljem uuesti.",
       "ssoAlreadyReviewed": "See taotlus on juba kinnitatud või tagasi lükatud.",
       "ssoDomainAlreadyExists": "See domeen on juba lisatud.",

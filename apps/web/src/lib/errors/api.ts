@@ -615,6 +615,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillFromChatThreadNotFound",
   [SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn]:
     "errors.apiCodes.skillFromChatWithdrawn",
+  skill_review_needs_admins: "errors.apiCodes.skillReviewNeedsAdmins",
+  skill_review_keep_admins: "errors.apiCodes.skillReviewKeepAdmins",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",

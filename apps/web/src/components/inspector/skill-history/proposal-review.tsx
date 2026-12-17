@@ -14,6 +14,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { ProposalBodyEditor } from "./proposal-body-editor";
+import { ProposalChanges } from "./proposal-changes";
 import { ProposalActionBar } from "./proposal-panel";
 import {
   isOpenProposalStatus,
@@ -132,6 +133,9 @@ export const ProposalReview = ({
             actions.saveProposalSummary(proposalId, summary);
           }}
         />
+      )}
+      {proposal && (
+        <ProposalChanges fields={proposal.fields} files={proposal.files} />
       )}
       <ProposalBodyEditor
         editable={isAuthor && isOpen}

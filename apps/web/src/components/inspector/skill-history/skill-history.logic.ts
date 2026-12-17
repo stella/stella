@@ -66,7 +66,10 @@ export const isReviewableProposalStatus = (
   status: SkillProposalStatus,
 ): boolean => status === "proposed";
 
-type ProposalBarActionsInput = {
+type ProposalBarActionsInput = Pick<
+  SkillProposalDetail,
+  "reviewPolicy" | "baseSkillUpdatedAt" | "lawSignalId"
+> & {
   status: SkillProposalStatus;
   isAuthor: boolean;
   canManage: boolean;
@@ -91,13 +94,20 @@ export const proposalBarActions = ({
   isAuthor,
   canManage,
   isStale,
+  reviewPolicy,
+  baseSkillUpdatedAt,
+  lawSignalId,
 }: ProposalBarActionsInput): ProposalBarActions => {
   const reviewable = canManage && isReviewableProposalStatus(status);
   return {
     accept: reviewable && !isAuthor && !isStale,
     reject: reviewable,
     updateToCurrent:
-      isStale && isOpenProposalStatus(status) && (isAuthor || canManage),
+      isStale &&
+      isOpenProposalStatus(status) &&
+      lawSignalId === null &&
+      baseSkillUpdatedAt === null &&
+      (isAuthor || (reviewPolicy === "direct" && canManage)),
   };
 };
 
@@ -137,7 +147,17 @@ const isProposalReviewRefusal = (
 export const proposalReviewRefusalNotice = (
   code: string | undefined,
   lawSignalId: string | null = null,
+  baseSkillUpdatedAt: string | null = null,
 ): ProposalReviewRefusalNotice | null => {
+  if (
+    code === SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged &&
+    baseSkillUpdatedAt !== null
+  ) {
+    return {
+      title: "common.outOfDate",
+      description: "skillHistory.reviewResubmit",
+    };
+  }
   // A changed law proposal or elapsed publication date cannot be forced
   // through by accepting again. Only ordinary proposals have that option.
   if (

@@ -687,6 +687,22 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     db,
     migrationPath: AGENT_SKILL_ORIGINAL_CLEANUP_TRIGGERS_MIGRATION_PATH,
   });
+  const proposalTriggers = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261217220218_agent_skill_review_policy",
+      "migration.sql",
+    ),
+  );
+  for (const statement of proposalTriggers) {
+    if (
+      /^(CREATE TRIGGER|CREATE FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)/u.test(
+        executableSql(statement),
+      )
+    ) {
+      await db.execute(sql.raw(statement));
+    }
+  }
 };
 
 /** Install the dedicated principal membership trigger omitted by schema push. */

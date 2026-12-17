@@ -15,6 +15,7 @@ const { cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { ProposalChanges } = await import("./proposal-changes");
 const { ProposalActionBar } = await import("./proposal-panel");
 
 afterEach(cleanup);
@@ -27,6 +28,8 @@ const ordinary = {
   status: "proposed",
   summary: "Appeal deadline",
   baseIsCurrent: true,
+  baseSkillUpdatedAt: null,
+  reviewPolicy: "direct",
   canReview: true,
   canSchedule: false,
   publishAt: null,
@@ -150,4 +153,61 @@ test("an ordinary stale proposal offers a base update before acceptance", () => 
     showReview({ ...ordinary, status: "draft", baseIsCurrent: false })
       .decisions,
   ).toEqual(["Update to current version"]);
+});
+
+test("a stale package requires a new proposal even for its author", () => {
+  const pkg = {
+    ...ordinary,
+    baseIsCurrent: false,
+    baseSkillUpdatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const { decisions, ui } = showReview(pkg);
+  expect(ui.getByText(messages.skillHistory.reviewResubmit)).toBeDefined();
+  expect(decisions).toEqual(["Reject"]);
+  expect(showReview(pkg, true).decisions).not.toContain(
+    messages.skillHistory.updateToCurrent,
+  );
+});
+
+test("only the author can update the base of a protected revision proposal", () => {
+  const protectedProposal = {
+    ...ordinary,
+    baseIsCurrent: false,
+    reviewPolicy: "second_admin",
+  } satisfies Proposal;
+  expect(showReview(protectedProposal).decisions).toEqual(["Reject"]);
+  expect(showReview(protectedProposal, true).decisions).toContain(
+    messages.skillHistory.updateToCurrent,
+  );
+});
+
+test("a reviewer sees the proposed fields, moved and deleted paths, and actual file contents", () => {
+  const ui = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <ProposalChanges
+        fields={{
+          name: "Appeal guide",
+          command: null,
+          metadata: { court: "Praha" },
+        }}
+        files={{
+          moves: [{ oldPath: "rules.md", newPath: "deadlines.md" }],
+          deletePaths: ["expired.md"],
+          resources: [
+            {
+              path: "deadlines.md",
+              content: "Check service before counting days.",
+            },
+          ],
+        }}
+      />
+    </IntlProvider>,
+  );
+  expect(ui.getByText("Appeal guide")).toBeDefined();
+  expect(ui.getByText(messages.common.none)).toBeDefined();
+  expect(ui.container.textContent).toContain("Praha");
+  expect(ui.getByText("rules.md")).toBeDefined();
+  expect(ui.getAllByText("deadlines.md")).toHaveLength(2);
+  expect(ui.getByText("expired.md")).toBeDefined();
+  expect(ui.getByText("Check service before counting days.")).toBeDefined();
 });

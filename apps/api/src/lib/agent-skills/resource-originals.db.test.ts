@@ -13,6 +13,7 @@ import {
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillOriginalCleanupRequests,
+  agentSkillProposals,
   agentSkillResources,
   agentSkills,
 } from "@/api/db/schema";
@@ -36,6 +37,11 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+import {
+  decideFileProposal,
+  proposedSkillSaveId,
+  seedSkillForFileReview,
+} from "@/api/tests/helpers/skill-file-proposal";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -302,3 +308,65 @@ describe("skill file originals", () => {
     ).toBe(true);
   });
 });
+
+test.each(["accepted", "rejected", "deleted"] as const)(
+  "an uploaded original follows its file proposal when %s",
+  async (outcome) => {
+    const storage = fakeStorage();
+    const skillId = await seedSkillForFileReview(testDb, ids);
+    const upload = createUploadSkillResource(storage.writeObject);
+    const path = "assets/seal.png";
+    const result = await upload.handler(
+      createTestHandlerContext<Parameters<typeof upload.handler>[0]>({
+        scopedDb: NO_DB,
+        audit: auditRecorderDouble(),
+        memberRole: sessionMemberRole("member"),
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        safeDb: memberSafeDb(),
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          file: new File([PNG_BYTES], "seal.png", { type: "image/png" }),
+          path,
+        },
+        params: { skillId },
+      }),
+    );
+    const proposalId = proposedSkillSaveId(result);
+    const [proposal] = await testDb
+      .select({
+        key: agentSkillProposals.originalS3Key,
+        files: agentSkillProposals.files,
+      })
+      .from(agentSkillProposals)
+      .where(eq(agentSkillProposals.id, proposalId));
+    const key =
+      proposal?.key ?? panic("Expected the proposal to hold the original");
+    expect(JSON.stringify(proposal?.files)).not.toContain(key);
+    expect(storage.objects.get(key)).toEqual(PNG_BYTES);
+    expect((await originalsOf(skillId)).has(path)).toBe(false);
+    expect(await queuedKeys([key])).toEqual([]);
+    if (outcome === "deleted") {
+      await testDb.delete(agentSkills).where(eq(agentSkills.id, skillId));
+    } else {
+      const reviewed = await decideFileProposal(
+        testDb,
+        ids,
+        skillId,
+        proposalId,
+        outcome,
+      );
+      expect(reviewed).toMatchObject({ status: outcome });
+    }
+    if (outcome === "accepted") {
+      expect((await originalsOf(skillId)).get(path)).toMatchObject({
+        s3Key: key,
+        sha256: sha256Hex(PNG_BYTES),
+        sizeBytes: PNG_BYTES.byteLength,
+      });
+      expect(await queuedKeys([key])).toEqual([]);
+    } else {
+      expect(await queuedKeys([key])).toEqual([key]);
+    }
+  },
+);

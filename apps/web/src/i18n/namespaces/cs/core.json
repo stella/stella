@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "Tato konverzace běží na vašem počítači, proto se z ní dovednost v cloudu nevytváří.",
       "skillFromChatThreadNotFound": "Tuto konverzaci se nepodařilo najít.",
       "skillFromChatWithdrawn": "Obsah této konverzace byl stažen, proto z ní nelze vytvořit dovednost.",
+      "skillReviewKeepAdmins": "U každého dotčeného skillu ponechte alespoň dva správce nebo nejdřív přepněte schvalování na Přímo.",
+      "skillReviewNeedsAdmins": "Nejdřív ke skillu přidejte dalšího správce.",
       "skillSourceUnreachable": "Zdroj dovednosti se nepodařilo načíst. Zkontrolujte, že odkaz vede na veřejný repozitář GitHub, nebo to zkuste později.",
       "ssoAlreadyReviewed": "Tato žádost už byla schválena nebo zamítnuta.",
       "ssoDomainAlreadyExists": "Tato doména už je přidaná.",

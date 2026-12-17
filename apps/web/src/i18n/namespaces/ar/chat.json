@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "حدّث الاقتراح إلى النسخة الحالية وراجع التعديلات الأحدث قبل قبوله.",
     "reviewNotSubmitted": "استعاد المؤلف هذا الاقتراح لتعديله",
     "reviewNotSubmittedDescription": "يمكنك مراجعته بعد إرساله مرة أخرى.",
+    "reviewResubmit": "تغيّرت المهارة. افتحها من جديد وأرسل التغييرات كمقترح جديد.",
     "revisionLabel": "المراجعة {number} · {author} · {date}",
     "rulePlacement": "تُضاف القاعدة في نهاية التعليمات ويمكن للمراجعين نقلها.",
     "ruleToAppend": "الصياغة المقترحة",

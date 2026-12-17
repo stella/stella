@@ -221,6 +221,12 @@ const advisoryAcquisitions = () => {
         id: { organizationId },
         tx,
       }),
+    skillReviewPolicyCapacity: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "skillReviewPolicyCapacity",
+        id: { organizationId },
+        tx,
+      }),
     desktopRunnerCapacity: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "desktopRunnerCapacity",

@@ -2,9 +2,8 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { SKILL_PACKAGE_SKILL_NOT_FOUND_CODE } from "@stll/api-contract";
-
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import {
@@ -12,11 +11,12 @@ import {
   refreshSkillContentHash,
 } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { proposeSkillSave } from "@/api/lib/agent-skills/propose-save";
+import { RESOURCE_WRITE_GUIDANCE } from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
@@ -38,8 +38,7 @@ const config = {
   aggregateMutation: { type: "aggregate", aggregates: ["agentSkill"] },
   precondition: { type: "updatedAt", field: "expectedUpdatedAt" },
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
-    "Replace the content of one file of an agent skill, addressed by its " +
+    `${RESOURCE_WRITE_GUIDANCE}Replace the content of one file of an agent skill, addressed by its ` +
     "path. The path stays as it is; use skills.resources.rename " +
     "to change it. Bundled skills are read-only, team skills require Edit " +
     "or Admin access, and private ones their author.",
@@ -81,38 +80,23 @@ const updateSkillResource = createSafeRootHandler(
     const nextContent = body.content;
     const nextSizeBytes = Buffer.byteLength(nextContent, "utf-8");
 
-    const outcome = yield* Result.await(
-      safeDb(async (tx) => {
-        const acquisition = await withAggregateRowQuery({
-          aggregate: "agentSkill",
-          id: {
-            id: params.skillId,
-            organizationId: session.activeOrganizationId,
-          },
+    const saved = yield* Result.await(
+      abortableTx(safeDb, async (tx) => {
+        const lockedSkill = await lockSkillForResourceWrite(
           tx,
-          mode: "update",
-          select: (lockTx) => lockTx.select().from(agentSkills),
-        });
-        const existing = acquisition.rows.at(0);
-        if (!existing) {
-          return Result.err(
-            new HandlerError({
-              status: 404,
-              code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
-              message: "Skill not found",
-            }),
-          );
-        }
+          params.skillId,
+          session.activeOrganizationId,
+        );
         const conflict = enforceWritePrecondition({
           type: "updatedAt",
           field: "expectedUpdatedAt",
-          storedUpdatedAt: existing.updatedAt,
+          storedUpdatedAt: lockedSkill.updatedAt,
           expectedUpdatedAt: body.expectedUpdatedAt,
           resource: "Skill",
           recovery: "editor",
         });
         if (conflict) {
-          return Result.err(conflict);
+          abortTransaction(conflict);
         }
         const existingResourceRows = await tx
           .select({
@@ -130,12 +114,32 @@ const updateSkillResource = createSafeRootHandler(
           .limit(1);
         const existingResource = existingResourceRows.at(0);
         if (!existingResource) {
-          return Result.err(
+          abortTransaction(
             new HandlerError({ status: 404, message: "Resource not found" }),
           );
         }
 
-        const lockedSkill = await lockSkillForResourceWrite(tx, params.skillId);
+        if (lockedSkill.reviewPolicy === "second_admin") {
+          const proposalId = await proposeSkillSave(tx, {
+            baseSkillUpdatedAt: lockedSkill.updatedAt,
+            organizationId: session.activeOrganizationId,
+            skillId: params.skillId,
+            userId: user.id,
+            recordAuditEvent,
+            files: {
+              resources: [
+                { path: existingResource.path, content: nextContent },
+              ],
+              moves: [],
+              deletePaths: [],
+            },
+          });
+          return {
+            updatedAt: lockedSkill.updatedAt,
+            existingResource,
+            proposalId,
+          };
+        }
         await tx
           .update(agentSkillResources)
           .set({ content: nextContent, sizeBytes: nextSizeBytes })
@@ -164,14 +168,18 @@ const updateSkillResource = createSafeRootHandler(
           },
           metadata: { slug: skill.slug, path: existingResource.path },
         });
-        return Result.ok({ updatedAt, existingResource });
+        return {
+          updatedAt,
+          existingResource,
+          proposalId: undefined,
+        };
       }),
     );
 
-    const saved = yield* outcome;
     const { updatedAt, existingResource } = saved;
     return Result.ok({
       updatedAt,
+      proposalId: saved.proposalId,
       id: existingResource.id,
       skillId: params.skillId,
       path: existingResource.path,

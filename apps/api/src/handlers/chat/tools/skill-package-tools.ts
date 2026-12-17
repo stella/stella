@@ -120,7 +120,7 @@ const VALIDATE_DESCRIPTION =
 const SAVE_DESCRIPTION =
   "Save a skill package (SKILL.md plus text files such as references/*.md) " +
   "to the user's skills. No skillId creates one from skillMd and " +
-  "resources; skillId changes that skill. Send a large package over " +
+  "resources; skillId changes that skill. A proposed result awaits approval by another skill admin. Send a large package over " +
   "several calls with the returned skillId. Checked first: on any problem " +
   "but missingReferences nothing is written. A new skill is saved disabled " +
   `for the user to enable in Knowledge. ${LIMITS_SENTENCE}`;
@@ -460,6 +460,20 @@ export const createSkillPackageTools = ({
         );
         if (outcome.type === "rejected") {
           return rejected(outcome.check, warnings);
+        }
+        if (outcome.type === "proposed") {
+          if (editSnapshot?.id === target.skillId) {
+            editSnapshot.updatedAt = outcome.updatedAt.toISOString();
+          }
+          return {
+            status: "proposed" as const,
+            skillId: outcome.skillId,
+            proposalId: outcome.proposalId,
+            url: skillUrl(outcome.skillId),
+            warnings,
+            missingReferences: outcome.check.missingReferences,
+            next: "A different skill admin must approve this proposal. Wait for approval before making further changes.",
+          };
         }
         if (editSnapshot?.id === target.skillId) {
           editSnapshot.updatedAt = outcome.updatedAt.toISOString();

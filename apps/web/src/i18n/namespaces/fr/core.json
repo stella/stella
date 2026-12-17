@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "Cette conversation s'exécute sur votre ordinateur : aucune compétence n'en est créée dans le cloud.",
       "skillFromChatThreadNotFound": "Cette conversation est introuvable.",
       "skillFromChatWithdrawn": "Le contenu de cette conversation a été retiré : impossible d'en créer une compétence.",
+      "skillReviewKeepAdmins": "Conservez au moins deux administrateurs par compétence concernée ou passez d’abord à l’approbation directe.",
+      "skillReviewNeedsAdmins": "Ajoutez d’abord un autre administrateur à cette compétence.",
       "skillSourceUnreachable": "La source de la compétence n’a pas pu être chargée. Vérifiez que le lien mène à un dépôt GitHub public, ou réessayez plus tard.",
       "ssoAlreadyReviewed": "Cette demande a déjà été approuvée ou refusée.",
       "ssoDomainAlreadyExists": "Ce domaine est déjà ajouté.",

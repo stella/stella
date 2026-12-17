@@ -7,6 +7,7 @@ import {
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
 } from "@stll/api-contract";
 
+import { abortableTx } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-write-access";
@@ -67,18 +68,16 @@ const updateSkillProposalBase = createSafeRootHandler(
     session,
     user,
   }) {
-    const skill = yield* Result.await(
-      authorizeProposalWrite({
-        safeDb,
-        params,
-        organizationId: session.activeOrganizationId,
-        memberRole,
-        userId: user.id,
-        notFoundCode: SKILL_PROPOSAL_NOT_FOUND_CODE,
-      }),
-    );
     const outcome = yield* Result.await(
-      safeDb(async (tx) => {
+      abortableTx(safeDb, async (tx) => {
+        const skill = await authorizeProposalWrite({
+          tx,
+          params,
+          organizationId: session.activeOrganizationId,
+          memberRole,
+          userId: user.id,
+          notFoundCode: SKILL_PROPOSAL_NOT_FOUND_CODE,
+        });
         const acquisition = await withAggregateRowQuery({
           aggregate: "agentSkillProposal",
           id: {
@@ -119,11 +118,12 @@ const updateSkillProposalBase = createSafeRootHandler(
 
         if (
           proposal.authorId !== user.id &&
-          !mayEditSkill({
-            skill,
-            memberRole,
-            userId: user.id,
-          })
+          (skill.reviewPolicy === "second_admin" ||
+            !mayEditSkill({
+              skill,
+              memberRole,
+              userId: user.id,
+            }))
         ) {
           return Result.err(
             new HandlerError({ status: 403, message: "Forbidden" }),
@@ -135,6 +135,15 @@ const updateSkillProposalBase = createSafeRootHandler(
         });
         if (!currentRevision) {
           return panic("agent skill has no revision");
+        }
+        if (proposal.baseSkillUpdatedAt !== null) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+              message: "Reopen the skill and submit the changes again.",
+            }),
+          );
         }
         if (currentRevision.id === proposal.baseRevisionId) {
           return Result.ok({

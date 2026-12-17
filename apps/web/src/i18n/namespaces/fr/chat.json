@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Mettez la proposition à jour vers la version actuelle et vérifiez les modifications récentes avant de l'accepter.",
     "reviewNotSubmitted": "L’auteur a repris cette proposition pour la modifier",
     "reviewNotSubmittedDescription": "Vous pourrez l’examiner une fois qu’elle aura été soumise à nouveau.",
+    "reviewResubmit": "La compétence a changé. Rouvrez-la et soumettez les modifications dans une nouvelle proposition.",
     "revisionLabel": "Révision {number} · {author} · {date}",
     "rulePlacement": "La règle est ajoutée à la fin des instructions. Les personnes chargées de la révision peuvent la déplacer.",
     "ruleToAppend": "Formulation proposée",

@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Aktualisieren Sie den Vorschlag auf die aktuelle Fassung und prüfen Sie die neueren Änderungen, bevor Sie ihn annehmen.",
     "reviewNotSubmitted": "Der Autor hat diesen Änderungsvorschlag zur Bearbeitung zurückgenommen",
     "reviewNotSubmittedDescription": "Sie können ihn prüfen, sobald er erneut eingereicht wird.",
+    "reviewResubmit": "Der Skill wurde geändert. Öffnen Sie ihn erneut und reichen Sie die Änderungen als neuen Vorschlag ein.",
     "revisionLabel": "Fassung {number} · {author} · {date}",
     "rulePlacement": "Die Regel wird am Ende der Anweisungen eingefügt und kann bei der Prüfung verschoben werden.",
     "ruleToAppend": "Vorgeschlagener Wortlaut",

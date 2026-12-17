@@ -15,11 +15,18 @@ import {
   type SkillTier,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import deleteGroup from "@/api/handlers/organization-settings/groups/delete";
+import removeGroupMember from "@/api/handlers/organization-settings/groups/members/remove";
 import { canReadActiveSkillBody } from "@/api/lib/agent-skills/access";
 import {
   mayEditSkillQuery,
   visibleSkillTier,
 } from "@/api/lib/agent-skills/skill-tier";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  type AuditEvent,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
@@ -45,6 +52,7 @@ import {
   type TestDatabase,
 } from "@/api/tests/security/test-utils";
 
+import getSkill from "../get";
 import reviewProposal from "../proposals/review";
 import listAccess from "./list";
 import removeAccess from "./remove";
@@ -68,10 +76,6 @@ let skillId: SkillId;
 beforeAll(async () => {
   db = await getTestDb();
   await setupRlsTestData(db, ids);
-  await db
-    .update(member)
-    .set({ role: "admin" })
-    .where(eq(member.id, ids.memberA2org));
   await db.insert(organizationGroups).values({
     id: groupId,
     organizationId,
@@ -96,6 +100,10 @@ const teamSkill = async () =>
   });
 
 beforeEach(async () => {
+  await db
+    .update(member)
+    .set({ role: "admin" })
+    .where(eq(member.id, ids.memberA2org));
   await db
     .update(member)
     .set({ role: "member" })
@@ -167,6 +175,33 @@ const list = async (
 
 const reviewerDb = () =>
   createScopedDb(db, [], organizationId, reviewer.userId);
+
+const changePolicy = async (
+  actor: Actor,
+  reviewPolicy: (typeof agentSkills.$inferSelect)["reviewPolicy"],
+  { id = skillId, events = [] }: { id?: SkillId; events?: AuditEvent[] } = {},
+) =>
+  handlerFailure(
+    await setAccess.handler(
+      createTestHandlerContext<Parameters<typeof setAccess.handler>[0]>({
+        ...context(actor),
+        body: v.parse(setAccess.config.body, { skillId: id, reviewPolicy }),
+        audit: auditRecorderDouble((recorded) => {
+          events.push(...recorded);
+        }),
+      }),
+    ),
+  );
+
+const onlyImplicitOwner = async () => {
+  await db
+    .update(member)
+    .set({ role: "member" })
+    .where(eq(member.id, ids.memberA2org));
+};
+
+const needsAdmins = { code: 409, refusal: "skill_review_needs_admins" };
+const keepAdmins = { code: 409, refusal: "skill_review_keep_admins" };
 
 test("grant names come from the scoped group, member and skill even outside the picker page", async () => {
   expect(
@@ -543,6 +578,7 @@ test("an edit-only credential cannot spend the owner's implicit administration",
       },
     }),
   };
+  expect((await changePolicy(restricted, "second_admin"))?.code).toBe(403);
   expect(await list(restricted, { skillId })).toMatchObject({
     canAdmin: false,
   });
@@ -558,3 +594,236 @@ test("an edit-only credential cannot spend the owner's implicit administration",
     grants: [{ ...organization, skillId, tier: "view" }],
   });
 });
+
+test("policy and grant updates are separate commands for a single skill", () => {
+  for (const body of [
+    { skillId, reviewPolicy: "automatic" },
+    { skillId: null, reviewPolicy: "second_admin" },
+    { skillId, reviewPolicy: "direct", ...committee, tier: "admin" },
+  ]) {
+    expect(v.is(setAccess.config.body, body)).toBe(false);
+  }
+});
+
+test("implicit admins can opt into and out of a second decision with both changes audited", async () => {
+  const events: AuditEvent[] = [];
+  const read = async () =>
+    await getSkill.handler(
+      createTestHandlerContext<Parameters<typeof getSkill.handler>[0]>({
+        ...context(reviewer),
+        params: { skillId },
+      }),
+    );
+  expect(await read()).toMatchObject({ reviewPolicy: "direct" });
+  expect(await list(admin, { skillId })).toMatchObject({
+    reviewPolicy: "direct",
+  });
+  expect(await changePolicy(owner, "second_admin", { events })).toBeNull();
+  expect(await read()).toMatchObject({ reviewPolicy: "second_admin" });
+  expect(await list(admin, { skillId })).toMatchObject({
+    reviewPolicy: "second_admin",
+  });
+  expect(await changePolicy(admin, "direct", { events })).toBeNull();
+  expect(await read()).toMatchObject({ reviewPolicy: "direct" });
+  const audit = {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+    resourceId: skillId,
+  };
+  expect(events).toMatchObject([
+    {
+      ...audit,
+      changes: { reviewPolicy: { old: "direct", new: "second_admin" } },
+    },
+    {
+      ...audit,
+      changes: { reviewPolicy: { old: "second_admin", new: "direct" } },
+    },
+  ]);
+});
+
+test("policy writes require administration of that team skill in the active organization", async () => {
+  const events: AuditEvent[] = [];
+  const target = { ...person, skillId };
+  expect(handlerFailure(await set(owner, target, "edit"))).toBeNull();
+  expect((await changePolicy(reviewer, "second_admin", { events }))?.code).toBe(
+    403,
+  );
+  const other = await insertTestSkill(db, {
+    organizationId: ids.orgB,
+    userId: ids.userB1,
+    scope: "team",
+  });
+  const personal = await insertTestSkill(db, {
+    organizationId,
+    userId: owner.userId,
+  });
+  const bound = await teamSkill();
+  await db
+    .update(agentSkills)
+    .set({ boundWorkspaceId: ids.wsA1 })
+    .where(eq(agentSkills.id, bound));
+  for (const id of [other, personal, bound]) {
+    expect(
+      (await changePolicy(owner, "second_admin", { id, events }))?.code,
+    ).toBe(404);
+  }
+  expect(events).toEqual([]);
+  expect(await list(owner, { skillId })).toMatchObject({
+    reviewPolicy: "direct",
+  });
+  expect(handlerFailure(await set(owner, target, "admin"))).toBeNull();
+  expect(await changePolicy(reviewer, "second_admin")).toBeNull();
+});
+
+test.each(["member", "intern", "external"] as const)(
+  "a %s with overlapping grants counts only when eligible to administer",
+  async (role) => {
+    await onlyImplicitOwner();
+    await db.update(member).set({ role }).where(eq(member.id, ids.memberA1org));
+    const events: AuditEvent[] = [];
+    // The owner appears implicitly and through a grant, but is one person.
+    expect(
+      handlerFailure(
+        await set(
+          owner,
+          { ...person, granteeUserId: owner.userId, skillId },
+          "admin",
+        ),
+      ),
+    ).toBeNull();
+    expect(await changePolicy(owner, "second_admin", { events })).toMatchObject(
+      needsAdmins,
+    );
+    expect(events).toEqual([]);
+    expect(
+      handlerFailure(
+        await set(owner, { ...committee, skillId: null }, "admin"),
+      ),
+    ).toBeNull();
+    expect(
+      handlerFailure(await set(owner, { ...person, skillId }, "admin")),
+    ).toBeNull();
+    const result = await changePolicy(owner, "second_admin", { events });
+    if (role === "member") {
+      expect(result).toBeNull();
+    } else {
+      expect(result).toMatchObject(needsAdmins);
+      expect(events).toEqual([]);
+      expect(await list(owner, { skillId })).toMatchObject({
+        reviewPolicy: "direct",
+      });
+    }
+  },
+);
+
+test.each(["skill", "all"] as const)(
+  "a %s grant cannot be removed or downgraded while any protected skill needs its admin",
+  async (scope) => {
+    await onlyImplicitOwner();
+    const target = { ...person, skillId: scope === "skill" ? skillId : null };
+    expect(handlerFailure(await set(owner, target, "admin"))).toBeNull();
+    expect(await changePolicy(owner, "second_admin")).toBeNull();
+    if (scope === "all") {
+      const covered = await teamSkill();
+      expect(
+        handlerFailure(
+          await set(owner, { ...person, skillId: covered }, "admin"),
+        ),
+      ).toBeNull();
+      expect(
+        await changePolicy(owner, "second_admin", { id: covered }),
+      ).toBeNull();
+    }
+    expect(handlerFailure(await remove(owner, target))).toMatchObject(
+      keepAdmins,
+    );
+    expect(handlerFailure(await set(owner, target, "edit"))).toMatchObject(
+      keepAdmins,
+    );
+    expect(await list(reviewer, { skillId })).toMatchObject({ canAdmin: true });
+    // Another path to the same user's admin tier still supplies the second person.
+    expect(
+      handlerFailure(await set(owner, { ...committee, skillId }, "admin")),
+    ).toBeNull();
+    expect(handlerFailure(await remove(owner, target))).toBeNull();
+    expect(await changePolicy(owner, "direct")).toBeNull();
+    expect(
+      handlerFailure(await set(owner, { ...committee, skillId }, "view")),
+    ).toBeNull();
+  },
+);
+
+test.each(["group", "membership"] as const)(
+  "deleting a %s cannot strand a skill with one admin",
+  async (operation) => {
+    await onlyImplicitOwner();
+    const id = createSafeId<"organizationGroup">();
+    await db.insert(organizationGroups).values({
+      id,
+      organizationId,
+      name: id,
+      nameKey: id,
+    });
+    await db.insert(organizationGroupMembers).values({
+      organizationId,
+      groupId: id,
+      userId: reviewer.userId,
+    });
+    const target = { ...committee, granteeGroupId: id, skillId: null };
+    expect(handlerFailure(await set(owner, target, "admin"))).toBeNull();
+    expect(await changePolicy(owner, "second_admin")).toBeNull();
+    const drop = async () =>
+      operation === "group"
+        ? await deleteGroup.handler(
+            createTestHandlerContext<Parameters<typeof deleteGroup.handler>[0]>(
+              {
+                ...context(owner),
+                params: { groupId: id },
+              },
+            ),
+          )
+        : await removeGroupMember.handler(
+            createTestHandlerContext<
+              Parameters<typeof removeGroupMember.handler>[0]
+            >({
+              ...context(owner),
+              params: { groupId: id, userId: reviewer.userId },
+            }),
+          );
+    expect(handlerFailure(await drop())).toMatchObject(keepAdmins);
+    expect(await list(reviewer, { skillId })).toMatchObject({ canAdmin: true });
+    expect(
+      handlerFailure(await set(owner, { ...person, skillId }, "admin")),
+    ).toBeNull();
+    expect(handlerFailure(await drop())).toBeNull();
+    expect(await list(reviewer, { skillId })).toMatchObject({ canAdmin: true });
+  },
+);
+
+// Exhaust the pair of tiers. The second eligible person can reach the same
+// skill directly, through a committee covering every team skill, or both.
+test.each(
+  SKILL_TIERS.flatMap((direct) =>
+    SKILL_TIERS.map((inherited) => ({ direct, inherited })),
+  ),
+)(
+  "a second decider requires effective admin, direct $direct and inherited $inherited",
+  async ({ direct, inherited }) => {
+    await onlyImplicitOwner();
+    expect(
+      handlerFailure(await set(owner, { ...person, skillId }, direct)),
+    ).toBeNull();
+    expect(
+      handlerFailure(
+        await set(owner, { ...committee, skillId: null }, inherited),
+      ),
+    ).toBeNull();
+    const result = await changePolicy(owner, "second_admin");
+    if (direct === "admin" || inherited === "admin") {
+      expect(result).toBeNull();
+    } else {
+      expect(result).toMatchObject(needsAdmins);
+    }
+  },
+);

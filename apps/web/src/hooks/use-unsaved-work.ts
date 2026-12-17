@@ -23,6 +23,7 @@ type UnsavedWorkSurface =
   | "file-upload"
   | "pdf-page-organizer"
   | "playbook-editor"
+  | "skill-editor"
   | "template-studio";
 
 // Open registrations per surface: a surface can be dirty in more than one
@@ -38,6 +39,7 @@ const useUnsavedWorkStore = create<
   "file-upload": 0,
   "pdf-page-organizer": 0,
   "playbook-editor": 0,
+  "skill-editor": 0,
   "template-studio": 0,
 }));
 

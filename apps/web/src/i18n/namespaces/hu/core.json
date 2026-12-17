@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "Ez a beszélgetés az Ön számítógépén fut, ezért a felhőben nem készül belőle készség.",
       "skillFromChatThreadNotFound": "Ez a beszélgetés nem található.",
       "skillFromChatWithdrawn": "A beszélgetés tartalmát visszavonták, ezért abból nem hozható létre készség.",
+      "skillReviewKeepAdmins": "Minden érintett készséghez tartson meg legalább két rendszergazdát, vagy előbb váltson közvetlen jóváhagyásra.",
+      "skillReviewNeedsAdmins": "Először adjon hozzá még egy rendszergazdát ehhez a készséghez.",
       "skillSourceUnreachable": "A készség forrását nem sikerült betölteni. Ellenőrizze, hogy a hivatkozás nyilvános GitHub-tárolóra mutat-e, vagy próbálja újra később.",
       "ssoAlreadyReviewed": "Ezt a kérést már jóváhagyták vagy elutasították.",
       "ssoDomainAlreadyExists": "Ez a domain már hozzá van adva.",

@@ -55,6 +55,8 @@ import entry53 from "./searchProjectionRepair";
 import entry54 from "./sharepointConsent";
 import entry55 from "./signal";
 import entry56 from "./signingSession";
+import entry57 from "./skillReviewPolicy";
+import entry58 from "./skillReviewPolicyCapacity";
 
 export default {
   "accountDeletionRequest": entry0,
@@ -114,4 +116,6 @@ export default {
   "sharepointConsent": entry54,
   "signal": entry55,
   "signingSession": entry56,
+  "skillReviewPolicy": entry57,
+  "skillReviewPolicyCapacity": entry58,
 } as const;

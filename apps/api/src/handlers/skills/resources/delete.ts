@@ -11,7 +11,11 @@ import {
   refreshSkillContentHash,
 } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
+import { proposeSkillSave } from "@/api/lib/agent-skills/propose-save";
+import {
+  RESOURCE_WRITE_GUIDANCE,
+  skillConflict,
+} from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -33,8 +37,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
-    "Delete one resource file from an agent skill, addressed by its path; the " +
+    `${RESOURCE_WRITE_GUIDANCE}Delete one resource file from an agent skill, addressed by its path; the ` +
     "skill and its other resources are untouched. Bundled skills are read-only " +
     "and are refused.",
   permissions: { agentSkill: ["update"] },
@@ -100,7 +103,7 @@ const deleteSkillResource = createSafeRootHandler(
       );
     }
 
-    const updatedAt = yield* Result.await(
+    const saved = yield* Result.await(
       abortableTx(
         safeDb,
         async (tx) =>
@@ -108,6 +111,7 @@ const deleteSkillResource = createSafeRootHandler(
             const lockedSkill = await lockSkillForResourceWrite(
               innerTx,
               params.skillId,
+              session.activeOrganizationId,
             );
             const conflict = skillConflict(
               lockedSkill.updatedAt,
@@ -117,6 +121,21 @@ const deleteSkillResource = createSafeRootHandler(
               abortTransaction(conflict);
             }
 
+            if (lockedSkill.reviewPolicy === "second_admin") {
+              const proposalId = await proposeSkillSave(innerTx, {
+                baseSkillUpdatedAt: lockedSkill.updatedAt,
+                organizationId: session.activeOrganizationId,
+                skillId: params.skillId,
+                userId: user.id,
+                recordAuditEvent,
+                files: {
+                  resources: [],
+                  moves: [],
+                  deletePaths: [existing.path],
+                },
+              });
+              return { updatedAt: lockedSkill.updatedAt, proposalId };
+            }
             await innerTx
               .delete(agentSkillResources)
               .where(eq(agentSkillResources.id, existing.id));
@@ -141,12 +160,12 @@ const deleteSkillResource = createSafeRootHandler(
               },
               metadata: { slug: skill.slug, path: existing.path },
             });
-            return nextBase;
+            return { updatedAt: nextBase, proposalId: undefined };
           }),
       ),
     );
 
-    return Result.ok({ updatedAt, ok: true });
+    return Result.ok({ ...saved, ok: true });
   },
 );
 

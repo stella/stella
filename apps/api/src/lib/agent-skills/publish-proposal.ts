@@ -19,6 +19,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { SKILL_PROPOSAL_TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 
+import { applyProposedSkillFiles } from "./proposed-files";
+
 type PublishOptions = {
   organizationId: SafeId<"organization">;
   skillId: SafeId<"agentSkill">;
@@ -26,7 +28,7 @@ type PublishOptions = {
   previousBody: string;
   proposal: Pick<
     typeof agentSkillProposals.$inferSelect,
-    "id" | "body" | "status"
+    "id" | "body" | "status" | "fields" | "files" | "originalS3Key"
   >;
   decidedAt: Date;
   prepared: Awaited<ReturnType<typeof prepareSkillCitations>>;
@@ -52,13 +54,23 @@ export const publishSkillProposal = async (
   // linked back as the result.
   await tx.execute(sql`SET LOCAL app.agent_skill_revision_mode = 'isolated'`);
 
+  if (proposal.files) {
+    await applyProposedSkillFiles(tx, {
+      organizationId,
+      skillId,
+      files: proposal.files,
+      recordAuditEvent,
+      originalS3Key: proposal.originalS3Key,
+    });
+  }
+  const patch = { ...proposal.fields, body: proposal.body };
   await tx
     .update(agentSkills)
     .set({
-      body: proposal.body,
+      ...patch,
       contentHash: await skillContentHashAfter(tx, {
         skillId,
-        patch: { body: proposal.body },
+        patch,
       }),
       updatedBy: reviewerId,
     })
@@ -121,6 +133,16 @@ export const publishSkillProposal = async (
     },
     metadata: {
       proposalId: proposal.id,
+      ...(proposal.fields
+        ? { changedFields: Object.keys(proposal.fields) }
+        : {}),
+      ...(proposal.files
+        ? {
+            filesWritten: proposal.files.resources.length,
+            filesMoved: proposal.files.moves.length,
+            filesDeleted: proposal.files.deletePaths.length,
+          }
+        : {}),
       resultRevisionId: resultRevision.id,
     },
   });

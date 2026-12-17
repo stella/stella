@@ -15,6 +15,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-review-policy",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-billing-activity-hour-cap-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -509,6 +514,19 @@
         "tableName": "account",
         "isUnique": true,
         "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-proposal-original",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_proposals_original_idx",
+        "tableName": "agent_skill_proposals",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_proposals USING btree (original_s3_key) WHERE (original_s3_key IS NOT NULL)"
       }
     ]
   },

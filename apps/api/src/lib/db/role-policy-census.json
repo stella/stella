@@ -1111,6 +1111,16 @@
   },
   {
     "schema": "public",
+    "table": "buffer_object_cleanup_intents",
+    "policy": "skill_proposal_original_reserved",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "RESTRICTIVE",
+    "using": null,
+    "withCheck": "(NOT (EXISTS ( SELECT 1\n   FROM agent_skill_proposals p\n  WHERE (p.original_s3_key = buffer_object_cleanup_intents.object_key))))"
+  },
+  {
+    "schema": "public",
     "table": "business_registry_credentials",
     "policy": "organization_delete",
     "command": "DELETE",

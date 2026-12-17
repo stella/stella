@@ -32,7 +32,9 @@ type AuthoringProposalStatus = Extract<
 >;
 
 type SkillHistoryActionsOptions = {
-  proposal?: { id: string; updatedAt: string } | undefined;
+  proposal?:
+    | { id: string; updatedAt: string; baseSkillUpdatedAt?: string | null }
+    | undefined;
   organizationId: string;
   skillId: string;
   userId: string;
@@ -320,7 +322,11 @@ const proposalDecisionWrites = ({
     lawSignalId: string | null = null,
   ): boolean => {
     const notice = error
-      ? proposalReviewRefusalNotice(toAPIError(error).code, lawSignalId)
+      ? proposalReviewRefusalNotice(
+          toAPIError(error).code,
+          lawSignalId,
+          options.proposal?.baseSkillUpdatedAt,
+        )
       : null;
     if (error && notice === null) {
       report(error);

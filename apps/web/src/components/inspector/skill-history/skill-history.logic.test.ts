@@ -46,6 +46,9 @@ describe("proposal review decisions", () => {
               isAuthor,
               canManage,
               isStale,
+              reviewPolicy: "direct",
+              baseSkillUpdatedAt: null,
+              lawSignalId: null,
             });
             expect(actions.accept).toBe(
               status === "proposed" && canManage && !isAuthor && !isStale,
@@ -67,6 +70,19 @@ describe("proposal review decisions", () => {
   test("a draft is open but cannot be decided yet", () => {
     expect(isOpenProposalStatus("draft")).toBe(true);
     expect(isReviewableProposalStatus("draft")).toBe(false);
+  });
+
+  test("a changed package must be submitted again", () => {
+    expect(
+      proposalReviewRefusalNotice(
+        SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+        null,
+        "2026-01-01T00:00:00.000Z",
+      ),
+    ).toEqual({
+      title: "common.outOfDate",
+      description: "skillHistory.reviewResubmit",
+    });
   });
 
   test("a review that lost a race names what changed", () => {

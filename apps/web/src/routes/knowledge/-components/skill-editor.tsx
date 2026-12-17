@@ -90,6 +90,8 @@ import {
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -203,6 +205,202 @@ const useSkillDraft = (
   return { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure };
 };
 
+const normalizedCommand = (command: string) =>
+  command.trim().toLowerCase().replaceAll(/\s/gu, "") || null;
+
+const SkillDraftGuard = () => {
+  const blocker = useUnsavedWork({
+    surface: "skill-editor",
+    isDirty: true,
+    guard: "confirm-navigation",
+  });
+  return <UnsavedWorkDialog blocker={blocker} />;
+};
+
+const COMMAND_PATTERN_LOCAL = /^[a-z0-9][a-z0-9_-]{0,48}$/u;
+
+type SkillDetail = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof skillDetailOptions>["queryFn"]>>
+>;
+
+const skillForProposal = (
+  access: SkillEditAccess,
+  skill: SkillDetail | undefined,
+) =>
+  access === "content" && skill?.reviewPolicy === "second_admin"
+    ? skill
+    : undefined;
+
+const SkillProposalSave = ({
+  skill,
+  command,
+  name,
+  description,
+  unsaved,
+  saving,
+  onInvalidCommand,
+  onSubmit,
+}: {
+  skill: SkillDetail;
+  command: string;
+  name: string;
+  description: string;
+  unsaved: string | undefined;
+  saving: boolean;
+  onInvalidCommand: () => void;
+  onSubmit: (
+    patch: NonEmptyPatch<
+      Pick<SkillDetail, "name" | "description" | "command" | "body">
+    >,
+  ) => void;
+}) => {
+  const t = useTranslations();
+  const tSkills = useTranslations("knowledge.agentSkills");
+  const nextCommand = normalizedCommand(command);
+  const changedCommand =
+    command !== skillMetadataDraft(skill).command &&
+    nextCommand !== skill.command;
+  const changedTitle = name.trim() !== skill.name && name.trim().length > 0;
+  const changedDescription =
+    description.trim() !== skill.description && description.trim().length > 0;
+  const changedBody = unsaved !== undefined && unsaved !== skill.body;
+  const hasProposalDraft =
+    changedTitle || changedDescription || changedBody || changedCommand;
+  const submitDraft = () => {
+    if (
+      changedCommand &&
+      nextCommand !== null &&
+      !COMMAND_PATTERN_LOCAL.test(nextCommand)
+    ) {
+      onInvalidCommand();
+      return;
+    }
+    const fields = {
+      ...(changedCommand && { command: nextCommand }),
+      ...(changedTitle && { name: name.trim() }),
+      ...(changedDescription && { description: description.trim() }),
+    };
+    if (unsaved !== undefined && changedBody) {
+      onSubmit({ ...fields, body: unsaved });
+    } else if (changedTitle) {
+      onSubmit({ ...fields, name: name.trim() });
+    } else if (changedDescription) {
+      onSubmit({ ...fields, description: description.trim() });
+    } else if (changedCommand) {
+      onSubmit({ command: nextCommand });
+    }
+  };
+
+  return (
+    <>
+      {hasProposalDraft && <SkillDraftGuard />}
+      <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2 px-6 pt-3">
+        <p className="text-muted-foreground min-w-0 flex-1 text-sm">
+          {tSkills("reviewNotice")}
+        </p>
+        <Button
+          size="sm"
+          disabled={!hasProposalDraft || saving}
+          disabledReason={
+            saving ? t("common.saving") : t("common.noChangesToSave")
+          }
+          onClick={submitDraft}
+        >
+          {tSkills("reviewSave")}
+        </Button>
+      </div>
+    </>
+  );
+};
+
+const SkillEditorActions = ({
+  skill,
+  canManage,
+  resolvedTab,
+  setActiveTab,
+  enabled,
+  toggleEnabled,
+  saving,
+}: {
+  skill: SkillDetail | undefined;
+  canManage: boolean;
+  resolvedTab: SkillEditorTab;
+  setActiveTab: (tab: SkillEditorTab) => void;
+  enabled: boolean;
+  toggleEnabled: () => void;
+  saving: boolean;
+}) => {
+  const t = useTranslations();
+  const tSkills = useTranslations("knowledge.agentSkills");
+  const openChat = useInspectorTabsStore((s) => s.openChat);
+  const tabLabels = {
+    configure: t("organization.aiConfig.configure"),
+    monitor: tSkills("tabMonitor"),
+    settings: tSkills("howItRuns"),
+  } satisfies Record<SkillEditorTab, string>;
+  return (
+    <div className="flex shrink-0 items-center gap-2 pt-0.5">
+      {skill && (
+        <Select
+          onValueChange={(value) => {
+            if (isSkillEditorTab(value)) {
+              setActiveTab(value);
+            }
+          }}
+          value={resolvedTab}
+        >
+          <SelectTrigger
+            aria-label={t("organization.aiConfig.configure")}
+            className="h-8 w-fit min-w-28 sm:h-7"
+          >
+            <SelectValue>{tabLabels[resolvedTab]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            <SelectItem value="configure">
+              {t("organization.aiConfig.configure")}
+            </SelectItem>
+            {canManage && (
+              <SelectItem value="monitor">{tSkills("tabMonitor")}</SelectItem>
+            )}
+            <SelectItem value="settings">{tSkills("howItRuns")}</SelectItem>
+          </SelectPopup>
+        </Select>
+      )}
+      {skill && (
+        <Button
+          onClick={() =>
+            openChat({
+              activeSkill: skillEditorChatSkill({
+                name: skill.name,
+                skillId: skill.id,
+                slug: skill.slug,
+              }),
+              label: skill.name,
+              focus: INSPECTOR_FOCUS_INTENT.claim,
+            })
+          }
+          size="sm"
+          variant="outline"
+        >
+          <PlayIcon className="size-3.5" />
+          {t("common.preview")}
+        </Button>
+      )}
+      {canManage && !enabled && resolvedTab !== "settings" && (
+        <Button
+          disabled={saving}
+          disabledReason={t("common.saving")}
+          onClick={toggleEnabled}
+          size="sm"
+        >
+          <PowerIcon className="size-3.5" />
+          {tSkills("enableSkill")}
+        </Button>
+      )}
+    </div>
+  );
+};
+
 export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
@@ -212,7 +410,6 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const openSkillResourceTab = useInspectorTabsStore(
     (s) => s.openSkillResourceTab,
   );
-  const openChat = useInspectorTabsStore((s) => s.openChat);
 
   const detail = useQuery(
     skillDetailOptions(activeOrganizationId, userId, skillId),
@@ -244,11 +441,6 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const [activeTab, setActiveTab] = useState<SkillEditorTab>("configure");
   const canViewMonitor = access !== "none";
   const resolvedTab = resolveSkillEditorTab(activeTab, canViewMonitor);
-  const tabLabels: Record<SkillEditorTab, string> = {
-    configure: t("organization.aiConfig.configure"),
-    monitor: tSkills("tabMonitor"),
-    settings: tSkills("howItRuns"),
-  };
   const [name, setName] = useState(detail.data?.name ?? "");
   const [description, setDescription] = useState(
     detail.data?.description ?? "",
@@ -380,6 +572,25 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const skillName = detail.data?.slug ?? "";
   const { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure } =
     useSkillDraft(skillId, detail.data);
+  const protectedSkill = skillForProposal(access, detail.data);
+  const [submitted, setSubmitted] = useState(0);
+  const proposed = (proposalId: string | undefined) => {
+    if (!proposalId) {
+      return false;
+    }
+    detached(
+      queryClient.invalidateQueries({
+        queryKey: knowledgeKeys.skills.proposals(
+          activeOrganizationId,
+          userId,
+          skillId,
+        ),
+      }),
+      "skill-editor.proposal",
+    );
+    stellaToast.add({ type: "success", title: tSkills("reviewSaved") });
+    return true;
+  };
   // Inline Instructions (SKILL.md) autosave: preserves the frontmatter block
   // owned by the metadata fields above and refreshes the detail cache.
   const writeBodyMarkdown = useLatestCallback(
@@ -410,6 +621,10 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       }
       if (!hasPending()) {
         setUnsaved(undefined);
+        if (proposed(saved.value.proposalId)) {
+          setSubmitted((value) => value + 1);
+          return;
+        }
       }
       onChanged();
     },
@@ -419,6 +634,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   );
   const persistBody = (editorMarkdown: string) => {
     setUnsaved(toStoredMarkdown(editorMarkdown, bodyContent));
+    if (protectedSkill) {
+      return;
+    }
     saveBodyMarkdown(skillId, {
       markdown: editorMarkdown,
       storedBase: bodyContent,
@@ -501,6 +719,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const patchMetadata = useMutation({
     mutationFn: async (
       payload: NonEmptyPatch<{
+        body: string;
         name: string;
         description: string;
         version: string | null;
@@ -515,7 +734,32 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
           .patch({ ...payload, expectedUpdatedAt });
         return unwrapApiResponse(response);
       }),
-    onSuccess: () => {
+    onSuccess: (data, input) => {
+      if (proposed(data.proposalId) && detail.data) {
+        const original = detail.data;
+        if (input.name !== undefined) {
+          setName((value) =>
+            value.trim() === input.name ? original.name : value,
+          );
+        }
+        if (input.description !== undefined) {
+          setDescription((value) =>
+            value.trim() === input.description ? original.description : value,
+          );
+        }
+        if (input.command !== undefined) {
+          setCommand((value) =>
+            normalizedCommand(value) === input.command
+              ? skillMetadataDraft(original).command
+              : value,
+          );
+        }
+        if (input.body !== undefined) {
+          setUnsaved((value) => (value === input.body ? undefined : value));
+          setSubmitted((value) => value + 1);
+        }
+        return;
+      }
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
     },
@@ -549,6 +793,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         return unwrapApiResponse(response);
       }),
     onSuccess: (data) => {
+      if (proposed(data.proposalId)) {
+        return;
+      }
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
       // Open straight from the mutation response: the refetch has not landed
@@ -572,6 +819,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         return unwrapApiResponse(response);
       }),
     onSuccess: (data) => {
+      if (proposed(data.proposalId)) {
+        return;
+      }
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
       setSelected({
@@ -600,6 +850,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         ),
       ),
     onSuccess: (data) => {
+      if (proposed(data.proposalId)) {
+        return;
+      }
       useInspectorTabsStore
         .getState()
         .updateSkillResourceTabContent(
@@ -627,6 +880,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         };
       }),
     onSuccess: (result) => {
+      if (proposed(result.proposalId)) {
+        return;
+      }
       // If the deleted file was selected, jump back to SKILL.md.
       if (
         selected?.type === "resource" &&
@@ -659,10 +915,13 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         return unwrapApiResponse(response);
       }),
     onSuccess: (data, variables) => {
-      onChanged();
-      detached(detail.refetch(), "skill-editor.refetch");
       setRenamingResourceId(null);
       setRenameValue("");
+      if (proposed(data.proposalId)) {
+        return;
+      }
+      onChanged();
+      detached(detail.refetch(), "skill-editor.refetch");
       // Follow the rename: if the renamed row was selected, refresh selection.
       if (selected?.type === "resource" && selected.resourceId === data.id) {
         setSelected({
@@ -713,6 +972,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
 
   // Metadata commit-on-blur helpers
   const commitName = () => {
+    if (protectedSkill) {
+      return;
+    }
     const trimmed = name.trim();
     if (!detail.data || trimmed === detail.data.name || trimmed.length === 0) {
       return;
@@ -720,6 +982,9 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     patchMetadata.mutate({ name: trimmed });
   };
   const commitDescription = () => {
+    if (protectedSkill) {
+      return;
+    }
     const trimmed = description.trim();
     if (
       !detail.data ||
@@ -743,14 +1008,14 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     patchMetadata.mutate({ invocation: next });
   };
 
-  const COMMAND_PATTERN_LOCAL = /^[a-z0-9][a-z0-9_-]{0,48}$/u;
-
   const commitCommand = () => {
     if (!detail.data) {
       return;
     }
-    const trimmed = command.trim().toLowerCase().replaceAll(/\s/gu, "");
-    const next = trimmed.length === 0 ? null : trimmed;
+    if (protectedSkill) {
+      return;
+    }
+    const next = normalizedCommand(command);
     const previous = detail.data.command ?? null;
     if (next === previous) {
       setCommandError(null);
@@ -934,72 +1199,36 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 pt-0.5">
-            {detail.data && (
-              <Select
-                onValueChange={(value) => {
-                  if (isSkillEditorTab(value)) {
-                    setActiveTab(value);
-                  }
-                }}
-                value={resolvedTab}
-              >
-                <SelectTrigger
-                  aria-label={t("organization.aiConfig.configure")}
-                  className="h-8 w-fit min-w-28 sm:h-7"
-                >
-                  <SelectValue>{tabLabels[resolvedTab]}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup>
-                  <SelectItem value="configure">
-                    {t("organization.aiConfig.configure")}
-                  </SelectItem>
-                  {canViewMonitor && (
-                    <SelectItem value="monitor">
-                      {tSkills("tabMonitor")}
-                    </SelectItem>
-                  )}
-                  <SelectItem value="settings">
-                    {tSkills("howItRuns")}
-                  </SelectItem>
-                </SelectPopup>
-              </Select>
-            )}
-            {detail.data && (
-              <Button
-                onClick={() =>
-                  openChat({
-                    activeSkill: skillEditorChatSkill({
-                      name: detail.data.name,
-                      skillId,
-                      slug: detail.data.slug,
-                    }),
-                    label: detail.data.name,
-                    focus: INSPECTOR_FOCUS_INTENT.claim,
-                  })
-                }
-                size="sm"
-                variant="outline"
-              >
-                <PlayIcon className="size-3.5" />
-                {t("common.preview")}
-              </Button>
-            )}
-            {access !== "none" && !enabled && resolvedTab !== "settings" && (
-              <Button
-                disabled={patchMetadata.isPending}
-                disabledReason={t("common.saving")}
-                onClick={toggleEnabled}
-                size="sm"
-              >
-                <PowerIcon className="size-3.5" />
-                {tSkills("enableSkill")}
-              </Button>
-            )}
-          </div>
+          <SkillEditorActions
+            skill={detail.data}
+            canManage={access !== "none"}
+            resolvedTab={resolvedTab}
+            setActiveTab={setActiveTab}
+            enabled={enabled}
+            toggleEnabled={toggleEnabled}
+            saving={patchMetadata.isPending}
+          />
         </div>
       </div>
 
+      {protectedSkill && (
+        <SkillProposalSave
+          skill={protectedSkill}
+          command={command}
+          name={name}
+          description={description}
+          unsaved={unsaved}
+          saving={patchMetadata.isPending}
+          onInvalidCommand={() => {
+            setCommandError(t("knowledge.skills.errors.commandInvalid"));
+            setActiveTab("settings");
+          }}
+          onSubmit={(patch) => {
+            setCommandError(null);
+            patchMetadata.mutate(patch);
+          }}
+        />
+      )}
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
       {resolvedTab === "settings" && detail.data && (
         <SkillSettingsPanel
@@ -1024,6 +1253,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-5">
             <SkillInstructionsCard
+              key={submitted}
               bodyContent={bodyContent}
               description={
                 <div className="text-muted-foreground flex border-b px-6 py-3 text-sm leading-relaxed">

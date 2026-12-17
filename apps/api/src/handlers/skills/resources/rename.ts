@@ -11,11 +11,15 @@ import {
   refreshSkillContentHash,
 } from "@/api/lib/agent-skills/content-hash";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { proposeSkillSave } from "@/api/lib/agent-skills/propose-save";
 import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
+import {
+  RESOURCE_WRITE_GUIDANCE,
+  skillConflict,
+} from "@/api/lib/agent-skills/write-base";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -46,8 +50,7 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. " +
-    "Move one file of an agent skill to a new path, leaving its content " +
+    `${RESOURCE_WRITE_GUIDANCE}Move one file of an agent skill to a new path, leaving its content ` +
     "untouched. A path identical to " +
     "the old one, a path already used by another file in the same skill, and " +
     "a bundled skill are all refused.",
@@ -153,7 +156,7 @@ const renameSkillResource = createSafeRootHandler(
       );
     }
 
-    const updatedAt = yield* Result.await(
+    const saved = yield* Result.await(
       abortableTx(
         safeDb,
         async (tx) =>
@@ -161,6 +164,7 @@ const renameSkillResource = createSafeRootHandler(
             const lockedSkill = await lockSkillForResourceWrite(
               innerTx,
               params.skillId,
+              session.activeOrganizationId,
             );
             const conflict = skillConflict(
               lockedSkill.updatedAt,
@@ -170,6 +174,21 @@ const renameSkillResource = createSafeRootHandler(
               abortTransaction(conflict);
             }
 
+            if (lockedSkill.reviewPolicy === "second_admin") {
+              const proposalId = await proposeSkillSave(innerTx, {
+                baseSkillUpdatedAt: lockedSkill.updatedAt,
+                organizationId: session.activeOrganizationId,
+                skillId: params.skillId,
+                userId: user.id,
+                recordAuditEvent,
+                files: {
+                  resources: [],
+                  moves: [{ oldPath: existing.path, newPath }],
+                  deletePaths: [],
+                },
+              });
+              return { updatedAt: lockedSkill.updatedAt, proposalId };
+            }
             await innerTx
               .update(agentSkillResources)
               .set({ path: newPath })
@@ -196,13 +215,13 @@ const renameSkillResource = createSafeRootHandler(
                 newPath,
               },
             });
-            return nextBase;
+            return { updatedAt: nextBase, proposalId: undefined };
           }),
       ),
     );
 
     return Result.ok({
-      updatedAt,
+      ...saved,
       id: existing.id,
       skillId: params.skillId,
       path: newPath,

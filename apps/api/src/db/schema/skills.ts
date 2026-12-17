@@ -4,6 +4,7 @@ import {
   agentSkillCitationPolicies,
   denyStellaAccessPolicies,
 } from "@/api/db/rls";
+import type { SafeId } from "@/api/lib/branded-types";
 
 import {
   agentSkillChildPolicies,
@@ -34,6 +35,32 @@ const sqlValueList = (values: readonly string[]) =>
     sql`, `,
   );
 
+export const SKILL_REVIEW_POLICIES = ["direct", "second_admin"] as const;
+export type SkillReviewPolicy = (typeof SKILL_REVIEW_POLICIES)[number];
+
+/** Reviewed file changes. A move precedes writes at its destination. */
+export type ProposedSkillFiles = {
+  resources: readonly {
+    path: string;
+    content: string;
+    id?: SafeId<"agentSkillResource">;
+    original?: { mediaType: string; sha256: string; sizeBytes: number };
+  }[];
+  deletePaths: readonly string[];
+  moves: readonly { oldPath: string; newPath: string }[];
+};
+
+export type ProposedSkillFields = {
+  name?: string;
+  slug?: string;
+  description?: string;
+  version?: string | null;
+  command?: string | null;
+  compatibility?: string | null;
+  metadata?: Record<string, string>;
+  license?: string | null;
+};
+
 export const agentSkills = p.pgTable(
   "agent_skills",
   {
@@ -46,6 +73,11 @@ export const agentSkills = p.pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     scope: p.text("scope", { enum: AGENT_SKILL_SCOPES }).notNull(),
+    /** Whether publishing content needs a different skill administrator. */
+    reviewPolicy: p
+      .text("review_policy", { enum: SKILL_REVIEW_POLICIES })
+      .notNull()
+      .default("direct"),
     origin: p.text("origin", { enum: AGENT_SKILL_ORIGINS }).notNull(),
     slug: p.varchar({ length: 64 }).notNull(),
     name: p.varchar({ length: 64 }).notNull(),
@@ -88,6 +120,10 @@ export const agentSkills = p.pgTable(
     // The scope decides who may read and write the row (see
     // `agentSkillPolicies`), so the database refuses values the code does not
     // know.
+    p.check(
+      "agent_skills_review_policy_check",
+      sql`${table.reviewPolicy} = 'direct' OR (${table.reviewPolicy} = 'second_admin' AND ${table.scope} = 'team')`,
+    ),
     p.check(
       "agent_skills_scope_check",
       sql`${table.scope} IN (${sqlValueList(AGENT_SKILL_SCOPES)})`,
@@ -311,6 +347,12 @@ export const agentSkillProposals = p.pgTable(
       .text("reviewer_id")
       .references(() => user.id, { onDelete: "set null" }),
     decidedAt: timestamptz("decided_at"),
+    /** The full package write base, including edits that leave the body unchanged. */
+    baseSkillUpdatedAt: timestamptz("base_skill_updated_at"),
+    fields: jsonb().$type<ProposedSkillFields>(),
+    files: jsonb().$type<ProposedSkillFiles>(),
+    /** A pending upload transfers to its file only on acceptance. */
+    originalS3Key: p.text("original_s3_key"),
     lawSignalId: safeUuid<"signal">("law_signal_id"),
     lawCountry: p.varchar("law_country", { length: 3 }),
     publishAt: p.date("publish_at"),
@@ -338,6 +380,10 @@ export const agentSkillProposals = p.pgTable(
     p
       .index("agent_skill_proposals_org_skill_idx")
       .on(table.organizationId, table.skillId),
+    p
+      .index("agent_skill_proposals_original_idx")
+      .on(table.originalS3Key)
+      .where(sql`original_s3_key IS NOT NULL`),
     p.index("agent_skill_proposals_base_revision_idx").on(table.baseRevisionId),
     // Named explicitly: Drizzle's generated names exceed Postgres' 63-byte
     // identifier limit and would be truncated.

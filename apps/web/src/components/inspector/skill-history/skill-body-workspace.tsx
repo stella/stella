@@ -244,6 +244,10 @@ export const SkillBodyWorkspace = ({
       baseline,
       markdown: liveMarkdown,
       onMarkdownChange: onPersistBody,
+      changeEmission:
+        detail.data?.reviewPolicy === "second_admin"
+          ? ("immediate" as const)
+          : ("debounced" as const),
     };
     return commenting ? (
       <SkillCommentEditor

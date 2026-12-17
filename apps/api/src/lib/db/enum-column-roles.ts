@@ -41,6 +41,7 @@ export const ENUM_COLUMN_ROLES = {
     tier: ATTRIBUTE,
   },
   agent_skills: {
+    review_policy: ATTRIBUTE,
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
     scope: ATTRIBUTE,

@@ -162,6 +162,8 @@ type ProposalActionBarProps = {
     | "status"
     | "summary"
     | "baseIsCurrent"
+    | "baseSkillUpdatedAt"
+    | "reviewPolicy"
     | "lawSignalId"
     | "publishAt"
     | "canSchedule"
@@ -210,8 +212,11 @@ export const ProposalActionBar = ({
     isAuthor,
     canManage: canReview,
     isStale: !baseIsCurrent,
+    reviewPolicy: proposal.reviewPolicy,
+    baseSkillUpdatedAt: proposal.baseSkillUpdatedAt,
+    lawSignalId,
   });
-  const blocked = lawChange && !baseIsCurrent;
+  const blocked = !baseIsCurrent && !actions.updateToCurrent;
   const scheduleDate =
     canSchedule && actions.accept
       ? formatValidityDate(publishAt, format)
@@ -226,7 +231,9 @@ export const ProposalActionBar = ({
       <ProposalStatusBadge proposal={proposal} />
       {blocked && isReviewableProposalStatus(status) && (
         <span className="text-warning-foreground text-xs">
-          {t("common.outOfDate")}
+          {proposal.baseSkillUpdatedAt === null
+            ? t("common.outOfDate")
+            : t("skillHistory.reviewResubmit")}
         </span>
       )}
       {isAuthor && isOpen ? (
@@ -253,7 +260,7 @@ export const ProposalActionBar = ({
           {t("skillHistory.submitForReview")}
         </Button>
       ) : null}
-      {actions.updateToCurrent && !lawChange ? (
+      {actions.updateToCurrent ? (
         <Button onClick={onUpdateToCurrent} size="xs" variant="outline">
           {t("skillHistory.updateToCurrent")}
         </Button>

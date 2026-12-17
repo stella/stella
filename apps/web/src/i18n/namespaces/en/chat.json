@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Update it to the current version and check the newer edits before accepting.",
     "reviewNotSubmitted": "The author took this proposal back to edit it",
     "reviewNotSubmittedDescription": "You can review it once it is submitted again.",
+    "reviewResubmit": "The skill changed. Reopen it and submit the changes as a new proposal.",
     "revisionLabel": "Revision {number} · {author} · {date}",
     "rulePlacement": "Added at the end of the instructions. Reviewers can move it.",
     "ruleToAppend": "Suggested wording",

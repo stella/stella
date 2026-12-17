@@ -658,6 +658,8 @@
       "skillFromChatLocalRunThread": "تعمل هذه المحادثة على جهاز الكمبيوتر الخاص بك، لذا لا تُعَدّ منها مهارة في السحابة.",
       "skillFromChatThreadNotFound": "تعذّر العثور على هذه المحادثة.",
       "skillFromChatWithdrawn": "سُحب محتوى هذه المحادثة، لذا لا يمكن إنشاء مهارة منها.",
+      "skillReviewKeepAdmins": "أبقِ على مسؤولَين على الأقل لكل مهارة متأثرة أو غيّر الاعتماد إلى مباشر أولًا.",
+      "skillReviewNeedsAdmins": "أضف أولًا مسؤولًا آخر لهذه المهارة.",
       "skillSourceUnreachable": "تعذر تحميل مصدر المهارة. تحقق من أن الرابط يشير إلى مستودع GitHub عام، أو حاول مرة أخرى لاحقًا.",
       "ssoAlreadyReviewed": "تمت الموافقة على هذا الطلب أو رفضه بالفعل.",
       "ssoDomainAlreadyExists": "تمت إضافة هذا النطاق بالفعل.",

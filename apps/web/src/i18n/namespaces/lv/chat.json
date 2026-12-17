@@ -1286,6 +1286,7 @@
     "reviewBaseChangedDescription": "Atjauniniet priekšlikumu uz pašreizējo versiju un pirms pieņemšanas pārbaudiet jaunākos labojumus.",
     "reviewNotSubmitted": "Autors atsauca šo izmaiņu priekšlikumu, lai to rediģētu",
     "reviewNotSubmittedDescription": "To varēsiet izskatīt, kad tas tiks iesniegts atkārtoti.",
+    "reviewResubmit": "Prasme ir mainījusies. Atveriet to vēlreiz un iesniedziet izmaiņas kā jaunu priekšlikumu.",
     "revisionLabel": "{number}. versija · {author} · {date}",
     "rulePlacement": "Noteikums tiks pievienots norādījumu beigās. Pārskatītāji var to pārvietot.",
     "ruleToAppend": "Ieteiktais formulējums",
