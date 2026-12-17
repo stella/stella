@@ -133,16 +133,11 @@ const sanitizeStackFrame = (
     return undefined;
   }
 
-  let urlEnd = lineSeparator;
-  for (const terminator of ["?", "#"] as const) {
-    const index = frame.indexOf(terminator, urlStart);
-    if (index !== -1 && index < urlEnd) {
-      urlEnd = index;
-    }
-  }
-  if (urlEnd === lineSeparator) {
+  const suffix = serializedUrl.search(/[?#]/u);
+  if (suffix === -1) {
     return frame;
   }
+  const urlEnd = urlStart + suffix;
   return `${frame.slice(0, urlEnd)}${frame.slice(lineSeparator)}`;
 };
 

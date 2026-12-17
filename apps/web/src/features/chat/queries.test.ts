@@ -65,7 +65,7 @@ import {
 } from "@/features/chat/queries";
 import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
 import { getAnalytics } from "@/lib/analytics/provider";
-import type { ChatThreadRef } from "@/lib/chat-thread-ref";
+import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import { APIError, chatRefusal } from "@/lib/errors/api";
@@ -3580,24 +3580,26 @@ describe("chat runtime", () => {
       const expected = actionAdmissionOutcome(
         getChatAssistantTurnError(stored),
       );
-      for (const transport of ["http", "stream"] as const) {
+      const responses = {
+        http: () =>
+          new Response(JSON.stringify(refusal), {
+            headers: { "Content-Type": "application/json" },
+            status: metadata.status,
+          }),
+        stream: (threadId: ChatThreadId) =>
+          createSseResponse([
+            { type: "RUN_STARTED", threadId, runId: "run-refused" },
+            {
+              type: "RUN_ERROR",
+              code,
+              message: metadata.message,
+              rawEvent: refusal,
+            },
+          ]),
+      };
+      for (const [transport, response] of Object.entries(responses)) {
         const threadId = toChatThreadId(`thread-${code}-${transport}`);
-        globalThis.fetch = createFetchMock(async () =>
-          transport === "http"
-            ? new Response(JSON.stringify(refusal), {
-                headers: { "Content-Type": "application/json" },
-                status: metadata.status,
-              })
-            : createSseResponse([
-                { type: "RUN_STARTED", threadId, runId: "run-refused" },
-                {
-                  type: "RUN_ERROR",
-                  code,
-                  message: metadata.message,
-                  rawEvent: refusal,
-                },
-              ]),
-        );
+        globalThis.fetch = createFetchMock(async () => response(threadId));
         const reported: Error[] = [];
         const runtime = createChatRuntime({
           activeTurnId: null,

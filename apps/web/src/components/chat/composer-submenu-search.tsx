@@ -11,13 +11,13 @@ import {
 import { typedCharacter } from "@stll/ui/typed-character";
 
 import {
-  isMenuNavigationKey,
   isTabPick,
   isTriggerErase,
   POPUP_KEY_ROUTE,
   routePopupKey,
   scheduleSearchFocus,
 } from "@/components/chat/composer-submenu-search.logic";
+import { isMenuNavigationKey } from "@/components/menu-input-keys";
 
 /** Long composer lists (Skills, Context, a matter's files, the matter picker)
  *  stay short enough to open level with their trigger instead of being
@@ -121,7 +121,7 @@ export const ComposerSubmenuSearch = ({
               trigger.onErase();
               return;
             }
-            if (!isMenuNavigationKey(event.key)) {
+            if (!isMenuNavigationKey(event.key, "menu")) {
               event.stopPropagation();
             }
           }}
