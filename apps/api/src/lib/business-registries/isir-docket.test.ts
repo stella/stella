@@ -6,6 +6,7 @@ import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { encodePaginationCursor } from "@/api/lib/pagination";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 import { isirDocketPageHtml } from "./__fixtures__/isir-docket-page";
 import {
@@ -298,13 +299,21 @@ describe("createIsirLookup", () => {
     expect(asked).toHaveLength(2);
   });
 
-  test("the state is answered when the page is not readable", async () => {
+  test("the state is answered, and the page reported, when it is not readable", async () => {
     const { readDocket } = register({ status: 200, html: "<html></html>" });
     const { run } = lookupOver(readDocket);
-    expect((await run("KSPH 38 INS 1234/2024")).unwrap()).toMatchObject({
-      ...STATE,
-      docket: { status: "unavailable", reason: "page_not_readable" },
-    });
+    const logs = installRecordingLogger();
+    try {
+      expect((await run("KSPH 38 INS 1234/2024")).unwrap()).toMatchObject({
+        ...STATE,
+        docket: { status: "unavailable", reason: "page_not_readable" },
+      });
+      expect(logs.at("ERROR").map(({ message }) => message)).toEqual([
+        "businessregistries.isir.docket_page_unreadable",
+      ]);
+    } finally {
+      logs.restore();
+    }
   });
 
   test.each([

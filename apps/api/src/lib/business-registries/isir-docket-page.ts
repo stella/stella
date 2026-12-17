@@ -46,8 +46,8 @@ const DISPUTE_COLUMNS = [
   COURT_MARK_COLUMN,
 ];
 
-const LISTED_COUNT = /Zobrazené záznamy: (\d+)-(\d+) z (\d+)/u;
-const NUMBER = /^(\d+)\.$/u;
+const LISTED_COUNT = /Zobrazené záznamy: \d+-\d+ z \d+/u;
+const NUMBER = /^\d+\.$/u;
 const DISPUTE_NUMBER = /^(C\d+) - (\d+)\.$/u;
 const DATE = /^(\d{2})\.(\d{2})\.(\d{4})$/u;
 const TIME = /^\d{2}:\d{2}$/u;
@@ -80,7 +80,7 @@ export type IsirFiling = IsirEntry & {
   appealFileNumber: string | null;
 };
 
-export type IsirDispute = {
+type IsirDispute = {
   fileNumber: string;
   openedAt: string;
   latestFilingAt: string;
@@ -232,12 +232,12 @@ const readListings = async (page: Uint8Array) => {
   return { headings, listings };
 };
 
-const readDate = (text: string): string | null => {
-  const [, day, month, year] = DATE.exec(text) ?? [];
-  return Result.try(() =>
-    Temporal.PlainDate.from(`${year}-${month}-${day}`).toString(),
-  ).unwrapOr(null);
-};
+const readDate = (text: string): string | null =>
+  DATE.test(text)
+    ? Result.try(() =>
+        Temporal.PlainDate.from(text.replace(DATE, "$3-$2-$1")).toString(),
+      ).unwrapOr(null)
+    : null;
 
 type Moment = { printed: string; epochMs: number };
 
@@ -271,13 +271,12 @@ const readAppeal = (text: string): string | null | undefined => {
   if (text === "") {
     return null;
   }
-  const [, senate, register, serial, year] = COURT_MARK.exec(text) ?? [];
-  if (register === undefined) {
+  if (!COURT_MARK.test(text)) {
     return undefined;
   }
-  return register === UNKNOWN_REGISTER
+  return text.replace(COURT_MARK, "$2") === UNKNOWN_REGISTER
     ? null
-    : `${senate} ${register} ${serial}/${year}`;
+    : text.replace(COURT_MARK, "$1 $2 $3/$4");
 };
 
 /** Where a row holds each value; the moment is two cells under one column. */
@@ -328,31 +327,26 @@ const readRow = (section: Section, cells: readonly Cell[]) => {
   ) {
     return null;
   }
-  const [, group, serialInGroup] = DISPUTE_NUMBER.exec(number) ?? [];
-  const [, serial] = NUMBER.exec(number) ?? [];
   const published = readMoment(date, time);
   const documentUrl = readDocument(document);
   const attachmentUrl = readDocument(attachment);
   const finalOn = lines(finality).map(readDate);
   const titles = lines(title);
-  const [, senate, disputeSerial, year] =
-    DISPUTE_FILE_NUMBER.exec(disputeText) ?? [];
   if (
-    (isDispute ? group : serial) === undefined ||
+    !(isDispute ? DISPUTE_NUMBER : NUMBER).test(number) ||
     published === null ||
     documentUrl === undefined ||
     attachmentUrl === undefined ||
     finalOn.includes(null) ||
     titles.length === 0 ||
-    (disputeText !== "" && senate === undefined)
+    (disputeText !== "" && !DISPUTE_FILE_NUMBER.test(disputeText))
   ) {
     return null;
   }
   return {
-    number:
-      group === undefined
-        ? `${section}-${serial}`
-        : `${group}-${serialInGroup}`,
+    number: isDispute
+      ? number.replace(DISPUTE_NUMBER, "$1-$2")
+      : `${section}-${number.slice(0, -1)}`,
     published,
     isReplaced: cells.at(CELL.number)?.isReplaced === true,
     title: titles.join("; "),
@@ -360,16 +354,15 @@ const readRow = (section: Section, cells: readonly Cell[]) => {
     attachmentUrl,
     finalOn: [...new Set(finalOn.filter((day) => day !== null))],
     appealFileNumber: appeal,
-    dispute:
-      group === undefined
-        ? null
-        : {
-            key: group,
-            fileNumber:
-              senate === undefined
-                ? null
-                : `${senate} ICm ${disputeSerial}/${year}`,
-          },
+    dispute: isDispute
+      ? {
+          key: number.replace(DISPUTE_NUMBER, "$1"),
+          fileNumber:
+            disputeText === ""
+              ? null
+              : disputeText.replace(DISPUTE_FILE_NUMBER, "$1 ICm $2/$3"),
+        }
+      : null,
   } satisfies FilingRow;
 };
 
@@ -385,12 +378,11 @@ const readSection = (
   ) {
     return unreadable("columns", `Section ${section} has other columns`);
   }
-  const [, first, last, total] = LISTED_COUNT.exec(clean(trailer)) ?? [];
-  const isWhole =
-    total === undefined
-      ? rows.length === 0
-      : first === "1" && last === total && total === String(rows.length);
-  if (!isWhole) {
+  const whole =
+    rows.length === 0
+      ? undefined
+      : `Zobrazené záznamy: 1-${rows.length} z ${rows.length}`;
+  if (LISTED_COUNT.exec(clean(trailer))?.at(0) !== whole) {
     return unreadable("count", `Section ${section} is not listed whole`);
   }
   const filings: FilingRow[] = [];
@@ -410,7 +402,7 @@ const disputeFileNumbers = (
 ): Result<ReadonlyMap<string, string>, IsirDocketPageError> => {
   const fileNumbers = new Map<string, string>();
   for (const { dispute } of rows) {
-    if (dispute === null || dispute.fileNumber === null) {
+    if (typeof dispute?.fileNumber !== "string") {
       continue;
     }
     const known = fileNumbers.get(dispute.key);
@@ -446,9 +438,11 @@ const currentRows = (
 ): Result<CurrentRow[], IsirDocketPageError> => {
   const current: CurrentRow[] = [];
   for (const listed of Map.groupBy(rows, ({ number }) => number).values()) {
-    const [row, ...replaced] = byNewest(listed, (entry) => entry).toSorted(
-      (left, right) => Number(left.isReplaced) - Number(right.isReplaced),
-    );
+    const newest = byNewest(listed, (entry) => entry);
+    const [row, ...replaced] = [
+      ...newest.filter(({ isReplaced }) => !isReplaced),
+      ...newest.filter(({ isReplaced }) => isReplaced),
+    ];
     if (row === undefined || replaced.some(({ isReplaced }) => !isReplaced)) {
       return unreadable("row", "Two filings have one number");
     }

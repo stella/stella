@@ -21,10 +21,10 @@ import { declareFingerprintFields } from "@stll/errors";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
@@ -63,6 +63,11 @@ const DOCKET_CACHE_ENTRIES = 16;
 const DOCKET_WAIT_MS = 25_000;
 /** Pages held in memory at once while they are read. */
 export const DOCKET_READS_AT_ONCE = 4;
+
+const UNREADABLE_PAGE_FAILURE = failureSink({
+  event: "businessregistries.isir.docket_page_unreadable",
+  expected: [],
+});
 
 /** Filings one answer lists. */
 export const ISIR_FILINGS_PAGE_SIZE = 50;
@@ -264,14 +269,7 @@ export const createIsirDocketReader = ({
       fileNumber,
     );
     if (docket.isErr()) {
-      captureError(
-        docket.error,
-        handlerErrorContext("businessregistries.docket", {
-          operation: "read-page",
-          registry: "isir",
-          source: "business-registry",
-        }),
-      );
+      observeFailure(docket.error, { sink: UNREADABLE_PAGE_FAILURE });
       return refused(ISIR_DOCKET_FAILURES.UNREADABLE, docket.error.message);
     }
     const readAt = now();
@@ -359,7 +357,11 @@ const remainderKey = (sourceUrl: string, remainder: readonly IsirFiling[]) =>
 
 /** What a cursor says is left to list, or null when none was issued so. */
 export const readFilingsCursor = (cursor: string) => {
-  const [key, remaining] = decodePaginationCursor(cursor) ?? [];
+  const parts = decodePaginationCursor(cursor);
+  if (parts?.length !== 2) {
+    return null;
+  }
+  const [key, remaining] = parts;
   return typeof key === "string" &&
     typeof remaining === "number" &&
     Number.isSafeInteger(remaining) &&

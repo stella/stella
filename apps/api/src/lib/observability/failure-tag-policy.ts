@@ -367,6 +367,10 @@ export const TAGGED_FAILURE_REASON = {
   InvalidUuidError: "tagged_failure",
   InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
+  // The register's filings are left out of the answer, with the reason. A page
+  // whose layout changed is a defect of its reader, reported on its own.
+  IsirDocketError: "upstream_unavailable",
+  IsirDocketPageError: "tagged_failure",
   // A lookup the register's request budget cannot pay for: the register is
   // not asked, and the caller is told it is unavailable for now.
   IsirLookupBudgetError: "upstream_unavailable",
