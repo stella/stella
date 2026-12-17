@@ -981,6 +981,7 @@
   "dictation.perApp.remove": "Remove {name}",
   "dictation.perApp.title": "Settings for an app",
   "dictation.preview.cancelAgain": "Press Esc again to discard this dictation.",
+  "dictation.preview.cleaningUpHint": "Press Esc to type the text as heard.",
   "dictation.preview.finishing": "Finishing…",
   "dictation.preview.label": "What you have said so far",
   "dictation.preview.listening": "Listening…",

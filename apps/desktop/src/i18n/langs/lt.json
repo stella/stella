@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
+      "cleaningUpHint": "Paspauskite Esc, kad būtų įvestas tekstas, koks buvo atpažintas.",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",

@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Pressione Esc novamente para descartar este ditado.",
+      "cleaningUpHint": "Pressione Esc para digitar o texto como foi reconhecido.",
       "finishing": "Finalizando…",
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",

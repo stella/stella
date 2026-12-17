@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Ďalším stlačením Esc tento diktát zahodíte.",
+      "cleaningUpHint": "Stlačením Esc vložíte text tak, ako bol rozpoznaný.",
       "finishing": "Dokončujem…",
       "label": "Čo ste zatiaľ nadiktovali",
       "listening": "Počúvam…",

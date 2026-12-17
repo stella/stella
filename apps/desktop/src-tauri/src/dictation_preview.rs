@@ -21,7 +21,11 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, State};
 
-use crate::{dictation_audio::SILENT_DBFS, window_placement::WorkArea};
+use crate::{
+  dictation_audio::SILENT_DBFS,
+  dictation_cleanup_skip::{CleanupId, SkipKey},
+  window_placement::WorkArea,
+};
 
 pub const PREVIEW_WINDOW_LABEL: &str = "dictation-preview";
 /// Payload-free: the panel reads the text through the snapshot command.
@@ -51,8 +55,12 @@ pub enum Stage {
   /// Hands-free: the key is up, and its next press finishes. Shown before
   /// any text, so the speaker sees how to finish.
   Locked,
-  /// The key is up; the last stretch and cleanup are on their way.
+  /// The key is up; the last stretch is on its way.
   Finishing,
+  /// AI cleanup runs. Shown without any text too, beside a password field
+  /// as well, so the speaker sees what they wait for and, while Escape is
+  /// taken for it, how to skip it.
+  CleaningUp,
 }
 
 /// Whether the panel asks the speaker to cancel again: a long dictation's
@@ -103,6 +111,8 @@ pub struct PreviewSnapshot {
   /// name it.
   pub finish_key: Option<String>,
   pub cancel: CancelPrompt,
+  /// Whether Escape skips the cleanup that runs.
+  pub skip_key: SkipKey,
 }
 
 /// What the panel shows for the dictation in progress. Pure: the engine and
@@ -113,6 +123,8 @@ pub struct Preview {
   /// A password field was focused during this dictation: nothing more is
   /// shown until the next one.
   blocked: bool,
+  /// The cleanup the panel shows, and whose Escape it may offer.
+  cleanup: Option<CleanupId>,
 }
 
 impl Preview {
@@ -165,6 +177,39 @@ impl Preview {
     self.set(Stage::Finishing, text) || prompt
   }
 
+  /// AI cleanup `id` started.
+  pub fn clean_up(&mut self, id: CleanupId) -> bool {
+    let text = self.snapshot.text.clone();
+    let changed = self.set(Stage::CleaningUp, text);
+    self.cleanup = Some(id);
+    changed
+  }
+
+  /// Whether Escape is taken to skip cleanup `id`; nothing once another runs
+  /// or none does.
+  pub fn skip_key(&mut self, id: CleanupId, key: SkipKey) -> bool {
+    if self.cleanup != Some(id) || self.snapshot.skip_key == key {
+      return false;
+    }
+    self.snapshot.skip_key = key;
+    true
+  }
+
+  /// AI cleanup is over, and the text is about to be typed: the panel is as
+  /// it was before.
+  pub fn cleaned_up(&mut self) -> bool {
+    if self.snapshot.stage != Stage::CleaningUp {
+      return false;
+    }
+    let stage = if self.blocked {
+      Stage::Hidden
+    } else {
+      Stage::Finishing
+    };
+    let text = self.snapshot.text.clone();
+    self.set(stage, text)
+  }
+
   /// A password field has focus: the text goes, and nothing more is shown
   /// for this dictation.
   pub fn block(&mut self) -> bool {
@@ -181,14 +226,14 @@ impl Preview {
   }
 
   /// Whether the panel is on screen: during a dictation, once it has text,
-  /// is locked or asks to cancel again.
+  /// is locked, is cleaned up or asks to cancel again.
   pub fn visible(&self) -> bool {
     if self.snapshot.cancel == CancelPrompt::PressAgain {
       return true;
     }
     match self.snapshot.stage {
       Stage::Hidden => false,
-      Stage::Locked => true,
+      Stage::Locked | Stage::CleaningUp => true,
       Stage::Listening | Stage::Finishing => !self.snapshot.text.is_empty(),
     }
   }
@@ -218,6 +263,10 @@ impl Preview {
     let changed = self.snapshot.stage != stage || self.snapshot.text != text;
     self.snapshot.stage = stage;
     self.snapshot.text = text;
+    if stage != Stage::CleaningUp {
+      self.cleanup = None;
+      self.snapshot.skip_key = SkipKey::NotTaken;
+    }
     changed
   }
 }
@@ -248,10 +297,9 @@ fn apply(app: &AppHandle, change: impl FnOnce(&mut Preview) -> bool) {
     return;
   }
   if visible {
-    show(app);
-  } else {
-    hide(app);
+    place(app);
   }
+  follow(app);
   crate::logging::best_effort(
     app.emit_to(PREVIEW_WINDOW_LABEL, CHANGED_EVENT, ()),
     "dictation preview change was not announced",
@@ -280,6 +328,18 @@ pub fn ask_cancel(app: &AppHandle) {
 
 pub fn keep_recording(app: &AppHandle) {
   apply(app, Preview::keep_recording);
+}
+
+pub fn clean_up(app: &AppHandle, id: CleanupId) {
+  apply(app, |preview| preview.clean_up(id));
+}
+
+pub fn skip_key(app: &AppHandle, id: CleanupId, key: SkipKey) {
+  apply(app, |preview| preview.skip_key(id, key));
+}
+
+pub fn cleaned_up(app: &AppHandle) {
+  apply(app, Preview::cleaned_up);
 }
 
 pub fn block(app: &AppHandle) {
@@ -432,10 +492,10 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
   }
 }
 
-/// Places the panel, creating it the first time, then shows it on the main
-/// thread. Called off the main thread: building a window waits for the event
-/// loop. The anchor is stored first, so the page reads it with the text.
-fn show(app: &AppHandle) {
+/// Places the panel, creating it the first time. Called off the main thread:
+/// building a window waits for the event loop. The anchor is stored first, so
+/// the page reads it with the text.
+fn place(app: &AppHandle) {
   let placement = position(app);
   if let (Some((_, anchor)), Some(state)) = (placement, app.try_state::<PreviewState>())
   {
@@ -450,7 +510,27 @@ fn show(app: &AppHandle) {
       "dictation preview could not be placed",
     );
   }
-  if app.run_on_main_thread(move || present(&window)).is_err() {
+}
+
+/// Shows or hides the window, on the main thread and by what the panel shows
+/// by then: changes come from several threads, and the last one counts
+/// whichever of them gets here last.
+fn follow(app: &AppHandle) {
+  let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL) else {
+    return;
+  };
+  let panel = app.clone();
+  let bring_in_line = move || {
+    if showing(&panel) {
+      present(&window);
+    } else {
+      crate::logging::best_effort(
+        window.hide(),
+        "dictation preview could not be hidden",
+      );
+    }
+  };
+  if app.run_on_main_thread(bring_in_line).is_err() {
     tracing::warn!("dictation preview skipped: the event loop is gone");
   }
 }
@@ -473,12 +553,6 @@ fn present(window: &tauri::WebviewWindow) {
     return;
   }
   crate::logging::best_effort(window.show(), "dictation preview could not be shown");
-}
-
-fn hide(app: &AppHandle) {
-  if let Some(window) = app.get_webview_window(PREVIEW_WINDOW_LABEL) {
-    crate::logging::best_effort(window.hide(), "dictation preview could not be hidden");
-  }
 }
 
 #[cfg(test)]
@@ -514,6 +588,7 @@ mod tests {
         anchor: Anchor::Top,
         finish_key: None,
         cancel: CancelPrompt::Hidden,
+        skip_key: SkipKey::NotTaken,
       }
     );
   }
@@ -659,6 +734,65 @@ mod tests {
     assert_eq!(preview.snapshot().text, "");
     assert!(preview.release());
     assert!(!preview.visible());
+  }
+
+  #[test]
+  fn cleanup_shows_with_or_without_a_preview_before_it() {
+    let mut preview = Preview::default();
+    for text in ["", "the hearing is on thursday"] {
+      preview.start();
+      preview.text(text);
+      preview.release();
+      assert!(preview.clean_up(CleanupId::next()));
+      assert!(preview.visible());
+      assert_eq!(preview.snapshot().stage, Stage::CleaningUp);
+      assert_eq!(preview.snapshot().text, text);
+      assert!(!preview.accepts_level());
+      assert!(preview.cleaned_up());
+      assert_eq!(preview.visible(), !text.is_empty());
+      assert!(!preview.cleaned_up());
+      preview.end();
+      assert!(!preview.visible());
+    }
+  }
+
+  #[test]
+  fn cleanup_after_a_password_field_shows_no_text() {
+    let mut preview = Preview::default();
+    preview.start();
+    preview.text("my account");
+    preview.block();
+    preview.release();
+    assert!(preview.clean_up(CleanupId::next()));
+    assert!(preview.visible());
+    assert_eq!(preview.snapshot().text, "");
+    assert!(preview.cleaned_up());
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn the_skip_is_on_offer_only_while_its_own_cleanup_runs() {
+    let mut preview = Preview::default();
+    let (first, second) = (CleanupId::next(), CleanupId::next());
+    preview.start();
+    preview.clean_up(first);
+    assert_eq!(preview.snapshot().skip_key, SkipKey::NotTaken);
+    assert!(preview.skip_key(first, SkipKey::Taken));
+    assert_eq!(preview.snapshot().skip_key, SkipKey::Taken);
+    // The key's listener went away.
+    assert!(preview.skip_key(first, SkipKey::NotTaken));
+    assert!(preview.visible(), "cleanup still runs");
+    preview.skip_key(first, SkipKey::Taken);
+    preview.cleaned_up();
+    assert_eq!(preview.snapshot().skip_key, SkipKey::NotTaken);
+    preview.end();
+
+    // A report about the first one arrives late.
+    preview.start();
+    assert!(!preview.skip_key(first, SkipKey::Taken));
+    preview.clean_up(second);
+    assert!(!preview.skip_key(first, SkipKey::Taken));
+    assert_eq!(preview.snapshot().skip_key, SkipKey::NotTaken);
   }
 
   #[test]

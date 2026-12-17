@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Pulse Esc de nuevo para descartar este dictado.",
+      "cleaningUpHint": "Pulse Esc para escribir el texto tal como se ha reconocido.",
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
       "listening": "Escuchando…",

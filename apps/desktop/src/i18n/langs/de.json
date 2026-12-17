@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Drücken Sie erneut Esc, um dieses Diktat zu verwerfen.",
+      "cleaningUpHint": "Drücken Sie Esc, um den Text so einzufügen, wie er erkannt wurde.",
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",

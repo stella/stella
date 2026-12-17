@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Naciśnij ponownie Esc, aby odrzucić to dyktowanie.",
+      "cleaningUpHint": "Naciśnij Esc, aby wpisać tekst tak, jak został rozpoznany.",
       "finishing": "Kończenie…",
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",

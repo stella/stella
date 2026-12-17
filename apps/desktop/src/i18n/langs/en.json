@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Press Esc again to discard this dictation.",
+      "cleaningUpHint": "Press Esc to type the text as heard.",
       "finishing": "Finishing…",
       "label": "What you have said so far",
       "listening": "Listening…",

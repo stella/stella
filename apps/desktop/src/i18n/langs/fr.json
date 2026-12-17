@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
+      "cleaningUpHint": "Appuyez sur Échap pour saisir le texte tel qu’il a été reconnu.",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",

@@ -67,6 +67,7 @@ mod dictation_audio;
 mod dictation_cancel_confirm;
 mod dictation_citations;
 mod dictation_cleanup;
+mod dictation_cleanup_skip;
 mod dictation_cloud;
 mod dictation_context;
 mod dictation_continuation;

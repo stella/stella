@@ -1097,6 +1097,7 @@
     },
     "preview": {
       "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
+      "cleaningUpHint": "Teksti sisestamiseks tuvastatud kujul vajutage Esc.",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
