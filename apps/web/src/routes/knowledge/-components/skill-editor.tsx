@@ -175,6 +175,9 @@ const resolveSkillMetadataDraft = ({
     ? skillMetadataDraft(next)
     : rebaseSkillMetadataDraft({ draft, next, previous });
 
+const isVersionConflict = (error: unknown) =>
+  APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE;
+
 const useSkillDraft = (
   id: string,
   detail: { body: string; updatedAt: string } | undefined,
@@ -185,7 +188,7 @@ const useSkillDraft = (
   const [unsaved, setUnsaved] = useState<string>();
   const bodyContent = unsaved ?? detail?.body ?? "";
   const reportFailure = (error: unknown) => {
-    if (APIError.is(error) && error.code === API_VERSION_CONFLICT_ERROR_CODE) {
+    if (isVersionConflict(error)) {
       setConflict(true);
       return;
     }
@@ -763,7 +766,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       | { type: "replace"; path: string },
   ) => {
     if (!canEditContent) {
-      return;
+      return null;
     }
     if (file.size > SKILL_RESOURCE_UPLOAD_MAX_BYTES) {
       notifyUserProblem(
@@ -772,7 +775,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           maxSize: `${String(SKILL_RESOURCE_UPLOAD_MAX_BYTES / (1024 * 1024))} MB`,
         }),
       );
-      return;
+      return null;
     }
     let path: string;
     const binary = isBinaryUpload(file);
@@ -787,12 +790,13 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         !SKILL_RESOURCE_PATH_PATTERN.test(reserved.path)
       ) {
         notifyUserProblem("expected", tSkills("invalidPath"));
-        return;
+        return null;
       }
       path = reserved.path;
       if (binary || isKnownBinaryResourcePath(path)) {
-        uploadResource.mutate({ path, file });
-        return;
+        return Result.tryPromise(async () => {
+          await uploadResource.mutateAsync({ path, file });
+        });
       }
     } else {
       path = target.path;
@@ -810,7 +814,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
         extensionOf(fileName) !== extensionOf(file.name))
     ) {
       mismatch();
-      return;
+      return null;
     }
     const read = await Result.tryPromise(async () =>
       new TextDecoder("utf-8", { fatal: true }).decode(
@@ -823,7 +827,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
       read.value.startsWith("%PDF-")
     ) {
       mismatch();
-      return;
+      return null;
     }
     if (read.value.length > SKILL_PACKAGE_LIMITS.resourceMaxChars) {
       notifyUserProblem(
@@ -832,24 +836,39 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           limit: SKILL_PACKAGE_LIMITS.resourceMaxChars,
         }),
       );
-      return;
+      return null;
     }
     const payload = { path, content: read.value };
     if (target.type === "replace") {
       replaceResource.mutate(payload);
-    } else {
-      createResource.mutate(payload);
+      return null;
     }
+    return Result.tryPromise(async () => {
+      await createResource.mutateAsync(payload);
+    });
   };
 
   const handleUploadFiles = (files: readonly File[], folder = "references") => {
     const takenPaths = new Set(existingPaths);
-    for (const file of files) {
-      detached(
-        handleUpload(file, { type: "new", takenPaths, folder }),
-        "skill-editor.upload",
-      );
-    }
+    // Keep disk order even when reads finish at different speeds. Each write
+    // uses the preceding acknowledgement. The mutation reports any conflict.
+    const uploadBatch = async () => {
+      for (const file of files) {
+        const result = await handleUpload(file, {
+          type: "new",
+          takenPaths,
+          folder,
+        });
+        if (
+          result !== null &&
+          Result.isError(result) &&
+          isVersionConflict(result.error.cause)
+        ) {
+          break;
+        }
+      }
+    };
+    detached(uploadBatch(), "skill-editor.upload");
   };
 
   const onCreateFile = (path: string, content: string) => {
