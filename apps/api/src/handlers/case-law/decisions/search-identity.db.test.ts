@@ -15,6 +15,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import {
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSearchDocuments,
@@ -467,6 +468,109 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
     .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId));
   expect(await readDocket(original, "USA")).toEqual([]);
   expect(await readDocket(original, undefined)).toEqual([decisionId]);
+});
+
+test("a listing-only copy's US docket rows name its published canonical decision, scoped or not", async () => {
+  const db = drizzle({ client });
+  const copyId = createSafeId<"caseLawDecision">();
+  const canonicalId = createSafeId<"caseLawDecision">();
+  const unrelatedId = createSafeId<"caseLawDecision">();
+  const legacy = "Tax Ct. Nos. 74-8652";
+  const normalized = "No. 74-8653";
+  const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+  const legacyKey =
+    citationKeyOf(legacy) ?? panic("Missing main-era docket key");
+  const legacyRow = (decisionId: SafeId<"caseLawDecision">) => ({
+    decisionId,
+    type,
+    value: legacy,
+    normalizedValue: legacyKey,
+  });
+  const normalizedRow = (decisionId: SafeId<"caseLawDecision">) => ({
+    decisionId,
+    type,
+    value: normalized,
+    normalizedValue: normalizeDecisionIdentifierValueIn(
+      "USA",
+      type,
+      normalized,
+    ),
+  });
+  // The one CourtListener source, with its rows still legacy-keyed.
+  const [legacySource] = await db
+    .insert(caseLawSources)
+    .values(
+      caseLawSourceRow({
+        adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+        id: createSafeId<"caseLawSource">(),
+        name: "CourtListener",
+      }),
+    )
+    .onConflictDoUpdate({
+      target: caseLawSources.adapterKey,
+      set: { decisionIdentifierBackfillVersion: null },
+    })
+    .returning({ id: caseLawSources.id });
+  const legacySourceId = legacySource?.id ?? panic("No CourtListener source");
+  const decision = (id: SafeId<"caseLawDecision">, caseNumber: string) => ({
+    id,
+    sourceId: legacySourceId,
+    caseNumber,
+    caseNumberType: type,
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    country: "USA",
+    language: "en",
+    languageGroupKey: `identity-retired-us-${String(id)}`,
+  });
+  await db.insert(caseLawDecisions).values([
+    {
+      ...decision(copyId, legacy),
+      metadata: {
+        _stellaPartialObservation: {
+          caseNumberIsPlaceholder: false,
+          isListingOnly: true,
+        },
+      },
+    },
+    decision(canonicalId, "No. 74-8659"),
+  ]);
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values([legacyRow(copyId), normalizedRow(copyId)]);
+  await db
+    .insert(caseLawDecisionAliases)
+    .values({ retiredDecisionId: copyId, canonicalDecisionId: canonicalId });
+  const named = async () => ({
+    scopedLegacy: await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: "USA",
+      identity: storedDecisionReferenceIntent(legacy),
+    }),
+    unscopedNormalized: await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: undefined,
+      identity: storedDecisionReferenceIntent(normalized),
+    }),
+  });
+  expect(await named()).toEqual({
+    scopedLegacy: [canonicalId],
+    unscopedNormalized: [canonicalId],
+  });
+
+  // An unrelated published holder of both spellings keeps the answer two.
+  await db
+    .insert(caseLawDecisions)
+    .values(decision(unrelatedId, "No. 74-8660"));
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values([legacyRow(unrelatedId), normalizedRow(unrelatedId)]);
+  const both = [canonicalId, unrelatedId].toSorted();
+  const withUnrelated = await named();
+  expect({
+    scopedLegacy: withUnrelated.scopedLegacy.toSorted(),
+    unscopedNormalized: withUnrelated.unscopedNormalized.toSorted(),
+  }).toEqual({ scopedLegacy: both, unscopedNormalized: both });
 });
 
 test("an ECLI resolves by equality regardless of the reader's case", async () => {

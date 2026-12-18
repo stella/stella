@@ -26,7 +26,6 @@ const TRIGGERS_NOT_INSTALLED_IN_TESTS = [
   "case_law_decisions.case_law_decisions_legacy_corpus_mirror_settle",
   "case_law_decisions.case_law_decisions_legacy_redaction_fence",
   "case_law_decisions.case_law_decisions_projection_epoch_monotonic",
-  "case_law_index_jobs.case_law_index_jobs_legacy_redaction_tombstone",
   "case_law_search_documents.case_law_search_documents_clear_preview_generation",
   "case_law_search_documents.case_law_search_documents_redaction_fence",
   "case_law_sources.case_law_sources_descriptor_shape",

@@ -67,7 +67,7 @@
     "id": "POST /v1/case/decisions/search query value 1",
     "reason": "The docket identity lookup is one statement of three single-row index lookups: the citation match key, the docket family key and the published candidate by id. It reads no extra rows at 2N; each of the three indexes is one level deeper, so each descent reads one page more.",
     "statement": {
-      "prefix": "select \"id\" from \"case_law_published_decisions\" where ((\"case_law_published_decisions\".\"id\" in (((select \"id\" from \"case_law_published_decisions\" where regexp_replace(",
+      "prefix": "select \"id\" from \"case_law_published_decisions\" where ((\"case_law_published_decisions\".\"id\" in (select coalesce((SELECT \"case_law_decision_aliases\".\"canonical_decision_id\"",
       "indexDescents": 3
     }
   },

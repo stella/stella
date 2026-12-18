@@ -186,24 +186,12 @@ if (!databaseUrl || !runPostgresTests) {
       if (!alreadyRedacted) {
         panic("expected already-redacted decision row");
       }
-      // The audit row predates its compatibility trigger in production.
-      await db.execute(sql`
-        ALTER TABLE "case_law_index_jobs"
-        DISABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
-      `);
-      try {
-        await db.insert(caseLawIndexJobs).values({
-          decisionId: alreadyRedacted.id,
-          generation: "case_law_v1",
-          operation: "redact",
-          status: "succeeded",
-        });
-      } finally {
-        await db.execute(sql`
-          ALTER TABLE "case_law_index_jobs"
-          ENABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
-        `);
-      }
+      await db.insert(caseLawIndexJobs).values({
+        decisionId: alreadyRedacted.id,
+        generation: "case_law_v1",
+        operation: "redact",
+        status: "succeeded",
+      });
 
       const revision = BigInt(await readCaseLawVisibilityRevisionTx(db));
       await runTask();
@@ -385,19 +373,7 @@ if (!databaseUrl || !runPostgresTests) {
           `Another suite left redaction audits past this suite's ids: ${ahead.map(({ id }) => id).join(", ")}`,
         );
       }
-      // The audit rows predate their compatibility trigger in production.
-      await db.execute(sql`
-        ALTER TABLE "case_law_index_jobs"
-        DISABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
-      `);
-      try {
-        await insertAudited([first, held, last], { fulltext: "text" });
-      } finally {
-        await db.execute(sql`
-          ALTER TABLE "case_law_index_jobs"
-          ENABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
-        `);
-      }
+      await insertAudited([first, held, last], { fulltext: "text" });
       await db
         .update(schedulerJobs)
         .set({ enabled: true, lastError: null, payload: { cursor: start } })
