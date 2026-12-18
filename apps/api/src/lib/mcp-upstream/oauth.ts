@@ -3,6 +3,10 @@ import { getDomain } from "tldts";
 import * as v from "valibot";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import {
+  classifyFailure,
+  sanitizeErrorAttributesForOutput,
+} from "@stll/errors";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -49,31 +53,70 @@ export const MCP_OAUTH_REFRESH_REFUSED_CODE = "mcp_oauth_refresh_refused";
 /** The registration endpoint refused stella's client; only the connector's configuration changes that. */
 export const MCP_OAUTH_REGISTRATION_REFUSED_CODE =
   "mcp_oauth_registration_refused";
+/** The server registers clients only with callback addresses it has approved. */
+export const MCP_OAUTH_REDIRECT_URI_REFUSED_CODE =
+  "mcp_oauth_redirect_uri_refused";
+/** The server found the registration request stella built invalid: a fault here. */
+export const MCP_OAUTH_CLIENT_METADATA_REJECTED_CODE =
+  "mcp_oauth_client_metadata_rejected";
+/** The registration endpoint answered, but with nothing that registers a client. */
+export const MCP_OAUTH_REGISTRATION_UNUSABLE_CODE =
+  "mcp_oauth_registration_unusable";
+/** The server's metadata lists only token endpoint authentication stella cannot do. */
+export const MCP_OAUTH_CLIENT_AUTH_UNSUPPORTED_CODE =
+  "mcp_oauth_client_auth_unsupported";
+/** The server's metadata does not offer the authorization code grant. */
+export const MCP_OAUTH_CODE_GRANT_UNSUPPORTED_CODE =
+  "mcp_oauth_code_grant_unsupported";
 export const MCP_OAUTH_DISCOVERY_TIMEOUT_CODE = "mcp_oauth_discovery_timeout";
 const OAUTH_FETCH_MAX_BYTES = 1_000_000;
 // A revocation response carries no content worth reading (RFC 7009 §2.2).
 const OAUTH_REVOCATION_MAX_BYTES = 64_000;
 const PKCE_VERIFIER_BYTES = 48;
 
-/** RFC 7591 §3.2.2: why a server refused to register a client. */
-const REGISTRATION_REFUSAL_REASONS = [
+/**
+ * The `error` names an OAuth endpoint refuses with: RFC 6749 §5.2 for the
+ * token endpoint, RFC 7591 §3.2.2 for registration, RFC 7009 §2.2.1 for
+ * revocation.
+ */
+const OAUTH_ERROR_NAMES = [
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
   "invalid_redirect_uri",
   "invalid_client_metadata",
   "invalid_software_statement",
   "unapproved_software_statement",
+  "unsupported_token_type",
 ] as const;
-type RegistrationRefusalReason = (typeof REGISTRATION_REFUSAL_REASONS)[number];
+type OAuthErrorName = (typeof OAUTH_ERROR_NAMES)[number];
 
 class McpDiscoveryError extends TaggedError("McpDiscoveryError")<{
   message: string;
-  // The RFC 7591 error the server named when it refused the registration.
-  reason?: RegistrationRefusalReason;
+  // The specified error name an OAuth endpoint refused with.
+  reason?: OAuthErrorName | undefined;
   cause?: unknown;
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);
   }
 }
+
+/**
+ * The only part of a refusal's body that is kept: a specified error name.
+ * Anything else in the body is text the server chose and is dropped.
+ */
+const oauthErrorAnswerSchema = v.object({
+  error: v.picklist(OAUTH_ERROR_NAMES),
+});
+
+const oauthErrorOf = (body: string): OAuthErrorName | undefined =>
+  Result.try(
+    () => v.parse(oauthErrorAnswerSchema, JSON.parse(body)).error,
+  ).unwrapOr(undefined);
 
 const protectedResourceMetadataSchema = v.looseObject({
   resource: v.pipe(v.string(), v.url()),
@@ -98,7 +141,12 @@ const authorizationServerMetadataSchema = v.looseObject({
 });
 
 const dynamicClientRegistrationResponseSchema = v.looseObject({
-  client_id: v.string(),
+  // Checked on its trimmed form but kept exactly as issued: the server
+  // matches the id it gave byte for byte.
+  client_id: v.pipe(
+    v.string(),
+    v.check((id) => id.trim().length > 0, "client_id is blank"),
+  ),
   client_secret: v.optional(v.string()),
 });
 
@@ -314,8 +362,13 @@ const fetchJson = async <T>({
   init?: McpFetchJsonInit | undefined;
   schema: v.GenericSchema<unknown, T>;
   url: URL;
-}): Promise<Result<T, McpDiscoveryError>> =>
-  await Result.tryPromise({
+}): Promise<Result<T, McpDiscoveryError>> => {
+  const failed = (cause: unknown) =>
+    new McpDiscoveryError({
+      message: `Failed to fetch ${url.toString()}`,
+      cause,
+    });
+  const fetched = await Result.tryPromise({
     try: async () => {
       dependencies.signal?.throwIfAborted();
       const headers = new Headers(init?.headers);
@@ -323,7 +376,7 @@ const fetchJson = async <T>({
         headers.set("Accept", "application/json");
       }
 
-      const response = await dependencies.safeOutboundFetchBytes({
+      return await dependencies.safeOutboundFetchBytes({
         body: init?.body,
         headers,
         maxBytes: init?.maxBytes ?? OAUTH_FETCH_MAX_BYTES,
@@ -333,37 +386,49 @@ const fetchJson = async <T>({
         signal: dependencies.signal,
         url,
       });
-      if (Result.isError(response)) {
-        throw response.error;
-      }
-
-      if (!response.value.ok) {
-        const body = new TextDecoder().decode(response.value.body);
-        throw new FetchBoundaryError({
-          url: url.toString(),
-          status: response.value.status,
-          ...(body.length > 0 ? { body: body.slice(0, 500) } : {}),
-          message:
-            body.length > 0
-              ? `HTTP ${response.value.status}: ${body.slice(0, 500)}`
-              : `HTTP ${response.value.status}`,
-        });
-      }
-
-      if (schema === RESPONSE_BODY_IGNORED) {
-        return v.parse(schema, undefined);
-      }
-      return v.parse(
-        schema,
-        JSON.parse(new TextDecoder().decode(response.value.body)),
-      );
     },
-    catch: (cause) =>
+    catch: failed,
+  });
+  if (Result.isError(fetched)) {
+    return Result.err(fetched.error);
+  }
+  const response = fetched.value;
+  if (Result.isError(response)) {
+    return Result.err(failed(response.error));
+  }
+
+  const { body, ok, status } = response.value;
+  if (!ok) {
+    // The body is read for its error name and dropped: an authorization
+    // server may echo credentials or account details in it.
+    return Result.err(
       new McpDiscoveryError({
         message: `Failed to fetch ${url.toString()}`,
-        cause,
+        reason: oauthErrorOf(new TextDecoder().decode(body)),
+        cause: new FetchBoundaryError({
+          url: url.toString(),
+          status,
+          message: `HTTP ${status}`,
+        }),
       }),
+    );
+  }
+
+  const answer = Result.try({
+    try: (): unknown =>
+      schema === RESPONSE_BODY_IGNORED
+        ? undefined
+        : JSON.parse(new TextDecoder().decode(body)),
+    catch: failed,
   });
+  if (Result.isError(answer)) {
+    return Result.err(answer.error);
+  }
+  const parsed = v.safeParse(schema, answer.value);
+  return parsed.success
+    ? Result.ok(parsed.output)
+    : Result.err(failed(new v.ValiError(parsed.issues)));
+};
 
 type DiscoverOAuthMetadataOptions = {
   rawMcpUrl: string;
@@ -528,7 +593,11 @@ export const getMcpOAuthRedirectUri = (): string => {
   ).toString();
 };
 
-export type McpClientRegistrationMode = "cimd" | "dcr" | "unsupported";
+/** How stella obtains a client id at an authorization server. */
+export type McpClientRegistrationMode =
+  | { type: "cimd" }
+  | { type: "dcr"; registrationEndpoint: string }
+  | { type: "unsupported" };
 
 export type AuthorizationResponseRegistrationMode =
   "cimd" | "dcr" | "pre_registered" | "unknown";
@@ -677,12 +746,12 @@ export const clientRegistrationMode = (
   authorizationServer: UpstreamAuthorizationServerMetadata,
 ): McpClientRegistrationMode => {
   if (authorizationServer.client_id_metadata_document_supported === true) {
-    return "cimd";
+    return { type: "cimd" };
   }
-  if (authorizationServer.registration_endpoint) {
-    return "dcr";
-  }
-  return "unsupported";
+  const { registration_endpoint: registrationEndpoint } = authorizationServer;
+  return registrationEndpoint === undefined
+    ? { type: "unsupported" }
+    : { type: "dcr", registrationEndpoint };
 };
 
 export const getMcpClientMetadataDocumentUrl = (): string => {
@@ -771,27 +840,80 @@ type RegistrationCapabilities = Pick<
   "grant_types_supported" | "token_endpoint_auth_methods_supported"
 >;
 
+/**
+ * The IANA "OAuth Token Endpoint Authentication Methods" registry. Only these
+ * names are repeated back from a server's metadata.
+ */
+const TOKEN_ENDPOINT_AUTH_METHODS: ReadonlySet<string> = new Set([
+  "none",
+  "client_secret_post",
+  "client_secret_basic",
+  "client_secret_jwt",
+  "private_key_jwt",
+  "tls_client_auth",
+  "self_signed_tls_client_auth",
+]);
+
 // A public client needs no secret to keep, so it is the choice wherever the
-// server does not rule it out.
+// server does not rule it out. A server that lists its methods refuses any
+// other, so a list without either of stella's is refused here.
 const registeredClientAuthMethod = ({
   token_endpoint_auth_methods_supported: supported,
-}: RegistrationCapabilities): RegisteredClientAuthMethod =>
-  supported !== undefined &&
-  !supported.includes("none") &&
-  supported.includes("client_secret_post")
-    ? "client_secret_post"
-    : "none";
+}: RegistrationCapabilities): Result<
+  RegisteredClientAuthMethod,
+  HandlerError<409>
+> => {
+  if (supported === undefined || supported.includes("none")) {
+    return Result.ok("none");
+  }
+  if (supported.includes("client_secret_post")) {
+    return Result.ok("client_secret_post");
+  }
+  const required = supported.filter((method) =>
+    TOKEN_ENDPOINT_AUTH_METHODS.has(method),
+  );
+  return Result.err(
+    new HandlerError({
+      status: 409,
+      code: MCP_OAUTH_CLIENT_AUTH_UNSUPPORTED_CODE,
+      message:
+        required.length === 0
+          ? "The connector's authorization server lists no token endpoint authentication method stella supports"
+          : `The connector's authorization server requires token endpoint authentication by ${required.join(", ")}`,
+      hint: "stella registers as a public client (none) or with client_secret_post. Ask the connector's provider to allow one of them, then connect again.",
+    }),
+  );
+};
 
 const registeredGrantTypes = ({
   grant_types_supported: supported,
-}: RegistrationCapabilities): string[] =>
-  supported === undefined || supported.includes("refresh_token")
-    ? ["authorization_code", "refresh_token"]
-    : ["authorization_code"];
+}: RegistrationCapabilities): Result<string[], HandlerError<409>> => {
+  if (supported === undefined) {
+    return Result.ok(["authorization_code", "refresh_token"]);
+  }
+  if (!supported.includes("authorization_code")) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: MCP_OAUTH_CODE_GRANT_UNSUPPORTED_CODE,
+        message:
+          "The connector's authorization server does not offer the authorization code grant stella signs in with",
+        hint: "Ask the connector's provider to allow the authorization code grant, then connect again.",
+      }),
+    );
+  }
+  // Without a refresh grant the user signs in again when the access token ends.
+  return Result.ok(
+    supported.includes("refresh_token")
+      ? ["authorization_code", "refresh_token"]
+      : ["authorization_code"],
+  );
+};
 
 /**
  * The RFC 7591 registration body stella posts when it is the client. It asks
- * only for what the server's metadata says it offers.
+ * only for what the server's metadata says it offers, and refuses a server
+ * whose metadata rules out every way stella can sign in.
  *
  * Exported so the registration census in
  * `tests/helpers/oauth-client-registration-fixtures.ts` builds the body from this
@@ -813,16 +935,26 @@ export const buildOAuthClientRegistrationRequest = ({
   connectorSlug: string;
   redirectUri: string;
   requestedScopes: string[];
-}): OAuthClientRegistrationRequest => ({
-  client_name: "stella",
-  client_uri: clientUri,
-  grant_types: registeredGrantTypes(authorizationServer),
-  redirect_uris: [redirectUri],
-  response_types: ["code"],
-  software_id: `stella-${connectorSlug}`,
-  token_endpoint_auth_method: registeredClientAuthMethod(authorizationServer),
-  ...(requestedScopes.length > 0 ? { scope: requestedScopes.join(" ") } : {}),
-});
+}): Result<OAuthClientRegistrationRequest, HandlerError<409>> => {
+  const authMethod = registeredClientAuthMethod(authorizationServer);
+  if (Result.isError(authMethod)) {
+    return Result.err(authMethod.error);
+  }
+  const grantTypes = registeredGrantTypes(authorizationServer);
+  if (Result.isError(grantTypes)) {
+    return Result.err(grantTypes.error);
+  }
+  return Result.ok({
+    client_name: "stella",
+    client_uri: clientUri,
+    grant_types: grantTypes.value,
+    redirect_uris: [redirectUri],
+    response_types: ["code"],
+    software_id: `stella-${connectorSlug}`,
+    token_endpoint_auth_method: authMethod.value,
+    ...(requestedScopes.length > 0 ? { scope: requestedScopes.join(" ") } : {}),
+  });
+};
 
 /**
  * A third party's refusal or outage at its OAuth endpoint is its answer, not a
@@ -840,66 +972,106 @@ const oauthEndpointFailureCode = (
     ? "internal_error"
     : "upstream_unavailable";
 
-const registrationErrorSchema = v.object({
-  error: v.picklist(REGISTRATION_REFUSAL_REASONS),
+/**
+ * What an OAuth endpoint refused with: the HTTP status and the specified error
+ * name `oauthErrorOf` admitted, never text from the answer. Both are absent
+ * when no error status arrived.
+ */
+type OAuthRefusal = {
+  status: number | undefined;
+  reason: OAuthErrorName | undefined;
+};
+
+const oauthRefusalOf = ({
+  cause,
+  reason,
+}: McpDiscoveryError): OAuthRefusal => ({
+  status: cause instanceof FetchBoundaryError ? cause.status : undefined,
+  reason,
 });
 
-const registrationRefusalReason = ({
-  body,
-}: FetchBoundaryError): RegistrationRefusalReason | undefined =>
-  body === undefined
-    ? undefined
-    : Result.try(
-        () => v.parse(registrationErrorSchema, JSON.parse(body)).error,
-      ).unwrapOr(undefined);
-
 /**
- * RFC 7591 answers every refused registration with an error status. The
- * request follows the server's own metadata, so what it still refuses (a
- * redirect host outside its allowlist, a client it does not approve, an
- * unauthorized caller) is its policy: no retry changes it, only whoever
- * configures the connector or its authorization server can. A retry-later
- * status and every other failure keep the endpoint failure code.
+ * Names every way a registration can fail (RFC 7591 §3.2.2), by who can
+ * change it:
+ * - the endpoint is down or throttling: trying again later can succeed;
+ * - `invalid_redirect_uri`: the server registers only callbacks it has
+ *   approved. stella sends one fixed URI, so this is the server's policy;
+ * - `invalid_client_metadata`: the request follows the server's metadata, so
+ *   a rejection is a fault here that is reported as one;
+ * - any other refusal (a required software statement, a caller the server
+ *   does not admit) is for whoever configures the connector;
+ * - an answer that registers no client breaks the endpoint's contract and is
+ *   reported.
  */
 const registrationFailure = (
   error: McpDiscoveryError,
+  redirectUri: string,
 ): HandlerError<409 | 502> => {
-  const { cause } = error;
-  if (
-    cause instanceof FetchBoundaryError &&
-    cause.status !== undefined &&
-    !isRetryLaterStatus(cause.status)
-  ) {
-    const reason = registrationRefusalReason(cause);
+  const { status, reason } = oauthRefusalOf(error);
+  if (status === undefined || isRetryLaterStatus(status)) {
+    return oauthEndpointFailureCode(error.cause) === "upstream_unavailable"
+      ? new HandlerError({
+          status: 502,
+          code: "upstream_unavailable",
+          message: "The connector's authorization server is not available",
+          hint: "Connect again in a few minutes.",
+          cause: error,
+        })
+      : classifyFailure(
+          new HandlerError({
+            status: 502,
+            code: MCP_OAUTH_REGISTRATION_UNUSABLE_CODE,
+            message:
+              "The connector's authorization server did not give a usable registration answer",
+            hint: "Ask an administrator to check the connector's address with its provider.",
+            cause: error,
+          }),
+          "response_invalid",
+        );
+  }
+  if (reason === "invalid_redirect_uri") {
     return new HandlerError({
       status: 409,
-      code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+      code: MCP_OAUTH_REDIRECT_URI_REFUSED_CODE,
       message:
-        "The connector's authorization server refused to register stella",
-      cause:
-        reason === undefined
-          ? error
-          : new McpDiscoveryError({
-              message: "The authorization server refused the registration",
-              reason,
-              cause: error,
-            }),
+        "The connector's authorization server does not accept stella's redirect URI",
+      hint: `Ask the connector's provider to allow the redirect URI ${redirectUri}, then connect again.`,
+      cause: error,
     });
   }
+  if (reason === "invalid_client_metadata") {
+    return classifyFailure(
+      new HandlerError({
+        status: 502,
+        code: MCP_OAUTH_CLIENT_METADATA_REJECTED_CODE,
+        message:
+          "The connector's authorization server rejected stella's registration request as invalid",
+        hint: "Connecting again will not help. Contact support and name the connector.",
+        cause: error,
+      }),
+      "provider_request_rejected",
+    );
+  }
   return new HandlerError({
-    status: 502,
-    code: oauthEndpointFailureCode(cause),
-    message: "Failed to register stella with MCP authorization server",
+    status: 409,
+    code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+    message: "The connector's authorization server refused to register stella",
+    hint: "Ask an administrator to have the connector's provider approve stella.",
     cause: error,
   });
 };
 
+/**
+ * Registers stella at a server's RFC 7591 endpoint. The endpoint comes from
+ * `clientRegistrationMode`, so a server that offers none never reaches here.
+ */
 export const registerOAuthClient = async ({
-  metadata,
+  metadata: { authorizationServer },
   permit,
   dependencies = DEFAULT_OAUTH_DISCOVERY_DEPENDENCIES,
   connectorSlug,
   redirectUri,
+  registrationEndpoint,
   requestedScopes,
 }: {
   metadata: BoundOAuthMetadata;
@@ -907,27 +1079,30 @@ export const registerOAuthClient = async ({
   dependencies?: OAuthDependencyOverrides;
   connectorSlug: string;
   redirectUri: string;
+  registrationEndpoint: string;
   requestedScopes: string[];
 }): Promise<Result<RegisteredOAuthClient, HandlerError<409 | 502>>> => {
-  const { authorizationServer } = metadata;
-  if (!authorizationServer.registration_endpoint) {
-    return Result.err(
-      new HandlerError({
-        status: 502,
-        code: "upstream_unavailable",
-        message:
-          "MCP authorization server does not support dynamic registration",
-      }),
-    );
-  }
-
-  const registrationBody = buildOAuthClientRegistrationRequest({
+  const registrationUrl = new URL(registrationEndpoint);
+  const registrationRequest = buildOAuthClientRegistrationRequest({
     authorizationServer,
     clientUri: env.FRONTEND_URL,
     connectorSlug,
     redirectUri,
     requestedScopes,
   });
+  if (Result.isError(registrationRequest)) {
+    // Nothing is sent: the server's metadata rules out how stella signs in.
+    logger.warn(
+      "mcp.oauth.registration_failed",
+      sanitizeErrorAttributesForOutput({
+        connectorSlug,
+        upstreamHost: registrationUrl.hostname,
+        refusalCode: registrationRequest.error.code,
+      }),
+    );
+    return Result.err(registrationRequest.error);
+  }
+  const registrationBody = registrationRequest.value;
 
   const response = await fetchJson({
     dependencies: { ...dependencies, permit },
@@ -937,11 +1112,27 @@ export const registerOAuthClient = async ({
       method: "POST",
     },
     schema: dynamicClientRegistrationResponseSchema,
-    url: new URL(authorizationServer.registration_endpoint),
+    url: registrationUrl,
   });
 
   if (Result.isError(response)) {
-    return Result.err(registrationFailure(response.error));
+    const refusal = oauthRefusalOf(response.error);
+    const failure = registrationFailure(response.error, redirectUri);
+    // The answer's own record names neither the connector nor the server.
+    logger.warn(
+      "mcp.oauth.registration_failed",
+      sanitizeErrorAttributesForOutput({
+        connectorSlug,
+        upstreamHost: registrationUrl.hostname,
+        upstreamStatus: refusal.status,
+        oauthError: refusal.reason,
+        refusalCode: failure.code,
+        requestedAuthMethod: registrationBody.token_endpoint_auth_method,
+        requestedGrantTypes: registrationBody.grant_types,
+        requestedScopeCount: requestedScopes.length,
+      }),
+    );
+    return Result.err(failure);
   }
 
   return Result.ok({
@@ -1067,19 +1258,8 @@ export const refreshOAuthToken = async ({
   });
 
   if (Result.isError(token)) {
-    const cause = token.error.cause;
-    const errorBody =
-      cause instanceof FetchBoundaryError && cause.status === 400
-        ? cause.body
-        : undefined;
-    const oauthError =
-      errorBody === undefined || errorBody.length === 0
-        ? null
-        : Result.try(() =>
-            v.parse(v.object({ error: v.string() }), JSON.parse(errorBody)),
-          );
     const message = "Failed to refresh MCP access token";
-    const code = refreshFailureCode(cause, oauthError);
+    const code = refreshFailureCode(token.error);
     return Result.err(
       code === null
         ? new HandlerError({ status: 500, message, cause: token.error })
@@ -1098,20 +1278,15 @@ export const refreshOAuthToken = async ({
  * stays an internal failure that is reported rather than retried.
  */
 const refreshFailureCode = (
-  cause: unknown,
-  oauthError: Result<{ error: string }, unknown> | null,
+  error: McpDiscoveryError,
 ): HandlerErrorCode | null => {
-  if (
-    oauthError !== null &&
-    Result.isOk(oauthError) &&
-    oauthError.value.error === "invalid_grant"
-  ) {
+  const { status, reason } = oauthRefusalOf(error);
+  if (status === 400 && reason === "invalid_grant") {
     return MCP_OAUTH_INVALID_GRANT_CODE;
   }
-  if (cause instanceof SyntaxError || v.isValiError(cause)) {
+  if (error.cause instanceof SyntaxError || v.isValiError(error.cause)) {
     return null;
   }
-  const status = cause instanceof FetchBoundaryError ? cause.status : undefined;
   if (status !== undefined && !isRetryLaterStatus(status)) {
     return MCP_OAUTH_REFRESH_REFUSED_CODE;
   }

@@ -602,10 +602,19 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
-  mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_binding_invalid: "errors.apiCodes.mcpOAuthBindingInvalid",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_client_auth_unsupported:
+    "errors.apiCodes.mcpOAuthClientAuthUnsupported",
+  mcp_oauth_client_metadata_rejected:
+    "errors.apiCodes.mcpOAuthClientMetadataRejected",
+  mcp_oauth_code_grant_unsupported:
+    "errors.apiCodes.mcpOAuthCodeGrantUnsupported",
+  mcp_oauth_redirect_uri_refused: "errors.apiCodes.mcpOAuthRedirectUriRefused",
   mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
+  mcp_oauth_registration_unusable:
+    "errors.apiCodes.mcpOAuthRegistrationAnswerUnusable",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
