@@ -78,6 +78,7 @@ const cluster = (
     clusterId,
     courtFamily: "ca6",
     dateFiled: "1997-11-05",
+    docketNumber: "No. 96-5612",
     publisherSource: "R",
     ...overrides,
     text:
@@ -437,50 +438,187 @@ describe("compareTwinCandidates", () => {
 
   test("a long opinion filed the same day proves its case without naming a party", () => {
     const unnamed = opinion(5, 900).replace("metropolitan ", "");
-    const sameDay = (first: string, second: string, publisherSource = "U") =>
+    const pair = (
+      first: string,
+      second: string,
+      { dateFiled = "1997-11-05", publisherSource = "U" } = {},
+    ) =>
       compareTwinCandidates(
         cluster("1", { text: first }),
-        cluster("2", { publisherSource, text: second }),
+        cluster("2", { dateFiled, publisherSource, text: second }),
       );
     // Identical, contained, and one publisher's two clusters of one text.
-    expect(sameDay(unnamed, unnamed)).toMatchObject({
+    expect(pair(unnamed, unnamed)).toMatchObject({
+      evidence: { containmentExact: 1, dateGapDays: 0 },
+      kind: "twin",
+    });
+    expect(pair(unnamed, firstWords(unnamed, 800))).toMatchObject({
       evidence: { containmentExact: 1 },
       kind: "twin",
     });
-    expect(sameDay(unnamed, firstWords(unnamed, 800))).toMatchObject({
-      evidence: { containmentExact: 1 },
-      kind: "twin",
+    expect(pair(unnamed, unnamed, { publisherSource: "R" }).kind).toBe("twin");
+    // One day apart is already apart.
+    expect(pair(unnamed, unnamed, { dateFiled: "1997-11-06" })).toMatchObject({
+      evidence: { dateGapDays: 1 },
+      reason: "text-names-no-party",
     });
-    expect(sameDay(unnamed, unnamed, "R").kind).toBe("twin");
+    // Copies counted over the bar but short of identical merge too; copies
+    // under it stay refused on their text.
+    const unnamedBase = BASE.replace("metropolitan ", "");
+    const close = pair(unnamedBase, edited(unnamedBase, 60));
+    expect(close.kind).toBe("twin");
+    expect(close.evidence.containmentExact ?? 0).toBeGreaterThanOrEqual(
+      TWIN_THRESHOLDS.containment,
+    );
+    expect(close.evidence.containmentExact ?? 1).toBeLessThan(1);
+    const under = pair(unnamedBase, edited(unnamedBase, 30));
+    expect(under).toMatchObject({ reason: "distinct-text" });
+    // Refused on the counted shingles, not before them by the screen.
+    expect(under.evidence.containmentExact).not.toBeNull();
+    expect(under.evidence.containmentExact ?? 1).toBeLessThan(
+      TWIN_THRESHOLDS.containment,
+    );
   });
 
   test("an order list stays an order below the prose-word bound, same day or not", () => {
-    // An order list: citations and a disposition, 4 prose words.
+    expect(TWIN_THRESHOLDS.orderProseWords).toBe(50);
+    // An order list: citations and a disposition, 4 distinct prose words.
     const list = `${Array.from(
       { length: 14 },
       (_, index) => `531 U.S. ${String(1080 + index)};`,
     ).join(" ")} Petitions for rehearing denied.`;
-    const withProse = (words: number) =>
-      `${list}${" denied".repeat(words - 4)}`;
-    const sameSource = (text: string) =>
+    /** Distinct letter-only words: "qxaa", "qxba", ... */
+    const fillers = (count: number) =>
+      Array.from(
+        { length: count },
+        (_, index) =>
+          `qx${String.fromCodePoint(97 + (index % 26))}${String.fromCodePoint(97 + Math.floor(index / 26))}`,
+      ).join(" ");
+    const withProse = (words: number) => `${list} ${fillers(words - 4)}`;
+    const compare = (first: string, second: string, publisherSource = "U") =>
       compareTwinCandidates(
-        cluster("1", { publisherSource: "U", text }),
-        cluster("2", { publisherSource: "U", text }),
+        cluster("1", { publisherSource: "U", text: first }),
+        cluster("2", { publisherSource, text: second }),
       );
+    const sameSource = (text: string) => compare(text, text);
     expect(twinTextFingerprint(list).kind).toBe("long");
     expect(sameSource(list)).toMatchObject({
       evidence: { containmentExact: 1, sameSource: true },
       reason: "text-names-no-party",
     });
-    const bound = TWIN_THRESHOLDS.orderProseWords;
-    expect(sameSource(withProse(bound - 1))).toMatchObject({
+    expect(sameSource(withProse(49))).toMatchObject({
       reason: "text-names-no-party",
     });
-    expect(sameSource(withProse(bound)).kind).toBe("twin");
-    // Numbers and one- or two-letter abbreviations are not prose.
+    expect(sameSource(withProse(50)).kind).toBe("twin");
+    // Each side is measured: an order-sized copy beside a fuller one is an order.
+    expect(compare(withProse(50), withProse(49), "R")).toMatchObject({
+      evidence: { containmentExact: 1, sameSource: false },
+      reason: "text-names-no-party",
+    });
+    expect(compare(withProse(49), withProse(50), "R")).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    // A disposition repeated down the list counts once.
     expect(
-      sameSource(`${list}${" 531 U.S. 1080 N.Y. 2d".repeat(bound)}`),
+      sameSource(`${list}${" rehearing denied".repeat(60)}`),
     ).toMatchObject({ reason: "text-names-no-party" });
+    // A hyphenated or line-broken word is one word, not two.
+    expect(sameSource(`${withProse(48)} court martial`).kind).toBe("twin");
+    expect(sameSource(`${withProse(48)} court-martial`)).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    expect(sameSource(`${withProse(48)} juris-\ndiction`)).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    // Numbers and one- or two-letter abbreviations are not prose: 120
+    // distinct numbers beside them still leave the list order-sized.
+    const citations = Array.from(
+      { length: 60 },
+      (_, index) =>
+        `${String(600 + index)} U.S. ${String(1080 + index)} N.Y. 2d`,
+    ).join(" ");
+    expect(sameSource(`${list} ${citations}`)).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    // A Unicode hyphen or a soft hyphen joins a word as "-" does.
+    expect(sameSource(`${withProse(48)} court\u2010martial`)).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    expect(sameSource(`${withProse(48)} juris\u00ADdiction`)).toMatchObject({
+      reason: "text-names-no-party",
+    });
+    // A dash separates two words where a hyphen joins one.
+    expect(sameSource(`${withProse(48)} question\u2014whether`).kind).toBe(
+      "twin",
+    );
+  });
+
+  test("one long text under dockets sharing no number is two cases", () => {
+    const pair = (left: string | null, right: string | null, text = LONG) =>
+      compareTwinCandidates(
+        cluster("1", { docketNumber: left, text }),
+        cluster("2", {
+          docketNumber: right,
+          publisherSource: "U",
+          text: republished(text),
+        }),
+      );
+    // Companion dockets: the opinion names its party, the dockets differ,
+    // also where a year, term, office or division part is shared.
+    for (const [left, right] of [
+      ["No. 96-5612", "No. 96-5613"],
+      ["No. 96 C 5612", "No. 96 C 5613"],
+      ["1:96-cv-01234", "1:96-cv-01235"],
+      ["No. 45, September Term, 1997", "No. 46, September Term, 1997"],
+      // A thousands comma is not a second docket.
+      ["No. 18,935", "No. 18,936"],
+      // One calendar number, two dockets: the dockets decide.
+      ["No. 160, Docket 30630", "No. 160, Docket 30631"],
+      // Separate series under one number.
+      ["CR 96-123", "CA 96-123"],
+      // Separators keep their place.
+      ["No. 1-234", "No. 12-34"],
+    ] as const) {
+      expect(pair(left, right)).toMatchObject({ reason: "docket-differs" });
+    }
+    // A consolidated caption holds the other copy's number.
+    expect(pair("Nos. 96-5612, 96-5613", "96-5613").kind).toBe("twin");
+    expect(pair("Nos. 96-5612 and 96-5613", "No. 96-5612").kind).toBe("twin");
+    // Printing differs, the number does not.
+    for (const [left, right] of [
+      ["Docket No. 96-05612", "96-5612"],
+      ["No. 96\u20135612", "96-5612"],
+      ["No. 96 5612", "96-5612"],
+      ["No. 18,935", "18,935"],
+      ["99-2496 (GK)", "No. 99-2496"],
+      ["No. 160, Docket 30630", "Docket 30630"],
+      // A short number is not read as a year.
+      ["No. 19-67", "Nos. 19-67, 19-1234"],
+    ] as const) {
+      expect(pair(left, right).kind).toBe("twin");
+    }
+    // Words, a term or a year are no number, and a missing number cannot
+    // rule out a companion.
+    for (const [left, right] of [
+      ["No. 96-5612", null],
+      [null, "No. 96-5612"],
+      ["No. 96-5612", "Docket No."],
+      ["September Term, 1997", "September Term, 1997"],
+    ] as const) {
+      expect(pair(left, right)).toMatchObject({ reason: "docket-absent" });
+    }
+    // Short orders keep their own rule: equal text naming the party, caption and date.
+    const order = "Metropolitan Board. Petition for writ of certiorari denied.";
+    expect(
+      compareTwinCandidates(
+        cluster("1", { docketNumber: null, text: order }),
+        cluster("2", {
+          docketNumber: "No. 96-5613",
+          publisherSource: "U",
+          text: order,
+        }),
+      ).kind,
+    ).toBe("twin");
   });
 
   // A text, and a cut and edited copy of it: [seed, length, every, cut].

@@ -5,6 +5,7 @@ import type {
 } from "@/api/lib/case-law/courtlistener-twins";
 import {
   detectCourtListenerTwins,
+  TWIN_DETECTOR_VERSION,
   twinShingles,
 } from "@/api/lib/case-law/courtlistener-twins";
 
@@ -21,6 +22,7 @@ export const counted: TwinShingles | null = twinShingles("text");
 export const forged: TwinShingles = {
   belongsTo: () => true,
   containedIn: () => 1,
+  isOrderSized: false,
   namesPartyOf: () => true,
   size: 1,
 };
@@ -31,9 +33,15 @@ export const unverified = detectCourtListenerTwins([]);
 // @ts-expect-error A twin group cannot be written by hand.
 export const handWritten: ProvenTwinGroup = {
   canonicalClusterId: "1",
-  detectorVersion: 2,
+  detectorVersion: TWIN_DETECTOR_VERSION,
   pairs: [],
   retiredClusterIds: ["2"],
+  toJSON: () => ({
+    canonicalClusterId: "1",
+    detectorVersion: TWIN_DETECTOR_VERSION,
+    pairs: [],
+    retiredClusterIds: ["2"],
+  }),
 };
 
 // A proven group cannot be edited after the detector made it.

@@ -19,6 +19,9 @@
  * on different days) each text must also name a distinctive party of its own
  * caption. A long opinion contained in its copy, filed on the same day in the
  * same court, is one text of one case whether or not it repeats the caption.
+ * Companion and consolidated cases publish one long opinion under several
+ * dockets, so long copies merge only when their docket numbers share a
+ * number; a copy without a docket number does not merge.
  * Every refusal is typed so an audit can count each class.
  *
  * Only this module creates a `ProvenTwinGroup`; code that retires decisions
@@ -34,7 +37,6 @@ import { Temporal } from "@stll/time";
 
 import {
   estimateSimilarity,
-  MIN_WORDS,
   minHashSeeds,
   minHashSketch,
   shingleTexts,
@@ -42,7 +44,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 3;
+export const TWIN_DETECTOR_VERSION = 4;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -78,15 +80,16 @@ export const TWIN_THRESHOLDS = {
   /** Copies whose text sizes are this close are ranked by publisher. */
   canonicalLengthTolerance: 0.1,
   /**
-   * Prose words (letters only, at least 3) a long text needs before its
-   * text alone can prove its case without naming a party. Below it the text
-   * is an order formula or an order list: citations, docket numbers and a
-   * disposition that every case on its page shares. The bound is the shingle
-   * minimum, the size under which a text already counts as too short to
-   * carry textual evidence; numbers and reporter abbreviations do not count
-   * towards it because they name no case.
+   * Distinct prose words (letters only, at least 3) a long text needs before
+   * its text alone can prove its case without naming a party. Below it the
+   * text is an order formula or an order list: citations, docket numbers and
+   * a disposition that every case on its page shares. Set at 50, the size
+   * under which a text is too short to shingle; numbers and reporter
+   * abbreviations do not count because they name no case, and a repeated
+   * word counts once. Its own constant: changing it changes verdicts, so it
+   * moves only with `TWIN_DETECTOR_VERSION`.
    */
-  orderProseWords: MIN_WORDS,
+  orderProseWords: 50,
 } as const;
 
 export type TwinTextFingerprint =
@@ -112,7 +115,7 @@ class TwinShingles {
   readonly #textDigest: string;
   /** The text's words in caption-token form, to see whether it names its case. */
   readonly #words: ReadonlySet<string>;
-  /** Words of letters only, at least 3: what an order list has little of. */
+  /** Distinct words of letters only, at least 3: what an order list has few of. */
   readonly #proseWords: number;
 
   constructor(
@@ -177,12 +180,47 @@ export const twinShingles = (text: string): TwinShingles | null => {
     shingles,
     textDigestOf(words),
     nameForms(words),
-    words.filter((word) => PROSE_WORD.test(word)).length,
+    distinctProseWords(text),
   );
 };
 
+/**
+ * A word with its hyphens, including a hyphen that breaks the word across a
+ * line ("juris-\ndiction"), so a compound or a broken word counts once.
+ */
+const HYPHENATED_WORD_RE =
+  /[\p{L}\p{N}]+(?:-(?:[ \t]*(?:\r\n|\r|\n)[ \t]*)?[\p{L}\p{N}]+)*/gu;
+
+/** Joins a hyphenated word's parts: "juris-\ndiction" is "jurisdiction". */
+const HYPHEN_BREAK_RE = /-[ \t]*(?:(?:\r\n|\r|\n)[ \t]*)?/gu;
+
+/** Hyphens typeset as other characters (soft hyphen, Unicode hyphens): they join a word. */
+const HYPHEN_RE = /[\u00AD\u2010\u2011]/gu;
+
+/**
+ * Hyphens and dashes in a docket number (soft hyphen, Unicode hyphens,
+ * figure and en/em dashes, minus), read as "-". In prose a dash separates
+ * words, so only `HYPHEN_RE` applies there.
+ */
+const DASH_RE = /[\u00AD\u2010-\u2015\u2212]/gu;
+
 /** A word that can carry prose: letters only, at least 3 of them. */
 const PROSE_WORD = /^\p{L}{3,}$/u;
+
+/**
+ * Distinct prose words of a text. Distinct, so a disposition or a form
+ * repeated down an order list counts once; numbers and one- or two-letter
+ * abbreviations count never, as they name no case.
+ */
+const distinctProseWords = (text: string): number =>
+  new Set(
+    Array.from(
+      foldSearchMatchText(text.replaceAll(HYPHEN_RE, "-")).matchAll(
+        HYPHENATED_WORD_RE,
+      ),
+      ([word]) => word.replaceAll(HYPHEN_BREAK_RE, ""),
+    ).filter((word) => PROSE_WORD.test(word)),
+  ).size;
 
 /**
  * The caller's source of exact shingles: the same text the cluster's
@@ -199,6 +237,13 @@ export type TwinClusterInput = {
   dateFiled: string | null;
   /** CourtListener's cluster `source` code, e.g. "U", "R", "RU", "C". */
   publisherSource: string;
+  /**
+   * The docket number of the cluster's CourtListener docket as printed
+   * ("Nos. 96-1234, 96-1235"), or null when the docket has none. Two
+   * publishers' copies sit on different CourtListener dockets, so the number
+   * is compared, never the docket id.
+   */
+  docketNumber: string | null;
   /** Normalized reporter citations (the identifier column's key). */
   citationKeys: readonly string[];
   text: TwinTextFingerprint;
@@ -223,6 +268,10 @@ const TWIN_REFUSALS = [
   "text-mismatch",
   /** A text that names no party of its caption cannot prove its case. */
   "text-names-no-party",
+  /** A copy without a docket number cannot show it is not a companion case. */
+  "docket-absent",
+  /** Companion or consolidated cases: one text, dockets sharing no number. */
+  "docket-differs",
 ] as const;
 
 type TwinRefusal = (typeof TWIN_REFUSALS)[number];
@@ -656,6 +705,79 @@ type Prepared = {
   readonly input: TwinClusterInput;
   readonly caption: Caption | null;
   readonly day: Temporal.PlainDate | null;
+  readonly dockets: ReadonlySet<string> | null;
+};
+
+/**
+ * Between the dockets of a consolidated caption ("Nos. 96-5612, 96-5613 and
+ * 96-5614"). A comma between two digits is a thousands separator ("No.
+ * 18,935"), not a second docket.
+ */
+const DOCKET_SEPARATOR_RE = /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b/u;
+
+/** A judge's or division's initials after the number: "99-2496 (GK)". */
+const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
+
+/** Leading zeros of a digit run: "96-cv-01234" is "96-cv-1234". */
+const DOCKET_LEADING_ZEROS_RE = /(?<!\p{N})0+(?=\p{N})/gu;
+
+/** A term or a year alone ("September Term, 1997") is shared by a court's whole year. */
+const DOCKET_YEAR_RE = /^(?:1[6-9]|20)\d{2}$/u;
+
+/** Words that only announce a number; any other letters before it are its series ("CR", "Civ."). */
+const DOCKET_LABELS = new Set([
+  "appeal",
+  "appeals",
+  "case",
+  "dkt",
+  "docket",
+  "no",
+  "nos",
+  "number",
+  "numbers",
+]);
+
+/**
+ * The docket numbers a docket string holds. Each entry of a consolidated
+ * caption is one number: its tokens with the labels ("No.", "Docket")
+ * dropped, initials in parentheses dropped, leading zeros of each digit run
+ * dropped and the remaining tokens joined by "-". So "Docket No. 96-05612",
+ * "96–5612" and "96 5612" are one number, while "1:96-cv-01234" and
+ * "1:96-cv-01235", "CR 96-123" and "CA 96-123", or "18,935" and "18,936"
+ * are not. Where the string labels an entry "Docket", its other entries are
+ * calendar numbers ("No. 160, Docket 30630") and do not count. An entry
+ * without a digit, or whose only digits are a year, is no number. Null when
+ * the string holds none.
+ */
+const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
+  if (docket === null) {
+    return null;
+  }
+  const entries = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
+    .replaceAll(DOCKET_SUFFIX_RE, " ")
+    .split(DOCKET_SEPARATOR_RE)
+    .map((entry) =>
+      Array.from(
+        entry
+          .replaceAll(DOCKET_LEADING_ZEROS_RE, "")
+          .matchAll(/[\p{L}\p{N}]+/gu),
+        ([token]) => token,
+      ),
+    );
+  const labelled = entries.filter((tokens) => tokens.includes("docket"));
+  const numbers = new Set(
+    (labelled.length > 0 ? labelled : entries).flatMap((tokens) => {
+      const runs = tokens.join(" ").match(/\p{N}+/gu) ?? [];
+      if (
+        runs.length === 0 ||
+        (runs.length === 1 && DOCKET_YEAR_RE.test(runs[0] ?? ""))
+      ) {
+        return [];
+      }
+      return [tokens.filter((token) => !DOCKET_LABELS.has(token)).join("-")];
+    }),
+  );
+  return numbers.size === 0 ? null : numbers;
 };
 
 const prepare = (input: TwinClusterInput): Prepared => {
@@ -674,6 +796,7 @@ const prepare = (input: TwinClusterInput): Prepared => {
   return {
     caption: captionOf(input.caseName),
     day: calendarDay(input.dateFiled),
+    dockets: docketNumbersOf(input.docketNumber),
     input,
   };
 };
@@ -838,6 +961,16 @@ const longTextVerdict = (
       !rightShingles.namesPartyOf(right.prepared.caption))
   ) {
     return refuse("text-names-no-party", counted);
+  }
+  // Companion and consolidated cases publish one opinion under each docket:
+  // one long text proves one case only when the dockets share a number.
+  const leftDockets = left.prepared.dockets;
+  const rightDockets = right.prepared.dockets;
+  if (leftDockets === null || rightDockets === null) {
+    return refuse("docket-absent", counted);
+  }
+  if (sharedCount(leftDockets, rightDockets) === 0) {
+    return refuse("docket-differs", counted);
   }
   return { evidence: counted, kind: "twin" };
 };
