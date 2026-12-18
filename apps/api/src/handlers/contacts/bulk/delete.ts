@@ -128,7 +128,7 @@ export const bulkDeleteContactsInTransaction = async ({
           organizationId,
           target: { type: "contactIds", ids: unblockedIds },
         });
-  const heldWorkspaceIds = new Set<string>(
+  const heldWorkspaceIds = new Set<string | null>(
     holds.type === "held" ? holds.holds.map((hold) => hold.workspaceId) : [],
   );
   for (const { contactId, workspaceId } of linkedWorkspaces) {

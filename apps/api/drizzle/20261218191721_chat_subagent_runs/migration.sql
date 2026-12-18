@@ -683,4 +683,54 @@ END)
 )
   )
 )
-));
+));--> statement-breakpoint
+
+-- Whether a legal hold retains one of the chats: the chat belongs to the held
+-- matter or read it, or a message, file link or subagent run in it did. The
+-- foreign keys of a deleted chat take all of these, whoever they belong to,
+-- while row policies show a member only their own; the hold check reads them
+-- the way the cascade does.
+-- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers one boolean for an active hold and chats of the hold's own organization that the caller already names, and returns no row content. Rollback drops the function after the application stops calling it.
+CREATE FUNCTION "stella_hold_retains_chat_threads"(hold_id uuid, thread_ids uuid[]) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.legal_holds h
+    LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
+    CROSS JOIN LATERAL (SELECT COALESCE(h.workspace_id, held_entity.workspace_id) AS id) matter
+    JOIN public.chat_threads c
+      ON c.id = ANY(thread_ids) AND c.organization_id = h.organization_id
+    WHERE h.id = hold_id
+      AND h.released_at IS NULL
+      AND (
+        c.workspace_id = matter.id
+        OR c.data_workspace_ids @> ARRAY[matter.id]
+        OR EXISTS (
+          SELECT 1 FROM public.chat_messages m
+          WHERE m.thread_id = c.id AND m.workspace_id = matter.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM public.file_chat_threads f
+          WHERE f.chat_thread_id = c.id AND f.workspace_id = matter.id
+        )
+        -- A run whose reads were not recorded may have read any matter.
+        OR EXISTS (
+          SELECT 1 FROM public.chat_subagent_runs r
+          WHERE r.organization_id = c.organization_id
+            AND r.thread_id = c.id
+            AND (
+              r.read_attribution = 'unattributable'
+              OR r.workspace_id = matter.id
+              OR r.read_workspace_ids @> ARRAY[matter.id]
+            )
+        )
+      )
+  );
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "stella_hold_retains_chat_threads"(uuid, uuid[]) FROM PUBLIC;--> statement-breakpoint
+-- The request role runs the chat hold check that calls this function.
+GRANT EXECUTE ON FUNCTION "stella_hold_retains_chat_threads"(uuid, uuid[]) TO stella;
