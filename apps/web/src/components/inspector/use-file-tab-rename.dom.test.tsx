@@ -12,7 +12,6 @@ import {
 import * as v from "valibot";
 import { createStore } from "zustand";
 import type { StoreApi } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import {
   ACTION_ADMISSION_CODES,
@@ -303,8 +302,8 @@ describe("confirmed file rename state", () => {
   });
 
   test("a second window's confirmed rename survives the first window's refusal", async () => {
-    const otherStore = createStore<InspectorTabsStore>()(
-      immer((set, get) => createInspectorTabsSlice(set, get)),
+    const otherStore = createStore<InspectorTabsStore>()((set, get) =>
+      createInspectorTabsSlice(set, get),
     );
     const scope = { organizationId: "two-windows", userId: "rename-user" };
     const stopFirst = broadcast(useInspectorTabsStore, scope);

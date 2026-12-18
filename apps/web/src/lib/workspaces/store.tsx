@@ -1,11 +1,7 @@
-import { enableMapSet } from "immer";
 import { create } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import type { BoundingBox } from "@/lib/api-contract";
 import type { JustificationId, WorkspaceJustification } from "@/lib/types";
-
-enableMapSet();
 
 type ActiveJustification = {
   id: string;
@@ -85,11 +81,11 @@ const extractionPreviewKey = (entityId: string, propertyId: string) =>
   `${entityId}:${propertyId}`;
 
 // One `fieldId -> justification` index per `justifications` array, memoized on
-// the array reference. Immer hands out a fresh `justifications` array only when
-// the collection actually changes, so the index is rebuilt once per change and
-// shared by every reader — instead of each of the (many) AI cells rescanning
-// the whole array on every store tick. The WeakMap lets a superseded array's
-// index be collected with it.
+// the array reference. Updates hand out a fresh `justifications` array only
+// when the collection actually changes, so the index is rebuilt once per change
+// and shared by every reader instead of each AI cell rescanning the whole array
+// on every store tick. The WeakMap lets a superseded array's index be collected
+// with it.
 const justificationByFieldCache = new WeakMap<
   WorkspaceJustification[],
   Map<string, WorkspaceJustification>
@@ -121,145 +117,182 @@ export const selectJustificationByFieldId = (
   return index.get(fieldId);
 };
 
-export const useWorkspaceStore = create<State & Actions>()(
-  immer((set, get) => ({
-    pendingBoundingBoxIds: new Set(),
-    justifications: [],
-    extractionPreviews: new Map(),
-    activeJustification: null,
-    pdfPageCount: 0,
-    pdfViewer: initialPdfViewerState(),
-    folderState: {
-      allExpanded: false,
-      hasFolders: false,
-      toggleVersion: 0,
-    },
-    filesystemSelectedIds: new Set(),
-    expandedTableRowEntityId: null,
+export const useWorkspaceStore = create<State & Actions>()((set, get) => ({
+  pendingBoundingBoxIds: new Set(),
+  justifications: [],
+  extractionPreviews: new Map(),
+  activeJustification: null,
+  pdfPageCount: 0,
+  pdfViewer: initialPdfViewerState(),
+  folderState: {
+    allExpanded: false,
+    hasFolders: false,
+    toggleVersion: 0,
+  },
+  filesystemSelectedIds: new Set(),
+  expandedTableRowEntityId: null,
 
-    syncJustifications: (justifications) =>
-      set((state) => {
-        const justificationsById = new Map(
-          state.justifications.map((justification) => [
-            justification.id,
-            justification,
-          ]),
-        );
+  syncJustifications: (justifications) =>
+    set((state) => {
+      const justificationsById = new Map(
+        state.justifications.map((justification) => [
+          justification.id,
+          justification,
+        ]),
+      );
 
-        for (const justification of justifications) {
-          if (
-            state.pendingBoundingBoxIds.has(justification.id) &&
-            justification.boundingBoxes
-          ) {
-            state.pendingBoundingBoxIds.delete(justification.id);
-          }
-
-          justificationsById.set(justification.id, justification);
+      let nextPendingBoundingBoxIds: Set<string> | null = null;
+      for (const justification of justifications) {
+        if (
+          state.pendingBoundingBoxIds.has(justification.id) &&
+          justification.boundingBoxes
+        ) {
+          nextPendingBoundingBoxIds ??= new Set(state.pendingBoundingBoxIds);
+          nextPendingBoundingBoxIds.delete(justification.id);
         }
 
-        state.justifications = [...justificationsById.values()];
-      }),
-    clearJustifications: () => set({ justifications: [] }),
-    getJustifications: (justificationIds) => {
-      const store = get();
-      const map = new Map(store.justifications.map((j) => [j.id, j]));
-      const justifications: WorkspaceJustification[] = [];
-
-      for (const justificationId of justificationIds) {
-        const justification = map.get(justificationId);
-        if (justification) {
-          justifications.push(justification);
-        }
+        justificationsById.set(justification.id, justification);
       }
 
-      return justifications;
-    },
-    getExtractionPreview: (entityId, propertyId) =>
-      get().extractionPreviews.get(
-        extractionPreviewKey(entityId, propertyId),
-      ) ?? null,
-    setExtractionPreview: ({ entityId, propertyId, answer }) =>
-      set((state) => {
-        state.extractionPreviews.set(
-          extractionPreviewKey(entityId, propertyId),
-          answer,
-        );
-      }),
-    clearExtractionPreview: (entityId, propertyId) =>
-      set((state) => {
-        state.extractionPreviews.delete(
-          extractionPreviewKey(entityId, propertyId),
-        );
-      }),
-    clearExtractionPreviews: () =>
-      set((state) => {
-        state.extractionPreviews = new Map();
-      }),
-    setJustificationBoundingBoxes: (justificationId, boundingBoxes) =>
-      set((state) => {
-        const justification = state.justifications.find(
-          (j) => j.id === justificationId,
-        );
+      return {
+        justifications: [...justificationsById.values()],
+        ...(nextPendingBoundingBoxIds === null
+          ? {}
+          : { pendingBoundingBoxIds: nextPendingBoundingBoxIds }),
+      };
+    }),
+  clearJustifications: () => set({ justifications: [] }),
+  getJustifications: (justificationIds) => {
+    const store = get();
+    const map = new Map(store.justifications.map((j) => [j.id, j]));
+    const justifications: WorkspaceJustification[] = [];
 
-        if (justification) {
-          justification.boundingBoxes = boundingBoxes;
+    for (const justificationId of justificationIds) {
+      const justification = map.get(justificationId);
+      if (justification) {
+        justifications.push(justification);
+      }
+    }
+
+    return justifications;
+  },
+  getExtractionPreview: (entityId, propertyId) =>
+    get().extractionPreviews.get(extractionPreviewKey(entityId, propertyId)) ??
+    null,
+  setExtractionPreview: ({ entityId, propertyId, answer }) =>
+    set((state) => {
+      const key = extractionPreviewKey(entityId, propertyId);
+      if (state.extractionPreviews.get(key) === answer) {
+        return state;
+      }
+      const next = new Map(state.extractionPreviews);
+      next.set(key, answer);
+      return { extractionPreviews: next };
+    }),
+  clearExtractionPreview: (entityId, propertyId) =>
+    set((state) => {
+      const key = extractionPreviewKey(entityId, propertyId);
+      if (!state.extractionPreviews.has(key)) {
+        return state;
+      }
+      const next = new Map(state.extractionPreviews);
+      next.delete(key);
+      return { extractionPreviews: next };
+    }),
+  clearExtractionPreviews: () => set({ extractionPreviews: new Map() }),
+  setJustificationBoundingBoxes: (justificationId, boundingBoxes) =>
+    set((state) => {
+      const index = state.justifications.findIndex(
+        (j) => j.id === justificationId,
+      );
+      if (index === -1) {
+        return state;
+      }
+      return {
+        justifications: state.justifications.map((justification, current) =>
+          current === index
+            ? { ...justification, boundingBoxes }
+            : justification,
+        ),
+      };
+    }),
+  setPendingBoundingBoxId: (justificationId, action) =>
+    set((state) => {
+      if (action === "add") {
+        if (state.pendingBoundingBoxIds.has(justificationId)) {
+          return state;
         }
-      }),
-    setPendingBoundingBoxId: (justificationId, action) =>
-      set((state) => {
-        if (action === "add") {
-          state.pendingBoundingBoxIds.add(justificationId);
-        } else {
-          state.pendingBoundingBoxIds.delete(justificationId);
-        }
-      }),
-    setActiveJustification: (justification) =>
-      set({ activeJustification: justification }),
-    setPdfPageCount: (count) => set({ pdfPageCount: count }),
-    setPdfActivePropertyId: (propertyId) =>
-      set((state) => {
-        state.pdfViewer.activePropertyId = propertyId;
-      }),
-    setPendingAnonymizeEntityId: (entityId) =>
-      set((state) => {
-        state.pdfViewer.pendingAnonymizeEntityId = entityId;
-      }),
-    setPdfScaleOffset: (scaleOffset) =>
-      set((state) => {
-        state.pdfViewer.scaleOffset = scaleOffset;
-      }),
-    setPdfSidebar: (sidebar) =>
-      set((state) => {
-        state.pdfViewer.sidebar = sidebar;
-      }),
-    setPdfViewerState: (pdfViewer) =>
-      set((state) => {
-        state.pdfViewer = { ...state.pdfViewer, ...pdfViewer };
-      }),
-    resetPdfViewerState: () =>
-      set((state) => {
-        state.pdfViewer = initialPdfViewerState();
-      }),
-    setFolderState: ({ allExpanded, hasFolders }) =>
-      set((state) => {
-        state.folderState.allExpanded = allExpanded;
-        state.folderState.hasFolders = hasFolders;
-      }),
-    toggleAllFolders: () =>
-      set((state) => {
-        state.folderState.toggleVersion += 1;
-      }),
-    setFilesystemSelectedIds: (selectedIds) =>
-      set((state) => {
-        state.filesystemSelectedIds = new Set(selectedIds);
-      }),
-    clearFilesystemSelectedIds: () =>
-      set((state) => {
-        state.filesystemSelectedIds = new Set();
-      }),
-    setExpandedTableRowEntityId: (entityId) =>
-      set((state) => {
-        state.expandedTableRowEntityId = entityId;
-      }),
-  })),
-);
+        const next = new Set(state.pendingBoundingBoxIds);
+        next.add(justificationId);
+        return { pendingBoundingBoxIds: next };
+      }
+      if (!state.pendingBoundingBoxIds.has(justificationId)) {
+        return state;
+      }
+      const next = new Set(state.pendingBoundingBoxIds);
+      next.delete(justificationId);
+      return { pendingBoundingBoxIds: next };
+    }),
+  setActiveJustification: (justification) =>
+    set({ activeJustification: justification }),
+  setPdfPageCount: (count) => set({ pdfPageCount: count }),
+  setPdfActivePropertyId: (propertyId) =>
+    set((state) =>
+      state.pdfViewer.activePropertyId === propertyId
+        ? state
+        : { pdfViewer: { ...state.pdfViewer, activePropertyId: propertyId } },
+    ),
+  setPendingAnonymizeEntityId: (entityId) =>
+    set((state) =>
+      state.pdfViewer.pendingAnonymizeEntityId === entityId
+        ? state
+        : {
+            pdfViewer: {
+              ...state.pdfViewer,
+              pendingAnonymizeEntityId: entityId,
+            },
+          },
+    ),
+  setPdfScaleOffset: (scaleOffset) =>
+    set((state) =>
+      state.pdfViewer.scaleOffset === scaleOffset
+        ? state
+        : { pdfViewer: { ...state.pdfViewer, scaleOffset } },
+    ),
+  setPdfSidebar: (sidebar) =>
+    set((state) =>
+      state.pdfViewer.sidebar === sidebar
+        ? state
+        : { pdfViewer: { ...state.pdfViewer, sidebar } },
+    ),
+  setPdfViewerState: (pdfViewer) =>
+    set((state) => ({
+      pdfViewer: { ...state.pdfViewer, ...pdfViewer },
+    })),
+  resetPdfViewerState: () => set({ pdfViewer: initialPdfViewerState() }),
+  setFolderState: ({ allExpanded, hasFolders }) =>
+    set((state) =>
+      state.folderState.allExpanded === allExpanded &&
+      state.folderState.hasFolders === hasFolders
+        ? state
+        : {
+            folderState: { ...state.folderState, allExpanded, hasFolders },
+          },
+    ),
+  toggleAllFolders: () =>
+    set((state) => ({
+      folderState: {
+        ...state.folderState,
+        toggleVersion: state.folderState.toggleVersion + 1,
+      },
+    })),
+  setFilesystemSelectedIds: (selectedIds) =>
+    set({ filesystemSelectedIds: new Set(selectedIds) }),
+  clearFilesystemSelectedIds: () => set({ filesystemSelectedIds: new Set() }),
+  setExpandedTableRowEntityId: (entityId) =>
+    set((state) =>
+      state.expandedTableRowEntityId === entityId
+        ? state
+        : { expandedTableRowEntityId: entityId },
+    ),
+}));

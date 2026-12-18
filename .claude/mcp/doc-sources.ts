@@ -688,22 +688,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "immer",
-    explanation:
-      "https://raw.githubusercontent.com/immerjs/immer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "input-otp",
-    explanation:
-      "https://input-otp.rodz.dev/llms.txt and https://input-otp.rodz.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "ioredis",
     explanation:
       "https://raw.githubusercontent.com/redis/ioredis/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
@@ -960,14 +944,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "uuid",
-    explanation:
-      "https://raw.githubusercontent.com/uuidjs/uuid/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "xmllint-wasm",
     explanation:
       "https://raw.githubusercontent.com/noppa/xmllint-wasm/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
@@ -1012,22 +988,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     explanation:
       "https://raw.githubusercontent.com/photopea/UTIF.js/HEAD/llms.txt and https://raw.githubusercontent.com/photopea/UTIF.js/master/llms.txt return 404. Use the README and UTIF.d.ts in https://github.com/photopea/UTIF.js directly.",
     expiresAt: "2027-01-17T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@dnd-kit/core",
-    explanation:
-      "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@dnd-kit/sortable",
-    explanation:
-      "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {

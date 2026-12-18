@@ -11,6 +11,7 @@
     "./bun": "./src/bun.ts",
     "./node": "./src/node.ts",
     "./browser": "./src/browser.ts",
+    "./sha1": "./src/sha1.ts",
     "./types": "./src/types.ts"
   },
   "scripts": {
