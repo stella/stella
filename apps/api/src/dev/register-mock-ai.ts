@@ -487,6 +487,16 @@ function* requestSecretCallChunks({
 
 const mockDocxEdits = [
   {
+    prompt: MOCK_CHAT_PROMPT.reviewDocument,
+    find: "test document",
+    replace: "revised agreement",
+  },
+  {
+    prompt: MOCK_CHAT_PROMPT.editTemplate,
+    find: "test document",
+    replace: "revised agreement",
+  },
+  {
     prompt: MOCK_CHAT_PROMPT.editDocument,
     find: "test document",
     replace: "revised agreement",
@@ -500,8 +510,41 @@ const mockDocxEdits = [
 
 type MockDocxEdit = (typeof mockDocxEdits)[number];
 
-// Echo only the version and block the model actually received. A missing
-// tool, version pin or editable snapshot must fail the journey before approval.
+// Both manual surfaces queue suggestions for review. Only the server's
+// automatic tool can pin and write a version of a file.
+const mockDocxVersion = (inputSchema: unknown, edit: MockDocxEdit) => {
+  if (
+    edit.prompt === MOCK_CHAT_PROMPT.editTemplate ||
+    edit.prompt === MOCK_CHAT_PROMPT.reviewDocument
+  ) {
+    const review = v.safeParse(
+      v.object({
+        properties: v.strictObject({
+          operations: v.object({ type: v.literal("array") }),
+        }),
+      }),
+      inputSchema,
+    );
+    if (!review.success) {
+      return panic("The mock manual edit needs a review-only suggest_changes");
+    }
+    return undefined;
+  }
+  const schema = v.safeParse(
+    v.object({
+      properties: v.object({
+        documentVersion: v.object({ enum: v.tuple([v.string()]) }),
+      }),
+    }),
+    inputSchema,
+  );
+  if (!schema.success) {
+    return panic("The mock DOCX edit needs a version-pinned suggest_changes");
+  }
+
+  return schema.output.properties.documentVersion.enum[0];
+};
+
 const mockDocxEdit = (
   options: Parameters<AnyTextAdapter["chatStream"]>[0],
   edit: MockDocxEdit,
@@ -509,18 +552,11 @@ const mockDocxEdit = (
   const tool = options.tools?.find(
     ({ name }) => name === FOLIO_AGENT_TOOL_NAMES.suggestChanges,
   );
-  const schema = v.safeParse(
-    v.object({
-      properties: v.object({
-        documentVersion: v.object({ enum: v.tuple([v.string()]) }),
-      }),
-    }),
-    tool?.inputSchema,
-  );
-  if (!schema.success) {
-    return panic("The mock DOCX edit needs a version-pinned suggest_changes");
-  }
-
+  const documentVersion = mockDocxVersion(tool?.inputSchema, edit);
+  const template = edit.prompt === MOCK_CHAT_PROMPT.editTemplate;
+  const heading = template
+    ? "Editable template blocks:"
+    : "Editable DOCX blocks:";
   const prompt = extractSystemText(options.systemPrompts);
   const blocks = v.safeParse(
     v.pipe(
@@ -534,7 +570,7 @@ const mockDocxEdit = (
         }),
       ),
     ),
-    prompt.split("Editable DOCX blocks:\n```json\n").at(1)?.split("\n").at(0),
+    prompt.split(`${heading}\n\`\`\`json\n`).at(1)?.split("\n").at(0),
   );
   if (!blocks.success) {
     return panic("The mock DOCX edit needs the editable blocks prompt");
@@ -547,7 +583,7 @@ const mockDocxEdit = (
   }
 
   return {
-    documentVersion: schema.output.properties.documentVersion.enum[0],
+    ...(documentVersion !== undefined && { documentVersion }),
     operations: [
       {
         type: "replaceInBlock",
@@ -555,6 +591,10 @@ const mockDocxEdit = (
         precondition: { blockTextHash: block.blockTextHash },
         find: edit.find,
         replace: edit.replace,
+        ...(documentVersion === undefined && {
+          severity: "low",
+          area: "Wording",
+        }),
       },
     ],
   };
@@ -649,7 +689,7 @@ const documentToolCall = (
     const input = mockDocxEdit(options, edit);
     return {
       streamedArguments: false,
-      toolCallId: `mock-docx-edit-${options.runId ?? input.documentVersion}`,
+      toolCallId: `mock-docx-edit-${options.runId ?? input.documentVersion ?? "template"}`,
       toolCallName: FOLIO_AGENT_TOOL_NAMES.suggestChanges,
       serialized: JSON.stringify(input),
     };

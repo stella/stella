@@ -6,6 +6,10 @@ export const MOCK_CHAT_PROMPT = {
   editDocument: "Replace test document with revised agreement in this DOCX",
   editDocumentAgain:
     "Replace revised agreement with final contract in this DOCX",
+  reviewDocument:
+    "Propose replacing test document with revised agreement in this DOCX",
+  editTemplate:
+    "Suggest replacing test document with revised agreement in this template",
   createDocument: "Draft it as a document please",
   streamToolArguments: "streaming the arguments",
   emptyCompletion: "Return an empty completion please",

@@ -10,6 +10,11 @@ import { panic, Result } from "better-result";
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
 const writes = [
+  ["propose", /^PUT \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u],
+  [
+    "resolve-proposal",
+    /^PATCH \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+\/suggestion\/[^/]+\/resolve$/u,
+  ],
   ["checkpoint", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/checkpoint$/u],
   ["finalize", /^POST \/v1\/desktop-edit-sessions\/[^/]+\/finalize$/u],
   ["send", /^POST \/v1\/chat$/u],
@@ -43,6 +48,8 @@ const reads = [
 export type WorkflowEvidence =
   | (typeof reads)[number][0]
   | (typeof writes)[number][0]
+  | "pending-suggestions"
+  | "rejected-suggestions"
   | "session"
   | "download"
   | "navigation"
@@ -75,6 +82,18 @@ export const observeRead = (
     url.searchParams.get("disableCookieCache") === "true"
   ) {
     record("session");
+    return;
+  }
+  if (
+    method === "GET" &&
+    /^\/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u.test(path)
+  ) {
+    const status = url.searchParams.get("status");
+    if (status === "pending") {
+      record("pending-suggestions");
+    } else if (status === "rejected") {
+      record("rejected-suggestions");
+    }
     return;
   }
   for (const [kind, pattern] of reads) {

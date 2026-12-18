@@ -213,3 +213,41 @@ test("an upload reservation alone cannot prove that the file was saved", async (
     { type: EVIDENCE_ANNOTATION, description: "upload" },
   ]);
 });
+
+test("review evidence distinguishes pending from rejected records and requires successful writes", async () => {
+  const annotations: TestInfo["annotations"] = [];
+  const workflow =
+    startWorkflow({ tags: [CORE_WORKFLOW.aiReview], annotations }) ??
+    panic("Missing review observer");
+  const path = "http://localhost/v1/docx-suggestions/m/entity/e";
+  const send = (method: string, url: string, success: boolean) =>
+    workflow.response({
+      ok: () => success,
+      request: () => ({ method: () => method, url: () => url }),
+      serverAddr: async () =>
+        await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
+    });
+  const read = (status: string) =>
+    observeRead("GET", {
+      ok: () => true,
+      url: () => `${path}?status=${status}`,
+    });
+  try {
+    send("PUT", path, false);
+    send("PATCH", path, true);
+    read("accepted");
+    expect(annotations).toEqual([]);
+    send("PUT", path, true);
+    read("pending");
+    send("PATCH", `${path}/suggestion/s/resolve`, true);
+    read("rejected");
+    expect(annotations.map(({ description }) => description)).toEqual([
+      "propose",
+      "pending-suggestions",
+      "resolve-proposal",
+      "rejected-suggestions",
+    ]);
+  } finally {
+    await workflow.stop();
+  }
+});
