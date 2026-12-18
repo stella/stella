@@ -985,7 +985,7 @@
       "effort": {
         "deep": "Approfondi",
         "quick": "Rapide",
-        "standard": "Standard"
+        "standard": "Normal"
       },
       "question": "Question pour l’assistant",
       "status": {
