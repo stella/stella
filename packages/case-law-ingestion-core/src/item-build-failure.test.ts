@@ -14,6 +14,8 @@ const LISTING_ITEM_ERROR_KINDS = [
   ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
 ] as const;
 
+const REWALK = { fromSlice: "2024-12-17", toSlice: "2024-12-17" } as const;
+
 const gradeOf = (error: object) => {
   const brand = readFailureBrand(error);
   return brand === undefined
@@ -35,7 +37,7 @@ describe("a listing row the adapter cannot ingest", () => {
         reason: "publisher_record_unusable",
         grade: "anticipated",
       });
-      expect(itemBuildFailureOf(error, "0 OSZT 188/2024")).toEqual({
+      expect(itemBuildFailureOf(error, "0 OSZT 188/2024", REWALK)).toEqual({
         kind,
         reference: "0 OSZT 188/2024",
       });
@@ -51,10 +53,11 @@ describe("the record of a failed item keeps the publisher's answer", () => {
       message: "CZ Regional document request failed",
       httpStatus,
     });
-    expect(itemBuildFailureOf(error, "18 C 130/2024")).toEqual({
+    expect(itemBuildFailureOf(error, "18 C 130/2024", REWALK)).toEqual({
       kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
       reference: "18 C 130/2024",
       httpStatus,
+      rewalk: REWALK,
     });
   });
 
@@ -75,7 +78,9 @@ describe("the record of a failed item keeps the publisher's answer", () => {
   });
 
   test("a failure that is no fetch is a build failure, not a read", () => {
-    expect(itemBuildFailureOf(new TypeError("assembly broke"), null)).toEqual({
+    expect(
+      itemBuildFailureOf(new TypeError("assembly broke"), null, REWALK),
+    ).toEqual({
       kind: ITEM_BUILD_FAILURE_KIND.BUILD_FAILED,
       reference: null,
     });

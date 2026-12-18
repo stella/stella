@@ -1494,7 +1494,12 @@ describe("runIngestionPipeline — failure records", () => {
         decisions: [],
         itemBuildFailures: [
           { kind: "unkeyable", reference: "0 OSZT 188/2024" },
-          { kind: "read_failed", reference: "18 C 130/2024", httpStatus: 410 },
+          {
+            kind: "read_failed",
+            reference: "18 C 130/2024",
+            httpStatus: 410,
+            rewalk: null,
+          },
           { kind: "listing_invalid", reference: null },
         ],
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
@@ -1530,7 +1535,7 @@ describe("runIngestionPipeline — failure records", () => {
         caseNumber: "18 C 130/2024",
         errorType: "item_build_failed:read_failed",
         errorMessage:
-          "publisher status 410; its page held the cursor 3 consecutive cycles, then passed it",
+          "publisher status 410; no slice named for a re-walk; its page held the cursor 3 consecutive cycles, then passed it",
       },
       {
         caseNumber: "cursor-1#2",

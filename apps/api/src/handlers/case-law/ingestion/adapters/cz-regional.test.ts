@@ -1118,11 +1118,19 @@ describe("the crawl keeps a refused row as its listing", () => {
       const page = (
         await czRegionalAdapter.fetchPage("2025-06-11:0", {})
       ).unwrap();
-      expect(page.itemBuildFailures).toEqual([
+      // The unread row goes to the pipeline, which holds the page for it.
+      expect(page.itemBuildFailures).toEqual([]);
+      expect(
+        page.unreadItems?.map(({ listing: unread, outcome }) => ({
+          caseNumber: String(unread.caseNumber),
+          isListingOnly: unread.isListingOnly,
+          outcome: outcome.type,
+        })),
+      ).toEqual([
         {
-          kind: "read_failed",
-          reference: "18 C 130/2024-27",
-          httpStatus: null,
+          caseNumber: "18 C 130/2024",
+          isListingOnly: true,
+          outcome: "unavailable",
         },
       ]);
       expect(
@@ -1131,10 +1139,7 @@ describe("the crawl keeps a refused row as its listing", () => {
             caseNumber,
             isListingOnly,
           })),
-          [
-            { caseNumber: "18 C 130/2024", isListingOnly: true },
-            { caseNumber: "26 Co 43/2025", isListingOnly: undefined },
-          ],
+          [{ caseNumber: "26 Co 43/2025", isListingOnly: undefined }],
         ),
       ).toBe(true);
       expect(page.nextCursor).toBe("2025-06-11:1");
@@ -1455,10 +1460,7 @@ describe("the crawl keeps a refused row as its listing", () => {
             caseNumber,
             isListingOnly,
           })),
-          [
-            { caseNumber: "18 C 130/2024", isListingOnly: true },
-            { caseNumber: "26 Co 43/2025", isListingOnly: true },
-          ],
+          [{ caseNumber: "18 C 130/2024", isListingOnly: true }],
         ),
       ).toBe(true);
       expect(
@@ -1483,13 +1485,16 @@ describe("the crawl keeps a refused row as its listing", () => {
           grade: "transient",
         },
       ]);
-      expect(page.unwrap().itemBuildFailures).toEqual([
-        {
-          kind: "read_failed",
-          reference: "26 Co 43/2025-49",
-          httpStatus: null,
-        },
-      ]);
+      // The body that is no document is an unread row, held by the pipeline.
+      expect(page.unwrap().itemBuildFailures).toEqual([]);
+      expect(
+        page
+          .unwrap()
+          .unreadItems?.map(({ listing: unread }) => [
+            String(unread.caseNumber),
+            unread.isListingOnly,
+          ]),
+      ).toEqual([["26 Co 43/2025", true]]);
       expect(
         logs
           .at("WARN")
@@ -1840,14 +1845,18 @@ describe("a failed publisher read is never built", () => {
       await czRegionalAdapter.fetchPage("2025-06-11:0", {})
     ).unwrap();
 
-    expect(page.itemBuildFailures).toEqual([
-      { kind: "read_failed", reference: "18 C 130/2024-27", httpStatus: null },
-    ]);
-    expect(page.decisions).toHaveLength(1);
-    const decision = page.decisions.at(0);
-    expect(decision).toMatchObject({ isListingOnly: true });
+    expect(page.itemBuildFailures).toEqual([]);
+    expect(page.decisions).toEqual([]);
+    expect(page.unreadItems).toHaveLength(1);
+    const unread = page.unreadItems?.at(0);
+    expect(unread).toMatchObject({
+      listing: { isListingOnly: true },
+      outcome: { type: "unavailable" },
+    });
     expect(
-      Object.keys(decodeSourceRawEnvelope(decision?.sourceRaw ?? "") ?? {}),
+      Object.keys(
+        decodeSourceRawEnvelope(unread?.listing.sourceRaw ?? "") ?? {},
+      ),
     ).toEqual(["listing"]);
     expect(documentRequests).toBe(1);
   });

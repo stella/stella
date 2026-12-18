@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  SourceSliceWalk,
+  SyncPage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
@@ -29,8 +32,10 @@ import type { IngestionFailureRow } from "./failure-evidence-persistence";
  * ledger with its kind and the cycles it held, and the page advances. One item
  * the adapter can never build therefore cannot stop the source. The ledger
  * row is the item's quarantine record: its kind, the publisher's reference
- * and the cycles its page held. Where the source has a listing
- * reconciliation, that walk lists the item again.
+ * and the cycles its page held. An item whose read failed is no listed
+ * item with an identity (that one is stored listing-only and retried), so its
+ * failure names the reconciliation slices that list it again, and the page
+ * marks them owed before it advances.
  *
  * The count is the page's, not each item's: it bounds the page however its
  * failing items change between cycles. It lives in the source row's `config`
@@ -149,6 +154,45 @@ export const planItemBuildFailureHold = ({
     : { type: "advance", cycles, failures: unsettled };
 };
 
+/** More slices than any adapter's bounds span: a year of days, with room. */
+const MAX_REWALK_SLICES = 400;
+
+/**
+ * The slices to mark owed for the unread items a page passes, in walk order
+ * and each once. Their walk lists the items again, and only a walk that reads
+ * a slice whole clears its mark.
+ */
+export const rewalkSlicesOf = (
+  failures: readonly ItemBuildFailure[],
+  walk: Pick<SourceSliceWalk, "nextSlice">,
+): string[] => {
+  const slices = new Set<string>();
+  for (const failure of failures) {
+    if (
+      failure.kind !== ITEM_BUILD_FAILURE_KIND.READ_FAILED ||
+      failure.rewalk === null
+    ) {
+      continue;
+    }
+    const { fromSlice, toSlice } = failure.rewalk;
+    let spanned = 0;
+    for (
+      let slice: string | null = fromSlice;
+      slice !== null;
+      slice = slice === toSlice ? null : walk.nextSlice(slice)
+    ) {
+      spanned += 1;
+      if (spanned > MAX_REWALK_SLICES) {
+        return panic(
+          `Re-walk bounds ${fromSlice}..${toSlice} span more than ${String(MAX_REWALK_SLICES)} slices`,
+        );
+      }
+      slices.add(slice);
+    }
+  }
+  return [...slices];
+};
+
 /** BCP 47 "undetermined": the listing item was never read far enough to say. */
 const UNDETERMINED_LANGUAGE = "und";
 
@@ -156,10 +200,15 @@ const ITEM_BUILD_FAILURE_ERROR_PREFIX = "item_build_failed";
 
 const failureDetail = (failure: ItemBuildFailure): string => {
   switch (failure.kind) {
-    case ITEM_BUILD_FAILURE_KIND.READ_FAILED:
-      return failure.httpStatus === null
-        ? "no publisher answer"
-        : `publisher status ${failure.httpStatus}`;
+    case ITEM_BUILD_FAILURE_KIND.READ_FAILED: {
+      const answer =
+        failure.httpStatus === null
+          ? "no publisher answer"
+          : `publisher status ${failure.httpStatus}`;
+      return failure.rewalk === null
+        ? `${answer}; no slice named for a re-walk`
+        : `${answer}; slices ${failure.rewalk.fromSlice}..${failure.rewalk.toSlice} owed a re-walk`;
+    }
     case ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED:
     case ITEM_BUILD_FAILURE_KIND.LISTING_INVALID:
     case ITEM_BUILD_FAILURE_KIND.UNKEYABLE:

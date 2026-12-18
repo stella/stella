@@ -96,6 +96,7 @@ import {
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
   itemBuildFailureOf,
+  type ReconciliationSliceBounds,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -1244,6 +1245,20 @@ export const buildSkCourtsDecision = async (
     : { type: "detail-unavailable", decision };
 };
 
+/**
+ * The decision-date day whose walk lists the item again, or null when the
+ * listing states no date that names a day.
+ */
+const skCourtsItemRewalk = (
+  item: SkApiItem,
+): ReconciliationSliceBounds | null => {
+  const date = parseSkDate(item.datumVydania);
+  const day = date === undefined ? null : parsePlainDate(date)?.toString();
+  return day === null || day === undefined
+    ? null
+    : { fromSlice: day, toSlice: day };
+};
+
 type SkCourtsParsedItem =
   | { type: "decision"; decision: IngestionResult }
   | { type: "unread"; item: UnreadListedItem }
@@ -1309,31 +1324,26 @@ const parseItemWithDetail = async (
         decision: null,
         failure: { kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE, reference },
       };
-    // The page has to keep moving, and the listing observation is still worth
-    // storing; the reconciliation refuses the same row, see `buildDecision`.
+    // A record the publisher answered as gone or refused is stored with that
+    // typed answer: nothing is left unread, and the reconciliation refuses the
+    // same row, see `buildDecision`.
     case "detail-unavailable":
-      return {
-        type: "item_build_failed",
-        decision: built.decision,
-        failure: {
-          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
-          reference,
-          httpStatus: null,
-        },
-      };
     case "built":
       return { type: "decision", decision: built.decision };
     // The pipeline decides what an unread record costs the page.
     case "unread":
       return { type: "unread", item: built.item };
-    // The page reads every court registry record before building and fails
-    // on one it could not read, so this is an unread record whose item has
-    // no publisher id to count it under. Counted, never stored.
+    // A refused record or an unread court registry entry leaves nothing
+    // storable: counted, and the walk of its decision date lists it again.
     case "read-failed":
       return {
         type: "item_build_failed",
         decision: null,
-        failure: itemBuildFailureOf(built.error, reference),
+        failure: itemBuildFailureOf(
+          built.error,
+          reference,
+          skCourtsItemRewalk(raw),
+        ),
       };
     default: {
       built satisfies never;
@@ -2698,4 +2708,5 @@ const createBackfillPage = (
 
     parseItem: async (item, signal) =>
       await parseItemWithDetail(item, { signal, readCourt, readDetail }),
+    rewalkOf: (item) => (isSkApiItem(item) ? skCourtsItemRewalk(item) : null),
   });

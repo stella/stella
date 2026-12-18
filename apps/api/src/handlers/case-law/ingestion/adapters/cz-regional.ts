@@ -96,6 +96,7 @@ import type {
   StoredRawRecaptureOutcome,
   StoredRawReparseInput,
   StoredRawReparseOutcome,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   ITEM_BUILD_FAILURE_KIND,
@@ -132,6 +133,7 @@ import {
   type ReadOutcome,
   readPresent,
   readUnavailable,
+  type ReadUnavailableCause,
   type StoredReadOutcome,
   storedReadUnavailable,
 } from "@/api/lib/errors/read-outcome";
@@ -704,7 +706,9 @@ const readCzRegionalListingItems = (rows: unknown[], slice: string) => {
           message: "Invalid listing member",
         });
         observeItemBuildFailure(error);
-        failures.push(itemBuildFailureOf(error, null));
+        failures.push(
+          itemBuildFailureOf(error, null, { fromSlice: slice, toSlice: slice }),
+        );
         break;
       }
       default:
@@ -2759,6 +2763,8 @@ const nextCzRegionalListingCursor = ({
 };
 
 type BuildCzRegionalPageItemsOptions = {
+  /** The day the page lists, which is the reconciliation slice of its rows. */
+  slice: string;
   items: readonly CzRegionalListingItem[];
   initialFailures: readonly ItemBuildFailure[];
   readBudgetSpent: () => boolean;
@@ -2767,6 +2773,7 @@ type BuildCzRegionalPageItemsOptions = {
 };
 
 const buildCzRegionalPageItems = async ({
+  slice,
   items,
   initialFailures,
   readBudgetSpent,
@@ -2774,6 +2781,8 @@ const buildCzRegionalPageItems = async ({
   signal,
 }: BuildCzRegionalPageItemsOptions) => {
   const failures = [...initialFailures];
+  const unreadItems: UnreadListedItem[] = [];
+  const rewalk = { fromSlice: slice, toSlice: slice };
   // One document fetch per listed row, in batches of
   // FINALDOC_CONCURRENCY, then the row and its document are assembled
   // together: the envelope has to hold both, so the listing row cannot
@@ -2792,12 +2801,12 @@ const buildCzRegionalPageItems = async ({
       message: "Listing row has no decision identity",
     });
     observeItemBuildFailure(error, item.jednaciCislo ?? undefined);
-    failures.push(itemBuildFailureOf(error, item.jednaciCislo ?? null));
+    failures.push(itemBuildFailureOf(error, item.jednaciCislo ?? null, rewalk));
   };
-  const pushListingRow = async ({
-    item,
-    raw,
-  }: CzRegionalListingItem): Promise<void> => {
+  const pushListingRow = async (
+    { item, raw }: CzRegionalListingItem,
+    unreadCause?: ReadUnavailableCause,
+  ): Promise<void> => {
     const attempted = await buildPlainTextItem({
       decisionOf: (value) => {
         switch (value.type) {
@@ -2832,6 +2841,17 @@ const buildCzRegionalPageItems = async ({
     const listed = attempted.value;
     if (listed.type === "unkeyable") {
       recordUnkeyableRow(item);
+      return;
+    }
+    // A document read that failed leaves the row unread under its document
+    // id: the pipeline holds the page for it, then stores it listing-only
+    // with the typed outcome, and the reconciliation reads it again.
+    const { sourceDocumentId } = listed.decision;
+    if (unreadCause !== undefined && sourceDocumentId !== undefined) {
+      unreadItems.push({
+        listing: { ...listed.decision, sourceDocumentId, isListingOnly: true },
+        outcome: { type: "unavailable", cause: unreadCause },
+      });
       return;
     }
     decisions.push(listed.decision);
@@ -2912,15 +2932,21 @@ const buildCzRegionalPageItems = async ({
           throw error;
         }
         // One row the adapter refuses, or whose document read failed, must
-        // not fail the page and pin the cursor on it. The listing is stored
-        // as a listing-only row, so the identity is held and the
-        // reconciliation asks for the document again instead of losing it;
-        // the failure is recorded, and the pipeline bounds how long it holds.
-        const failuresBeforeFallback = failures.length;
+        // not fail the page and pin the cursor on it. A failed read is an
+        // unread row; a refused row is stored listing-only, so the identity
+        // is held and the reconciliation asks for the document again, and
+        // its failure is recorded for the pipeline to bound.
         observeItemBuildFailure(error, item.jednaciCislo ?? undefined);
+        if (error instanceof AdapterFetchError) {
+          await pushListingRow({ item, raw }, { kind: "thrown", error });
+          continue;
+        }
+        const failuresBeforeFallback = failures.length;
         await pushListingRow({ item, raw });
         if (failures.length === failuresBeforeFallback) {
-          failures.push(itemBuildFailureOf(error, item.jednaciCislo ?? null));
+          failures.push(
+            itemBuildFailureOf(error, item.jednaciCislo ?? null, rewalk),
+          );
         }
         continue;
       }
@@ -2943,7 +2969,7 @@ const buildCzRegionalPageItems = async ({
       decisions.push(outcome.decision);
     }
   }
-  return { decisions, failures, deferred };
+  return { decisions, failures, unreadItems, deferred };
 };
 
 export const czRegionalAdapter = defineSourceAdapter({
@@ -3228,8 +3254,9 @@ export const czRegionalAdapter = defineSourceAdapter({
         const json = read.page;
         const listed = readCzRegionalListingItems(json.items, state.date);
 
-        const { decisions, failures, deferred } =
+        const { decisions, failures, unreadItems, deferred } =
           await buildCzRegionalPageItems({
+            slice: state.date,
             items: listed.items,
             initialFailures: listed.failures,
             readBudgetSpent,
@@ -3266,7 +3293,10 @@ export const czRegionalAdapter = defineSourceAdapter({
         return {
           decisions,
           itemBuildFailures: failures,
-          excludedItems: listed.excluded,
+          ...(unreadItems.length === 0 ? {} : { unreadItems }),
+          ...(listed.excluded.length === 0
+            ? {}
+            : { excludedItems: listed.excluded }),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: nextCzRegionalListingCursor({
             state,

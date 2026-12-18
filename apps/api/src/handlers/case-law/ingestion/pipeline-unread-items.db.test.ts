@@ -30,6 +30,7 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
@@ -58,6 +59,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawCoverageSlices,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
   caseLawIngestionFailureEvidence,
@@ -90,6 +92,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  SLICE_LISTING_UNFINISHED,
+  SLICE_NEVER_READ_AT,
+} from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
@@ -1971,6 +1977,91 @@ describe("a page's excluded records", () => {
         excludedItems: [],
       }),
     ).toBe(await transactionsFor({ decisions: [fullDecision("listed-b")] }));
+  });
+});
+
+describe("an unread item no row names", () => {
+  const coverage = async (sourceId: SafeId<"caseLawSource">) =>
+    await db
+      .select({
+        slice: caseLawCoverageSlices.slice,
+        walkError: caseLawCoverageSlices.walkError,
+        checkedAt: caseLawCoverageSlices.checkedAt,
+      })
+      .from(caseLawCoverageSlices)
+      .where(eq(caseLawCoverageSlices.sourceId, sourceId))
+      .orderBy(caseLawCoverageSlices.slice);
+
+  test("marks the slices that list it owed as its page passes it, and not before", async () => {
+    const sourceId = await crawlSource();
+    const page = {
+      decisions: [fullDecision("ok-1")],
+      itemBuildFailures: [
+        {
+          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+          reference: null,
+          httpStatus: 503,
+          rewalk: { fromSlice: "2024-01-09", toSlice: "2024-01-10" },
+        },
+      ],
+    };
+
+    for (let n = 1; n < UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+      // db-await-in-loop: one held cycle after another
+      expect((await cycle(sourceId, page)).haltReason).toContain(
+        "cursor held for retry",
+      );
+      // db-await-in-loop: what each held cycle left in the ledger
+      expect(await coverage(sourceId)).toEqual([]);
+    }
+
+    expect((await cycle(sourceId, page)).haltReason).toBeNull();
+    expect((await sourceState(sourceId)).cursor).toBe("page-2");
+    // Persisted, so a restart finds it; only a whole walk of each slice
+    // clears it, see the reconciliation engine's tests.
+    expect(await coverage(sourceId)).toEqual(
+      ["2024-01-09", "2024-01-10"].map((slice) => ({
+        slice,
+        walkError: SLICE_LISTING_UNFINISHED,
+        checkedAt: SLICE_NEVER_READ_AT,
+      })),
+    );
+  });
+
+  test("a slice a walk already finished is owed again", async () => {
+    const sourceId = await crawlSource();
+    const walkedAt = new Date("2024-02-01T00:00:00.000Z");
+    await db.insert(caseLawCoverageSlices).values({
+      id: createSafeId<"caseLawCoverageSlice">(),
+      sourceId,
+      slice: "2024-01-09",
+      reported: 4,
+      collected: 4,
+      checkedAt: walkedAt,
+    });
+    const page = {
+      decisions: [],
+      itemBuildFailures: [
+        {
+          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+          reference: null,
+          httpStatus: null,
+          rewalk: { fromSlice: "2024-01-09", toSlice: "2024-01-09" },
+        },
+      ],
+    };
+    for (let n = 1; n <= UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+      // db-await-in-loop: the held cycles, then the one that advances
+      await cycle(sourceId, page);
+    }
+
+    expect(await coverage(sourceId)).toEqual([
+      {
+        slice: "2024-01-09",
+        walkError: SLICE_LISTING_UNFINISHED,
+        checkedAt: SLICE_NEVER_READ_AT,
+      },
+    ]);
   });
 });
 

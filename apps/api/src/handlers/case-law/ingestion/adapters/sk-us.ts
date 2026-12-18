@@ -98,6 +98,7 @@ import {
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
   itemBuildFailureOf,
+  type ReconciliationSliceBounds,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
@@ -2297,6 +2298,15 @@ const parseSlice = (slice: string): SliceMonth => {
 const formatSlice = ({ month, year }: SliceMonth): string =>
   `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
 
+/**
+ * The months a crawl window of `year` can hold. The search orders a year by
+ * nothing a month can be read from, so an unread window owes all of them.
+ */
+const yearRewalk = (year: number): ReconciliationSliceBounds => ({
+  fromSlice: formatSlice({ year, month: 1 }),
+  toSlice: formatSlice({ year, month: 12 }),
+});
+
 const skUsSliceOf = (now: Date): string => {
   const day = Temporal.Instant.fromEpochMilliseconds(
     now.getTime(),
@@ -3467,7 +3477,7 @@ const collectSkUsWindow = async ({
       // The cursor moves past this document and the reconciliation walk
       // is what recovers it; reported so a build failing on every row
       // is not read as a page with nothing on it.
-      failed.push(itemBuildFailureOf(error, reference));
+      failed.push(itemBuildFailureOf(error, reference, yearRewalk(year)));
       getIngestionDiagnosticsSink().warn(
         "case_law.ingestion.item_build_failed",
         {
@@ -3706,6 +3716,7 @@ export const skUsAdapter = defineSourceAdapter({
                 kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
                 reference: `window ${String(year)}+${String(offset)}`,
                 httpStatus: null,
+                rewalk: yearRewalk(year),
               },
             ],
             publisherRequest: PUBLISHER_REQUEST.FAILED,
