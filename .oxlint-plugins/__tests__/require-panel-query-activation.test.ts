@@ -263,4 +263,19 @@ describe(RULE, () => {
       ).toEqual({ "child.tsx": [], "parent.tsx": [3] });
     },
   );
+
+  test.concurrent(
+    "handles defaulted state destructuring and optional member gates",
+    async () => {
+      expect(
+        await lint([
+          "function DefaultState(){const [open = false]=useState(false);useQuery(opts);return <Dialog open={open}/>}",
+          "function OptionalPanel({panel}){const Child=({active})=>{useQuery({...opts,enabled:!!active});return null};return <div hidden={!panel?.active}><Child active={panel?.active}/></div>}",
+          "function OptionalDirect({panel}){function Own(){useQuery({...opts,enabled:!!panel?.active});return null}return <div hidden={!panel?.active}><Own/></div>}",
+          "function OptionalPropChild(props){useQuery({...opts,enabled:!!props?.active});return null}",
+          "function OptionalPropParent({active}){return <div hidden={!active}><OptionalPropChild active={active}/></div>}",
+        ]),
+      ).toEqual([2]);
+    },
+  );
 });

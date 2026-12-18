@@ -401,14 +401,23 @@ const bindVariableDeclaration = (
         if (!element) {
           continue;
         }
+        let identifier: Identifier | undefined;
         if (element.type === "Identifier") {
-          target.bindings.set(element.name, {
+          identifier = element;
+        } else if (
+          element.type === "AssignmentPattern" &&
+          element.left.type === "Identifier"
+        ) {
+          identifier = element.left;
+        }
+        if (identifier) {
+          target.bindings.set(identifier.name, {
             kind: "arrayElement",
             index,
             isConst,
             declarator,
             init: declarator.init,
-            node: element,
+            node: identifier,
           });
         } else {
           bindOtherPattern(element, target);
@@ -1033,9 +1042,13 @@ const inspect = (file: string, text: string) => {
     if (a === b) {
       return true;
     }
+    if (a.type === "ChainExpression" && b.type === "ChainExpression") {
+      return same(a.expression, b.expression);
+    }
     if (
       a.type === "MemberExpression" &&
       b.type === "MemberExpression" &&
+      a.optional === b.optional &&
       !a.computed &&
       !b.computed &&
       a.property.type === "Identifier" &&
@@ -1057,15 +1070,16 @@ const inspect = (file: string, text: string) => {
   };
 
   const propName = (expr: Expression, fn: Component) => {
+    const target = expr.type === "ChainExpression" ? expr.expression : expr;
     if (
-      expr.type === "MemberExpression" &&
-      !expr.computed &&
-      expr.object.type === "Identifier" &&
-      expr.property.type === "Identifier"
+      target.type === "MemberExpression" &&
+      !target.computed &&
+      target.object.type === "Identifier" &&
+      target.property.type === "Identifier"
     ) {
-      const decl = binding(expr.object);
+      const decl = binding(target.object);
       if (decl?.kind === "param" && decl.fn === fn) {
-        return expr.property.name;
+        return target.property.name;
       }
       return undefined;
     }

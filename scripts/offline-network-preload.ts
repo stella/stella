@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 import childProcess from "node:child_process";
 import dgram from "node:dgram";
 import dns from "node:dns";
@@ -86,13 +86,28 @@ if (process.argv.includes("--check")) {
   }
   denyTransport(Bun, "connect");
   denyTransport(Bun, "udpSocket");
-  const allowedTsrsBinary = getTsrsExePath({ fs, module, path, url });
+  let cachedTsrsBinary: string | null | undefined;
+  const resolveAllowedTsrsBinary = (): string | null => {
+    if (cachedTsrsBinary !== undefined) {
+      return cachedTsrsBinary;
+    }
+    const resolved = Result.try(() =>
+      getTsrsExePath({ fs, module, path, url }),
+    );
+    cachedTsrsBinary = Result.isOk(resolved) ? resolved.value : null;
+    return cachedTsrsBinary;
+  };
   const isStringArray = (value: unknown): value is readonly string[] =>
     Array.isArray(value) && value.every((entry) => typeof entry === "string");
-  const isAllowedTsrsArgv = (argv: unknown): argv is string[] =>
-    isStringArray(argv) &&
-    argv.at(0) === allowedTsrsBinary &&
-    argv.at(1) === "--api";
+  const isAllowedTsrsArgv = (argv: unknown): argv is string[] => {
+    const allowed = resolveAllowedTsrsBinary();
+    return (
+      allowed !== null &&
+      isStringArray(argv) &&
+      argv.at(0) === allowed &&
+      argv.at(1) === "--api"
+    );
+  };
   const extractSpawnArgv = (input: unknown): unknown => {
     if (Array.isArray(input)) {
       return input;
@@ -143,16 +158,18 @@ if (process.argv.includes("--check")) {
       args?: readonly string[],
       options?: Parameters<typeof childProcess.spawn>[2],
     ) => {
+      const allowed = resolveAllowedTsrsBinary();
       if (
-        command !== allowedTsrsBinary ||
+        allowed === null ||
+        command !== allowed ||
         !isStringArray(args) ||
         args.at(0) !== "--api"
       ) {
         disabledNetwork();
       }
       return options === undefined
-        ? rawSpawn(allowedTsrsBinary, args)
-        : rawSpawn(allowedTsrsBinary, args, options);
+        ? rawSpawn(allowed, args)
+        : rawSpawn(allowed, args, options);
     },
   });
   denyDns(Bun.dns);
