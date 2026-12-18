@@ -119,11 +119,9 @@ const classifyRead = (
   ) {
     const status = url.searchParams.get("status");
     if (status === "pending") {
-      record("pending-suggestions");
-    } else if (status === "rejected") {
-      record("rejected-suggestions");
+      return "pending-suggestions";
     }
-    return;
+    return status === "rejected" ? "rejected-suggestions" : undefined;
   }
   for (const [kind, pattern] of reads) {
     if (pattern.test(`${method} ${path}`)) {

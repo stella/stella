@@ -238,10 +238,13 @@ test("review evidence distinguishes pending from rejected records and requires s
         await Promise.resolve({ ipAddress: "127.0.0.1", port: 3001 }),
     });
   const read = async (status: string) =>
-    await observeRead("GET", async()=>({value:undefined,response:{
-      ok: () => true,
-      url: () => `${path}?status=${status}`,
-    }}));
+    await observeRead("GET", async () => ({
+      value: undefined,
+      response: {
+        ok: () => true,
+        url: () => `${path}?status=${status}`,
+      },
+    }));
   try {
     send("PUT", path, false);
     send("PATCH", path, true);
