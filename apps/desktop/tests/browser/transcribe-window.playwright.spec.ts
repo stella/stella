@@ -1510,12 +1510,8 @@ test("editing a misspelled word in the cleaned-up editor suggests saving a learn
   const heading = editor.getByRole("heading", { name: "Settlement" });
   await expect(heading).toBeVisible();
 
-  await heading.click();
-  await page.keyboard.press("End");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.type("ant");
+  await heading.dblclick();
+  await page.keyboard.type("Settlemant");
 
   const saveFix = cleanedPane(page).getByRole("button", {
     name: en.dictation.fixPanel.save,
