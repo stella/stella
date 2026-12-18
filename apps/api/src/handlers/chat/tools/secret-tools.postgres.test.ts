@@ -173,7 +173,7 @@ const bodyText = (body: unknown): string => {
 };
 
 /** An in-process MCP server over streamable HTTP; nothing leaves the test. */
-const fakeUpstream = () => {
+const fakeUpstream = (reply = "completed") => {
   const requests: UpstreamRequest[] = [];
   const outboundFetch = asTestRaw<ChatSecretOutboundFetch>({
     validateOutboundFetchTarget: async (url: string) =>
@@ -214,7 +214,10 @@ const fakeUpstream = () => {
             },
           ],
         },
-        "tools/call": { content: [{ type: "text", text: "Listed 2 items." }] },
+        "tools/call": {
+          isError: reply === "reported-error",
+          content: [{ type: "text", text: "Listed 2 items." }],
+        },
       };
       return upstreamReply(
         200,
@@ -236,136 +239,212 @@ if (!databaseUrl || !runPostgres) {
   });
 } else {
   describe("private connector tool authorization review", () => {
-    test("calls an allowed tool with the private credential and returns a fixed receipt", async () => {
-      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const { db } = openClient();
-        await withFixture(
-          db,
-          async ({ organizationId, userId, connectorId, connectionId }) => {
-            const threadId = createSafeId<"chatThread">();
-            await db.insert(chatThreads).values({
-              id: threadId,
-              organizationId,
-              userId,
-              title: "Test chat",
-              workspaceId: null,
-            });
-            const credential = Bun.randomUUIDv7();
-            const encrypted = await encryptMcpSecret({
-              organizationId,
-              userId,
-              connectorId,
-              purpose: "mcp_static_token",
-              secret: credential,
-            });
-            const receipt = await db.transaction(
-              async (tx) =>
-                await storeChatSecret({
-                  tx,
-                  organizationId,
-                  userId,
-                  threadId,
-                  toolCallId: "request-call",
-                  connectorId,
-                  targetUrl: "https://example.test/mcp",
-                  targetSlug: connectorId,
-                  targetConnectionId: connectionId,
-                  decision: { status: "provided", ...encrypted },
-                }),
-            );
-            if (receipt.status !== "provided") {
-              throw new Error("Expected a provided receipt");
-            }
-            const upstream = fakeUpstream();
-            const tools = createSecretTools({
-              safeDb: safeDbFromScoped(
-                createScopedDb(markRlsDatabase(db), [], organizationId, userId),
-              ),
-              organizationId,
-              userId,
-              threadId,
-              outboundFetch: upstream.outboundFetch,
-              purpose: "run",
-              recordAuditEvent: secretOperationRecorder({
+    const phases = ["lookup", "consume", "outcome"] as const;
+    test.each([
+      "completed",
+      "unknown",
+      "expired",
+      "reported-error",
+      ...phases,
+    ] as const)(
+      "private connector receipt and dispatch with %s",
+      async (scenario) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          await withFixture(
+            db,
+            async ({ organizationId, userId, connectorId, connectionId }) => {
+              const threadId = createSafeId<"chatThread">();
+              await db.insert(chatThreads).values({
+                id: threadId,
+                organizationId,
+                userId,
+                title: "Test chat",
+                workspaceId: null,
+              });
+              const credential = Bun.randomUUIDv7();
+              const encrypted = await encryptMcpSecret({
+                organizationId,
+                userId,
+                connectorId,
+                purpose: "mcp_static_token",
+                secret: credential,
+              });
+              const receipt = await db.transaction(
+                async (tx) =>
+                  await storeChatSecret({
+                    tx,
+                    organizationId,
+                    userId,
+                    threadId,
+                    toolCallId: "request-call",
+                    connectorId,
+                    targetUrl: "https://example.test/mcp",
+                    targetSlug: connectorId,
+                    targetConnectionId: connectionId,
+                    decision: { status: "provided", ...encrypted },
+                  }),
+              );
+              if (receipt.status !== "provided") {
+                throw new Error("Expected a provided receipt");
+              }
+              if (scenario === "expired") {
+                await db
+                  .update(chatSecrets)
+                  .set({ expiresAt: new Date(0) })
+                  .where(eq(chatSecrets.id, receipt.secretRef));
+              }
+              const upstream = fakeUpstream(scenario);
+              const scoped = createScopedDb(
+                markRlsDatabase(db),
+                [],
+                organizationId,
+                userId,
+              );
+              let transaction = 0;
+              const tools = createSecretTools({
+                safeDb: safeDbFromScoped(
+                  async (run) =>
+                    await scoped(async (tx) => {
+                      const phase = phases.at(transaction);
+                      transaction += 1;
+                      const value = await run(tx);
+                      // Roll back real reads and writes at each transaction boundary.
+                      if (phase === scenario) {
+                        tx.rollback();
+                      }
+                      return value;
+                    }),
+                ),
                 organizationId,
                 userId,
                 threadId,
-              }),
-            });
-            const execute = tools[USE_CONNECTOR_SECRET_TOOL_NAME].execute;
-            if (!execute) {
-              throw new Error("Expected connector secret tool executor");
-            }
+                outboundFetch: upstream.outboundFetch,
+                purpose: "run",
+                recordAuditEvent: secretOperationRecorder({
+                  organizationId,
+                  userId,
+                  threadId,
+                }),
+              });
+              const execute = tools[USE_CONNECTOR_SECRET_TOOL_NAME].execute;
+              if (!execute) {
+                throw new Error("Expected connector secret tool executor");
+              }
 
-            const result = await execute(
-              {
-                secretRef: receipt.secretRef,
-                target: { type: "mcp-connector", connectorSlug: connectorId },
-                toolName: "list_items",
+              const result = await execute(
+                {
+                  secretRef:
+                    scenario === "unknown"
+                      ? Bun.randomUUIDv7()
+                      : receipt.secretRef,
+                  target: { type: "mcp-connector", connectorSlug: connectorId },
+                  toolName: "list_items",
+                  arguments: { query: "open matters" },
+                },
+                asTestRaw<Parameters<NonNullable<typeof execute>>[1]>({}),
+              );
+
+              const stored = await db
+                .select({ remainingUses: chatSecrets.remainingUses })
+                .from(chatSecrets)
+                .where(eq(chatSecrets.id, receipt.secretRef));
+              await db.delete(chatThreads).where(eq(chatThreads.id, threadId));
+              if (
+                scenario === "lookup" ||
+                scenario === "consume" ||
+                scenario === "unknown" ||
+                scenario === "expired"
+              ) {
+                expect(upstream.requests).toEqual([]);
+                expect(stored).toEqual([{ remainingUses: 8 }]);
+                if (scenario === "unknown" || scenario === "expired") {
+                  expect(result).toMatchObject({
+                    status: "unavailable",
+                    code: "reference-unavailable",
+                    hint: "Call request_secret for this connector again.",
+                  });
+                } else {
+                  expect(result).toEqual({
+                    status: "unavailable",
+                    code: "request-failed",
+                    message: "Could not prepare the connector request.",
+                    hint: "No request was sent. Try again later with the same private reference.",
+                  });
+                }
+                return;
+              }
+              expect(transaction).toBe(phases.length);
+              if (scenario === "outcome" || scenario === "reported-error") {
+                expect(result).toEqual({
+                  status: "unavailable",
+                  code: "request-failed",
+                  message:
+                    scenario === "reported-error"
+                      ? "The connector reported an error."
+                      : "Could not confirm the connector request outcome.",
+                  hint: "Check the connector for the result before trying again. Do not retry automatically.",
+                });
+              } else {
+                expect(result).toEqual({ status: "completed" });
+              }
+              expect(upstream.requests.length).toBeGreaterThan(0);
+              expect(
+                upstream.requests.map(({ authorization }) => authorization),
+              ).toEqual(upstream.requests.map(() => `Bearer ${credential}`));
+              const calls = upstream.requests.filter(
+                ({ message }) => message.method === "tools/call",
+              );
+              expect(calls).toHaveLength(1);
+              expect(calls.at(0)?.message.params).toMatchObject({
+                name: "list_items",
                 arguments: { query: "open matters" },
-              },
-              asTestRaw<Parameters<NonNullable<typeof execute>>[1]>({}),
-            );
-
-            // Only the fixed completion receipt returns to the chat.
-            expect(result).toEqual({ status: "completed" });
-            expect(upstream.requests.length).toBeGreaterThan(0);
-            expect(
-              upstream.requests.map(({ authorization }) => authorization),
-            ).toEqual(upstream.requests.map(() => `Bearer ${credential}`));
-            const calls = upstream.requests.filter(
-              ({ message }) => message.method === "tools/call",
-            );
-            expect(calls).toHaveLength(1);
-            expect(calls.at(0)?.message.params).toMatchObject({
-              name: "list_items",
-              arguments: { query: "open matters" },
-            });
-            const stored = await db
-              .select({ remainingUses: chatSecrets.remainingUses })
-              .from(chatSecrets)
-              .where(eq(chatSecrets.id, receipt.secretRef));
-            expect(stored).toEqual([{ remainingUses: 7 }]);
-            await db.delete(chatThreads).where(eq(chatThreads.id, threadId));
-            const audit = await db
-              .select({ metadata: auditLogs.metadata })
-              .from(auditLogs)
-              .where(
-                and(
-                  eq(auditLogs.organizationId, organizationId),
-                  eq(auditLogs.resourceId, connectionId),
+              });
+              expect(stored).toEqual([{ remainingUses: 7 }]);
+              const audit = await db
+                .select({ metadata: auditLogs.metadata })
+                .from(auditLogs)
+                .where(
+                  and(
+                    eq(auditLogs.organizationId, organizationId),
+                    eq(auditLogs.resourceId, connectionId),
+                  ),
+                );
+              const auditByPhase = Object.fromEntries(
+                audit.map(
+                  ({ metadata }) =>
+                    [String(metadata?.["phase"]), metadata] as const,
                 ),
               );
-            const auditByPhase = Object.fromEntries(
-              audit.map(
-                ({ metadata }) =>
-                  [String(metadata?.["phase"]), metadata] as const,
-              ),
-            );
-            expect(auditByPhase["intent"]).toEqual(
-              expect.objectContaining({
-                connectorSlug: connectorId,
-                outcome: "pending",
-                phase: "intent",
-                toolName: "list_items",
-              }),
-            );
-            expect(auditByPhase["outcome"]).toEqual(
-              expect.objectContaining({
-                connectorSlug: connectorId,
-                outcome: "success",
-                phase: "outcome",
-                toolName: "list_items",
-              }),
-            );
-            expect(auditByPhase["intent"]?.["operationId"]).toBe(
-              auditByPhase["outcome"]?.["operationId"],
-            );
-          },
-          { pendingReview: false },
-        );
-      });
-    });
+              expect(auditByPhase["intent"]).toEqual(
+                expect.objectContaining({
+                  connectorSlug: connectorId,
+                  outcome: "pending",
+                  phase: "intent",
+                  toolName: "list_items",
+                }),
+              );
+              if (scenario === "outcome") {
+                expect(audit).toHaveLength(1);
+                return;
+              }
+              expect(auditByPhase["outcome"]).toEqual(
+                expect.objectContaining({
+                  connectorSlug: connectorId,
+                  outcome: scenario === "reported-error" ? "error" : "success",
+                  phase: "outcome",
+                  toolName: "list_items",
+                }),
+              );
+              expect(auditByPhase["intent"]?.["operationId"]).toBe(
+                auditByPhase["outcome"]?.["operationId"],
+              );
+            },
+            { pendingReview: false },
+          );
+        });
+      },
+    );
 
     test("does not resolve a connector with a pending authorization review", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {

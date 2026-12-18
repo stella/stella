@@ -26,6 +26,7 @@ import {
 } from "@/api/lib/audit-log.constants";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { approvedMcpAuthorizationReview } from "@/api/lib/mcp-upstream/authorization-review";
 import { callWithChatSecret } from "@/api/lib/mcp-upstream/chat-secret";
 import type { ChatSecretOutboundFetch } from "@/api/lib/mcp-upstream/chat-secret";
@@ -49,6 +50,13 @@ const useSecretOutputSchema = v.variant("status", [
     hint: v.string(),
   }),
 ]);
+
+const preparationFailed = {
+  status: "unavailable",
+  code: "request-failed",
+  message: "Could not prepare the connector request.",
+  hint: "No request was sent. Try again later with the same private reference.",
+} as const satisfies v.InferOutput<typeof useSecretOutputSchema>;
 
 type SecretToolsScope = {
   safeDb: SafeDb;
@@ -77,7 +85,7 @@ export const createSecretTools = (context: SecretToolsContext) => {
     [USE_CONNECTOR_SECRET_TOOL_NAME]: toolDefinition({
       name: USE_CONNECTOR_SECRET_TOOL_NAME,
       description:
-        "Use a provided private reference for its exact MCP connector. Call an allowed tool whose name and arguments are known from the connector catalog. Only completion status is returned; response content remains private. Each operation consumes one use, including failed requests. If unavailable, request_secret asks for another credential; never ask the user to paste one into chat. Calls require approval.",
+        "Use a provided private reference for its exact MCP connector. Call an allowed tool whose name and arguments are known from the connector catalog. Only completion status is returned; response content remains private. Each operation consumes one use, including failed requests. Only request another credential for reference-unavailable. Follow the returned hint for other failures and never ask the user to paste one into chat. Calls require approval.",
       inputSchema: toTanStackToolSchema(useSecretInputSchema),
       outputSchema: toTanStackToolSchema(useSecretOutputSchema),
     }).server(async ({ secretRef, target, toolName, arguments: args }) => {
@@ -134,7 +142,10 @@ export const createSecretTools = (context: SecretToolsContext) => {
         }
         return candidates;
       });
-      const connector = rows.isOk() ? rows.value.at(0) : undefined;
+      if (rows.isErr()) {
+        return preparationFailed;
+      }
+      const connector = rows.value.at(0);
       if (!connector || connector.authType !== "bearer") {
         return {
           status: "unavailable" as const,
@@ -161,6 +172,13 @@ export const createSecretTools = (context: SecretToolsContext) => {
         },
       });
       if (encrypted.isErr()) {
+        if (
+          !HandlerError.is(encrypted.error) ||
+          (encrypted.error.code !== "CHAT_SECRET_UNKNOWN" &&
+            encrypted.error.code !== "CHAT_SECRET_UNAVAILABLE")
+        ) {
+          return preparationFailed;
+        }
         return {
           status: "unavailable" as const,
           code: "reference-unavailable" as const,
@@ -196,20 +214,28 @@ export const createSecretTools = (context: SecretToolsContext) => {
             },
           }),
       );
-      if (recorded.isErr()) {
+      if (called.isErr() && called.error === "unavailable") {
         return {
           status: "unavailable" as const,
-          code: "request-failed" as const,
-          message: "Connector request failed",
-          hint: "Check the connector settings or call request_secret for a new credential.",
+          code: "connector-unavailable" as const,
+          message: "Connector operation is unavailable.",
+          hint: "Check the connector and tool selection before trying again.",
         };
       }
-      if (called.isErr()) {
+      if (called.isErr() && called.error === "reported-error") {
         return {
           status: "unavailable" as const,
           code: "request-failed" as const,
-          message: "Connector request failed",
-          hint: "Check the connector settings or call request_secret for a new credential.",
+          message: "The connector reported an error.",
+          hint: "Check the connector for the result before trying again. Do not retry automatically.",
+        };
+      }
+      if (recorded.isErr() || called.isErr()) {
+        return {
+          status: "unavailable" as const,
+          code: "request-failed" as const,
+          message: "Could not confirm the connector request outcome.",
+          hint: "Check the connector for the result before trying again. Do not retry automatically.",
         };
       }
       return { status: "completed" as const };

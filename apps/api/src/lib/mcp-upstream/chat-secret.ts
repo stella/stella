@@ -3,7 +3,6 @@ import { Result } from "better-result";
 import { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createBearerMcpClient } from "@/api/lib/mcp-upstream/connections";
 import { decryptMcpSecret } from "@/api/lib/mcp-upstream/crypto";
 import type { EncryptedSecret } from "@/api/lib/mcp-upstream/crypto";
@@ -32,6 +31,8 @@ type CallWithChatSecretOptions = {
   outboundFetch?: ChatSecretOutboundFetch | undefined;
 };
 
+type ConnectorCallFailure = "unavailable" | "reported-error" | "unconfirmed";
+
 export const callWithChatSecret = async ({
   encrypted,
   organizationId,
@@ -42,16 +43,12 @@ export const callWithChatSecret = async ({
   permit,
   operation,
   outboundFetch = DEFAULT_OUTBOUND_FETCH,
-}: CallWithChatSecretOptions): Promise<Result<void, HandlerError>> => {
+}: CallWithChatSecretOptions): Promise<Result<void, ConnectorCallFailure>> => {
   const target = await outboundFetch.validateOutboundFetchTarget(url);
   if (target.isErr()) {
-    return Result.err(
-      new HandlerError({
-        status: 400,
-        message: "Connector address is unavailable",
-      }),
-    );
+    return Result.err("unavailable");
   }
+  let dispatched = false;
   const result = await Result.tryPromise(async () => {
     const credential = await decryptMcpSecret({
       ...encrypted,
@@ -78,6 +75,7 @@ export const callWithChatSecret = async ({
         return "tool-unavailable" as const;
       }
       // The connection handles the action; only a fixed receipt can return to chat.
+      dispatched = true;
       const completion = await tool.execute(operation.arguments);
       if (
         completion !== null &&
@@ -93,22 +91,15 @@ export const callWithChatSecret = async ({
     }
   });
   // SDK errors may contain upstream response data; only a fixed error crosses this boundary.
-  if (result.isErr() || result.value === "failed") {
-    return Result.err(
-      new HandlerError({
-        status: 502,
-        code: "internal_error",
-        message: "Connector request failed",
-      }),
-    );
+  if (result.isErr()) {
+    return Result.err(dispatched ? "unconfirmed" : "unavailable");
   }
-  if (result.value === "tool-unavailable") {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        message: "Connector tool is unavailable",
-      }),
-    );
+  switch (result.value) {
+    case "tool-unavailable":
+      return Result.err("unavailable");
+    case "failed":
+      return Result.err("reported-error");
+    case "completed":
+      return Result.ok(undefined);
   }
-  return Result.ok(undefined);
 };
