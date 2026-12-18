@@ -1,4 +1,5 @@
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: An item whose parse is rejected names the day that lists it again; parsed decisions are unchanged.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: The shared SAOS search check returns the same valid JSON records and counts.
 // parser-output-unchanged: Typed dump validation keeps the same items and item parser.
