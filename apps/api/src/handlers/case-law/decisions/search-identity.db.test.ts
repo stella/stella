@@ -15,6 +15,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
@@ -538,9 +539,11 @@ test("a listing-only copy's US docket rows name its published canonical decision
   await db
     .insert(caseLawDecisionIdentifiers)
     .values([legacyRow(copyId), normalizedRow(copyId)]);
-  await db
-    .insert(caseLawDecisionAliases)
-    .values({ retiredDecisionId: copyId, canonicalDecisionId: canonicalId });
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: copyId,
+    canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
   const named = async () => ({
     scopedLegacy: await findDecisionIdsByIdentity({
       caseLawDb,

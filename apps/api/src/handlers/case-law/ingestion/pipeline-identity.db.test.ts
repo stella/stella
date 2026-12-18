@@ -24,6 +24,7 @@ import { sha256Hex as hashContent } from "@stll/sha256/node";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
@@ -314,6 +315,7 @@ if (!databaseUrl || !runPostgresTests) {
       await db.insert(caseLawDecisionAliases).values({
         retiredDecisionId: retiredId,
         canonicalDecisionId: survivorId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
       });
       await db
         .delete(caseLawDecisions)
@@ -395,8 +397,8 @@ if (!databaseUrl || !runPostgresTests) {
         const releaseRetirement = Promise.withResolvers<undefined>();
         const retirement = retirementClient.begin(async (session) => {
           await session`INSERT INTO case_law_decision_aliases
-            (retired_decision_id, canonical_decision_id)
-            VALUES (${retiredId}::uuid, ${survivorId}::uuid)`;
+            (retired_decision_id, canonical_decision_id, pair_kind)
+            VALUES (${retiredId}::uuid, ${survivorId}::uuid, 'republished')`;
           await session`DELETE FROM case_law_decisions WHERE id = ${retiredId}::uuid`;
           retirementReady.resolve(undefined);
           await staleInsertStarted.promise;
@@ -2705,6 +2707,7 @@ if (!databaseUrl || !runPostgresTests) {
       const alias = {
         retiredDecisionId: first,
         canonicalDecisionId: middle,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
       };
       await db.insert(caseLawDecisionAliases).values(alias);
       const initial = await db
@@ -2730,7 +2733,11 @@ if (!databaseUrl || !runPostgresTests) {
         await rejectionOf(
           db
             .insert(caseLawDecisionAliases)
-            .values({ retiredDecisionId: later, canonicalDecisionId: later })
+            .values({
+              retiredDecisionId: later,
+              canonicalDecisionId: later,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+            })
             .execute(),
         ),
       ).toMatchObject({
@@ -2740,7 +2747,11 @@ if (!databaseUrl || !runPostgresTests) {
         await rejectionOf(
           db
             .insert(caseLawDecisionAliases)
-            .values({ retiredDecisionId: later, canonicalDecisionId: first })
+            .values({
+              retiredDecisionId: later,
+              canonicalDecisionId: first,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+            })
             .execute(),
         ),
       ).toMatchObject({
@@ -2752,7 +2763,11 @@ if (!databaseUrl || !runPostgresTests) {
         await rejectionOf(
           db
             .insert(caseLawDecisionAliases)
-            .values({ retiredDecisionId: later, canonicalDecisionId: missing })
+            .values({
+              retiredDecisionId: later,
+              canonicalDecisionId: missing,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+            })
             .execute(),
         ),
       ).toMatchObject({
@@ -2767,6 +2782,7 @@ if (!databaseUrl || !runPostgresTests) {
             .values({
               retiredDecisionId: missing,
               canonicalDecisionId: terminal,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
             })
             .execute(),
         ),
@@ -2826,7 +2842,11 @@ if (!databaseUrl || !runPostgresTests) {
         await rejectionOf(
           db
             .insert(caseLawDecisionAliases)
-            .values({ retiredDecisionId: later, canonicalDecisionId: first })
+            .values({
+              retiredDecisionId: later,
+              canonicalDecisionId: first,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+            })
             .execute(),
         ),
       ).toMatchObject({

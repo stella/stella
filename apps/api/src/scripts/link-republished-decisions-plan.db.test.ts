@@ -299,6 +299,7 @@ test(
     await isolatedDb.insert(caseLawDecisionAliases).values({
       retiredDecisionId: refusedRetiredId,
       canonicalDecisionId: survivorId,
+      pairKind: REPUBLISHED.type,
     });
 
     const candidates = await selectRepublishedDecisionCandidates(isolatedDb, 1);
@@ -680,6 +681,7 @@ test("selection excludes a decision that is already retired", async () => {
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: retired,
     canonicalDecisionId: survivor,
+    pairKind: REPUBLISHED.type,
   });
   await db
     .update(caseLawDecisions)
@@ -753,6 +755,7 @@ test("apply rechecks retirement after candidate selection", async () => {
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: selectedRetiredId,
     canonicalDecisionId: concurrentCanonicalId,
+    pairKind: REPUBLISHED.type,
   });
   expect(
     await inGraph(
@@ -1826,7 +1829,7 @@ test("a host retired between plan and write takes no part", async () => {
 
 /**
  * An alias with its moved identity, written as an apply of `pairKind` would
- * leave it (or as one recorded before kinds were, with a null kind).
+ * leave it.
  */
 const aliasAsApplied = async ({
   retiredDecisionId,
@@ -1839,7 +1842,7 @@ const aliasAsApplied = async ({
   canonicalDecisionId: SafeId<"caseLawDecision">;
   sourceId: SafeId<"caseLawSource">;
   sourceDocumentId: string;
-  pairKind: CaseLawDecisionAliasPairKind | null;
+  pairKind: CaseLawDecisionAliasPairKind;
 }) => {
   // The identity moves first: a cross-source alias needs the canonical to own
   // a post of the retired row's source.
@@ -1861,7 +1864,7 @@ const aliasAsApplied = async ({
   });
 };
 
-test("reverse takes only its own kind: never the other, never one recorded before kinds", async () => {
+test("reverse takes only its own kind, never the other", async () => {
   await withCollectionParts(async (fixture) => {
     await inGraph(
       db,
@@ -1883,13 +1886,6 @@ test("reverse takes only its own kind: never the other, never one recorded befor
       sourceDocumentId: "post-2",
       pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
     });
-    await aliasAsApplied({
-      retiredDecisionId: fixture.thirdPartId,
-      canonicalDecisionId: fixture.hostId,
-      sourceId: fixture.collectionSource,
-      sourceDocumentId: "post-3",
-      pairKind: null,
-    });
     const reverse = async (pairKind: CaseLawDecisionAliasPairKind) =>
       await inGraph(
         db,
@@ -1901,11 +1897,7 @@ test("reverse takes only its own kind: never the other, never one recorded befor
             async () => undefined,
           ),
       );
-    const fixtureParts = [
-      fixture.firstPartId,
-      fixture.secondPartId,
-      fixture.thirdPartId,
-    ];
+    const fixtureParts = [fixture.firstPartId, fixture.secondPartId];
     const ours = (
       outcomes: Awaited<ReturnType<typeof reverse>>,
     ): Awaited<ReturnType<typeof reverse>> =>
@@ -1930,17 +1922,6 @@ test("reverse takes only its own kind: never the other, never one recorded befor
       { decisionId: fixture.firstPartId },
     ]);
 
-    // The alias recorded before kinds is left to its writer by both.
-    expect(ours(await reverse(REPUBLISHED.type))).toEqual([]);
-    expect(await aliasesOf(fixtureParts)).toEqual([
-      {
-        retiredDecisionId: fixture.thirdPartId,
-        canonicalDecisionId: fixture.hostId,
-        pairKind: null,
-      },
-    ]);
-    expect(await fixture.ownerOf("post-3")).toEqual([
-      { decisionId: fixture.hostId },
-    ]);
+    expect(await aliasesOf(fixtureParts)).toEqual([]);
   });
 });

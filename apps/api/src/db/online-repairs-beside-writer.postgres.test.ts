@@ -2358,7 +2358,7 @@ const SEEDS = {
         async () => {
           await exec(client, [
             `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID}', '${ID_3}', '1', 'Court', 'CZE', 'cs'), ('${ID_2}', '${ID_3}', '2', 'Court', 'CZE', 'cs'), ('${ENTITY_ID}', '${ID_3}', '3', 'Court', 'CZE', 'cs')`,
-            `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id) VALUES ('${ID}', '${ENTITY_ID}'), ('${ID_2}', '${ENTITY_ID}')`,
+            `INSERT INTO case_law_decision_aliases (retired_decision_id, canonical_decision_id, pair_kind) VALUES ('${ID}', '${ENTITY_ID}', 'republished'), ('${ID_2}', '${ENTITY_ID}', 'republished')`,
           ]);
         },
       );

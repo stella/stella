@@ -13,6 +13,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawSources,
@@ -654,9 +655,11 @@ const insertRetiredCopy = async (
     slug,
     sourceId,
   });
-  await db
-    .insert(caseLawDecisionAliases)
-    .values({ retiredDecisionId: id, canonicalDecisionId: canonicalId });
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: id,
+    canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
   return id;
 };
 
@@ -841,7 +844,11 @@ test(
         caseNumber: id,
       })),
     );
-    const alias = { retiredDecisionId: first, canonicalDecisionId: middle };
+    const alias = {
+      retiredDecisionId: first,
+      canonicalDecisionId: middle,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    };
     await db.insert(caseLawDecisionAliases).values(alias);
     const initial = await db
       .select()
@@ -898,7 +905,11 @@ test(
       await rejectionOf(
         db
           .insert(caseLawDecisionAliases)
-          .values({ retiredDecisionId: middle, canonicalDecisionId: first })
+          .values({
+            retiredDecisionId: middle,
+            canonicalDecisionId: first,
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          })
           .execute(),
       ),
     ).toMatchObject({
@@ -908,7 +919,11 @@ test(
       await rejectionOf(
         db
           .insert(caseLawDecisionAliases)
-          .values({ retiredDecisionId: middle, canonicalDecisionId: missingId })
+          .values({
+            retiredDecisionId: middle,
+            canonicalDecisionId: missingId,
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          })
           .execute(),
       ),
     ).toMatchObject({
@@ -931,9 +946,11 @@ test(
         ),
       },
     });
-    await db
-      .insert(caseLawDecisionAliases)
-      .values({ retiredDecisionId: middle, canonicalDecisionId: final });
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId: middle,
+      canonicalDecisionId: final,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
     await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, middle));
     await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
     // A retry still naming the former survivor resolves to the same terminal target.
@@ -948,6 +965,7 @@ test(
     await db.insert(caseLawDecisionAliases).values({
       retiredDecisionId: later,
       canonicalDecisionId: first,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
     });
     await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, later));
     expect(
@@ -995,9 +1013,11 @@ test(
     });
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      await tx
-        .insert(caseLawDecisionAliases)
-        .values({ retiredDecisionId: retiredId, canonicalDecisionId: openId });
+      await tx.insert(caseLawDecisionAliases).values({
+        retiredDecisionId: retiredId,
+        canonicalDecisionId: openId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+      });
     });
     const readAliasAs = async (
       role: "stella" | "stella_public_law_reader",
@@ -1071,6 +1091,7 @@ test(
             .values({
               retiredDecisionId,
               canonicalDecisionId: openId,
+              pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
             })
             .execute(),
         ),

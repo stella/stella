@@ -13,6 +13,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCitationDoctrineReviews,
   caseLawCitationReviews,
   caseLawCitations,
@@ -370,6 +371,7 @@ if (!databaseUrl || !runPostgresTests) {
       await db.insert(caseLawDecisionAliases).values({
         retiredDecisionId: retiredAliasId,
         canonicalDecisionId: decisionId,
+        pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
       });
       await db.insert(caseLawDecisionAliasMovedIdentities).values({
         retiredDecisionId: retiredAliasId,
@@ -1383,8 +1385,16 @@ if (!databaseUrl || !runPostgresTests) {
         },
       ]);
       await db.insert(caseLawDecisionAliases).values([
-        { retiredDecisionId: mirror, canonicalDecisionId: older },
-        { retiredDecisionId: retiredIsir, canonicalDecisionId: host },
+        {
+          retiredDecisionId: mirror,
+          canonicalDecisionId: older,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        },
+        {
+          retiredDecisionId: retiredIsir,
+          canonicalDecisionId: host,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        },
       ]);
       await db.insert(caseLawDecisionAliasMovedIdentities).values({
         retiredDecisionId: retiredIsir,

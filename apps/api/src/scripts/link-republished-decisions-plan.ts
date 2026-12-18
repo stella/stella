@@ -626,7 +626,7 @@ export const applyRepublishedDecisionBatch = async (
 /**
  * Undo aliases of one pair kind in a bounded page and restore identities to
  * their stored owner, under an exclusive graph admission like apply. An alias
- * of another kind, or one recorded before kinds were, is never taken.
+ * of another kind is never taken.
  */
 export const reverseRepublishedDecisionBatch = async (
   tx: ExclusiveCitationGraphTransaction,

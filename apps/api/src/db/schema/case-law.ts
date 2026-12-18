@@ -2212,13 +2212,9 @@ export const caseLawDecisionAliases = p.pgTable(
     canonicalDecisionId: safeUuid<"caseLawDecision">(
       "canonical_decision_id",
     ).notNull(),
-    /**
-     * Null on an alias recorded before the kind was; no reverse takes such an
-     * alias, so whichever writer made it reverses it from its own records.
-     */
-    pairKind: p.text("pair_kind", {
-      enum: CASE_LAW_DECISION_ALIAS_PAIR_KINDS,
-    }),
+    pairKind: p
+      .text("pair_kind", { enum: CASE_LAW_DECISION_ALIAS_PAIR_KINDS })
+      .notNull(),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [

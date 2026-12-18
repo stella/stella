@@ -537,6 +537,7 @@ test("erasing a canonical decision skips an alias whose retired row is gone", as
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: goneId,
     canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, goneId));
 

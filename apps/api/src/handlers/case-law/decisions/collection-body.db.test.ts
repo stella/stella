@@ -31,6 +31,7 @@ const testState = createTestState({ file: import.meta.path, config: envBase });
 testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
 const { databaseRelations } = await import("@/api/db/database-relations");
 const {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
@@ -307,9 +308,11 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
     country: "CZE",
     language: "cs",
   });
-  await fixture.db
-    .insert(caseLawDecisionAliases)
-    .values({ retiredDecisionId: retiredId, canonicalDecisionId: decisionId });
+  await fixture.db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: retiredId,
+    canonicalDecisionId: decisionId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+  });
   await fixture.db
     .delete(caseLawDecisions)
     .where(eq(caseLawDecisions.id, retiredId));
@@ -540,9 +543,11 @@ test("retained Polish publication parts compose through public readers and yield
     language: "pl",
     fulltext: "",
   });
-  await fixture.db
-    .insert(caseLawDecisionAliases)
-    .values({ retiredDecisionId: ownId, canonicalDecisionId: canonicalId });
+  await fixture.db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: ownId,
+    canonicalDecisionId: canonicalId,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+  });
   await fixture.db
     .delete(caseLawDecisions)
     .where(eq(caseLawDecisions.id, ownId));
