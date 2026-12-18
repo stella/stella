@@ -574,11 +574,22 @@ const detectCorrections = (
   const baseBlocks = nonEmptyLines(base);
   const editedBlocks = nonEmptyLines(edited);
   if (baseBlocks.length > 1 && baseBlocks.length === editedBlocks.length) {
-    const seen = new Set<string>();
-    const results: FixCandidate[] = [];
+    const unmatchedBase = new Set<string>();
+    const unmatchedEdited = new Set<string>();
+    const diffs: (readonly [string, string])[] = [];
     for (const [index, before] of baseBlocks.entries()) {
       const after = editedBlocks.at(index);
       if (after === undefined || before === after) {
+        continue;
+      }
+      unmatchedBase.add(before);
+      unmatchedEdited.add(after);
+      diffs.push([before, after]);
+    }
+    const seen = new Set<string>();
+    const results: FixCandidate[] = [];
+    for (const [before, after] of diffs) {
+      if (unmatchedEdited.has(before) || unmatchedBase.has(after)) {
         continue;
       }
       for (const candidate of editsOf(
