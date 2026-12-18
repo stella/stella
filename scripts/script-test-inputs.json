@@ -510,6 +510,7 @@
     "scripts/resolution-ranges.test.ts": ["**"],
     "scripts/resolve-promoted-release.test.ts": ["**"],
     "scripts/retention-projection-imports.test.ts": ["**"],
+    "scripts/retry-attempt-deadline.test.ts": ["scripts/retry.sh"],
     "scripts/retry-step-deadline.test.ts": ["**"],
     "scripts/retry.test.sh": ["**"],
     "scripts/root-connection-shapes.test.ts": ["**"],

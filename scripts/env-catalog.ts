@@ -2061,6 +2061,8 @@ export const TOOLING_ENV_KEYS = new Set([
   // Route tests append the declared reads they proved read only to this file.
   "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
+  // scripts/retry.sh: seconds after which a running attempt is stopped.
+  "RETRY_ATTEMPT_TIMEOUT_SECONDS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.
   "RETRY_FAILURE_LEVEL",

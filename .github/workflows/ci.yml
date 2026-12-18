@@ -432,6 +432,7 @@ jobs:
         id: target-base
         timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -442,6 +443,7 @@ jobs:
         if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
         timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
         run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
@@ -450,6 +452,7 @@ jobs:
         timeout-minutes: 5
         if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -950,6 +953,7 @@ jobs:
           )
         timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
         run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
@@ -1848,6 +1852,7 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
@@ -1945,6 +1950,7 @@ jobs:
           && (needs.ci-plan.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
           && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
         timeout-minutes: 5
@@ -2273,6 +2279,7 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
@@ -2617,6 +2624,7 @@ jobs:
         name: Fetch comparison blobs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
@@ -3550,6 +3558,8 @@ jobs:
         name: Fetch comparison blobs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Check desktop browser test scope
@@ -3829,6 +3839,8 @@ jobs:
 
       - name: Fetch comparison blobs
         timeout-minutes: 5
+        env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - *setup_bun_package_json
@@ -4034,6 +4046,7 @@ jobs:
       - name: Fetch comparison blobs
         timeout-minutes: 5
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
           CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
@@ -4321,18 +4334,19 @@ jobs:
         run: bun run test:postgres --workers=4 --test-name-pattern='^(?!.*sanctions monitoring full-volume)' --reporter=junit --reporter-outfile="$RUNNER_TEMP/postgres-tests.xml"
 
       - name: Check full Postgres failures for selector misses
-        timeout-minutes: 5
+        timeout-minutes: 15
         if: ${{ !cancelled() && inputs.heavy_only == true && steps.postgres-tests.outcome == 'failure' }}
         env:
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: 120
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           POSTGRES_JUNIT_FILE: ${{ runner.temp }}/postgres-tests.xml
         run: |
+          unshallow=()
           if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-            bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags --unshallow origin main
-          else
-            bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags origin main
+            unshallow=(--unshallow)
           fi
+          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags "${unshallow[@]}" origin main
           bash "${GITHUB_WORKSPACE}/scripts/retry.sh" bash "${GITHUB_WORKSPACE}/scripts/prefetch-comparison-objects.sh" FETCH_HEAD
           bun scripts/ci-postgres-selector-miss.ts
 
