@@ -5,13 +5,17 @@ import type { SQLWrapper } from "drizzle-orm";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  aiMemories,
   auditLogs,
+  chatSubagentRuns,
   chatThreads,
   contacts,
   entities,
@@ -25,6 +29,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { EMPTY_CHAT_HISTORY_SNAPSHOT } from "@/api/handlers/chat/history-window";
 import { rollbackUnpersistedChatSideEffects } from "@/api/handlers/chat/send-message-side-effects";
 import { bulkDeleteContactsInTransaction } from "@/api/handlers/contacts/bulk/delete";
@@ -41,14 +46,23 @@ import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FOLIO_COLLAB_YJS_UPDATE_MIME_TYPE } from "@/api/lib/folio-collab-mime";
+import { logger } from "@/api/lib/observability/logger";
 import { completeWorkspaceDeletion } from "@/api/lib/organization-storage-teardown";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { sweepChatSubagentRuns } from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
+import { curateAiMemories } from "@/api/lib/scheduler/tasks/memory-curator";
+import type {
+  SchedulerTask,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
 import { lockLegalHoldOrganization, requireNoHold } from "./holds";
@@ -56,6 +70,28 @@ import { placeLegalHold, releaseLegalHold } from "./lifecycle";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const clock = createTestClock();
+const testState = createTestState({ file: import.meta.path, config: env });
+
+/** Long past every retention. */
+const EXPIRED_AT = new Date("2000-01-01T00:00:00.000Z");
+
+/** A scheduled task whose every statement runs in the given transaction. */
+const runTaskIn = async (tx: Transaction, task: SchedulerTask) => {
+  await task(
+    asTestRaw<SchedulerTaskContext>({
+      db: {
+        select: tx.select.bind(tx),
+        transaction: async (run: (inner: Transaction) => Promise<unknown>) =>
+          await run(tx),
+      },
+      dueAt: DueSlot.of({ nextRunAt: new Date(clock.now()) }),
+      logger,
+      runId: createSafeId<"schedulerJobRun">(),
+      scheduleContinuation: () => undefined,
+      signal: new AbortController().signal,
+    }),
+  );
+};
 
 /**
  * Contacts are row-level secured for every role; a fixture reads and writes
@@ -1132,6 +1168,155 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         }
       });
     });
+
+    test.each([
+      { record: "suggestion", task: curateAiMemories },
+      { record: "subagent run", task: sweepChatSubagentRuns },
+    ])(
+      "a hold placed while a sweep expires a $record keeps it",
+      async ({ task }) => {
+        if (!databaseUrl) {
+          throw new TypeError("DATABASE_URL is required for Postgres tests");
+        }
+        testState.setConfig("FEATURE_AI_MEMORY", true);
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          const organizationId = mintAuthProviderId<"organization">();
+          const userId = mintAuthProviderId<"user">();
+          const workspaceId = createSafeId<"workspace">();
+          const threadId = createSafeId<"chatThread">();
+          const recordAuditEvent = createAuditRecorder({
+            organizationId,
+            workspaceId,
+            userId,
+            request: new Request("http://localhost/legal-hold-sweeps"),
+            server: null,
+          });
+          try {
+            await db.insert(user).values({
+              id: userId,
+              name: "Marta Nováková",
+              email: `${userId}@hold.test`,
+            });
+            await db.insert(organization).values({
+              id: organizationId,
+              name: "Expiring records",
+              slug: organizationId,
+              createdAt: new Date(clock.now()),
+            });
+            await db.insert(member).values({
+              id: mintAuthProviderIdValue(),
+              organizationId,
+              userId,
+              role: "owner",
+              createdAt: new Date(clock.now()),
+            });
+            await db.insert(workspaces).values({
+              id: workspaceId,
+              organizationId,
+              name: "Supply dispute",
+              reference: workspaceId,
+            });
+            await db.insert(chatThreads).values({
+              id: threadId,
+              organizationId,
+              title: "Delivery terms",
+              userId,
+              workspaceId: null,
+            });
+            await withInterleaving({
+              databaseUrl,
+              // The sweep reads its batch before the hold commits, and
+              // deletes after.
+              schedules: [["a.place", "b.expire", "a.commit", "b.commit"]],
+              a: {
+                steps: [
+                  {
+                    name: "place",
+                    run: async (tx) => {
+                      const placed = await placeLegalHold({
+                        tx,
+                        organizationId,
+                        actorId: userId,
+                        scope: { type: "matter", workspaceId },
+                        reason: "Preserve the supply dispute record",
+                        recordAuditEvent,
+                      });
+                      expect(placed.isOk()).toBe(true);
+                    },
+                  },
+                ],
+              },
+              b: {
+                steps: [
+                  {
+                    name: "expire",
+                    run: async (tx) => {
+                      await runTaskIn(tx, task);
+                    },
+                  },
+                ],
+              },
+              reset: async () => {
+                const memoryId = createSafeId<"aiMemory">();
+                await db.insert(aiMemories).values({
+                  id: memoryId,
+                  organizationId,
+                  scope: "workspace",
+                  workspaceId,
+                  kind: "fact",
+                  content: "Delivery is due within ten days",
+                  source: "extracted",
+                  status: "suggested",
+                  dedupKey: sha256Hex(memoryId),
+                  sourceDataWorkspaceIds: [workspaceId],
+                  createdBy: userId,
+                  createdAt: EXPIRED_AT,
+                });
+                await db.insert(chatSubagentRuns).values({
+                  id: createSafeId<"chatSubagentRun">(),
+                  documentScope: "all",
+                  effort: "standard",
+                  leaseToken: createSafeId<"chatSubagentRunLease">(),
+                  organizationId,
+                  readWorkspaceIds: [workspaceId],
+                  status: "completed",
+                  threadId,
+                  transcript: [],
+                  updatedAt: EXPIRED_AT,
+                  userId,
+                  workspaceId: null,
+                });
+              },
+              readState: async () => ({
+                memories: await db.$count(
+                  aiMemories,
+                  eq(aiMemories.organizationId, organizationId),
+                ),
+                runs: await db.$count(
+                  chatSubagentRuns,
+                  eq(chatSubagentRuns.organizationId, organizationId),
+                ),
+              }),
+              invariant: ({ blocked, outcomes, state }) => {
+                expect(outcomes).toEqual({
+                  a: { status: "committed" },
+                  b: { status: "committed" },
+                });
+                expect(blocked).toEqual(["b.expire"]);
+                expect(state).toEqual({ memories: 1, runs: 1 });
+              },
+            });
+          } finally {
+            await db
+              .delete(legalHolds)
+              .where(eq(legalHolds.organizationId, organizationId));
+            await deleteOrganizationsForTest(db, [organizationId]);
+            await db.delete(user).where(eq(user.id, userId));
+          }
+        });
+      },
+    );
 
     test("bulk contact deletion keeps contacts linked to a held matter and deletes the rest", async () => {
       if (!databaseUrl) {

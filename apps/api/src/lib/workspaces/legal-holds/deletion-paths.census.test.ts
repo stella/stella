@@ -24,8 +24,9 @@ const SOURCE_ROOTS = {
 };
 /**
  * Records that can hold data of a matter other than the one a deletion is
- * about. A module's exception never covers them: each delete checks the hold
- * or carries the kind's `...Held` predicate.
+ * about. A module's exception never covers them: each delete checks the hold,
+ * or carries the kind's `...Held` predicate after its transaction took the
+ * organization's hold fence, which a placement waits for.
  */
 const DERIVED_RECORD_TABLES: ReadonlySet<string> = new Set(
   Object.keys(MATTER_DERIVED_RECORDS),
@@ -77,6 +78,12 @@ const HOLD_CHECKS = new Set([
   "heldContactIds",
   "requireNoHold",
   "heldMatterIdsForAccount",
+]);
+/** The calls that take the fence without checking a target. */
+const HOLD_FENCES = new Set([
+  "lockLegalHoldOrganization",
+  "lockOrganizationForWholeOrganizationWork",
+  "shareLegalHoldFences",
 ]);
 // Each entry names the concrete ownership boundary that permits this module's
 // deletions. The reverse census removes exceptions when their call sites vanish.
@@ -284,9 +291,24 @@ const COMPUTED_TABLE_EXCEPTIONS = new Map([
   ],
 ]);
 
+// A module here deletes derived records in a transaction its caller opened
+// and fenced. It still needs the kind's `...Held` predicate.
+const CALLER_FENCED = new Map([
+  [
+    "lib/account-deletion-steps.ts",
+    "The account deletion takes every fence of the member's organizations in heldMatterIdsForAccount before its first step.",
+  ],
+  [
+    "lib/workspaces/legal-holds/matter-derived-records.ts",
+    "Builds the statements only; the matter teardown and the deletion finish run them after lockLegalHoldOrganization.",
+  ],
+]);
+
 type Deletion = {
   location: string;
   guarded: boolean;
+  /** Whether it excludes held rows, but no fence precedes it here. */
+  unfenced: boolean;
   /** Whether a module's exception may cover the deletion. */
   exemptible: boolean;
 };
@@ -322,6 +344,7 @@ const censusSource = (
   const parents = parentMap(program);
   const imports = new Map<string, string>();
   const ownerChecks = new Set<string>();
+  const fenceCalls = new Set<string>();
   const heldPredicates = new Set<string>();
   for (const statement of topLevelImports(program)) {
     for (const { local, imported } of namedImports(statement)) {
@@ -331,6 +354,12 @@ const censusSource = (
         HOLD_CHECKS.has(imported)
       ) {
         ownerChecks.add(local);
+      }
+      if (
+        statement.source.value.includes("/legal-holds/") &&
+        HOLD_FENCES.has(imported)
+      ) {
+        fenceCalls.add(local);
       }
       if (
         statement.source.value.includes("/legal-holds/") &&
@@ -356,9 +385,18 @@ const censusSource = (
     return undefined;
   };
   const guardOwners = new Set<Node>();
+  /** Where each transaction first takes a hold fence. */
+  const fencedFrom = new Map<Node, number>();
   const transactionOwner = (node: Node): Node => {
     let nearestFunction: Node | undefined;
     for (const current of ancestorsOf(node, parents)) {
+      // Its `prepare` and `run` are callbacks of one transaction.
+      if (
+        current.type === "CallExpression" &&
+        canonicalName(current.callee) === "withSkipLockedBatch"
+      ) {
+        return current;
+      }
       if (!isFunctionLike(current)) {
         continue;
       }
@@ -369,7 +407,9 @@ const censusSource = (
           current.type === "FunctionExpression") &&
         parent?.type === "CallExpression" &&
         parent.arguments.includes(current) &&
-        ["safeDb", "transaction"].includes(canonicalName(parent.callee) ?? "")
+        ["safeDb", "transaction", "withAggregateTransaction"].includes(
+          canonicalName(parent.callee) ?? "",
+        )
       ) {
         return current;
       }
@@ -383,6 +423,17 @@ const censusSource = (
       ownerChecks.has(node.callee.name)
     ) {
       guardOwners.add(transactionOwner(node));
+    }
+    if (
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      fenceCalls.has(node.callee.name)
+    ) {
+      const owner = transactionOwner(node);
+      fencedFrom.set(
+        owner,
+        Math.min(node.start, fencedFrom.get(owner) ?? node.start),
+      );
     }
   });
   /** Whether the delete's own `.where(...)` is narrowed by `not(...Held)`. */
@@ -421,14 +472,18 @@ const censusSource = (
     });
   const deletions: Deletion[] = [];
   const recordDeletion = (node: Node, name: string): void => {
+    const owner = transactionOwner(node);
+    const checked = guardOwners.has(owner);
+    const excludesHeld =
+      neverExempt(name) &&
+      (node.type === "TaggedTemplateExpression"
+        ? statementExcludesHeldRows(node)
+        : excludesHeldRows(node));
+    const fenced = (fencedFrom.get(owner) ?? node.start) < node.start;
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
-      guarded:
-        guardOwners.has(transactionOwner(node)) ||
-        (neverExempt(name) &&
-          (node.type === "TaggedTemplateExpression"
-            ? statementExcludesHeldRows(node)
-            : excludesHeldRows(node))),
+      guarded: checked || (excludesHeld && fenced),
+      unfenced: !checked && excludesHeld && !fenced,
       exemptible: !neverExempt(name),
     });
   };
@@ -563,10 +618,12 @@ const mayDelete = (source: string): boolean =>
 const uncoveredModule = (path: string, source: string): string[] => {
   const excepted = EXCEPTIONS.has(path);
   const computedExcepted = COMPUTED_TABLE_EXCEPTIONS.has(path);
+  const callerFenced = CALLER_FENCED.has(path);
   return censusSource(source, path)
     .deletions.filter(
-      ({ exemptible, guarded, location }) =>
+      ({ exemptible, guarded, location, unfenced }) =>
         !guarded &&
+        !(callerFenced && unfenced) &&
         !(excepted && exemptible) &&
         !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`)),
     )
@@ -699,7 +756,12 @@ describe("legal hold deletion path census", () => {
       "$" +
       "{id}`);";
     expect(censusSource(source).deletions).toEqual([
-      { location: "1:workspaceContacts", guarded: false, exemptible: true },
+      {
+        location: "1:workspaceContacts",
+        guarded: false,
+        unfenced: false,
+        exemptible: true,
+      },
     ]);
     expect(uncoveredModule("handlers/fixture/raw-delete.ts", source)).toEqual([
       "handlers/fixture/raw-delete.ts:1:workspaceContacts",
@@ -710,7 +772,7 @@ describe("legal hold deletion path census", () => {
     const teardown = "lib/organization-storage-teardown.ts";
     expect(EXCEPTIONS.has(teardown)).toBe(true);
     const imports =
-      'import { aiMemoryHeld as held } from "@/api/lib/workspaces/legal-holds/holds";';
+      'import { aiMemoryHeld as held, shareLegalHoldFences as fence } from "@/api/lib/workspaces/legal-holds/holds"; await fence({ tx, organizationIds });';
     for (const [statement, uncovered] of [
       ["tx.delete(aiMemories).where(and(drawsOn, not(held)))", []],
       ["tx.delete(aiMemories).where(drawsOn)", [`${teardown}:2:aiMemories`]],
@@ -751,11 +813,45 @@ describe("legal hold deletion path census", () => {
     }
   });
 
+  test("a derived record's delete comes after the fence, in the same transaction", () => {
+    const path = "lib/scheduler/tasks/fixture.ts";
+    const remove = "await tx.delete(aiMemories).where(not(aiMemoryHeld));";
+    const fence = "await shareLegalHoldFences({ tx, organizationIds });";
+    const inTransaction = (body: string) =>
+      `await withAggregateTransaction(db, async (tx) => { ${body} });`;
+    for (const [body, uncovered] of [
+      [inTransaction(`${fence} ${remove}`), []],
+      [inTransaction(remove), [`${path}:2:aiMemories`]],
+      [inTransaction(`${remove} ${fence}`), [`${path}:2:aiMemories`]],
+      [
+        `${inTransaction(fence)} ${inTransaction(remove)}`,
+        [`${path}:2:aiMemories`],
+      ],
+      [
+        `await withSkipLockedBatch({ prepare: async (tx) => { ${fence} }, run: async (tx) => { ${remove} } });`,
+        [],
+      ],
+      [
+        `await withSkipLockedBatch({ run: async (tx) => { ${remove} } });`,
+        [`${path}:2:aiMemories`],
+      ],
+    ] as const) {
+      expect(
+        uncoveredModule(
+          path,
+          `import { aiMemoryHeld, shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";\n${body}`,
+        ),
+        body,
+      ).toEqual([...uncovered]);
+    }
+  });
+
   // timeout: the census parses every production module in the API and worker trees.
   test("every production deletion module checks holds or names its guarded boundary", async () => {
     const uncovered: string[] = [];
     const exercisedExceptions = new Set<string>();
     const computedTableModules = new Set<string>();
+    const callerFencedModules = new Set<string>();
     for (const [root, directory] of Object.entries(SOURCE_ROOTS)) {
       for await (const relativePath of new Glob("**/*.{ts,tsx}").scan({
         cwd: directory,
@@ -776,11 +872,17 @@ describe("legal hold deletion path census", () => {
         }
         if (
           census.deletions.some(
-            ({ guarded, location }) =>
-              !guarded && location.endsWith(`:${COMPUTED_TABLE}`),
+            ({ guarded, location, unfenced }) =>
+              !guarded && !unfenced && location.endsWith(`:${COMPUTED_TABLE}`),
           )
         ) {
           computedTableModules.add(path);
+        }
+        if (
+          CALLER_FENCED.has(path) &&
+          census.deletions.some(({ unfenced }) => unfenced)
+        ) {
+          callerFencedModules.add(path);
         }
         uncovered.push(...uncoveredModule(path, source));
       }
@@ -792,7 +894,10 @@ describe("legal hold deletion path census", () => {
     expect([...COMPUTED_TABLE_EXCEPTIONS.keys()]).toEqual([
       ...computedTableModules,
     ]);
-    for (const reason of EXCEPTIONS.values()) {
+    expect([...CALLER_FENCED.keys()].toSorted()).toEqual(
+      [...callerFencedModules].toSorted(),
+    );
+    for (const reason of [...EXCEPTIONS.values(), ...CALLER_FENCED.values()]) {
       expect(reason.trim().length).toBeGreaterThan(30);
     }
   }, 15_000);
