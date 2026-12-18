@@ -122,6 +122,7 @@ struct DesktopSession {
   changed_during_remote_save: bool,
   checkpoint_in_flight: bool,
   finalize_in_flight: bool,
+  pending_remote_close: Option<(uuid::Uuid, String)>,
   local_open_seen: bool,
   closed_recheck_count: u8,
   retry_notice_shown: bool,
@@ -524,13 +525,17 @@ fn hash_bytes(data: &[u8]) -> String {
 }
 
 /// An unedited copy is not kept, so its notice names only the file.
-fn closed_session_body(session: &DesktopSession) -> String {
-  let local = Some(session.last_local_sha.as_str());
-  let key = match session.last_checkpoint_sha.as_deref() {
-    None if local == session.download_sha.as_deref() => {
+fn closed_session_body(
+  session: &DesktopSession,
+  observed_local_sha: Option<&str>,
+) -> String {
+  let key = match (session.last_checkpoint_sha.as_deref(), observed_local_sha) {
+    (None, Some(local)) if Some(local) == session.download_sha.as_deref() => {
       return session.file_name.clone();
     }
-    checkpoint if local == checkpoint => "notification.sessionClosedSaved",
+    (Some(checkpoint), Some(local)) if local == checkpoint => {
+      "notification.sessionClosedSaved"
+    }
     _ => "notification.sessionClosedUnsaved",
   };
   crate::i18n::t_fmt(key, &[("fileName", &session.file_name)])
@@ -854,9 +859,54 @@ impl SessionManager {
     Ok(())
   }
 
+  fn retired_editor_probe_targets(
+    &self,
+  ) -> (Arc<dyn OpenFileProbe>, Vec<(String, PathBuf, PathBuf)>) {
+    let targets = self
+      .retired_sessions
+      .iter()
+      .filter(|record| !record.finished() || record.needs_editor_check())
+      .filter_map(|record| {
+        let paths = match &record.copy {
+          CopyRetirement::Pending {
+            source,
+            destination,
+            ..
+          } => Some((
+            source.clone(),
+            if source.exists() {
+              source.clone()
+            } else {
+              destination.clone()
+            },
+          )),
+          CopyRetirement::Quarantined { source, path, .. }
+            if record.editor_state == EditorState::Closed
+              || record.needs_editor_check() =>
+          {
+            Some((source.clone(), path.clone()))
+          }
+          _ => None,
+        };
+        paths.map(|(original, current)| (record.id.clone(), original, current))
+      })
+      .collect();
+    (Arc::clone(&self.open_file_probe), targets)
+  }
+
   async fn retry_retired_sessions(
     &mut self,
     pass: RetirementPass,
+  ) -> Result<(), String> {
+    self
+      .retry_retired_sessions_with_observations(pass, None)
+      .await
+  }
+
+  async fn retry_retired_sessions_with_observations(
+    &mut self,
+    pass: RetirementPass,
+    pre_observed: Option<&HashMap<String, EditorState>>,
   ) -> Result<(), String> {
     if self.store_access != SessionStoreAccess::Ready {
       return Err(crate::i18n::t("settings.errorReadState").into());
@@ -908,18 +958,24 @@ impl SessionManager {
         _ => None,
       };
       if let Some((original, current)) = paths {
-        let observed =
-          observe_editor(self.open_file_probe.as_ref(), &original, &current).await;
-        // A rename-save may briefly hide both paths. Only consecutive durable
-        // missing observations can authorize the existing NotFound retirement.
-        record.editor_state = match (record.editor_state, observed, &record.copy) {
-          (
-            EditorState::Missing,
-            EditorState::Missing,
-            CopyRetirement::Pending { .. } | CopyRetirement::Quarantined { .. },
-          ) => EditorState::Closed,
-          (_, observed, _) => observed,
+        let observed = match pre_observed {
+          Some(observations) => observations.get(&record.id).copied(),
+          None => Some(
+            observe_editor(self.open_file_probe.as_ref(), &original, &current).await,
+          ),
         };
+        if let Some(observed) = observed {
+          // A rename-save may briefly hide both paths. Only consecutive durable
+          // missing observations can authorize the existing NotFound retirement.
+          record.editor_state = match (record.editor_state, observed, &record.copy) {
+            (
+              EditorState::Missing,
+              EditorState::Missing,
+              CopyRetirement::Pending { .. } | CopyRetirement::Quarantined { .. },
+            ) => EditorState::Closed,
+            (_, observed, _) => observed,
+          };
+        }
       }
       if record.finished() && record.editor_state != EditorState::Closed {
         self.retired_sessions[index] = record;
@@ -1183,6 +1239,7 @@ impl SessionManager {
         changed_during_remote_save: false,
         checkpoint_in_flight: false,
         finalize_in_flight: false,
+        pending_remote_close: None,
         local_open_seen: false,
         closed_recheck_count: 0,
         retry_notice_shown: false,
@@ -1332,6 +1389,7 @@ impl SessionManager {
         session.generation = uuid::Uuid::new_v4();
         session.checkpoint_in_flight = false;
         session.finalize_in_flight = false;
+        session.pending_remote_close = None;
         session.api_base_url = normalize_api_base_url(&request.api_base_url);
         session.base_version_number = remote.base_version_number;
         session.file_type = file_type;
@@ -1443,6 +1501,7 @@ impl SessionManager {
       changed_during_remote_save: false,
       checkpoint_in_flight: false,
       finalize_in_flight: false,
+      pending_remote_close: None,
       local_open_seen: false,
       closed_recheck_count: 0,
       retry_notice_shown: false,
@@ -1788,11 +1847,12 @@ impl SessionManager {
     session_id: &str,
     message: &str,
   ) -> RemoteClose {
-    if self
+    if let Some(session) = self
       .sessions
-      .get(session_id)
-      .is_some_and(|session| session.finalize_in_flight)
+      .get_mut(session_id)
+      .filter(|session| session.finalize_in_flight)
     {
+      session.pending_remote_close = Some((session.generation, message.to_string()));
       return RemoteClose::AwaitingFinalize;
     }
     self.close_remote_session(session_id, message).await;
@@ -2257,6 +2317,7 @@ impl SessionManager {
     let session = self.sessions.get_mut(session_id).unwrap();
     session.changed_during_remote_save = false;
     session.finalize_in_flight = true;
+    session.pending_remote_close = None;
     session.last_error = None;
     session.status = SessionStatus::Finalizing;
     let api_base_url = session.api_base_url.clone();
@@ -2287,10 +2348,19 @@ impl SessionManager {
       return false;
     }
     session.finalize_in_flight = false;
+    let pending_remote_close = session
+      .pending_remote_close
+      .take()
+      .filter(|(close_gen, _)| *close_gen == generation)
+      .map(|(_, close_message)| close_message);
 
     match result {
       FinalizeResult::Finalized { version_number } => {
         if session.changed_during_remote_save {
+          if let Some(close_message) = pending_remote_close {
+            self.close_remote_session(session_id, &close_message).await;
+            return false;
+          }
           session.changed_during_remote_save = false;
           session.last_error = Some(
             "The file changed while stella desktop was finalizing. Your local copy was preserved."
@@ -2328,6 +2398,10 @@ impl SessionManager {
       }
       FinalizeResult::NoChanges => {
         if session.changed_during_remote_save {
+          if let Some(close_message) = pending_remote_close {
+            self.close_remote_session(session_id, &close_message).await;
+            return false;
+          }
           session.changed_during_remote_save = false;
           session.last_error = Some(
             "The file changed while stella desktop was finalizing. Your local copy was preserved."
@@ -2362,6 +2436,10 @@ impl SessionManager {
         false
       }
       FinalizeResult::Error(message) => {
+        if let Some(close_message) = pending_remote_close {
+          self.close_remote_session(session_id, &close_message).await;
+          return false;
+        }
         let session = self.sessions.get_mut(session_id).unwrap();
         session.last_error = Some(message);
         session.status = SessionStatus::Error;
@@ -2544,6 +2622,7 @@ impl SessionManager {
     session.generation = uuid::Uuid::new_v4();
     session.checkpoint_in_flight = false;
     session.finalize_in_flight = false;
+    session.pending_remote_close = None;
     session.last_error = Some(message.to_string());
     session.pending_finalize = false;
     session.retry_notice_shown = false;
@@ -2565,9 +2644,16 @@ impl SessionManager {
   }
 
   async fn close_remote_session(&mut self, session_id: &str, message: &str) {
-    if let Some(session) = self.sessions.get(session_id) {
-      let body = closed_session_body(session);
-      self.show_notification(NotifType::SyncIssues, message, Some(&body));
+    if let Some(file_path) = self.sessions.get(session_id).map(|s| s.file_path.clone())
+    {
+      let observed_local_sha = tokio::fs::read(&file_path)
+        .await
+        .ok()
+        .map(|bytes| hash_bytes(&bytes));
+      if let Some(session) = self.sessions.get(session_id) {
+        let body = closed_session_body(session, observed_local_sha.as_deref());
+        self.show_notification(NotifType::SyncIssues, message, Some(&body));
+      }
     }
     if let Err(error) = self
       .cleanup_session_internal(session_id, CheckpointLanding::Unconfirmed)
@@ -3259,10 +3345,26 @@ async fn run_retry_clock(
   clock: &mut (impl RetryClock + Send),
 ) {
   while clock.tick().await {
+    let (probe, probe_targets) = {
+      let mgr = manager.lock().await;
+      if mgr.store_access == SessionStoreAccess::Ready {
+        mgr.retired_editor_probe_targets()
+      } else {
+        (Arc::clone(&mgr.open_file_probe), Vec::new())
+      }
+    };
+    let mut observations = HashMap::with_capacity(probe_targets.len());
+    for (id, original, current) in probe_targets {
+      let state = observe_editor(probe.as_ref(), &original, &current).await;
+      observations.insert(id, state);
+    }
     let session_ids = {
       let mut mgr = manager.lock().await;
       if let Err(error) = mgr
-        .retry_retired_sessions(RetirementPass::ObserveEditors)
+        .retry_retired_sessions_with_observations(
+          RetirementPass::ObserveEditors,
+          Some(&observations),
+        )
         .await
       {
         tracing::warn!(error = %error, "document recovery retry remains pending");
@@ -3557,6 +3659,7 @@ mod tests {
       changed_during_remote_save: false,
       checkpoint_in_flight: false,
       finalize_in_flight: false,
+      pending_remote_close: None,
       local_open_seen: false,
       closed_recheck_count: 0,
       retry_notice_shown: false,
@@ -4045,6 +4148,41 @@ mod tests {
     std::fs::remove_dir_all(sandbox).unwrap();
   }
 
+  #[tokio::test]
+  async fn a_remote_close_during_finalize_retires_when_finalize_errors() {
+    let sandbox =
+      std::env::temp_dir().join(format!("desktop-close-err-{}", uuid::Uuid::new_v4()));
+    let mut manager = test_manager();
+    manager.edit_root = sandbox.join("edits");
+    manager.store_path = sandbox.join("sessions.json");
+    let edit = ClosedEdit {
+      id: "finalize-error-after-close".into(),
+      local: ClosedEdit::CHECKPOINT,
+      checkpoint: Some(ClosedEdit::CHECKPOINT),
+      resumed: false,
+    };
+    let session = edit.session(&manager.edit_root, EditorState::Closed);
+    manager.sessions.insert(session.id.clone(), session);
+    let input = manager.prepare_finalize(&edit.id).await.unwrap();
+    assert_eq!(
+      manager
+        .close_remote_session_public(&edit.id, "closed")
+        .await,
+      RemoteClose::AwaitingFinalize
+    );
+    manager
+      .apply_finalize(
+        &edit.id,
+        input.pending_finalize,
+        input.generation,
+        FinalizeResult::Error("connection dropped".into()),
+      )
+      .await;
+    assert!(!manager.sessions.contains_key(&edit.id));
+    assert_eq!(edit.kept(&manager), Some(ClosedEdit::CHECKPOINT.to_vec()));
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+
   #[test]
   fn a_close_notice_describes_the_kept_copy() {
     crate::i18n::init_en();
@@ -4052,7 +4190,10 @@ mod tests {
       std::env::temp_dir().join(format!("desktop-notice-{}", uuid::Uuid::new_v4()));
     for edit in ClosedEdit::all() {
       let session = edit.session(&root, EditorState::Closed);
-      let body = closed_session_body(&session);
+      let observed = std::fs::read(&session.file_path)
+        .ok()
+        .map(|bytes| hash_bytes(&bytes));
+      let body = closed_session_body(&session, observed.as_deref());
       if edit.landing_is_proven(CloseReason::RemoteClosed) {
         assert_eq!(body, session.file_name);
         continue;
@@ -4065,6 +4206,24 @@ mod tests {
         edit.id
       );
     }
+
+    // Stale last_local_sha (still equal to download_sha) must not produce a
+    // filename-only notice when the file on disk changed or cannot be read.
+    let unedited = ClosedEdit {
+      id: "stale-hash-edit".into(),
+      local: ClosedEdit::DOWNLOAD,
+      checkpoint: None,
+      resumed: false,
+    };
+    let session = unedited.session(&root, EditorState::Closed);
+    let changed_sha = hash_bytes(b"edited-before-first-checkpoint");
+    let changed_body = closed_session_body(&session, Some(&changed_sha));
+    assert_ne!(changed_body, session.file_name);
+    assert!(changed_body.contains("unsaved"));
+    let unreadable_body = closed_session_body(&session, None);
+    assert_ne!(unreadable_body, session.file_name);
+    assert!(unreadable_body.contains("unsaved"));
+
     std::fs::remove_dir_all(root).unwrap();
   }
 
