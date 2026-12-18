@@ -3,6 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import {
   getPublicReadStatementTimeoutMs,
   runWithPublicReadScope,
@@ -24,6 +25,7 @@ import {
   RENEW_SCRIPT,
 } from "./concurrency-lease";
 import {
+  PUBLIC_READ_RETRY_CAP_MS,
   type PublicReadSlotWait,
   withMcpPublicReadAdmission,
 } from "./mcp-public-read-admission";
@@ -714,6 +716,30 @@ describe("a read that finds no free slot", () => {
     });
     expect(slots.waiting()).toBe(0);
     expect(started).toEqual([holder.id]);
+    holder.finish();
+    await holder.outcome;
+  });
+
+  test("a refused read is told when a slot may free, not when the held lease expires", async () => {
+    const { read, advance } = setup();
+    const holder = read({ limit: 1 });
+    // Renewals keep the holder's lease about 30 s ahead the whole time it reads.
+    await advance(10_000);
+    const retryAfterOf = async ({ outcome }: ReturnType<typeof read>) => {
+      const refused = await outcome;
+      return Result.isError(refused) && ActionAdmissionError.is(refused.error)
+        ? refused.error.retryAfterMs
+        : panic("Expected a busy refusal");
+    };
+    const unwaited = read({ limit: 1, wait: { type: "none" } });
+    await advance(0);
+    const waiting = read({ limit: 1 });
+    await advance(WAIT_MS);
+    for (const refused of [unwaited, waiting]) {
+      expect(await retryAfterOf(refused)).toBe(PUBLIC_READ_RETRY_CAP_MS);
+    }
+    // A read that has just waited is not told to come back sooner.
+    expect(PUBLIC_READ_RETRY_CAP_MS).toBeGreaterThan(WAIT_MS);
     holder.finish();
     await holder.outcome;
   });
