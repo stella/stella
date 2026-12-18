@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
@@ -25,6 +25,7 @@ import { PROVIDER_ERROR_TEXT_MAX_BYTES } from "@/api/lib/errors/redacted-provide
 import { isRetryLaterStatus } from "@/api/lib/errors/upstream-status";
 import { normalizeHuggingFaceBaseURL } from "@/api/lib/huggingface";
 import { sanitizeCredentialText } from "@/api/lib/observability/credential-text";
+import { logger } from "@/api/lib/observability/logger";
 import {
   isOutboundTransportFailure,
   SafeOutboundFetchError,
@@ -206,6 +207,10 @@ const providerProbeFailure = ({
   provider,
   response,
 }: ProviderProbeFailureOptions): ProviderProbeFailure => {
+  logger.warn("ai_config.provider_probe_response", {
+    provider,
+    "provider.status_code": response.status,
+  });
   const label = PROVIDER_LABELS[provider];
   const parsed = parseJsonBody(response);
   const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
@@ -256,10 +261,16 @@ export const probeProvider = async (
   const result = await Result.tryPromise({
     try: async () => await runProbe(options),
     catch: (cause: unknown): ProviderProbeFailure => {
-      if (
-        SafeOutboundFetchError.is(cause) &&
-        !isOutboundTransportFailure(cause)
-      ) {
+      if (!SafeOutboundFetchError.is(cause)) {
+        // The thrown message may include credentials from a provider URL.
+        return panic("Unexpected failure in AI provider verification");
+      }
+      const transport = isOutboundTransportFailure(cause);
+      logger.warn("ai_config.provider_probe_failed", {
+        provider: options.provider,
+        reason: transport ? "transport" : "policy",
+      });
+      if (!transport) {
         return {
           valid: false,
           error: "The provider endpoint or response failed validation.",

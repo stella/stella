@@ -104,6 +104,8 @@ const SEND_CANCELLED_MESSAGE = "The model call was cancelled";
 
 // A fault recording a request's end, inside its retry loop: reported, never
 // thrown in place of the request's own outcome.
+const HTTP_SERVER_ERROR_MIN = 500;
+
 const VERDICT_RECORD_FAILED = failureSink({
   event: "tanstack_ai.analytics.verdict_record_failed",
   expected: [],
@@ -1167,7 +1169,9 @@ const createFamilyMember = (
     return failureProperties({
       error,
       failureReason:
-        run === undefined && HandlerError.is(error) && error.status < 500
+        run === undefined &&
+        HandlerError.is(error) &&
+        error.status < HTTP_SERVER_ERROR_MIN
           ? "validation"
           : "provider",
       failureKind: kind,
