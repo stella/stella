@@ -17,7 +17,7 @@ type LeaveGuardProps = {
   blocker: ReturnType<typeof useUnsavedWork>;
 };
 
-export const SettingsLeaveGuard = ({ blocker }: LeaveGuardProps) => {
+export const UnsavedWorkDialog = ({ blocker }: LeaveGuardProps) => {
   const common = useTranslations("common");
   return (
     <AlertDialog
