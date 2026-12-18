@@ -1,7 +1,5 @@
 import path from "node:path";
 
-import { isPropertyIdCheckedFile } from "@stll/property-testing/property-ids";
-
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -36,6 +34,7 @@ export type FastPreflightRunner = (
 ) => Promise<FastPreflightStepResult>;
 
 const TS_FILE_RE = /\.tsx?$/u;
+const TEST_FILE_RE = /\.test\.tsx?$/u;
 const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
@@ -87,14 +86,14 @@ export const planFastPreflightSteps = (
     });
   }
 
+  // Install-free CI runs this planner, so the script owns the precise filter.
   const propertyIdFiles = normalized.filter(
-    (file) =>
-      isPropertyIdCheckedFile(file) && !(deletedFiles?.has(file) ?? false),
+    (file) => TEST_FILE_RE.test(file) && !(deletedFiles?.has(file) ?? false),
   );
   if (propertyIdFiles.length > 0) {
     steps.push({
       id: "property-ids",
-      name: `property ids match test titles (${propertyIdFiles.length} ${propertyIdFiles.length === 1 ? "file" : "files"})`,
+      name: `property ids match test titles (${propertyIdFiles.length} test ${propertyIdFiles.length === 1 ? "file" : "files"})`,
       command: ["bun", "scripts/check-property-ids.ts", ...propertyIdFiles],
     });
   }
