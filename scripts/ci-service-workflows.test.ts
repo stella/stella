@@ -156,6 +156,42 @@ test.each([
   );
 });
 
+test("nightly passes every planned Postgres shard to the full runner", () => {
+  const jobs = record(
+    readWorkflow(".github/workflows/nightly-test.yml")["jobs"],
+  );
+  const plan = record(jobs["full-test-plan"]);
+  const job = record(jobs["postgres-suites"]);
+  expect(plan["steps"]).toContainEqual(
+    expect.objectContaining({
+      id: "postgres-plan",
+      run: "bun scripts/ci-postgres-shard-plan.ts",
+    }),
+  );
+  expect(plan["outputs"]).toHaveProperty(
+    "postgres_shards",
+    `\${{ steps.postgres-plan.outputs.postgres_shards }}`,
+  );
+  expect(job["strategy"]).toMatchObject({
+    "fail-fast": false,
+    matrix: {
+      shard: `\${{ fromJSON(needs.full-test-plan.outputs.postgres_shards) }}`,
+    },
+  });
+  const steps = job["steps"];
+  if (!Array.isArray(steps)) {
+    throw new TypeError("Expected nightly Postgres suite steps");
+  }
+  const runner = steps
+    .map(record)
+    .find((step) => step["run"] === "bun run test:postgres");
+  expect(runner).toHaveProperty(
+    "env.CI_POSTGRES_TEST_SHARD",
+    `\${{ matrix.shard }}`,
+  );
+  expect(runner).not.toHaveProperty("env.CI_POSTGRES_TEST_SELECTION_ENCODED");
+});
+
 test("planner resolution guard rejects authentication without the fork boundary", () => {
   const source = readFileSync(
     path.join(root, ".github/workflows/ci.yml"),
