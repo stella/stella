@@ -141,6 +141,7 @@ const SUBAGENT_TOOL_READ_ATTRIBUTION = {
   read_story: unattributable,
   show_in_document: unattributable,
   list_templates: unattributable,
+  read_template: unattributable,
   "load-skill": unattributable,
   "read-skill-resource": unattributable,
   "search-chat-history": unattributable,
