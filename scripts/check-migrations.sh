@@ -31,7 +31,7 @@ fi
 MERGE_BASE="$(git merge-base "$BASE_REF" HEAD)"
 CHANGED_FILES="$(
   git diff --name-only "$MERGE_BASE" &&
-    git ls-files --others --exclude-standard -- apps/api/drizzle
+    bun "$script_dir/git-path-list.ts" untracked . apps/api/drizzle
 )"
 
 # The folder name identifies a migration in the deployed ledger. Reject
