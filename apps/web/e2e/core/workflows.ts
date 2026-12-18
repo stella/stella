@@ -5,12 +5,15 @@ export const CORE_WORKFLOW = {
   handoff: "@core-docx-handoff",
   switchFile: "@core-docx-switch",
   resume: "@core-docx-resume",
+  checkpoints: "@core-docx-checkpoints",
   unchanged: "@core-docx-unchanged",
   upload: "@core-file-drop",
   rename: "@core-file-rename",
   visibility: "@core-matter-visibility",
   template: "@core-template-authoring",
   chat: "@core-chat-rename",
+  newThread: "@core-chat-new-thread",
+  taskName: "@core-task-name-on-close",
 } as const;
 
 type WorkflowRun = {

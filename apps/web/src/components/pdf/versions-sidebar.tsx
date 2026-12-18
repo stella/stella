@@ -24,8 +24,8 @@ import {
   CheckIcon,
   DownloadIcon,
   FileDiffIcon,
+  GitCommitHorizontalIcon,
   HistoryIcon,
-  PlusIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -418,7 +418,7 @@ export const VersionsSidebar = ({
           type="button"
           variant="ghost"
         >
-          <PlusIcon className="size-4" />
+          <GitCommitHorizontalIcon className="size-4" />
           <TruncatedText>{t("fileDetail.uploadNewVersion")}</TruncatedText>
         </Button>
       </div>

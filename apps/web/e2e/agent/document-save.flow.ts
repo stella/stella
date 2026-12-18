@@ -39,6 +39,7 @@ type DocumentSaveOptions = Pick<DriveScriptContext, "page"> &
       | "document"
       | "handoff"
       | "switchFile"
+      | "checkpoints"
       | "resume"
       | "unchanged";
   };
@@ -160,15 +161,17 @@ export const verifyDocumentSave = async ({
     expect((await currentField())?.id).toBe(original.id);
     return;
   }
+  const waitForCheckpoint = () =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/desktop-edit-sessions/") &&
+        response.url().endsWith("/checkpoint"),
+      ready,
+    );
   const checkpoint =
-    surface === "resume"
-      ? page.waitForResponse(
-          (response) =>
-            response.request().method() === "POST" &&
-            response.url().includes("/desktop-edit-sessions/") &&
-            response.url().endsWith("/checkpoint"),
-          ready,
-        )
+    surface === "resume" || surface === "checkpoints"
+      ? waitForCheckpoint()
       : undefined;
   await snap?.("before-edit");
   await paragraph.click();
@@ -195,39 +198,52 @@ export const verifyDocumentSave = async ({
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(
       previousVersions,
     );
-    // Lose only the departing session's keepalive. The next open must
-    // retrieve the draft even though no version has been published.
-    const finalizeUrl = new URL("finalize", acknowledged.url()).href;
-    await page.route(
-      finalizeUrl,
-      async (route) => await route.abort("connectionreset"),
-    );
-    try {
-      await page.goto("about:blank");
-    } finally {
-      await page.unroute(finalizeUrl);
+    if (surface === "checkpoints") {
+      const secondCheckpoint = waitForCheckpoint();
+      await page.keyboard.type("SECONDPASS");
+      expect((await secondCheckpoint).ok()).toBe(true);
+      expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+        previousVersions,
+      );
+      await page.keyboard.type("LASTKEYS");
+      await expect(
+        page.locator(".layout-run-text", { hasText: "LASTKEYS" }),
+      ).toBeVisible(ready);
+    } else {
+      // Lose only the departing session's keepalive. The next open must
+      // retrieve the draft even though no version has been published.
+      const finalizeUrl = new URL("finalize", acknowledged.url()).href;
+      await page.route(
+        finalizeUrl,
+        async (route) => await route.abort("connectionreset"),
+      );
+      try {
+        await page.goto("about:blank");
+      } finally {
+        await page.unroute(finalizeUrl);
+      }
+      const reopening = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          response.url().endsWith("/desktop-edit-sessions/open"),
+        ready,
+      );
+      await openInInspector();
+      await page
+        .locator('[data-slot="inspector-dock-pane"] .layout-run-text')
+        .first()
+        .click(ready);
+      const reopened = await reopening;
+      expect(reopened.ok()).toBe(true);
+      expect(await reopened.json()).toMatchObject({
+        resumedFromCheckpoint: true,
+      });
+      expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+        previousVersions,
+      );
+      await expect(editor).toBeVisible(ready);
+      await expect(edited).toBeVisible(ready);
     }
-    const reopening = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().endsWith("/desktop-edit-sessions/open"),
-      ready,
-    );
-    await openInInspector();
-    await page
-      .locator('[data-slot="inspector-dock-pane"] .layout-run-text')
-      .first()
-      .click(ready);
-    const reopened = await reopening;
-    expect(reopened.ok()).toBe(true);
-    expect(await reopened.json()).toMatchObject({
-      resumedFromCheckpoint: true,
-    });
-    expect(await readDocumentVersionIds(request, entityPath)).toEqual(
-      previousVersions,
-    );
-    await expect(editor).toBeVisible(ready);
-    await expect(edited).toBeVisible(ready);
   }
   const leaveDocument = async () => {
     const [finalized] = await Promise.all([
@@ -295,6 +311,15 @@ export const verifyDocumentSave = async ({
   }
   await openInInspector();
   await expect(edited).toBeVisible(ready);
+  if (surface === "checkpoints") {
+    for (const token of ["SECONDPASS", "LASTKEYS"]) {
+      expect(text).toContain(token);
+      await expect(
+        page.locator(".layout-run-text", { hasText: token }),
+      ).toBeVisible(ready);
+    }
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
+  }
   await snap?.("reopened-saved-version");
 };
 

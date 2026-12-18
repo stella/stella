@@ -4,8 +4,7 @@ import { devices } from "@stll/playwright-tools/devices";
 
 import base from "./playwright.config";
 
-export default defineConfig({
-  ...base,
+export default defineConfig(base, {
   testDir: ".",
   testMatch: ["**/specs/*.spec.ts", "**/core/*.spec.ts"],
   grep: /@core-/u,

@@ -6,6 +6,10 @@ import { CORE_WORKFLOW } from "./workflows";
 const journeys = [
   ["handoff", "editing across the panel and full view creates one version"],
   ["switchFile", "opening a second file saves edits to the first"],
+  [
+    "checkpoints",
+    "multiple autosaves and a final edit create one complete version",
+  ],
   ["resume", "reopening after interruption resumes the autosaved draft"],
   ["unchanged", "leaving an unchanged document creates no version"],
 ] as const;

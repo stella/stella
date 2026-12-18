@@ -5,6 +5,11 @@ For a document edit, start at the matter table, edit through the visible UI,
 leave the editor, and check the version list, downloaded DOCX text and reopened
 editor. A successful checkpoint alone proves only that a draft reached the server.
 
+A chat handoff must store each question once in the intended thread. Closing
+a task inspector with a focused title must preserve the title on the same task.
+During a browser edit, multiple acknowledged drafts must leave version history
+unchanged. The final keystrokes must appear after close in exactly one version.
+
 ## Adding a workflow
 
 1. Give each user outcome a stable tag in `workflows.ts`. Attach it to one
