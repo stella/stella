@@ -1,8 +1,4 @@
-import {
-  matchQuery,
-  type Query,
-  type QueryClient,
-} from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 
@@ -35,7 +31,7 @@ const hasRow = (page: unknown, entityId: string) =>
 const readsCell = ({ queryKey, state }: Query, target: CellTarget) => {
   const params = queryKey.at(-1);
   if (
-    !params ||
+    params === null ||
     typeof params !== "object" ||
     !("fieldMode" in params) ||
     !(
@@ -66,11 +62,14 @@ export const retainUntilCellRead = (
 ) => {
   const cache = client.getQueryCache();
   const queryKey = entitiesKeys.all(target.workspaceId);
-  const stale = new Set(
-    cache.findAll({
-      queryKey,
-      predicate: (query) => readsCell(query, target),
-    }),
+  const stale = new Map(
+    cache
+      .findAll({
+        queryKey,
+        type: "active",
+        predicate: (query) => readsCell(query, target),
+      })
+      .map((query) => [query.queryHash, { query, prior: query.promise }]),
   );
   if (stale.size === 0) {
     return;
@@ -82,25 +81,29 @@ export const retainUntilCellRead = (
     return;
   }
   const stopReading = cache.subscribe((event) => {
-    const { query } = event;
-    if (
-      event.type === "updated" &&
-      event.action.type === "success" &&
-      !event.action.manual
-    ) {
-      if (!matchQuery({ queryKey }, query)) {
-        return;
-      }
-      if (readsCell(query, target)) {
-        store.getState().reconcile(key, held);
-        return;
-      }
-    } else if (event.type !== "removed") {
+    const entry = stale.get(event.query.queryHash);
+    if (!entry || entry.query !== event.query) {
       return;
     }
-    // A replacement page may no longer include the row. When every old
-    // snapshot is gone there is nothing left to mask.
-    if (stale.delete(query) && stale.size === 0) {
+    const { query, prior } = entry;
+    // Pagination preserves old pages. Only a fresh full read or retirement
+    // of this observer can release its copy of the pre-write snapshot.
+    const refreshed =
+      event.type === "updated" &&
+      event.action.type === "success" &&
+      !event.action.manual &&
+      query.promise !== prior &&
+      (query.state.fetchMeta === null ||
+        query.state.fetchMeta.fetchMore === undefined);
+    if (
+      !refreshed &&
+      event.type !== "removed" &&
+      !(event.type === "observerRemoved" && !query.isActive())
+    ) {
+      return;
+    }
+    stale.delete(query.queryHash);
+    if (stale.size === 0) {
       store.getState().reconcile(key, held);
     }
   });

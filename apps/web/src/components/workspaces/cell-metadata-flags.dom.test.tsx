@@ -185,6 +185,7 @@ type CellContext = Pick<ReturnType<typeof cell>, "target" | "wrapper">;
 const observeCell = (
   { target, wrapper }: CellContext,
   read: () => Promise<WorkspaceCellMetadata>,
+  search?: string,
 ) => {
   const page = (metadata: WorkspaceCellMetadata) => ({
     entities: [
@@ -199,6 +200,7 @@ const observeCell = (
     filters: [],
     sorts: [],
     fieldIds: [target.propertyId],
+    search,
   });
   return renderHook(
     () => {
@@ -556,3 +558,31 @@ test.each([IMPORTANT, VERIFIED])(
     expect(requests).toHaveLength(1);
   },
 );
+
+test("a fast second window cannot expose an older snapshot in a slower window", async () => {
+  const context = cell();
+  const refresh = Promise.withResolvers<WorkspaceCellMetadata>();
+  const slow = observeCell(context, async () => await refresh.promise);
+  const fast = observeCell(
+    context,
+    async () => ({ version: 1, manualFlags: [IMPORTANT] }),
+    "filtered",
+  );
+  act(() => fast.result.current.toggleFlag(IMPORTANT));
+  const add = await requestAt(0);
+  add.respond(Response.json({ success: true }));
+  await waitFor(() => expect(context.client.isFetching()).toBe(1));
+  expect(slow.result.current.activeFlags.map(({ id }) => id)).toEqual([
+    IMPORTANT,
+  ]);
+  refresh.resolve({ version: 1, manualFlags: [IMPORTANT] });
+  await waitFor(() => expect(context.client.isFetching()).toBe(0));
+  expect(
+    useCellMetadataOverridesStore.getState().overrides[
+      cellOverrideKey(context.target)
+    ],
+  ).toBeUndefined();
+  slow.unmount();
+  fast.unmount();
+  context.client.clear();
+});
