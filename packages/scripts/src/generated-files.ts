@@ -39,7 +39,8 @@ export const CI_GENERATED_OUTPUTS = {
     "apps/api/src/mcp/generated/capability-catalog.ts",
     "apps/api/src/mcp/generated/capability-feature-bindings.ts",
   ],
-  cliRegistry: [`${MCP_CONNECT_WEIGHT_DIRECTORY}/*.json`],
+  // The paths the CLI registry guard lists in ci.yml, as listed there.
+  cliRegistry: [MCP_CONNECT_WEIGHT_DIRECTORY],
   cliRuntime: [
     "packages/cli/src/generated/route-map.ts",
     "packages/cli/src/generated/tool-annotations.ts",

@@ -2041,7 +2041,7 @@ const GENERATOR_DECLARATIONS = [
       "packages/cli/src/generated/document-version-upload-transport.ts",
       "packages/cli/src/generated/mcp-contract.ts",
       "packages/cli/src/generated/registry-snapshot.json",
-      ...CI_GENERATED_OUTPUTS.cliRegistry,
+      ...CI_GENERATED_OUTPUTS.cliRegistry.map((directory) => `${directory}/**`),
       "packages/cli/src/generated/resource-tree.ts",
       "packages/cli/src/generated/resources-snapshot.json",
       "packages/cli/skills/**",

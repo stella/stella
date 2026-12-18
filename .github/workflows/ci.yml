@@ -2369,6 +2369,12 @@ jobs:
             packages/cli/skills \
             packages/api-contract/src/mcp-chat-tool-policy.gen.ts \
             packages/api-contract/src/mcp-tool-names.gen.ts
+          # A new tool's weight file is untracked, which git diff does not see.
+          weights="$(git status --porcelain --untracked-files=all -- apps/api/mcp-connect-weights)"
+          if [ -n "$weights" ]; then
+            printf 'Connect weight files differ from the commit; run bun run codegen in packages/cli and commit them:\n%s\n' "$weights" >&2
+            exit 1
+          fi
           bun scripts/check-cli-runtime-generation.ts
 
       - name: MCP app derived outputs guard
