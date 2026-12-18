@@ -22,8 +22,13 @@ import { anthropicWorkspaceHeaders } from "@/api/lib/chat/anthropic-config";
 import { PROVIDER_DATA_POLICY } from "@/api/lib/chat/provider-data-policy";
 import { identifyProviderSetupError } from "@/api/lib/errors/provider-error-catalogue";
 import { PROVIDER_ERROR_TEXT_MAX_BYTES } from "@/api/lib/errors/redacted-provider-diagnostic";
+import { isRetryLaterStatus } from "@/api/lib/errors/upstream-status";
 import { normalizeHuggingFaceBaseURL } from "@/api/lib/huggingface";
 import { sanitizeCredentialText } from "@/api/lib/observability/credential-text";
+import {
+  isOutboundTransportFailure,
+  SafeOutboundFetchError,
+} from "@/api/lib/safe-outbound-fetch";
 import type {
   BoundedMetadataTransferPolicy,
   SafeOutboundFetchBody,
@@ -64,11 +69,24 @@ const PROVIDER_PROBE_VALUES = [
 
 type ProviderProbeValue = (typeof PROVIDER_PROBE_VALUES)[number];
 
+export const PROVIDER_PROBE_UNAVAILABLE = {
+  code: "ai_config_provider_unavailable",
+  status: 502,
+  message: "Could not verify the AI provider right now. Try again shortly.",
+  retryable: true,
+} as const;
+
 type ProviderProbeFailure = {
   valid: false;
   error: string;
-  code?: ProviderSetupErrorCode;
+  code?: ProviderSetupErrorCode | typeof PROVIDER_PROBE_UNAVAILABLE.code;
 };
+
+const unavailable = (): ProviderProbeFailure => ({
+  valid: false,
+  code: PROVIDER_PROBE_UNAVAILABLE.code,
+  error: PROVIDER_PROBE_UNAVAILABLE.message,
+});
 
 /**
  * A passing probe. An Azure AI Foundry probe also returns each deployment
@@ -189,6 +207,13 @@ const providerProbeFailure = ({
   response,
 }: ProviderProbeFailureOptions): ProviderProbeFailure => {
   const label = PROVIDER_LABELS[provider];
+  const parsed = parseJsonBody(response);
+  const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
+  const code = identifyProviderSetupError({ provider, error });
+  // An explicit setup error (e.g. exhausted credit on a 429) is actionable.
+  if (code === undefined && isRetryLaterStatus(response.status)) {
+    return unavailable();
+  }
   const detail = extractDetail(response, apiKey);
   if (
     detail !== undefined &&
@@ -200,9 +225,6 @@ const providerProbeFailure = ({
     };
   }
 
-  const parsed = parseJsonBody(response);
-  const error = isRecord(parsed?.["error"]) ? parsed["error"] : parsed;
-  const code = identifyProviderSetupError({ provider, error });
   const rejected = PROVIDER_REJECTED_SETTING[provider];
   const summary = `${label} rejected the ${rejected} (HTTP ${response.status})`;
   return {
@@ -228,7 +250,28 @@ export type ProbeProviderOptions = {
   fetchBytes?: ProbeFetch;
 };
 
-export const probeProvider = async ({
+export const probeProvider = async (
+  options: ProbeProviderOptions,
+): Promise<ProviderProbeResult> => {
+  const result = await Result.tryPromise({
+    try: async () => await runProbe(options),
+    catch: (cause: unknown): ProviderProbeFailure => {
+      if (
+        SafeOutboundFetchError.is(cause) &&
+        !isOutboundTransportFailure(cause)
+      ) {
+        return {
+          valid: false,
+          error: "The provider endpoint or response failed validation.",
+        };
+      }
+      return unavailable();
+    },
+  });
+  return result.isErr() ? result.error : result.value;
+};
+
+const runProbe = async ({
   apiKey,
   provider,
   permit,
@@ -454,6 +497,14 @@ const probeAzureFoundryDeployment = async ({
       },
     };
   }
+  const failure = providerProbeFailure({
+    apiKey: options.apiKey,
+    provider: "azure_foundry",
+    response,
+  });
+  if (failure.code === PROVIDER_PROBE_UNAVAILABLE.code) {
+    return failure;
+  }
   const other = await answeringFamily(call);
   if (other !== undefined) {
     const chosen = AZURE_FOUNDRY_FAMILY_RUNTIME[family];
@@ -465,11 +516,6 @@ const probeAzureFoundryDeployment = async ({
         `${actual.modelNoun}. Choose ${actual.label} as its model family.`,
     };
   }
-  const failure = providerProbeFailure({
-    apiKey: options.apiKey,
-    provider: "azure_foundry",
-    response,
-  });
   return { ...failure, error: `Deployment "${name}": ${failure.error}` };
 };
 
@@ -535,6 +581,9 @@ const probeAzureFoundry = async ({
         result.valid ? [result.deployment] : [],
       ),
     };
+  }
+  if (failures.some(({ code }) => code === PROVIDER_PROBE_UNAVAILABLE.code)) {
+    return unavailable();
   }
   const sharedCode = failures.every(({ code }) => code === firstFailure.code)
     ? firstFailure.code

@@ -1,8 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { Result } from "better-result";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 
+import * as rateLimit from "@/api/handlers/ai-config/validate-provider-rate-limit";
+import * as auth from "@/api/lib/auth";
+import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
+import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -79,4 +84,38 @@ test("non-Anthropic workspace id is rejected before the provider probe", async (
       message: "Workspace ID is supported only for Anthropic",
     },
   });
+});
+
+test("an unreachable provider returns a safe retryable response", async () => {
+  const budget = spyOn(
+    rateLimit,
+    "consumeValidateProviderRateLimit",
+  ).mockResolvedValue(true);
+  const member = spyOn(auth, "isActiveOrganizationMember").mockResolvedValue(
+    true,
+  );
+  const apiKey = "private-key-fixture";
+  const probe = spyOn(outbound, "safeOutboundFetchBytes").mockResolvedValue(
+    Result.err(new SafeOutboundFetchError({ message: apiKey, cause: "reset" })),
+  );
+  try {
+    const result = await validateProvider.handler(
+      createTestHandlerContext<Context>({
+        audit: NO_AUDIT,
+        safeDb: NO_DB,
+        scopedDb: NO_DB,
+        set: { headers: {} },
+        body: { provider: "google", apiKey },
+      }),
+    );
+    expect(result).toMatchObject({
+      code: 502,
+      response: { code: "ai_config_provider_unavailable", retryable: true },
+    });
+    expect(JSON.stringify(result)).not.toContain(apiKey);
+  } finally {
+    probe.mockRestore();
+    member.mockRestore();
+    budget.mockRestore();
+  }
 });

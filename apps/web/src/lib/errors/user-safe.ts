@@ -22,7 +22,7 @@ const SERVER_ERROR_THRESHOLD = 500;
 /**
  * Which text the user sees for an API error. A server error keeps the
  * caller's own fallback: its message describes the server, not the action.
- * The one exception is a typed AI failure, whose message says what to do
+ * The exception is a typed AI failure, whose message says what to do
  * (retry, fix the provider key), and which is often answered with a 5xx.
  */
 const displayedMessage = (error: APIError, fallback: string): string => {
@@ -32,7 +32,9 @@ const displayedMessage = (error: APIError, fallback: string): string => {
   if (!isDisplayableAPIError(error)) {
     return fallback;
   }
-  return error.status < SERVER_ERROR_THRESHOLD || isAIFailureCode(error.code)
+  return error.status < SERVER_ERROR_THRESHOLD ||
+    isAIFailureCode(error.code) ||
+    error.code === "ai_config_provider_unavailable"
     ? error.message
     : fallback;
 };

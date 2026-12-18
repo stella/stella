@@ -1166,7 +1166,10 @@ const createFamilyMember = (
 
     return failureProperties({
       error,
-      failureReason: "provider",
+      failureReason:
+        run === undefined && HandlerError.is(error) && error.status < 500
+          ? "validation"
+          : "provider",
       failureKind: kind,
       providerStatus,
       resolvedModelInfo,

@@ -2049,6 +2049,7 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
     const { classifyAIError } = await import("@/api/lib/ai-error");
     const { logger } = await import("@/api/lib/observability/logger");
     const { HandlerError } = await import("@/api/lib/errors/tagged-errors");
+    const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
     // What the model resolver raises when the role has no key configured.
     const error = new HandlerError({
       status: 403,
@@ -2067,7 +2068,9 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         modelTier: MANAGED_MODEL_TIER.standard,
         dataClass: "public_corpus",
         analytics: {
-          capture: () => undefined,
+          capture: (event) => {
+            events.push(event);
+          },
           flush: async () => undefined,
           identifyOrganizationGroup: () => undefined,
         },
@@ -2075,6 +2078,15 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         traceId: "trace_byok_role",
       }).captureError(error);
 
+      expect(events).toMatchObject([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          properties: {
+            failure_reason: "validation",
+            failure_origin: "outside_run",
+          },
+        },
+      ]);
       expect(errorSpy).not.toHaveBeenCalledWith(
         "tanstack_ai.generation.failed",
         expect.anything(),

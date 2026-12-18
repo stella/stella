@@ -5,7 +5,10 @@ import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
 
 import { consumeValidateProviderRateLimit } from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import { supportsRegion } from "@/api/lib/ai-config";
-import { probeProvider } from "@/api/lib/ai-provider-probe";
+import {
+  probeProvider,
+  PROVIDER_PROBE_UNAVAILABLE,
+} from "@/api/lib/ai-provider-probe";
 import {
   ACCOUNT_ACCESS,
   createSafeSessionHandler,
@@ -140,35 +143,24 @@ const validateProvider = createSafeSessionHandler(
       );
     }
 
-    const result = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await probeProvider({
-            apiKey: body.apiKey,
-            anthropicWorkspaceId: body.anthropicWorkspaceId,
-            ...(body.provider === "azure_foundry"
-              ? {
-                  endpoint: body.endpoint,
-                  azureDeployments: body.deployments,
-                }
-              : {}),
-            permit: grantThirdPartyOutboundPermit(),
-            provider: body.provider,
-          }),
-        catch: (error: unknown) => {
-          const raw = error instanceof Error ? error.message : "Unknown error";
-          logger.warn("ai_config.provider_validation_unreachable", {
-            provider: body.provider,
-          });
-          return new HandlerError({
-            status: 502,
-            code: "internal_error",
-            message: raw,
-            cause: error,
-          });
-        },
-      }),
-    );
+    const result = await probeProvider({
+      apiKey: body.apiKey,
+      anthropicWorkspaceId: body.anthropicWorkspaceId,
+      ...(body.provider === "azure_foundry"
+        ? {
+            endpoint: body.endpoint,
+            azureDeployments: body.deployments,
+          }
+        : {}),
+      permit: grantThirdPartyOutboundPermit(),
+      provider: body.provider,
+    });
+    if (!result.valid && result.code === PROVIDER_PROBE_UNAVAILABLE.code) {
+      logger.warn("ai_config.provider_validation_unreachable", {
+        provider: body.provider,
+      });
+      return Result.err(new HandlerError(PROVIDER_PROBE_UNAVAILABLE));
+    }
 
     if (!result.valid) {
       logger.warn("ai_config.provider_validation_rejected", {

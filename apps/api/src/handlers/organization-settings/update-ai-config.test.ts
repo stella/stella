@@ -22,6 +22,7 @@ import type {
 import { decryptAIConfig as decryptAIConfigResult } from "@/api/lib/ai-config-crypto";
 import * as outbound from "@/api/lib/auth/authorized-outbound-fetch";
 import { toSafeId } from "@/api/lib/branded-types";
+import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
@@ -91,6 +92,64 @@ const createSettingsDb = (
 };
 
 describe("organization AI settings validation", () => {
+  for (const outcome of ["timeout", 503, 401] as const) {
+    test(`provider validation ${outcome} leaves settings unchanged`, async () => {
+      const apiKey = "replacement-key";
+      const probe = spyOn(
+        outbound,
+        "safeOutboundFetchBytes",
+      ).mockImplementation(async () =>
+        outcome === "timeout"
+          ? Result.err(
+              new SafeOutboundFetchError({
+                message: "Request timed out",
+                cause: apiKey,
+              }),
+            )
+          : Result.ok({
+              body: new TextEncoder().encode(
+                JSON.stringify({ error: { message: apiKey } }),
+              ).buffer,
+              headers: new Headers(),
+              ok: false,
+              status: outcome,
+            }),
+      );
+      try {
+        const db = createSettingsDb();
+        const result = await updateAIConfig.handler(
+          createTestHandlerContext<UpdateContext>({
+            scopedDb: NO_DB,
+            audit: auditRecorderDouble(),
+            safeDb: db.safeDb,
+            body: {
+              providers: [{ provider: "google", apiKey }],
+              overrideModels,
+            },
+          }),
+        );
+        expect(result).toMatchObject(
+          outcome === 401
+            ? {
+                code: 400,
+                response: { code: "ai_config_provider_validation_failed" },
+              }
+            : {
+                code: 502,
+                response: {
+                  code: "ai_config_provider_unavailable",
+                  retryable: true,
+                },
+              },
+        );
+        expect(JSON.stringify(result)).not.toContain(apiKey);
+        expect(db.written()).toBeUndefined();
+      } finally {
+        probe.mockRestore();
+      }
+    });
+  }
+
   for (const provider of TANSTACK_AI_PROVIDERS) {
     for (const region of ["eu", "ch"] as const) {
       test(`rejects unsupported settings for ${provider} (${region}) before writing`, async () => {
