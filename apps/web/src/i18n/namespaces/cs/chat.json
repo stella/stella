@@ -989,7 +989,7 @@
       },
       "question": "Otázka pro asistenta",
       "status": {
-        "budgetExhausted": "Došly kroky",
+        "budgetExhausted": "Nedokončeno",
         "needsInput": "Má otázku"
       }
     },

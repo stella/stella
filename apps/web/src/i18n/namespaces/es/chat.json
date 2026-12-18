@@ -989,7 +989,7 @@
       },
       "question": "Pregunta para el asistente",
       "status": {
-        "budgetExhausted": "Sin pasos disponibles",
+        "budgetExhausted": "Sin terminar",
         "needsInput": "Tiene una pregunta"
       }
     },

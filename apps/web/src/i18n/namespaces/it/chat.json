@@ -989,7 +989,7 @@
       },
       "question": "Domanda per l’assistente",
       "status": {
-        "budgetExhausted": "Passaggi esauriti",
+        "budgetExhausted": "Non completato",
         "needsInput": "Ha una domanda"
       }
     },

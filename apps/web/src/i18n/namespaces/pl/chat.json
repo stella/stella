@@ -989,7 +989,7 @@
       },
       "question": "Pytanie do asystenta",
       "status": {
-        "budgetExhausted": "Wyczerpano kroki",
+        "budgetExhausted": "Nieukończone",
         "needsInput": "Ma pytanie"
       }
     },

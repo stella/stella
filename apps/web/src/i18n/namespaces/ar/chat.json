@@ -989,7 +989,7 @@
       },
       "question": "سؤال للمساعد",
       "status": {
-        "budgetExhausted": "نفدت الخطوات",
+        "budgetExhausted": "لم يكتمل",
         "needsInput": "لديه سؤال"
       }
     },

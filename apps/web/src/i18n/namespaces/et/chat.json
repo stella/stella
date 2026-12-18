@@ -989,7 +989,7 @@
       },
       "question": "Küsimus assistendile",
       "status": {
-        "budgetExhausted": "Sammud said otsa",
+        "budgetExhausted": "Lõpetamata",
         "needsInput": "On küsimus"
       }
     },

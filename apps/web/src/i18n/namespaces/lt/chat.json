@@ -989,7 +989,7 @@
       },
       "question": "Klausimas asistentui",
       "status": {
-        "budgetExhausted": "Baigėsi žingsniai",
+        "budgetExhausted": "Nebaigta",
         "needsInput": "Turi klausimą"
       }
     },

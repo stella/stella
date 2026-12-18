@@ -2332,7 +2332,7 @@
   "chat.subagentTask.effort.quick": "Quick",
   "chat.subagentTask.effort.standard": "Standard",
   "chat.subagentTask.question": "Question for the assistant",
-  "chat.subagentTask.status.budgetExhausted": "Out of steps",
+  "chat.subagentTask.status.budgetExhausted": "Unfinished",
   "chat.subagentTask.status.needsInput": "Has a question",
   "chat.suggestTitle": "Suggest a title",
   "chat.suggestTitleUnavailableAnonymized": "Title suggestions are unavailable for anonymized conversations.",

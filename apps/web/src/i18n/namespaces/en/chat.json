@@ -989,7 +989,7 @@
       },
       "question": "Question for the assistant",
       "status": {
-        "budgetExhausted": "Out of steps",
+        "budgetExhausted": "Unfinished",
         "needsInput": "Has a question"
       }
     },

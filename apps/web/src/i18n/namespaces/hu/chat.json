@@ -989,7 +989,7 @@
       },
       "question": "Kérdés az asszisztensnek",
       "status": {
-        "budgetExhausted": "Elfogytak a lépések",
+        "budgetExhausted": "Befejezetlen",
         "needsInput": "Kérdése van"
       }
     },
