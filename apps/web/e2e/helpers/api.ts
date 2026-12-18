@@ -11,7 +11,7 @@ export const E2E_API_ORIGIN =
 // (apps/web/src/lib/api.ts:19); mirror that here so paths read the
 // same way as the route definitions.
 const API_BASE_URL = `${E2E_API_ORIGIN}/v1`;
-const API_REQUEST_TIMEOUT_MS = 30_000;
+export const API_REQUEST_TIMEOUT_MS = 30_000;
 
 type Json =
   Record<string, unknown> | unknown[] | string | number | boolean | null;

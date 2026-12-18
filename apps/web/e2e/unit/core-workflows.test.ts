@@ -4,13 +4,14 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, onTestFinished, test } from "bun:test";
 
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
   observeFulfillment,
   observeRead,
+  OVERLAPPING_READ_ANNOTATION,
   readDownload,
   startWorkflow,
 } from "../core/evidence";
@@ -266,6 +267,7 @@ test("an earlier read finishing after a write cannot certify the saved title", a
   const workflow =
     startWorkflow({ tags: [CORE_WORKFLOW.chat], annotations }) ??
     panic("Missing observer");
+  onTestFinished(async () => await workflow.stop());
   const started = Promise.withResolvers<undefined>();
   const release = Promise.withResolvers<undefined>();
   const path = "/chat/threads/thread/title";
@@ -283,7 +285,9 @@ test("an earlier read finishing after a write cannot certify the saved title", a
       return Response.json({ title: snapshot });
     },
   });
+  onTestFinished(async () => await server.stop(true));
   const api = await playwrightRequest.newContext();
+  onTestFinished(async () => await api.dispose());
   const get = api.get.bind(api);
   api.get = async (url, options) =>
     await get(new URL(new URL(url).pathname, server.url).href, options);
@@ -314,13 +318,14 @@ test("an earlier read finishing after a write cannot certify the saved title", a
         ),
       );
     expect(failures()).toHaveLength(1);
+    expect(annotations.at(-1)).toEqual({
+      type: OVERLAPPING_READ_ANNOTATION,
+      description: "title",
+    });
     expect(await read()).toEqual({ title: "After" });
     expect(failures()).toEqual([]);
   } finally {
     release.resolve(undefined);
-    await api.dispose();
-    await server.stop(true);
-    await workflow.stop();
   }
 });
 
@@ -349,7 +354,10 @@ test("a download begun before navigation or in an earlier workflow cannot certif
       release.resolve(Buffer.from("earlier"));
       expect((await download).toString()).toBe("earlier");
       expect(
-        annotations.some(({ description }) => description === "download"),
+        annotations.some(
+          ({ type, description }) =>
+            type === EVIDENCE_ANNOTATION && description === "download",
+        ),
       ).toBe(false);
       await readDownload(async () => ({
         ok: () => true,
@@ -357,6 +365,7 @@ test("a download begun before navigation or in an earlier workflow cannot certif
       }));
       expect(annotations.at(-1)?.description).toBe("download");
     } finally {
+      release.resolve(Buffer.alloc(0));
       await workflow.stop();
     }
   }

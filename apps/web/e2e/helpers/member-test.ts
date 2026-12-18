@@ -6,10 +6,9 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { observeRead } from "../core/evidence";
-import { E2E_API_ORIGIN } from "./api";
+import { API_REQUEST_TIMEOUT_MS, E2E_API_ORIGIN } from "./api";
 import { signInWithEmailOtp } from "./sign-in";
 import { expect, test as base } from "./test";
-import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
 // apps/api/scripts/seed-test-user.ts seeds this colleague as a member.
 const MEMBER_EMAIL = "alice@stella.dev";
@@ -22,7 +21,7 @@ const sessionSchema = v.object({
 export const readOrganizationSession = async (api: APIRequestContext) =>
   await observeRead("GET", async () => {
     const response = await api.get(`${E2E_API_ORIGIN}/api/auth/get-session`, {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      timeout: API_REQUEST_TIMEOUT_MS,
       params: { disableCookieCache: "true" },
     });
     expect(response.ok()).toBe(true);

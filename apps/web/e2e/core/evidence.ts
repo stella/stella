@@ -60,6 +60,7 @@ export type WorkflowEvidence =
   | "matter-list";
 
 export const EVIDENCE_ANNOTATION = "core-evidence";
+export const OVERLAPPING_READ_ANNOTATION = "core-overlapping-read";
 export const MOCK_ANNOTATION = "core-mocked-response";
 
 // A Playwright worker runs one test at a time. A test may have several
@@ -72,13 +73,22 @@ let current:
 // or navigation. Only reads wholly inside one observation interval count.
 const withinReadBoundary = async <T>(
   send: () => Promise<T>,
-  observe: (value: T) => void,
+  classify: (value: T) => WorkflowEvidence | undefined,
 ) => {
   const owner = current;
   const boundary = owner?.boundary;
   const value = await send();
-  if (owner && current === owner && owner.boundary === boundary) {
-    observe(value);
+  if (owner && current === owner) {
+    const kind = classify(value);
+    if (kind !== undefined) {
+      owner.annotations.push({
+        type:
+          owner.boundary === boundary
+            ? EVIDENCE_ANNOTATION
+            : OVERLAPPING_READ_ANNOTATION,
+        description: kind,
+      });
+    }
   }
   return value;
 };
@@ -87,12 +97,12 @@ const record = (kind: WorkflowEvidence) => {
   current?.annotations.push({ type: EVIDENCE_ANNOTATION, description: kind });
 };
 
-const recordRead = (
+const classifyRead = (
   method: "GET" | "POST",
   response: Pick<APIResponse, "url" | "ok">,
 ) => {
-  if (!current || !response.ok()) {
-    return;
+  if (!response.ok()) {
+    return undefined;
   }
   const url = new URL(response.url());
   const path = url.pathname.replace(/\/$/u, "");
@@ -101,8 +111,7 @@ const recordRead = (
     path === "/api/auth/get-session" &&
     url.searchParams.get("disableCookieCache") === "true"
   ) {
-    record("session");
-    return;
+    return "session";
   }
   if (
     method === "GET" &&
@@ -118,10 +127,10 @@ const recordRead = (
   }
   for (const [kind, pattern] of reads) {
     if (pattern.test(`${method} ${path}`)) {
-      record(kind);
-      return;
+      return kind;
     }
   }
+  return undefined;
 };
 
 export const observeRead = async <T>(
@@ -130,7 +139,7 @@ export const observeRead = async <T>(
 ) =>
   (
     await withinReadBoundary(send, ({ response }) =>
-      recordRead(method, response),
+      classifyRead(method, response),
     )
   ).value;
 
@@ -143,11 +152,7 @@ export const readDownload = async (
         const response = await send();
         return { bytes: await response.body(), ok: response.ok() };
       },
-      ({ bytes, ok }) => {
-        if (ok && bytes.length > 0) {
-          record("download");
-        }
-      },
+      ({ bytes, ok }) => (ok && bytes.length > 0 ? "download" : undefined),
     )
   ).bytes;
 
