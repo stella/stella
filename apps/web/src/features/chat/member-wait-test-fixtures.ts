@@ -308,7 +308,7 @@ export const streamMemberWait = async (
       content: "Draft the lease",
       id: userMessageId,
     })
-  ).unwrap();
+  ).unwrap("The fixture starts the handoff on an idle chat runtime");
   const writer = stream.writable.getWriter();
   const events = pausedRun(wait).map(
     (chunk) => `data: ${JSON.stringify(chunk)}\n\n`,

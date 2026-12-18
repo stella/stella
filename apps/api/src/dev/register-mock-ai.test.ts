@@ -531,7 +531,7 @@ test.each([
     command: MOCK_CHAT_PROMPT.reviewDocument,
   },
 ])(
-  "$surface queues one unpinned suggestion against the supplied paragraph and hash",
+  "$surface emits unpinned review operations against the supplied paragraph",
   async ({ surface, heading, command }) => {
     const adapter = createMockTextAdapter("mock-template");
     const tool = createSuggestChangesTools(surface)[SUGGEST_CHANGES_TOOL_NAME];
@@ -583,6 +583,19 @@ test.each([
     const input = v.parse(v.pipe(v.string(), v.parseJson()), serialized);
     expect(input).toEqual({
       operations: [
+        ...(surface === DOCX_SUGGESTION_SURFACE.fileOverlay
+          ? [
+              {
+                type: "replaceInBlock",
+                blockId: block.blockId,
+                precondition: { blockTextHash: "hb7c90" },
+                find: "Stella",
+                replace: "Customer",
+                severity: "low",
+                area: "Wording",
+              },
+            ]
+          : []),
         {
           type: "replaceInBlock",
           blockId: block.blockId,

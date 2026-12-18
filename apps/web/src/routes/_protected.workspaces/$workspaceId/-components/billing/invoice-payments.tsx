@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -12,7 +13,7 @@ import {
 } from "@stll/api-contract";
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
-import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { Dialog, DialogFooter, DialogPopup } from "@stll/ui/dialog";
 import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -41,6 +42,10 @@ import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { ConfirmAction } from "@/features/billing/confirm-action";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -377,51 +382,127 @@ const RecordPaymentForm = ({
     }),
   );
 
-  const { formErrors, dirty } = useSelector(form.store, (s) => ({
+  const { formErrors, dirty, isSubmitting } = useSelector(form.store, (s) => ({
+    isSubmitting: s.isSubmitting,
     formErrors: toFormErrors(s.fieldMeta),
     dirty: !s.isDefaultValue,
   }));
 
+  const submitPayment = async () => {
+    const result = await Result.tryPromise({
+      try: async () => await form.handleSubmit(),
+      catch: (cause) => cause,
+    });
+    if (result.isErr()) {
+      notifyUserError(result.error, t("billing.failedToSave"));
+    }
+  };
+
+  const submission = useBlockingSubmission({
+    onSubmit: submitPayment,
+    busy: isSubmitting,
+  });
   return (
     <div className="p-4">
       <Form
         dirty={dirty}
         errors={formErrors}
         onDiscard={() => form.reset()}
-        onSubmit={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          detached(form.handleSubmit(), "invoice-payments.submit");
-        }}
+        aria-busy={submission.pending}
+        onSubmit={submission.submit}
       >
         <h2 className="text-sm font-semibold">
           {t("billing.invoices.payments.record")}
         </h2>
-        <div className="flex gap-3">
-          <form.Field name="amountInputValue">
+        <BlockingFields pending={submission.pending}>
+          <div className="flex gap-3">
+            <form.Field name="amountInputValue">
+              {(field) => (
+                <Field className="flex-1" name={field.name}>
+                  <FieldLabel>
+                    {t("billing.amount")} ({currency})
+                  </FieldLabel>
+                  <Input
+                    dir="ltr"
+                    inputMode="decimal"
+                    onBlur={() => {
+                      field.handleBlur();
+                      const amount = parseLocaleMinorUnits({
+                        amount: field.state.value,
+                        currency,
+                        locale,
+                      });
+                      if (amount.isOk() && amount.value > 0) {
+                        field.handleChange(
+                          majorUnitInput(amount.value, currency, locale),
+                        );
+                      }
+                    }}
+                    onChange={(event) =>
+                      field.handleChange(localeInputText(event.currentTarget))
+                    }
+                    value={field.state.value}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+            <form.Field name="paidOn">
+              {(field) => (
+                <Field className="flex-1" name={field.name}>
+                  <FieldLabel id={paidOnLabelId}>
+                    {t("billing.invoices.payments.paidOn")}
+                  </FieldLabel>
+                  <DatePickerPopover
+                    {...submission.picker(field.name)}
+                    labelledBy={paidOnLabelId}
+                    onChange={(value) => {
+                      if (!submission.pending) {
+                        field.handleChange(value ?? "");
+                      }
+                    }}
+                    value={field.state.value}
+                  />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+          <form.Field name="method">
             {(field) => (
-              <Field className="flex-1" name={field.name}>
-                <FieldLabel>
-                  {t("billing.amount")} ({currency})
-                </FieldLabel>
-                <Input
-                  dir="ltr"
-                  inputMode="decimal"
-                  onBlur={() => {
-                    field.handleBlur();
-                    const amount = parseLocaleMinorUnits({
-                      amount: field.state.value,
-                      currency,
-                      locale,
-                    });
-                    if (amount.isOk() && amount.value > 0) {
-                      field.handleChange(
-                        majorUnitInput(amount.value, currency, locale),
-                      );
+              <Field name={field.name}>
+                <FieldLabel>{t("billing.invoices.payments.method")}</FieldLabel>
+                <Select
+                  {...submission.picker(field.name)}
+                  onValueChange={(value) => {
+                    if (!submission.pending && value) {
+                      field.handleChange(value);
                     }
                   }}
+                  value={field.state.value}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {INVOICE_PAYMENT_METHODS.map((method) => (
+                      <SelectItem key={method} value={method}>
+                        {t(`billing.invoices.payments.methods.${method}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </Field>
+            )}
+          </form.Field>
+          <form.Field name="reference">
+            {(field) => (
+              <Field name={field.name}>
+                <FieldLabel>{t("common.reference")}</FieldLabel>
+                <Input
+                  maxLength={INVOICE_PAYMENT_INPUT_LIMITS.referenceMaxChars}
+                  onBlur={field.handleBlur}
                   onChange={(event) =>
-                    field.handleChange(localeInputText(event.currentTarget))
+                    field.handleChange(event.currentTarget.value)
                   }
                   value={field.state.value}
                 />
@@ -429,75 +510,21 @@ const RecordPaymentForm = ({
               </Field>
             )}
           </form.Field>
-          <form.Field name="paidOn">
-            {(field) => (
-              <Field className="flex-1" name={field.name}>
-                <FieldLabel id={paidOnLabelId}>
-                  {t("billing.invoices.payments.paidOn")}
-                </FieldLabel>
-                <DatePickerPopover
-                  labelledBy={paidOnLabelId}
-                  onChange={(value) => field.handleChange(value ?? "")}
-                  value={field.state.value}
-                />
-              </Field>
-            )}
-          </form.Field>
-        </div>
-        <form.Field name="method">
-          {(field) => (
-            <Field name={field.name}>
-              <FieldLabel>{t("billing.invoices.payments.method")}</FieldLabel>
-              <Select
-                onValueChange={(value) => {
-                  if (value) {
-                    field.handleChange(value);
-                  }
-                }}
-                value={field.state.value}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  {INVOICE_PAYMENT_METHODS.map((method) => (
-                    <SelectItem key={method} value={method}>
-                      {t(`billing.invoices.payments.methods.${method}`)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </Field>
-          )}
-        </form.Field>
-        <form.Field name="reference">
-          {(field) => (
-            <Field name={field.name}>
-              <FieldLabel>{t("common.reference")}</FieldLabel>
-              <Input
-                maxLength={INVOICE_PAYMENT_INPUT_LIMITS.referenceMaxChars}
-                onBlur={field.handleBlur}
-                onChange={(event) =>
-                  field.handleChange(event.currentTarget.value)
-                }
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose} type="button" variant="ghost">
+        </BlockingFields>
+        <DialogFooter>
+          <Button
+            disabled={submission.pending}
+            disabledReason={t("common.loading")}
+            onClick={onClose}
+            type="button"
+            variant="ghost"
+          >
             {t("common.cancel")}
           </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button loading={isSubmitting} type="submit">
-                {t("billing.invoices.payments.record")}
-              </Button>
-            )}
-          </form.Subscribe>
-        </div>
+          <Button loading={submission.pending} type="submit">
+            {t("billing.invoices.payments.record")}
+          </Button>
+        </DialogFooter>
       </Form>
     </div>
   );
