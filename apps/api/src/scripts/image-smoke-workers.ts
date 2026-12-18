@@ -28,6 +28,7 @@ import {
   PDF_WORKER_OPERATION,
   pdfWorkerPath,
 } from "@/api/lib/files/pdf-worker-protocol";
+import { LIMITS } from "@/api/lib/limits";
 import { createOcrSearchablePdf } from "@/api/lib/ocr-searchable-pdf";
 import { openRecordingReader } from "@/api/lib/recording-transcription/recording-reader";
 import { toneWav } from "@/api/lib/recording-transcription/tone-wav.test-helper";
@@ -163,6 +164,7 @@ const checkPdfWorker = async () => {
       JSON.stringify(FULL_PDF_RENDER_BUDGET),
     ],
     stdin: Bun.file(IMAGE_SMOKE_SAMPLES.document),
+    maxOutputBytes: LIMITS.fileDerivativePdfMaxBytes,
     timeoutMs: 30_000,
   });
   if (rendered.isErr()) {
