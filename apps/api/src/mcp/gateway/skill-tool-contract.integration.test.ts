@@ -120,7 +120,7 @@ const createContext = ({
   userId?: TestIds["userA1"];
 } = {}): AuthorizedMcpRequestContext =>
   asTestRaw<AuthorizedMcpRequestContext>({
-    grantedScopes: [],
+    grantedScopes: ["stella:skills"],
     memberRole: "owner",
     organizationId,
     recordAuditEvent: asTestRaw<AuditRecorder>(async () => undefined),
@@ -148,10 +148,15 @@ const UNDERSCORED_SLUG = `data_report-${RUN}`;
 const MALFORMED_SLUG = `malformed-${RUN}`;
 const COLLIDING_NAME = `skill__data_report_${RUN}`;
 
-const listSkillTools = async () =>
-  (await listMcpTools(createContext(), "advanced", ["stella:skills"])).filter(
+const listSkillTools = async () => {
+  const context = createContext();
+  const tools = await listMcpTools(context, "advanced", context.grantedScopes);
+  const served = tools.filter(
     (tool) => tool.name.startsWith("skill__") && tool.name.includes(RUN),
   );
+  expect(served).toHaveLength(4);
+  return served;
+};
 
 describe("skill tool output contract", () => {
   let analytics: RecordingAnalytics;
@@ -185,7 +190,6 @@ describe("skill tool output contract", () => {
     const tools = await listSkillTools();
 
     const names = tools.map((tool) => tool.name);
-    expect(names).toHaveLength(4);
     expect(names).toContain(COLLIDING_NAME);
     expect(names.some((name) => name.startsWith(`${COLLIDING_NAME}_`))).toBe(
       true,
