@@ -747,6 +747,7 @@
     "fillForm": "Sablon kitöltése",
     "generate": "Dokumentum generálása",
     "generating": "Generálás…",
+    "importFromDocument": "Importálás dokumentumból",
     "inputTypes": {
       "boolean": "Igen / Nem",
       "company": "Cégazonosító",

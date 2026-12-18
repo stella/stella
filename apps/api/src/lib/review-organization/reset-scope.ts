@@ -229,6 +229,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "number_series_counters",
   "office_file_evidence",
   "organization_data_exports",
+  "organization_groups", // Group memberships cascade with their group.
   "pending_uploads",
   "playbook_definition_versions",
   "playbook_definitions",
@@ -284,6 +285,8 @@ export const REVIEW_RESET_CLEARED_TABLES = [
  */
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
+    // Clear both independent anonymization lists in one owner statement.
+    ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [

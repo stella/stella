@@ -2889,6 +2889,48 @@
   },
   {
     "access": "write",
+    "command": ["capability", "organization-settings", "groups-create"],
+    "description": "Create an empty knowhow group in the active organization. Group names are unique regardless of case.",
+    "name": "capability:organization-settings.groups.create",
+    "title": "organization-settings.groups.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "organization-settings", "groups-delete"],
+    "description": "Delete a knowhow group and its roster. Everyone stays in the organization.",
+    "name": "capability:organization-settings.groups.delete",
+    "title": "organization-settings.groups.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "organization-settings", "groups-list"],
+    "description": "List the active organization's knowhow groups by name, a page at a time, including each group ID and its members' user IDs.",
+    "name": "capability:organization-settings.groups.list",
+    "title": "organization-settings.groups.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "organization-settings", "groups-members-add"],
+    "description": "Add an organization member to a knowhow group by user ID. Repeating the request leaves the membership unchanged.",
+    "name": "capability:organization-settings.groups.members.add",
+    "title": "organization-settings.groups.members.add"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "organization-settings", "groups-members-remove"],
+    "description": "Remove a user from one knowhow group. Their organization membership and other groups stay unchanged.",
+    "name": "capability:organization-settings.groups.members.remove",
+    "title": "organization-settings.groups.members.remove"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "organization-settings", "groups-update"],
+    "description": "Rename a knowhow group. Omit description to keep it or pass null to clear it.",
+    "name": "capability:organization-settings.groups.update",
+    "title": "organization-settings.groups.update"
+  },
+  {
+    "access": "write",
     "command": [
       "capability",
       "organization-settings",

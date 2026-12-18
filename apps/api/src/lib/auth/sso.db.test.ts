@@ -1,12 +1,23 @@
 import { symmetricEncrypt } from "better-auth/crypto";
 import { panic, Result } from "better-result";
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { decodeJwt } from "jose";
 import * as v from "valibot";
 
 import { MCP_DEFAULT_RESOURCE_SCOPES } from "@stll/api-contract";
-import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import {
+  DEFAULT_OIDC_SCOPES,
+  GRAPH_USER_READ,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
@@ -42,6 +53,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
+import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
 import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
@@ -488,7 +500,7 @@ describe("organization SSO", () => {
    * endpoints; sign-in never rediscovers them, which the plugin would refuse
    * for an origin outside this app's.
    */
-  const entraFixture = async (name: string) => {
+  const entraFixture = async (name: string, scopes?: readonly string[]) => {
     const tenantId = Bun.randomUUIDv7();
     const issuer = `https://login.microsoftonline.com/${tenantId}/v2.0`;
     const owner = await signInHuman(`sso-${name}-${unique()}@stella.dev`);
@@ -540,6 +552,7 @@ describe("organization SSO", () => {
         organizationId,
         userId: owner.userId,
         displayName: "Entra ID",
+        ...(scopes ? { scopes } : {}),
         discovery,
         clientId: CLIENT_ID,
         clientSecret: "fixture-client-secret",
@@ -547,7 +560,10 @@ describe("organization SSO", () => {
         urls: ssoProviderUrls,
       })
     ).unwrap();
-    const idp = await createIdentityProvider({ issuer });
+    const idp = await createIdentityProvider({
+      issuer,
+      ...(scopes ? { grantedScope: "openid email profile User.Read" } : {}),
+    });
     /**
      * The ID token a live single-tenant Entra ID app registration sends
      * (optional claims email, xms_edov, verified_primary_email): no
@@ -565,6 +581,41 @@ describe("organization SSO", () => {
     });
     return { idp, provider, domain, claims };
   };
+
+  test("only the first Entra sign-in with photo import enabled reads the directory", async () => {
+    const { idp, provider, domain, claims } = await entraFixture("photos", [
+      ...DEFAULT_OIDC_SCOPES,
+      GRAPH_USER_READ,
+    ]);
+    const identity = claims(`person-${unique()}@${domain}`);
+    const graph = spyOn(outboundRequests, "bytes").mockResolvedValue(
+      Result.ok({
+        headers: new Headers({ "content-type": "image/jpeg" }),
+        status: 200,
+        ok: true,
+        body: new Uint8Array([255, 216, 255, 217]).buffer,
+      }),
+    );
+    try {
+      const first = await signInWithSso(idp, provider.providerId, identity);
+      const id = first.userId ?? panic("the sign-in was refused");
+      const picture = async () =>
+        await testDb
+          .select({ image: user.image })
+          .from(user)
+          .where(eq(user.id, id));
+      expect(await picture()).toEqual([
+        { image: "data:image/jpeg;base64,/9j/2Q==" },
+      ]);
+      await testDb.update(user).set({ image: null }).where(eq(user.id, id));
+      const next = await signInWithSso(idp, provider.providerId, identity);
+      expect(next.userId).toBe(id);
+      expect(await picture()).toEqual([{ image: null }]);
+      expect(graph).toHaveBeenCalledTimes(1);
+    } finally {
+      graph.mockRestore();
+    }
+  });
 
   test("admits the ID token a live Entra ID tenant sends, through the xms_edov mapping", async () => {
     const { idp, provider, domain, claims } = await entraFixture("entra");

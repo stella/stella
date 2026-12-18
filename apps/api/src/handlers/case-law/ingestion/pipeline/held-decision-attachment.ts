@@ -1715,15 +1715,21 @@ export const attachToHeldDecision = async (
   );
 };
 
-export type HeldAttachmentRemoval =
-  { type: "absent" } | { type: "removed"; sourceRawS3Key: string | null };
+export type HeldAttachmentRemoval = { type: "absent" } | { type: "removed" };
 
 /**
  * Remove a record its publisher no longer serves from the decision it
  * enriches: the attachment row goes, its declared identifiers leave the host
  * unless another claim still holds them. The caller erases its listed
- * payloads and deletes the returned raw object once this has committed. A later
- * observation, should the publisher serve the record again, attaches it anew.
+ * payloads once this has committed. A later observation, should the
+ * publisher serve the record again, attaches it anew.
+ *
+ * No stored object is deleted. The record's raw payload and document body
+ * are content-addressed under the host's prefix, where the host row, a
+ * self-part or another post with the same bytes may name the same key, so
+ * they stay there unserved and go with the host's erasure, which deletes the
+ * whole prefix. A record observed again with the same bytes reuses its keys.
+ * Payloads superseded by a rewrite are not reclaimed while the host lives.
  */
 export const removeHeldAttachmentAtPublisher = async ({
   scopedDb,
@@ -1789,5 +1795,5 @@ export const removeHeldAttachmentAtPublisher = async ({
       }
     }
     await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
-    return { type: "removed", sourceRawS3Key: stored.sourceRawS3Key };
+    return { type: "removed" };
   });

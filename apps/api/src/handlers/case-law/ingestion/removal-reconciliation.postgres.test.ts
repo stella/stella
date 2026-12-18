@@ -1820,7 +1820,6 @@ if (!databaseUrl || !runPostgresTests) {
           attachment("65350048", declared.slice(0, 1)),
           attachment("65350049", declared.slice(1)),
         ]);
-      const deleted: string[] = [];
       const outcome = await reconcilePublisherRemovals({
         scopedDb,
         sourceId: registerSourceId,
@@ -1831,10 +1830,6 @@ if (!databaseUrl || !runPostgresTests) {
             ? { type: "absent", evidence: "http-404" }
             : { type: "present", value: null },
         ),
-        deleteRaw: async (key) => {
-          deleted.push(key);
-          await Promise.resolve();
-        },
       });
       expect(outcome.unwrap()).toMatchObject({ type: "complete", checked: 2 });
       const left = await db
@@ -1849,7 +1844,6 @@ if (!databaseUrl || !runPostgresTests) {
         .from(caseLawDecisionIdentifiers)
         .where(eq(caseLawDecisionIdentifiers.decisionId, hostId));
       expect(identifiers).toEqual([{ value: "R 13/2024" }]);
-      expect(deleted).toEqual([`case-law/raw/${hostId}/65350048`]);
       await db
         .delete(caseLawHeldDecisionAttachments)
         .where(eq(caseLawHeldDecisionAttachments.sourceId, registerSourceId));

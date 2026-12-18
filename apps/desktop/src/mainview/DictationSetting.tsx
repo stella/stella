@@ -87,6 +87,7 @@ import { DictationInputFix } from "./DictationInputFix";
 import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
+import { DictationSystemKeyNote } from "./DictationSystemKeyNote";
 import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
@@ -203,6 +204,9 @@ export type DictationSnapshot = DictationCleanupPlaceState & {
   /** The hold key cannot be heard yet: on a Mac, until stella has
    *  Accessibility access. */
   holdKeyWaiting: boolean;
+  /** The system acts on the hold key as well, as macOS does on fn until its
+   *  Keyboard settings say otherwise. */
+  systemRespondsToHoldKey: boolean;
   /** How the key starts and ends a dictation, what is offered, and how
    *  the chosen key locks one. */
   keyMode: KeyMode;
@@ -350,15 +354,23 @@ const DictationPage = ({
         void refresh();
       },
       onError: (rejection) => {
+        // No read brings the page back, only a retry, which subscribes again.
+        disposed = true;
         reportMainSubscriptionFailure(rejection);
         setSnapshot(null);
         setRead("failed");
       },
     });
+    // The system settings a note points to change while the window is away.
+    const onFocus = () => {
+      void refresh();
+    };
     void refresh();
+    window.addEventListener("focus", onFocus);
     return () => {
       disposed = true;
       stopListening();
+      window.removeEventListener("focus", onFocus);
     };
   });
 
@@ -648,6 +660,11 @@ const DictationShortcutSection = ({
           holdKey={snapshot.holdKey}
           holdKeys={snapshot.holdKeys}
           caps={holdKeyCapsOf}
+          note={
+            snapshot.systemRespondsToHoldKey && (
+              <DictationSystemKeyNote shortcut={holdKeyLabel} />
+            )
+          }
           onChange={(holdKey) => {
             change("dictation_set_hold_key", { holdKey });
           }}
@@ -790,11 +807,14 @@ const DictationHoldKeyRow = ({
   caps,
   holdKey,
   holdKeys,
+  note,
   onChange,
 }: {
   caps: (holdKey: HoldKey) => Keycap[];
   holdKey: HoldKey;
   holdKeys: readonly HoldKey[];
+  /** What to know about the chosen key, under the row. */
+  note: React.ReactNode;
   onChange: (holdKey: HoldKey) => void;
 }) => {
   const t = useTranslations("dictation.holdKey");
@@ -804,6 +824,7 @@ const DictationHoldKeyRow = ({
   return (
     <SettingsRow
       description={t("description")}
+      footer={note}
       id="dictation-hold-key"
       title={t("title")}
     >

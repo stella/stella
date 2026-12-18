@@ -36,8 +36,15 @@ export const dictationCleanupCases: readonly DictationCleanupCase[] = [
   {
     id: "cs-self-correction",
     locale: "cs",
-    transcript: "zaplatí 42 ne 24 tisíc korun tečka",
+    transcript: "zaplatí 42, ne, 24 tisíc korun tečka",
     expected: "Zaplatí 24 tisíc korun.",
+  },
+  {
+    // Nothing sets the negation off: both numbers are dictated.
+    id: "cs-negation-between-numbers",
+    locale: "cs",
+    transcript: "zaplatí 42 ne 24 tisíc korun tečka",
+    expected: "Zaplatí 42 ne 24 tisíc korun.",
   },
   {
     id: "cs-punctuation",

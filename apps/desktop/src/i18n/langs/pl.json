@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Przytrzymaj sam ten klawisz, aby dyktować. Krótkie naciśnięcie ani skrót, który go używa, nic nie robi.",
+      "openKeyboardSettings": "Otwórz ustawienia Klawiatury",
       "right": "Prawy {key}",
+      "systemResponds": "macOS też reaguje na {shortcut}, na przykład otwiera wybór emoji. W ustawieniach Klawiatury wybierz dla tego klawisza „Brak efektu”.",
       "title": "Klawisz do przytrzymania",
       "unavailable": "stella nie może wykrywać {shortcut} na tym komputerze. Wybierz inny klawisz.",
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."

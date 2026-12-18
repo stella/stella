@@ -890,6 +890,9 @@
         "title": "Tipos de documentos"
       },
       "enterSlug": "Introduzca el identificador de la organización para la URL.",
+      "knowhowGroupNameTaken": "Ya existe un grupo con este nombre.",
+      "knowhowGroups": "Grupos de conocimiento",
+      "knowhowGroupsEmpty": "Todavía no hay grupos.",
       "localRuns": {
         "description": "Lo máximo que puede hacer el chat sin preguntar: un agente de programación que ejecuta un chat en el ordenador de un miembro y los pasos en el navegador de un miembro. Un límite más bajo se aplica a partir del siguiente mensaje de cada miembro; una ejecución ya en curso conserva sus permisos.",
         "title": "Permisos del chat",
@@ -984,6 +987,7 @@
           "certificateLoaded": "Cargado",
           "clientIdLabel": "ID de cliente",
           "clientSecretLabel": "Secreto de cliente",
+          "importPhotos": "Importar fotos de perfil en el primer inicio de sesión (User.Read)",
           "connectionCheck": "Tu proveedor de identidad debe tener exactamente estos valores. Contienen el ID de esta conexión, que una configuración continuada desde el enlace de otro administrador conserva.",
           "connectionIdLabel": "ID de conexión",
           "discoveryEndpointLabel": "Punto de conexión de descubrimiento (opcional)",

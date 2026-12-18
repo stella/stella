@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Turiet tikai to, lai diktētu. Īss pieskāriens vai īsinājumtaustiņš, kas to izmanto, neko nedara.",
+      "openKeyboardSettings": "Atvērt tastatūras iestatījumus",
       "right": "Labais {key}",
+      "systemResponds": "Arī macOS reaģē uz {shortcut}, piemēram, atver emocijzīmju atlasītāju. Tastatūras iestatījumos (Keyboard) šim taustiņam izvēlieties “Do Nothing”.",
       "title": "Turamais taustiņš",
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."

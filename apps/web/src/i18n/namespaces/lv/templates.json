@@ -747,6 +747,7 @@
     "fillForm": "Aizpildīt veidni",
     "generate": "Ģenerēt dokumentu",
     "generating": "Ģenerē…",
+    "importFromDocument": "Importēt no dokumenta",
     "inputTypes": {
       "boolean": "Jā / Nē",
       "company": "Uzņēmuma ID",

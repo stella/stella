@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Laikykite tik jį, kad diktuotumėte. Trumpas paspaudimas ar jį naudojantis spartusis klavišas nieko nedaro.",
+      "openKeyboardSettings": "Atidaryti klaviatūros nustatymus",
       "right": "Dešinysis {key}",
+      "systemResponds": "Į {shortcut} reaguoja ir „macOS“, pavyzdžiui, atidaro jaustukų parinkiklį. Klaviatūros nustatymuose (Keyboard) šiam klavišui pasirinkite „Do Nothing“.",
       "title": "Laikomas klavišas",
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."

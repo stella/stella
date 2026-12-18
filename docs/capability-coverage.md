@@ -504,6 +504,12 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `organization-settings.dictation-vocabulary.list` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings dictation-vocabulary-list` |
 | `organization-settings.document-ocr-availability.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings document-ocr-availability-get` |
 | `organization-settings.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings get` |
+| `organization-settings.groups.create` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-create` |
+| `organization-settings.groups.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-delete` |
+| `organization-settings.groups.list` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings groups-list` |
+| `organization-settings.groups.members.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-add` |
+| `organization-settings.groups.members.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-remove` |
+| `organization-settings.groups.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-update` |
 | `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` |
 | `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | curated tool `set_practice_jurisdictions` |
 | `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` |
@@ -685,6 +691,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.proposals.review` | write | stella:skills | — | generic invoke → `stella capability skills proposals-review` |
 | `skills.proposals.suggest-improvements.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-suggest-improvements-create` |
 | `skills.proposals.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-update` |
+| `skills.resources.archive` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the files as text or download the whole package to obtain their original bytes. |
 | `skills.resources.changes.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-changes-create` |
 | `skills.resources.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-create` |
 | `skills.resources.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills resources-delete` |

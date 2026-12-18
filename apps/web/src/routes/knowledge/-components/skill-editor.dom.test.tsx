@@ -153,6 +153,11 @@ const resource = {
   content: "old",
   sizeBytes: 3,
 };
+const second = {
+  ...resource,
+  id: toSafeId<"agentSkillResource">("019a0000-0000-7000-8000-000000000103"),
+  path: "references/pravidla.md",
+};
 const reviewBase = "2026-01-01T00:00:00.000Z";
 const moved = "references/notice.md";
 const reviewed = [
@@ -179,6 +184,7 @@ type MountOptions = {
   resourcePanel?: boolean;
   tabVersion?: string;
   withFile?: boolean;
+  withPair?: boolean;
   withOriginal?: boolean;
 
   /** Owner of the private skill; another user cannot edit it. */
@@ -195,6 +201,7 @@ const mount = ({
   resourcePanel = false,
   tabVersion = reviewBase,
   withFile = false,
+  withPair = false,
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
@@ -241,11 +248,14 @@ const mount = ({
     ...skillDetail(ownerUserId, "auto", binding),
     resources: withFile ? [resource] : [],
   };
+  if (withPair) {
+    current.resources = [resource, second];
+  }
   if (resourcePanel) {
     current.resources.push({
       ...resource,
       id: toSafeId<"agentSkillResource">(
-        "019a0000-0000-7000-8000-000000000103",
+        "019a0000-0000-7000-8000-000000000104",
       ),
       path: "references/other.md",
       content: "Other",
@@ -293,6 +303,22 @@ const mount = ({
           pathname === `/v1/skills/${SKILL_ID}/proposals`
         ) {
           return Response.json({ items: [] });
+        }
+        if (pathname === `/v1/skills/${SKILL_ID}/resources/archive`) {
+          const body: unknown = await request.json();
+          requests.push({ method: request.method, pathname, body });
+          return new Response("PK", {
+            headers: {
+              "content-type": "application/zip",
+              "content-disposition": "attachment; filename=metody.zip",
+            },
+          });
+        }
+        if (pathname === `/v1/skills/${SKILL_ID}/export`) {
+          downloads.push(new URL(request.url).searchParams.get("format") ?? "");
+          return Response.json({
+            download: { downloadUrl: "/v1/exports/package.zip" },
+          });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
           downloads.push(
@@ -703,6 +729,78 @@ const openFileMenu = async () => {
   fireEvent.contextMenu(fileButton());
   return await screen.findByRole("menuitem", { name: uploadLabel });
 };
+
+const watchDownloads = () => {
+  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    () => undefined,
+  );
+  spies.push(click);
+  return click;
+};
+
+test("readers download a folder from its keyboard menu", async () => {
+  const { requests } = mount({ withPair: true, ownerUserId: "other" });
+  const click = watchDownloads();
+  fireEvent.keyDown(screen.getByRole("button", { name: "metody" }), {
+    key: "F10",
+    shiftKey: true,
+  });
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.download }),
+  );
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(requests).toEqual([
+    {
+      method: "POST",
+      pathname: `/v1/skills/${SKILL_ID}/resources/archive`,
+      body: { folder: "references/metody" },
+    },
+  ]);
+});
+
+test("readers select files across folders and download a single archive", async () => {
+  const { requests } = mount({ withPair: true, ownerUserId: "other" });
+  const click = watchDownloads();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.download }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.knowledge.agentSkills.selectFiles,
+    }),
+  );
+  for (const file of [second, resource]) {
+    fireEvent.click(await screen.findByRole("checkbox", { name: file.path }));
+  }
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: `${messages.knowledge.agentSkills.downloadSelected} (2)`,
+    }),
+  );
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(requests).toEqual([
+    {
+      method: "POST",
+      pathname: `/v1/skills/${SKILL_ID}/resources/archive`,
+      body: { resourceIds: [resource.id, second.id] },
+    },
+  ]);
+});
+
+test("the Context menu exports the entire skill using the package endpoint", async () => {
+  const { downloads } = mount({ withFile: true });
+  const click = watchDownloads();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.download }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.knowledge.agentSkills.downloadWholeSkill,
+    }),
+  );
+  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(downloads).toEqual(["zip"]);
+});
 
 test("right-click downloads the addressed resource under its UTF-8 name", async () => {
   const { downloads } = mount({ withFile: true });

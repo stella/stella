@@ -5,9 +5,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import {
+  DEFAULT_OIDC_SCOPES,
+  GRAPH_USER_READ,
+  identifySsoBrand,
   type OrganizationSsoDomainSummary,
   type ParseSamlMetadataBody,
   SAML_METADATA_MAX_BYTES,
+  SSO_BRAND,
   type TestOidcSsoProviderResponse,
 } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
@@ -671,6 +675,8 @@ export const OidcConnectStep = ({
   const queryClient = useQueryClient();
   const [displayName, setDisplayName] = useState("");
   const [issuer, setIssuer] = useState("");
+  const [photoIssuer, setPhotoIssuer] = useState<string | null>(null);
+  const photoId = useId();
   const [discoveryEndpoint, setDiscoveryEndpoint] = useState("");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
@@ -683,6 +689,8 @@ export const OidcConnectStep = ({
   );
   const domains = coveredSsoDomains(verifiedDomains, excluded);
   const target = oidcDiscoveryTarget(issuer, discoveryEndpoint);
+  const isMicrosoft = identifySsoBrand(target.issuer) === SSO_BRAND.microsoft;
+  const importPhotos = isMicrosoft && photoIssuer === target.issuer;
   const discovery =
     target.discoveryEndpoint === ""
       ? {}
@@ -743,6 +751,9 @@ export const OidcConnectStep = ({
         clientId: clientId.trim(),
         clientSecret,
         ...discovery,
+        ...(importPhotos
+          ? { scopes: [...DEFAULT_OIDC_SCOPES, GRAPH_USER_READ] }
+          : {}),
         domains,
       }),
   });
@@ -872,6 +883,20 @@ export const OidcConnectStep = ({
             />
           </Field>
         </div>
+        {isMicrosoft && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={photoId}
+              checked={importPhotos}
+              onCheckedChange={(checked) =>
+                setPhotoIssuer(checked ? target.issuer : null)
+              }
+            />
+            <Label htmlFor={photoId}>
+              {t("settings.organization.sso.connect.importPhotos")}
+            </Label>
+          </div>
+        )}
       </Form>
       <DomainChoice
         domains={organizationDomains}

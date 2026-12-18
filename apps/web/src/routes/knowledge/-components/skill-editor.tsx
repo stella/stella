@@ -26,6 +26,7 @@ import { useLatestCallback } from "@stll/ui/effects";
 import { EntityActionsButton } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
+  DownloadIcon,
   FileCodeIcon,
   FileIcon,
   FilePlusIcon,
@@ -89,7 +90,7 @@ import {
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
-import { useFormattingLocale } from "@/i18n/formatting-context";
+import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -107,7 +108,7 @@ import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillFilesPending } from "./skill-detail.pending";
-import { SkillExportMenu } from "./skill-export-menu";
+import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
 import {
   rebaseSkillMetadataDraft,
   skillMetadataDraft,
@@ -119,6 +120,8 @@ import {
   reserveReferencesPath,
 } from "./skill-resource-path.logic";
 import {
+  containsSkillFile,
+  downloadSkillArchive,
   extensionOf,
   type ResourceOperations,
   SkillResourceRow,
@@ -308,6 +311,27 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   }
 
   const resources: SkillResource[] = detail.data ? detail.data.resources : [];
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const resourceIds = resources
+    .filter((file) => picked?.has(file.id))
+    .map((file) => file.id);
+  const download = (
+    selection?: Parameters<ResourceOperations["archive"]>[0],
+  ) => {
+    if (downloading) {
+      return;
+    }
+    setDownloading(true);
+    const failedMessage = tSkills("exportFailed");
+    const request = selection
+      ? downloadSkillArchive(skillId, selection, failedMessage)
+      : exportSkillPackage({ skillId, format: "zip", failedMessage });
+    detached(
+      request.finally(() => setDownloading(false)),
+      "skill-editor.download",
+    );
+  };
 
   const existingPaths = new Set(resources.map((entry) => entry.path));
 
@@ -1074,6 +1098,16 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                   >
                     {t("chat.composerMenu.context")}
                   </span>
+                  {detail.data && (
+                    <ContextDownloads
+                      picked={picked}
+                      setPicked={setPicked}
+                      resourceIds={resourceIds}
+                      downloading={downloading}
+                      download={download}
+                      hasFiles={resources.length > 0}
+                    />
+                  )}
                   {allFolderIds.size > 0 && (
                     <FolderExpandToggle
                       allExpanded={allFoldersExpanded}
@@ -1107,6 +1141,19 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                         nodes={fileNodes}
                         operations={{
                           skillId,
+                          archive: download,
+                          downloading,
+                          selected: picked,
+                          toggle: (id) =>
+                            setPicked((previous) => {
+                              const next = new Set(previous);
+                              if (next.has(id)) {
+                                next.delete(id);
+                              } else {
+                                next.add(id);
+                              }
+                              return next;
+                            }),
                           upload: handleUploadFiles,
                           replace: (path, file) =>
                             detached(
@@ -1423,6 +1470,71 @@ function SkillInvocationField({
   );
 }
 
+function ContextDownloads({
+  picked,
+  setPicked,
+  resourceIds,
+  downloading,
+  download,
+  hasFiles,
+}: {
+  picked: ReadonlySet<string> | null;
+  setPicked: (next: ReadonlySet<string> | null) => void;
+  resourceIds: string[];
+  downloading: boolean;
+  download: (selection?: Parameters<ResourceOperations["archive"]>[0]) => void;
+  hasFiles: boolean;
+}) {
+  const t = useTranslations();
+  const tSkills = useTranslations("knowledge.agentSkills");
+  const format = useFormatter();
+  return picked ? (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
+        {t("common.cancel")}
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={!resourceIds.length || downloading}
+        disabledReason={
+          downloading ? t("common.preparing") : tSkills("selectFiles")
+        }
+        onClick={() => download({ resourceIds })}
+      >
+        {tSkills("downloadSelected")} ({format.number(resourceIds.length)})
+      </Button>
+    </>
+  ) : (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t("common.download")}
+            title={t("common.download")}
+            disabled={downloading}
+            disabledReason={t("common.preparing")}
+          />
+        }
+      >
+        <DownloadIcon className="size-4" />
+      </MenuTrigger>
+      <MenuPopup>
+        {hasFiles && (
+          <MenuItem onClick={() => setPicked(new Set())}>
+            {tSkills("selectFiles")}
+          </MenuItem>
+        )}
+        <MenuItem onClick={() => download()}>
+          {tSkills("downloadWholeSkill")}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 function SkillFileTree({
   operations,
   access,
@@ -1518,12 +1630,17 @@ function SkillFileTree({
       }}
       renderActions={(node) => {
         if (node.kind === "folder") {
-          if (access !== "content") {
+          if (node.id === renamingFolderPath) {
             return null;
+          }
+          const menu = containsSkillFile(node) ? <EntityActionsButton /> : null;
+          if (access !== "content") {
+            return menu;
           }
           const isPending = pendingFolders.includes(node.id);
           return (
             <>
+              {menu}
               <FolderCreateActions
                 createPending={createPending}
                 folderPath={node.id}

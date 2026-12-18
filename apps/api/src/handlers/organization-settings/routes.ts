@@ -37,6 +37,12 @@ import enrolFeature from "@/api/handlers/organization-settings/feature-enrolment
 import getFeatureEnrolments from "@/api/handlers/organization-settings/feature-enrolments/get";
 import unenrolFeature from "@/api/handlers/organization-settings/feature-enrolments/unenrol";
 import readOrganizationSettings from "@/api/handlers/organization-settings/get";
+import createGroup from "@/api/handlers/organization-settings/groups/create";
+import deleteGroup from "@/api/handlers/organization-settings/groups/delete";
+import listGroups from "@/api/handlers/organization-settings/groups/list";
+import addGroupMember from "@/api/handlers/organization-settings/groups/members/add";
+import removeGroupMember from "@/api/handlers/organization-settings/groups/members/remove";
+import updateGroup from "@/api/handlers/organization-settings/groups/update";
 import updateLocalRunNetworkPolicy from "@/api/handlers/organization-settings/local-runs/network/update";
 import updateLocalRunApprovalCeiling from "@/api/handlers/organization-settings/local-runs/update";
 import updateMemberBillingAccess from "@/api/handlers/organization-settings/members/billing-access/update";
@@ -210,6 +216,12 @@ export const organizationSettingsRoute = mount(
       "/anonymization-blacklist": {
         GET: readAnonymizationBlacklist,
         PUT: updateAnonymizationBlacklist,
+      },
+      "/groups": { GET: listGroups, POST: createGroup },
+      "/groups/:groupId": { PATCH: updateGroup, DELETE: deleteGroup },
+      "/groups/:groupId/members/:userId": {
+        PUT: addGroupMember,
+        DELETE: removeGroupMember,
       },
       "/dictation-vocabulary": {
         GET: listDictationVocabulary,

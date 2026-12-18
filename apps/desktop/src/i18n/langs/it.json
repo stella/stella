@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Tienilo premuto da solo per dettare. Un tocco rapido, o una scorciatoia che lo usa, non fa nulla.",
+      "openKeyboardSettings": "Apri le impostazioni Tastiera",
       "right": "{key} destro",
+      "systemResponds": "Anche macOS risponde a {shortcut}, ad esempio aprendo il selettore emoji. Nelle impostazioni Tastiera, scegli «Nessuna azione» per questo tasto.",
       "title": "Tasto da tenere premuto",
       "unavailable": "stella non può rilevare {shortcut} su questo computer. Scegli un altro tasto.",
       "waiting": "stella rileverà {shortcut} non appena avrà l’accesso Accessibilità."

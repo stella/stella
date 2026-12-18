@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Mantenla pulsada sola para dictar. Una pulsación breve o un atajo que la use no hace nada.",
+      "openKeyboardSettings": "Abrir ajustes de Teclado",
       "right": "{key} derecha",
+      "systemResponds": "macOS también responde a {shortcut}, por ejemplo abriendo el selector de emojis. En los ajustes de Teclado, elige «No hacer nada» para esta tecla.",
       "title": "Tecla para mantener",
       "unavailable": "stella no puede detectar {shortcut} en este ordenador. Elige otra tecla.",
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
