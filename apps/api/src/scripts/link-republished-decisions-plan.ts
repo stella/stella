@@ -417,19 +417,102 @@ const decisionIdArray = (
     sql`, `,
   )}]::uuid[]`;
 
+/** For each retired id asked about, the host its post points at now, if any. */
+export type ReadPartHosts = (
+  tx: ExclusiveCitationGraphTransaction,
+  retiredIds: readonly SafeId<"caseLawDecision">[],
+) => Promise<
+  ReadonlyMap<SafeId<"caseLawDecision">, SafeId<"caseLawDecision"> | null>
+>;
+
+/**
+ * What the pairs of a batch are, and so what must still hold of each pair
+ * when it is written.
+ *
+ * - `republished`: the same ruling from two publishers, as
+ *   `selectRepublishedDecisionCandidates` selects them. Each still names the
+ *   same ruling as the other, and neither matches any third decision.
+ * - `collection-part`: a row of a collection source folded into the host
+ *   its post is a part of. Several parts share one host and need not name
+ *   its ruling, so the republished check would refuse every one. Instead
+ *   `readPartHosts` says, inside the write, which host each post points at
+ *   now; a pair whose post no longer points at its canonical is skipped.
+ */
+export type RepublishedPairKind =
+  | { type: "republished" }
+  | { type: "collection-part"; readPartHosts: ReadPartHosts };
+
+/**
+ * The pairs of a batch, with what still holds of each, by its kind. Each
+ * row carries `retired_id`, `canonical_id` and `points_at_host`, null for
+ * a kind that does not ask.
+ */
+const requestedPairsSql = async (
+  tx: ExclusiveCitationGraphTransaction,
+  kind: RepublishedPairKind,
+  candidates: readonly RepublishedDecisionCandidate[],
+): Promise<SQL> => {
+  switch (kind.type) {
+    case "republished":
+      return sql`
+        SELECT retired_id, canonical_id, NULL::boolean AS points_at_host
+          FROM unnest(
+            ${decisionIdArray(candidates, "duplicate")},
+            ${decisionIdArray(candidates, "canonical")}
+          ) AS pair(retired_id, canonical_id)`;
+    case "collection-part": {
+      const hosts = await kind.readPartHosts(
+        tx,
+        candidates.map(({ duplicate }) => duplicate.id),
+      );
+      const pointsAtHost = candidates.map(
+        ({ duplicate, canonical }) => hosts.get(duplicate.id) === canonical.id,
+      );
+      return sql`
+        SELECT retired_id, canonical_id, points_at_host
+          FROM unnest(
+            ${decisionIdArray(candidates, "duplicate")},
+            ${decisionIdArray(candidates, "canonical")},
+            ARRAY[${sql.join(
+              pointsAtHost.map((points) => sql`${points}`),
+              sql`, `,
+            )}]::boolean[]
+          ) AS pair(retired_id, canonical_id, points_at_host)`;
+    }
+    default:
+      kind satisfies never;
+      return panic(`Unhandled republished pair kind: ${String(kind)}`);
+  }
+};
+
+/** Whether a joined pair is still one its kind may alias. */
+const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
+  switch (kind.type) {
+    case "republished":
+      return stillOnlyMatchSql();
+    case "collection-part":
+      return sql`COALESCE(requested.points_at_host, false)`;
+    default:
+      kind satisfies never;
+      return panic(`Unhandled republished pair kind: ${String(kind)}`);
+  }
+};
+
 /**
  * Apply one selected page atomically. No decision or identity row is
  * inserted. An alias moves what resolution reads, so the page runs under an
  * exclusive graph admission, taken before the republication lock.
  *
  * The candidates were selected before this transaction, so each pair is
- * checked again here and one that no longer matches is skipped. Writers of
- * the columns compared, and inserts of decisions, are admitted to the graph,
- * so none runs beside the check. The decision rows are not locked: reconcile
- * locks their sources next, and sources come before decision rows.
+ * checked again here, as its kind says, and one that no longer holds is
+ * skipped. Writers of the columns compared, and inserts of decisions, are
+ * admitted to the graph, so none runs beside the check. The decision rows
+ * are not locked: reconcile locks their sources next, and sources come
+ * before decision rows.
  */
 export const applyRepublishedDecisionBatch = async (
   tx: ExclusiveCitationGraphTransaction,
+  kind: RepublishedPairKind,
   candidates: readonly RepublishedDecisionCandidate[],
   reconcile: Reconcile,
 ): Promise<ApplyRepublishedDecisionOutcome[]> => {
@@ -441,21 +524,17 @@ export const applyRepublishedDecisionBatch = async (
     sql`requested.retired_id`,
     sql`requested.canonical_id`,
   );
+  const requested = await requestedPairsSql(tx, kind, candidates);
   const rows = executedRows(
     await tx.execute(sql`
-      WITH requested AS MATERIALIZED (
-        SELECT retired_id, canonical_id
-          FROM unnest(
-            ${decisionIdArray(candidates, "duplicate")},
-            ${decisionIdArray(candidates, "canonical")}
-          ) AS pair(retired_id, canonical_id)
+      WITH requested AS MATERIALIZED (${requested}
       ), pairs AS MATERIALIZED (
         SELECT requested.retired_id, requested.canonical_id,
                retired.redacted_at IS NOT NULL OR canonical.redacted_at IS NOT NULL AS erased,
                ${pairState.survivor} AS survivor,
                ${pairState.alreadyRetired} AS already_retired,
                ${pairState.actionable} AS actionable,
-               ${stillOnlyMatchSql()} AS still_matches
+               ${stillMatchesSql(kind)} AS still_matches
           FROM requested
           JOIN case_law_decisions retired ON retired.id = requested.retired_id
           JOIN case_law_decisions canonical ON canonical.id = requested.canonical_id

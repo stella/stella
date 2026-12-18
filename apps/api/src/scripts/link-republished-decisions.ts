@@ -164,7 +164,12 @@ await runScriptWithErrorOutput(async () => {
   const outcomes = await runExclusiveCitationGraphTransaction(
     aggregateTransaction,
     async (tx) =>
-      await applyRepublishedDecisionBatch(tx, candidates, reconcile(tx)),
+      await applyRepublishedDecisionBatch(
+        tx,
+        { type: "republished" },
+        candidates,
+        reconcile(tx),
+      ),
   );
   const after = await selectRepublishedDecisionReport(rootDb);
   const sources = new Set([

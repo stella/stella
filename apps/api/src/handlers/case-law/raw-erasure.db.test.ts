@@ -384,6 +384,7 @@ const seedLinkedPair = async () => {
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,
+        { type: "republished" },
         [
           {
             canonical: {
