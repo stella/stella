@@ -1419,7 +1419,14 @@ export const createSpawnSubagentsTool = (
   const dependencies = props.dependencies ?? defaultSpawnSubagentsDependencies;
   return {
     [SPAWN_SUBAGENTS_TOOL_NAME]: SPAWN_SUBAGENTS_TOOL_DEFINITION.server(
-      async ({ subagents }, ctx) => {
+      async ({ subagents: requested }, ctx) => {
+        // Stored run ids are lowercase; a continuation is priced, looked up
+        // and claimed by this one spelling of its id.
+        const subagents = requested.map((entry) =>
+          entry.action === SUBAGENT_ACTION.continue
+            ? { ...entry, runId: entry.runId.toLowerCase() }
+            : entry,
+        );
         const modelTier = requireChatToolModelAdmission(
           props.modelAdmission,
         ).modelTier;

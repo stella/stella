@@ -343,27 +343,6 @@ describe("subagent titles are required and bounded at the model boundary", () =>
       });
     }
   });
-
-  test("reads a continued run's id lowercase and still states its schema for providers", async () => {
-    const schema = SPAWN_SUBAGENTS_TOOL_DEFINITION.inputSchema;
-    const runId = "019E7000-0000-7000-8000-0000000000AB";
-
-    const result = await schema["~standard"].validate({
-      subagents: [
-        { action: "continue", runId, title: "Lease", instruction: "Go on" },
-      ],
-    });
-
-    expect(result.issues).toBeUndefined();
-    expect(
-      result.issues === undefined ? result.value.subagents.at(0) : undefined,
-    ).toMatchObject({ runId: runId.toLowerCase() });
-    expect(
-      JSON.stringify(
-        schema["~standard"].jsonSchema.input({ target: "draft-07" }),
-      ),
-    ).toContain('"runId"');
-  });
 });
 
 describe("createSpawnSubagentsTool — batch usage pre-flight", () => {
@@ -1724,6 +1703,33 @@ describe("a step its turn could not save", () => {
       runId: expect.any(String),
       error: SUBAGENT_STEP_NOT_SAVED_MESSAGE,
     });
+  });
+});
+
+describe("a continued run's id", () => {
+  test("continues the run however its id is cased", async () => {
+    const runStore = createRunStoreDouble();
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+    const runId =
+      onlyResult(
+        await buildScopedTool({ runStore })({
+          subagents: [{ title: "Lease", task: "Read" }],
+        }),
+      ).runId ?? panic("A started run has an id");
+    runSubagentCalls.length = 0;
+
+    // Metered, so the run is priced from its stored model before its claim.
+    const result = onlyResult(
+      await buildScopedTool({
+        runStore,
+        turnModel,
+        usageBalance: { current: 100 },
+      })(continuation(runId.toUpperCase())),
+    );
+
+    expect(result).toMatchObject({ status: "completed", runId });
+    expect(runSubagentCalls).toHaveLength(1);
   });
 });
 
