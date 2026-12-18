@@ -86,7 +86,9 @@ type SetterPath =
   | typeof DICTATION_PREFERENCES_PATH
   | "/v1/me/push-devices"
   | `/v1/me/timer-activity-devices/${string}`
-  | `/v1/chat/threads/${string}`
+  | `/v1/chat/threads/${string}/queue/hold`
+  | `/v1/chat/threads/${string}/limit-reminder${string}`
+  | `/v1/chat/threads/${string}/shares${string}`
   | `/v1/workspaces/${string}/members`;
 
 type CreatePath =

@@ -268,7 +268,7 @@ const shareChangeRequest = (
 ): {
   readonly body: unknown;
   readonly method: "POST" | "PATCH" | "PUT" | "DELETE";
-  readonly path: string;
+  readonly path: `/shares${string}`;
 } => {
   switch (change.type) {
     case "addMember":
