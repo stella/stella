@@ -88,10 +88,9 @@ describe("Domino listings distinguish publisher refusal from an empty view", () 
       );
       const page = (await czNsAdapter.fetchPage("1", {})).unwrap();
       expect(page.nextCursor).toBe("3");
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      expect(page.itemBuildFailures).toEqual([
+        { kind: "listing_invalid", reference: null },
+      ]);
       expect(page.decisions).toHaveLength(1);
       expect(page.decisions.at(0)?.sourceDocumentId).toBe(
         "0123456789abcdef0123456789abcdef",
@@ -302,10 +301,9 @@ describe("decision pages the publisher did not serve", () => {
 
     expect(page.decisions).toEqual([]);
     expect(page.nextCursor).toBe("2");
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "read_failed", reference: UNID, httpStatus: 500 },
+    ]);
   });
 
   test("a print page the publisher has none of still builds the decision", async () => {
@@ -349,10 +347,9 @@ describe("decision pages the publisher did not serve", () => {
 
       expect(page.decisions).toEqual([]);
       expect(page.nextCursor).toBe("2");
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      expect(page.itemBuildFailures).toEqual([
+        { kind: "read_failed", reference: UNID, httpStatus: status },
+      ]);
     });
 
     test(`a listing answering ${status} stops the source as a publisher refusal`, async () => {

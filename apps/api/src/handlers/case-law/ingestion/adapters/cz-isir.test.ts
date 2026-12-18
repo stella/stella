@@ -215,10 +215,9 @@ describe("czIsirFetchPage", () => {
     expect(
       Object.keys(decodeSourceRawEnvelope(listing?.sourceRaw ?? "") ?? {}),
     ).toEqual(["action"]);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "build_failed", reference: "65350048" },
+    ]);
   });
 
   test("moves the cursor to the page's last action, and stands still past the end", async () => {

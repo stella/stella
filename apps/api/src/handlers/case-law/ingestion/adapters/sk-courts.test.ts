@@ -187,10 +187,9 @@ describe("Slovak court backfill rejects unreadable publisher listings", () => {
               Array.from({ length: 99 }, () => good.spisovaZnacka),
             ),
           ).toBe(true);
-          expect(page.value.itemBuildFailures).toEqual({
-            type: "item_build_failed",
-            count: 1,
-          });
+          expect(page.value.itemBuildFailures).toEqual([
+            { kind: "listing_invalid", reference: null },
+          ]);
           expect(page.value.nextCursor).toBe(
             cursor.startsWith("backfill:")
               ? "backfill:100"
@@ -278,10 +277,9 @@ describe("Slovak court backfill rejects unreadable publisher listings", () => {
               ],
             ),
           ).toBe(true);
-          expect(page.value.itemBuildFailures).toEqual({
-            type: "item_build_failed",
-            count: 1,
-          });
+          expect(page.value.itemBuildFailures).toEqual([
+            { kind: "read_failed", reference: "bad-detail", httpStatus: null },
+          ]);
           // Only the row the service stated no record for is listing-only,
           // with the publisher's absence typed, so it never overwrites a
           // stored row's detail with absences.

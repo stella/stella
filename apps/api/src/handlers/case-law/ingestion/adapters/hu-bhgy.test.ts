@@ -19,6 +19,7 @@ import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
 
 import {
   assembleHuBhgyDecision,
@@ -1020,10 +1021,9 @@ describe("a listed decision the download will not serve", () => {
         expect(
           page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
         ).toEqual(["id-8", "id-7", "id-6"]);
-        expect(page.itemBuildFailures).toEqual({
-          type: "item_build_failed",
-          count: 1,
-        });
+        expect(page.itemBuildFailures).toEqual([
+          { kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED, reference: "id-7" },
+        ]);
         expect(page.nextCursor).not.toBe(cursor);
         const rejected = page.decisions.find(
           ({ sourceDocumentId }) => sourceDocumentId === "id-7",
