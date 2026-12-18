@@ -30,7 +30,7 @@
     "validate": "bun scripts/validate.ts",
     "check-upstream": "bun scripts/check-upstream.ts",
     "check-pinned": "bun --preload ../../scripts/offline-network-preload.ts scripts/check-pinned-content.ts --check",
-    "test": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test src",
+    "test": "bun scripts/generate-manifest.ts --check && bun scripts/validate.ts && bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/catalogue",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/catalogue",

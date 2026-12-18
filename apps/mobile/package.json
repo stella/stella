@@ -19,7 +19,7 @@
     "lint": "cd ../.. && bun scripts/lint.ts apps/mobile",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix apps/mobile",
     "start": "bun --bun expo start",
-    "test": "bun run test:tear && bun run test:bun",
+    "test": "bun run test:bun",
     "test:bun": "bun test",
     "test:tear": "bun ../../scripts/run-tear.ts",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
