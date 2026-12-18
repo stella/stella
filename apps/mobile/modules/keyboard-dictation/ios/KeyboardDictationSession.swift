@@ -20,6 +20,7 @@ struct KeyboardCapturePiece {
   let index: Int
   let uri: String?
   let language: String
+  let modelId: String?
   let durationMs: Int64
   let last: Bool
 
@@ -30,6 +31,9 @@ struct KeyboardCapturePiece {
     ]
     if let uri {
       value["uri"] = uri
+    }
+    if let modelId, !modelId.isEmpty {
+      value["modelId"] = modelId
     }
     return value
   }
@@ -92,6 +96,10 @@ final class KeyboardDictationSession {
   /// Pieces the audio thread cut and `handOver` has yet to receive, in
   /// spoken order. Guarded by `writerLock`.
   private var cut: [KeyboardCapturePiece] = []
+  /// Latest normalized voice energy (`0...1`) while recording, and when it was last published.
+  private var latestAudioLevel: Float = 0
+  private var lastLevelPublishAt: Int64 = 0
+  private static let levelPublishIntervalMs: Int64 = 80
 
   private init() {}
 
@@ -127,6 +135,47 @@ final class KeyboardDictationSession {
         return false
       }
       store.write(layout.rawValue, KeyboardDictationBridge.layoutKey)
+      return true
+    }
+  }
+
+  /// Key and dictation haptic feedback strength (`off` disables every haptic).
+  func setHaptics(_ haptics: KeyboardHapticsChoice) -> Bool {
+    queue.sync {
+      guard let store else {
+        return false
+      }
+      store.write(haptics.rawValue, KeyboardDictationBridge.hapticsKey)
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
+      return true
+    }
+  }
+
+  /// Full typing keyboard or compact dictation bar.
+  func setMode(_ mode: KeyboardModeChoice) -> Bool {
+    queue.sync {
+      guard let store else {
+        return false
+      }
+      store.write(mode.rawValue, KeyboardDictationBridge.modeKey)
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
+      return true
+    }
+  }
+
+  /// Syncs the server's cloud dictation models and the active choice into the App Group.
+  func setCloudModels(_ models: [KeyboardCloudModel], selectedModelId: String?) -> Bool {
+    queue.sync {
+      guard let store else {
+        return false
+      }
+      store.write(models, KeyboardDictationBridge.cloudModelsKey)
+      if let selectedModelId, !selectedModelId.isEmpty {
+        store.write(selectedModelId, KeyboardDictationBridge.cloudModelIdKey)
+      } else {
+        store.remove(KeyboardDictationBridge.cloudModelIdKey)
+      }
+      KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
       return true
     }
   }
@@ -216,8 +265,8 @@ final class KeyboardDictationSession {
     }
   }
 
-  func startCapture(jobId: String, language: String) -> Bool {
-    queue.sync { beginCapture(jobId: jobId, language: language) }
+  func startCapture(jobId: String, language: String, modelId: String? = nil) -> Bool {
+    queue.sync { beginCapture(jobId: jobId, language: language, modelId: modelId) }
   }
 
   func stopCapture(jobId: String) -> Bool {
@@ -267,9 +316,14 @@ final class KeyboardDictationSession {
         "active": active,
         "phase": phase.rawValue,
         "keepWarmSeconds": store?.read(Int.self, KeyboardDictationBridge.keepWarmKey) ?? 0,
+        "haptics": store?.haptics.rawValue ?? KeyboardHapticsChoice.off.rawValue,
+        "mode": store?.mode.rawValue ?? KeyboardModeChoice.full.rawValue,
       ]
       if let layout = store?.read(String.self, KeyboardDictationBridge.layoutKey) {
         value["layout"] = layout
+      }
+      if let selectedModelId = store?.selectedCloudModelId {
+        value["selectedModelId"] = selectedModelId
       }
       if active {
         value["warmUntil"] = warmUntil
@@ -297,23 +351,34 @@ final class KeyboardDictationSession {
     capture?.jobId ?? transcribing.first
   }
 
-  private func beginCapture(jobId: String, language: String) -> Bool {
+  private func beginCapture(jobId: String, language: String, modelId: String?) -> Bool {
     guard active, capture == nil, let format, let rules,
       UUID(uuidString: jobId) != nil,
       KeyboardDictationBridge.languages.contains(language)
     else {
       return false
     }
+    let resolvedModelId: String?
+    if let modelId, !modelId.isEmpty {
+      resolvedModelId = modelId
+    } else {
+      resolvedModelId = store?.selectedCloudModelId
+    }
     let folder = FileManager.default.temporaryDirectory
       .appendingPathComponent("KeyboardDictation", isDirectory: true)
     guard
       (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
       let created = try? KeyboardCaptureWriter(
-        jobId: jobId, language: language, folder: folder, format: format, rules: rules)
+        jobId: jobId, language: language, modelId: resolvedModelId, folder: folder, format: format,
+        rules: rules)
     else {
       return false
     }
-    writerLock.withLock { writer = created }
+    writerLock.withLock {
+      writer = created
+      latestAudioLevel = 0
+      lastLevelPublishAt = 0
+    }
     capture = (jobId, KeyboardDictationBridge.now())
     publish(notify: true)
     return true
@@ -427,7 +492,8 @@ final class KeyboardDictationSession {
       }
       switch command.kind {
       case .start:
-        _ = beginCapture(jobId: command.jobId, language: command.language)
+        _ = beginCapture(
+          jobId: command.jobId, language: command.language, modelId: command.modelId)
       case .stop:
         _ = finishCapture(jobId: command.jobId)
       case .cancel:
@@ -443,13 +509,15 @@ final class KeyboardDictationSession {
       return
     }
     let now = KeyboardDictationBridge.now()
+    let level: Float? = phase == .recording ? writerLock.withLock { latestAudioLevel } : nil
     store.write(
       KeyboardSnapshot(
         phase: phase,
         heartbeatAt: active ? now : 0,
         warmUntil: active ? warmUntil : 0,
         jobId: currentJob,
-        recordingStartedAt: capture?.startedAt),
+        recordingStartedAt: capture?.startedAt,
+        audioLevel: level),
       KeyboardDictationBridge.snapshotKey)
     if notify {
       KeyboardDictationBridge.post(KeyboardDictationBridge.snapshotNotification(group: store.group))
@@ -532,19 +600,34 @@ final class KeyboardDictationSession {
 
   /// On the audio thread: writes the buffer while a dictation records.
   private func receive(_ buffer: AVAudioPCMBuffer) {
-    let wasCut = writerLock.withLock { () -> Bool in
+    let now = KeyboardDictationBridge.now()
+    let result = writerLock.withLock { () -> (wasCut: Bool, publishLevel: Bool) in
       guard let current = writer else {
-        return false
+        return (false, false)
+      }
+      if let db = KeyboardCaptureWriter.level(of: buffer) {
+        let clamped = min(max((db + 55) / 47, 0), 1)
+        latestAudioLevel = latestAudioLevel * 0.45 + clamped * 0.55
       }
       let pieces = current.append(buffer)
       if pieces.contains(where: \.last) {
         writer = nil
       }
       cut.append(contentsOf: pieces)
-      return !pieces.isEmpty
+      let shouldPublishLevel =
+        pieces.isEmpty && now - lastLevelPublishAt >= Self.levelPublishIntervalMs
+      if shouldPublishLevel {
+        lastLevelPublishAt = now
+      }
+      return (!pieces.isEmpty, shouldPublishLevel)
     }
-    if wasCut {
+    if result.wasCut {
       queue.async { [weak self] in self?.handOverCut() }
+    } else if result.publishLevel {
+      queue.async { [weak self] in
+        guard let self, self.active, self.phase == .recording else { return }
+        self.publish(notify: true)
+      }
     }
   }
 
@@ -681,6 +764,7 @@ enum KeyboardDictationError: Error {
 final class KeyboardCaptureWriter {
   private let jobId: String
   private let language: String
+  private let modelId: String?
   private let folder: URL
   private let format: AVAudioFormat
   private let rules: KeyboardChunkRules
@@ -691,9 +775,13 @@ final class KeyboardCaptureWriter {
   private var totalFrames: Int64 = 0
   private var quietSinceMs: Int64?
 
-  init(jobId: String, language: String, folder: URL, format: AVAudioFormat, rules: KeyboardChunkRules) throws {
+  init(
+    jobId: String, language: String, modelId: String?, folder: URL, format: AVAudioFormat,
+    rules: KeyboardChunkRules
+  ) throws {
     self.jobId = jobId
     self.language = language
+    self.modelId = modelId
     self.folder = folder
     self.format = format
     self.rules = rules
@@ -770,7 +858,7 @@ final class KeyboardCaptureWriter {
       file = nil
       return KeyboardCapturePiece(
         jobId: done.jobId, index: done.index, uri: done.uri, language: done.language,
-        durationMs: done.durationMs, last: true)
+        modelId: done.modelId, durationMs: done.durationMs, last: true)
     }
     return done
   }
@@ -797,11 +885,11 @@ final class KeyboardCaptureWriter {
     }
     return KeyboardCapturePiece(
       jobId: jobId, index: index, uri: empty ? nil : url.absoluteString, language: language,
-      durationMs: milliseconds(pieceFrames), last: last)
+      modelId: modelId, durationMs: milliseconds(pieceFrames), last: last)
   }
 
   /// The buffer's loudness in dBFS, as the recorder meters it.
-  private static func level(of buffer: AVAudioPCMBuffer) -> Float? {
+  static func level(of buffer: AVAudioPCMBuffer) -> Float? {
     guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else {
       return nil
     }

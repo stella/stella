@@ -21,6 +21,14 @@ enum KeyboardDictationBridge {
   static let keepWarmKey = "keyboardDictation.keepWarmSeconds"
   /// The letter layout picked in the app's settings; the app writes it.
   static let layoutKey = "keyboardDictation.layout"
+  /// Key and dictation haptic feedback strength; `off` disables all haptics.
+  static let hapticsKey = "keyboardDictation.haptics"
+  /// Full keyboard or compact dictation bar, as picked in Settings.
+  static let modeKey = "keyboardDictation.mode"
+  /// Available cloud dictation models synced from the signed-in stella account.
+  static let cloudModelsKey = "keyboardDictation.cloudModels"
+  /// Active cloud dictation model id (empty or absent means server default).
+  static let cloudModelIdKey = "keyboardDictation.cloudModelId"
   /// The dictation the keyboard opens the app to record. The app records
   /// only a link that matches it, so no other app's link starts a recording.
   static let handoffKey = "keyboardDictation.handoff"
@@ -75,6 +83,28 @@ enum KeyboardLayoutChoice: String, Codable, CaseIterable {
   case qwerty
 }
 
+/// Key and dictation haptic feedback strength; `off` disables every haptic
+/// generator across the keyboard. Pinned to `KEYBOARD_HAPTICS` by its test.
+enum KeyboardHapticsChoice: String, Codable, CaseIterable {
+  case off
+  case light
+  case medium
+  case strong
+}
+
+/// Whether the keyboard renders full typing keys or a compact dictation bar.
+/// Pinned to `KEYBOARD_MODES` by its test.
+enum KeyboardModeChoice: String, Codable, CaseIterable {
+  case full
+  case dictationBar = "dictation-bar"
+}
+
+/// One cloud dictation model offered by the signed-in stella server.
+struct KeyboardCloudModel: Codable, Equatable {
+  let id: String
+  let label: String
+}
+
 enum KeyboardCommandKind: String, Codable {
   case start
   case stop
@@ -85,6 +115,7 @@ enum KeyboardCommandKind: String, Codable {
 struct KeyboardHandoff: Codable, Equatable {
   let jobId: String
   let language: String
+  let modelId: String?
   let sentAt: Int64
 }
 
@@ -93,6 +124,7 @@ struct KeyboardCommand: Codable, Equatable {
   let kind: KeyboardCommandKind
   let jobId: String
   let language: String
+  let modelId: String?
   let sentAt: Int64
 }
 
@@ -103,7 +135,8 @@ enum KeyboardPhase: String, Codable {
 }
 
 /// The app's state as the keyboard reads it. While the microphone is warm
-/// the app rewrites it every second.
+/// the app rewrites it every second (and at ~12 Hz while recording with live
+/// audio level for the waveform).
 struct KeyboardSnapshot: Codable {
   let phase: KeyboardPhase
   let heartbeatAt: Int64
@@ -112,6 +145,8 @@ struct KeyboardSnapshot: Codable {
   /// The dictation recording or being transcribed.
   let jobId: String?
   let recordingStartedAt: Int64?
+  /// Normalized voice energy in `0...1` while recording; nil otherwise.
+  let audioLevel: Float?
 
   func isLive(at now: Int64) -> Bool {
     now - heartbeatAt < KeyboardDictationBridge.stalledAfterMs
@@ -187,6 +222,27 @@ struct KeyboardDictationStore {
 
   var inserted: [String] {
     read([String].self, KeyboardDictationBridge.insertedKey) ?? []
+  }
+
+  var haptics: KeyboardHapticsChoice {
+    read(String.self, KeyboardDictationBridge.hapticsKey)
+      .flatMap(KeyboardHapticsChoice.init(rawValue:)) ?? .off
+  }
+
+  var mode: KeyboardModeChoice {
+    read(String.self, KeyboardDictationBridge.modeKey)
+      .flatMap(KeyboardModeChoice.init(rawValue:)) ?? .full
+  }
+
+  var cloudModels: [KeyboardCloudModel] {
+    read([KeyboardCloudModel].self, KeyboardDictationBridge.cloudModelsKey) ?? []
+  }
+
+  var selectedCloudModelId: String? {
+    guard let id = read(String.self, KeyboardDictationBridge.cloudModelIdKey), !id.isEmpty else {
+      return nil
+    }
+    return id
   }
 
   /// The results the keyboard has yet to insert, newest first.

@@ -17,16 +17,25 @@ import {
   endKeyboardSession,
   openKeyboardInputMethodSettings,
   setKeepWarm,
+  setKeyboardHaptics,
   setKeyboardLayout,
+  setKeyboardMode,
   showKeyboardInputMethodPicker,
   startKeyboardSession,
 } from "@/native/keyboard-dictation";
 import {
   defaultKeyboardLayout,
   KEEP_WARM_CHOICES,
+  KEYBOARD_HAPTICS,
   KEYBOARD_LAYOUTS,
+  KEYBOARD_MODES,
 } from "@/state/keyboard-dictation";
-import type { KeepWarm, KeyboardLayout } from "@/state/keyboard-dictation";
+import type {
+  KeepWarm,
+  KeyboardHaptics,
+  KeyboardLayout,
+  KeyboardMode,
+} from "@/state/keyboard-dictation";
 import { useUiColors } from "@/theme";
 
 /**
@@ -118,6 +127,12 @@ const KeyboardSetupScreen = () => {
           </View>
         </View>
       )}
+      {isAndroid || status === null ? null : (
+        <ModeSetting mode={status.mode} onChange={refresh} />
+      )}
+      {isAndroid || status === null ? null : (
+        <HapticsSetting haptics={status.haptics} onChange={refresh} />
+      )}
       {status === null ? null : (
         <LayoutSetting layout={status.layout} onChange={refresh} />
       )}
@@ -131,6 +146,124 @@ const KeyboardSetupScreen = () => {
         />
       )}
     </ScrollView>
+  );
+};
+
+const MODE_LABELS = {
+  full: "modeFull",
+  "dictation-bar": "modeDictationBar",
+} as const satisfies Record<KeyboardMode, string>;
+
+const ModeSetting = ({
+  mode,
+  onChange,
+}: {
+  mode: KeyboardMode;
+  onChange: () => void;
+}) => {
+  const t = useTranslations("keyboardDictation");
+  const ui = useUiColors();
+  return (
+    <View className="gap-2">
+      <View className="px-1">
+        <Text accessibilityRole="header" variant="section">
+          {t("modeTitle")}
+        </Text>
+      </View>
+      <View className="border-border bg-card rounded-xl border px-3">
+        {KEYBOARD_MODES.map((choice, index) => (
+          <Button
+            accessibilityRole="radio"
+            accessibilityState={{ selected: choice === mode }}
+            key={choice}
+            onPress={() => {
+              setKeyboardMode(choice);
+              onChange();
+            }}
+            size="row"
+            variant="ghost"
+          >
+            <View
+              className={`flex-1 flex-row items-center gap-3 ${
+                index === KEYBOARD_MODES.length - 1
+                  ? ""
+                  : "border-border border-b"
+              }`}
+            >
+              <Text className="flex-1" variant="rowTitle">
+                {t(MODE_LABELS[choice])}
+              </Text>
+              {choice === mode ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </View>
+          </Button>
+        ))}
+      </View>
+      <View className="px-1">
+        <Text variant="caption">{t("modeHint")}</Text>
+      </View>
+    </View>
+  );
+};
+
+const HAPTICS_LABELS = {
+  off: "hapticsOff",
+  light: "hapticsLight",
+  medium: "hapticsMedium",
+  strong: "hapticsStrong",
+} as const satisfies Record<KeyboardHaptics, string>;
+
+const HapticsSetting = ({
+  haptics,
+  onChange,
+}: {
+  haptics: KeyboardHaptics;
+  onChange: () => void;
+}) => {
+  const t = useTranslations("keyboardDictation");
+  const ui = useUiColors();
+  return (
+    <View className="gap-2">
+      <View className="px-1">
+        <Text accessibilityRole="header" variant="section">
+          {t("hapticsTitle")}
+        </Text>
+      </View>
+      <View className="border-border bg-card rounded-xl border px-3">
+        {KEYBOARD_HAPTICS.map((choice, index) => (
+          <Button
+            accessibilityRole="radio"
+            accessibilityState={{ selected: choice === haptics }}
+            key={choice}
+            onPress={() => {
+              setKeyboardHaptics(choice);
+              onChange();
+            }}
+            size="row"
+            variant="ghost"
+          >
+            <View
+              className={`flex-1 flex-row items-center gap-3 ${
+                index === KEYBOARD_HAPTICS.length - 1
+                  ? ""
+                  : "border-border border-b"
+              }`}
+            >
+              <Text className="flex-1" variant="rowTitle">
+                {t(HAPTICS_LABELS[choice])}
+              </Text>
+              {choice === haptics ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </View>
+          </Button>
+        ))}
+      </View>
+      <View className="px-1">
+        <Text variant="caption">{t("hapticsHint")}</Text>
+      </View>
+    </View>
   );
 };
 

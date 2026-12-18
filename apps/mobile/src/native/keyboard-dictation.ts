@@ -13,8 +13,11 @@ import {
 } from "@/state/keyboard-dictation";
 import type {
   KeepWarm,
+  KeyboardCloudModel,
+  KeyboardHaptics,
   KeyboardLanguage,
   KeyboardLayout,
+  KeyboardMode,
   KeyboardOutcome,
   KeyboardPiece,
   KeyboardStatus,
@@ -39,6 +42,12 @@ type KeyboardDictationModule = {
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
   setLayout: (layout: string) => boolean;
+  setHaptics?: (haptics: string) => boolean;
+  setMode?: (mode: string) => boolean;
+  setCloudModels?: (
+    models: readonly KeyboardCloudModel[],
+    selectedModelId: string | null,
+  ) => boolean;
   setMicrophone?: (microphone: string) => boolean;
   start: (
     warmSeconds: number,
@@ -52,7 +61,11 @@ type KeyboardDictationModule = {
   ) => string;
   end: () => void;
   claimHandoff: (jobId: string, language: string) => boolean;
-  startCapture: (jobId: string, language: string) => boolean;
+  startCapture: (
+    jobId: string,
+    language: string,
+    modelId?: string | null,
+  ) => boolean;
   stopCapture: (jobId: string) => boolean;
   cancelCapture: (jobId: string) => boolean;
   deliver: (jobId: string, outcome: string, text: string | null) => boolean;
@@ -127,7 +140,9 @@ export const claimKeyboardHandoff = (
 export const startKeyboardCapture = (
   jobId: string,
   language: KeyboardLanguage,
-): boolean => keyboardDictation()?.startCapture(jobId, language) ?? false;
+  modelId?: string,
+): boolean =>
+  keyboardDictation()?.startCapture(jobId, language, modelId ?? null) ?? false;
 
 export const stopKeyboardCapture = (jobId: string): boolean =>
   keyboardDictation()?.stopCapture(jobId) ?? false;
@@ -165,6 +180,21 @@ export const setKeepWarm = (seconds: KeepWarm): boolean =>
 /** Keeps the keyboard's letter layout, for it to read as it next appears. */
 export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>
   keyboardDictation()?.setLayout(layout) ?? false;
+
+/** Sets the keyboard's haptic feedback strength (`off` disables all haptics). */
+export const setKeyboardHaptics = (haptics: KeyboardHaptics): boolean =>
+  keyboardDictation()?.setHaptics?.(haptics) ?? false;
+
+/** Sets whether the keyboard renders full typing keys or a compact dictation bar. */
+export const setKeyboardMode = (mode: KeyboardMode): boolean =>
+  keyboardDictation()?.setMode?.(mode) ?? false;
+
+/** Syncs Stella's offered cloud dictation models and the active choice into the App Group. */
+export const setKeyboardCloudModels = (
+  models: readonly KeyboardCloudModel[],
+  selectedModelId: string | null,
+): boolean =>
+  keyboardDictation()?.setCloudModels?.(models, selectedModelId) ?? false;
 
 /** Selects whether keyboard dictation pins the built-in mic or follows system routing. */
 export const setKeyboardMicrophone = (

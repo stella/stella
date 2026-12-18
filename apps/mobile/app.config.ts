@@ -390,6 +390,9 @@ const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
 const KEYBOARD_SOURCES = [
   "KeyboardViewController.swift",
   "KeyboardKeys.swift",
+  "KeyboardHaptics.swift",
+  "KeyboardWaveformView.swift",
+  "KeyboardUndo.swift",
   path.basename(KEYBOARD_BRIDGE),
   KEYBOARD_STRINGS_FILE,
 ];
