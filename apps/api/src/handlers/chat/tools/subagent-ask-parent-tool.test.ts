@@ -32,7 +32,9 @@ describe("ask_parent", () => {
       const { ask, question: asked } = askerOf();
 
       const rejection = await rejectionOf(
-        (async () => await ask({ question }, undefined))(),
+        (async () => {
+          await ask({ question }, undefined);
+        })(),
       );
 
       expect(rejection).toBeInstanceOf(ChatToolError);
