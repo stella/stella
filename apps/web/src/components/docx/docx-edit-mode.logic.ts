@@ -2,7 +2,7 @@ import type { FolioAnonymizationTerm } from "@stll/folio-react";
 
 import { detached } from "@/lib/detached";
 
-export type AutosaveStatus = "synced" | "pending" | "syncing";
+export type AutosaveStatus = "synced" | "pending" | "syncing" | "failed";
 
 type ResolveCheckpointAutosaveStatusOptions = {
   buffer: ArrayBuffer | null;
@@ -14,7 +14,7 @@ type ResolveCheckpointAutosaveStatusOptions = {
  * (debounced autosave, awaitable flush, and the Cmd/Ctrl+S
  * handler). All three serialize the live editor, then persist the
  * resulting buffer: a missing buffer or a failed round-trip leaves
- * the session "pending"; a successful round-trip is "synced".
+ * the session "failed"; a successful round-trip is "synced".
  *
  * The `null` buffer case mirrors `ref.save()` returning nothing
  * (nothing to persist), so callers pass `null` rather than
@@ -25,10 +25,10 @@ export const resolveCheckpointAutosaveStatus = ({
   checkpointSaved,
 }: ResolveCheckpointAutosaveStatusOptions): AutosaveStatus => {
   if (buffer === null) {
-    return "pending";
+    return "failed";
   }
 
-  return checkpointSaved ? "synced" : "pending";
+  return checkpointSaved ? "synced" : "failed";
 };
 
 type TrailingSingleFlightOptions = {

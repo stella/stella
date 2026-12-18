@@ -65,6 +65,7 @@ const SCENARIO_TIMEOUT_MS = 10 * 60_000;
 const ORACLE_IDS = new Set<string>([
   ...Object.values(CHAT_ORACLE),
   "sharepoint.push.claim-owner",
+  "docx.release.leave",
 ]);
 
 /** Problems with the data itself, before anything runs. */

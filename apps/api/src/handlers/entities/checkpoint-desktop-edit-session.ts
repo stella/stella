@@ -16,9 +16,13 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  lockDesktopEditSession,
+  lockWorkspaceLifecycle,
+} from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
+import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   authorizeDesktopEditSession,
   computeTokenExpiresAt,
@@ -180,31 +184,17 @@ export const checkpointDesktopEditSessionHandler = async ({
       return status(409, { message: "Workspace is not active" });
     }
 
-    const existingSessions = await tx
-      .select({
-        checkpointFileId: desktopEditSessions.checkpointFileId,
-        checkpointSha256Hex: desktopEditSessions.checkpointSha256Hex,
-        checkpointSizeBytes: desktopEditSessions.checkpointSizeBytes,
-        checkpointUpdatedAt: desktopEditSessions.checkpointUpdatedAt,
-        fileName: desktopEditSessions.fileName,
-        fileType: desktopEditSessions.fileType,
-        id: desktopEditSessions.id,
-        sessionTokenHash: desktopEditSessions.sessionTokenHash,
-      })
-      .from(desktopEditSessions)
-      .where(
-        and(
-          eq(desktopEditSessions.id, sessionId),
-          eq(desktopEditSessions.status, "open"),
-          eq(
-            desktopEditSessions.workspaceId,
-            authorizedSession.value.workspaceId,
-          ),
+    const existingSession = await lockDesktopEditSession(
+      tx,
+      and(
+        eq(desktopEditSessions.id, sessionId),
+        ...liveDesktopEditSessionPredicates(new Date()),
+        eq(
+          desktopEditSessions.workspaceId,
+          authorizedSession.value.workspaceId,
         ),
-      )
-      .limit(1)
-      .for("update");
-    const existingSession = existingSessions.at(0);
+      ),
+    );
 
     if (!existingSession) {
       return status(409, {
@@ -231,7 +221,9 @@ export const checkpointDesktopEditSessionHandler = async ({
     if (existingSession.checkpointSha256Hex === sha256Hex) {
       // Extend expiry even on noop to keep the session alive.
       // Pure session token TTL extension; no user-facing content change.
-      const nextTokenExpiresAt = computeTokenExpiresAt();
+      const nextTokenExpiresAt = computeTokenExpiresAt(
+        authorizedSession.value.onExpiry,
+      );
       await tx
         .update(desktopEditSessions)
         .set({ tokenExpiresAt: nextTokenExpiresAt })
@@ -306,7 +298,9 @@ export const checkpointDesktopEditSessionHandler = async ({
       userId: authorizedSession.value.userId,
     });
     const nextSessionTokenHash = hashDesktopEditSessionToken(nextSessionToken);
-    const nextTokenExpiresAt = computeTokenExpiresAt();
+    const nextTokenExpiresAt = computeTokenExpiresAt(
+      authorizedSession.value.onExpiry,
+    );
 
     const updatedSessions = await tx
       .update(desktopEditSessions)

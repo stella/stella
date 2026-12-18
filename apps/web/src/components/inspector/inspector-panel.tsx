@@ -99,10 +99,6 @@ type DocxActions = ReturnType<typeof useDocxTabEditSession>["docxActionsRef"];
 const docxActionOf = (actions: DocxActions, tabId: string) =>
   actions.current.get(tabId);
 
-const forgetDocxAction = (actions: DocxActions, tabId: string) => {
-  actions.current.delete(tabId);
-};
-
 export const InspectorPanel = ({
   routeMatterColor,
   workspaceId,
@@ -274,36 +270,6 @@ export const InspectorPanel = ({
   } = useFileTabRename({ tabs });
 
   const handleCloseTab = (tabId: string) => {
-    const action = docxActionOf(docxActionsRef, tabId);
-    if (editingDocxTabId === tabId && action) {
-      action
-        .cancel()
-        .then((cancelled) => {
-          // A failed release keeps the tab and its lock: the person was told.
-          if (!cancelled) {
-            return undefined;
-          }
-          forgetDocxAction(docxActionsRef, tabId);
-          setEditingDocxTabId((current) =>
-            current === tabId ? null : current,
-          );
-          clearAnonymization(tabId);
-          closeTab(tabId, { suggestRevive: true });
-          return undefined;
-        })
-        .catch((error: unknown) => {
-          getAnalytics().captureError(error, {
-            fingerprintKey: "InspectorPanel:failure",
-            scope: { type: "handler", handlerId: "InspectorPanel:failure" },
-          });
-        });
-      return;
-    }
-
-    if (editingDocxTabId === tabId) {
-      forgetDocxAction(docxActionsRef, tabId);
-      setEditingDocxTabId(null);
-    }
     clearAnonymization(tabId);
     closeTab(tabId, { suggestRevive: true });
   };
@@ -328,10 +294,7 @@ export const InspectorPanel = ({
     // Edit again on a doc they're already editing.
     const carryEditing = editingDocxTabId === openingTab.id;
     if (carryEditing) {
-      // Force-checkpoint any pending edits before tearing down the
-      // sidepeek editor. The new fullscreen mount opens a fresh
-      // session and downloads the latest checkpoint; without this
-      // flush, anything typed inside the debounce window is lost.
+      // A slow route transition can outlast the host’s handoff window.
       const action = docxActionOf(docxActionsRef, openingTab.id);
       if (action) {
         try {

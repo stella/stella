@@ -432,6 +432,21 @@ function RouteComponentInner({
       return false;
     }
 
+    // Back to panel claims the same live editor before history navigation.
+    // The host will finish it if the panel never mounts.
+    const inspector = useInspectorTabsStore.getState();
+    if (
+      inspector.activeId === fieldId &&
+      inspector.tabs.some(
+        (tab) =>
+          tab.type === "pdf" &&
+          tab.id === fieldId &&
+          tab.metadataLane === "closed",
+      )
+    ) {
+      return false;
+    }
+
     const actions = docxActionsRef.current;
     if (!actions) {
       return true;

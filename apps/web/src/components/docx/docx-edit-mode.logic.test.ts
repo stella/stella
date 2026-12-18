@@ -47,25 +47,25 @@ describe("checkpoint autosave status", () => {
     ).toBe("synced");
   });
 
-  test("stays pending when the round-trip fails", () => {
+  test("reports failure when the round-trip fails", () => {
     expect(
       resolveCheckpointAutosaveStatus({
         buffer: buffer([1]),
         checkpointSaved: false,
       }),
-    ).toBe("pending");
+    ).toBe("failed");
   });
 
-  test("stays pending when serialization produced no buffer", () => {
+  test("reports failure when serialization produced no buffer", () => {
     // A missing buffer is the only case where `checkpointSaved`
     // is never consulted; both flush and debounced paths short
     // out before persisting.
     expect(
       resolveCheckpointAutosaveStatus({ buffer: null, checkpointSaved: false }),
-    ).toBe("pending");
+    ).toBe("failed");
     expect(
       resolveCheckpointAutosaveStatus({ buffer: null, checkpointSaved: true }),
-    ).toBe("pending");
+    ).toBe("failed");
   });
 
   test("treats an empty buffer as present, not missing", () => {

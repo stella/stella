@@ -1,0 +1,40 @@
+# Core workflow checks
+
+A passing workflow proves that a user can finish a task and recover its result.
+For a document edit, start at the matter table, edit through the visible UI,
+leave the editor, and check the version list, downloaded DOCX text and reopened
+editor. A successful checkpoint alone proves only that a draft reached the server.
+
+## Adding a workflow
+
+1. Give each user outcome a stable tag in `workflows.ts`. Attach it to one
+   Playwright test. Reuse an existing spec when it exercises that outcome.
+   Put extended nightly journeys in `core/`.
+2. Seed prerequisites through the API. Take the action through the product.
+   Check the durable result independently of the component that initiated it.
+   Include the unchanged case when the action creates a version or sends a write.
+3. Exercise the transition most likely to lose work, including interruption,
+   retry, navigation or an overlapping write. Prove the intended path ran.
+   A resumed draft must report that it resumed and show unchanged version history.
+4. Cover the underlying invariant in the owning package. For high-impact writes,
+   remove the behavior in an isolated run and verify the intended assertion fails.
+   Register repeatable mutations with the existing mutation matrix. Setup errors
+   and timeouts do not count as detecting the change.
+
+## Execution
+
+The regular browser suite includes the inspector close and full-view exit
+tests in `specs/upload-docx.spec.ts`. The expanded inventory runs nightly
+against the production build before quarantine. The reporter requires one
+first-attempt success for each tag and rejects missing, duplicate, skipped,
+unexpectedly failing or retried cases.
+
+With the seeded browser stack configured, run
+`bun --filter @stll/web test:e2e:core` for the whole inventory.
+For diagnosis only, use `--grep @core-docx --reporter=list` to select the
+document cases without asserting that the other workflows ran.
+
+Run `bun apps/api/scripts/chat-mutation-matrix.ts --only docx-last-slot-leave`
+in an isolated checkout to exercise the save boundary. The nightly mutation
+job runs the matrix. PR checks validate the targets and the owning test runner
+checks that the registered scenario ran when its file was selected.

@@ -24,6 +24,20 @@ export const readEntity = async (
     `/entities/${workspaceId}/entity/${entityId}`,
   );
 
+export const readDocumentVersionIds = async (
+  request: APIRequestContext,
+  entityPath: string,
+) => {
+  const history = await apiGet<{
+    versions: { id: string }[];
+    olderCursor: string | null;
+  }>(request, `${entityPath}/versions`);
+  if (history.olderCursor !== null) {
+    return panic("Expected the complete document history on one page");
+  }
+  return history.versions.map(({ id }) => id);
+};
+
 export const findFileFieldForProperty = (
   entity: EntityWithFields,
   propertyId: string,

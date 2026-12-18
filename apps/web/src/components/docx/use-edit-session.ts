@@ -2,28 +2,26 @@
  * useEditSession — manages the lifecycle of a browser DOCX editing session.
  *
  * Wraps the existing desktop-edit-session API endpoints:
- * open (acquire lock + presigned URL) → checkpoint (auto-save) → finalize / cancel.
+ * open (acquire lock + presigned URL) → checkpoint (auto-save) → finalize.
  */
 
 import { useCallback, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
-import type { UnhandledException } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { fetchWithTimeout } from "@stll/fetch";
-import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
-import { useLatest } from "@stll/ui/use-latest";
+import { useMountEffect } from "@stll/ui/effects";
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
+import { getTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
-import type { APIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
 import { filesKeys } from "@/lib/files/queries";
 import { toSafeId } from "@/lib/safe-id";
@@ -57,57 +55,32 @@ type UseEditSessionOptions = {
   initialBuffer?: ArrayBuffer | undefined;
   /** Called after finalize succeeds (new version created). */
   onFinalized?: (result: FinalizeEditSessionResult) => void;
-  /** Called after cancel/discard. */
-  onCancelled?: () => void;
 };
 
-const CHECKPOINT_DEBOUNCE_MS = 5000;
+const DIVERGED_DRAFT = "desktop_edit_session_draft_diverged";
+type SessionCredentials = { sessionId: string; sessionToken: string };
 
-type EditSessionReleaseContext = {
-  workspaceId: string;
-  entityId: string;
-  propertyId: string;
+// Always settle the exact session that was opened. A release by entity and
+// property could cancel a newer session that another tab has already resumed.
+const finishSession = async (
+  { sessionId, sessionToken }: SessionCredentials,
+  onConflict?: "discard",
+) => {
+  const { data, error } = await api["desktop-edit-sessions"]({
+    sessionId,
+  }).finalize.post(
+    { sessionToken, ...(onConflict && { onConflict }) },
+    { fetch: { keepalive: true } },
+  );
+  return error
+    ? ({ error, data: null } as const)
+    : ({ data, error: null } as const);
 };
 
-/**
- * Releases the edit lock. A failure comes back as itself, so whoever tells the
- * person about it also decides how it is reported: a refused session asks them
- * to sign in, a dropped connection is a transient, nothing is reported twice.
- */
-const releaseEditSession = async ({
-  workspaceId,
-  entityId,
-  propertyId,
-}: EditSessionReleaseContext): Promise<
-  Result<void, APIError | UnhandledException>
-> => {
-  const result = await Result.tryPromise(async () => {
-    const entitiesApi = api.entities({
-      workspaceId: toSafeId<"workspace">(workspaceId),
-    });
-
-    const response = await entitiesApi["desktop-edit-sessions"].release.post({
-      entityId: toSafeId<"entity">(entityId),
-      propertyId: toSafeId<"property">(propertyId),
-    });
-    return response.error
-      ? Result.err(toAPIError(response.error))
-      : Result.ok();
-  });
-
-  return Result.flatten(result);
-};
-
-/**
- * Releases a lock nobody holds any more (the editor went away, or the file
- * never downloaded). Nobody waits on the answer, so a failure is reported here.
- */
-const releaseAbandonedEditSession = async (
-  context: EditSessionReleaseContext,
-): Promise<void> => {
-  const released = await releaseEditSession(context);
-  if (Result.isError(released)) {
-    getAnalytics().captureError(released.error, {
+const finishDetachedSession = async (session: SessionCredentials) => {
+  const response = await finishSession(session);
+  if (response.error) {
+    getAnalytics().captureError(toAPIError(response.error), {
       fingerprintKey: "releaseEditSession:failure",
       scope: { type: "handler", handlerId: "releaseEditSession:failure" },
     });
@@ -121,30 +94,35 @@ export const useEditSession = ({
   propertyId,
   initialBuffer,
   onFinalized,
-  onCancelled,
 }: UseEditSessionOptions) => {
   const queryClient = useQueryClient();
   const [state, setState] = useState<EditSessionState>({ status: "idle" });
   const [isDirty, setIsDirty] = useState(false);
-  const sessionRef = useRef<{
-    fileName: string;
-    sessionId: string;
-    sessionToken: string;
+  const sessionRef = useRef<(SessionCredentials & { fileName: string }) | null>(
+    null,
+  );
+  const hasDraft = useRef(false);
+  const latestDraft = useRef<ArrayBuffer | null>(null);
+  const localOnly = useRef<File | null>(null);
+  const [conflict, setConflict] = useState<{
+    file: File;
+    resolve: (discard: boolean) => void;
   } | null>(null);
+  const pendingDecision = useRef<((discard: boolean) => void) | null>(null);
+  const pendingWrites = useRef(0);
+  const unsaved = useRef(false);
+  const finishing = useRef(false);
   const checkpointQueueRef = useRef<Promise<void> | null>(null);
   checkpointQueueRef.current ??= Promise.resolve();
-  const releaseContextRef = useLatest({ workspaceId, entityId, propertyId });
   const isMountedRef = useRef(true);
   const isMounted = () => isMountedRef.current;
 
   useUnsavedWork({ surface: "docx-edit-session", guard: "unload", isDirty });
 
   const open = async (force?: boolean) => {
-    const releaseContext: EditSessionReleaseContext = {
-      workspaceId,
-      entityId,
-      propertyId,
-    };
+    if (localOnly.current) {
+      return false;
+    }
     setState({ status: "opening" });
     const entitiesApi = api.entities({
       workspaceId: toSafeId<"workspace">(workspaceId),
@@ -153,6 +131,7 @@ export const useEditSession = ({
     const response = await entitiesApi["desktop-edit-sessions"].open.post({
       entityId: toSafeId<"entity">(entityId),
       propertyId: toSafeId<"property">(propertyId),
+      onExpiry: "finalize",
       ...(force && { force }),
     });
 
@@ -171,11 +150,25 @@ export const useEditSession = ({
       return false;
     }
 
-    const { sessionId, sessionToken, downloadUrl, fileName } = response.data;
+    const {
+      sessionId,
+      sessionToken,
+      downloadUrl,
+      fileName,
+      resumedFromCheckpoint,
+    } = response.data;
+    hasDraft.current = resumedFromCheckpoint;
+    unsaved.current = false;
+    finishing.current = false;
+    const releaseEmptySession = async () => {
+      if (!resumedFromCheckpoint) {
+        await finishDetachedSession({ sessionId, sessionToken });
+      }
+    };
     sessionRef.current = { fileName, sessionId, sessionToken };
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseAbandonedEditSession(releaseContext);
+      await releaseEmptySession();
       return false;
     }
 
@@ -190,7 +183,7 @@ export const useEditSession = ({
     });
     if (!fileResponse?.ok) {
       sessionRef.current = null;
-      await releaseAbandonedEditSession(releaseContext);
+      await releaseEmptySession();
       if (!isMounted()) {
         return false;
       }
@@ -204,17 +197,19 @@ export const useEditSession = ({
 
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseAbandonedEditSession(releaseContext);
+      await releaseEmptySession();
       return false;
     }
 
     const downloadedBuffer = await fileResponse.arrayBuffer();
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseAbandonedEditSession(releaseContext);
+      await releaseEmptySession();
       return false;
     }
 
+    latestDraft.current = resumedFromCheckpoint ? downloadedBuffer : null;
+    setIsDirty(false);
     setState({
       status: "editing",
       sessionId,
@@ -231,6 +226,46 @@ export const useEditSession = ({
     return true;
   };
 
+  const confirmDraftDiscard = async (file: File) => {
+    if (!isMounted() || pendingDecision.current) {
+      return false;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    pendingDecision.current = resolve;
+    setConflict({ file, resolve });
+    const discard = await promise;
+    pendingDecision.current = null;
+    setConflict(null);
+    return discard;
+  };
+
+  const keepLocalDraft = (file: File): CheckpointOutcome => {
+    // Continue serializing the live editor. An edit made during the refused
+    // request may be newer than these bytes, so prompt only on locked leave.
+    localOnly.current = file;
+    unsaved.current = true;
+    setIsDirty(true);
+    return {
+      type: "recover",
+      recover: async () => {
+        if (
+          localOnly.current !== file ||
+          !(await confirmDraftDiscard(file)) ||
+          localOnly.current !== file
+        ) {
+          return false;
+        }
+        localOnly.current = null;
+        sessionRef.current = null;
+        unsaved.current = false;
+        setIsDirty(false);
+        setState({ status: "idle" });
+        onFinalized?.({ outcome: "no_changes" });
+        return true;
+      },
+    };
+  };
+
   const saveCheckpointNow = async (
     docxBuffer: ArrayBuffer,
   ): Promise<CheckpointOutcome> => {
@@ -243,6 +278,9 @@ export const useEditSession = ({
       type: DOCX_MIME_TYPE,
     });
 
+    if (localOnly.current) {
+      return keepLocalDraft(file);
+    }
     // A request that never gets an answer still has a cause to report.
     const sent = await Result.tryPromise(async () => {
       const answered = await api["desktop-edit-sessions"]({
@@ -261,118 +299,169 @@ export const useEditSession = ({
     const response = sent.value;
 
     if (response.error) {
-      // The checkpoint that lost the race holds the only copy of the user's
-      // latest work, so the released state says the changes are unsaved. Any
-      // other checkpoint failure is transient and the autosave status reports
-      // it without ending the session.
-      const takenOver = resolveTakenOverSession({
-        hasUnsavedChanges: true,
-        status: response.error.status,
-      });
-      if (takenOver === null) {
-        return { type: "refused", error: toAPIError(response.error) };
+      const error = toAPIError(response.error);
+      if (
+        error.status === 409 ||
+        error.status === 404 ||
+        error.code === "desktop_edit_session_token_expired"
+      ) {
+        return keepLocalDraft(file);
       }
-
-      sessionRef.current = null;
-      setIsDirty(false);
-      setState(takenOver);
-      return { type: "released" };
+      return { type: "refused", error };
     }
 
     if (response.data.rotatedSessionToken) {
+      const sessionToken = response.data.rotatedSessionToken;
+      setState((current) =>
+        current.status === "editing" && current.sessionId === session.sessionId
+          ? { ...current, sessionToken }
+          : current,
+      );
       sessionRef.current = {
         fileName: session.fileName,
         sessionId: session.sessionId,
         sessionToken: response.data.rotatedSessionToken,
       };
     }
+    latestDraft.current = docxBuffer;
+    hasDraft.current = true;
+    unsaved.current = false;
     setIsDirty(false);
     return { type: "saved" };
   };
 
   const saveCheckpoint = async (docxBuffer: ArrayBuffer) => {
     const queue = checkpointQueueRef.current ?? Promise.resolve();
+    pendingWrites.current++;
     const checkpoint = queue.then(
       async () => await saveCheckpointNow(docxBuffer),
     );
-    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(
-      () => undefined,
-    );
+    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(() => {
+      pendingWrites.current--;
+      return undefined;
+    });
     return await checkpoint;
   };
 
-  const debouncedCheckpoint = useDebouncedCallback((buffer: ArrayBuffer) => {
-    detached(saveCheckpoint(buffer), "use-edit-session.save-checkpoint");
-  }, CHECKPOINT_DEBOUNCE_MS);
-  const cancelDebouncedCheckpoint = useLatestCallback(() => {
-    debouncedCheckpoint.cancel();
-  });
-
   useMountEffect(() => {
     isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      cancelDebouncedCheckpoint();
+    const onPageHide = (event: PageTransitionEvent) => {
       const session = sessionRef.current;
-      if (!session) {
+      // A late finalize must never seal an older checkpoint before the
+      // serializer or a token-rotating upload can publish its successor.
+      if (
+        event.persisted ||
+        !session ||
+        finishing.current ||
+        unsaved.current ||
+        pendingWrites.current > 0
+      ) {
+        return;
+      }
+      finishing.current = true;
+      detached(finishDetachedSession(session), "docx.page-hide");
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      isMountedRef.current = false;
+      pendingDecision.current?.(false);
+      const session = sessionRef.current;
+      // The server owns interrupted checkpoints, including an upload in flight.
+      if (
+        !session ||
+        hasDraft.current ||
+        finishing.current ||
+        pendingWrites.current > 0 ||
+        unsaved.current
+      ) {
         return;
       }
 
       sessionRef.current = null;
-      const context = releaseContextRef.current;
       detached(
-        releaseAbandonedEditSession(context),
+        finishDetachedSession(session),
         "use-edit-session.release-edit-session",
       );
     };
   });
 
-  const markDirtyAndCheckpoint = (buffer: ArrayBuffer) => {
-    setIsDirty(true);
-    debouncedCheckpoint(buffer);
-  };
-
   const markDirty = useCallback(() => {
+    unsaved.current = true;
     setIsDirty(true);
   }, []);
 
+  const finishWithConflictDecision = async (
+    session: SessionCredentials & { fileName: string },
+  ) => {
+    const response = await finishSession(session);
+    if (
+      !response.error ||
+      toAPIError(response.error).code !== DIVERGED_DRAFT ||
+      !latestDraft.current ||
+      !isMounted()
+    ) {
+      return response;
+    }
+    const discard = await confirmDraftDiscard(
+      new File([latestDraft.current], session.fileName, {
+        type: DOCX_MIME_TYPE,
+      }),
+    );
+    return discard ? await finishSession(session, "discard") : null;
+  };
+
   const finalize = async () => {
-    debouncedCheckpoint.cancel();
     // A checkpoint still in flight rotates the session token when it lands;
     // a finalize sent beside it would carry the old token and be refused as
     // a take-over. Join the checkpoint queue, then read the session.
     await (checkpointQueueRef.current ?? Promise.resolve());
     const session = sessionRef.current;
+    if (localOnly.current) {
+      return false;
+    }
     if (!session) {
       return true;
     }
 
+    finishing.current = true;
     setState({ status: "saving" });
 
-    const response = await api["desktop-edit-sessions"]({
-      sessionId: session.sessionId,
-    }).finalize.post({
-      sessionToken: session.sessionToken,
-    });
-
-    if (response.error) {
-      const failure = resolveEditSessionFailure({
-        detail: userErrorMessage(response.error, "Failed to save DOCX."),
-        hasUnsavedChanges: isDirty,
-        source: "finalize",
-        status: response.error.status,
-      });
-      // A released session is gone server-side: keeping the local handle would
-      // let unmount cleanup release whatever session replaced it, and keeping
-      // the dirty flag would leave the unload warning armed.
-      if (failure.status === "released") {
-        sessionRef.current = null;
-        setIsDirty(false);
-      }
-      setState(failure);
+    const sent = await Result.tryPromise(
+      async () => await finishWithConflictDecision(session),
+    );
+    finishing.current = false;
+    const restore = () =>
+      setState(
+        state.status === "editing"
+          ? { ...state, sessionToken: session.sessionToken }
+          : state,
+      );
+    if (Result.isError(sent)) {
+      notifyUserError(sent.error, getTranslator()("folio.editSaveFailedTitle"));
+      restore();
       return false;
     }
-
+    const response = sent.value;
+    if (!response) {
+      restore();
+      return false;
+    }
+    if (response.error) {
+      const error = toAPIError(response.error);
+      const released = resolveTakenOverSession({
+        hasUnsavedChanges: isDirty,
+        status: response.error.status,
+      });
+      if (released && error.code === "desktop_edit_session_taken_over") {
+        sessionRef.current = null;
+        setState(released);
+      } else {
+        notifyUserError(error, getTranslator()("folio.editSaveFailedTitle"));
+        restore();
+      }
+      return false;
+    }
     sessionRef.current = null;
     setIsDirty(false);
 
@@ -423,34 +512,6 @@ export const useEditSession = ({
     return true;
   };
 
-  const cancel = async (): Promise<
-    Result<void, APIError | UnhandledException>
-  > => {
-    const session = sessionRef.current;
-    if (!session) {
-      setState({ status: "idle" });
-      onCancelled?.();
-      return Result.ok();
-    }
-
-    debouncedCheckpoint.cancel();
-
-    const context = releaseContextRef.current;
-    const released = await releaseEditSession(context);
-    if (Result.isError(released)) {
-      return released;
-    }
-
-    sessionRef.current = null;
-    setIsDirty(false);
-    setState({ status: "idle" });
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(context.workspaceId),
-    });
-    onCancelled?.();
-    return Result.ok();
-  };
-
   const resetError = () => {
     setState((current) => {
       if (current.status !== "error") {
@@ -461,6 +522,7 @@ export const useEditSession = ({
   };
 
   return {
+    conflict,
     state,
     /** Whether the current edit session has user-visible changes. */
     isDirty,
@@ -468,14 +530,10 @@ export const useEditSession = ({
     open,
     /** Mark the document dirty without serializing a checkpoint yet. */
     markDirty,
-    /** Mark the document dirty and queue a debounced checkpoint (auto-save). */
-    checkpoint: markDirtyAndCheckpoint,
     /** Save the current document immediately. */
     saveCheckpoint,
     /** Finalize: flush checkpoint, create new version, release lock. */
     finalize,
-    /** Discard: cancel checkpoint, release lock, no new version. */
-    cancel,
     /** Return to preview after a recoverable open/download failure. */
     resetError,
   };

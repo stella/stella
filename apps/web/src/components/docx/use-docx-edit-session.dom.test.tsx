@@ -86,13 +86,22 @@ const Editor = ({
   return null;
 };
 
-type FinalizeAnswer = typeof FINALIZED | { outcome: "no_changes" };
+type FinalizeAnswer =
+  | typeof FINALIZED
+  | { outcome: "no_changes" }
+  | { outcome: "diverged" }
+  | { outcome: "takenOver" };
 
 /**
  * A synced document whose editor may write its SharePoint file; `finalized`
  * is how the API answers the save.
  */
 const mount = (finalized: FinalizeAnswer = FINALIZED) => {
+  const releases: string[] = [];
+  const finalizedRequests: {
+    request: Request;
+    keepalive: boolean | undefined;
+  }[] = [];
   const pushes: string[] = [];
   const answerFinalize = Promise.withResolvers<undefined>();
   const finalizeSent = Promise.withResolvers<undefined>();
@@ -108,18 +117,45 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
+          resumedFromCheckpoint: false,
           downloadUrl: DOWNLOAD_URL,
           fileName: "Engagement letter.docx",
         });
       }
+      if (pathname.endsWith("/checkpoint")) {
+        if (finalized.outcome === "takenOver") {
+          return Response.json(
+            {
+              code: "desktop_edit_session_taken_over",
+              message: "Session moved.",
+            },
+            { status: 409 },
+          );
+        }
+        return Response.json({ rotatedSessionToken: "renewed" });
+      }
       if (pathname.endsWith("/finalize")) {
+        finalizedRequests.push({ request, keepalive: init?.keepalive });
+        releases.push(pathname);
         finalizeSent.resolve(undefined);
         if (holdFinalize) {
           await answerFinalize.promise;
         }
+        if (finalized.outcome === "diverged") {
+          return finalizedRequests.length === 1
+            ? Response.json(
+                {
+                  code: "desktop_edit_session_draft_diverged",
+                  message: "File changed.",
+                },
+                { status: 409 },
+              )
+            : Response.json({ outcome: "no_changes" });
+        }
         return Response.json(finalized);
       }
       if (pathname.endsWith("/desktop-edit-sessions/release")) {
+        releases.push(pathname);
         return Response.json({ released: true });
       }
       if (pathname.endsWith("/sharepoint/connection")) {
@@ -220,7 +256,16 @@ const mount = (finalized: FinalizeAnswer = FINALIZED) => {
       answer: () => answerFinalize.resolve(undefined),
     };
   };
-  return { pushes, onClose, editor, queryClient, opened, holdFinalizeAnswer };
+  return {
+    finalizedRequests,
+    releases,
+    pushes,
+    onClose,
+    editor,
+    queryClient,
+    opened,
+    holdFinalizeAnswer,
+  };
 };
 
 /** Lets every read and write the push starts settle. */
@@ -273,15 +318,114 @@ test("a save with no changes writes nothing to SharePoint", async () => {
   expect(server.pushes).toEqual([]);
 });
 
-test("a cancel writes nothing to SharePoint", async () => {
+test("unmount leaves a persisted browser draft available for recovery", async () => {
   const server = mount();
   const session = await server.opened();
-
   await act(async () => {
-    await session().cancel();
+    expect(await session().saveCheckpoint(new ArrayBuffer(4))).toEqual({
+      type: "saved",
+    });
   });
+  server.editor.unmount();
   await settled(server);
+  expect(server.releases).toHaveLength(0);
+});
 
-  expect(server.onClose).toHaveBeenCalledTimes(1);
+for (const phase of ["clean", "checkpointed", "pending", "cached"]) {
+  test(`pagehide for a ${phase} document only seals an acknowledged session`, async () => {
+    const server = mount();
+    const session = await server.opened();
+    await act(async () => {
+      if (phase === "checkpointed") {
+        await session().saveCheckpoint(new ArrayBuffer(4));
+      }
+      if (phase === "pending") {
+        session().markDirty();
+      }
+      const event = new Event("pagehide");
+      Object.defineProperty(event, "persisted", { value: phase === "cached" });
+      window.dispatchEvent(event);
+      window.dispatchEvent(event);
+    });
+    if (phase === "pending" || phase === "cached") {
+      expect(server.finalizedRequests).toHaveLength(0);
+      return;
+    }
+    await waitFor(() => expect(server.finalizedRequests).toHaveLength(1));
+    const request = server.finalizedRequests.at(0);
+    expect(request?.keepalive).toBe(true);
+    expect(await request?.request.json()).toEqual({
+      sessionToken: phase === "clean" ? "session-token" : "renewed",
+    });
+  });
+}
+
+for (const discard of [false, true]) {
+  test(`a new base keeps the latest browser bytes until an explicit decision (discard: ${discard})`, async () => {
+    const server = mount({ outcome: "diverged" });
+    const session = await server.opened();
+    const bytes = new Uint8Array([5, 4, 3]);
+    await act(async () => {
+      await session().saveCheckpoint(new ArrayBuffer(17));
+      await session().saveCheckpoint(bytes.buffer);
+    });
+    let finishing = Promise.resolve(false);
+    act(() => {
+      finishing = session().finalize();
+    });
+    await waitFor(() => expect(session().conflict).not.toBeNull());
+    const conflict = session().conflict;
+    expect(await conflict?.file.arrayBuffer()).toEqual(bytes.buffer);
+    await act(async () => {
+      conflict?.resolve(discard);
+      expect(await finishing).toBe(discard);
+    });
+    expect(server.finalizedRequests).toHaveLength(discard ? 2 : 1);
+    if (discard) {
+      expect(await server.finalizedRequests.at(1)?.request.json()).toEqual({
+        sessionToken: "renewed",
+        onConflict: "discard",
+      });
+    } else {
+      expect(session().state).toMatchObject({
+        status: "editing",
+        sessionToken: "renewed",
+      });
+    }
+    expect(server.onClose).toHaveBeenCalledTimes(discard ? 1 : 0);
+    expect(server.pushes).toEqual([]);
+  });
+}
+
+test("takeover keeps unsent changes through retries until the latest local copy is confirmed", async () => {
+  const server = mount({ outcome: "takenOver" });
+  const session = await server.opened();
+  const snapshot = async (size: number) => {
+    const buffer = new ArrayBuffer(size);
+    const answer = await session().saveCheckpoint(buffer);
+    if (answer.type !== "recover") {
+      throw new Error("Missing local draft recovery");
+    }
+    return answer;
+  };
+  const first = await act(async () => await snapshot(3));
+  expect(session().isDirty).toBe(true);
+  expect(await session().finalize()).toBe(false);
+  const latest = await act(async () => await snapshot(17));
+  expect(await first.recover()).toBe(false);
+  for (const discard of [false, true]) {
+    let recovery = Promise.resolve(false);
+    act(() => {
+      recovery = latest.recover();
+    });
+    expect(session().conflict?.file.size).toBe(17);
+    await act(async () => {
+      session().conflict?.resolve(discard);
+      expect(await recovery).toBe(discard);
+    });
+    expect(session().isDirty).toBe(!discard);
+    expect(server.onClose).toHaveBeenCalledTimes(discard ? 1 : 0);
+  }
+  expect(server.finalizedRequests).toEqual([]);
   expect(server.pushes).toEqual([]);
 });

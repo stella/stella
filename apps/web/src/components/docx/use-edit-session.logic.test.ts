@@ -34,11 +34,10 @@ describe("leaving after the final checkpoint", () => {
     });
   });
 
-  test("a released session stays behind its banner without an error", () => {
+  test("a lost lease keeps the final snapshot recovery action", () => {
+    const outcome = { type: "recover", recover: async () => false } as const;
     for (const edits of [untouched, edited]) {
-      expect(checkpointLeaveAction({ type: "released" }, edits)).toEqual({
-        type: "stay",
-      });
+      expect(checkpointLeaveAction(outcome, edits)).toBe(outcome);
     }
   });
 

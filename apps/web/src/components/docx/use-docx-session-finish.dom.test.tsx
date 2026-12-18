@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import { createRef, type ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { Result } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
@@ -22,6 +22,8 @@ const { resetUserErrorReportDedupeForTests } =
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
+const { useDocxBrowserEditorActions } =
+  await import("./use-docx-browser-editor-actions");
 const { useDocxSessionFinish } = await import("./use-docx-session-finish");
 const englishMessages = await loadLocaleMessages("en");
 
@@ -50,8 +52,6 @@ const renderDesktopSession = (
   const hasSessionChangesRef = { current: editSession.isDirty };
   const collaboration: UseDocxSessionFinishOptions["collaboration"] = {
     cancelCollaboration: () => {},
-    collaborationSession: null,
-    collaborationState: { status: "unavailable", room: null, message: null },
     isCollaborativeEditing: false,
     publishCollaborationVersion: async () => true,
   };
@@ -97,8 +97,9 @@ const renderUnchangedDesktopSession = (
 ) =>
   renderDesktopSession(
     {
-      cancel: async () => Result.err(releaseFailure),
-      finalize: async () => true,
+      finalize: async () => {
+        throw releaseFailure;
+      },
       isDirty: false,
       saveCheckpoint: async () => ({ type: "saved" }),
     },
@@ -144,57 +145,83 @@ test("a failed release is reported once, as the failure the server answered", as
   expect(captureError.mock.calls[0]?.[0]).toBe(releaseFailure);
 });
 
-// A co-editing room publishes its version, and pushes it to SharePoint,
-// itself; the edit session's finalize, which pushes the versions it saves,
-// must not run beside it.
-test("a co-editing publish saves through the room only, so its version is pushed once", async () => {
-  const publishCollaborationVersion = mock(async () => true);
-  const finalize = mock(async () => true);
-  const saveCheckpoint = mock(async () => ({ type: "saved" }) as const);
-  const { result } = renderHook(
-    () =>
-      useDocxSessionFinish({
-        finishAfterCheckpoints: async (finish) => await finish(),
-        collaboration: {
-          cancelCollaboration: () => {},
-          collaborationSession: null,
-          collaborationState: {
-            status: "unavailable",
-            room: null,
-            message: null,
+test.each([
+  { changed: false, allowed: true },
+  { changed: true, allowed: true },
+  { changed: true, allowed: false },
+])(
+  "leaving a collaboration room publishes local edits only and waits for success ($changed, $allowed)",
+  async ({ changed, allowed }) => {
+    const hasSessionChangesRef = { current: changed };
+    const publishCollaborationVersion = mock(async () => {
+      if (allowed) {
+        hasSessionChangesRef.current = false;
+      }
+      return allowed;
+    });
+    const finalize = mock(async () => true);
+    const saveCheckpoint = mock(async () => ({ type: "saved" }) as const);
+    const actions = new Map<string, DocxBrowserEditorActions>();
+    const hostActionsRef = createRef<DocxBrowserEditorActions>();
+    const disconnect = mock(() => {});
+    const { unmount } = renderHook(
+      () => {
+        const finish = useDocxSessionFinish({
+          finishAfterCheckpoints: async (complete) => await complete(),
+          collaboration: {
+            cancelCollaboration: disconnect,
+            isCollaborativeEditing: true,
+            publishCollaborationVersion,
           },
+          editSession: {
+            finalize,
+            isDirty: changed,
+            saveCheckpoint,
+          },
+          editorRef: { current: null },
+          entityId: "entity-1",
+          fieldId: "field-1",
+          finalizedBufferRef: { current: null },
+          hasSessionChangesRef,
+          lastEditingBufferRef: { current: null },
+          onClose: () => {},
+          optimisticPreviewRef: { current: null },
+          preservedLoadedBufferRef: { current: null },
+          previewFile: null,
+          setAutosaveStatus: () => {},
+        });
+        useDocxBrowserEditorActions({
+          actionsKey: "field-1",
+          actionsMapRef: { current: actions },
+          actionsRef: undefined,
+          hostActionsRef,
+          editSession: { state: { status: "idle" }, finalize },
+          editorRef: { current: null },
+          flushPendingChanges: async () => {},
+          ...finish,
           isCollaborativeEditing: true,
-          publishCollaborationVersion,
-        },
-        editSession: {
-          cancel: async () => Result.ok(),
-          finalize,
-          isDirty: true,
-          saveCheckpoint,
-        },
-        editorRef: { current: null },
-        entityId: "entity-1",
-        fieldId: "field-1",
-        finalizedBufferRef: { current: null },
-        hasSessionChangesRef: { current: true },
-        lastEditingBufferRef: { current: null },
-        onClose: () => {},
-        optimisticPreviewRef: { current: null },
-        preservedLoadedBufferRef: { current: null },
-        previewFile: null,
-        setAutosaveStatus: () => {},
-      }),
-    { wrapper },
-  );
+          requestEditMode: async () => ({ type: "editing" }),
+        });
+      },
+      { wrapper },
+    );
 
-  await act(async () => {
-    await result.current.handleFinalize();
-  });
+    await act(async () => {
+      expect(await actions.get("field-1")?.leave()).toBe(allowed);
+      expect(disconnect).toHaveBeenCalledTimes(allowed ? 1 : 0);
+      if (allowed) {
+        expect(await hostActionsRef.current?.leave()).toBe(true);
+      }
+    });
 
-  expect(publishCollaborationVersion).toHaveBeenCalledTimes(1);
-  expect(finalize).not.toHaveBeenCalled();
-  expect(saveCheckpoint).not.toHaveBeenCalled();
-});
+    unmount();
+    expect(hostActionsRef.current).toBeNull();
+    expect(actions.size).toBe(0);
+    expect(publishCollaborationVersion).toHaveBeenCalledTimes(changed ? 1 : 0);
+    expect(finalize).not.toHaveBeenCalled();
+    expect(saveCheckpoint).not.toHaveBeenCalled();
+  },
+);
 
 test("leaving waits for an autosave still serializing, then checkpoints the latest bytes last", async () => {
   const serializing = Promise.withResolvers<ArrayBuffer>();
@@ -209,7 +236,6 @@ test("leaving waits for an autosave still serializing, then checkpoints the late
   const { result } = renderDesktopSession(
     {
       isDirty: true,
-      cancel: async () => Result.ok(),
       saveCheckpoint: async (buffer) => {
         writes.push(buffer);
         return { type: "saved" };
@@ -226,7 +252,7 @@ test("leaving waits for an autosave still serializing, then checkpoints the late
     const autosave = result.current.flushPendingChanges();
     expect(save).toHaveBeenCalledTimes(1);
     const leaving = result.current.handleFinalize();
-    expect(await result.current.handleCancel()).toBe(false);
+    const secondLeave = result.current.handleFinalize();
     expect(save).toHaveBeenCalledTimes(1);
     serializing.resolve(original);
     await sent.promise;
@@ -239,13 +265,14 @@ test("leaving waits for an autosave still serializing, then checkpoints the late
     );
     finalizing.resolve(true);
     expect(await leaving).toBe(true);
+    expect(await secondLeave).toBe(true);
     await Promise.all([autosave, handoff]);
   });
   expect(save).toHaveBeenCalledTimes(2);
   expect(writes).toEqual([original, latest]);
 });
 
-test("cancel waits for the trailing checkpoint before releasing the session", async () => {
+test("an unchanged session waits for the trailing checkpoint before releasing the lock", async () => {
   const serializing = Promise.withResolvers<ArrayBuffer>();
   const events: string[] = [];
   const save = mock(async () => new ArrayBuffer(2)).mockImplementationOnce(
@@ -253,30 +280,29 @@ test("cancel waits for the trailing checkpoint before releasing the session", as
   );
   const { result } = renderDesktopSession(
     {
-      isDirty: true,
-      cancel: async () => {
-        events.push("release");
-        return Result.ok();
+      isDirty: false,
+      finalize: async () => {
+        events.push("finalize");
+        return true;
       },
       saveCheckpoint: async (buffer) => {
         events.push(`checkpoint-${buffer.byteLength}`);
         return { type: "saved" };
       },
-      finalize: async () => true,
     },
-    { current: { save, hasPendingChanges: () => true } },
+    { current: { save, hasPendingChanges: () => false } },
   );
 
   await act(async () => {
     const first = result.current.flushPendingChanges();
     const trailing = result.current.flushPendingChanges();
     expect(save).toHaveBeenCalledTimes(1);
-    const cancel = result.current.handleCancel();
+    const leaving = result.current.handleFinalize();
     serializing.resolve(new ArrayBuffer(1));
-    expect(await cancel).toBe(true);
+    expect(await leaving).toBe(true);
     await Promise.all([first, trailing]);
   });
-  expect(events).toEqual(["checkpoint-1", "checkpoint-2", "release"]);
+  expect(events).toEqual(["checkpoint-1", "checkpoint-2", "finalize"]);
 });
 
 test("a handoff waiting on an unsuccessful close still saves its checkpoint", async () => {
@@ -286,7 +312,6 @@ test("a handoff waiting on an unsuccessful close still saves its checkpoint", as
   const { result } = renderDesktopSession(
     {
       isDirty: true,
-      cancel: async () => Result.ok(),
       saveCheckpoint: async () => ({ type: "saved" }),
       finalize: async () => {
         started.resolve(undefined);

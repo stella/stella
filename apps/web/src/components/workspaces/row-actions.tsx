@@ -738,9 +738,6 @@ export const RowActions = ({
     await showDesktopOpenResult(openResult);
   };
 
-  // Force-release the lock and surface the same auth-aware feedback
-  // whether the caller is the synchronous fallback or the delayed
-  // takeover timer, so neither path can fail silently.
   const forceTakeoverWithFeedback = async () => {
     try {
       await doForceTakeover();
@@ -822,17 +819,17 @@ export const RowActions = ({
         return;
       }
 
-      await queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
-      });
-      return;
+      if (requested.value.released) {
+        await queryClient.invalidateQueries({
+          queryKey: entitiesKeys.all(workspaceId),
+        });
+        return;
+      }
     }
 
     const lockedByName = entity.activeEditBy?.name ?? "";
 
     await requestDesktopEditTakeover({
-      // Resolves false on an error response (e.g. no active session), which
-      // forces the release.
       requestTakeover: async () => {
         const entitiesApi = api.entities({
           workspaceId: toSafeId<"workspace">(workspaceId),
@@ -844,10 +841,15 @@ export const RowActions = ({
           entityId: toSafeId<"entity">(file.entityId),
           propertyId: toSafeId<"property">(file.propertyId),
         });
-        return !response.error;
+        const result = unwrapApiResponse(response);
+        return result.status === "released" ? "released" : result.onExpiry;
       },
+      refresh: async () =>
+        await queryClient.invalidateQueries({
+          queryKey: entitiesKeys.all(workspaceId),
+        }),
       forceTakeover: forceTakeoverWithFeedback,
-      awaitConsent: () => {
+      awaitConsent: (afterWait) => {
         // Consent request sent — show waiting toast with 30s timeout
         const toastId = stellaToast.add({
           title: t("workspaces.files.desktopEdit.takeoverWaiting"),
@@ -858,21 +860,13 @@ export const RowActions = ({
           type: "loading",
         });
 
-        // After 30 seconds, close the waiting toast and force-release.
-        // If the lock holder responds before the timeout, the SSE
-        // resource update refetches the entity list and
-        // the "Release lock" option disappears; the loading toast
-        // becomes stale but harmless (force-release on an already-
-        // released lock is a no-op on the API side).
         setTimeout(() => {
           stellaToast.close(toastId);
-          detached(
-            forceTakeoverWithFeedback(),
-            "row-actions.force-takeover-with-feedback",
-          );
+          detached(afterWait(), "row-actions.takeover-timeout");
         }, 30_000);
       },
       reportError: (error) => {
+        notifyUserError(error, t("errors.actionFailed"));
         analytics.captureError(error, {
           fingerprintKey: "RowActions.handleReleaseLock.reportError:failure",
           scope: {

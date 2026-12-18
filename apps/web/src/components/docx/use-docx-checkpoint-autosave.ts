@@ -25,6 +25,7 @@ import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { EditSession } from "./use-edit-session";
 
 const CHANGE_CHECKPOINT_DELAY = 2000;
+const MAX_CHECKPOINT_WAIT_MS = 10_000;
 
 type UseDocxCheckpointAutosaveOptions = {
   editorRef: RefObject<Pick<DocxEditorRef, "save"> | null>;
@@ -64,6 +65,8 @@ export const useDocxCheckpointAutosave = ({
   // save plus one trailing save. `ref.save()` re-snapshots the live
   // document when it runs, so the trailing save captures edits made
   // during the in-flight save (latest wins).
+  const changeRevision = useRef(0);
+  const retryWhenOnline = useRef(false);
   const runCheckpointSave = useLatestCallback(async () => {
     if (isCollaborativeEditing) {
       // The Hocuspocus provider streams Yjs updates; materializing DOCX in the
@@ -75,6 +78,8 @@ export const useDocxCheckpointAutosave = ({
     if (!ref) {
       return;
     }
+    retryWhenOnline.current = false;
+    const revision = changeRevision.current;
     setAutosaveStatus("syncing");
     const timer = startKeyActionTimer(getAnalytics(), {
       action: "document-save",
@@ -90,6 +95,12 @@ export const useDocxCheckpointAutosave = ({
     } else {
       timer.cancel();
     }
+    if (revision !== changeRevision.current) {
+      // Acknowledging an older snapshot must not clear the unload guard.
+      markDirty();
+      return;
+    }
+    retryWhenOnline.current = outcome?.type === "unreachable";
     setAutosaveStatus(
       resolveCheckpointAutosaveStatus({
         buffer: buffer ?? null,
@@ -106,7 +117,7 @@ export const useDocxCheckpointAutosave = ({
         handlerId: "useDocxCheckpointAutosave:failure",
       },
     });
-    setAutosaveStatus("pending");
+    setAutosaveStatus("failed");
   });
 
   // Keep the in-flight and trailing requests together across rerenders.
@@ -128,25 +139,32 @@ export const useDocxCheckpointAutosave = ({
     await checkpoint;
   });
 
-  const saveChangeCheckpoint = () => {
+  const saveChangeCheckpoint = useLatestCallback(() => {
     detached(
       triggerCheckpointSave(),
       "docx-browser-editor.trigger-checkpoint-save",
     );
-  };
+  });
 
   // The checkpoint waits for the typing to stop, then for the main thread to
   // be idle. `useDebouncedCallback` owns the first wait; the idle handle is
   // not a debounce and stays a ref, because the cancel path has to reach it.
-  const queueChangeCheckpointSave = useDebouncedCallback(() => {
-    cancelChangeCheckpointRef.current = scheduleIdle(
-      () => {
-        cancelChangeCheckpointRef.current = null;
-        saveChangeCheckpoint();
-      },
-      { timeout: 2000 },
-    );
-  }, CHANGE_CHECKPOINT_DELAY);
+  const queueChangeCheckpointSave = useDebouncedCallback(
+    () => {
+      if (cancelChangeCheckpointRef.current) {
+        return;
+      }
+      cancelChangeCheckpointRef.current = scheduleIdle(
+        () => {
+          cancelChangeCheckpointRef.current = null;
+          saveChangeCheckpoint();
+        },
+        { timeout: 2000 },
+      );
+    },
+    CHANGE_CHECKPOINT_DELAY,
+    { maxWait: MAX_CHECKPOINT_WAIT_MS },
+  );
 
   const clearQueuedChangeCheckpoint = useLatestCallback(() => {
     queueChangeCheckpointSave.cancel();
@@ -159,7 +177,7 @@ export const useDocxCheckpointAutosave = ({
   // before taking the final snapshot or releasing the session token.
   const finishAfterCheckpoints = async (finish: () => Promise<boolean>) => {
     if (closing.current) {
-      return false;
+      return await closing.current;
     }
     clearQueuedChangeCheckpoint();
     const pending = lastCheckpoint.current ?? Promise.resolve();
@@ -167,9 +185,7 @@ export const useDocxCheckpointAutosave = ({
       .then(async () => {
         // Commit the input lock before the editor snapshots its final bytes.
         // The session enters its saving state only after that upload finishes.
-        if (!isCollaborativeEditing) {
-          flushSync(() => setIsClosing(true));
-        }
+        flushSync(() => setIsClosing(true));
         const finished = await finish();
         if (finished) {
           clearQueuedChangeCheckpoint();
@@ -212,9 +228,38 @@ export const useDocxCheckpointAutosave = ({
         "docx-browser-editor.trigger-checkpoint-save",
       );
     };
+    const retry = () => {
+      if (retryWhenOnline.current) {
+        clearQueuedChangeCheckpoint();
+        saveChangeCheckpoint();
+      }
+    };
+    const flushOnHide = () => {
+      if (
+        document.visibilityState === "hidden" &&
+        (retryWhenOnline.current ||
+          queueChangeCheckpointSave.isPending() ||
+          cancelChangeCheckpointRef.current)
+      ) {
+        clearQueuedChangeCheckpoint();
+        saveChangeCheckpoint();
+      }
+    };
+    window.addEventListener("online", retry);
     document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [clearQueuedChangeCheckpoint, isUnlocked, triggerCheckpointSave]);
+    document.addEventListener("visibilitychange", flushOnHide);
+    return () => {
+      window.removeEventListener("online", retry);
+      document.removeEventListener("keydown", handler);
+      document.removeEventListener("visibilitychange", flushOnHide);
+    };
+  }, [
+    clearQueuedChangeCheckpoint,
+    isUnlocked,
+    queueChangeCheckpointSave,
+    saveChangeCheckpoint,
+    triggerCheckpointSave,
+  ]);
 
   useMountEffect(() => () => {
     clearQueuedChangeCheckpoint();
@@ -225,14 +270,14 @@ export const useDocxCheckpointAutosave = ({
       return;
     }
 
-    hasSessionChangesRef.current = true;
-    markDirty();
-    clearQueuedChangeCheckpoint();
+    // A remote render also fires onChange. The room tracks local edits
+    // through the canonical controller's pending batches.
     if (isCollaborativeEditing) {
-      setAutosaveStatus("pending");
       return;
     }
-
+    changeRevision.current += 1;
+    hasSessionChangesRef.current = true;
+    markDirty();
     setAutosaveStatus("pending");
     queueChangeCheckpointSave();
   };

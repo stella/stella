@@ -908,6 +908,33 @@ describe("first file version persistence", () => {
     ).toBeTrue();
   });
 
+  test("a second collaborator leaving the same document reuses its current version", async () => {
+    const entityId = await createEmptyEntity("document");
+    const initial = (await writeTestFile(entityId)).unwrap();
+    expect(initial.status).toBe("ok");
+    if (initial.status !== "ok") {
+      return;
+    }
+    const next = (
+      await writeTestFile(entityId, {
+        versionMetadata: {
+          collaborationContributorUserIds: [ids.userA1, ids.userA2],
+        },
+        writePolicy: {
+          type: "collaboration-room-publish",
+          expectedCurrentVersionId: initial.entityVersionId,
+          filePropertyId,
+        },
+      })
+    ).unwrap();
+    expect(next).toMatchObject({
+      status: "replayed",
+      entityVersionId: initial.entityVersionId,
+      versionNumber: initial.versionNumber,
+      fieldId: initial.fieldId,
+    });
+  });
+
   test("does not publish a collaboration version over a live desktop session", async () => {
     const entityId = await createEmptyEntity("document");
     const initialWrite = await writeTestFile(entityId);

@@ -68,6 +68,7 @@ import {
   chatRunLogs,
   chatThreads,
   contacts,
+  desktopEditSessions,
   documentReviewRuns,
   entities,
   entityVersions,
@@ -7064,3 +7065,18 @@ export const lockSkillsForCitationBackfill = async (
       .orderBy(asc(agentSkills.id))
       .limit(ids.length),
   });
+
+/** Lock the oldest matching session before a handoff, reopen or publication. */
+export const lockDesktopEditSession = async (
+  tx: Pick<Transaction, "select">,
+  where: SQL | undefined,
+) =>
+  (
+    await tx
+      .select()
+      .from(desktopEditSessions)
+      .where(where ?? panic("A desktop session lock must identify its target"))
+      .orderBy(desktopEditSessions.createdAt)
+      .limit(1)
+      .for("update")
+  ).at(0);

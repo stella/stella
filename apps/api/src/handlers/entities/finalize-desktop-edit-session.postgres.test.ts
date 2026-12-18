@@ -79,7 +79,10 @@ import {
 import { storedDocumentConsumerFixture } from "@/api/tests/helpers/stored-document-consumer";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
-import { finalizeDesktopEditSessionHandler } from "./finalize-desktop-edit-session";
+import {
+  finalizeDesktopEditSessionHandler,
+  finalizeExpiredDocxDraft,
+} from "./finalize-desktop-edit-session";
 import releaseDesktopEditLock from "./release-desktop-edit-lock";
 
 const clock = createTestClock();
@@ -353,7 +356,10 @@ type DesktopCloseKind =
   | "checkpoint_matches_base"
   | "finalized";
 
-const prepareDesktopClose = async (kind: DesktopCloseKind) => {
+const prepareDesktopClose = async (
+  kind: DesktopCloseKind,
+  caller: "client" | "expiry" = "client",
+) => {
   const f = storedDocumentConsumerFixture();
   const store = startFakeS3();
   try {
@@ -430,7 +436,10 @@ const prepareDesktopClose = async (kind: DesktopCloseKind) => {
       checkpointUpdatedAt:
         kind === "no_checkpoint" ? null : new Date(clock.now()),
       sessionTokenHash: hashDesktopEditSessionToken(token),
-      tokenExpiresAt: new Date(clock.now() + 60_000),
+      onExpiry: caller === "expiry" ? "finalize" : "expire",
+      tokenExpiresAt: new Date(
+        clock.now() + (caller === "expiry" ? -60_000 : 60_000),
+      ),
       createdAt: new Date(clock.now()),
     });
     let originalCurrentVersionId = document.entityVersionId;
@@ -456,14 +465,25 @@ const prepareDesktopClose = async (kind: DesktopCloseKind) => {
       store,
       originalCurrentVersionId,
       finalize: async () =>
-        await finalizeDesktopEditSessionHandler({
-          sessionId,
-          body: { sessionToken: token },
-          request: new Request("http://localhost/desktop-edit/finalize", {
-            method: "POST",
-          }),
-          server: null,
-        }),
+        caller === "expiry"
+          ? await finalizeExpiredDocxDraft(
+              {
+                sessionId,
+                tokenHash: hashDesktopEditSessionToken(token),
+                type: "expiry",
+                cutoff: new Date(clock.now()),
+                signal: new AbortController().signal,
+              },
+              rootDb,
+            )
+          : await finalizeDesktopEditSessionHandler({
+              sessionId,
+              body: { sessionToken: token },
+              request: new Request("http://localhost/desktop-edit/finalize", {
+                method: "POST",
+              }),
+              server: null,
+            }),
       release: async () =>
         await releaseDesktopEditLock.handler(
           createTestHandlerContext<
@@ -953,6 +973,54 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           } finally {
             await fixture.dispose();
           }
+        }
+      }
+    });
+  }
+
+  for (const kind of [
+    "finalized",
+    "checkpoint_matches_base",
+    "base_version_diverged",
+  ] as const) {
+    test(`expired browser checkpoint: ${kind} survives repeated recovery`, async () => {
+      const fixture = await prepareDesktopClose(kind, "expiry");
+      const enqueues = observeDesktopEnqueues(fixture);
+      try {
+        await finalizeWithObservedTails(fixture);
+        const first = await fixture.read();
+        for (const run of first.native) {
+          enqueues.own(run.id);
+        }
+        switch (kind) {
+          case "finalized":
+            expect(first.session.status).toBe("finalized");
+            expect(first.versions).toHaveLength(2);
+            expect(first.entity.currentVersionId).toBe(
+              first.session.finalizedVersionId,
+            );
+            break;
+          case "checkpoint_matches_base":
+            expect(first.session.status).toBe("cancelled");
+            expect(first.versions).toHaveLength(1);
+            break;
+          case "base_version_diverged":
+            expect(first.session.status).toBe("open");
+            expect(first.entity.currentVersionId).toBe(
+              fixture.originalCurrentVersionId,
+            );
+            expect(first.session.checkpointUpdatedAt).not.toBeNull();
+            break;
+        }
+        await fixture.finalize();
+        const repeated = await fixture.read();
+        expect(repeated.versions).toEqual(first.versions);
+        expect(repeated.audits).toEqual(first.audits);
+      } finally {
+        try {
+          await enqueues.close();
+        } finally {
+          await fixture.dispose();
         }
       }
     });

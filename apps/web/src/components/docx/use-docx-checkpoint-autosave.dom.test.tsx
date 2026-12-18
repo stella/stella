@@ -67,3 +67,58 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
     }
   }
 });
+
+test("continuous typing checkpoints before the user pauses", async () => {
+  jest.useFakeTimers();
+  const save = mock(async () => new ArrayBuffer(4));
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: { save } },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      markDirty: () => {},
+      saveCheckpoint: async () => ({ type: "saved" }),
+      setAutosaveStatus: () => {},
+      timingSurface: "full-view",
+    }),
+  );
+  for (let second = 0; second < 13; second++) {
+    act(() => result.current.handleChange());
+    await act(async () => jest.advanceTimersByTime(1000));
+  }
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+test("reconnecting retries a lost checkpoint once without waiting for another edit", async () => {
+  let online = false;
+  const setAutosaveStatus = mock(() => {});
+  const save = mock(async () => new ArrayBuffer(4));
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: { save } },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      markDirty: () => {},
+      saveCheckpoint: async () =>
+        online
+          ? { type: "saved" }
+          : { type: "unreachable", error: new TypeError("offline") },
+      setAutosaveStatus,
+      timingSurface: "full-view",
+    }),
+  );
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+  online = true;
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(save).toHaveBeenCalledTimes(2);
+});

@@ -1,0 +1,31 @@
+import { verifyDocumentSave } from "../agent/document-save.flow";
+import { test } from "../helpers/test";
+import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
+import { CORE_WORKFLOW } from "./workflows";
+
+const journeys = [
+  ["handoff", "editing across the panel and full view creates one version"],
+  ["switchFile", "opening a second file saves edits to the first"],
+  ["resume", "reopening after interruption resumes the autosaved draft"],
+  ["unchanged", "leaving an unchanged document creates no version"],
+] as const;
+
+for (const [surface, title] of journeys) {
+  test(
+    title,
+    { tag: CORE_WORKFLOW[surface] },
+    async ({ page, request }, testInfo) => {
+      const workspace = await createTestWorkspace(
+        request,
+        "document-lifecycle",
+      );
+      try {
+        await verifyDocumentSave({ page, request, workspace, surface });
+      } finally {
+        await deleteTestWorkspace(request, workspace.id, {
+          leave: { page, testInfo },
+        });
+      }
+    },
+  );
+}
