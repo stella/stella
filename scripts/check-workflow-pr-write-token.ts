@@ -4,7 +4,6 @@ import { panic, TaggedError } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 
 class WorkflowPrivilegePolicyError extends TaggedError(
@@ -1058,7 +1057,7 @@ const READ_ONLY_ACTIONS = new Set([
 const actionNameOf = (uses: string): string =>
   uses.toLowerCase().split("@")[0] ?? "";
 const isCheckoutAction = (uses: string): boolean =>
-  isRepositoryCheckoutAction(uses.toLowerCase());
+  actionNameOf(uses) === "actions/checkout";
 
 // Commands that bring another revision into the workspace. The GitHub CLI
 // subcommands match without the `gh` prefix, so a wrapper script counts too.

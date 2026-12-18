@@ -721,6 +721,20 @@ describe("install-free invocation classification", () => {
           reason: expect.stringContaining("outside sparse checkout"),
         });
       }
+      // A ref may contain "@" itself, so this one can move.
+      const movable = repository(
+        source("sparse-checkout: scripts").replace(
+          `${action}@`,
+          () => `${action}@v7@`,
+        ),
+      );
+      expect(
+        installFreeInvocations({ root: movable, workflow: CI_WORKFLOW }).at(0)
+          ?.classification,
+      ).toEqual({
+        type: "unclassified",
+        reason: ".tooling/scripts/check.ts does not exist",
+      });
       for (const options of [
         "repository: other/repository",
         `repository: \${{ inputs.repository }}`,

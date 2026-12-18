@@ -207,6 +207,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   "api-image-install-tooling": [
     "packages/scripts/src/generated-files.ts",
     "scripts/*",
+    "scripts/ci-job-classification/checkout-actions.ts",
   ],
   "bun-toolchain": ["packages/portable-path/src/index.ts"],
   "mobile-ui-theme": ["packages/portable-path/src/index.ts"],

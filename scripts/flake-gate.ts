@@ -34,6 +34,7 @@ import {
   encodePlanFileList,
   encodePostgresTestSelection,
 } from "./plan-output-codec";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 export const REPEATS = 5;
 export const MAX_CHANGED_TEST_FILES = 10;
@@ -252,7 +253,11 @@ export const selectTargets = ({
     }
     const parsed =
       cwd === repo
-        ? { type: "supported" as const, flags: [], filters: [] }
+        ? {
+            type: "supported" as const,
+            flags: ["--timeout", String(SCRIPT_TEST_TIMEOUT_MS)],
+            filters: [],
+          }
         : parseBunTestScript(manifest.scripts[script] ?? "");
     if (parsed.type === "unsupported") {
       skipped.push({

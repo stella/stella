@@ -1780,7 +1780,7 @@ const updateCheckoutSources = (
     }
   }
   if (
-    /@[a-f0-9]{40}$/u.test(uses) &&
+    /^[^@]+@[a-f0-9]{40}$/u.test(uses) &&
     (repository === undefined || repository === `\${{ github.repository }}`) &&
     typeof prefix === "string" &&
     !isComputed(prefix) &&
