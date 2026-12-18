@@ -112,6 +112,10 @@
       {
         "reason": "Shorter legislation tool summaries in the discoverable tool list",
         "tokens": 40360
+      },
+      {
+        "reason": "Add read_template to the chat tool schema so stored template wording can be inspected with fields intact.",
+        "tokens": 40581
       }
     ],
     "anthropic/extended": [
@@ -226,6 +230,10 @@
       {
         "reason": "Shorter legislation tool summaries in the discoverable tool list",
         "tokens": 40861
+      },
+      {
+        "reason": "Add read_template to the chat tool schema so stored template wording can be inspected with fields intact.",
+        "tokens": 41084
       }
     ],
     "bedrock/default": [
