@@ -1,3 +1,4 @@
+// parser-output-unchanged: A court code stated on its own reads through the same table as an ECLI's; every ECLI resolves as before.
 // parser-output-unchanged: routes unknown-code diagnostic logging through the injectable sink; court resolution output is identical.
 /**
  * Czech ECLI court codes, and the court a Czech decision is stored under.
