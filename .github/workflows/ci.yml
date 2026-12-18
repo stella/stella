@@ -1915,7 +1915,7 @@ jobs:
         env:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -2071,7 +2071,7 @@ jobs:
       # Pull helpers follow the workflow revision; Dockerfiles follow the tested source.
       - name: Checkout workflow tooling
         if: needs.ci-plan.outputs.agent_sandbox_docker_required == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -4178,7 +4178,7 @@ jobs:
 
       - &checkout_service_tooling
         name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -4762,7 +4762,7 @@ jobs:
           echo "ref=${ref}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -5106,7 +5106,7 @@ jobs:
 
       - &checkout_workflow_tooling
         name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -6165,7 +6165,7 @@ jobs:
       - *setup_bun_cached
 
       - name: Checkout workflow tooling
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling

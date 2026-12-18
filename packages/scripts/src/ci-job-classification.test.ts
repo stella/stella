@@ -296,7 +296,7 @@ test("the quick checks invoke classification after a successful install", () => 
   expect(checkout).toBeGreaterThan(install);
   expect(check).toBeGreaterThan(checkout);
   expect(policy.at(checkout)?.uses).toMatch(
-    /^actions\/checkout@[0-9a-f]{40}$/u,
+    /^stella\/\.github\/actions\/partial-clone-checkout@[0-9a-f]{40}$/u,
   );
   expect(policy.at(checkout)?.with?.["ref"]).toBe(
     githubExpression("github.workflow_sha"),
