@@ -7,11 +7,16 @@ import {
   BUILT_IN_CHAT_TOOL_POLICY_KINDS,
   CHAT_TOOL_POLICY_REQUIRES_APPROVAL,
 } from "@stll/api-contract";
-import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import {
+  type SpawnSubagentsResult,
+  SUBAGENT_EFFORTS,
+  SUBAGENT_TITLE_MAX_CHARS,
+} from "@stll/api-contract/spawn-subagents";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
+import { SUBAGENT_FAILURE_REASONS } from "@/api/handlers/chat/subagent-runner";
 import type {
   RunSubagentOptions,
   RunSubagentResult,
@@ -25,8 +30,13 @@ import {
   createSpawnSubagentsTool,
   resolveValidatedSubagentModelId,
   SPAWN_SUBAGENTS_TOOL_DEFINITION,
+  SUBAGENT_EFFORT_PROFILES,
   SUBAGENT_FAILED_MESSAGE,
+  subagentResultOf,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import type { SubagentTurnModel } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import { ASK_PARENT_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-ask-parent-tool";
+import type { SubagentDocumentScope } from "@/api/handlers/chat/tools/subagent-document-scope";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import type { SubagentProposalSink } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import { projectToolMapForSubagent } from "@/api/handlers/chat/tools/subagent-tools";
@@ -36,14 +46,16 @@ import {
   CHAT_TOOL_POLICY_KIND,
   getChatToolPolicy,
 } from "@/api/handlers/chat/tools/tool-policy";
-import { toSafeId } from "@/api/lib/branded-types";
+import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import {
   HandlerError,
   UsageLimitExceededError,
 } from "@/api/lib/errors/tagged-errors";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { createRunStoreDouble } from "@/api/tests/helpers/subagent-run-store-double";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -63,6 +75,7 @@ let runSubagentImpl: (
 ) => Promise<RunSubagentResult> = async () => ({
   outcome: "completed",
   text: "done",
+  transcript: [],
   usage: undefined,
 });
 
@@ -102,6 +115,7 @@ describe("resolveValidatedSubagentModelId", () => {
         provider: "anthropic",
         modelId: "claude-sonnet-4-6",
       },
+      task: "short-text",
     });
 
     expect(modelId).toBeUndefined();
@@ -116,6 +130,7 @@ describe("resolveValidatedSubagentModelId", () => {
         provider: "anthropic",
         modelId: "claude-haiku-4-5-20251001",
       },
+      task: "short-text",
     });
 
     expect(modelId).toBeUndefined();
@@ -130,6 +145,7 @@ describe("resolveValidatedSubagentModelId", () => {
         provider: "anthropic",
         modelId: "claude-haiku-4-5-20251001",
       },
+      task: "short-text",
     });
 
     expect(modelId).toBe("claude-sonnet-4-6");
@@ -145,6 +161,7 @@ describe("resolveValidatedSubagentModelId", () => {
         provider: "anthropic",
         modelId: "claude-haiku-4-5-20251001",
       },
+      task: "short-text",
     });
 
     expect(modelId).toBeUndefined();
@@ -159,6 +176,7 @@ describe("resolveValidatedSubagentModelId", () => {
         provider: "anthropic",
         modelId: "claude-sonnet-4-6",
       },
+      task: "short-text",
     });
 
     expect(modelId).toBe("claude-sonnet-4-6");
@@ -173,6 +191,7 @@ describe("resolveValidatedSubagentModelId", () => {
         provider: "anthropic",
         modelId: "claude-sonnet-4-6",
       },
+      task: "short-text",
     });
 
     expect(modelId).toBeUndefined();
@@ -199,7 +218,8 @@ const buildToolDefinition = (
 ) =>
   createSpawnSubagentsTool({
     organizationAIInstructions,
-    buildSubagentToolset,
+    buildSubagentToolset: ({ proposalSink }) =>
+      buildSubagentToolset(proposalSink),
     organizationId,
     modelAdmission: testModelAdmission(organizationId),
     orgAIConfig: null,
@@ -210,9 +230,12 @@ const buildToolDefinition = (
     threadId,
     delegationDepth: 0,
     thirdPartyBoundary: rawBoundary,
+    refRegistry: createChatRefRegistry(),
+    toolWorkspaceIds: [],
     dependencies: {
       assertUsageAvailable: assertUsageAvailableForTest,
       runSubagent: runSubagentForTest,
+      runs: createRunStoreDouble().store,
     },
   });
 
@@ -302,6 +325,7 @@ describe("createSpawnSubagentsTool — batch usage pre-flight", () => {
     runSubagentImpl = async () => ({
       outcome: "completed",
       text: "subtask done",
+      transcript: [],
       usage: undefined,
     });
 
@@ -349,6 +373,7 @@ describe("createSpawnSubagentsTool — batch usage pre-flight", () => {
     runSubagentImpl = async () => ({
       outcome: "completed",
       text: "should never run",
+      transcript: [],
       usage: undefined,
     });
 
@@ -387,6 +412,7 @@ describe("createSpawnSubagentsTool — batch usage pre-flight", () => {
     runSubagentImpl = async () => ({
       outcome: "completed",
       text: "ok",
+      transcript: [],
       usage: undefined,
     });
 
@@ -420,6 +446,7 @@ describe("createSpawnSubagentsTool — subagent system prompt", () => {
     runSubagentImpl = async () => ({
       outcome: "completed",
       text: "done",
+      transcript: [],
       usage: undefined,
     });
 
@@ -518,6 +545,7 @@ describe("createSpawnSubagentsTool — abort propagation", () => {
       return {
         outcome: "completed",
         text: "finished before abort",
+        transcript: [],
         usage: undefined,
       };
     };
@@ -557,6 +585,7 @@ describe("createSpawnSubagentsTool — incomplete subagent runs", () => {
       message: cutOff,
       outcome: "failed",
       reason: "length",
+      transcript: [],
       usage: undefined,
     });
 
@@ -567,7 +596,7 @@ describe("createSpawnSubagentsTool — incomplete subagent runs", () => {
     );
 
     expect(result.results).toEqual([
-      { error: cutOff, index: 0, status: "failed" },
+      { error: cutOff, index: 0, runId: expect.any(String), status: "failed" },
     ]);
   });
 
@@ -584,6 +613,7 @@ describe("createSpawnSubagentsTool — incomplete subagent runs", () => {
         message: cutOff,
         outcome: "failed",
         reason: "length",
+        transcript: [],
         usage: undefined,
       };
     };
@@ -665,7 +695,12 @@ describe("createSpawnSubagentsTool — thrown subagent failures", () => {
       const result = await runThrowing(error);
 
       expect(result.results).toEqual([
-        { error: expected, index: 0, status: "failed" },
+        {
+          error: expected,
+          index: 0,
+          runId: expect.any(String),
+          status: "failed",
+        },
       ]);
       expect(JSON.stringify(result)).not.toContain(sentinel);
     });
@@ -713,6 +748,7 @@ describe("createSpawnSubagentsTool — delegation without an approval pause", ()
       return {
         outcome: "completed",
         text: "drafted the matter",
+        transcript: [],
         usage: undefined,
       };
     };
@@ -735,5 +771,404 @@ describe("createSpawnSubagentsTool — delegation without an approval pause", ()
     }
     expect(entry.result).toContain("PROPOSED WRITES");
     expect(entry.result).toContain('1. save_matter {"name":"Acme"}');
+  });
+});
+
+const MATTER = toSafeId<"workspace">("019e7000-0000-7000-8000-000000000020");
+const LISTED_DOCUMENT = {
+  entityId: toSafeId<"entity">("019e7000-0000-7000-8000-000000000021"),
+  workspaceId: MATTER,
+};
+const OTHER_DOCUMENT = {
+  entityId: toSafeId<"entity">("019e7000-0000-7000-8000-000000000022"),
+  workspaceId: MATTER,
+};
+
+type ScopedToolOptions = {
+  runStore: ReturnType<typeof createRunStoreDouble>;
+  refRegistry?: ReturnType<typeof createChatRefRegistry>;
+  userId?: SafeId<"user">;
+  threadId?: SafeId<"chatThread">;
+  turnModel?: SubagentTurnModel;
+  onToolset?: (scope: SubagentDocumentScope) => void;
+};
+
+/** The tool with a run store, refs and a matter the member can read. */
+const buildScopedTool = ({
+  runStore,
+  refRegistry = createChatRefRegistry(),
+  userId: actingUserId = userId,
+  threadId: actingThreadId = threadId,
+  turnModel,
+  onToolset,
+}: ScopedToolOptions) => {
+  testState.setConfig("USAGE_ENFORCEMENT_ENABLED", false);
+  testState.setConfig("AI_PROVIDER", "anthropic");
+  testState.setConfig("ANTHROPIC_API_KEY", "sk-test");
+  const execute =
+    createSpawnSubagentsTool({
+      buildSubagentToolset: ({ documentScope }) => {
+        onToolset?.(documentScope);
+        return {};
+      },
+      organizationId,
+      modelAdmission: testModelAdmission(organizationId),
+      orgAIConfig: null,
+      managedAIResidency: "eu" as const,
+      safeDb: passthroughSafeDb,
+      userId: actingUserId,
+      workspaceId: MATTER,
+      threadId: actingThreadId,
+      delegationDepth: 0,
+      thirdPartyBoundary: rawBoundary,
+      refRegistry,
+      toolWorkspaceIds: [MATTER],
+      turnModel,
+      dependencies: {
+        assertUsageAvailable: assertUsageAvailableForTest,
+        runSubagent: runSubagentForTest,
+        runs: runStore.store,
+      },
+    }).spawn_subagents.execute ??
+    panic("The subagent tool is missing its executor");
+  return async (input: Parameters<typeof execute>[0]) =>
+    await execute(input, { emitCustomEvent: () => {} });
+};
+
+const answered = (
+  options: RunSubagentOptions,
+  text: string,
+): RunSubagentResult => ({
+  outcome: "completed",
+  text,
+  transcript: [
+    ...options.messages,
+    {
+      id: Bun.randomUUIDv7(),
+      role: "assistant",
+      parts: [{ type: "text", content: text }],
+    },
+  ],
+  usage: undefined,
+});
+
+const onlyResult = (output: { results: SpawnSubagentsResult[] }) =>
+  output.results.at(0) ?? panic("The call returned no result");
+
+describe("subagent effort", () => {
+  test("every effort has a profile, and more effort never means fewer steps", () => {
+    const steps = SUBAGENT_EFFORTS.map(
+      (effort) => SUBAGENT_EFFORT_PROFILES[effort].maxSteps,
+    );
+    expect(steps).toEqual(steps.toSorted((left, right) => left - right));
+    expect(SUBAGENT_EFFORT_PROFILES.standard.maxSteps).toBe(25);
+  });
+
+  test("quick and standard run on the fast role, deep on the turn's own model", async () => {
+    runSubagentCalls.length = 0;
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+    const execute = buildScopedTool({
+      runStore: createRunStoreDouble(),
+      turnModel: {
+        modelId: "anthropic::claude-opus-4-8",
+        reasoningEffort: "high",
+      },
+    });
+
+    await execute({
+      subagents: SUBAGENT_EFFORTS.map((effort) => ({
+        title: effort,
+        task: "Read the lease",
+        effort,
+      })),
+    });
+
+    expect(
+      runSubagentCalls.map(({ task, maxSteps, modelId, reasoningEffort }) => ({
+        task,
+        maxSteps,
+        modelId,
+        reasoningEffort,
+      })),
+    ).toEqual([
+      {
+        task: "short-text",
+        maxSteps: 8,
+        modelId: undefined,
+        reasoningEffort: undefined,
+      },
+      {
+        task: "short-text",
+        maxSteps: 25,
+        modelId: undefined,
+        reasoningEffort: undefined,
+      },
+      {
+        task: "chat",
+        maxSteps: 50,
+        modelId: "anthropic::claude-opus-4-8",
+        reasoningEffort: "high",
+      },
+    ]);
+  });
+});
+
+describe("subagent result status", () => {
+  test("every way a run ends maps to one result status", () => {
+    const ends: RunSubagentResult[] = [
+      { outcome: "completed", text: "done", transcript: [], usage: undefined },
+      ...SUBAGENT_FAILURE_REASONS.map((reason) => ({
+        outcome: "failed" as const,
+        reason,
+        message: reason,
+        transcript: [],
+        usage: undefined,
+      })),
+    ];
+    const statuses = ends.flatMap((run) =>
+      [null, "Which party?"].map(
+        (question) =>
+          subagentResultOf({
+            index: 0,
+            runId: "run",
+            run,
+            question,
+            proposals: [],
+            droppedDocuments: 0,
+          }).status,
+      ),
+    );
+
+    expect(statuses).toEqual([
+      "completed",
+      "needs_input",
+      // content_filter, empty, length: a failure, unless the run asked
+      "failed",
+      "needs_input",
+      "failed",
+      "needs_input",
+      "failed",
+      "needs_input",
+      // run-error: the provider failed, whatever was asked
+      "failed",
+      "failed",
+      // tool_calls: the step budget ran out, unless asking ended the run
+      "budget_exhausted",
+      "needs_input",
+    ]);
+  });
+
+  test("a subagent that asks its parent stops with the question and its run", async () => {
+    runSubagentCalls.length = 0;
+    let stoppedAfterAsking = false;
+    runSubagentImpl = async (options) => {
+      const ask =
+        options.tools[ASK_PARENT_TOOL_NAME]?.execute ??
+        panic("The subagent cannot ask its parent");
+      expect(options.stopRequested?.()).toBe(false);
+      await ask({ question: "Which party do we act for?" }, undefined);
+      stoppedAfterAsking = options.stopRequested?.() === true;
+      return {
+        outcome: "failed",
+        reason: "tool_calls",
+        message: "stopped",
+        transcript: options.messages,
+        usage: undefined,
+      };
+    };
+    const runStore = createRunStoreDouble();
+
+    const result = onlyResult(
+      await buildScopedTool({ runStore })({
+        subagents: [{ title: "Parties", task: "Review the parties" }],
+      }),
+    );
+
+    expect(stoppedAfterAsking).toBe(true);
+    expect(result).toEqual({
+      index: 0,
+      status: "needs_input",
+      runId: expect.any(String),
+      question: "Which party do we act for?",
+    });
+    expect(
+      result.status === "needs_input"
+        ? runStore.rows.get(toSafeId<"chatSubagentRun">(result.runId))?.status
+        : undefined,
+    ).toBe("needs_input");
+  });
+
+  test("a run that spends its step budget reads as exhausted, not failed", async () => {
+    runSubagentImpl = async (options) => ({
+      outcome: "failed",
+      reason: "tool_calls",
+      message: "The subagent used every step on tool calls without answering.",
+      transcript: options.messages,
+      usage: undefined,
+    });
+
+    const result = onlyResult(
+      await buildScopedTool({ runStore: createRunStoreDouble() })({
+        subagents: [{ title: "Inventory", task: "List everything" }],
+      }),
+    );
+
+    expect(result.status).toBe("budget_exhausted");
+  });
+});
+
+describe("continuing a subagent run", () => {
+  test("a continuation replays the stored transcript before the new instruction", async () => {
+    runSubagentCalls.length = 0;
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(
+        answered(options, `answer ${String(runSubagentCalls.length)}`),
+      );
+    const runStore = createRunStoreDouble();
+    const execute = buildScopedTool({ runStore });
+
+    const first = onlyResult(
+      await execute({
+        subagents: [{ title: "Lease", task: "Read the lease" }],
+      }),
+    );
+    const runId = first.runId ?? panic("A started run has an id");
+    const stored = runStore.rows.get(toSafeId<"chatSubagentRun">(runId));
+    const second = onlyResult(
+      await execute({
+        subagents: [
+          {
+            action: "continue",
+            runId,
+            title: "Lease",
+            instruction: "Now check the break clause.",
+          },
+        ],
+      }),
+    );
+
+    expect(second).toMatchObject({ status: "completed", runId });
+    const continued = runSubagentCalls.at(1)?.messages ?? [];
+    expect(continued.slice(0, -1)).toEqual(stored?.transcript ?? []);
+    expect(continued.at(-1)?.parts).toEqual([
+      { type: "text", content: "Now check the break clause." },
+    ]);
+    // The run keeps the effort it started with.
+    expect(runSubagentCalls.at(1)?.maxSteps).toBe(25);
+  });
+
+  test("another member or another chat cannot continue a run", async () => {
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+    const runStore = createRunStoreDouble();
+    const first = onlyResult(
+      await buildScopedTool({ runStore })({
+        subagents: [{ title: "Lease", task: "Read the lease" }],
+      }),
+    );
+    const runId = first.runId ?? panic("A started run has an id");
+    const before = runStore.rows.get(toSafeId<"chatSubagentRun">(runId));
+
+    for (const actor of [
+      { userId: toSafeId<"user">("019e7000-0000-7000-8000-000000000031") },
+      {
+        threadId: toSafeId<"chatThread">(
+          "019e7000-0000-7000-8000-000000000032",
+        ),
+      },
+    ]) {
+      runSubagentCalls.length = 0;
+      const refused = onlyResult(
+        await buildScopedTool({ runStore, ...actor })({
+          subagents: [
+            {
+              action: "continue",
+              runId,
+              title: "Lease",
+              instruction: "Go on.",
+            },
+          ],
+        }),
+      );
+      expect(refused.status).toBe("failed");
+      expect(refused.runId).toBeUndefined();
+      expect(runSubagentCalls).toHaveLength(0);
+    }
+    expect(runStore.rows.get(toSafeId<"chatSubagentRun">(runId))).toEqual(
+      before,
+    );
+  });
+
+  test("a document the member can no longer open leaves the scope and is reported", async () => {
+    const openDocuments = { current: [LISTED_DOCUMENT, OTHER_DOCUMENT] };
+    const runStore = createRunStoreDouble({
+      readable: () => openDocuments.current,
+    });
+    const refRegistry = createChatRefRegistry();
+    const scopes: SubagentDocumentScope[] = [];
+    const execute = buildScopedTool({
+      runStore,
+      refRegistry,
+      onToolset: (scope) => {
+        scopes.push(scope);
+      },
+    });
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+
+    const first = onlyResult(
+      await execute({
+        subagents: [
+          {
+            title: "Lease",
+            task: "Compare the two leases",
+            documentRefs: [
+              refRegistry.toEntityRef(LISTED_DOCUMENT),
+              refRegistry.toEntityRef(OTHER_DOCUMENT),
+            ],
+          },
+        ],
+      }),
+    );
+    const runId = first.runId ?? panic("A started run has an id");
+    openDocuments.current = [LISTED_DOCUMENT];
+    const second = onlyResult(
+      await execute({
+        subagents: [
+          { action: "continue", runId, title: "Lease", instruction: "Go on." },
+        ],
+      }),
+    );
+
+    expect(scopes).toEqual([
+      { type: "listed", documents: [LISTED_DOCUMENT, OTHER_DOCUMENT] },
+      { type: "listed", documents: [LISTED_DOCUMENT] },
+    ]);
+    expect(second.status === "completed" ? second.result : "").toContain(
+      "1 of this subagent's documents can no longer be opened",
+    );
+    expect(
+      runStore.rows.get(toSafeId<"chatSubagentRun">(runId))?.documentScope,
+    ).toEqual({ type: "listed", documentIds: [LISTED_DOCUMENT.entityId] });
+  });
+
+  test("a start whose documents the member cannot open runs nothing", async () => {
+    runSubagentCalls.length = 0;
+    const refRegistry = createChatRefRegistry();
+    const result = onlyResult(
+      await buildScopedTool({ runStore: createRunStoreDouble(), refRegistry })({
+        subagents: [
+          {
+            title: "Lease",
+            task: "Read it",
+            documentRefs: [refRegistry.toEntityRef(OTHER_DOCUMENT)],
+          },
+        ],
+      }),
+    );
+
+    expect(result.status).toBe("failed");
+    expect(runSubagentCalls).toHaveLength(0);
   });
 });

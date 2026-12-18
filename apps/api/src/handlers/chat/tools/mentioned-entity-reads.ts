@@ -16,7 +16,7 @@ import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
 import type { McpRequestResources } from "@/api/mcp/context";
 
 /** The parameter a single-item read names its item by. */
-const ENTITY_ID_PARAM = "document_id";
+export const ENTITY_ID_PARAM = "document_id";
 
 /**
  * Whether `toolName` reads one matter item named by `document_id`, as its chat

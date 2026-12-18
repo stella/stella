@@ -1,22 +1,53 @@
 import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
+import type { ModelTask, ReasoningEffort } from "@stll/ai-catalog";
 import {
   type SpawnSubagentsInput,
   spawnSubagentsInputSchema,
   spawnSubagentsOutputSchema,
+  type SpawnSubagentsResult,
+  startEffortOf,
+  SUBAGENT_ACTION,
+  SUBAGENT_EFFORT,
+  SUBAGENT_RESULT_STATUS,
+  type SubagentEffort,
 } from "@stll/api-contract/spawn-subagents";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { env } from "@/api/env";
 import { createChatTextPart } from "@/api/handlers/chat/chat-message-parts";
 import { runSubagent } from "@/api/handlers/chat/subagent-runner";
-import type { RunSubagentOptions } from "@/api/handlers/chat/subagent-runner";
+import type {
+  RunSubagentOptions,
+  RunSubagentResult,
+} from "@/api/handlers/chat/subagent-runner";
+import {
+  CHAT_SUBAGENT_RUN_STATUS,
+  claimSubagentRun,
+  readableSubagentDocuments,
+  rebindSubagentTranscript,
+  settleSubagentRun,
+  startSubagentRun,
+  storedDocumentScopeOf,
+} from "@/api/handlers/chat/subagent-runs";
+import type {
+  ClaimedSubagentRun,
+  SettledSubagentRunStatus,
+  StoredSubagentDocumentScope,
+  SubagentRunOwner,
+} from "@/api/handlers/chat/subagent-runs";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import {
   CHAT_CODE_MODE_SYSTEM_PROMPT,
   CODE_MODE_EXECUTE_TOOL_NAME,
 } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import { createSubagentParentQuestion } from "@/api/handlers/chat/tools/subagent-ask-parent-tool";
+import {
+  SUBAGENT_ALL_DOCUMENTS,
+  subagentDocumentRefs,
+  type SubagentDocumentScope,
+} from "@/api/handlers/chat/tools/subagent-document-scope";
 import {
   createSubagentProposalBuffer,
   SPAWN_SUBAGENTS_TOOL_NAME,
@@ -30,13 +61,17 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { buildOrganizationAIInstructionsPrompt } from "@/api/lib/chat/organization-ai-instructions";
+import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { authorizeOperation } from "@/api/lib/proofs/checked-transaction";
 import type { CheckedOperationContext } from "@/api/lib/proofs/checked-transaction";
 import {
   type ModelDispatchAdmission,
   requireChatToolModelAdmission,
 } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { brandRequestedChatSubagentRunId } from "@/api/lib/safe-id-boundaries";
 import {
   getTanStackTextModelInfoForTask,
   isAllowedBYOKModelForTask,
@@ -72,8 +107,46 @@ const subagentThrownErrorMessage = (error: unknown): string =>
     ? error.message
     : SUBAGENT_FAILED_MESSAGE;
 
-/** Step budget for each subagent's own nested agentic loop. */
-const SUBAGENT_MAX_STEPS = 25;
+/** Which model an effort runs on: the fast role, or the parent turn's own. */
+const SUBAGENT_MODEL_SOURCE = {
+  fast: "fast",
+  turn: "turn",
+} as const;
+
+type SubagentEffortProfile = {
+  model: (typeof SUBAGENT_MODEL_SOURCE)[keyof typeof SUBAGENT_MODEL_SOURCE];
+  /** Model steps (provider calls) the run's own tool loop may take. */
+  maxSteps: number;
+};
+
+/**
+ * Every effort's model and step budget. A step is one provider call, so a
+ * budget bounds both the run's cost and its tool calls.
+ *
+ * - `quick` (8): a lookup or one document's read takes a search or listing,
+ *   one or two reads and the answer; past that the parent should ask for
+ *   `standard`.
+ * - `standard` (25): the budget every subagent ran with before efforts
+ *   existed, enough for a multi-source research pass on the fast model.
+ * - `deep` (50): twice `standard` on the parent's own model, for comparing
+ *   several long documents, where each document takes more than one read.
+ *
+ * Every run stays inside its parent turn's deadline and usage pre-flight.
+ */
+export const SUBAGENT_EFFORT_PROFILES = {
+  [SUBAGENT_EFFORT.quick]: { model: SUBAGENT_MODEL_SOURCE.fast, maxSteps: 8 },
+  [SUBAGENT_EFFORT.standard]: {
+    model: SUBAGENT_MODEL_SOURCE.fast,
+    maxSteps: 25,
+  },
+  [SUBAGENT_EFFORT.deep]: { model: SUBAGENT_MODEL_SOURCE.turn, maxSteps: 50 },
+} as const satisfies Record<SubagentEffort, SubagentEffortProfile>;
+
+/** The model task each model source resolves through. */
+const SUBAGENT_MODEL_TASK = {
+  [SUBAGENT_MODEL_SOURCE.fast]: "short-text",
+  [SUBAGENT_MODEL_SOURCE.turn]: "chat",
+} as const satisfies Record<SubagentEffortProfile["model"], ModelTask>;
 
 /**
  * Wall-clock cap applied only when the tool context provides no `abortSignal`
@@ -83,7 +156,18 @@ const SUBAGENT_MAX_STEPS = 25;
  */
 const SUBAGENT_FALLBACK_TIMEOUT_MS = 300_000;
 
-type SubagentSpec = SpawnSubagentsInput["subagents"][number];
+type SubagentEntry = SpawnSubagentsInput["subagents"][number];
+type ContinueSubagentEntry = Extract<SubagentEntry, { action: "continue" }>;
+type StartSubagentEntry = Exclude<SubagentEntry, ContinueSubagentEntry>;
+
+/**
+ * The model the parent turn runs on, as `resolveChatTurnModel` selected it;
+ * a `deep` subagent resolves the chat role with the same selection.
+ */
+export type SubagentTurnModel = {
+  modelId: string | undefined;
+  reasoningEffort: ReasoningEffort | undefined;
+};
 
 type BuildSubagentSystemPromptOptions = {
   organizationAIInstructions: string;
@@ -115,7 +199,8 @@ const buildSubagentSystemPrompt = ({
 }: BuildSubagentSystemPromptOptions): SubagentSystemPrompt => {
   const base =
     "You are a subagent completing one delegated subtask inside stella, a legal workspace. " +
-    "You have read tools plus write tools, but no direct user interaction — never ask the user a question; make reasonable assumptions and proceed. " +
+    "You have read tools plus write tools, but no contact with the user. " +
+    "When you cannot finish without a decision or fact only the assistant that delegated to you has, call ask_parent with one concise question; otherwise make reasonable assumptions and proceed. " +
     "Any write/mutation you call is queued for user approval and applied only after you finish, not immediately; treat it as proposed, do not retry it, and do not assume it took effect. " +
     "Return a concise final result summarizing what you did and the output the caller needs.";
   return {
@@ -157,19 +242,47 @@ const appendProposedWrites = (
   return text ? `${text}\n\n${block}` : block;
 };
 
+/** The note a result carries when a continuation lost documents. */
+const appendDroppedDocuments = (text: string, dropped: number): string =>
+  dropped === 0
+    ? text
+    : `${text}\n\n${String(dropped)} of this subagent's documents can no longer be opened by the user and were removed from its scope.`;
+
+const documentScopeNote = (
+  scope: SubagentDocumentScope,
+  refRegistry: Pick<ChatRefRegistry, "toEntityRef">,
+): string | null => {
+  switch (scope.type) {
+    case "all":
+      return null;
+    case "listed":
+      return scope.documents.length === 0
+        ? "You may read no matter documents now, only public law."
+        : `You may read only these matter documents, plus public law: ${subagentDocumentRefs(scope.documents, refRegistry).join(", ")}.`;
+    default:
+      scope satisfies never;
+      return panic(`Unhandled document scope: ${String(scope)}`);
+  }
+};
+
 type BuildSubagentUserMessageProps = {
-  task: string;
-  context?: string | undefined;
+  sections: readonly (string | null | undefined)[];
 };
 
 const buildSubagentUserMessage = ({
-  task,
-  context,
+  sections,
 }: BuildSubagentUserMessageProps): ChatMessage => ({
   id: Bun.randomUUIDv7(),
   role: "user",
   parts: [
-    createChatTextPart(context ? `${task}\n\nContext:\n${context}` : task),
+    createChatTextPart(
+      sections
+        .filter(
+          (section): section is string =>
+            section !== null && section !== undefined && section.length > 0,
+        )
+        .join("\n\n"),
+    ),
   ],
 });
 
@@ -178,23 +291,25 @@ type SubagentModelInfo = ReturnType<typeof getTanStackTextModelInfoForTask>;
 type ResolveValidatedSubagentModelIdArgs = {
   subModel: string | undefined;
   modelInfo: SubagentModelInfo;
+  task: ModelTask;
 };
 
 /**
  * Validate a model-generated `sub.model` override against what the org is
- * actually entitled to, given the fast role's resolved model info. Returns the
- * override only when it is safe to use, else `undefined` (a silent fall back to
- * the fast default). `getTanStackTextModelById` does not allowlist model ids,
- * so without this a prompted override could run an arbitrary, possibly
- * expensive model — under the organization's own key on a platform-key deploy.
- * Provider-qualified overrides (`provider::modelId`) are rejected outright (they
- * can switch which stored key is used); with a real BYOK key the override must
- * be in the curated catalog for the role; on a platform key it must match the
- * configured fast model exactly.
+ * actually entitled to, given the effort's role and its resolved model info.
+ * Returns the override only when it is safe to use, else `undefined` (a
+ * silent fall back to the role's default). `getTanStackTextModelById` does
+ * not allowlist model ids, so without this a prompted override could run an
+ * arbitrary, possibly expensive model — under the organization's own key on
+ * a platform-key deploy. Provider-qualified overrides (`provider::modelId`)
+ * are rejected outright (they can switch which stored key is used); with a
+ * real BYOK key the override must be in the curated catalog for the role; on
+ * a platform key it must match the role's configured model exactly.
  */
 export const resolveValidatedSubagentModelId = ({
   subModel,
   modelInfo,
+  task,
 }: ResolveValidatedSubagentModelIdArgs): string | undefined => {
   if (!subModel) {
     return undefined;
@@ -206,7 +321,7 @@ export const resolveValidatedSubagentModelId = ({
     return isAllowedBYOKModelForTask({
       provider: modelInfo.provider,
       modelId: subModel,
-      task: "short-text",
+      task,
     })
       ? subModel
       : undefined;
@@ -214,14 +329,19 @@ export const resolveValidatedSubagentModelId = ({
   return subModel === modelInfo.modelId ? subModel : undefined;
 };
 
+type SubagentRoleModels = Record<
+  SubagentEffortProfile["model"],
+  SubagentModelInfo
+>;
+
 type SubagentBatchPreflightResult =
   { ok: true } | { ok: false; message: string };
 
 type PreflightSubagentBatchUsageArgs = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
-  fastModelInfo: SubagentModelInfo;
-  subtaskCount: number;
+  /** The role model each subtask of the batch runs on. */
+  subtaskModels: readonly SubagentModelInfo[];
   assertUsageAvailable: typeof assertUsageAvailable;
 };
 
@@ -239,33 +359,34 @@ type PreflightSubagentBatchUsageArgs = {
  * Mirrors `resolveMeteringContext` in `api-handlers.ts`: same BYOK
  * detection (`keySource === "byok"` zeroes the unit cost — the org's own
  * key pays, not the platform), same `resolveEffectiveServiceTierForProvider`
- * call, same `computeUsageUnitCost` inputs. The one difference is the `*
- * subtaskCount` multiplier, since this single tool call fans out into that
- * many separate metered subagent runs.
+ * call, same `computeUsageUnitCost` inputs, summed over the subtasks since
+ * this single tool call fans out into that many separate metered runs, each
+ * rated by the model its effort runs on.
  */
 const preflightSubagentBatchUsage = async ({
   safeDb,
   organizationId,
-  fastModelInfo,
-  subtaskCount,
+  subtaskModels,
   assertUsageAvailable: assertUsageAvailableForBatch,
 }: PreflightSubagentBatchUsageArgs): Promise<SubagentBatchPreflightResult> => {
   if (!env.USAGE_ENFORCEMENT_ENABLED) {
     return { ok: true };
   }
 
-  const serviceTier = resolveEffectiveServiceTierForProvider({
-    provider: fastModelInfo.provider,
-    region: fastModelInfo.region,
-    serviceTier: "standard",
-  });
-  const isByok = fastModelInfo.keySource === "byok";
-  const unitCost = computeUsageUnitCost({
-    actionType: "subagent",
-    serviceTier,
-    isByok,
-  });
-  const required = unitCost * subtaskCount;
+  const required = subtaskModels.reduce(
+    (sum, modelInfo) =>
+      sum +
+      computeUsageUnitCost({
+        actionType: "subagent",
+        serviceTier: resolveEffectiveServiceTierForProvider({
+          provider: modelInfo.provider,
+          region: modelInfo.region,
+          serviceTier: "standard",
+        }),
+        isByok: modelInfo.keySource === "byok",
+      }),
+    0,
+  );
   if (required <= 0) {
     return { ok: true };
   }
@@ -293,6 +414,11 @@ const preflightSubagentBatchUsage = async ({
   return { ok: false, message: check.error.message };
 };
 
+type BuildSubagentToolsetArgs = {
+  proposalSink: SubagentProposalSink;
+  documentScope: SubagentDocumentScope;
+};
+
 type CreateSpawnSubagentsToolProps = {
   organizationAIInstructions?: string | undefined;
   /**
@@ -300,8 +426,9 @@ type CreateSpawnSubagentsToolProps = {
    * Approval-requiring tools in the projection are non-executing proposal
    * wrappers that record into the supplied sink instead of running the write;
    * the caller drains the buffer after the run to surface proposed writes.
+   * A `listed` document scope narrows its reads to those documents.
    */
-  buildSubagentToolset: (proposalSink: SubagentProposalSink) => ChatToolMap;
+  buildSubagentToolset: (args: BuildSubagentToolsetArgs) => ChatToolMap;
   /** The parent turn's admission: subagents are steps of the turn. */
   modelAdmission: ModelDispatchAdmission | undefined;
   organizationId: SafeId<"organization">;
@@ -311,22 +438,43 @@ type CreateSpawnSubagentsToolProps = {
   userId: SafeId<"user">;
   /** The request's scope workspace, for subagent metering — may be null (global chat). */
   workspaceId: SafeId<"workspace"> | null;
-  /** Metering sessionId. */
+  /** The chat whose runs this tool starts and continues; also the metering sessionId. */
   threadId: SafeId<"chatThread">;
   /** Current delegation depth (0 at top level); subagents run at depth + 1. */
   delegationDepth: number;
   thirdPartyBoundary: ChatThirdPartyBoundary;
+  /** The turn's refs: resolves `documentRefs` and rebinds stored transcripts. */
+  refRegistry: ChatRefRegistry;
+  /** The turn's authorized read set; a listed document must lie inside it. */
+  toolWorkspaceIds: readonly SafeId<"workspace">[];
+  /** Absent: the chat role's default, as a turn without a selection runs. */
+  turnModel?: SubagentTurnModel | undefined;
   dependencies?: SpawnSubagentsDependencies | undefined;
+};
+
+/** Where runs are kept: the database, or a test's own record. */
+export type SubagentRunStore = {
+  start: typeof startSubagentRun;
+  claim: typeof claimSubagentRun;
+  settle: typeof settleSubagentRun;
+  readableDocuments: typeof readableSubagentDocuments;
 };
 
 type SpawnSubagentsDependencies = {
   assertUsageAvailable: typeof assertUsageAvailable;
   runSubagent: typeof runSubagent;
+  runs: SubagentRunStore;
 };
 
 const defaultSpawnSubagentsDependencies = {
   assertUsageAvailable,
   runSubagent,
+  runs: {
+    start: startSubagentRun,
+    claim: claimSubagentRun,
+    settle: settleSubagentRun,
+    readableDocuments: readableSubagentDocuments,
+  },
 } satisfies SpawnSubagentsDependencies;
 
 /**
@@ -341,10 +489,14 @@ export const SPAWN_SUBAGENTS_TOOL_DEFINITION = toolDefinition({
     "Delegate independent subtasks to parallel subagents. Use this when a " +
     "task splits into pieces that do not depend on each other's results — " +
     "each subagent runs its own read/write tool loop concurrently and " +
-    "reports back a short result or an error. Prefer this over doing " +
-    "independent work serially yourself; it is cheaper and faster. Do not " +
-    "use it for a single sequential task, or when later steps depend on " +
-    "an earlier subagent's output.",
+    "reports back. Prefer this over doing independent work serially " +
+    "yourself. Pick each subagent's effort (quick, standard, deep) and, to " +
+    "keep it to certain matter documents, their refs. Every result has a " +
+    "status: completed, needs_input (the subagent asks you a question), " +
+    "budget_exhausted or failed, and a runId: answer a question or ask a " +
+    "follow-up by continuing that run (action continue, runId, " +
+    "instruction); it keeps its transcript. Do not use it for a single " +
+    "sequential task.",
   inputSchema: toTanStackToolSchema(spawnSubagentsInputSchema),
   outputSchema: toTanStackToolSchema(spawnSubagentsOutputSchema),
 });
@@ -355,8 +507,399 @@ type SubagentExecutionInput = {
   props: CreateSpawnSubagentsToolProps;
   dependencies: SpawnSubagentsDependencies;
   subagents: SpawnSubagentsInput["subagents"];
-  fastModelInfo: SubagentModelInfo;
+  roleModels: SubagentRoleModels;
   abortSignal: AbortSignal | undefined;
+};
+
+/** A run this turn holds, with what it reads and starts from. */
+type PreparedSubagentRun = {
+  run: ClaimedSubagentRun;
+  documentScope: SubagentDocumentScope;
+  /** Listed documents a continuation found its member can no longer open. */
+  droppedDocuments: number;
+  messages: ChatMessage[];
+};
+
+type PreparedSubagent =
+  | { type: "ready"; prepared: PreparedSubagentRun }
+  | { type: "refused"; message: string };
+
+type CurrentDocumentScope = {
+  scope: SubagentDocumentScope;
+  /** Listed documents the member can no longer open. */
+  dropped: number;
+};
+
+/** A listed scope as the member can read it now, and how many it lost. */
+const currentDocumentScope = async ({
+  props,
+  runs,
+  stored,
+}: {
+  props: CreateSpawnSubagentsToolProps;
+  runs: SubagentRunStore;
+  stored: StoredSubagentDocumentScope;
+}): Promise<Result<CurrentDocumentScope, SafeDbError>> => {
+  switch (stored.type) {
+    case "all":
+      return Result.ok({ scope: SUBAGENT_ALL_DOCUMENTS, dropped: 0 });
+    case "listed":
+      return (
+        await runs.readableDocuments({
+          safeDb: props.safeDb,
+          documentIds: stored.documentIds,
+          workspaceIds: props.toolWorkspaceIds,
+        })
+      ).map((documents) => ({
+        scope: { type: "listed", documents } as const,
+        dropped: stored.documentIds.length - documents.length,
+      }));
+    default:
+      stored satisfies never;
+      return panic(`Unhandled stored document scope: ${String(stored)}`);
+  }
+};
+
+const ownerOf = (props: CreateSpawnSubagentsToolProps): SubagentRunOwner => ({
+  organizationId: props.organizationId,
+  threadId: props.threadId,
+  userId: props.userId,
+});
+
+const prepareStart = async ({
+  props,
+  runs,
+  entry,
+  modelId,
+}: {
+  props: CreateSpawnSubagentsToolProps;
+  runs: SubagentRunStore;
+  entry: StartSubagentEntry;
+  modelId: string | undefined;
+}): Promise<PreparedSubagent> => {
+  const listed = await (async (): Promise<
+    Result<CurrentDocumentScope, string>
+  > => {
+    if (entry.documentRefs === undefined) {
+      return Result.ok({ scope: SUBAGENT_ALL_DOCUMENTS, dropped: 0 });
+    }
+    const targets = props.refRegistry.resolveEntityRefTargets(
+      entry.documentRefs,
+    );
+    if (Result.isError(targets)) {
+      return Result.err(targets.error.message);
+    }
+    return (
+      await currentDocumentScope({
+        props,
+        runs,
+        stored: {
+          type: "listed",
+          documentIds: targets.value.map(({ entityId }) => entityId),
+        },
+      })
+    ).mapError(() => "The documents could not be checked; try again.");
+  })();
+  if (Result.isError(listed)) {
+    return { type: "refused", message: listed.error };
+  }
+  const { scope, dropped } = listed.value;
+  if (scope.type === "listed" && scope.documents.length === 0) {
+    return {
+      type: "refused",
+      message:
+        "None of the listed documents can be opened in this chat; pass refs from read tools.",
+    };
+  }
+  const started = await runs.start({
+    safeDb: props.safeDb,
+    owner: ownerOf(props),
+    workspaceId: props.workspaceId,
+    effort: startEffortOf(entry),
+    modelId: modelId ?? null,
+    documentScope: scope,
+  });
+  if (Result.isError(started)) {
+    return {
+      type: "refused",
+      message: "The subagent run could not be recorded; try again.",
+    };
+  }
+  return {
+    type: "ready",
+    prepared: {
+      run: started.value,
+      documentScope: scope,
+      droppedDocuments: dropped,
+      messages: [
+        buildSubagentUserMessage({
+          sections: [
+            entry.task,
+            entry.context === undefined
+              ? undefined
+              : `Context:\n${entry.context}`,
+            documentScopeNote(scope, props.refRegistry),
+          ],
+        }),
+      ],
+    },
+  };
+};
+
+const prepareContinuation = async ({
+  props,
+  runs,
+  entry,
+}: {
+  props: CreateSpawnSubagentsToolProps;
+  runs: SubagentRunStore;
+  entry: ContinueSubagentEntry;
+}): Promise<PreparedSubagent> => {
+  const claimed = await runs.claim({
+    safeDb: props.safeDb,
+    owner: ownerOf(props),
+    runId: brandRequestedChatSubagentRunId(entry.runId),
+  });
+  if (Result.isError(claimed)) {
+    return {
+      type: "refused",
+      message: "The subagent run could not be loaded; try again.",
+    };
+  }
+  const claim = claimed.value;
+  switch (claim.type) {
+    case "not_found":
+      return {
+        type: "refused",
+        message: `No subagent run ${entry.runId} can be continued in this chat; start a new subagent instead.`,
+      };
+    case "busy":
+      return {
+        type: "refused",
+        message: `Subagent run ${entry.runId} is still running; continue it after its result arrives.`,
+      };
+    case "claimed":
+      break;
+    default:
+      claim satisfies never;
+      return panic(`Unhandled claim: ${String(claim)}`);
+  }
+  const { run } = claim;
+  // Access is decided now, for this turn: a document revoked since the run
+  // started leaves its scope and is never read again.
+  const current = await currentDocumentScope({
+    props,
+    runs,
+    stored: run.documentScope,
+  });
+  if (Result.isError(current)) {
+    await settleUnran({
+      props,
+      runs,
+      run,
+      status: CHAT_SUBAGENT_RUN_STATUS.failed,
+    });
+    return {
+      type: "refused",
+      message: "The subagent's documents could not be checked; try again.",
+    };
+  }
+  const { scope, dropped } = current.value;
+  return {
+    type: "ready",
+    prepared: {
+      run,
+      documentScope: scope,
+      droppedDocuments: dropped,
+      messages: [
+        ...rebindSubagentTranscript({
+          transcript: run.transcript,
+          refBindings: run.refBindings,
+          refRegistry: props.refRegistry,
+        }),
+        buildSubagentUserMessage({
+          sections: [
+            entry.instruction,
+            dropped === 0 ? null : documentScopeNote(scope, props.refRegistry),
+          ],
+        }),
+      ],
+    },
+  };
+};
+
+/**
+ * Release a held run without a new step: its scope and transcript stay as
+ * stored, so a later continuation picks up where it was.
+ */
+const settleUnran = async ({
+  props,
+  runs,
+  run,
+  status,
+}: {
+  props: CreateSpawnSubagentsToolProps;
+  runs: SubagentRunStore;
+  run: ClaimedSubagentRun;
+  status: SettledSubagentRunStatus;
+}) => {
+  await settleAndReport({
+    props,
+    runs,
+    run,
+    status,
+    documentScope: run.documentScope,
+    transcript: rebindSubagentTranscript({
+      transcript: run.transcript,
+      refBindings: run.refBindings,
+      refRegistry: props.refRegistry,
+    }),
+  });
+};
+
+const SUBAGENT_RUN_SETTLE_FAILURE = failureSink({
+  event: "chat.subagent_run_settle_failed",
+  expected: [],
+});
+
+const settleAndReport = async ({
+  props,
+  runs,
+  run,
+  status,
+  documentScope,
+  transcript,
+}: {
+  props: CreateSpawnSubagentsToolProps;
+  runs: SubagentRunStore;
+  run: ClaimedSubagentRun;
+  status: SettledSubagentRunStatus;
+  documentScope: StoredSubagentDocumentScope;
+  transcript: readonly ChatMessage[];
+}) => {
+  const settled = await runs.settle({
+    safeDb: props.safeDb,
+    owner: ownerOf(props),
+    run,
+    status,
+    documentScope,
+    transcript,
+    refRegistry: props.refRegistry,
+  });
+  // The result still reaches the parent: a run left `running` is claimable
+  // again once its lease lapses, so nothing is stuck for good.
+  if (Result.isError(settled)) {
+    observeFailure(settled.error, {
+      sink: SUBAGENT_RUN_SETTLE_FAILURE,
+      ctx: { runId: run.id },
+    });
+  }
+};
+
+type SubagentResultOfArgs = {
+  index: number;
+  runId: string;
+  run: RunSubagentResult;
+  /** The question the run asked its parent, if it asked one. */
+  question: string | null;
+  proposals: readonly SubagentWriteProposal[];
+  droppedDocuments: number;
+};
+
+const SUBAGENT_BUDGET_EXHAUSTED_MESSAGE =
+  "The subagent used its whole step budget without answering; continue it to give it another budget, or start it with a higher effort.";
+
+/**
+ * How a finished run reads to its parent. A question wins over how the last
+ * step ended: asking ends the run after a tool step, which otherwise reads
+ * as a spent budget. A provider failure still reads as a failure.
+ */
+export const subagentResultOf = ({
+  index,
+  runId,
+  run,
+  question,
+  proposals,
+  droppedDocuments,
+}: SubagentResultOfArgs): SpawnSubagentsResult => {
+  const withNotes = (text: string) =>
+    appendDroppedDocuments(
+      appendProposedWrites(text, proposals),
+      droppedDocuments,
+    );
+  const asked = (text: string) => ({
+    index,
+    status: SUBAGENT_RESULT_STATUS.needsInput,
+    runId,
+    question: withNotes(text),
+  });
+  const failed = (message: string) => ({
+    index,
+    status: SUBAGENT_RESULT_STATUS.failed,
+    runId,
+    error: withNotes(message),
+  });
+  switch (run.outcome) {
+    case "completed":
+      return question === null
+        ? {
+            index,
+            status: SUBAGENT_RESULT_STATUS.completed,
+            runId,
+            result: withNotes(run.text),
+          }
+        : asked(question);
+    case "failed":
+      switch (run.reason) {
+        case "run-error":
+          return failed(run.message);
+        case "tool_calls":
+          return question === null
+            ? {
+                index,
+                status: SUBAGENT_RESULT_STATUS.budgetExhausted,
+                runId,
+                error: withNotes(SUBAGENT_BUDGET_EXHAUSTED_MESSAGE),
+              }
+            : asked(question);
+        case "content_filter":
+        case "empty":
+        case "length":
+          return question === null ? failed(run.message) : asked(question);
+        default:
+          run.reason satisfies never;
+          return panic(`Unhandled subagent failure: ${String(run.reason)}`);
+      }
+    default:
+      run satisfies never;
+      return panic(`Unhandled subagent outcome: ${String(run)}`);
+  }
+};
+
+/** The status a run is stored as for the result its parent read. */
+const STORED_STATUS_BY_RESULT = {
+  [SUBAGENT_RESULT_STATUS.completed]: CHAT_SUBAGENT_RUN_STATUS.completed,
+  [SUBAGENT_RESULT_STATUS.needsInput]: CHAT_SUBAGENT_RUN_STATUS.needsInput,
+  [SUBAGENT_RESULT_STATUS.budgetExhausted]:
+    CHAT_SUBAGENT_RUN_STATUS.budgetExhausted,
+  [SUBAGENT_RESULT_STATUS.failed]: CHAT_SUBAGENT_RUN_STATUS.failed,
+} as const satisfies Record<
+  SpawnSubagentsResult["status"],
+  SettledSubagentRunStatus
+>;
+
+/** The effort an entry runs with: a continuation keeps its run's own. */
+const entryEffort = (entry: SubagentEntry, run: ClaimedSubagentRun) => {
+  switch (entry.action) {
+    case undefined:
+    case SUBAGENT_ACTION.start:
+      return startEffortOf(entry);
+    case SUBAGENT_ACTION.continue:
+      return run.effort;
+    default:
+      entry satisfies never;
+      return panic(`Unhandled subagent action: ${String(entry)}`);
+  }
 };
 
 export const runCheckedSubagentBatch = async <N>({
@@ -366,40 +909,89 @@ export const runCheckedSubagentBatch = async <N>({
   SubagentExecutionInput,
   N
 >) => {
-  const { props, dependencies, subagents, fastModelInfo, abortSignal } =
+  const { props, dependencies, subagents, roleModels, abortSignal } =
     proof.input.value;
-  const runOneSubagent = async (sub: SubagentSpec, index: number) => {
+  const runOneSubagent = async (
+    entry: SubagentEntry,
+    index: number,
+  ): Promise<SpawnSubagentsResult> => {
+    const prepared = await (async (): Promise<PreparedSubagent> => {
+      switch (entry.action) {
+        case undefined:
+        case SUBAGENT_ACTION.start: {
+          const profile = SUBAGENT_EFFORT_PROFILES[startEffortOf(entry)];
+          return await prepareStart({
+            props,
+            runs: dependencies.runs,
+            entry,
+            modelId: resolveValidatedSubagentModelId({
+              subModel: entry.model,
+              modelInfo: roleModels[profile.model],
+              task: SUBAGENT_MODEL_TASK[profile.model],
+            }),
+          });
+        }
+        case SUBAGENT_ACTION.continue:
+          return await prepareContinuation({
+            props,
+            runs: dependencies.runs,
+            entry,
+          });
+        default:
+          entry satisfies never;
+          return panic(`Unhandled subagent action: ${String(entry)}`);
+      }
+    })();
+    if (prepared.type === "refused") {
+      return {
+        index,
+        status: SUBAGENT_RESULT_STATUS.failed,
+        error: prepared.message,
+      };
+    }
+    const { run, documentScope, droppedDocuments, messages } =
+      prepared.prepared;
+    const profile = SUBAGENT_EFFORT_PROFILES[entryEffort(entry, run)];
+    const turnModel =
+      profile.model === SUBAGENT_MODEL_SOURCE.turn
+        ? props.turnModel
+        : undefined;
     // Fresh per-run buffer: the toolset's proposal wrappers record into it,
     // so this subagent's result carries only its own proposed writes.
     const proposalBuffer = createSubagentProposalBuffer();
-    const tools = props.buildSubagentToolset(proposalBuffer.sink);
+    const parentQuestion = createSubagentParentQuestion();
+    const tools = {
+      ...props.buildSubagentToolset({
+        proposalSink: proposalBuffer.sink,
+        documentScope,
+      }),
+      ...parentQuestion.tools,
+    };
     try {
-      const run = await dependencies.runSubagent({
+      const outcome = await dependencies.runSubagent({
         admission: requireChatToolModelAdmission(props.modelAdmission),
         organizationId: props.organizationId,
         orgAIConfig: props.orgAIConfig,
         managedAIResidency: props.managedAIResidency,
-        task: "short-text",
-        modelId: resolveValidatedSubagentModelId({
-          subModel: sub.model,
-          modelInfo: fastModelInfo,
-        }),
+        task: SUBAGENT_MODEL_TASK[profile.model],
+        modelId: run.modelId ?? turnModel?.modelId,
+        reasoningEffort:
+          run.modelId === null ? turnModel?.reasoningEffort : undefined,
         ...buildSubagentSystemPrompt({
           organizationAIInstructions: props.organizationAIInstructions ?? "",
-          expectedOutput: sub.expectedOutput,
+          expectedOutput:
+            entry.action === SUBAGENT_ACTION.continue
+              ? undefined
+              : entry.expectedOutput,
           tools,
         }),
         tenantWorkspaceIds: props.workspaceId ? [props.workspaceId] : [],
-        messages: [
-          buildSubagentUserMessage({
-            task: sub.task,
-            context: sub.context,
-          }),
-        ],
+        messages,
         tools,
         abortSignal:
           abortSignal ?? AbortSignal.timeout(SUBAGENT_FALLBACK_TIMEOUT_MS),
-        maxSteps: SUBAGENT_MAX_STEPS,
+        maxSteps: profile.maxSteps,
+        stopRequested: () => parentQuestion.question() !== null,
         delegationDepth: props.delegationDepth + 1,
         metering: {
           safeDb: props.safeDb,
@@ -412,30 +1004,41 @@ export const runCheckedSubagentBatch = async <N>({
         },
         thirdPartyBoundary: props.thirdPartyBoundary,
       });
-      switch (run.outcome) {
-        case "completed":
-          return {
-            index,
-            status: "completed" as const,
-            result: appendProposedWrites(run.text, proposalBuffer.list()),
-          };
-        case "failed":
-          return {
-            index,
-            status: "failed" as const,
-            error: appendProposedWrites(run.message, proposalBuffer.list()),
-          };
-        default:
-          run satisfies never;
-          return panic(`Unhandled subagent outcome: ${String(run)}`);
-      }
+      const result = subagentResultOf({
+        index,
+        runId: run.id,
+        run: outcome,
+        question: parentQuestion.question(),
+        proposals: proposalBuffer.list(),
+        droppedDocuments,
+      });
+      await settleAndReport({
+        props,
+        runs: dependencies.runs,
+        run,
+        status: STORED_STATUS_BY_RESULT[result.status],
+        documentScope: storedDocumentScopeOf(documentScope),
+        transcript: outcome.transcript,
+      });
+      return result;
     } catch (error) {
+      // A run that threw (or was stopped) keeps the transcript it started
+      // from, so it can still be continued.
+      await settleAndReport({
+        props,
+        runs: dependencies.runs,
+        run,
+        status: CHAT_SUBAGENT_RUN_STATUS.failed,
+        documentScope: storedDocumentScopeOf(documentScope),
+        transcript: messages.slice(0, -1),
+      });
       if (error instanceof Error && error.name === "AbortError") {
         throw error;
       }
       return {
         index,
-        status: "failed" as const,
+        status: SUBAGENT_RESULT_STATUS.failed,
+        runId: run.id,
         error: subagentThrownErrorMessage(error),
       };
     }
@@ -446,7 +1049,7 @@ export const runCheckedSubagentBatch = async <N>({
   // sharing it would race on those maps. Run sequentially in
   // anonymized mode; parallelism is safe (and preserved) otherwise.
   if (props.thirdPartyBoundary.type === "anonymized") {
-    const results: Awaited<ReturnType<typeof runOneSubagent>>[] = [];
+    const results: SpawnSubagentsResult[] = [];
     for (const [index, sub] of subagents.entries()) {
       // db-await-in-loop: anonymized subagents share the boundary's mutable redaction state, so they run one at a time; MAX_SUBAGENTS_PER_CALL bounds them
       results.push(await runOneSubagent(sub, index));
@@ -467,36 +1070,53 @@ export const createSpawnSubagentsTool = (
   return {
     [SPAWN_SUBAGENTS_TOOL_NAME]: SPAWN_SUBAGENTS_TOOL_DEFINITION.server(
       async ({ subagents }, ctx) => {
-        // Resolve the fast role's model info once for the whole batch; each
-        // per-subagent `model` override is validated against it.
-        const fastModelInfo = getTanStackTextModelInfoForTask(
-          "short-text",
-          props.orgAIConfig,
-          {
+        const modelTier = requireChatToolModelAdmission(
+          props.modelAdmission,
+        ).modelTier;
+        const roleModelInfo = (task: ModelTask) =>
+          getTanStackTextModelInfoForTask(task, props.orgAIConfig, {
             organizationId: props.organizationId,
             dataClass: "customer",
-            modelTier: requireChatToolModelAdmission(props.modelAdmission)
-              .modelTier,
-          },
-        );
+            modelTier,
+          });
+        // Resolved once for the whole batch; each subagent's `model`
+        // override is validated against its effort's role.
+        const roleModels: SubagentRoleModels = {
+          [SUBAGENT_MODEL_SOURCE.fast]: roleModelInfo(
+            SUBAGENT_MODEL_TASK[SUBAGENT_MODEL_SOURCE.fast],
+          ),
+          [SUBAGENT_MODEL_SOURCE.turn]: roleModelInfo(
+            SUBAGENT_MODEL_TASK[SUBAGENT_MODEL_SOURCE.turn],
+          ),
+        };
 
         // Whole-batch pre-flight: dispatches nothing (no provider calls, no
         // usage events) when the org cannot afford every subtask in this call.
+        // A continuation's effort is stored with its run and read only once
+        // the run is claimed, so it is checked at the dearest effort.
         const authorization = await authorizeOperation({
           kind: SUBAGENT_BATCH_ALLOWED,
           input: {
             props,
             dependencies,
             subagents,
-            fastModelInfo,
+            roleModels,
             abortSignal: ctx?.abortSignal,
           },
           check: async (checkedInput) => {
             const checked = await preflightSubagentBatchUsage({
-              fastModelInfo: checkedInput.fastModelInfo,
               organizationId: checkedInput.props.organizationId,
               safeDb: checkedInput.props.safeDb,
-              subtaskCount: checkedInput.subagents.length,
+              subtaskModels: checkedInput.subagents.map(
+                (entry) =>
+                  checkedInput.roleModels[
+                    SUBAGENT_EFFORT_PROFILES[
+                      entry.action === SUBAGENT_ACTION.continue
+                        ? SUBAGENT_EFFORT.deep
+                        : startEffortOf(entry)
+                    ].model
+                  ],
+              ),
               assertUsageAvailable:
                 checkedInput.dependencies.assertUsageAvailable,
             });
@@ -509,7 +1129,7 @@ export const createSpawnSubagentsTool = (
           return {
             results: subagents.map((_sub, index) => ({
               index,
-              status: "failed" as const,
+              status: SUBAGENT_RESULT_STATUS.failed,
               error: authorization.error,
             })),
           };

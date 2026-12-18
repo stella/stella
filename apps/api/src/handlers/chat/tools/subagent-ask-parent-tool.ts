@@ -1,0 +1,64 @@
+import { toolDefinition } from "@tanstack/ai";
+import * as v from "valibot";
+
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import {
+  applyChatToolPolicy,
+  CHAT_TOOL_POLICY_KIND,
+} from "@/api/handlers/chat/tools/tool-policy";
+import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+
+export const ASK_PARENT_TOOL_NAME = "ask_parent";
+
+const ASK_PARENT_QUESTION_MAX_CHARS = 2000;
+
+const ASK_PARENT_RECEIPT =
+  "Your question goes to the assistant that delegated this task. Stop now: " +
+  "end your turn without another tool call. You will be continued with its answer.";
+
+/** The question a subagent run handed back to its parent, once it asks one. */
+export type SubagentParentQuestion = {
+  readonly tools: ChatToolMap;
+  /** The first question the run asked, or null while it asked none. */
+  readonly question: () => string | null;
+};
+
+/**
+ * A subagent's only way to reach the assistant that delegated to it (never
+ * the user): it records one question, and the run ends after that step
+ * (`runSubagent`'s `stopRequested`), returning `needs_input`.
+ */
+export const createSubagentParentQuestion = (): SubagentParentQuestion => {
+  const asked: { question: string | null } = { question: null };
+  const tool = toolDefinition({
+    name: ASK_PARENT_TOOL_NAME,
+    description:
+      "Ask the assistant that delegated this task one concise question when you " +
+      "cannot finish without a decision or fact only it has. The run stops after " +
+      "this call and resumes with the answer. Do not use it for anything you can " +
+      "look up or reasonably assume.",
+    inputSchema: toTanStackToolSchema(
+      v.strictObject({
+        question: v.pipe(
+          v.string(),
+          v.trim(),
+          v.minLength(1),
+          v.maxLength(ASK_PARENT_QUESTION_MAX_CHARS),
+          v.description("The question, self-contained."),
+        ),
+      }),
+    ),
+  }).server(({ question }) => {
+    asked.question ??= question;
+    return ASK_PARENT_RECEIPT;
+  });
+  return {
+    tools: {
+      [ASK_PARENT_TOOL_NAME]: applyChatToolPolicy(
+        tool,
+        CHAT_TOOL_POLICY_KIND.internal,
+      ),
+    },
+    question: () => asked.question,
+  };
+};
