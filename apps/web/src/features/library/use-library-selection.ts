@@ -70,12 +70,14 @@ export const useLibrarySelection = (
         });
       }
     },
-    compose: () =>
+    compose: () => {
       setSelectionState((current) =>
         current === null
           ? null
           : { mode: "comment", anchors: current.anchors, rect: current.rect },
-      ),
+      );
+      window.getSelection()?.removeAllRanges();
+    },
     resetSelection: () => setSelectionState(null),
     dismissSelection: () => {
       if (selectionState?.mode === "selection") {

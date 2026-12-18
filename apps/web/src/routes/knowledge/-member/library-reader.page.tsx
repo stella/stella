@@ -178,7 +178,7 @@ const FloatingSelectionToolbar = ({
   const submission = useCommentSubmission({
     body: commentBody,
     busy: isPending,
-    save: (body) => onComment(body, visibility),
+    save: async (body) => onComment(body, visibility),
     onClose: onDismiss,
   });
   const top = Math.max(56, selection.rect.top - 48);
@@ -1565,7 +1565,7 @@ const MemberLibraryReaderPage = () => {
                   isPending={sectionAnnotations.isPending}
                   onAskAi={askAiAboutSelection}
                   onCompose={compose}
-                  onComment={(body, visibility) =>
+                  onComment={async (body, visibility) =>
                     sectionAnnotations.createComment({
                       body,
                       spans: selectionState.anchors,

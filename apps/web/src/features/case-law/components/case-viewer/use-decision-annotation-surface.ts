@@ -109,7 +109,7 @@ export const useDecisionAnnotationSurface = ({
           "legal-reader.annotation-remove",
         );
       },
-      onEdit: (edit) =>
+      onEdit: async (edit) =>
         saveCommentEdit({
           comment: {
             body: item.body ?? "",
@@ -149,7 +149,7 @@ export const useDecisionAnnotationSurface = ({
         kind: "composer",
         onClose: () =>
           setComposing((current) => (current === composing ? null : current)),
-        onSubmit: (body, visibility) =>
+        onSubmit: async (body, visibility) =>
           annotations.controller.create({
             body,
             kind: "comment",

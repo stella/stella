@@ -102,7 +102,7 @@ export const SelectionCommentComposer = ({
   const empty = body.trim() === "";
   const submission = useCommentSubmission({
     body,
-    save: (trimmed) =>
+    save: async (trimmed) =>
       item.targetType === "skill"
         ? item.onSubmit(trimmed)
         : item.onSubmit(trimmed, visibility),

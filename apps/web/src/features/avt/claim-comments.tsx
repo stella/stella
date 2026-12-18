@@ -55,7 +55,7 @@ export const ClaimComments = ({
     onDelete: () => {
       detached(remove(comment.id), "avt.claim-comment-remove");
     },
-    onEdit: (edit) =>
+    onEdit: async (edit) =>
       saveCommentEdit({
         comment: {
           body: comment.body ?? "",

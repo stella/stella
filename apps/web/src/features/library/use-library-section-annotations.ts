@@ -129,7 +129,7 @@ export const useLibrarySectionAnnotations = ({
           },
     ) => {
       if (sectionId === null) {
-        return panic("A library annotation requires an active section");
+        panic("A library annotation requires an active section");
       }
       const body =
         input.kind === "highlight"

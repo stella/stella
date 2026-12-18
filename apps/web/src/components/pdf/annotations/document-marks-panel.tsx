@@ -95,7 +95,7 @@ const commentItem = (
   onDelete: () => {
     detached(marks.remove(mark.id), "document-annotations.remove");
   },
-  onEdit: (edit) =>
+  onEdit: async (edit) =>
     saveCommentEdit({
       comment: {
         body: mark.body ?? "",

@@ -394,12 +394,10 @@ test("a comment still being stored offers no controls until the server answers",
     },
   );
   const draft = screen.getByRole("textbox", { name: messages.folio.comment });
-  const form = screen
-    .getByRole("button", { name: messages.common.save })
-    .closest("form");
-  if (!form) {
-    return panic("Expected comment form");
-  }
+  const form =
+    screen
+      .getByRole("button", { name: messages.common.save })
+      .closest("form") ?? panic("Expected comment form");
   fireEvent.keyDown(draft, { key: "Enter" });
   fireEvent.submit(form);
   await waitFor(() => expect(requests).toHaveLength(1));

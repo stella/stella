@@ -116,7 +116,7 @@ export const SkillCommentEditor = ({
             targetType: "skill",
             onClose: () =>
               setDraft((current) => (current === draft ? null : current)),
-            onSubmit: (body) =>
+            onSubmit: async (body) =>
               onSave({
                 revisionId,
                 start: draft.start + frontmatterLength,
