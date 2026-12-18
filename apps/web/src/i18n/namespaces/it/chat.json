@@ -980,6 +980,19 @@
       "browseWeb": "Navigazione sul web",
       "generic": "Lavoro su un’attività secondaria"
     },
+    "subagentTask": {
+      "continued": "Ripresa",
+      "effort": {
+        "deep": "Approfondito",
+        "quick": "Rapido",
+        "standard": "Standard"
+      },
+      "question": "Domanda per l’assistente",
+      "status": {
+        "budgetExhausted": "Passaggi esauriti",
+        "needsInput": "Ha una domanda"
+      }
+    },
     "suggestTitle": "Suggerisci un titolo",
     "suggestTitleUnavailableAnonymized": "I suggerimenti di titolo non sono disponibili per le conversazioni anonimizzate.",
     "suggestingTitle": "Suggerimento del titolo…",

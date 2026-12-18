@@ -980,6 +980,19 @@
       "browseWeb": "Veebi sirvimine",
       "generic": "Alamülesande täitmine"
     },
+    "subagentTask": {
+      "continued": "Jätk",
+      "effort": {
+        "deep": "Põhjalik",
+        "quick": "Kiire",
+        "standard": "Tavaline"
+      },
+      "question": "Küsimus assistendile",
+      "status": {
+        "budgetExhausted": "Sammud said otsa",
+        "needsInput": "On küsimus"
+      }
+    },
     "suggestTitle": "Paku pealkiri",
     "suggestTitleUnavailableAnonymized": "Anonüümitud vestluste puhul pole pealkirjasoovitused saadaval.",
     "suggestingTitle": "Pealkirja pakkumine…",

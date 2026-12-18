@@ -980,6 +980,19 @@
       "browseWeb": "Websites werden besucht",
       "generic": "Teilaufgabe wird bearbeitet"
     },
+    "subagentTask": {
+      "continued": "Fortgesetzt",
+      "effort": {
+        "deep": "Gründlich",
+        "quick": "Schnell",
+        "standard": "Standard"
+      },
+      "question": "Frage an den Assistenten",
+      "status": {
+        "budgetExhausted": "Schritte aufgebraucht",
+        "needsInput": "Hat eine Frage"
+      }
+    },
     "suggestTitle": "Titel vorschlagen",
     "suggestTitleUnavailableAnonymized": "Für anonymisierte Konversationen sind keine Titelvorschläge verfügbar.",
     "suggestingTitle": "Titel wird vorgeschlagen…",

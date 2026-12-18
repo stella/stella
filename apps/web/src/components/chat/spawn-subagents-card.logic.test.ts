@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { isOwnKey } from "@stll/api-contract/own-key";
+import { SUBAGENT_EFFORTS } from "@stll/api-contract/spawn-subagents";
 
 import {
   getSpawnSubagentsCallStatus,
@@ -8,6 +9,8 @@ import {
   maskSubagentIdentifiers,
   SPAWN_SUBAGENTS_CALL_STATUS,
   SPAWN_SUBAGENTS_CALL_STATUS_BY_STATE,
+  SUBAGENT_EFFORT_LABEL_KEY,
+  subagentPromptText,
   subagentTitleRuns,
 } from "@/components/chat/spawn-subagents-card.logic";
 import type {
@@ -18,11 +21,18 @@ import type {
 describe("spawn subagent row identity", () => {
   test("is stable when distinct subtasks reorder", () => {
     const first = {
+      action: "start",
+      effort: "standard",
       title: "Authorities",
       task: "Research authorities",
       model: "fast",
-    };
-    const second = { title: "Citations", task: "Check citations" };
+    } as const;
+    const second = {
+      action: "start",
+      effort: "quick",
+      title: "Citations",
+      task: "Check citations",
+    } as const;
 
     const original = keySpawnSubagents([first, second]);
     const reordered = keySpawnSubagents([second, first]);
@@ -33,12 +43,59 @@ describe("spawn subagent row identity", () => {
   });
 
   test("disambiguates identical subtasks without using their positions", () => {
-    const subagent = { title: "Draft review", task: "Review the draft" };
+    const subagent = {
+      action: "start",
+      effort: "standard",
+      title: "Draft review",
+      task: "Review the draft",
+    } as const;
 
     const keyed = keySpawnSubagents([subagent, subagent]);
 
     expect(keyed[0]?.key).not.toBe(keyed[1]?.key);
     expect(keyed.map(({ index }) => index)).toEqual([0, 1]);
+  });
+});
+
+describe("spawn subagent continuations", () => {
+  const continuation = {
+    action: "continue",
+    runId: "019e7000-0000-7000-8000-0000000000a1",
+    title: "Draft review",
+    instruction: "Use the signed version.",
+  } as const;
+
+  test("a continuation of a run keys apart from a new run of the same title", () => {
+    const started = {
+      action: "start",
+      effort: "standard",
+      title: "Draft review",
+      task: "Use the signed version.",
+    } as const;
+
+    const [first, second] = keySpawnSubagents([started, continuation]);
+
+    expect(first?.key).not.toBe(second?.key);
+  });
+
+  test("shows a continuation its instruction and a start its whole brief", () => {
+    expect(subagentPromptText(continuation)).toBe("Use the signed version.");
+    expect(
+      subagentPromptText({
+        action: "start",
+        effort: "deep",
+        title: "Draft review",
+        task: "Review the draft",
+        context: " ",
+        expectedOutput: "A list of issues",
+      }),
+    ).toBe("Review the draft\n\nA list of issues");
+  });
+
+  test("labels every effort", () => {
+    expect(Object.keys(SUBAGENT_EFFORT_LABEL_KEY).toSorted()).toEqual(
+      [...SUBAGENT_EFFORTS].toSorted(),
+    );
   });
 });
 

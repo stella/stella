@@ -980,6 +980,19 @@
       "browseWeb": "Böngészés az interneten",
       "generic": "Részfeladat feldolgozása"
     },
+    "subagentTask": {
+      "continued": "Folytatás",
+      "effort": {
+        "deep": "Alapos",
+        "quick": "Gyors",
+        "standard": "Normál"
+      },
+      "question": "Kérdés az asszisztensnek",
+      "status": {
+        "budgetExhausted": "Elfogytak a lépések",
+        "needsInput": "Kérdése van"
+      }
+    },
     "suggestTitle": "Cím javaslata",
     "suggestTitleUnavailableAnonymized": "Anonimizált beszélgetésekhez nem érhető el címjavaslat.",
     "suggestingTitle": "Cím javaslása…",

@@ -980,6 +980,19 @@
       "browseWeb": "Navegando na web",
       "generic": "Trabalhando em uma subtarefa"
     },
+    "subagentTask": {
+      "continued": "Continuação",
+      "effort": {
+        "deep": "Aprofundado",
+        "quick": "Rápido",
+        "standard": "Padrão"
+      },
+      "question": "Pergunta para o assistente",
+      "status": {
+        "budgetExhausted": "Etapas esgotadas",
+        "needsInput": "Tem uma pergunta"
+      }
+    },
     "suggestTitle": "Sugerir um título",
     "suggestTitleUnavailableAnonymized": "Sugestões de título não estão disponíveis para conversas anonimizadas.",
     "suggestingTitle": "Sugerindo um título…",
