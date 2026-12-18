@@ -1342,7 +1342,7 @@ const checkSha256Sums = async (zip: ZipArchive): Promise<string> => {
 describe("organisation data export checksums", () => {
   test("every part's SHA256SUMS lists each other entry once with its SHA-256", async () => {
     await assertProperty(
-      "data export SHA256SUMS covers every part entry",
+      "every part's SHA256SUMS lists each other entry once with its SHA-256",
       fc.asyncProperty(
         worldSpecArbitrary,
         fc.integer({ min: 1, max: 4096 }),
@@ -1362,21 +1362,37 @@ describe("organisation data export checksums", () => {
     );
   });
 
-  const systemChecker = (): string[] | null => {
+  const systemChecker = (): "sha256sum" | "shasum" | null => {
     if (Bun.which("sha256sum") !== null) {
-      return ["sha256sum", "-c"];
+      return "sha256sum";
     }
     if (Bun.which("shasum") !== null) {
-      return ["shasum", "-a", "256", "-c"];
+      return "shasum";
     }
     return null;
   };
   const checker = systemChecker();
 
+  /** Exit code of the system tool checking `sumsPath` inside `cwd`. */
+  const runChecker = async (sumsPath: string, cwd: string) => {
+    const options = { cwd, stdout: "ignore", stderr: "ignore" } as const;
+    switch (checker) {
+      case "sha256sum":
+        return await Bun.spawn(["sha256sum", "-c", sumsPath], options).exited;
+      case "shasum":
+        return await Bun.spawn(["shasum", "-a", "256", "-c", sumsPath], options)
+          .exited;
+      case null:
+        return panic("skipIf excludes a missing tool");
+      default:
+        checker satisfies never;
+        return panic("Unhandled checksum tool");
+    }
+  };
+
   test.skipIf(checker === null)(
     "an extracted part passes the system checksum tool (skipped when neither sha256sum nor shasum is on PATH)",
     async () => {
-      const command = checker ?? panic("skipIf excludes a missing tool");
       const { zips } = await run(basicWorld());
       const zip = zips.at(0) ?? panic("The export has a part");
       const sumsPath =
@@ -1392,18 +1408,12 @@ describe("organisation data export checksums", () => {
             (await zip.entry(path)?.bytes()) ?? panic(`${path} is unreadable`),
           );
         }
-        const check = async () =>
-          await Bun.spawn([...command, sumsPath], {
-            cwd: directory,
-            stdout: "ignore",
-            stderr: "ignore",
-          }).exited;
-        expect(await check()).toBe(0);
+        expect(await runChecker(sumsPath, directory)).toBe(0);
         const changed =
           zip.paths().find((path) => path.endsWith(".pdf")) ??
           panic("The part holds a document");
         await Bun.write(nodePath.join(directory, changed), "changed");
-        expect(await check()).not.toBe(0);
+        expect(await runChecker(sumsPath, directory)).not.toBe(0);
       } finally {
         await rm(directory, { recursive: true, force: true });
       }
