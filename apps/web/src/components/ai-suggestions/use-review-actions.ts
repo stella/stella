@@ -67,6 +67,7 @@ import type {
   DocxEditModeBlockReason,
   DocxEditModeResult,
 } from "@/components/docx/docx-browser-editor.logic";
+import { useDocxReviewViewGuidance } from "@/components/docx/use-docx-editor-mode";
 import { getWordEditAuthorName } from "@/features/chat/hooks/use-chat-user-context";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -186,6 +187,15 @@ export const useReviewActions = ({
 
   const setApplyMode = useLatestCallback((mode: FolioAIEditApplyMode) => {
     setApplyModeAction(entityId, mode);
+  });
+
+  const showReviewViewGuidance = useDocxReviewViewGuidance();
+  const reviewViewBlocksWrite = useLatestCallback(() => {
+    if (docxEditorRef.current?.getReadOnlyReason() !== "review-display-mode") {
+      return false;
+    }
+    showReviewViewGuidance();
+    return true;
   });
 
   const ensureUnlocked = useLatestCallback(async (): Promise<boolean> => {
@@ -551,7 +561,7 @@ export const useReviewActions = ({
     // change, so checking the captured status lets both through.
     // `claimChange` reads the current status and flips it to "applying"
     // before any await, so only the first proceeds.
-    if (claimChange(change, "applying") === null) {
+    if (reviewViewBlocksWrite() || claimChange(change, "applying") === null) {
       return;
     }
     // The claimed rows stay "applying" across the unlock and paint awaits
@@ -575,10 +585,9 @@ export const useReviewActions = ({
         // captured members would write to stale client ids (a no-op after the
         // rename), stranding rows "applying" while the server stays pending.
         const live = readLiveMembers(change, "applying");
-        if (live === null) {
-          // Part of the claim was lost (a reconcile collapse dropped a row, or
-          // another handler took it over). Apply nothing and hand back the rest.
-          releaseClaim(change.members, "applying");
+        // The claim or the editable view may have changed during the await.
+        if (live === null || reviewViewBlocksWrite()) {
+          releaseClaim(live ?? change.members, "applying");
           return;
         }
         const outcomes = applyMembers(live);
@@ -606,8 +615,10 @@ export const useReviewActions = ({
       ) {
         return;
       }
-      const unlocked = await ensureUnlocked();
-      if (!unlocked) {
+      if (reviewViewBlocksWrite()) {
+        return;
+      }
+      if (!(await ensureUnlocked()) || reviewViewBlocksWrite()) {
         return;
       }
       const persisting: Promise<readonly DocxWriteResult[]>[] = [];
@@ -648,6 +659,23 @@ export const useReviewActions = ({
     // second call enqueues a resolve that comes back "stale" and the rollback
     // flips the shared card back to pending while the server row stays
     // rejected.
+    // Rejecting a queued proposal only updates review state. A staged
+    // proposal must also be removed from Folio's document.
+    const editor = docxEditorRef.current;
+    if (editor?.getReadOnlyReason() === "review-display-mode") {
+      const staged = new Set(
+        editor.getSuggestions().map(({ suggestionId }) => suggestionId),
+      );
+      if (
+        readLiveMembers(change, "pending")?.some(
+          ({ pendingOperation }) =>
+            pendingOperation !== null && staged.has(pendingOperation.id),
+        )
+      ) {
+        showReviewViewGuidance();
+        return;
+      }
+    }
     const claimed = claimChange(change, "rejected");
     if (claimed === null) {
       return;
@@ -715,7 +743,12 @@ export const useReviewActions = ({
 
   const revertChange = useLatestCallback((change: ReviewChange) => {
     const status = reviewChangeStatus(change);
-    if (status === "pending") {
+    // Restoring a rejected or skipped proposal can stage it back into Folio.
+    if (
+      status === "pending" ||
+      status === "applying" ||
+      reviewViewBlocksWrite()
+    ) {
       return;
     }
     const { members } = change;

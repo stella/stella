@@ -1,13 +1,16 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 
 import type { DocxComments, DocxEditorRef } from "./app-docx-editor";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
-const { act, cleanup, render, waitFor } =
+const { act, cleanup, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const React = await import("react");
 const { IntlProvider } = await import("use-intl");
@@ -247,4 +250,193 @@ test("published editor echoes agent comments and saves applied operations for re
       "Published operation saved",
     ),
   );
+});
+
+test("projected review keeps AI suggestions actionable until the editor returns to All Markup", async () => {
+  const { QueryClient, QueryClientProvider } =
+    await import("@tanstack/react-query");
+  const { AuthenticatedUserProvider } =
+    await import("@/lib/authenticated-user-context");
+  const { useReviewActions } =
+    await import("@/components/ai-suggestions/use-review-actions");
+  const { useReviewStore } =
+    await import("@/components/ai-suggestions/review-store");
+  const { reviewChangeOf } =
+    await import("@/components/ai-suggestions/review-bar.logic");
+  const { stageReviewSuggestions } =
+    await import("@/components/ai-suggestions/review-suggestion-staging");
+  const { stellaToast } = await import("@stll/ui/toast");
+  const entityId = "review-views";
+  const editorRef = React.createRef<DocxEditorRef>();
+  const document = await parseDocx(
+    await createDocx(createEmptyDocument({ initialText: "Seed paragraph." })),
+  );
+  const editor = () => editorRef.current ?? panic("Missing editor");
+  const surface = (mode: "all-markup" | "final" | "original") => (
+    <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+      <DocxEditor
+        accessibleName="Review view"
+        document={document}
+        ref={editorRef}
+        reviewDisplayMode={mode}
+        showOutline={false}
+        showToolbar={false}
+      />
+    </IntlProvider>
+  );
+  const rendered = render(surface("all-markup"));
+  await waitFor(() => expect(editorRef.current).not.toBeNull());
+  await act(async () => {
+    editor().ensureEditorView({ focus: false });
+  });
+  await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
+  const snapshot = editor().createAIEditSnapshot() ?? panic("Missing snapshot");
+  const blockId = snapshot.blocks.at(0)?.id ?? panic("Missing text block");
+  const proposal = (id: string, operationId = id): ReviewSuggestion => ({
+    id,
+    blockId,
+    origin: "chat",
+    type: "replaceBlock",
+    status: "pending",
+    summary: "Replace paragraph",
+    severity: "low",
+    area: "Spelling",
+    preview: {
+      type: "replaceBlock",
+      before: "Seed paragraph.",
+      after: "New text.",
+    },
+    pendingOperation: {
+      id: operationId,
+      blockId,
+      type: "replaceBlock",
+      text: "New text.",
+    },
+    snapshot,
+    proposalBatchId: "batch",
+    applyMode: null,
+    revisionIds: null,
+    undoHandle: null,
+  });
+  const stagedOperation = "staged-operation";
+  const staged = proposal("staged-row", stagedOperation);
+  const queued = proposal("queued");
+  const store = useReviewStore.getState();
+  store.appendSuggestions(entityId, [staged, queued]);
+  const toast = jest.spyOn(stellaToast, "info").mockReturnValue("review");
+  try {
+    act(() => {
+      stageReviewSuggestions({
+        canStage: true,
+        editor: editor(),
+        managedSuggestionIds: new Set(),
+        suggestions: [staged],
+        updateSuggestion: (id, patch) =>
+          store.updateSuggestion(entityId, id, patch),
+      });
+    });
+    const stagedIds = () =>
+      editor()
+        .getSuggestions()
+        .map(({ suggestionId }) => suggestionId);
+    expect(stagedIds()).toContain(stagedOperation);
+    const client = new QueryClient();
+    const user = {
+      activeOrganizationId: "org",
+      id: "reader",
+      email: "reader@example.test",
+      name: "Reader",
+      preferredName: null,
+      wordEditShortcut: null,
+      image: null,
+      timezoneId: "UTC",
+    };
+    const unlock = Promise.withResolvers<{ type: "editing" }>();
+    let waitingForUnlock = false;
+    const { result } = renderHook(
+      () =>
+        useReviewActions({
+          entityId,
+          docxEditorRef: editorRef,
+          docxEditable: false,
+          requestDocxEditMode: async () =>
+            waitingForUnlock ? await unlock.promise : { type: "editing" },
+          persistence: { type: "local" },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>
+            <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+              <AuthenticatedUserProvider user={user}>
+                {children}
+              </AuthenticatedUserProvider>
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    const statuses = () =>
+      useReviewStore.getState().sessions[entityId]?.map(({ status }) => status);
+    const liveChange = (id: string) =>
+      reviewChangeOf(
+        useReviewStore
+          .getState()
+          .sessions[entityId]?.find((row) => row.id === id) ??
+          panic("Missing review row"),
+      );
+    const stagedChange = liveChange(staged.id);
+    const queuedChange = liveChange(queued.id);
+    rendered.rerender(surface("final"));
+    await act(async () => result.current.acceptChange(queuedChange));
+    expect(statuses()).toEqual(["pending", "pending"]);
+    rendered.rerender(surface("original"));
+    await act(async () =>
+      result.current.acceptAll([stagedChange, queuedChange]),
+    );
+    act(() => result.current.rejectChange(stagedChange));
+    expect(statuses()).toEqual(["pending", "pending"]);
+    expect(stagedIds()).toContain(stagedOperation);
+    expect(toast).toHaveBeenCalledTimes(3);
+    expect(toast).toHaveBeenCalledWith("Switch to All Markup to edit");
+    act(() => result.current.rejectChange(queuedChange));
+    expect(statuses()).toEqual(["pending", "rejected"]);
+    act(() => result.current.revertChange(liveChange(queued.id)));
+    expect(statuses()).toEqual(["pending", "rejected"]);
+    rendered.rerender(surface("all-markup"));
+    act(() => result.current.rejectChange(stagedChange));
+    expect(statuses()).toEqual(["rejected", "rejected"]);
+    expect(stagedIds()).not.toContain(stagedOperation);
+    act(() => result.current.revertChange(liveChange(queued.id)));
+    expect(statuses()).toEqual(["rejected", "pending"]);
+
+    // Reconciliation and a switch to Final can both land while unlocking.
+    waitingForUnlock = true;
+    const pending = liveChange(queued.id);
+    let accepting: Promise<void> | undefined;
+    let acceptingAll: Promise<void> | undefined;
+    act(() => {
+      store.appendSuggestions(entityId, [proposal("bulk")]);
+      accepting = result.current.acceptChange(pending);
+      acceptingAll = result.current.acceptAll([liveChange("bulk")]);
+    });
+    expect(statuses()).toEqual(["rejected", "applying", "pending"]);
+    act(() => {
+      store.reconcileServerIds(entityId, {
+        refToId: { [queued.id]: "server-row" },
+        createdAt: new Date(0),
+      });
+    });
+    rendered.rerender(surface("final"));
+    await act(async () => {
+      unlock.resolve({ type: "editing" });
+      await Promise.all([accepting, acceptingAll]);
+    });
+    expect(liveChange("server-row").members[0].status).toBe("pending");
+    expect(liveChange("bulk").members[0].status).toBe("pending");
+    expect(toast).toHaveBeenCalledTimes(6);
+    client.clear();
+  } finally {
+    toast.mockRestore();
+    store.resetSession(entityId);
+  }
 });

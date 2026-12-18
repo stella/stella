@@ -7,6 +7,13 @@ import type { EditorMode } from "@stll/folio-react";
 import { useKeyedState } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+export const useDocxReviewViewGuidance = () => {
+  const t = useTranslations("folio");
+  return () => {
+    stellaToast.info(t(READ_ONLY_REASON_MESSAGE_KEY["review-display-mode"]));
+  };
+};
+
 /**
  * The editing mode the reader picked in Folio. Folio's own "viewing" mode is
  * not kept: a locked document renders as viewing regardless, and locking it
@@ -17,7 +24,7 @@ export const useDocxEditorMode = (
   isUnlocked: boolean,
   requestUnlock: () => void,
 ) => {
-  const t = useTranslations("folio");
+  const showReviewViewGuidance = useDocxReviewViewGuidance();
   const [editorMode, setEditorMode] = useKeyedState<EditorMode>(
     isUnlocked,
     "editing",
@@ -33,7 +40,7 @@ export const useDocxEditorMode = (
     // Unlocking cannot make a projected review view editable.
     switch (reason) {
       case "review-display-mode":
-        stellaToast.info(t(READ_ONLY_REASON_MESSAGE_KEY[reason]));
+        showReviewViewGuidance();
         return;
       case "host-read-only":
       case "viewing-mode":
