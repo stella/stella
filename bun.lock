@@ -1726,13 +1726,13 @@
         "@stll/test-policy": "workspace:*",
         "better-result": "catalog:",
         "fast-check": "catalog:",
+        "oxc-parser": "catalog:",
         "react-dom": "catalog:react19",
       },
       "devDependencies": {
         "@stll/test-state": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
-        "oxc-parser": "catalog:",
       },
     },
     "packages/pst-reader": {

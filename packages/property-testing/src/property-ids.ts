@@ -1,0 +1,205 @@
+import { Result } from "better-result";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { type Node, parseSync, visitorKeys } from "oxc-parser";
+
+import { PropertyTestConfigError } from "./property-test-config-error";
+
+export const PROPERTY_ID_FILE_PATTERN = "{apps,packages}/**/*.test.{ts,tsx}";
+const PROPERTY_ID_FILE_GLOB = new Bun.Glob(PROPERTY_ID_FILE_PATTERN);
+
+// This package deliberately exercises invalid assertions and parser fixtures.
+export const isPropertyIdCheckedFile = (file: string): boolean =>
+  PROPERTY_ID_FILE_GLOB.match(file) &&
+  !file.split("/").includes("node_modules") &&
+  !file.startsWith("packages/property-testing/");
+
+const stringValue = (node: Node): string | undefined => {
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis.at(0)?.value.cooked ?? undefined;
+  }
+  return undefined;
+};
+
+const isNode = (value: unknown): value is Node =>
+  typeof value === "object" &&
+  value !== null &&
+  "type" in value &&
+  typeof value.type === "string";
+
+const quote = (value: string): string => JSON.stringify(value);
+
+/**
+ * Reads every `assertProperty(id, ...)` id in a test file. Each id must equal
+ * its enclosing `test(...)` title and be unique within the file, because pinned
+ * seeds are keyed `file::id` and the runner resolves them by test name.
+ */
+export const readPropertyIds = (
+  file: string,
+  source: string,
+): Result<Set<string>, PropertyTestConfigError> => {
+  const parsed = parseSync(file, source);
+  const parseErrors = parsed.errors.filter((error) => {
+    const severity: string = error.severity;
+    return severity === "Error";
+  });
+  if (parseErrors.length > 0) {
+    return Result.err(
+      new PropertyTestConfigError(
+        `${file} does not parse: ${parseErrors.map(({ message }) => message).join("; ")}`,
+      ),
+    );
+  }
+  const assertions = new Set<string>();
+  const tests = new Set<string>();
+  for (const statement of parsed.program.body) {
+    if (statement.type !== "ImportDeclaration") {
+      continue;
+    }
+    for (const binding of statement.specifiers) {
+      if (binding.type !== "ImportSpecifier") {
+        continue;
+      }
+      const name =
+        binding.imported.type === "Identifier"
+          ? binding.imported.name
+          : binding.imported.value;
+      if (
+        statement.source.value === "@stll/property-testing" &&
+        name === "assertProperty"
+      ) {
+        assertions.add(binding.local.name);
+      }
+      if (
+        statement.source.value === "bun:test" &&
+        (name === "test" || name === "it")
+      ) {
+        tests.add(binding.local.name);
+      }
+    }
+  }
+  const ids = new Set<string>();
+  const violations: string[] = [];
+
+  const checkAssertion = (argument: Node | undefined, title?: string): void => {
+    const id = argument === undefined ? undefined : stringValue(argument);
+    if (id === undefined) {
+      violations.push(
+        title === undefined
+          ? "property id must be a string literal inside a test with a literal title"
+          : `property id must be the string literal ${quote(title)} (its enclosing test title)`,
+      );
+      return;
+    }
+    if (title === undefined) {
+      violations.push(
+        `property id ${quote(id)} has no enclosing test with a literal title`,
+      );
+      return;
+    }
+    if (id !== title) {
+      violations.push(
+        `property id ${quote(id)} must equal its enclosing test title ${quote(title)}`,
+      );
+      return;
+    }
+    if (ids.has(id)) {
+      violations.push(`duplicate property id ${quote(id)}`);
+      return;
+    }
+    ids.add(id);
+  };
+
+  const visit = (node: Node, title?: string): void => {
+    if (node.type === "CallExpression") {
+      const callee = node.callee;
+      const argument = node.arguments.at(0);
+      if (callee.type === "Identifier" && assertions.has(callee.name)) {
+        checkAssertion(argument, title);
+      }
+      // `test.each(table)(title, callback)`: the title is the table's, with
+      // its placeholders, and every case shares the property's one id.
+      let eachTable: Node | undefined =
+        callee.type === "CallExpression" &&
+        callee.callee.type === "MemberExpression" &&
+        !callee.callee.computed &&
+        callee.callee.property.type === "Identifier" &&
+        callee.callee.property.name === "each"
+          ? callee.callee.object
+          : undefined;
+      // `test.skip.each`, `test.only.each`: the modifiers sit between.
+      while (eachTable?.type === "MemberExpression" && !eachTable.computed) {
+        eachTable = eachTable.object;
+      }
+      const testCallee =
+        eachTable ??
+        (callee.type === "MemberExpression" && !callee.computed
+          ? callee.object
+          : callee);
+      if (testCallee.type === "Identifier" && tests.has(testCallee.name)) {
+        const callback = node.arguments.at(1);
+        if (
+          callback !== undefined &&
+          (callback.type === "ArrowFunctionExpression" ||
+            callback.type === "FunctionExpression") &&
+          callback.body !== null
+        ) {
+          visit(
+            callback.body,
+            argument === undefined ? undefined : stringValue(argument),
+          );
+          return;
+        }
+      }
+    }
+    for (const key of visitorKeys[node.type] ?? []) {
+      const child: unknown = Reflect.get(node, key);
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (isNode(item)) {
+            visit(item, title);
+          }
+        }
+      } else if (isNode(child)) {
+        visit(child, title);
+      }
+    }
+  };
+  visit(parsed.program);
+  if (violations.length > 0) {
+    return Result.err(
+      new PropertyTestConfigError(
+        violations.map((violation) => `${file}: ${violation}`).join("\n"),
+      ),
+    );
+  }
+  return Result.ok(ids);
+};
+
+/**
+ * Checks the property ids of the given repository-relative files, skipping
+ * files outside the checked set and files that never call `assertProperty`.
+ */
+export const checkPropertyIdFiles = (
+  root: string,
+  files: Iterable<string>,
+): PropertyTestConfigError[] => {
+  const errors: PropertyTestConfigError[] = [];
+  for (const file of files) {
+    if (!isPropertyIdCheckedFile(file)) {
+      continue;
+    }
+    const source = readFileSync(path.join(root, file), "utf-8");
+    if (!source.includes("assertProperty")) {
+      continue;
+    }
+    const result = readPropertyIds(file, source);
+    if (result.isErr()) {
+      errors.push(result.error);
+    }
+  }
+  return errors;
+};
