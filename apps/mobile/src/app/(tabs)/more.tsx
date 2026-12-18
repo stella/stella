@@ -23,17 +23,11 @@ import { useAppColors, useUiColors } from "@/theme";
 
 type Glyph = Parameters<typeof LucideGlyphs.getImageSource>[0];
 
-type MoreRowIcon =
-  | { readonly kind: "glyph"; readonly name: Glyph }
-  | {
-      readonly kind: "component";
-      readonly Icon: ComponentType<{ color: string; size: number }>;
-    };
-
 type MoreRow = {
   readonly label: string;
   readonly subtitle?: string | undefined;
-  readonly icon: MoreRowIcon;
+  readonly glyph?: Glyph | undefined;
+  readonly Icon?: ComponentType<{ color: string; size: number }> | undefined;
   /** The tile's colour, one of the web's option colour pairs. */
   readonly tile: "Amber" | "Blue" | "Gray" | "Purple" | "Teal";
   /** Where the row goes, or what it does. */
@@ -56,14 +50,14 @@ const MoreScreen = () => {
   const groups: readonly (readonly MoreRow[])[] = [
     [
       {
-        icon: { kind: "glyph", name: "book-open" },
+        glyph: "book-open",
         href: "/law",
         label: t("tabs.law"),
         subtitle: t("law.newest"),
         tile: "Blue",
       },
       {
-        icon: { kind: "glyph", name: "timer" },
+        glyph: "timer",
         href: "/timers",
         label: t("more.timers"),
         tile: "Amber",
@@ -71,7 +65,7 @@ const MoreScreen = () => {
       ...(canScan()
         ? [
             {
-              icon: { kind: "glyph", name: "scan-text" },
+              glyph: "scan-text",
               href: scan,
               label: t("scan.title"),
               tile: "Teal",
@@ -81,7 +75,7 @@ const MoreScreen = () => {
       ...(keyboardDictationAvailable()
         ? [
             {
-              icon: { kind: "component", Icon: KeyboardIcon },
+              Icon: KeyboardIcon,
               href: "/keyboard/setup",
               label: t("keyboardDictation.title"),
               subtitle: t("keyboardDictation.settingsHint"),
@@ -92,7 +86,7 @@ const MoreScreen = () => {
     ],
     [
       {
-        icon: { kind: "glyph", name: "cog" },
+        glyph: "cog",
         href: "/settings",
         label: t("tabs.settings"),
         tile: "Gray",
@@ -147,7 +141,7 @@ const MoreRowView = ({ last, row }: { last: boolean; row: MoreRow }) => {
   const router = useRouter();
   const colors = useAppColors();
   const ui = useUiColors();
-  const { href, icon } = row;
+  const { glyph, href, Icon } = row;
   const tileFg = ui[`option${row.tile}Fg`];
 
   return (
@@ -167,11 +161,12 @@ const MoreRowView = ({ last, row }: { last: boolean; row: MoreRow }) => {
           className="size-9 items-center justify-center rounded-xl"
           style={{ backgroundColor: ui[`option${row.tile}Bg`] }}
         >
-          {icon.kind === "glyph" ? (
-            <LucideGlyphs color={tileFg} name={icon.name} size={19} />
-          ) : (
-            <icon.Icon color={tileFg} size={19} />
-          )}
+          {glyph !== undefined ? (
+            <LucideGlyphs color={tileFg} name={glyph} size={19} />
+          ) : null}
+          {glyph === undefined && Icon !== undefined ? (
+            <Icon color={tileFg} size={19} />
+          ) : null}
         </View>
         <View
           className={`min-h-14 flex-1 flex-row items-center gap-2 py-3 pr-4 ${last ? "" : "border-border/70 border-b"}`}
