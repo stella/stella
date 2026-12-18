@@ -6157,57 +6157,39 @@ describe("drawn property samples match the shared runner", () => {
   const drawSamples = <T>(arbitrary: fc.Arbitrary<T>, numRuns: number) =>
     drawPropertySamples(arbitrary, { numRuns, seed }).map(({ value }) => value);
 
-  type DrawsOptions<T> = {
-    id: string;
-    arbitrary: fc.Arbitrary<T>;
-    numRuns: number;
-  };
-  const expectDraws = <T>({ id, arbitrary, numRuns }: DrawsOptions<T>) => {
+  // Each test calls assertProperty itself so its id stays its literal title.
+  const recordDraws = <T>(arbitrary: fc.Arbitrary<T>) => {
     const asserted: T[] = [];
-    assertProperty(
-      id,
-      fc.property(arbitrary, (value) => {
-        asserted.push(value);
-      }),
-      { numRuns, seed },
-    );
-    expect(drawSamples(arbitrary, numRuns)).toEqual(asserted);
+    const property = fc.property(arbitrary, (value) => {
+      asserted.push(value);
+    });
+    return { asserted, property };
   };
 
   test("release files", () => {
-    expectDraws({
-      id: "release files",
-      arbitrary: releaseExtraFiles,
-      numRuns: 30,
-    });
+    const { asserted, property } = recordDraws(releaseExtraFiles);
+    assertProperty("release files", property, { numRuns: 30, seed });
+    expect(drawSamples(releaseExtraFiles, 30)).toEqual(asserted);
   });
   test("document names", () => {
-    expectDraws({
-      id: "document names",
-      arbitrary: unrelatedDocNames,
-      numRuns: 30,
-    });
+    const { asserted, property } = recordDraws(unrelatedDocNames);
+    assertProperty("document names", property, { numRuns: 30, seed });
+    expect(drawSamples(unrelatedDocNames, 30)).toEqual(asserted);
   });
   test("API siblings", () => {
-    expectDraws({
-      id: "API siblings",
-      arbitrary: apiSourceSiblings,
-      numRuns: 10,
-    });
+    const { asserted, property } = recordDraws(apiSourceSiblings);
+    assertProperty("API siblings", property, { numRuns: 10, seed });
+    expect(drawSamples(apiSourceSiblings, 10)).toEqual(asserted);
   });
   test("failed jobs", () => {
-    expectDraws({
-      id: "failed jobs",
-      arbitrary: failedGatedJobs,
-      numRuns: 100,
-    });
+    const { asserted, property } = recordDraws(failedGatedJobs);
+    assertProperty("failed jobs", property, { numRuns: 100, seed });
+    expect(drawSamples(failedGatedJobs, 100)).toEqual(asserted);
   });
   test("full-depth jobs", () => {
-    expectDraws({
-      id: "full-depth jobs",
-      arbitrary: unsuccessfulFullDepthJobs,
-      numRuns: 100,
-    });
+    const { asserted, property } = recordDraws(unsuccessfulFullDepthJobs);
+    assertProperty("full-depth jobs", property, { numRuns: 100, seed });
+    expect(drawSamples(unsuccessfulFullDepthJobs, 100)).toEqual(asserted);
   });
   test("tuple arguments", () => {
     const separate: unknown[] = [];

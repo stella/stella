@@ -83,7 +83,7 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
   ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
 });
 
-test("planFastPreflightSteps checks property ids in changed workspace test files", () => {
+test("planFastPreflightSteps checks property ids in changed workspace and script test files", () => {
   const steps = planFastPreflightSteps(
     [
       "apps/web/src/a.test.tsx",
@@ -101,6 +101,7 @@ test("planFastPreflightSteps checks property ids in changed workspace test files
     "scripts/check-property-ids.ts",
     "apps/web/src/a.test.tsx",
     "packages/folio/src/b.test.ts",
+    "scripts/e.test.ts",
   ]);
   expect(
     ids(planFastPreflightSteps(["packages/folio/src/c.ts"], "origin/main")),

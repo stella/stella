@@ -56,6 +56,25 @@ test("reports every violation in a file", () => {
   ]);
 });
 
+test("resolves ids and titles named by module-level string constants", () => {
+  expect(
+    idsOf(`
+    const ALPHA = "alpha";
+    export const BETA = \`beta\`;
+    test(ALPHA, () => { check(ALPHA, property); });
+    test("beta", () => { check(BETA, property); });
+  `),
+  ).toEqual(["alpha", "beta"]);
+  expect(
+    errorOf(`
+    let ALPHA = "alpha";
+    test("alpha", () => { check(ALPHA, property); });
+  `),
+  ).toBe(
+    'fixture.test.ts: property id must be the string constant "alpha" (its enclosing test title)',
+  );
+});
+
 test("resolves titles inside nested describe blocks", () => {
   expect(
     idsOf(`
@@ -105,18 +124,19 @@ test("rejects duplicate, dynamic and unenclosed ids", () => {
     test("alpha", () => { check(name, property); });
   `),
   ).toBe(
-    'fixture.test.ts: property id must be the string literal "alpha" (its enclosing test title)',
+    'fixture.test.ts: property id must be the string constant "alpha" (its enclosing test title)',
   );
   expect(errorOf(`check("alpha", property);`)).toBe(
-    'fixture.test.ts: property id "alpha" has no enclosing test with a literal title',
+    'fixture.test.ts: property id "alpha" has no enclosing test with a constant title',
   );
 });
 
-test("checks only workspace test files that call assertProperty", () => {
+test("checks only workspace and script test files that call assertProperty", () => {
   expect(isPropertyIdCheckedFile("apps/api/src/a.test.ts")).toBe(true);
   expect(isPropertyIdCheckedFile("packages/ui/src/a.test.tsx")).toBe(true);
   expect(isPropertyIdCheckedFile("apps/api/src/a.ts")).toBe(false);
-  expect(isPropertyIdCheckedFile("scripts/a.test.ts")).toBe(false);
+  expect(isPropertyIdCheckedFile("scripts/a.test.ts")).toBe(true);
+  expect(isPropertyIdCheckedFile("scripts/a.ts")).toBe(false);
   expect(
     isPropertyIdCheckedFile("packages/ui/node_modules/x/src/a.test.ts"),
   ).toBe(false);

@@ -5,7 +5,8 @@ import { type Node, parseSync, visitorKeys } from "oxc-parser";
 
 import { PropertyTestConfigError } from "./property-test-config-error";
 
-export const PROPERTY_ID_FILE_PATTERN = "{apps,packages}/**/*.test.{ts,tsx}";
+export const PROPERTY_ID_FILE_PATTERN =
+  "{apps,packages,scripts}/**/*.test.{ts,tsx}";
 const PROPERTY_ID_FILE_GLOB = new Bun.Glob(PROPERTY_ID_FILE_PATTERN);
 
 // This package deliberately exercises invalid assertions and parser fixtures.
@@ -14,7 +15,7 @@ export const isPropertyIdCheckedFile = (file: string): boolean =>
   !file.split("/").includes("node_modules") &&
   !file.startsWith("packages/property-testing/");
 
-const stringValue = (node: Node): string | undefined => {
+const literalValue = (node: Node): string | undefined => {
   if (node.type === "Literal" && typeof node.value === "string") {
     return node.value;
   }
@@ -81,6 +82,30 @@ export const readPropertyIds = (
       }
     }
   }
+  // A title or id may name a module-level `const` string, shared by both.
+  const constants = new Map<string, string>();
+  for (const statement of parsed.program.body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration"
+        ? statement.declaration
+        : statement;
+    if (declaration?.type !== "VariableDeclaration") {
+      continue;
+    }
+    if (declaration.kind !== "const") {
+      continue;
+    }
+    for (const declarator of declaration.declarations) {
+      const value =
+        declarator.init === null ? undefined : literalValue(declarator.init);
+      if (declarator.id.type === "Identifier" && value !== undefined) {
+        constants.set(declarator.id.name, value);
+      }
+    }
+  }
+  const stringValue = (node: Node): string | undefined =>
+    node.type === "Identifier" ? constants.get(node.name) : literalValue(node);
+
   const ids = new Set<string>();
   const violations: string[] = [];
 
@@ -89,14 +114,14 @@ export const readPropertyIds = (
     if (id === undefined) {
       violations.push(
         title === undefined
-          ? "property id must be a string literal inside a test with a literal title"
-          : `property id must be the string literal ${quote(title)} (its enclosing test title)`,
+          ? "property id must be a string constant inside a test with a constant title"
+          : `property id must be the string constant ${quote(title)} (its enclosing test title)`,
       );
       return;
     }
     if (title === undefined) {
       violations.push(
-        `property id ${quote(id)} has no enclosing test with a literal title`,
+        `property id ${quote(id)} has no enclosing test with a constant title`,
       );
       return;
     }
