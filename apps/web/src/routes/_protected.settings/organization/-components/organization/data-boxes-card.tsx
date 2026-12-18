@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -8,10 +9,10 @@ import {
   STORED_DATA_BOX_ID_PATTERN,
 } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
-import { Form } from "@stll/ui/form";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
+import { BlockingForm } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
@@ -143,17 +144,18 @@ export const OrganizationDataBoxesCard = () => {
         </ul>
       )}
       {canEdit && (
-        <Form
+        <BlockingForm
           density="compact"
           layout="inline"
-          onSubmit={(event) => {
-            event.preventDefault();
+          busy={pending}
+          onSubmit={async () => {
             const boxId = draft.trim().toLowerCase();
             const valid = STORED_DATA_BOX_ID_PATTERN.test(boxId);
             setInvalid(!valid);
-            if (valid) {
-              add.mutate(boxId);
+            if (!valid) {
+              return;
             }
+            return await Result.tryPromise(() => add.mutateAsync(boxId));
           }}
         >
           <Input
@@ -178,7 +180,7 @@ export const OrganizationDataBoxesCard = () => {
             <PlusIcon />
             {t("common.add")}
           </Button>
-        </Form>
+        </BlockingForm>
       )}
       {invalid && (
         <p className="text-destructive text-xs" id={errorId}>

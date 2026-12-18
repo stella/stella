@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -16,14 +17,12 @@ import {
   DialogClose,
   DialogDescription,
   DialogFooter,
-  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
 import { useMountEffect } from "@stll/ui/effects";
-import { Form } from "@stll/ui/form";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -45,6 +44,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { BlockingForm } from "@/components/blocking-form";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -292,16 +292,18 @@ const CollectionNameDialog = ({
     },
   });
 
-  const submit = () => {
+  const submit = async () => {
     const trimmedName = name.trim();
     if (!state || trimmedName.length === 0 || mutation.isPending) {
       return;
     }
-    mutation.mutate({
-      dialogState: state,
-      trimmedName,
-      selectedColor: color,
-    });
+    return await Result.tryPromise(() =>
+      mutation.mutateAsync({
+        dialogState: state,
+        trimmedName,
+        selectedColor: color,
+      }),
+    );
   };
 
   const title = t(getCollectionDialogTitleKey(state));
@@ -324,15 +326,12 @@ const CollectionNameDialog = ({
             <DialogDescription>{state.parentName}</DialogDescription>
           ) : null}
         </DialogHeader>
-        <Form
+        <BlockingForm
           density="compact"
           layout="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
+          dirty={dirty}
+          onSubmit={submit}
         >
-          <DialogFormState dirty={dirty} />
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
@@ -389,7 +388,7 @@ const CollectionNameDialog = ({
               {t("common.save")}
             </Button>
           </DialogFooter>
-        </Form>
+        </BlockingForm>
       </DialogPopup>
     </Dialog>
   );
@@ -927,7 +926,9 @@ export const LibraryCollectionsRail = ({
 
       <CollectionNameDialog
         key={getCollectionDialogKey(nameDialog)}
-        onClose={() => setNameDialog(null)}
+        onClose={() =>
+          setNameDialog((current) => (current === nameDialog ? null : current))
+        }
         onSaved={onMutated}
         state={nameDialog}
       />

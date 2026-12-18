@@ -1,15 +1,14 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   type QueryClient,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { Form } from "@stll/ui/form";
 import { KeyRoundIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
@@ -24,6 +23,7 @@ import {
 } from "@stll/ui/sheet";
 import { stellaToast } from "@stll/ui/toast";
 
+import { BlockingForm } from "@/components/blocking-form";
 import { McpAuthorizationReview } from "@/components/mcp-authorization-review";
 import { SecretInput } from "@/components/secret-input";
 import { api, mcpConnectorConnection } from "@/lib/api";
@@ -91,6 +91,8 @@ export const AddMcpServerSheet = ({
 }: AddMcpServerSheetProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const urlFormId = useId();
+  const tokenFormId = useId();
   const [wizard, setWizard] = useState<WizardState>(initialWizard);
 
   const invalidate = () => invalidateMcpQueries(queryClient, organizationId);
@@ -120,6 +122,9 @@ export const AddMcpServerSheet = ({
   });
   const connectMutation = useMutation({
     mutationFn: connectMutationFn,
+    // Creation already succeeded. Return to the updated catalogue instead of
+    // offering another create. The awaiting mutation reports the error.
+    onError: close,
     onSuccess: ({ connector, data }) => {
       if (data.type === "bearer") {
         setWizard({ step: "token", createdConnector: connector, token: "" });
@@ -131,6 +136,7 @@ export const AddMcpServerSheet = ({
           notifyUserProblem("mcp-setup", t("knowledge.mcp.errorTitle"), {
             description: t("knowledge.mcp.errorDescription"),
           });
+          close();
           return;
         }
         invalidate();
@@ -144,7 +150,6 @@ export const AddMcpServerSheet = ({
       invalidate();
       close();
     },
-    onError: handleApiError,
   });
 
   const addServerMutationFn = resourceMutation({
@@ -158,7 +163,7 @@ export const AddMcpServerSheet = ({
   });
   const addServerMutation = useIdempotentMutation({
     mutationFn: addServerMutationFn,
-    onSuccess: (data, { url }) => {
+    onSuccess: async (data, { url }) => {
       switch (data.type) {
         case "confirmation_required":
           setWizard({
@@ -170,7 +175,7 @@ export const AddMcpServerSheet = ({
           return;
         case "created":
           invalidate();
-          connectMutation.mutate(data.connector);
+          await connectMutation.mutateAsync(data.connector);
           return;
         default:
           panic(data satisfies never);
@@ -209,7 +214,11 @@ export const AddMcpServerSheet = ({
     addServerMutation.isPending ||
     saveTokenMutation.isPending;
 
-  const submitUrl = () => {
+  const loader = busy ? (
+    <Loader className="size-4" label={t("common.loading")} size="sm" />
+  ) : null;
+
+  const submitUrl = async () => {
     if (wizard.step !== "url") {
       return;
     }
@@ -217,7 +226,9 @@ export const AddMcpServerSheet = ({
     if (!trimmedUrl || busy) {
       return;
     }
-    addServerMutation.mutate({ url: trimmedUrl });
+    return await Result.tryPromise(() =>
+      addServerMutation.mutateAsync({ url: trimmedUrl }),
+    );
   };
 
   const confirmAuthorization = () => {
@@ -231,7 +242,7 @@ export const AddMcpServerSheet = ({
     });
   };
 
-  const submitToken = () => {
+  const submitToken = async () => {
     if (wizard.step !== "token") {
       return;
     }
@@ -239,10 +250,12 @@ export const AddMcpServerSheet = ({
     if (!trimmedToken || busy) {
       return;
     }
-    saveTokenMutation.mutate({
-      connectorSlug: wizard.createdConnector.slug,
-      token: trimmedToken,
-    });
+    return await Result.tryPromise(() =>
+      saveTokenMutation.mutateAsync({
+        connectorSlug: wizard.createdConnector.slug,
+        token: trimmedToken,
+      }),
+    );
   };
 
   return (
@@ -250,7 +263,9 @@ export const AddMcpServerSheet = ({
       open={open}
       onOpenChange={(next) => {
         if (!next) {
-          close();
+          if (!busy) {
+            close();
+          }
           return;
         }
         onOpenChange(next);
@@ -266,12 +281,11 @@ export const AddMcpServerSheet = ({
         </SheetHeader>
         <SheetPanel>
           {wizard.step === "url" && (
-            <Form
+            <BlockingForm
+              busy={busy}
               density="snug"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitUrl();
-              }}
+              id={urlFormId}
+              onSubmit={submitUrl}
             >
               <Label htmlFor="mcp-url">{t("knowledge.mcp.urlLabel")}</Label>
               <Input
@@ -290,7 +304,7 @@ export const AddMcpServerSheet = ({
               <p className="text-muted-foreground text-xs">
                 {t("knowledge.mcp.bearerTokenDescription")}
               </p>
-            </Form>
+            </BlockingForm>
           )}
           {wizard.step === "confirmation" && (
             <McpAuthorizationReview
@@ -299,12 +313,11 @@ export const AddMcpServerSheet = ({
             />
           )}
           {wizard.step === "token" && (
-            <Form
+            <BlockingForm
+              busy={busy}
               density="snug"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitToken();
-              }}
+              id={tokenFormId}
+              onSubmit={submitToken}
             >
               <Label htmlFor="mcp-token">{t("knowledge.mcp.tokenLabel")}</Label>
               <SecretInput
@@ -325,27 +338,27 @@ export const AddMcpServerSheet = ({
               <p className="text-muted-foreground text-xs">
                 {t("knowledge.mcp.bearerTokenDescription")}
               </p>
-            </Form>
+            </BlockingForm>
           )}
         </SheetPanel>
         <SheetFooter>
-          <Button onClick={close} type="button" variant="ghost">
+          <Button
+            disabled={busy}
+            disabledReason={t("common.loading")}
+            onClick={close}
+            type="button"
+            variant="ghost"
+          >
             {t("common.cancel")}
           </Button>
           {wizard.step === "url" && (
             <Button
               disabled={busy || !wizard.url.trim()}
               disabledReason={busy ? t("common.loading") : t("common.enterUrl")}
-              onClick={submitUrl}
-              type="button"
+              form={urlFormId}
+              type="submit"
             >
-              {busy && (
-                <Loader
-                  className="size-4"
-                  label={t("common.loading")}
-                  size="sm"
-                />
-              )}
+              {loader}
               {t("knowledge.mcp.addAndConnect")}
             </Button>
           )}
@@ -356,13 +369,7 @@ export const AddMcpServerSheet = ({
               onClick={confirmAuthorization}
               type="button"
             >
-              {busy && (
-                <Loader
-                  className="size-4"
-                  label={t("common.loading")}
-                  size="sm"
-                />
-              )}
+              {loader}
               {t("common.approve")}
             </Button>
           )}
@@ -372,18 +379,10 @@ export const AddMcpServerSheet = ({
               disabledReason={
                 busy ? t("common.loading") : t("knowledge.mcp.enterToken")
               }
-              onClick={submitToken}
-              type="button"
+              form={tokenFormId}
+              type="submit"
             >
-              {busy ? (
-                <Loader
-                  className="size-4"
-                  label={t("common.loading")}
-                  size="sm"
-                />
-              ) : (
-                <KeyRoundIcon className="size-4" />
-              )}
+              {loader ?? <KeyRoundIcon className="size-4" />}
               {t("knowledge.mcp.saveToken")}
             </Button>
           )}
