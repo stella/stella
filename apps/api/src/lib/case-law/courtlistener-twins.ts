@@ -212,9 +212,9 @@ const shingleSetOf = (words: readonly string[]): Set<string> | null => {
 
 /**
  * The shingles of `text`, or null when it is too short to shingle. `body` is
- * the same decision's running text without its caption and front matter (the
- * opinions' own paragraphs): the only place a copy can name a party as
- * evidence, since every copy prints its own caption.
+ * the same decision's running text without its caption and front matter
+ * (`twinBodyText`): the only place a copy can name a party as evidence,
+ * since every copy prints its own caption.
  */
 export const twinShingles = (
   text: string,
@@ -231,6 +231,42 @@ export const twinShingles = (
     nameForms(foldedWords(body)),
     distinctProseWords(text),
   );
+};
+
+/** Words a paragraph needs to be read as running prose. */
+const BODY_PROSE_MIN_WORDS = 20;
+
+/**
+ * Share of a prose paragraph's words that start with a small letter. A
+ * caption, a counsel or court line is mostly names and capitals; an opinion's
+ * sentences are mostly small words.
+ */
+const BODY_PROSE_MIN_SMALL_SHARE = 0.5;
+
+const LETTER_WORD_RE = /\p{L}+/gu;
+const SMALL_START_RE = /^\p{Ll}/u;
+
+const isProseParagraph = (paragraph: string): boolean => {
+  const words = paragraph.match(LETTER_WORD_RE) ?? [];
+  if (words.length < BODY_PROSE_MIN_WORDS) {
+    return false;
+  }
+  const small = words.filter((word) => SMALL_START_RE.test(word)).length;
+  return small / words.length >= BODY_PROSE_MIN_SMALL_SHARE;
+};
+
+/**
+ * The body for `twinShingles` and `twinTextFingerprint`: a decision's
+ * paragraphs from its first paragraph of running prose on. `paragraphs` are
+ * its opinions' paragraphs with tagged caption, party, docket, panel and
+ * front-matter blocks already left out; a plain-text opinion prints its
+ * caption, docket, court, dates and counsel untagged above its first
+ * sentence, and those lines are dropped here. A text without such prose (an
+ * order, a page in capitals) has no body, so it names no party.
+ */
+export const twinBodyText = (paragraphs: readonly string[]): string => {
+  const start = paragraphs.findIndex(isProseParagraph);
+  return start === -1 ? "" : paragraphs.slice(start).join("\n\n");
 };
 
 /**

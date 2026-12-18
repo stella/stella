@@ -9,6 +9,7 @@ import {
   detectCourtListenerTwins as detectWith,
   TWIN_DETECTOR_VERSION,
   TWIN_THRESHOLDS,
+  twinBodyText,
   type TwinClusterInput,
   type TwinDetection,
   twinShingles,
@@ -545,6 +546,45 @@ describe("compareTwinCandidates", () => {
       const body = `${word} ${UNNAMED}`;
       expect(partyPair(caseName, { body, text: body })).toBe("twin");
     }
+  });
+
+  test("a plain-text opinion's untagged caption, docket, court and counsel lines are not its body", () => {
+    const prose = `${UNNAMED.split(" ").slice(0, 60).join(" ")}.`;
+    // Made-up names in the layout of a plain-text appellate opinion.
+    const head = [
+      "118 F.3d 938",
+      "Ernesto KOVAR, Plaintiff-Appellee,\nv.\nJohn LINDQVIST, individually and as a Town of Zokavu Police Officer, Daniel Quorel, individually and as a Town of Zokavu Police Officer, Town of Zokavu, and Police Chief William Minib, Defendants-Appellants.",
+      "No. 848, Docket 96-2392.",
+      "United States Court of Appeals, Second Circuit.",
+      "Argued Jan. 22, 1997.\nDecided July 8, 1997.",
+      "John Nicholas Tashrel, New York City (Donald J. Kavu, Tashrel & Tashrel, New York City, on the brief), for Plaintiff-Appellee.",
+      "Before: KAREL and ZOVU, Circuit Judges.",
+      "KAREL, Circuit Judge:",
+      "1",
+    ];
+    expect(twinBodyText([...head, prose, "Affirmed."])).toBe(
+      `${prose}\n\nAffirmed.`,
+    );
+    // Without running prose there is no body: an order names no party.
+    expect(twinBodyText(head)).toBe("");
+    expect(
+      twinBodyText(["Kovar v. Lindqvist.", "Petition for review denied."]),
+    ).toBe("");
+    // Two copies printing the caption above an opinion that names nobody.
+    const caseName = "Kovar v. Lindqvist";
+    const paragraphs = [...head, prose, UNNAMED];
+    const text = paragraphs.join("\n\n");
+    expect(partyPair(caseName, { body: twinBodyText(paragraphs), text })).toBe(
+      "no-party-no-docket",
+    );
+    // The opinion naming its party in its own sentences is evidence.
+    const naming = [...head, `Lindqvist appeals. ${prose}`, UNNAMED];
+    expect(
+      partyPair(caseName, {
+        body: twinBodyText(naming),
+        text: naming.join("\n\n"),
+      }),
+    ).toBe("twin");
   });
 
   // A made-up name: syllables no list or test vocabulary holds.
