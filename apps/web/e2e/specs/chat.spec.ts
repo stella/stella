@@ -1,9 +1,8 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiGet } from "../helpers/api";
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
-import type { ApiOk } from "../helpers/route-mock";
+import { savedQuestions } from "../helpers/chat-history";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -147,19 +146,6 @@ test(
     const finished = transcript.getByRole("button", { name: "Retry" });
     const send = page.getByRole("button", { name: "Send message" });
     const threadRoute = /\/chat\/[0-9a-f-]{36}$/u;
-    const savedQuestions = async (path: string) => {
-      const thread = await apiGet<
-        ApiOk<"v1/chat/threads/:threadId/messages", "get">
-      >(page.request, `/chat/threads/${path.slice("/chat/".length)}/messages`);
-      return thread.messages
-        .filter((message) => message.role === "user")
-        .map((message) =>
-          message.parts
-            .flatMap((part) => (part.type === "text" ? [part.content] : []))
-            .join(""),
-        );
-    };
-
     await page.goto("/chat", { waitUntil: "commit" });
     const composer = page.getByRole("textbox", {
       name: /type your question/iu,
@@ -187,9 +173,9 @@ test(
 
     // Optimistic rendering can show the right text even on a failed handoff.
     await expect
-      .poll(async () => await savedQuestions(secondThread), ready)
+      .poll(async () => await savedQuestions(page.request, secondThread), ready)
       .toEqual([question]);
-    expect(await savedQuestions(firstThread)).toEqual([original]);
+    expect(await savedQuestions(page.request, firstThread)).toEqual([original]);
     await page.reload({ waitUntil: "commit" });
     await expect(sent).toBeVisible(ready);
     await expect(finished).toBeVisible(ready);
