@@ -63,9 +63,9 @@ solution configs with project references. Manual checks dispatch offers
 `typecheck-probe` to verify seeded-error rejection; it runs only on explicit
 dispatch. Every PR retains Bun checks.
 Editors keep the TypeScript language service because Bun provides no LSP.
-`typescript6` stays only for the compiler-API tools that still import it, and
-`apps/landing` keeps `typescript` because `astro check` needs it. Package
-declarations come from Oxc (`dts: { generator: "oxc" }`) or tsrs.
+Compiler-API tools use `tsrs`, and `apps/landing` keeps `typescript`
+(`catalog:ts6`) because `astro check` needs it. Package declarations come
+from Oxc (`dts: { generator: "oxc" }`) or tsrs.
 
 To see a change working, `bun run agent:up` starts this checkout's own
 seeded, signed-in stack; `agent:cli` and `agent:drive` exercise it and

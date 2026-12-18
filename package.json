@@ -200,7 +200,6 @@
     "stylelint": "catalog:",
     "tsrs": "catalog:",
     "turbo": "2.11.10",
-    "typescript6": "catalog:",
     "valibot": "catalog:"
   },
   "resolutions": {
@@ -338,8 +337,7 @@
     "tailwindcss": "4.3.5",
     "temporal-polyfill": "1.0.9",
     "tsdown": "0.23.10",
-    "tsrs": "7.1.0-rc.3",
-    "typescript6": "npm:typescript@6.0.3",
+    "tsrs": "7.1.0-rc.4",
     "use-intl": "4.16.2",
     "icu-minify": "4.16.0",
     "valibot": "1.6.0",
