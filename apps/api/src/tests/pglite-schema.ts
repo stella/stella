@@ -2998,7 +2998,7 @@ const CORPUS_INDEX_ROUTE_SEEDINGS_MIGRATION_PATH = nodePath.join(
 
 const CORPUS_INDEX_ROUTE_DATE_WALKS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261217202704_corpus_index_route_date_walks",
+  "20261218025112_corpus_index_route_date_walks",
   "migration.sql",
 );
 
