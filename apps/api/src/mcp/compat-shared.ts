@@ -61,9 +61,8 @@ export const COMPAT_PAIR_HOST_META = { "anthropic/alwaysLoad": true } as const;
 
 /** Where both audiences' `search` looks in the corpus, as their descriptions say it. */
 export const COMPAT_CORPUS_SCOPE_DESCRIPTION =
-  "from the organization's practice jurisdictions and the EU, widening to the " +
-  "rest when those answer thin (all, when none are set); " +
-  "jurisdictionsNotSearched lists any skipped";
+  "from practice jurisdictions and the EU first, the rest if those answer " +
+  "thin (all if none set); jurisdictionsNotSearched lists any skipped";
 
 /**
  * The answer's typed record of the countries this search has not asked, or

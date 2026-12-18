@@ -608,9 +608,9 @@
     {
       "name": "search",
       "nameChars": 6,
-      "descriptionChars": 521,
+      "descriptionChars": 520,
       "inputSchemaChars": 276,
-      "totalChars": 803,
+      "totalChars": 802,
       "estimatedTokens": 291
     },
     {
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 156429,
+    "characters": 156428,
     "estimatedTokens": 62288
   }
 }

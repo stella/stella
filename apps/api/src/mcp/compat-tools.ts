@@ -302,11 +302,11 @@ const COMPAT_TOOL_DEFINITIONS = [
         `published law and are returned as written. ${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim.`,
     },
     description:
-      "Search knowledge across accessible matters using the OpenAI-compatible " +
-      "search tool shape. Where this deployment enables the public legal corpus, the same " +
-      `query also returns case-law decisions and statutes ${COMPAT_CORPUS_SCOPE_DESCRIPTION}. ` +
+      "Search knowledge across accessible matters (OpenAI-compatible search " +
+      "shape). With the public legal corpus enabled, it also returns case-law " +
+      `decisions and statutes ${COMPAT_CORPUS_SCOPE_DESCRIPTION}. ` +
       `${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim. ` +
-      "Use legal citation `url` for the reader and `source_url` for the publisher.",
+      "Legal citations: `url` opens the reader, `source_url` the publisher.",
     inputSchema: compatSearchArgsSchema,
     _meta: COMPAT_PAIR_HOST_META,
     name: "search",

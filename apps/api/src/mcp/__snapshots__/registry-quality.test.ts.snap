@@ -11,7 +11,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Search does not change state.",
       "openWorldHint": "Search is confined to the private workspace or a bounded computation."
     },
-    "description": "Search knowledge across accessible matters using the OpenAI-compatible search tool shape. Where this deployment enables the public legal corpus, the same query also returns case-law decisions and statutes from every jurisdiction the corpus holds, the organization's practice jurisdictions first. An id is a bare UUID (a matter document), \`decision:<uuid>\` (a case-law decision), or \`statute:<eli>\` (a statute). Pass an id back to fetch verbatim. Use legal citation \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Search knowledge across accessible matters (OpenAI-compatible search shape). With the public legal corpus enabled, it also returns case-law decisions and statutes from practice jurisdictions and the EU first, the rest if those answer thin (all if none set); jurisdictionsNotSearched lists any skipped. An id is a bare UUID (a matter document), \`decision:<uuid>\` (a case-law decision), or \`statute:<eli>\` (a statute). Pass an id back to fetch verbatim. Legal citations: \`url\` opens the reader, \`source_url\` the publisher.",
     "annotations": {
       "title": "Search",
       "destructiveHint": false,
@@ -8684,7 +8684,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "save_site_notes": "c3da3d96a3356851",
   "save_task": "ca6fdd628db19aff",
   "save_time_entry": "5153c64253262b61",
-  "search": "3f2021f16ec5119a",
+  "search": "c659f1338112ba76",
   "search_across_matters": "c23ee934d92cafd4",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "b7f674aa9aa615e7",
@@ -8712,7 +8712,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Search does not change state.",
       "openWorldHint": "Search is confined to the private workspace or a bounded computation."
     },
-    "description": "Search knowledge across accessible matters using the OpenAI-compatible search tool shape. Where this deployment enables the public legal corpus, the same query also returns case-law decisions and statutes from every jurisdiction the corpus holds, the organization's practice jurisdictions first. An id is a bare UUID (a matter document), \`decision:<uuid>\` (a case-law decision), or \`statute:<eli>\` (a statute). Pass an id back to fetch verbatim. Use legal citation \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Search knowledge across accessible matters (OpenAI-compatible search shape). With the public legal corpus enabled, it also returns case-law decisions and statutes from practice jurisdictions and the EU first, the rest if those answer thin (all if none set); jurisdictionsNotSearched lists any skipped. An id is a bare UUID (a matter document), \`decision:<uuid>\` (a case-law decision), or \`statute:<eli>\` (a statute). Pass an id back to fetch verbatim. Legal citations: \`url\` opens the reader, \`source_url\` the publisher.",
     "annotations": {
       "title": "Search",
       "destructiveHint": false,
@@ -17120,7 +17120,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "save_site_notes": "c3da3d96a3356851",
   "save_task": "ca6fdd628db19aff",
   "save_time_entry": "5153c64253262b61",
-  "search": "3f2021f16ec5119a",
+  "search": "c659f1338112ba76",
   "search_across_matters": "c23ee934d92cafd4",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "b7f674aa9aa615e7",
@@ -21107,7 +21107,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "resolve_case_law_decision": "7053a00f6d65567b",
   "resolve_law_citation": "7053a00f6d65567b",
   "resolve_rate": "abbcf8f41f0fcd97",
-  "search": "3f2021f16ec5119a",
+  "search": "c659f1338112ba76",
   "search_across_matters": "c23ee934d92cafd4",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "b7f674aa9aa615e7",
@@ -21129,7 +21129,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Search is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search the public legal corpus (case-law decisions and statutes) using the OpenAI-compatible search tool shape, over every jurisdiction the corpus holds, the organization's practice jurisdictions first. An id is \`decision:<uuid>\` (a case-law decision) or \`statute:<eli>\` (a statute). Pass an id back to fetch verbatim. No matter, document, contact or billing data is reachable here. Use \`url\` for the reader and \`source_url\` for the publisher.",
+    "description": "Search the public legal corpus (case-law decisions and statutes) using the OpenAI-compatible search tool shape, from practice jurisdictions and the EU first, the rest if those answer thin (all if none set); jurisdictionsNotSearched lists any skipped. An id is \`decision:<uuid>\` (a case-law decision) or \`statute:<eli>\` (a statute). Pass an id back to fetch verbatim. No matter, document, contact or billing data is reachable here. Use \`url\` for the reader and \`source_url\` for the publisher.",
     "annotations": {
       "title": "Search",
       "destructiveHint": false,
@@ -22567,7 +22567,7 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "read_statute_provisions": "286acb567f805669",
   "resolve_case_law_decision": "7053a00f6d65567b",
   "resolve_law_citation": "7053a00f6d65567b",
-  "search": "3f2021f16ec5119a",
+  "search": "c659f1338112ba76",
   "search_case_law": "b7f674aa9aa615e7",
   "search_guidance": "9197db51c08a32ad",
   "search_legislation": "ba643ee3acce1bc6",
