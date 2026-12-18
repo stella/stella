@@ -246,6 +246,7 @@ export const ENUM_COLUMN_ROLES = {
   chat_subagent_runs: {
     document_scope: ATTRIBUTE,
     effort: ATTRIBUTE,
+    read_attribution: ATTRIBUTE,
   },
   chat_threads: {
     chat_cloud_approvals: ATTRIBUTE,

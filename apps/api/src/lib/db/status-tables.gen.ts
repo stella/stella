@@ -421,7 +421,7 @@ export const ENUM_COLUMNS = {
   chat_limit_reminders: ["on_reset"],
   chat_queue_holds: ["reason"],
   chat_secrets: ["decision"],
-  chat_subagent_runs: ["document_scope", "effort"],
+  chat_subagent_runs: ["document_scope", "effort", "read_attribution"],
   chat_thread_shares: ["role", "target_kind"],
   chat_threads: ["chat_cloud_approvals", "chat_reasoning_effort"],
   chat_tool_grants: ["scope"],
