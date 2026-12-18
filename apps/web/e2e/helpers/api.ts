@@ -145,6 +145,27 @@ export const apiDeleteStatus = async (
   return result;
 };
 
+type UploadVersionOptions = {
+  workspaceId: string;
+  entityId: string;
+  file: { name: string; mimeType: string; buffer: Buffer };
+};
+
+export const apiUploadDocxVersion = async (
+  request: APIRequestContext,
+  { workspaceId, entityId, file }: UploadVersionOptions,
+) => {
+  const response = await request.post(
+    url(`/entities/${workspaceId}/upload-version`),
+    {
+      timeout: API_REQUEST_TIMEOUT_MS,
+      multipart: { entityId, file },
+      failOnStatusCode: true,
+    },
+  );
+  await response.dispose();
+};
+
 export const apiUploadDocx = async (
   request: APIRequestContext,
   workspaceId: string,
