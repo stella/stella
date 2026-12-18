@@ -85,6 +85,9 @@ test("never resolves a constant whose name is bound anywhere else in the file", 
     `test("alpha", () => { check(ID, property); }); const { a: [ID = ""] } = data;`,
     `test("alpha", () => { check(ID, property); }); function f(...ID) {}`,
     `test("alpha", () => { check(ID, property); }); class ID {}`,
+    `test("alpha", () => { check(ID, property); }); namespace ID {}`,
+    `test("alpha", () => { check(ID, property); }); namespace ID.Inner {}`,
+    `test("alpha", () => { check(ID, property); }); import ID = Other.ID;`,
   ]) {
     expect(errorOf(`const ID = "alpha";\n${shadow}`)).toBe(expected);
   }
@@ -95,6 +98,20 @@ test("never resolves a constant whose name is bound anywhere else in the file", 
     test("alpha", () => { check(ID, property); });
   `),
   ).toBe(expected);
+  for (const typeOnly of [
+    `import type { ID } from "./types";`,
+    `import { type ID } from "./types";`,
+    `import type ID = require("./types");`,
+    `declare module "ID" {}`,
+  ]) {
+    expect(
+      idsOf(`
+      ${typeOnly}
+      const ID = "alpha";
+      test("alpha", () => { check(ID, property); });
+    `),
+    ).toEqual(["alpha"]);
+  }
   expect(
     idsOf(`
     const ID = "alpha";

@@ -67,6 +67,21 @@ const patternNames = (node: Node): string[] => {
   }
 };
 
+// `namespace A.B {}` binds `A`; `declare module "x"` binds nothing.
+const moduleName = (node: Node): string[] => {
+  switch (node.type) {
+    case "Identifier": {
+      return [node.name];
+    }
+    case "TSQualifiedName": {
+      return moduleName(node.left);
+    }
+    default: {
+      return [];
+    }
+  }
+};
+
 // Every value binding in the file, counted per name, so a name bound more
 // than once (shadowed or redeclared) is never resolved to a module constant.
 const bindingCounts = (program: Node): Map<string, number> => {
@@ -104,15 +119,32 @@ const bindingCounts = (program: Node): Map<string, number> => {
         }
         break;
       }
-      case "ImportSpecifier":
-      case "ImportDefaultSpecifier":
-      case "ImportNamespaceSpecifier": {
-        add([node.local.name]);
+      // Type-only imports bind no value, so they cannot shadow a constant.
+      case "ImportDeclaration": {
+        if (node.importKind !== "type") {
+          add(
+            node.specifiers.flatMap((specifier) =>
+              specifier.type === "ImportSpecifier" &&
+              specifier.importKind === "type"
+                ? []
+                : [specifier.local.name],
+            ),
+          );
+        }
         break;
       }
-      case "TSImportEqualsDeclaration":
+      case "TSImportEqualsDeclaration": {
+        if (node.importKind !== "type") {
+          add([node.id.name]);
+        }
+        break;
+      }
       case "TSEnumDeclaration": {
         add([node.id.name]);
+        break;
+      }
+      case "TSModuleDeclaration": {
+        add(moduleName(node.id));
         break;
       }
       default: {
