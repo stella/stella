@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect } from "@playwright/test";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -34,25 +34,31 @@ type DocumentSaveOptions = Pick<DriveScriptContext, "page"> &
   Partial<Pick<DriveScriptContext, "snap" | "measureAction">> & {
     request: APIRequestContext;
     workspace: TestWorkspace;
-    surface:
-      | "inspector"
-      | "document"
-      | "handoff"
-      | "switchFile"
-      | "checkpoints"
-      | "pageExit"
-      | "resume"
-      | "unchanged";
-  };
+  } & (
+    | { surface: "resume"; interrupted: DriveScriptContext["page"] }
+    | {
+        interrupted?: never;
+        surface:
+          | "inspector"
+          | "document"
+          | "handoff"
+          | "switchFile"
+          | "checkpoints"
+          | "pageExit"
+          | "unchanged";
+      }
+  );
 
 export const verifyDocumentSave = async ({
-  page,
+  page: recoveryPage,
+  interrupted,
   request,
   workspace,
   surface,
   snap,
   measureAction,
 }: DocumentSaveOptions) => {
+  let page = interrupted ?? recoveryPage;
   const buffer = await readFile(
     path.resolve(import.meta.dirname, "../fixtures/simple.docx"),
   );
@@ -133,9 +139,8 @@ export const verifyDocumentSave = async ({
         .first(),
     ).toBeVisible(ready);
   };
-  const editor = page.locator(
-    '[aria-label="Document content"][contenteditable="true"]',
-  );
+  const editor = () =>
+    page.locator('[aria-label="Document content"][contenteditable="true"]');
   await openInInspector();
   if (surface === "document") {
     await moveToMain();
@@ -145,7 +150,7 @@ export const verifyDocumentSave = async ({
   });
   await expect(paragraph).toBeVisible(ready);
   await paragraph.click();
-  await expect(editor).toBeVisible(ready);
+  await expect(editor()).toBeVisible(ready);
   if (surface === "unchanged") {
     const released = page.waitForResponse(
       (response) =>
@@ -177,16 +182,16 @@ export const verifyDocumentSave = async ({
   await snap?.("before-edit");
   await paragraph.click();
   await page.keyboard.type(editToken);
-  const edited = page.locator(".layout-run-text", { hasText: editToken });
-  await expect(edited).toBeVisible({
+  const edited = () => page.locator(".layout-run-text", { hasText: editToken });
+  await expect(edited()).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS,
   });
   await snap?.("edited");
   if (surface === "handoff") {
     await moveToMain();
-    await expect(edited).toBeVisible(ready);
-    await expect(editor).toBeVisible(ready);
-    await edited.click();
+    await expect(edited()).toBeVisible(ready);
+    await expect(editor()).toBeVisible(ready);
+    await edited().click();
     await page.keyboard.press("End");
     await page.keyboard.type("CONTINUED");
     await expect(
@@ -211,16 +216,18 @@ export const verifyDocumentSave = async ({
         page.locator(".layout-run-text", { hasText: "LASTKEYS" }),
       ).toBeVisible(ready);
     } else if (surface === "resume") {
-      // A keepalive may outlive Playwright routing. Simulate interruption
-      // before the document gets its chance to send the exit request.
-      await page.evaluate(() => {
-        window.addEventListener(
-          "pagehide",
-          (event) => event.stopImmediatePropagation(),
-          { capture: true, once: true },
-        );
-      });
-      await page.goto("about:blank");
+      // A navigation can finish a keepalive outside Playwright routing.
+      // Terminate only the editing renderer and require its crash event.
+      const client = await page.context().newCDPSession(page);
+      const crashed = page.waitForEvent("crash", ready);
+      const command = Result.tryPromise(
+        async () => await client.send("Page.crash"),
+      );
+      await crashed;
+      await page.close();
+      // Closing the crashed target may reject the outstanding CDP command.
+      await command;
+      page = recoveryPage;
       expect(await readDocumentVersionIds(request, entityPath)).toEqual(
         previousVersions,
       );
@@ -244,8 +251,8 @@ export const verifyDocumentSave = async ({
       expect(await readDocumentVersionIds(request, entityPath)).toEqual(
         previousVersions,
       );
-      await expect(editor).toBeVisible(ready);
-      await expect(edited).toBeVisible(ready);
+      await expect(editor()).toBeVisible(ready);
+      await expect(edited()).toBeVisible(ready);
     }
   }
   const leaveDocument = async () => {
@@ -283,7 +290,7 @@ export const verifyDocumentSave = async ({
       } else {
         await closePanel();
       }
-      await expect(edited).toBeHidden(ready);
+      await expect(edited()).toBeHidden(ready);
     }
     await expect
       .poll(
@@ -315,7 +322,7 @@ export const verifyDocumentSave = async ({
     expect(text).toContain("CONTINUED");
   }
   await openInInspector();
-  await expect(edited).toBeVisible(ready);
+  await expect(edited()).toBeVisible(ready);
   if (surface === "pageExit" || surface === "resume") {
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
   }
