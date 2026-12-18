@@ -1,4 +1,11 @@
-import { type SyntheticEvent, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type SyntheticEvent,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 
 import { DialogFormState } from "@stll/ui/dialog";
 import { useLayoutSyncEffect } from "@stll/ui/effects";
@@ -7,6 +14,10 @@ import { cn } from "@stll/ui/utils";
 
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { detached } from "@/lib/detached";
+
+const SubmissionContext = createContext<ReturnType<
+  typeof useSingleFlight
+> | null>(null);
 
 type SubmissionOptions = {
   busy?: boolean | undefined;
@@ -22,7 +33,8 @@ export const useBlockingSubmission = ({
   validate,
   onSubmit,
 }: SubmissionOptions) => {
-  const flight = useSingleFlight();
+  const localFlight = useSingleFlight();
+  const flight = useContext(SubmissionContext) ?? localFlight;
   const pending = busy || flight.pending;
   const restoreFocus = useRef<HTMLElement | null>(null);
   useLayoutSyncEffect(() => {
@@ -98,6 +110,21 @@ export const BlockingFields = ({
     </fieldset>
   </>
 );
+
+/** Protect navigation and sibling controls from the start of validation until
+ * the nested form settles, including writes that never reach the network. */
+export const BlockingSubmissionGroup = ({
+  children,
+}: {
+  children: ReactNode;
+}) => {
+  const flight = useSingleFlight();
+  return (
+    <SubmissionContext value={flight}>
+      <BlockingFields pending={flight.pending}>{children}</BlockingFields>
+    </SubmissionContext>
+  );
+};
 
 type BlockingFormProps = Pick<
   FormProps,

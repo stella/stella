@@ -89,6 +89,11 @@ type MemberComboboxItem =
 const NONE_KEY = "__none__";
 
 type MemberComboboxProps = {
+  popup?: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    disabled: boolean;
+  };
   size?: ControlSize;
   /** The accessible name; the visible label, when the field has one. */
   label: string;
@@ -141,13 +146,16 @@ export const MemberCombobox = ({
   unavailable,
   selectedFallback,
   emptyLabel,
-  disabled,
+  disabled: inputDisabled,
+  popup,
   autoFocus,
   onSubmit,
 }: MemberComboboxProps) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const disabled = inputDisabled || popup?.disabled;
+  const open = popup?.open ?? localOpen;
   const unknownUser = t("common.unknownUser");
   const noneLabel =
     choice.type === MEMBER_CHOICE.memberOrNone ? choice.noneLabel : null;
@@ -219,7 +227,8 @@ export const MemberCombobox = ({
       isItemEqualToValue={(item, current) => item.key === current.key}
       items={items}
       itemToStringLabel={itemLabel}
-      onOpenChange={setOpen}
+      {...(popup && { open: popup.open })}
+      onOpenChange={popup?.onOpenChange ?? setLocalOpen}
       onValueChange={(item, details) => {
         // Base UI drops the choice when the input is emptied; that is the
         // start of a new search, not a decision to choose nobody.

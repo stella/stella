@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -21,13 +21,17 @@ import { Label } from "@stll/ui/label";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import {
+  BlockingFields,
+  BlockingSubmissionGroup,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import Tooltip from "@/components/tooltip";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
@@ -66,7 +70,7 @@ type UpdateCodeVars = { id: string } & NonEmptyPatch<{
 
 /** The owner's own writes; the panel renders the same list for both owners. */
 type CodeWrites = {
-  create: (values: CreateCodeVars, onCreated: () => void) => void;
+  create: (values: CreateCodeVars) => Promise<unknown>;
   update: (values: UpdateCodeVars) => void;
   remove: (id: string) => void;
 };
@@ -92,6 +96,7 @@ export const BillingCodesDialog = ({
     case RATE_OWNER_SCOPE.MATTER:
       return (
         <MatterBillingCodesDialog
+          key={owner.workspaceId}
           onOpenChange={onOpenChange}
           open={open}
           workspaceId={owner.workspaceId}
@@ -100,6 +105,7 @@ export const BillingCodesDialog = ({
     case RATE_OWNER_SCOPE.ORGANIZATION:
       return (
         <TeamBillingCodesDialog
+          key={owner.organizationId}
           onOpenChange={onOpenChange}
           open={open}
           organizationId={owner.organizationId}
@@ -183,8 +189,7 @@ const MatterBillingCodesDialog = ({
       open={open}
       owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
       writes={{
-        create: (values, onCreated) =>
-          createCode.mutate(values, { onSuccess: onCreated, onError }),
+        create: async (values) => await createCode.mutateAsync(values),
         update: (values) => updateCode.mutate(values, { onError }),
         remove: (id) => deleteCode.mutate(id, { onError }),
       }}
@@ -271,8 +276,7 @@ const TeamBillingCodesDialog = ({
       open={open}
       owner={{ scope: RATE_OWNER_SCOPE.ORGANIZATION, organizationId }}
       writes={{
-        create: (values, onCreated) =>
-          createCode.mutate(values, { onSuccess: onCreated, onError }),
+        create: async (values) => await createCode.mutateAsync(values),
         update: (values) => updateCode.mutate(values, { onError }),
         remove: (id) => deleteCode.mutate(id, { onError }),
       }}
@@ -303,122 +307,135 @@ const BillingCodesPanel = ({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-lg">
-        <div className="flex flex-col gap-4 p-4">
-          <div className="flex items-center justify-between pe-6">
-            <h3 className="text-sm font-medium">
-              {t(CODE_DIALOG_HEADINGS[owner.scope])}
-            </h3>
-          </div>
+        <BlockingSubmissionGroup>
+          <div className="flex flex-col gap-4 p-4">
+            <div className="flex items-center justify-between pe-6">
+              <h3 className="text-sm font-medium">
+                {t(CODE_DIALOG_HEADINGS[owner.scope])}
+              </h3>
+            </div>
 
-          <Tabs
-            onValueChange={(value: typeof activeTab) => {
-              setActiveTab(value);
-              setShowForm(false);
-            }}
-            value={activeTab}
-          >
-            <TabsList>
-              <TabsTab value="task">{t("billing.codes.task")}</TabsTab>
-              <TabsTab value="activity">{t("billing.codes.activity")}</TabsTab>
-            </TabsList>
-          </Tabs>
-
-          <Button
-            className="self-end"
-            onClick={() => setShowForm(!showForm)}
-            size="sm"
-            variant="outline"
-          >
-            <PlusIcon className="size-4" />
-            {t("billing.codes.createCode")}
-          </Button>
-
-          {showForm && (
-            <CreateCodeForm
-              onCancel={() => setShowForm(false)}
-              onSubmit={(values) => {
-                writes.create({ type: activeTab, ...values }, () =>
-                  setShowForm(false),
-                );
+            <Tabs
+              onValueChange={(value: typeof activeTab) => {
+                setActiveTab(value);
+                setShowForm(false);
               }}
-            />
-          )}
+              value={activeTab}
+            >
+              <TabsList>
+                <TabsTab value="task">{t("billing.codes.task")}</TabsTab>
+                <TabsTab value="activity">
+                  {t("billing.codes.activity")}
+                </TabsTab>
+              </TabsList>
+            </Tabs>
 
-          {codes.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {codes.map((code) => (
-                <div
-                  className="group flex items-center gap-3 rounded-md border px-3 py-2"
-                  key={code.id}
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                      {code.code}
-                    </span>
-                    <TruncatedText className="text-sm">
-                      {code.label}
-                    </TruncatedText>
-                    {!code.active && (
-                      <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
-                        {t("billing.codes.inactive")}
+            <Button
+              className="self-end"
+              onClick={() => setShowForm(!showForm)}
+              size="sm"
+              variant="outline"
+            >
+              <PlusIcon className="size-4" />
+              {t("billing.codes.createCode")}
+            </Button>
+
+            {showForm && (
+              <CreateCodeForm
+                onCancel={() => setShowForm(false)}
+                onSubmit={async (values) => {
+                  const created = await Result.tryPromise(
+                    async () =>
+                      await writes.create({ type: activeTab, ...values }),
+                  );
+                  if (created.isErr()) {
+                    notifyUserError(
+                      created.error.cause,
+                      t("common.somethingWentWrong"),
+                    );
+                    return;
+                  }
+                  setShowForm(false);
+                }}
+              />
+            )}
+
+            {codes.length > 0 ? (
+              <div className="flex flex-col gap-1.5">
+                {codes.map((code) => (
+                  <div
+                    className="group flex items-center gap-3 rounded-md border px-3 py-2"
+                    key={code.id}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="text-muted-foreground shrink-0 font-mono text-xs">
+                        {code.code}
                       </span>
-                    )}
-                    {code.scope !== owner.scope && (
-                      <Tooltip
-                        content={t("billing.codes.teamCodeHint")}
-                        render={<span />}
-                      >
+                      <TruncatedText className="text-sm">
+                        {code.label}
+                      </TruncatedText>
+                      {!code.active && (
                         <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
-                          {t("workspaces.team")}
+                          {t("billing.codes.inactive")}
                         </span>
-                      </Tooltip>
+                      )}
+                      {code.scope !== owner.scope && (
+                        <Tooltip
+                          content={t("billing.codes.teamCodeHint")}
+                          render={<span />}
+                        >
+                          <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
+                            {t("workspaces.team")}
+                          </span>
+                        </Tooltip>
+                      )}
+                    </div>
+                    {/* A matter shows the team's codes but changes only its own. */}
+                    {code.scope === owner.scope && (
+                      <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                        <Tooltip
+                          content={
+                            code.active
+                              ? t("billing.codes.inactive")
+                              : commonT("active")
+                          }
+                          render={<span className="flex" />}
+                        >
+                          {/* The label forwards a press anywhere in the square
+                            to its checkbox, as the button around it did. */}
+                          <Label className="size-7 cursor-pointer justify-center">
+                            <Checkbox
+                              aria-label={commonT("active")}
+                              checked={code.active}
+                              onCheckedChange={(active) =>
+                                writes.update({ id: code.id, active })
+                              }
+                            />
+                          </Label>
+                        </Tooltip>
+                        <Button
+                          aria-label={t("common.delete")}
+                          className="size-7"
+                          onClick={() => writes.remove(code.id)}
+                          size="icon"
+                          variant="destructive-ghost"
+                        >
+                          <TrashIcon className="size-3.5" />
+                        </Button>
+                      </div>
                     )}
                   </div>
-                  {/* A matter shows the team's codes but changes only its own. */}
-                  {code.scope === owner.scope && (
-                    <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                      <Tooltip
-                        content={
-                          code.active
-                            ? t("billing.codes.inactive")
-                            : commonT("active")
-                        }
-                        render={<span className="flex" />}
-                      >
-                        {/* The label forwards a press anywhere in the square
-                            to its checkbox, as the button around it did. */}
-                        <Label className="size-7 cursor-pointer justify-center">
-                          <Checkbox
-                            aria-label={commonT("active")}
-                            checked={code.active}
-                            onCheckedChange={(active) =>
-                              writes.update({ id: code.id, active })
-                            }
-                          />
-                        </Label>
-                      </Tooltip>
-                      <Button
-                        aria-label={t("common.delete")}
-                        className="size-7"
-                        onClick={() => writes.remove(code.id)}
-                        size="icon"
-                        variant="destructive-ghost"
-                      >
-                        <TrashIcon className="size-3.5" />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            !showForm && (
-              <div className="text-muted-foreground py-6 text-center text-sm">
-                {t("billing.codes.noCodesYet")}
+                ))}
               </div>
-            )
-          )}
-        </div>
+            ) : (
+              !showForm && (
+                <div className="text-muted-foreground py-6 text-center text-sm">
+                  {t("billing.codes.noCodesYet")}
+                </div>
+              )
+            )}
+          </div>
+        </BlockingSubmissionGroup>
       </DialogPopup>
     </Dialog>
   );
@@ -428,7 +445,7 @@ const CreateCodeForm = ({
   onSubmit,
   onCancel,
 }: {
-  onSubmit: (values: { code: string; label: string }) => void;
+  onSubmit: (values: { code: string; label: string }) => Promise<void>;
   onCancel: () => void;
 }) => {
   const t = useTranslations();
@@ -442,11 +459,14 @@ const CreateCodeForm = ({
       schema,
       submitValues: "schema-output",
       defaultValues: { code: "", label: "" },
-      onSubmit: ({ value }) => {
-        onSubmit(value);
+      onSubmit: async ({ value }) => {
+        await onSubmit(value);
       },
     }),
   );
+  const submission = useBlockingSubmission({
+    onSubmit: async () => await form.handleSubmit(),
+  });
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
     dirty: !state.isDefaultValue,
@@ -459,55 +479,61 @@ const CreateCodeForm = ({
         onDiscard={() => form.reset()}
         density="snug"
         errors={formErrors}
-        onSubmit={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          detached(form.handleSubmit(), "billing-codes-dialog.submit");
-        }}
+        aria-busy={submission.pending}
+        onSubmit={submission.submit}
       >
-        <div className="flex gap-3">
-          <form.Field name="code">
-            {(field) => (
-              <Field className="w-24" name={field.name}>
-                <FieldLabel>{t("billing.codes.codeLabel")}</FieldLabel>
-                <Input
-                  autoFocus
-                  maxLength={BILLING_CODE_MAX_LENGTH}
-                  onBlur={field.handleBlur}
-                  onChange={(e) => field.handleChange(e.currentTarget.value)}
-                  placeholder={t("billing.codes.codePlaceholder")}
-                  value={field.state.value}
-                />
-                <FieldError />
-              </Field>
-            )}
-          </form.Field>
-          <div className="flex-1">
-            <form.Field name="label">
+        <BlockingFields pending={submission.pending}>
+          <div className="flex gap-3">
+            <form.Field name="code">
               {(field) => (
-                <Field name={field.name}>
-                  <FieldLabel>{t("billing.codes.codeLabelField")}</FieldLabel>
+                <Field className="w-24" name={field.name}>
+                  <FieldLabel>{t("billing.codes.codeLabel")}</FieldLabel>
                   <Input
-                    maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                    autoFocus
+                    maxLength={BILLING_CODE_MAX_LENGTH}
                     onBlur={field.handleBlur}
                     onChange={(e) => field.handleChange(e.currentTarget.value)}
-                    placeholder={t("billing.codes.labelPlaceholder")}
+                    placeholder={t("billing.codes.codePlaceholder")}
                     value={field.state.value}
                   />
                   <FieldError />
                 </Field>
               )}
             </form.Field>
+            <div className="flex-1">
+              <form.Field name="label">
+                {(field) => (
+                  <Field name={field.name}>
+                    <FieldLabel>{t("billing.codes.codeLabelField")}</FieldLabel>
+                    <Input
+                      maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                      onBlur={field.handleBlur}
+                      onChange={(e) =>
+                        field.handleChange(e.currentTarget.value)
+                      }
+                      placeholder={t("billing.codes.labelPlaceholder")}
+                      value={field.state.value}
+                    />
+                    <FieldError />
+                  </Field>
+                )}
+              </form.Field>
+            </div>
           </div>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button onClick={onCancel} size="sm" type="button" variant="outline">
-            {t("common.cancel")}
-          </Button>
-          <Button size="sm" type="submit">
-            {t("common.save")}
-          </Button>
-        </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              onClick={onCancel}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button loading={submission.pending} size="sm" type="submit">
+              {t("common.save")}
+            </Button>
+          </div>
+        </BlockingFields>
       </Form>
     </div>
   );
