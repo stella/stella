@@ -111,34 +111,46 @@ export const useBrowserSiteGrants = (enabled: boolean) => {
      * itself, so the write has no automation capability.
      */
     allow: async (origin: string) => {
-      const replayed = await submit.run({
-        body: { url: origin },
-        operation: CREATE_OPERATION,
-        send: async (body, request) =>
-          await invokeAppOnlyWrite(CREATE_OPERATION, async () => {
-            const response = await api.chat["browser-site-grants"].post(
-              body,
-              request,
-            );
-            unwrapApiResponse(response);
-            return response.headers.get("Idempotency-Replayed") === "true";
-          }),
+      const active = await Result.tryPromise({
+        try: async () => {
+          const replayed = await submit.run({
+            body: { url: origin },
+            operation: CREATE_OPERATION,
+            send: async (body, request) =>
+              await invokeAppOnlyWrite(CREATE_OPERATION, async () => {
+                const response = await api.chat["browser-site-grants"].post(
+                  body,
+                  request,
+                );
+                unwrapApiResponse(response);
+                return response.headers.get("Idempotency-Replayed") === "true";
+              }),
+          });
+          if (key !== null) {
+            await queryClient.invalidateQueries({
+              queryKey: chatKeys.browserSiteGrants(
+                key.activeOrganizationId,
+                key.userId,
+              ),
+            });
+          }
+          // A receipt predates a possible revocation. Retire that intent, but
+          // never silently issue a second grant after the user revoked it.
+          return !replayed || (await readGrantedBrowserOrigins()).has(origin);
+        },
+        catch: (cause) => cause,
       });
-      if (key !== null) {
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.browserSiteGrants(
-            key.activeOrganizationId,
-            key.userId,
-          ),
-        });
+      if (active.isErr()) {
+        return Result.err(active.error);
       }
-      // A receipt predates a possible revocation. Retire that intent, but
-      // never silently issue a second grant after the user revoked it.
-      if (replayed && !(await readGrantedBrowserOrigins()).has(origin)) {
-        throw new ApprovalNoLongerActive({
-          message: "Website approval is no longer active",
-        });
+      if (!active.value) {
+        return Result.err(
+          new ApprovalNoLongerActive({
+            message: "Website approval is no longer active",
+          }),
+        );
       }
+      return Result.ok();
     },
   };
 };

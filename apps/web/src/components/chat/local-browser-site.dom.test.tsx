@@ -1,5 +1,4 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { Result } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
@@ -197,11 +196,7 @@ test.each([{ revokeBeforeRetry: true }, { revokeBeforeRetry: false }])(
       ),
     });
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    const attempt = async () =>
-      await Result.tryPromise({
-        try: async () => await result.current.allow(SITE),
-        catch: (cause) => cause,
-      });
+    const attempt = async () => await result.current.allow(SITE);
     const lost = await act(attempt);
     expect(lost.isErr() && lost.error).toMatchObject({ status: 504 });
     expect(posted).toEqual([{ url: SITE }]);
@@ -213,7 +208,7 @@ test.each([{ revokeBeforeRetry: true }, { revokeBeforeRetry: false }])(
         _tag: "ApprovalNoLongerActive",
       });
     } else {
-      await act(async () => await result.current.allow(SITE));
+      expect((await act(attempt)).isOk()).toBe(true);
       await waitFor(() =>
         expect(result.current.grantedOrigins.has(SITE)).toBe(true),
       );
@@ -222,7 +217,7 @@ test.each([{ revokeBeforeRetry: true }, { revokeBeforeRetry: false }])(
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
     expect(await result.current.readFresh()).toEqual(new Set());
-    await act(async () => await result.current.allow(SITE));
+    expect((await act(attempt)).isOk()).toBe(true);
     await waitFor(() =>
       expect(result.current.grantedOrigins.has(SITE)).toBe(true),
     );
