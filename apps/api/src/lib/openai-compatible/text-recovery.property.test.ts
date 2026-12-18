@@ -8,6 +8,7 @@ import {
   recoverText,
   TEXT_RECOVERY_MODE,
   TEXT_TOOL_CALL_FORMAT,
+  WHITESPACE_RUN_MAX_CHARS,
 } from "@/api/lib/openai-compatible/text-recovery";
 import type {
   OfferedTool,
@@ -572,6 +573,10 @@ const expectedSegments = ({
         items.push({ type: "reasoning", text: part.text });
         break;
       case "stray-close":
+        // Removed only where the template opened the reasoning block.
+        if (mode === TEXT_RECOVERY_MODE.text) {
+          items.push({ type: "text", text: "</think>" });
+        }
         break;
       case "call":
         items.push({
@@ -611,7 +616,11 @@ const expectedSegments = ({
     const adjacentToCall =
       items[index - 1]?.type === "tool-call" ||
       items[end]?.type === "tool-call";
-    if (run !== "" && !(isWhitespaceOnly(run) && adjacentToCall)) {
+    const droppable =
+      isWhitespaceOnly(run) &&
+      adjacentToCall &&
+      run.length <= WHITESPACE_RUN_MAX_CHARS;
+    if (run !== "" && !droppable) {
       segments.push({ type: "text", text: run });
     }
     index = end;

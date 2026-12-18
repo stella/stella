@@ -6,7 +6,9 @@ import { includes, isRecord, isUnknownArray } from "@/api/lib/type-guards";
  * Repairs assistant text from OpenAI-compatible servers that run local models.
  *
  * Reasoning: `<think>…</think>` blocks left inline in `delta.content` become
- * reasoning segments. A `</think>` with no open block is removed. Inside
+ * reasoning segments. A `</think>` with no open block is removed when the
+ * model starts its reply in reasoning (its template opened `<think>`, so the
+ * model writes the closing tag), and stays text otherwise. Inside
  * reasoning only `</think>` is recognised, so tool-call markup there stays
  * reasoning. Reasoning still open at the end of the stream stays reasoning.
  *
@@ -18,17 +20,32 @@ import { includes, isRecord, isUnknownArray } from "@/api/lib/type-guards";
  * out every format, the opening tag is plain text and scanning resumes right
  * after it. Any other block that does not yield a call (malformed body, unknown
  * tool, rejected arguments, no closing tag before the end of the stream) stays
- * its exact original text.
+ * its exact original text. A block whose body runs past
+ * `TOOL_CALL_BLOCK_MAX_CHARS` without closing is not a call: its opener and
+ * the first `TOOL_CALL_BLOCK_MAX_CHARS` body characters are text, and scanning
+ * resumes after them. With no tools offered, tool-call tags are plain text.
  *
  * Whitespace: a text run is the text between two of stream start, stream end,
  * a reasoning block and a recovered call. A run of only whitespace is dropped
- * when a recovered call directly precedes or follows it. A removed stray
- * `</think>` does not end a run.
+ * when a recovered call directly precedes or follows it, unless it is longer
+ * than `WHITESPACE_RUN_MAX_CHARS`. A removed stray `</think>` does not end a
+ * run.
  *
  * Text is emitted as soon as it is decided: the processor holds back only a
- * possible tag prefix, the leading whitespace of a text run, and an open
- * tool-call block.
+ * possible tag prefix, the leading whitespace of a text run (at most
+ * `WHITESPACE_RUN_MAX_CHARS`), and an open tool-call block (at most
+ * `TOOL_CALL_BLOCK_MAX_CHARS`).
  */
+
+/**
+ * The longest tool-call body held back while it may still close. Above the
+ * arguments a model plausibly writes inline; a longer text-written call stays
+ * text, so a stray opening tag never holds back more than this.
+ */
+export const TOOL_CALL_BLOCK_MAX_CHARS = 32_768;
+
+/** The longest whitespace-only run held back in case a call follows it. */
+export const WHITESPACE_RUN_MAX_CHARS = 1024;
 
 export const TEXT_TOOL_CALL_FORMAT = {
   /**
@@ -359,6 +376,8 @@ type OpenBlock = {
 
 type BlockAdvance =
   | { type: "waiting" }
+  /** The body ran past the cap: the opener and `text` are text, `rescan` is scanned again. */
+  | { type: "overflowed"; text: string; rescan: string }
   | { type: "recovered"; call: RecoveredToolCall; rest: string }
   /** The block stays text: `text` is its exact source, `rest` follows it. */
   | { type: "kept-as-text"; text: string; rest: string }
@@ -379,19 +398,44 @@ const LITERAL_TAGS = [
   { tag: TOOL_CALL_OPEN, match: { type: "tool-call-open" } },
 ] as const satisfies readonly { tag: string; match: TagMatch }[];
 
-const TAG_PREFIX_CANDIDATES = [
-  ...LITERAL_TAGS.map(({ tag }) => tag),
-  FUNCTION_OPEN_PREFIX,
-];
+/**
+ * The tags a scan recognises: tool-call tags only when tools were offered,
+ * so a reply with no tools to call never holds text back for one.
+ */
+type TagSet = {
+  literals: readonly (typeof LITERAL_TAGS)[number][];
+  functionTags: "recognised" | "ignored";
+  prefixCandidates: readonly string[];
+};
+
+const tagSet = (toolTags: "recognised" | "ignored"): TagSet => {
+  const literals = LITERAL_TAGS.filter(
+    ({ match }) => toolTags === "recognised" || match.type !== "tool-call-open",
+  );
+  const tags = literals.map(({ tag }) => tag);
+  return {
+    literals,
+    functionTags: toolTags,
+    prefixCandidates:
+      toolTags === "recognised" ? [...tags, FUNCTION_OPEN_PREFIX] : tags,
+  };
+};
 
 /** Classifies the text at `position`, which holds a `<`. */
-const classifyTag = (text: string, position: number): TagMatch => {
-  for (const { tag, match } of LITERAL_TAGS) {
+const classifyTag = (
+  tags: TagSet,
+  text: string,
+  position: number,
+): TagMatch => {
+  for (const { tag, match } of tags.literals) {
     if (text.startsWith(tag, position)) {
       return match;
     }
   }
-  if (text.startsWith(FUNCTION_OPEN_PREFIX, position)) {
+  if (
+    tags.functionTags === "recognised" &&
+    text.startsWith(FUNCTION_OPEN_PREFIX, position)
+  ) {
     const nameStart = position + FUNCTION_OPEN_PREFIX.length;
     let nameEnd = nameStart;
     while (
@@ -418,7 +462,7 @@ const classifyTag = (text: string, position: number): TagMatch => {
     };
   }
   const remaining = text.length - position;
-  const couldBecomeTag = TAG_PREFIX_CANDIDATES.some(
+  const couldBecomeTag = tags.prefixCandidates.some(
     (tag) => remaining < tag.length && tag.startsWith(text.slice(position)),
   );
   return couldBecomeTag ? { type: "incomplete" } : { type: "none" };
@@ -527,14 +571,19 @@ const createSegmentSink = () => {
         case "content":
           append({ type: "text", text });
           return;
-        case "whitespace-only":
-          if (skipWhitespace(text, 0) === text.length) {
-            run = { type: "whitespace-only", held: run.held + text };
+        case "whitespace-only": {
+          const held = run.held + text;
+          if (
+            skipWhitespace(text, 0) === text.length &&
+            held.length <= WHITESPACE_RUN_MAX_CHARS
+          ) {
+            run = { type: "whitespace-only", held };
             return;
           }
-          append({ type: "text", text: run.held + text });
+          append({ type: "text", text: held });
           run = { type: "content" };
           return;
+        }
         default:
           run satisfies never;
           panic("Unhandled text run");
@@ -683,6 +732,12 @@ type AdvanceBlockArgs = {
   stage: FeedStage;
 };
 
+const overflowed = (body: string): BlockAdvance => ({
+  type: "overflowed",
+  text: body.slice(0, TOOL_CALL_BLOCK_MAX_CHARS),
+  rescan: body.slice(TOOL_CALL_BLOCK_MAX_CHARS),
+});
+
 /** Feeds a block; it waits, yields a call, stays text, or turns out not to be a block. */
 const advanceBlock = ({
   tools,
@@ -698,6 +753,9 @@ const advanceBlock = ({
     const body = all.slice(0, bodyEnd);
     if (isImpossibleBodyStart(block.opener, body.slice(0, BLOCK_HEAD_LENGTH))) {
       return { type: "not-a-block", rescan: all };
+    }
+    if (bodyEnd > TOOL_CALL_BLOCK_MAX_CHARS) {
+      return overflowed(all);
     }
     const blockEnd = bodyEnd + block.closeTag.length;
     const outcome = parseBlock({ tools, opener: block.opener, body });
@@ -728,6 +786,14 @@ const advanceBlock = ({
   if (isImpossibleBodyStart(block.opener, block.head)) {
     return { type: "not-a-block", rescan: block.body.join("") };
   }
+  // A closing tag can no longer start within the cap: any later close
+  // starts at or after the held partial tail.
+  if (
+    block.bodyLength - (block.closeTag.length - 1) >
+    TOOL_CALL_BLOCK_MAX_CHARS
+  ) {
+    return overflowed(block.body.join(""));
+  }
   if (stage === "final") {
     return {
       type: "kept-as-text",
@@ -757,6 +823,11 @@ export const createTextRecovery = ({
   offeredTools,
 }: TextRecoveryOptions): TextRecovery => {
   const tools = new Map(offeredTools.map((tool) => [tool.name, tool]));
+  const tags = tagSet(tools.size === 0 ? "ignored" : "recognised");
+  // A model whose template opens `<think>` writes the closing tag itself; one
+  // that answers directly may be writing about the tag.
+  const strayThinkClose =
+    initialMode === TEXT_RECOVERY_MODE.reasoning ? "removed" : "kept";
   const sink = createSegmentSink();
   let pending = "";
   let lifecycle: "open" | "ended" = "open";
@@ -788,7 +859,7 @@ export const createTextRecovery = ({
           }
           sink.text(text.slice(position, tagStart));
           position = tagStart;
-          const match = classifyTag(text, position);
+          const match = classifyTag(tags, text, position);
           switch (match.type) {
             case "incomplete":
               if (stage === "streaming") {
@@ -808,6 +879,9 @@ export const createTextRecovery = ({
               position += THINK_OPEN.length;
               break;
             case "think-close":
+              if (strayThinkClose === "kept") {
+                sink.text(THINK_CLOSE);
+              }
               position += THINK_CLOSE.length;
               break;
             case "tool-call-open":
@@ -883,6 +957,10 @@ export const createTextRecovery = ({
               break;
             case "not-a-block":
               sink.text(block.openerText);
+              text = advance.rescan;
+              break;
+            case "overflowed":
+              sink.text(block.openerText + advance.text);
               text = advance.rescan;
               break;
             default:

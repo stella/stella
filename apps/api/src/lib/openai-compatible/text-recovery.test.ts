@@ -5,6 +5,8 @@ import {
   recoverText,
   TEXT_RECOVERY_MODE,
   TEXT_TOOL_CALL_FORMAT,
+  TOOL_CALL_BLOCK_MAX_CHARS,
+  WHITESPACE_RUN_MAX_CHARS,
 } from "@/api/lib/openai-compatible/text-recovery";
 import type {
   OfferedTool,
@@ -158,8 +160,17 @@ describe("inline reasoning", () => {
     ).toEqual(expected);
   });
 
-  test("removes a stray closing tag", () => {
+  test("keeps a stray closing tag visible unless the reply starts in reasoning", () => {
     expect(recover("Answer.</think> More.")).toEqual([
+      { type: "text", text: "Answer.</think> More." },
+    ]);
+    expect(
+      recover(
+        "Plan.</think>Answer.</think> More.",
+        TEXT_RECOVERY_MODE.reasoning,
+      ),
+    ).toEqual([
+      { type: "reasoning", text: "Plan." },
       { type: "text", text: "Answer. More." },
     ]);
   });
@@ -218,6 +229,81 @@ describe("streaming", () => {
     expect(recovery.push('<function=search_case_law>{"query": ')).toEqual([]);
     expect(recovery.push('"a"}</func')).toEqual([]);
     expect(recovery.push("tion>")).toEqual([
+      searchCall(TEXT_TOOL_CALL_FORMAT.llamaFunctionJson, { query: "a" }),
+    ]);
+  });
+});
+
+describe("bounded buffering", () => {
+  const streamed = (
+    chunks: readonly string[],
+    offeredTools: readonly OfferedTool[] = [searchCaseLaw],
+  ): RecoveredSegment[][] => {
+    const recovery = createTextRecovery({
+      initialMode: TEXT_RECOVERY_MODE.text,
+      offeredTools,
+    });
+    return [...chunks.map((chunk) => recovery.push(chunk)), recovery.end()];
+  };
+  const textOf = (segments: readonly RecoveredSegment[]): string =>
+    segments
+      .map((segment) => (segment.type === "text" ? segment.text : ""))
+      .join("");
+
+  test("an unclosed tool call releases its text once it passes the cap", () => {
+    const opener =
+      '<tool_call>{"name": "search_case_law", "arguments": {"query": "';
+    const filler = "a".repeat(1000);
+    const chunks = [
+      opener,
+      ...Array.from(
+        { length: Math.ceil(TOOL_CALL_BLOCK_MAX_CHARS / filler.length) + 2 },
+        () => filler,
+      ),
+    ];
+    const outputs = streamed(chunks);
+    // Nothing is released while the call may still close within the cap ...
+    const firstRelease = outputs.findIndex((output) => output.length > 0);
+    expect(firstRelease).toBeGreaterThan(1);
+    // ... and from then on each chunk comes out as it arrives.
+    for (const output of outputs.slice(firstRelease + 1, -1)) {
+      expect(textOf(output)).toBe(filler);
+    }
+    expect(textOf(outputs.flat())).toBe(chunks.join(""));
+  });
+
+  test("a call that closes past the cap stays text, whole or streamed", () => {
+    const call = `<tool_call>{"name": "search_case_law", "arguments": {"query": "${"b".repeat(TOOL_CALL_BLOCK_MAX_CHARS)}"}}</tool_call> Done.`;
+    expect(recover(call)).toEqual([{ type: "text", text: call }]);
+    expect(textOf(streamed([call.slice(0, 100), call.slice(100)]).flat())).toBe(
+      call,
+    );
+  });
+
+  test("with no tools offered, text streams without being held for a tag", () => {
+    const outputs = streamed(
+      ["Write <tool_call", '>{"name": "x"', "} and <function=", "x> here."],
+      [],
+    );
+    expect(outputs.map(textOf)).toEqual([
+      "Write <tool_call",
+      '>{"name": "x"',
+      "} and <function=",
+      "x> here.",
+      "",
+    ]);
+  });
+
+  test("a whitespace run is held only up to its cap", () => {
+    const run = " ".repeat(WHITESPACE_RUN_MAX_CHARS + 1);
+    const outputs = streamed(["Text.", run, "More."]);
+    expect(textOf(outputs[1] ?? [])).toBe(run);
+    const call = '<function=search_case_law>{"query": "a"}</function>';
+    expect(recover(`${call}${run}`)).toEqual([
+      searchCall(TEXT_TOOL_CALL_FORMAT.llamaFunctionJson, { query: "a" }),
+      { type: "text", text: run },
+    ]);
+    expect(recover(`${call}   `)).toEqual([
       searchCall(TEXT_TOOL_CALL_FORMAT.llamaFunctionJson, { query: "a" }),
     ]);
   });
