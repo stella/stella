@@ -2,7 +2,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -691,14 +691,14 @@ const AlwaysAllowSiteButton = ({
   approve,
   site,
 }: {
-  allow: (origin: string) => Promise<void>;
+  allow: ReturnType<typeof useBrowserSiteGrants>["allow"];
   /** Answers the card; false when it was already answered. */
   approve: () => boolean;
   site: string;
 }) => {
   const t = useTranslations();
   const allowSite = async () => {
-    const stored = await Result.tryPromise(async () => await allow(site));
+    const stored = await allow(site);
     if (stored.isErr()) {
       notifyUserError(stored.error, t("chat.approval.browser.allowSiteFailed"));
     }
