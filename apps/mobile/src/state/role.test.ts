@@ -52,11 +52,34 @@ const server = (respond: () => Response) => {
 describe("the person's role", () => {
   test("is read from its own route", async () => {
     const { fetch, routes, source } = server(() =>
-      Response.json({ role: "intern" }),
+      Response.json({
+        role: "intern",
+        user: {
+          email: "eva@example.com",
+          image: "https://example.com/eva.png",
+          name: "Eva Nováková",
+        },
+      }),
     );
     const read = await readMyRole({ fetch, source });
-    expect(read.isOk() ? read.value : read.error).toBe("intern");
+    expect(read.isOk() ? read.value : read.error).toEqual({
+      role: "intern",
+      user: {
+        email: "eva@example.com",
+        image: "https://example.com/eva.png",
+        name: "Eva Nováková",
+      },
+    });
     expect(routes).toEqual(["GET /v1/me/role"]);
+  });
+
+  test("handles responses without user profile fields", async () => {
+    const { fetch, source } = server(() => Response.json({ role: "member" }));
+    const read = await readMyRole({ fetch, source });
+    expect(read.isOk() ? read.value : read.error).toEqual({
+      role: "member",
+      user: null,
+    });
   });
 
   test("an answer without a role is an error, not a guess", async () => {

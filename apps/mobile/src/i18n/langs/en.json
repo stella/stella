@@ -946,6 +946,9 @@
   "more": {
     "timers": "Timers"
   },
+  "network": {
+    "offline": "Offline · changes will sync when back online"
+  },
   "palette": {
     "noResults": "Nothing matches “{query}”",
     "placeholder": "Search matters and chats, or run a command"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "More tasks could not be loaded.",
     "loadOneFailed": "This task could not be loaded.",
     "markDone": "Mark as done",
+    "markedDone": "Task completed",
     "matterTitle": "Matter",
     "mattersFailed": "Your matters could not be loaded.",
     "membersFailed": "The matter's members could not be loaded.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Priority",
     "readOnly": "This task comes from a connected calendar and cannot be changed here.",
     "reopen": "Reopen",
+    "reopened": "Task reopened",
     "retry": "Try again",
     "saveFailed": "The change could not be saved. Try again.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Start a timer",
     "title": "Timers",
     "unavailable": "Time tracking is not turned on for your organization."
+  },
+  "updates": {
+    "ready": "An update is ready",
+    "restart": "Restart"
   },
   "writes": {
     "consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",

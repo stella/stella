@@ -946,6 +946,9 @@
   "more": {
     "timers": "Chronomètres"
   },
+  "network": {
+    "offline": "Hors ligne · synchronisation dès le retour en ligne"
+  },
   "palette": {
     "noResults": "Aucun résultat pour « {query} »",
     "placeholder": "Rechercher des dossiers et des conversations, ou lancer une commande"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Les tâches suivantes n’ont pas pu être chargées.",
     "loadOneFailed": "Cette tâche n’a pas pu être chargée.",
     "markDone": "Marquer comme terminée",
+    "markedDone": "Tâche terminée",
     "matterTitle": "Dossier",
     "mattersFailed": "Vos dossiers n’ont pas pu être chargés.",
     "membersFailed": "Les membres du dossier n’ont pas pu être chargés.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Priorité",
     "readOnly": "Cette tâche provient d’un calendrier connecté et ne peut pas être modifiée ici.",
     "reopen": "Rouvrir",
+    "reopened": "Tâche rouverte",
     "retry": "Réessayer",
     "saveFailed": "La modification n’a pas pu être enregistrée. Réessayez.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Démarrer un minuteur",
     "title": "Minuteurs",
     "unavailable": "Le suivi du temps n’est pas activé pour votre organisation."
+  },
+  "updates": {
+    "ready": "Une mise à jour est prête",
+    "restart": "Redémarrer"
   },
   "writes": {
     "consentNeeded": "Pour modifier depuis l’app, stella a besoin de votre autorisation. Reconnectez-vous pour la donner.",
