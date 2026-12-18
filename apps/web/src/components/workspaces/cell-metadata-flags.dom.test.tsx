@@ -29,7 +29,7 @@ globalThis.fetch = Object.assign(
 
 const { act, cleanup, renderHook, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, useQuery } =
+const { onlineManager, QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
@@ -180,26 +180,143 @@ test.each([IMPORTANT, VERIFIED])(
   },
 );
 
+type CellContext = Pick<ReturnType<typeof cell>, "target" | "wrapper">;
+
+const observeCell = (
+  { target, wrapper }: CellContext,
+  read: () => Promise<WorkspaceCellMetadata>,
+) => {
+  const page = (metadata: WorkspaceCellMetadata) => ({
+    entities: [
+      {
+        entityId: target.entityId,
+        cellMetadata: { [target.propertyId]: metadata },
+      },
+    ],
+  });
+  const queryKey = entitiesKeys.window({
+    workspaceId: target.workspaceId,
+    filters: [],
+    sorts: [],
+    fieldIds: [target.propertyId],
+  });
+  return renderHook(
+    () => {
+      const query = useQuery({
+        queryKey,
+        initialData: { pages: [page({ version: 1, manualFlags: [] })] },
+        staleTime: Infinity,
+        retry: false,
+        queryFn: async () => ({ pages: [page(await read())] }),
+      });
+      const metadata = query.data.pages.at(0)?.entities.at(0)?.cellMetadata[
+        target.propertyId
+      ];
+      const flags = useCellMetadataFlags({ ...target, metadata });
+      return {
+        ...flags,
+        isPaused: query.isPaused,
+        errorUpdateCount: query.errorUpdateCount,
+        refetch: query.refetch,
+      };
+    },
+    { wrapper },
+  );
+};
+
+test.each([{ status: 200 }, { status: 504 }])(
+  "a failed read after HTTP $status keeps the next toggle an undo until a real read succeeds",
+  async ({ status }) => {
+    const context = cell();
+    const { client, target } = context;
+    let available = false;
+    const observer = observeCell(context, async () => {
+      if (!available) {
+        throw new TypeError("Read unavailable");
+      }
+      return { version: 1, manualFlags: [FOLLOW_UP] };
+    });
+    act(() => observer.result.current.toggleFlag(IMPORTANT));
+    const add = await requestAt(0);
+    add.respond(
+      Response.json(
+        status === 200 ? { success: true } : { message: "Timeout" },
+        { status },
+      ),
+    );
+    await waitFor(() =>
+      expect(observer.result.current.errorUpdateCount).toBe(1),
+    );
+    expect(observer.result.current.activeFlags.map(({ id }) => id)).toEqual([
+      IMPORTANT,
+    ]);
+    act(() => observer.result.current.toggleFlag(IMPORTANT));
+    const remove = await requestAt(1);
+    expect(remove.body).toMatchObject({
+      baseManualFlags: [IMPORTANT],
+      manualFlags: [],
+    });
+    remove.respond(Response.json({ success: true }));
+    await waitFor(() =>
+      expect(observer.result.current.errorUpdateCount).toBe(2),
+    );
+    expect(observer.result.current.activeFlags).toEqual([]);
+    available = true;
+    await act(async () => {
+      await observer.result.current.refetch();
+    });
+    await waitFor(() => {
+      expect(observer.result.current.activeFlags.map(({ id }) => id)).toEqual([
+        FOLLOW_UP,
+      ]);
+      expect(
+        useCellMetadataOverridesStore.getState().overrides[
+          cellOverrideKey(target)
+        ],
+      ).toBeUndefined();
+    });
+    expect(requests).toHaveLength(2);
+    observer.unmount();
+    client.clear();
+  },
+);
+
+test("a paused read keeps the lock until a structurally identical snapshot is received", async () => {
+  const context = cell();
+  const observer = observeCell(context, async () => ({
+    version: 1,
+    manualFlags: [],
+  }));
+  act(() => observer.result.current.setLocked(true));
+  const lock = await requestAt(0);
+  try {
+    onlineManager.setOnline(false);
+    lock.respond(Response.json({ success: true }));
+    await waitFor(() => expect(observer.result.current.isPaused).toBe(true));
+    expect(observer.result.current.isLocked).toBe(true);
+    onlineManager.setOnline(true);
+    await waitFor(() => expect(observer.result.current.isLocked).toBe(false));
+    expect(requests).toHaveLength(1);
+  } finally {
+    onlineManager.setOnline(true);
+    observer.unmount();
+    context.client.clear();
+  }
+});
+
 test.each([{ status: 200 }, { status: 504 }])(
   "the first refetch supersedes the pending verification after HTTP $status",
   async ({ status }) => {
     const { client, mount, target, wrapper } = cell();
     const refresh = Promise.withResolvers<WorkspaceCellMetadata>();
-    const readCell = async () => await refresh.promise;
-    const observer = renderHook(
-      () => {
-        const { data } = useQuery({
-          queryKey: [...entitiesKeys.all(target.workspaceId), "cell-test"],
-          initialData: {
-            version: 1,
-            manualFlags: [],
-          } satisfies WorkspaceCellMetadata,
-          staleTime: Infinity,
-          queryFn: readCell,
-        });
-        return useCellMetadataFlags({ ...target, metadata: data });
-      },
-      { wrapper },
+    const observer = observeCell(
+      { target, wrapper },
+      async () => await refresh.promise,
+    );
+    // A faster sibling read for another column is not an echo of this one.
+    const sibling = observeCell(
+      { target: { ...target, propertyId: Bun.randomUUIDv7() }, wrapper },
+      async () => ({ version: 1, manualFlags: [] }),
     );
     const menu = mount();
     act(() => menu.result.current.toggleFlag(VERIFIED));
@@ -220,6 +337,7 @@ test.each([{ status: 200 }, { status: 504 }])(
         FOLLOW_UP,
       ]);
     });
+    sibling.unmount();
     observer.unmount();
     client.clear();
   },
@@ -400,3 +518,41 @@ test("a later unlock overrides verification even after an earlier lock is refuse
   verified.respond(Response.json({ success: true }));
   await settled();
 });
+
+test.each([true, false])(
+  "a server lock choice survives refusal of a matching pending edit (locked=%s)",
+  async (locked) => {
+    const { mount, settled } = cell();
+    const menu = mount();
+    menu.rerender({ version: 1, manualFlags: [], locked: !locked });
+    act(() => menu.result.current.setLocked(locked));
+    const first = await requestAt(0);
+    menu.rerender({ version: 1, manualFlags: [], locked });
+    act(() => menu.result.current.setLocked(!locked));
+    first.respond(Response.json({ message: "Refused" }, { status: 409 }));
+    const second = await requestAt(1);
+    expect(second.body).toMatchObject({ locked: !locked });
+    second.respond(Response.json({ success: true }));
+    await settled();
+  },
+);
+
+test.each([IMPORTANT, VERIFIED])(
+  "two queued toggles of %s cancel against the pending edit",
+  async (flag) => {
+    const { mount, settled } = cell();
+    const menu = mount();
+    const corner = mount();
+    act(() => menu.result.current.toggleFlag(flag));
+    menu.unmount();
+    const add = await requestAt(0);
+    act(() => {
+      corner.result.current.toggleFlag(flag);
+      corner.result.current.toggleFlag(flag);
+    });
+    corner.unmount();
+    add.respond(Response.json({ success: true }));
+    await settled();
+    expect(requests).toHaveLength(1);
+  },
+);

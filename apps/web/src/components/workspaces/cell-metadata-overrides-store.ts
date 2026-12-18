@@ -30,23 +30,24 @@ type FlagIntent = {
 
 export type CellEdit = {
   flags: ReadonlyMap<ReviewFlag, FlagIntent>;
-  lock: "lock" | "unlock" | "unlock-before-verification" | undefined;
+  lock:
+    (FlagIntent & { order: "explicit" | "before-verification" }) | undefined;
 };
 
 const verifies = (flags: CellEdit["flags"]) =>
   flags.get(REVIEW_FLAG.VERIFIED)?.active === true;
 
 export const requestedLock = ({ flags, lock }: CellEdit) => {
-  if (lock === "unlock") {
-    return false;
+  if (lock?.order === "explicit") {
+    return lock.active;
   }
-  if (lock === "lock" || verifies(flags)) {
-    return true;
-  }
-  return lock === "unlock-before-verification" ? false : undefined;
+  return verifies(flags) ? true : lock?.active;
 };
 
+type ServerCell = { manualFlags: readonly ReviewFlag[]; locked: boolean };
+
 type CellOverride = {
+  refreshing?: CellEdit | undefined;
   pending: CellEdit | undefined;
   queued: CellEdit | undefined;
 };
@@ -56,8 +57,10 @@ type State = {
   queue: (
     key: string,
     edit: CellChange,
-    serverFlags: readonly ReviewFlag[],
+    server: ServerCell,
   ) => CellEdit | undefined;
+  retain: (key: string, edit: CellEdit) => CellEdit | undefined;
+  reconcile: (key: string, held: CellEdit) => void;
   claim: (key: string, edit: CellEdit) => boolean;
   settle: (
     key: string,
@@ -73,17 +76,22 @@ const patch = (
   lock === undefined && flags.size === 0 ? undefined : { flags, lock };
 
 const combine = (
-  previous: CellEdit | undefined,
+  cell: CellOverride | undefined,
   edit: CellChange,
-  serverFlags: readonly ReviewFlag[],
+  server: ServerCell,
 ) => {
+  const previous = cell?.queued;
   const flags = new Map(previous?.flags);
   for (const [flag, active] of edit.flags) {
     // Capture what was visible when the reviewer acted. A later server
     // echo must not turn an undo into a removal of a collaborator's flag.
     const against =
-      serverFlags.includes(flag) === active ? "optimistic" : "server";
-    if (against === "optimistic" && flags.get(flag)?.active === !active) {
+      server.manualFlags.includes(flag) === active ? "optimistic" : "server";
+    const baseline =
+      cell?.pending?.flags.get(flag)?.active ??
+      cell?.refreshing?.flags.get(flag)?.active ??
+      server.manualFlags.includes(flag);
+    if (baseline === active && flags.get(flag)?.active === !active) {
       flags.delete(flag);
     } else {
       flags.set(flag, { active, against });
@@ -91,9 +99,13 @@ const combine = (
   }
   let lock = previous?.lock;
   if (edit.locked !== undefined) {
-    lock = edit.locked ? "lock" : "unlock";
-  } else if (edit.flags.get(REVIEW_FLAG.VERIFIED) && lock === "unlock") {
-    lock = "unlock-before-verification";
+    lock = {
+      active: edit.locked,
+      against: server.locked === edit.locked ? "optimistic" : "server",
+      order: "explicit",
+    };
+  } else if (edit.flags.get(REVIEW_FLAG.VERIFIED) && lock) {
+    lock = { ...lock, order: "before-verification" };
   }
   return patch(flags, lock);
 };
@@ -109,18 +121,25 @@ const withoutUndo = (refused: CellEdit, queued: CellEdit) => {
   const lock = requestedLock(refused);
   // An explicit unlock after verification also overrides the implied lock.
   const onlyUndo =
-    !verifies(flags) && lock !== undefined && requestedLock(queued) === !lock;
+    queued.lock?.against === "optimistic" &&
+    !verifies(flags) &&
+    lock !== undefined &&
+    requestedLock(queued) === !lock;
   return patch(flags, onlyUndo ? undefined : queued.lock);
 };
 
 export const cellValues = (
   override: CellOverride | undefined,
-  server: { manualFlags: readonly ReviewFlag[]; locked: boolean },
+  server: ServerCell,
 ) => {
   const flags = new Set(server.manualFlags);
   let locked = server.locked;
   if (override) {
-    for (const edit of [override.pending, override.queued]) {
+    for (const edit of [
+      override.refreshing,
+      override.pending,
+      override.queued,
+    ]) {
       if (!edit) {
         continue;
       }
@@ -142,7 +161,7 @@ export const cellValues = (
 export const useCellMetadataOverridesStore = create<State>((set, get) => {
   const replace = (key: string, cell: CellOverride) => {
     const { overrides } = get();
-    if (!cell.queued && !cell.pending) {
+    if (!cell.queued && !cell.pending && !cell.refreshing) {
       const { [key]: _removed, ...rest } = overrides;
       set({ overrides: rest });
       return;
@@ -151,10 +170,14 @@ export const useCellMetadataOverridesStore = create<State>((set, get) => {
   };
   return {
     overrides: {},
-    queue: (key, edit, serverFlags) => {
+    queue: (key, edit, server) => {
       const cell = get().overrides[key];
-      const queued = combine(cell?.queued, edit, serverFlags);
-      replace(key, { pending: cell?.pending, queued });
+      const queued = combine(cell, edit, server);
+      replace(key, {
+        refreshing: cell?.refreshing,
+        pending: cell?.pending,
+        queued,
+      });
       return queued;
     },
     claim: (key, edit) => {
@@ -162,8 +185,32 @@ export const useCellMetadataOverridesStore = create<State>((set, get) => {
       if (cell?.queued !== edit || cell.pending) {
         return false;
       }
-      replace(key, { queued: undefined, pending: edit });
+      replace(key, { ...cell, queued: undefined, pending: edit });
       return true;
+    },
+    retain: (key, edit) => {
+      const cell = get().overrides[key];
+      if (cell?.pending !== edit) {
+        return undefined;
+      }
+      const previous = cell.refreshing;
+      const locked =
+        requestedLock(edit) ?? (previous && requestedLock(previous));
+      const refreshing: CellEdit = {
+        flags: new Map([...(previous?.flags ?? []), ...edit.flags]),
+        lock:
+          locked === undefined
+            ? undefined
+            : { active: locked, against: "server", order: "explicit" },
+      };
+      replace(key, { ...cell, refreshing });
+      return refreshing;
+    },
+    reconcile: (key, held) => {
+      const cell = get().overrides[key];
+      if (cell?.refreshing === held) {
+        replace(key, { ...cell, refreshing: undefined });
+      }
     },
     settle: (key, edit, outcome) => {
       const cell = get().overrides[key];
@@ -174,7 +221,7 @@ export const useCellMetadataOverridesStore = create<State>((set, get) => {
         outcome === "refused" && cell.queued
           ? withoutUndo(edit, cell.queued)
           : cell.queued;
-      replace(key, { pending, queued: undefined });
+      replace(key, { ...cell, pending, queued: undefined });
       return pending;
     },
   };

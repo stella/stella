@@ -39,6 +39,7 @@ import {
   requestedLock,
   useCellMetadataOverridesStore,
 } from "@/components/workspaces/cell-metadata-overrides-store";
+import { retainUntilCellRead } from "@/components/workspaces/cell-metadata-refresh";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -528,6 +529,12 @@ export const useCellMetadataFlags = ({
         try: async () => await mutation.execute({ target: cell, edit: sent }),
         catch: (cause) => cause,
       });
+      if (
+        useCellMetadataOverridesStore.getState().overrides[scope]?.pending !==
+        sent
+      ) {
+        return;
+      }
       if (result.isErr()) {
         const { error } = result;
         const refused =
@@ -540,23 +547,21 @@ export const useCellMetadataFlags = ({
           continue;
         }
       }
-      // A lost response can follow a committed write. Refresh in both cases,
-      // including when the server now reports a collaborator's newer value.
-      // await-in-loop: keep this overlay only until its active reads refresh.
-      const refreshed = await Result.tryPromise({
-        try: async () =>
-          await queryClient.invalidateQueries(
-            {
-              queryKey: entitiesKeys.all(cell.workspaceId),
-            },
+      // A gateway timeout can follow a committed PATCH. Neither an offline
+      // read nor a slow sibling may block dispatching the next edit.
+      retainUntilCellRead(queryClient, cell, sent);
+      detached(
+        queryClient
+          .invalidateQueries(
+            { queryKey: entitiesKeys.all(cell.workspaceId) },
             { throwOnError: true },
-          ),
-        catch: (cause) => cause,
-      });
+          )
+          .catch((error: unknown) => {
+            notifyUserError(error, t("errors.actionFailed"));
+          }),
+        "cell-metadata-flags.refresh",
+      );
       next = store.settle(scope, sent, result.isOk() ? "saved" : "uncertain");
-      if (refreshed.isErr()) {
-        notifyUserError(refreshed.error, t("errors.actionFailed"));
-      }
     }
   };
 
@@ -573,7 +578,7 @@ export const useCellMetadataFlags = ({
   ) => {
     const queued = useCellMetadataOverridesStore
       .getState()
-      .queue(key, edit, manualFlags);
+      .queue(key, edit, server);
     if (!queued) {
       return;
     }
