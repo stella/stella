@@ -67,6 +67,12 @@ type CancellableReservedSession<TSession extends ReservableSession> = {
   close: () => Promise<void>;
 };
 
+type BackendEndingOutcome = Result<void, { readonly error: Error }>;
+
+type BackendEnding =
+  | { status: "ending"; waiters: ((outcome: BackendEndingOutcome) => void)[] }
+  | { status: "ended"; outcome: BackendEndingOutcome };
+
 /**
  * Who ends a reserved backend. A borrower may terminate it, and its owner
  * always closes it; a terminated backend carries its one ending, so closing
@@ -74,8 +80,20 @@ type CancellableReservedSession<TSession extends ReservableSession> = {
  */
 type ReservedBackend =
   | { status: "open" }
-  | { status: "terminated"; ended: Promise<void> }
+  | { status: "terminated"; ending: BackendEnding }
   | { status: "closed" };
+
+const awaitBackendEnding = async (ending: BackendEnding): Promise<void> => {
+  const outcome =
+    ending.status === "ended"
+      ? ending.outcome
+      : await new Promise<BackendEndingOutcome>((resolve) => {
+          ending.waiters.push(resolve);
+        });
+  if (outcome.isErr()) {
+    await Promise.reject(outcome.error.error);
+  }
+};
 
 /** Reserves a backend until cancellation settles, then closes it if aborted. */
 export const openCancellableReservedSession = async <
@@ -105,15 +123,36 @@ export const openCancellableReservedSession = async <
     }
     if (backend.status === "open") {
       stopListening();
-      backend = {
-        status: "terminated",
-        ended: (async () => {
-          await cancelling;
-          await end();
-        })(),
-      };
+      const waiters: ((outcome: BackendEndingOutcome) => void)[] = [];
+      const ending: BackendEnding = { status: "ending", waiters };
+      backend = { status: "terminated", ending };
+      const result = await Result.tryPromise(async () => {
+        await cancelling;
+        await end();
+      });
+      const outcome: BackendEndingOutcome = result.isOk()
+        ? Result.ok(undefined)
+        : Result.err({
+            error:
+              result.error.cause instanceof Error
+                ? result.error.cause
+                : result.error,
+          });
+      if (backend.status === "terminated") {
+        backend = {
+          status: "terminated",
+          ending: { status: "ended", outcome },
+        };
+      }
+      for (const wake of waiters) {
+        wake(outcome);
+      }
+      if (outcome.isErr()) {
+        await Promise.reject(outcome.error.error);
+      }
+      return;
     }
-    await backend.ended;
+    await awaitBackendEnding(backend.ending);
   };
 
   const close = async () => {
@@ -124,7 +163,7 @@ export const openCancellableReservedSession = async <
     backend = { status: "closed" };
     stopListening();
     if (previous.status === "terminated") {
-      await previous.ended;
+      await awaitBackendEnding(previous.ending);
     } else if (cancelling === undefined) {
       await reserved.release();
     } else {

@@ -339,11 +339,25 @@ const loadWriteHandles = async (
   };
 };
 
+type SessionEndingOutcome = Result<void, { readonly error: Error }>;
+
+type SessionEnding =
+  | { status: "ending"; waiters: ((outcome: SessionEndingOutcome) => void)[] }
+  | { status: "ended"; outcome: SessionEndingOutcome };
+
 /** Where a hold's session stands. Only "retired" carries its one ending. */
 type LaneSessionState =
   | { status: "waiting" }
   | { status: "held" }
-  | { status: "retired"; ended: Promise<void> };
+  | { status: "retired"; ending: SessionEnding };
+
+const unwrapEndingOutcome = async (
+  outcome: SessionEndingOutcome,
+): Promise<void> => {
+  if (outcome.isErr()) {
+    await Promise.reject(outcome.error.error);
+  }
+};
 
 /**
  * The one owner of a hold's lock session. The line retires a session that
@@ -367,9 +381,33 @@ const ownLaneSession = (session: MaintenanceLaneSql) => {
     },
     retire: async () => {
       if (state.status !== "retired") {
-        state = { status: "retired", ended: session.end() };
+        const waiters: ((outcome: SessionEndingOutcome) => void)[] = [];
+        state = { status: "retired", ending: { status: "ending", waiters } };
+        const result = await Result.tryPromise(async () => await session.end());
+        const outcome: SessionEndingOutcome = result.isOk()
+          ? Result.ok(undefined)
+          : Result.err({
+              error:
+                result.error.cause instanceof Error
+                  ? result.error.cause
+                  : result.error,
+            });
+        state = { status: "retired", ending: { status: "ended", outcome } };
+        for (const wake of waiters) {
+          wake(outcome);
+        }
+        await unwrapEndingOutcome(outcome);
+        return;
       }
-      await state.ended;
+      if (state.ending.status === "ended") {
+        await unwrapEndingOutcome(state.ending.outcome);
+        return;
+      }
+      const { waiters } = state.ending;
+      const outcome = await new Promise<SessionEndingOutcome>((resolve) => {
+        waiters.push(resolve);
+      });
+      await unwrapEndingOutcome(outcome);
     },
   };
 };
