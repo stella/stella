@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { auditLogs, clauseCategories, clauses } from "@/api/db/schema";
@@ -14,6 +14,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -78,6 +79,111 @@ describe("JSON and CSV Export/Import Integration", () => {
         }),
       );
       expect(Result.isError(res)).toBe(true);
+    },
+  );
+
+  test.each(["json", "csv"] as const)(
+    "restores a %s selection filling every available library slot",
+    async (format) => {
+      const org = eq(clauses.organizationId, ids.orgA);
+      const available =
+        LIMITS.clausesPerOrganization - (await testDb.$count(clauses, org));
+      expect(available).toBeGreaterThan(0);
+      const rows = Array.from({ length: available }, (_, index) => ({
+        id: toSafeId<"clause">(Bun.randomUUIDv7()),
+        organizationId: ids.orgA,
+        title: `Library roundtrip ${format} ${index}`,
+        body: [{ text: `Clause ${index}` }],
+        createdBy: ids.userA1,
+      }));
+      const titles = rows.map(({ title }) => title);
+      const selection = and(org, inArray(clauses.title, titles));
+      try {
+        await testDb.insert(clauses).values(rows);
+        const exported = await Result.gen(() =>
+          exportHandler({
+            safeDb,
+            organizationId: ids.orgA,
+            body: { format, ids: rows.map(({ id }) => id) },
+            recordAuditEvent,
+          }),
+        );
+        // The fixture owns one slot. Fill the CSV to the exact parser
+        // boundary and verify the import reports the unavailable slots.
+        const skipped =
+          format === "csv" ? LIMITS.clausesPerOrganization - available : 0;
+        const payload = await exported.unwrap().text();
+        const file = new File(
+          [payload, "\n", "overflow,Overflow,Body,tag\n".repeat(skipped)],
+          `clauses.${format}`,
+        );
+        await testDb.delete(clauses).where(selection);
+        const imported = await Result.gen(() =>
+          importHandler({
+            safeDb,
+            organizationId: ids.orgA,
+            userId: ids.userA1,
+            body: { file },
+            recordAuditEvent,
+          }),
+        );
+        expect(imported.unwrap()).toMatchObject({
+          created: available,
+          skipped,
+          errors: [],
+        });
+        const restored = await testDb
+          .select({ title: clauses.title, body: clauses.body })
+          .from(clauses)
+          .where(selection);
+        expect(
+          new Map(restored.map(({ title, body }) => [title, body])),
+        ).toEqual(new Map(rows.map(({ title, body }) => [title, body])));
+      } finally {
+        await testDb.delete(clauses).where(selection);
+      }
+    },
+  );
+
+  test.each(["json", "csv"] as const)(
+    "rejects a %s file larger than a library before writing any rows",
+    async (format) => {
+      const count = LIMITS.clausesPerOrganization + 1;
+      const content =
+        format === "json"
+          ? JSON.stringify({
+              version: 1,
+              exportedAt: "2026-01-01T00:00:00Z",
+              clauses: Array.from({ length: count }, () => ({
+                title: "Oversized",
+                body: [{ text: "Body" }],
+              })),
+            })
+          : `slug,title,body,tags\n${"oversized,Oversized,Body,tag\n".repeat(count)}`;
+      const file = new File([content], `clauses.${format}`);
+      const result = await Result.gen(() =>
+        importHandler({
+          safeDb,
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          body: { file },
+          recordAuditEvent,
+        }),
+      );
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error).toMatchObject({ status: 400 });
+        expect(result.error.message).toContain("Too many clauses");
+      }
+      expect(
+        await testDb.$count(
+          clauses,
+          and(
+            eq(clauses.organizationId, ids.orgA),
+            eq(clauses.title, "Oversized"),
+          ),
+        ),
+      ).toBe(0);
     },
   );
 
