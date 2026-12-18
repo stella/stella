@@ -4504,7 +4504,10 @@ const executeSliceUnit = async (
       options.reconciliation.wholeSource?.slice !== slice
     ) {
       await lease.beforeDatabaseMark();
-      await recordSliceUnfinished(lease.fencedDb, { sourceId, slice });
+      await recordSliceUnfinished(lease.fencedDb, {
+        sourceId,
+        slices: [slice],
+      });
     }
   };
   if (Result.isOk(walked)) {

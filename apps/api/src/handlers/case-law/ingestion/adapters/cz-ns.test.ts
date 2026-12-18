@@ -294,16 +294,19 @@ describe("decision pages the publisher did not serve", () => {
     });
   }
 
-  test("the crawl stores nothing for an entry whose print read failed and moves past it", async () => {
+  test("the crawl hands an entry whose print read failed to the pipeline unread, listing-only", async () => {
     serveWith("/WebPrint/", READ_FAILURES["a server error"]);
 
     const page = (await czNsAdapter.fetchPage("1", {})).unwrap();
 
     expect(page.decisions).toEqual([]);
     expect(page.nextCursor).toBe("2");
-    expect(page.itemBuildFailures).toEqual([
-      { kind: "read_failed", reference: UNID, httpStatus: 500 },
-    ]);
+    expect(page.itemBuildFailures).toEqual([]);
+    expect(page.unreadItems).toHaveLength(1);
+    expect(page.unreadItems?.at(0)).toMatchObject({
+      listing: { sourceDocumentId: UNID, isListingOnly: true },
+      outcome: { type: "unavailable" },
+    });
   });
 
   test("a print page the publisher has none of still builds the decision", async () => {
@@ -340,16 +343,18 @@ describe("decision pages the publisher did not serve", () => {
       });
     });
 
-    test(`the crawl moves past an entry whose detail page answers ${status}`, async () => {
+    test(`the crawl hands an entry whose detail page answers ${status} to the pipeline unread`, async () => {
       serveWith("/WebSearch/", () => new Response("", { status }));
 
       const page = (await czNsAdapter.fetchPage("1", {})).unwrap();
 
       expect(page.decisions).toEqual([]);
       expect(page.nextCursor).toBe("2");
-      expect(page.itemBuildFailures).toEqual([
-        { kind: "read_failed", reference: UNID, httpStatus: status },
-      ]);
+      expect(page.itemBuildFailures).toEqual([]);
+      expect(page.unreadItems?.at(0)).toMatchObject({
+        listing: { sourceDocumentId: UNID, isListingOnly: true },
+        outcome: { type: "refused", status, scope: "document" },
+      });
     });
 
     test(`a listing answering ${status} stops the source as a publisher refusal`, async () => {

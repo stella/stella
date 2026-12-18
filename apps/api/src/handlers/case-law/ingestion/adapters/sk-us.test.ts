@@ -2440,8 +2440,15 @@ describe("the sk-us steady-state frontier", () => {
       expect(stub.calls()).toBeLessThanOrEqual(30);
       expect(stub.downloads()).toBe(0);
       expect(page.decisions).toEqual([]);
+      // The window's year owes every month a re-walk.
+      const year = window.slice("window ".length, "window ".length + 4);
       expect(page.itemBuildFailures).toEqual([
-        { kind: "read_failed", reference: window, httpStatus: null },
+        {
+          kind: "read_failed",
+          reference: window,
+          httpStatus: null,
+          rewalk: { fromSlice: `${year}-01`, toSlice: `${year}-12` },
+        },
       ]);
       expect(page.nextCursor).toBe(nextCursor);
     },
@@ -2459,6 +2466,7 @@ describe("the sk-us steady-state frontier", () => {
         kind: "read_failed",
         reference: `window 2026+${String(PARKED_OFFSET)}`,
         httpStatus: null,
+        rewalk: { fromSlice: "2026-01", toSlice: "2026-12" },
       },
     ]);
 

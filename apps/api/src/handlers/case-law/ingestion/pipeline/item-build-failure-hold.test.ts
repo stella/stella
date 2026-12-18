@@ -12,6 +12,7 @@ import {
   type ItemBuildFailureHold,
   loadItemBuildFailureHold,
   planItemBuildFailureHold,
+  rewalkSlicesOf,
   unsettledItemBuildFailures,
 } from "./item-build-failure-hold";
 
@@ -24,6 +25,10 @@ const failureArbitrary: fc.Arbitrary<ItemBuildFailure> = fc.oneof(
     kind: fc.constant("read_failed" as const),
     reference: fc.option(fc.string(), { nil: null }),
     httpStatus: fc.option(fc.integer({ min: 100, max: 599 }), { nil: null }),
+    rewalk: fc.option(
+      fc.record({ fromSlice: fc.string(), toSlice: fc.string() }),
+      { nil: null },
+    ),
   }),
   fc.record({
     kind: fc.constantFrom(
@@ -226,6 +231,68 @@ describe("a ledger row per advanced item", () => {
       rows([{ kind: "build_failed", reference: "row-1" }]).at(0)
         ?.recordIdentity,
     ).not.toBe(rows([UNKEYABLE]).at(0)?.recordIdentity);
+  });
+});
+
+describe("the slices a passed page marks owed", () => {
+  /** Months up to a present of 2026-03, as a monthly source walks them. */
+  const months = {
+    nextSlice: (slice: string) => {
+      const [year = 0, month = 0] = slice.split("-").map(Number);
+      const next =
+        month === 12
+          ? `${String(year + 1)}-01`
+          : `${String(year)}-${String(month + 1).padStart(2, "0")}`;
+      return next > "2026-03" ? null : next;
+    },
+  };
+  const unread = (fromSlice: string, toSlice: string): ItemBuildFailure => ({
+    kind: "read_failed",
+    reference: null,
+    httpStatus: null,
+    rewalk: { fromSlice, toSlice },
+  });
+
+  test("span each bound in walk order, once each", () => {
+    expect(
+      rewalkSlicesOf(
+        [unread("2025-11", "2026-01"), unread("2025-12", "2025-12")],
+        months,
+      ),
+    ).toEqual(["2025-11", "2025-12", "2026-01"]);
+  });
+
+  test("stop at the walk's present, which a year's bound can pass", () => {
+    expect(rewalkSlicesOf([unread("2026-01", "2026-12")], months)).toEqual([
+      "2026-01",
+      "2026-02",
+      "2026-03",
+    ]);
+  });
+
+  test("are none for a failure that names no slice or is no unread read", () => {
+    expect(
+      rewalkSlicesOf(
+        [
+          {
+            kind: "read_failed",
+            reference: null,
+            httpStatus: 503,
+            rewalk: null,
+          },
+          UNKEYABLE,
+        ],
+        months,
+      ),
+    ).toEqual([]);
+  });
+
+  test("refuse bounds that never meet", () => {
+    expect(() =>
+      rewalkSlicesOf([unread("2026-01", "2025-01")], {
+        nextSlice: (slice) => `${slice}+`,
+      }),
+    ).toThrow("span more than");
   });
 });
 

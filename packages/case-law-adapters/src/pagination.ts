@@ -38,6 +38,7 @@ import type {
 import {
   type ItemBuildFailure,
   itemBuildFailureOf,
+  type ReconciliationSliceBounds,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -228,6 +229,12 @@ type PagePaginationOptions<TResponse> = PageWalkDeclaration & {
     | { type: "unread"; item: UnreadListedItem }
     | null
   >;
+  /**
+   * The reconciliation slices whose walk lists a raw item again, or null when
+   * the item states nothing that names one. A `parseItem` that rejects names
+   * no identity, so this is what recovers the item once its page moves on.
+   */
+  rewalkOf: (item: unknown) => ReconciliationSliceBounds | null;
   /**
    * Max parallel parseItem calls within a single page.
    * Defaults to 1 (serial). Raise for adapters whose
@@ -660,6 +667,7 @@ type ParsePageItemsOptions = {
   itemConcurrency?: number | undefined;
   page: number;
   parseItem: PagePaginationOptions<unknown>["parseItem"];
+  rewalkOf: PagePaginationOptions<unknown>["rewalkOf"];
   signal?: AbortSignal | undefined;
 };
 
@@ -669,6 +677,7 @@ const parsePageItems = async ({
   itemConcurrency,
   page,
   parseItem,
+  rewalkOf,
   signal,
 }: ParsePageItemsOptions): Promise<ParsedPageItems> => {
   const decisions: IngestionResult[] = [];
@@ -692,7 +701,7 @@ const parsePageItems = async ({
     if (signal?.aborted) {
       break;
     }
-    for (const result of results) {
+    for (const [index, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const item = result.value;
         switch (item?.type) {
@@ -720,7 +729,9 @@ const parsePageItems = async ({
       } else {
         // A poison item is isolated from the rest of the page. The skip is
         // counted and logged below so it remains operator-visible.
-        itemBuildFailures.push(itemBuildFailureOf(result.reason, null));
+        itemBuildFailures.push(
+          itemBuildFailureOf(result.reason, null, rewalkOf(chunk[index])),
+        );
       }
     }
     processedThroughIndex = i + chunk.length;
@@ -1008,6 +1019,7 @@ export const createPagePaginatedFetch = <TResponse>(
           itemConcurrency: opts.itemConcurrency,
           page,
           parseItem: opts.parseItem,
+          rewalkOf: opts.rewalkOf,
           signal,
         });
         const {

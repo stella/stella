@@ -277,9 +277,8 @@ describe("Slovak court backfill rejects unreadable publisher listings", () => {
               ],
             ),
           ).toBe(true);
-          expect(page.value.itemBuildFailures).toEqual([
-            { kind: "read_failed", reference: "bad-detail", httpStatus: null },
-          ]);
+          // The stated absence is an answer, so nothing is left unread.
+          expect(page.value.itemBuildFailures ?? []).toEqual([]);
           // Only the row the service stated no record for is listing-only,
           // with the publisher's absence typed, so it never overwrites a
           // stored row's detail with absences.

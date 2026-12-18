@@ -43,6 +43,7 @@ import { Temporal } from "@stll/time";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { recordSliceUnfinished } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import {
   applyDecisionBatch,
   recordIngestionFailures,
@@ -77,6 +78,7 @@ import {
   type ItemBuildFailureHold,
   loadItemBuildFailureHold,
   planItemBuildFailureHold,
+  rewalkSlicesOf,
   unsettledItemBuildFailures,
 } from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
 import {
@@ -1565,6 +1567,21 @@ const runScopedIngestionPipeline = async ({
         return `${String(unsettled.length)} listed item(s) not built for ${String(plan.hold.cycles)} of ${String(UNAVAILABLE_CYCLES_BEFORE_MARKING)} consecutive cycles; cursor held for retry`;
       }
       case "advance": {
+        // Before the cursor moves: an unread item no row names is recovered
+        // by the walk of its slices, so a mark that fails ends the cycle
+        // with the cursor where it was. A mark is only ever a re-walk owed,
+        // so one written past a lost lease costs a walk, never a row.
+        const [firstSlice, ...moreSlices] = rewalkSlicesOf(
+          plan.failures,
+          adapter.reconciliation,
+        );
+        if (firstSlice !== undefined) {
+          await sourceLease.beforeDatabaseMark();
+          await recordSliceUnfinished(scopedDb, {
+            sourceId: source.id,
+            slices: [firstSlice, ...moreSlices],
+          });
+        }
         const recorded = await flushIngestionFailures(
           advancedItemFailureRows({
             sourceId: source.id,

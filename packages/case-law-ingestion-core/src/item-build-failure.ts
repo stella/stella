@@ -9,7 +9,11 @@ import { AdapterFetchError } from "./adapter-fetch-error";
 export const ITEM_BUILD_FAILURE_KIND = {
   /** Built and refused; its typed rejected input is in the page's `decisions`. */
   REFUSED_TYPED: "refused_typed",
-  /** The item's own read failed; the page holds no row for it. */
+  /**
+   * The item's own read failed and nothing keys it, so the page holds no row
+   * for it. A listed item with an identity is never this: its failed read is
+   * an unread listed item, stored listing-only and retried.
+   */
   READ_FAILED: "read_failed",
   /** The listing member is not a shape the adapter reads. */
   LISTING_INVALID: "listing_invalid",
@@ -21,6 +25,16 @@ export const ITEM_BUILD_FAILURE_KIND = {
 
 export type ItemBuildFailureKind =
   (typeof ITEM_BUILD_FAILURE_KIND)[keyof typeof ITEM_BUILD_FAILURE_KIND];
+
+/**
+ * The reconciliation slices, first to last in walk order, whose walk lists an
+ * item again. A page that passes an unread item it cannot name marks them
+ * owed, so a walk that reads them whole recovers it.
+ */
+export type ReconciliationSliceBounds = {
+  readonly fromSlice: string;
+  readonly toSlice: string;
+};
 
 /**
  * One listed item a page did not produce, and why.
@@ -39,6 +53,11 @@ export type ItemBuildFailure =
       reference: string | null;
       /** The publisher's answer, or null when none arrived. */
       httpStatus: number | null;
+      /**
+       * What recovers the item once its page passes it; null only where
+       * nothing the item states names a slice.
+       */
+      rewalk: ReconciliationSliceBounds | null;
     }
   | {
       kind: typeof ITEM_BUILD_FAILURE_KIND.LISTING_INVALID;
@@ -72,10 +91,14 @@ export class ListingItemError extends TaggedError("ListingItemError")<{
   }
 }
 
-/** The record for an item whose build failed with `error`. */
+/**
+ * The record for an item whose build failed with `error`. `rewalk` names the
+ * slices that list the item again, should the failure be its read.
+ */
 export const itemBuildFailureOf = (
   error: unknown,
   reference: string | null,
+  rewalk: ReconciliationSliceBounds | null,
 ): ItemBuildFailure => {
   if (error instanceof ListingItemError) {
     return { kind: error.kind, reference };
@@ -85,6 +108,7 @@ export const itemBuildFailureOf = (
       kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
       reference,
       httpStatus: error.httpStatus ?? null,
+      rewalk,
     };
   }
   return { kind: ITEM_BUILD_FAILURE_KIND.BUILD_FAILED, reference };

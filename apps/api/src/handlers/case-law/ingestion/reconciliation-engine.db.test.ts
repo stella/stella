@@ -4,6 +4,7 @@ import {
   afterEach,
   beforeAll,
   beforeEach,
+  describe,
   expect,
   mock,
   setSystemTime,
@@ -3761,6 +3762,113 @@ test("a failed slice still resting is left alone", async () => {
   expect(listed).toHaveLength(0);
 });
 
+describe("a slice a crawl page marked owed for an item it passed unread", () => {
+  /** Settled history and fresh tips, then the crawl's mark on one slice. */
+  const seedMarkedSlice = async () => {
+    const sourceId = await seedSource();
+    await seedFreshTip(sourceId);
+    await settleHistory(sourceId);
+    // The owner call the crawl pipeline makes as its page passes the item.
+    await recordSliceUnfinished(scopedDb, { sourceId, slices: [OWED_SLICE] });
+    return sourceId;
+  };
+
+  test("stays owed after a walk the publisher cut short", async () => {
+    const sourceId = await seedMarkedSlice();
+    // The mark leaves the settled counts and owes the slice a walk.
+    expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({
+      reported: 0,
+      collected: 0,
+      walkError: SLICE_LISTING_UNFINISHED,
+    });
+
+    const rejection = await rejectionOf(
+      runUnitWith({ sourceId, reconciliation: unwalkableSliceStub }),
+    );
+
+    expect(rejection).toBeInstanceOf(AdapterFetchError);
+    expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE]);
+    expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({
+      reported: 0,
+      collected: 0,
+      walkError: "AdapterFetchError: listing refused",
+    });
+  });
+
+  test("is walked again, cleared by the whole read, and the item it lists comes back stored", async () => {
+    const fake = startFakeS3();
+    const sourceId = await seedMarkedSlice();
+    const documentId = "00000000-0000-4000-8000-0000000000f1";
+    const reconciliation: SourceReconciliation = {
+      ...stubReconciliation,
+      // Only the marked slice lists the item, so nothing else can recover it.
+      listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
+        listed.push(options);
+        return await Promise.resolve({
+          items:
+            options.slice === OWED_SLICE
+              ? [
+                  {
+                    identity: {
+                      type: "document",
+                      sourceDocumentId: documentId,
+                    },
+                    payload: { unid: documentId },
+                  },
+                ]
+              : [],
+          totalPages: 1,
+        });
+      },
+      buildDecision: async (payload) => {
+        builds.push(payload);
+        return await Promise.resolve({
+          type: "built",
+          decision: plainTextIngestionResult({
+            caseNumber: FIXTURE_CASE_NUMBERS[0],
+            sourceDocumentId: documentId,
+            court: FIXTURE_COURT,
+            country: "CZE",
+            language: FIXTURE_LANGUAGE,
+            metadata: {},
+            textFields: absentDecisionTextFields(
+              TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+            ),
+            rawHash: "f1".padEnd(64, "0"),
+            fulltext: "Soud rozhodl takto: žaloba se zamítá.",
+            documentAst: EMPTY_AST,
+          }),
+        });
+      },
+    };
+    try {
+      expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+        type: "worked",
+        summary: { unit: "slice", slice: OWED_SLICE, scheduled: 1 },
+      });
+      expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({
+        reported: 1,
+        collected: 0,
+        walkError: null,
+      });
+      expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+        type: "worked",
+        summary: { unit: "parked-retries", written: 1 },
+      });
+      expect(builds).toEqual([{ unid: documentId }]);
+      expect(
+        await db
+          .select({ fulltext: caseLawDecisions.fulltext })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId))
+          .limit(10),
+      ).toEqual([{ fulltext: "Soud rozhodl takto: žaloba se zamítá." }]);
+    } finally {
+      fake.stop();
+    }
+  });
+});
+
 test("held slices are excluded from the backlog window, not filtered after it", async () => {
   // The backlog read is a bounded oldest-first window. A held row filtered
   // out afterwards still occupies a place in it, so a full window of held
@@ -6676,8 +6784,8 @@ test("an owed slice that was never read is due at once, under the previous selec
     collected: 1,
     checkedAt: NOW,
   });
-  await recordSliceUnfinished(scopedDb, { sourceId, slice: day(0) });
-  await recordSliceUnfinished(scopedDb, { sourceId, slice: day(-1) });
+  await recordSliceUnfinished(scopedDb, { sourceId, slices: [day(0)] });
+  await recordSliceUnfinished(scopedDb, { sourceId, slices: [day(-1)] });
   await recordSlicesOwed(scopedDb, { sourceId, slices: [day(-3), day(-2)] });
   const rows = await db
     .select({

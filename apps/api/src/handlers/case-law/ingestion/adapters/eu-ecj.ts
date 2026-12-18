@@ -113,9 +113,8 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   ITEM_BUILD_FAILURE_KIND,
-  itemBuildFailureOf,
+  type ItemBuildFailure,
 } from "@stll/case-law-ingestion-core/item-build-failure";
-import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
   META_URL_DIAGNOSTICS,
@@ -5403,15 +5402,16 @@ const crawlEcjVariants = async ({
               },
             };
       }
-      if (build?.type !== "built" || build.value === undefined) {
-        if (listing !== undefined) {
-          collectedUnread.push({
-            listing,
-            outcome: { type: "deferred-part", cause: outcome.cause },
-          });
-        } else {
-          itemBuildFailures.push(itemBuildFailureOf(error, reference));
-        }
+      // With no listing to store, the parked retry above is what keeps the
+      // variant: the reconciliation reads it again.
+      if (
+        (build?.type !== "built" || build.value === undefined) &&
+        listing !== undefined
+      ) {
+        collectedUnread.push({
+          listing,
+          outcome: { type: "deferred-part", cause: outcome.cause },
+        });
       }
       settledThrough = variant.key;
       return crawled(variant === variants.at(-1));
