@@ -597,7 +597,8 @@
       "packages/scripts/src/generated-files.ts",
       "scripts/generated-files.ts",
       "scripts/verify-fast.ts",
-      "scripts/verify-error.ts"
+      "scripts/verify-error.ts",
+      "scripts/ratchet-definition-paths.json"
     ],
     "scripts/verify-release-candidate-tree.test.ts": ["**"],
     "scripts/verify-release-tree-proof.test.ts": ["**"],

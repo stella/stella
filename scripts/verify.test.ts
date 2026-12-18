@@ -782,6 +782,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/verify-workflow.ts",
     "scripts/verify-error.ts",
     "scripts/verify-fast.ts",
+    "scripts/ratchet-definition-paths.json",
     "scripts/workflow-steps.ts",
     "scripts/ci-check-pool-registry.ts",
     "packages/scripts/src/git-tracked-paths.ts",

@@ -204,7 +204,9 @@ test("planFastPreflightSteps plans module-ownership check", () => {
 test("the ratchet runs against the selected base when its resolver, metrics or inputs change", () => {
   for (const file of [
     "packages/errors/package.json",
+    "packages/scripts/src/git-objects.ts",
     "packages/scripts/src/tree-base-revision.ts",
+    "scripts/ownership/git-objects.ts",
     "scripts/ratchet.ts",
     "scripts/ratchet-allowances/foo.json",
     "apps/api/src/lib/top-level.ts",
