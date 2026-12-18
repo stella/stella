@@ -7028,12 +7028,8 @@ jobs:
             : "Workflow action dependencies unchanged; review is a no-op.\n");
           JS
 
-      - name: Checkout
-        if: steps.changes.outputs.required == 'true' || steps.actions.outputs.required == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
+      # The action reads both refs through the API; without a `config-file` it
+      # needs no checkout.
       - name: Dependency Review
         if: steps.changes.outputs.required == 'true' || steps.actions.outputs.required == 'true'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1

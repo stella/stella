@@ -1121,18 +1121,12 @@
   "dependency-review": {
     "displayName": { "prefix": "dependency-review", "suffix": "" },
     "declaredStepNames": [
-      "Checkout",
       "Compare workflow action dependencies",
       "Dependency Review",
       "Derive dependency changes",
       "Setup workflow YAML parser"
     ],
-    "steps": [
-      "Checkout",
-      "Post Checkout",
-      "Post Setup workflow YAML parser",
-      "Setup workflow YAML parser"
-    ]
+    "steps": ["Post Setup workflow YAML parser", "Setup workflow YAML parser"]
   },
   "dependency-malware": {
     "displayName": { "prefix": "dependency-malware", "suffix": "" },
