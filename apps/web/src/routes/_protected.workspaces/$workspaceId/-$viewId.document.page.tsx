@@ -504,6 +504,23 @@ function RouteComponentInner({
       }) satisfies DocxEditorSlotBindings,
     [handleDocxBlockedUnlock, handleDocxClose, handleDocxSaved],
   );
+  // Exit the organizer and reveal the upload receipt in one navigation.
+  // Closing on the old field first lets a later version refresh choose the target.
+  const openSavedPdfField = (savedFieldId: string) => {
+    useInspectorTabsStore.getState().replaceFileFieldId(fieldId, savedFieldId);
+    detached(
+      navigate({
+        replace: true,
+        search: (previous) => ({
+          ...previous,
+          field: savedFieldId,
+          pdfMode: undefined,
+          pdfPage: undefined,
+        }),
+      }),
+      "document.navigate",
+    );
+  };
   const setIsPDFPageOrganizerOpen = (open: boolean) => {
     detached(
       navigate({
@@ -1018,6 +1035,7 @@ function RouteComponentInner({
                           ? null
                           : {
                               flow: editorPdfSignFlow,
+                              openSavedField: openSavedPdfField,
                               target: pdfSignTarget,
                             }
                       }
