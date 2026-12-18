@@ -531,15 +531,14 @@ test("a replacement cannot resubmit a moved source but may transfer a refused si
       queryClient.getMutationCache().clear();
     });
     expect(isDisabled(submit(messages.common.copy))).toBe(true);
-    expect(transfers).toEqual(
-      ["first-item", "second-item"].map((entityId) =>
-        expect.objectContaining({
-          entityId,
-          deleteSource: true,
-          targetParentId: "filing-folder",
-        }),
-      ),
-    );
+    expect(transfers).toHaveLength(2);
+    for (const [index, entityId] of ["first-item", "second-item"].entries()) {
+      expect(transfers.at(index)).toMatchObject({
+        entityId,
+        deleteSource: true,
+        targetParentId: "filing-folder",
+      });
+    }
     click(messages.common.copy);
     fireEvent.click(view.getByTestId("select-second"));
     await waitFor(() =>
