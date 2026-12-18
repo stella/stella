@@ -521,7 +521,7 @@ test.each([
   const deadlines = stepInvocations(example(run, 60)).map(({ env }) =>
     attemptDeadline(env),
   );
-  expect(deadlines).toEqual(expected);
+  expect(deadlines).toEqual([...expected]);
 });
 
 test("a matrix deadline is checked on every leg, and other expressions fail", () => {

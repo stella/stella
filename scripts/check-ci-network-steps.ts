@@ -459,7 +459,14 @@ const invokedAt = (segment: string, at: number): boolean => {
     return false;
   }
   // The rest of the path and its quote precede a match inside a longer path.
-  const before = segment.slice(0, at).replace(/["']?[^\s"'(`]*$/u, "");
+  let end = at;
+  while (end > 0 && !/[\s"'(`]/u.test(segment.charAt(end - 1))) {
+    end -= 1;
+  }
+  if (/["']/u.test(segment.charAt(end - 1))) {
+    end -= 1;
+  }
+  const before = segment.slice(0, end);
   return (
     INTERPRETER_END.test(before) ||
     before.replace(CONTROL_PREFIX, "").trim() === ""
