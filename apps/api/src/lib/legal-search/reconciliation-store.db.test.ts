@@ -10,6 +10,7 @@ import {
   LISTING_EXCLUSION_REASON,
   listingExclusionErrorTag,
   listingIdentityKey,
+  unkeyableErrorTag,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
@@ -32,6 +33,7 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
   countReconciliationItems,
   countTerminalReconciliationItemsBySlice,
+  countTrackedReconciliationItems,
   deferParkedSliceRetries,
   listReconciliationItems,
   owedReconciliationBatches,
@@ -46,6 +48,7 @@ import {
   resolveReconciliationItem,
   resolveReconciliationItems,
   retireReconciliationItem,
+  type RetireReconciliationItemInput,
   retireReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
@@ -1658,6 +1661,49 @@ test("a fresh-listing park spends and honours the terminal revival cap", async (
     status: "terminal",
   });
   expect(await readRow(sourceId, DOCUMENT_KEY)).toStrictEqual(capped);
+});
+
+test("a row retired as excluded accounts for no record its slice reports", async () => {
+  const sourceId = await seedSource();
+  const retire = async (
+    sourceDocumentId: string,
+    errorTag: RetireReconciliationItemInput["errorTag"],
+  ) => {
+    await retireReconciliationItem(scopedDb, {
+      revisionOf: (payload) => payload,
+      sourceId,
+      leaseToken: LEASE_TOKEN,
+      identityKey:
+        listingIdentityKey({ type: "document", sourceDocumentId }) ??
+        panic("A document keys on its publisher id"),
+      slice: SLICE,
+      payload: { sourceDocumentId },
+      errorTag,
+      now: new Date("2026-10-02T12:00:00Z"),
+    });
+  };
+  await retire("excluded", NON_COURT_TAG);
+  await retire(
+    "quarantined",
+    unkeyableErrorTag({ kind: "court_code_unknown", courtCode: "ZZZZ" }),
+  );
+  await retire("unkeyable", unkeyableErrorTag(undefined));
+  // Every retired row stays a terminal row; only two stand in for a record
+  // the slice reports.
+  expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+    parked: 0,
+    owed: 0,
+    terminal: 3,
+  });
+  expect(
+    await countTerminalReconciliationItemsBySlice(scopedDb, {
+      sourceId,
+      slices: [SLICE],
+    }),
+  ).toEqual(new Map([[SLICE, 2]]));
+  expect(
+    await countTrackedReconciliationItems(scopedDb, { sourceId, slice: SLICE }),
+  ).toEqual({ parked: 0, owed: 0, terminal: 2 });
 });
 
 test("park and retire reject stale projections using the persisted hash, including legacy null hashes", async () => {

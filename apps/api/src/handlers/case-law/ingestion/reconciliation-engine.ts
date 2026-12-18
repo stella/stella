@@ -39,6 +39,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
@@ -272,7 +273,7 @@ import {
   resolveReconciliationItem,
   resolveReconciliationItems,
   retireReconciliationItem,
-  retireReconciliationItems,
+  retiresReportedRecord,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -1410,6 +1411,8 @@ type SelectStaleShortSlicesOptions = {
   heldSlices: string[];
 };
 
+const ACCOUNTED_ITEM_ALIAS = "accounted";
+
 /**
  * Slices the ledger records as short and has not re-checked recently, oldest
  * first. This is the first reader of the ledger's short-slice partial index.
@@ -1423,6 +1426,7 @@ const selectStaleShortSlices = async (
     staleBefore,
   }: SelectStaleShortSlicesOptions,
 ): Promise<LedgerSlice[]> => {
+  const accounted = alias(caseLawReconciliationItems, ACCOUNTED_ITEM_ALIAS);
   const rows = await scopedDb(
     async (tx) =>
       await tx
@@ -1442,10 +1446,13 @@ const selectStaleShortSlices = async (
             // idle source need not claim the lease to move settled rows out of
             // it. Owed items wait on their first attempt, not on a listing.
             sql`(${caseLawCoverageSlices.reported} - ${caseLawCoverageSlices.collected}) > (
-              SELECT count(*) FROM ${caseLawReconciliationItems} AS accounted
-              WHERE accounted.source_id = ${caseLawCoverageSlices.sourceId}
-                AND accounted.slice = ${caseLawCoverageSlices.slice}
-                AND accounted.status IN (${RECONCILIATION_ITEM_STATUS.TERMINAL}, ${RECONCILIATION_ITEM_STATUS.OWED})
+              SELECT count(*) FROM ${caseLawReconciliationItems} AS ${sql.identifier(ACCOUNTED_ITEM_ALIAS)}
+              WHERE ${accounted.sourceId} = ${caseLawCoverageSlices.sourceId}
+                AND ${accounted.slice} = ${caseLawCoverageSlices.slice}
+                AND (${or(
+                  retiresReportedRecord(accounted),
+                  eq(accounted.status, RECONCILIATION_ITEM_STATUS.OWED),
+                )})
             )`,
             // A short row whose later walk failed belongs to the retry arm.
             isNull(caseLawCoverageSlices.walkError),
@@ -2108,9 +2115,10 @@ const settleOutOfScopeListing = async (
 };
 
 /**
- * Retire a listed record the source rule keeps out of the corpus, with its
- * reason and listing, before any publisher request: the slice counts it as
- * accounted for, and resetting terminal rows replays it under a later rule.
+ * Retire a listed record its own build showed the source rule keeps out of
+ * the corpus, with its reason and listing: later walks leave it out of the
+ * slice's reported count, and resetting terminal rows replays it under a
+ * later rule.
  */
 const retireExcludedListing = async ({
   item,
@@ -2532,15 +2540,6 @@ const ingestListedWithinRequestDay = async ({
     listed.reconciliation.listingInScope !== undefined &&
     (await settleOutOfScopeListing(listed))
   ) {
-    return "ingested";
-  }
-  if (listed.item.identity.type === "excluded") {
-    const { reason, evidence } = listed.item.identity;
-    await retireExcludedListing({
-      ...listed,
-      exclusion: { reason, evidence },
-      now: now(),
-    });
     return "ingested";
   }
   const ingestion = ingestWithinRequestDay({
@@ -3290,33 +3289,7 @@ const walkSlice = async (
   summary.duplicate = listing.duplicate;
 
   const listedItems = identifyListedItems(keyed, slice);
-  // A record the source rule keeps out of the corpus is retired on every
-  // walk, never owed: the retry unit builds an owed row from its stored
-  // payload, which no longer says the record is excluded.
-  const excluded = listedItems.flatMap(({ identity, identityKey, payload }) =>
-    identity.type === "excluded"
-      ? [
-          {
-            slice,
-            identityKey,
-            payload,
-            errorTag: listingExclusionErrorTag(identity),
-          },
-        ]
-      : [],
-  );
-  const superseded = async () => {
-    summary.deferred = listedItems.length;
-    if (walk !== undefined) {
-      await discardReconciliationWalk(lease.fencedDb, {
-        walkId: walk.id,
-        reason: "observation-superseded",
-      });
-    }
-    return Result.ok({ type: "worked" as const, summary });
-  };
   await lease.beforeDatabaseMark();
-  // Excluded records too, so a changed revision is the one retired below.
   const refresh = await refreshTrackedReconciliationItems(lease.fencedDb, {
     revisionOf: reconciliation.revisionOf,
     revisionCompatibility: reconciliation.revisionCompatibility,
@@ -3328,37 +3301,26 @@ const walkSlice = async (
   });
   turn.progress();
   if (refresh.outcome === "superseded") {
-    return await superseded();
+    summary.deferred = listedItems.length;
+    if (walk !== undefined) {
+      await discardReconciliationWalk(lease.fencedDb, {
+        walkId: walk.id,
+        reason: "observation-superseded",
+      });
+    }
+    return Result.ok({ type: "worked", summary });
   }
   if (refresh.outcome === "revision-conflict") {
     return Result.err(refresh.error);
   }
-  // A record its own read showed excluded was retired by that build, and is
-  // accounted for as one the listing excludes: never owed, never read again.
+  // A record its own read showed excluded was retired by that build. It is
+  // not a decision the slice reports, and its row is not one that accounts
+  // for a reported decision either (`accountsForReportedRecord`): never owed,
+  // never read again, never counted on either side.
   const items = listedItems.filter(
-    ({ identity, identityKey }) =>
-      identity.type !== "excluded" &&
-      !refresh.retiredExcludedIdentityKeys.has(identityKey),
+    ({ identityKey }) => !refresh.retiredExcludedIdentityKeys.has(identityKey),
   );
   summary.keyable = items.length;
-  if (excluded.length > 0) {
-    await lease.beforeDatabaseMark();
-    const retired = await retireReconciliationItems(lease.fencedDb, {
-      revisionOf: reconciliation.revisionOf,
-      revisionCompatibility: reconciliation.revisionCompatibility,
-      sourceId,
-      leaseToken: lease.leaseToken,
-      items: excluded,
-      now: now(),
-      listingObservedAt,
-    });
-    turn.progress();
-    if (retired.outcome === "superseded") {
-      return await superseded();
-    }
-    summary.terminal += excluded.length - retired.superseded.length;
-    summary.deferred += retired.superseded.length;
-  }
   const tracked = refresh.trackedIdentityKeys;
   const held =
     reconciliation.storedListingRevisionKey === undefined
@@ -3406,8 +3368,8 @@ const walkSlice = async (
     publisherScope,
     adapterKey,
     lease,
-    // Excluded records stay listed: their retired rows account for them, and
-    // a prune of the unlisted must keep those rows.
+    // Excluded records stay listed: a prune of the unlisted must keep their
+    // retired rows.
     listedIdentityKeys: listedItems.map(({ identityKey }) => identityKey),
     now,
     reason,

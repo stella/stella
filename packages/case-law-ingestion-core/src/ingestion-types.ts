@@ -1409,14 +1409,12 @@ export const readStoredRawListing = ({
  * decision on it can never be held, so it must not be counted as missing
  * either — a slice that counted it would stay short forever.
  *
- * `excluded` is a listed record the source rule keeps out of the corpus. It
- * is keyed on the publisher's document id like a document, so its retired
- * reconciliation row accounts for it in the slice.
+ * A listing never decides that a record is kept out of the corpus: the
+ * record's build reads what the exclusion rests on and answers `excluded`.
  */
 export type ListingIdentity =
   | { type: "document"; sourceDocumentId: string }
   | { type: "case-number"; caseNumber: string; language: string }
-  | ({ type: "excluded"; sourceDocumentId: string } & ListingExclusion)
   | { type: "unidentifiable" };
 
 /** Why a listed record is kept out of the corpus. */
@@ -1453,19 +1451,23 @@ export const listingExclusionErrorTag = ({
   evidence,
 }: ListingExclusion): ListingExclusionErrorTag => `${reason}:${evidence}`;
 
-const LISTING_EXCLUSION_ERROR_TAGS: ReadonlySet<string> = new Set(
+/** Every error tag a retired excluded record can carry. */
+export const LISTING_EXCLUSION_ERROR_TAGS: readonly ListingExclusionErrorTag[] =
   Object.values(LISTING_EXCLUSION_REASON).flatMap((reason) =>
     Object.values(LISTING_EXCLUSION_EVIDENCE).map((evidence) =>
       listingExclusionErrorTag({ reason, evidence }),
     ),
-  ),
+  );
+
+const listingExclusionErrorTagSet: ReadonlySet<string> = new Set(
+  LISTING_EXCLUSION_ERROR_TAGS,
 );
 
 /** Whether a stored error tag is one a retired excluded record carries. */
 export const isListingExclusionErrorTag = (
   tag: string | null,
 ): tag is ListingExclusionErrorTag =>
-  tag !== null && LISTING_EXCLUSION_ERROR_TAGS.has(tag);
+  tag !== null && listingExclusionErrorTagSet.has(tag);
 
 /**
  * What a record's own read stated that leaves it without a key, recorded on
@@ -1512,7 +1514,6 @@ const unboundedListingIdentityKey = (
 ): string | null => {
   switch (identity.type) {
     case "document":
-    case "excluded":
       return identity.sourceDocumentId.length === 0
         ? null
         : `${IDENTITY_KEY_PREFIX.DOCUMENT}${identity.sourceDocumentId}`;

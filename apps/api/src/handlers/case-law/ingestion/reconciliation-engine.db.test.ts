@@ -4429,76 +4429,57 @@ const NON_COURT_NONE = {
   evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
 } as const;
 
-test("a listed record the source excludes is retired with its reason and never built", async () => {
+test("a slice holding an excluded record and a missing decision still reads short", async () => {
+  // One listed record's build shows it excluded; the other's read stays
+  // unavailable, so that decision is still missing and parked for a retry.
   const sourceId = await seedSource();
   await seedWalkableSlice(sourceId);
-  const [excludedItem, keptItem] = LISTING_ITEMS;
-  const excludedId =
-    excludedItem.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  const [excludedItem] = LISTING_ITEMS;
   const reconciliation: SourceReconciliation = {
     ...stubReconciliation,
-    listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
-      listed.push(options);
-      return await Promise.resolve({
-        items: [
-          {
-            identity: {
-              type: "excluded",
-              sourceDocumentId: excludedId,
-              ...NON_COURT_NONE,
-            },
-            payload: excludedItem,
-          },
-          {
-            identity: {
-              type: "document",
-              sourceDocumentId: keptItem.odkaz.split("/").at(-1) ?? "",
-            },
-            payload: keptItem,
-          },
-        ],
-        totalPages: 1,
-      });
+    buildDecision: async (payload): Promise<ReconciliationBuildOutcome> => {
+      builds.push(payload);
+      // The build reads the stored copy of the listed payload.
+      return await Promise.resolve(
+        Bun.deepEquals(payload, excludedItem)
+          ? { type: "excluded", ...NON_COURT_NONE }
+          : { type: "detail-unavailable" },
+      );
     },
   };
-
-  // The walk retires the excluded record and owes the kept one; the next
-  // unit builds what is owed.
-  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
-    type: "worked",
-    summary: { unit: "slice", keyable: 1, scheduled: 1, terminal: 1 },
-  });
-  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
-    type: "worked",
-    summary: { unit: "parked-retries" },
-  });
-
-  expect(builds).toEqual([keptItem]);
-  const excludedKey =
-    listingIdentityKey({
-      type: "excluded",
-      sourceDocumentId: excludedId,
-      ...NON_COURT_NONE,
-    }) ?? panic("An excluded record keys on its publisher id");
-  expect(
+  await runUnit(sourceId, reconciliation);
+  await runUnit(sourceId, reconciliation);
+  expect(builds).toHaveLength(2);
+  const fallDue = async () => {
     await db
-      .select({
-        status: caseLawReconciliationItems.status,
-        lastError: caseLawReconciliationItems.lastError,
-      })
-      .from(caseLawReconciliationItems)
+      .update(caseLawCoverageSlices)
+      .set({ checkedAt: addUtcDays(NOW, -2) })
       .where(
         and(
-          eq(caseLawReconciliationItems.sourceId, sourceId),
-          eq(caseLawReconciliationItems.identityKey, excludedKey),
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, OWED_SLICE),
         ),
-      ),
-  ).toEqual([
-    {
-      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-      lastError: "non_court_listing:court_code_none",
+      );
+  };
+
+  // The re-walk reports only the decision: the excluded record is not one.
+  await fallDue();
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      reason: SLICE_WALK_REASON.SHORT,
+      listed: 2,
+      keyable: 1,
     },
-  ]);
+  });
+  // Its retired row must not stand in for the decision still missing: the
+  // slice stays short and is walked again when it next falls due.
+  await fallDue();
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, reason: SLICE_WALK_REASON.SHORT },
+  });
 });
 
 test("a record whose read shows it excluded is retired with that evidence", async () => {
