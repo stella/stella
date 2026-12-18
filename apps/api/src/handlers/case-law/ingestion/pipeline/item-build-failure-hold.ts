@@ -138,7 +138,12 @@ export const planItemBuildFailureHold = ({
   if (unsettled.length === 0) {
     return { type: "settled" };
   }
-  const cycles = (prior?.sourceCursor === cursor ? prior.cycles : 0) + 1;
+  // Capped: a page that passed its items and is held again on the same
+  // cursor stays at the bound instead of counting on forever.
+  const cycles = Math.min(
+    (prior?.sourceCursor === cursor ? prior.cycles : 0) + 1,
+    UNAVAILABLE_CYCLES_BEFORE_MARKING,
+  );
   return cycles < UNAVAILABLE_CYCLES_BEFORE_MARKING
     ? { type: "hold", hold: { sourceCursor: cursor, cycles } }
     : { type: "advance", cycles, failures: unsettled };

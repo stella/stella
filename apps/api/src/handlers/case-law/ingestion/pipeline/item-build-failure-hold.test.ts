@@ -115,9 +115,46 @@ describe("the hold on a page with unbuilt items is bounded", () => {
       }),
     ).toEqual({
       type: "advance",
-      cycles: UNAVAILABLE_CYCLES_BEFORE_MARKING + 1,
+      cycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
       failures: [UNKEYABLE],
     });
+  });
+
+  test("the count never passes the bound, however long one cursor holds", () => {
+    assertProperty(
+      "item build failure hold count stays within the bound",
+      fc.property(
+        fc.integer({ min: 1, max: 20 }),
+        fc.array(failureArbitrary, { minLength: 1, maxLength: 3 }),
+        (rounds, failures) => {
+          let prior: ItemBuildFailureHold | null = null;
+          for (let round = 0; round < rounds; round++) {
+            const plan = planItemBuildFailureHold({
+              unsettled: failures,
+              prior,
+              cursor: "c",
+            });
+            switch (plan.type) {
+              case "hold":
+                prior = plan.hold;
+                break;
+              // The pipeline stores the advanced page at the cycles it passed.
+              case "advance":
+                prior = { sourceCursor: "c", cycles: plan.cycles };
+                break;
+              case "settled":
+                throw new Error("a page with failures settled");
+              default:
+                plan satisfies never;
+                throw new Error("unhandled plan");
+            }
+            expect(prior.cycles).toBeLessThanOrEqual(
+              UNAVAILABLE_CYCLES_BEFORE_MARKING,
+            );
+          }
+        },
+      ),
+    );
   });
 
   test("a page with nothing unsettled is settled, whatever was held", () => {
