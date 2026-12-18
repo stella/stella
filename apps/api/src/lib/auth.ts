@@ -4185,6 +4185,8 @@ export const resolveMemberAuthorization = async (
         role: member.role,
         billingAccess: member.billingAccess,
         email: authUser.email,
+        image: authUser.image,
+        name: authUser.name,
         ...featureAccessColumns(organizationId),
         ...professionalUseColumns,
         ...(caseLawVisibility === "local"
@@ -4213,6 +4215,8 @@ export const resolveMemberAuthorization = async (
       ? {
           memberId: row.memberId,
           email: row.email,
+          image: row.image,
+          name: row.name,
           role: row.role,
           billingAccess: row.billingAccess,
           workspace: null,
@@ -4238,6 +4242,8 @@ export const resolveMemberAuthorization = async (
     .select({
       memberId: member.id,
       email: authUser.email,
+      image: authUser.image,
+      name: authUser.name,
       role: member.role,
       billingAccess: member.billingAccess,
       workspaceId: workspaces.id,
@@ -4288,6 +4294,8 @@ export const resolveMemberAuthorization = async (
     return {
       memberId: row.memberId,
       email: row.email,
+      image: row.image,
+      name: row.name,
       role: row.role,
       billingAccess: row.billingAccess,
       workspace: null,
@@ -4298,6 +4306,8 @@ export const resolveMemberAuthorization = async (
   return {
     memberId: row.memberId,
     email: row.email,
+    image: row.image,
+    name: row.name,
     role: row.role,
     billingAccess: row.billingAccess,
     workspace: { id: row.workspaceId, status: row.workspaceStatus },
@@ -5261,6 +5271,10 @@ export const resolveValidateAuth = async ({
     user: {
       id: userId,
       email,
+      ...(authorization.image === undefined
+        ? {}
+        : { image: authorization.image }),
+      ...(authorization.name === undefined ? {} : { name: authorization.name }),
     },
     session: {
       id: sessionId,
