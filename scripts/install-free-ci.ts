@@ -38,6 +38,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { checkPoolRegistryPath } from "./ci-check-pool-registry";
+import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import {
   mergeWorkflowParallelProofs,
   synchronizeWorkflowBackgroundSteps,
@@ -1752,7 +1753,7 @@ const updateCheckoutSources = (
   const uses = step["uses"];
   const condition = conditionOperands(step["if"]);
   const checkoutOptions = step["with"];
-  if (typeof uses !== "string" || !/^actions\/checkout@\S+$/u.test(uses)) {
+  if (!isRepositoryCheckoutAction(uses)) {
     return;
   }
   const repository = isRecord(checkoutOptions)
@@ -1779,7 +1780,7 @@ const updateCheckoutSources = (
     }
   }
   if (
-    /^actions\/checkout@[a-f0-9]{40}$/u.test(uses) &&
+    /@[a-f0-9]{40}$/u.test(uses) &&
     (repository === undefined || repository === `\${{ github.repository }}`) &&
     typeof prefix === "string" &&
     !isComputed(prefix) &&

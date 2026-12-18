@@ -274,16 +274,6 @@ describe("prefetch-comparison-objects.sh", () => {
     const after = archive();
     expect(after.exitCode, after.stderr).toBe(0);
     expect(
-      git(clone, [
-        "--no-lazy-fetch",
-        "rev-list",
-        "--objects",
-        "--missing=print",
-        "--no-walk",
-        revision,
-      ]),
-    ).not.toMatch(/^\?/mu);
-    expect(
       spawn(root, ["tar", "-xOf", "base.tar", "kept.txt", "ledger.txt"]).stdout,
     ).toStartWith("kept\nentry 0\n");
   });

@@ -25,7 +25,7 @@ only_codes="${RETRY_ONLY_EXIT_CODES:-}"
 # does not cover a stalled TLS handshake, and curl waits five minutes for one.
 attempt_timeout="${RETRY_ATTEMPT_TIMEOUT_SECONDS:-}"
 # How long a stopped attempt may take to clean up (git removes its lock files)
-# before it is killed. scripts/retry-step-deadline.test.ts reads the first.
+# before it is killed. The retry envelope test reads the first.
 STOP_GRACE_SECONDS=5
 # The same on a signal to this script. A bounded command in a nested retry.sh
 # has a process group this one cannot see, so each level waits less than the one

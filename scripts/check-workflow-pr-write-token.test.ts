@@ -137,24 +137,30 @@ ${condition}    steps:
       ),
     ).not.toHaveLength(0);
   });
-  test("refuses workflow_run head tooling checked out to an explicit path", () => {
-    expect(
-      check(
-        workflow(
-          "workflow_run",
-          `    steps:\n      - uses: actions/checkout@pin\n        with:\n          ref: \${{ github.event.pull_request.head.sha }}\n          path: untrusted\n      - run: bash untrusted/scripts/x.sh`,
+  test.each([
+    "actions/checkout",
+    "stella/.github/actions/partial-clone-checkout",
+  ])(
+    "refuses workflow_run head tooling that %s puts at an explicit path",
+    (action) => {
+      expect(
+        check(
+          workflow(
+            "workflow_run",
+            `    steps:\n      - uses: ${action}@pin\n        with:\n          ref: \${{ github.event.pull_request.head.sha }}\n          path: untrusted\n      - run: bash untrusted/scripts/x.sh`,
+          ),
         ),
-      ),
-    ).not.toHaveLength(0);
-    expect(
-      check(
-        workflow(
-          "workflow_run",
-          `    steps:\n      - uses: actions/checkout@pin\n        with:\n          ref: release-v1\n          path: trusted\n      - run: bash trusted/scripts/x.sh`,
+      ).not.toHaveLength(0);
+      expect(
+        check(
+          workflow(
+            "workflow_run",
+            `    steps:\n      - uses: ${action}@pin\n        with:\n          ref: release-v1\n          path: trusted\n      - run: bash trusted/scripts/x.sh`,
+          ),
         ),
-      ),
-    ).toHaveLength(0);
-  });
+      ).toHaveLength(0);
+    },
+  );
   test("refuses env-indirected tooling under workflow_run", () => {
     const body = `    env:\n      PR_HEAD: \${{ github.event.pull_request.head.sha }}\n    steps:\n      - uses: actions/checkout@pin\n        with:\n          ref: \${{ env.PR_HEAD }}\n      - run: bash scripts/x.sh`;
     expect(check(workflow("workflow_run", body))).not.toHaveLength(0);
