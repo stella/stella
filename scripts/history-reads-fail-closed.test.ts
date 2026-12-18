@@ -1,0 +1,320 @@
+// A guard that reads another commit must not take a failed read for a missing
+// file or an empty history. Each case runs the real guard in a blobless clone
+// whose remote is unreachable, so the reads it needs fail.
+import { afterAll, describe, expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  commitFiles,
+  createOrigin,
+  fixtureGit,
+  runIn,
+  unreachableBloblessClone,
+} from "./blobless-clone.test-support";
+import { checkPublishedVersions } from "./check-published-versions";
+import type { GitRunner } from "./promoted-cli-target";
+
+const SCRIPTS = import.meta.dirname;
+const REPO_ROOT = path.dirname(SCRIPTS);
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const temporaryRoot = () => {
+  const root = mkdtempSync(path.join(tmpdir(), "history-reads-"));
+  roots.push(root);
+  return root;
+};
+
+/** A guard that finds its repository from its own path, with its imports. */
+const copySources = (origin: string, files: readonly string[]) => {
+  for (const file of files) {
+    const destination = path.join(origin, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(path.join(REPO_ROOT, file), destination);
+  }
+};
+
+const script = (name: string) => path.join(SCRIPTS, name);
+
+describe("published versions", () => {
+  const DAY = 86_400;
+  const manifest = (name: string, version: string) =>
+    `${JSON.stringify({ name: `@stll/${name}`, version }, null, 2)}\n`;
+  const runnerIn =
+    (cwd: string): GitRunner =>
+    (args) =>
+      runIn(cwd, ["git", ...args]);
+  const headTime = (cwd: string) =>
+    Number(fixtureGit(cwd, ["log", "-1", "--format=%ct"]));
+
+  const check = async (
+    cwd: string,
+    directory: "cli" | "fetch",
+    now: number,
+  ) => {
+    const lines: string[] = [];
+    const failed = await checkPublishedVersions({
+      ref: "origin/main",
+      registry: "https://registry.invalid",
+      timeoutMs: 50,
+      now,
+      directories: [directory],
+      gitRunner: runnerIn(cwd),
+      promotionFetch: async () =>
+        Response.json(
+          [
+            { tag: "v1.1.0", age: 60 },
+            { tag: "v1.0.0", age: 5 * DAY },
+          ].map(({ tag, age }) => ({
+            tag_name: tag,
+            draft: false,
+            prerelease: false,
+            published_at: new Date((now - age) * 1000).toISOString(),
+          })),
+        ),
+      registryFetch: async () => Response.json({ version: "0.1.0" }),
+      log: (line) => {
+        lines.push(line);
+      },
+    });
+    return { failed, lines };
+  };
+
+  const fixture = () => {
+    const root = temporaryRoot();
+    const origin = createOrigin(root);
+    commitFiles(origin, {
+      "packages/cli/package.json": manifest("cli", "0.2.0"),
+      "packages/fetch/package.json": manifest("fetch", "0.1.0"),
+    });
+    fixtureGit(origin, ["tag", "v1.0.0"]);
+    // The same CLI version, re-promoted: its grace runs from v1.0.0.
+    commitFiles(origin, {
+      "packages/cli/package.json": `${manifest("cli", "0.2.0")}\n`,
+    });
+    fixtureGit(origin, ["tag", "v1.1.0"]);
+    commitFiles(origin, {
+      "packages/fetch/package.json": manifest("fetch", "0.2.0"),
+    });
+    return { root, origin };
+  };
+
+  // timeout: several git clones and a bun start, slow on a loaded runner.
+  test("an unreadable history names the revision and the fetch; a fetched one is read", async () => {
+    const { root, origin } = fixture();
+    const { clone, whileReachable } = unreachableBloblessClone(root, origin);
+    const now = headTime(clone);
+
+    const unread = await check(clone, "fetch", now);
+    expect(unread.failed).toBe(true);
+    expect(unread.lines.at(0)).toContain(
+      "cannot read the history of packages/fetch/package.json at origin/main",
+    );
+    expect(unread.lines.at(0)).toContain(
+      "bun scripts/check-published-versions.ts --prefetch",
+    );
+    expect(unread.lines.at(-1)).toBe(
+      "journey registry-@stll/fetch failed contract_error",
+    );
+
+    const prefetched = whileReachable(() =>
+      runIn(clone, [
+        "bun",
+        script("check-published-versions.ts"),
+        "--prefetch",
+      ]),
+    );
+    expect(prefetched.exitCode, prefetched.stderr).toBe(0);
+    expect((await check(clone, "fetch", now)).lines).toEqual([
+      "journey registry-@stll/fetch skipped publish_pending",
+    ]);
+    // Read in full, and without a bump in the window: an empty history.
+    expect((await check(clone, "fetch", now + 2 * DAY)).lines).toEqual([
+      "journey registry-@stll/fetch failed version_mismatch",
+    ]);
+    // The release manifests came with the same prefetch.
+    expect((await check(clone, "cli", now)).lines.at(-1)).toBe(
+      "journey registry-@stll/cli failed publish_lagging",
+    );
+  }, 60_000);
+
+  // timeout: a git clone, slow on a loaded runner.
+  test("an unreadable earlier release does not renew the publication grace", async () => {
+    const { root, origin } = fixture();
+    const { clone } = unreachableBloblessClone(root, origin);
+    // HEAD still holds v1.1.0's manifest; v1.0.0's is missing.
+    const { failed, lines } = await check(clone, "cli", headTime(clone));
+    expect(failed).toBe(true);
+    expect(lines.at(0)).toContain(
+      "cannot read v1.0.0:packages/cli/package.json",
+    );
+  }, 60_000);
+
+  // timeout: a git clone, slow on a loaded runner.
+  test("a shallow history is cut off, not empty", async () => {
+    const { root, origin } = fixture();
+    const shallow = path.join(root, "shallow");
+    fixtureGit(root, [
+      "clone",
+      "--quiet",
+      "--depth=1",
+      `file://${origin}`,
+      shallow,
+    ]);
+    const { failed, lines } = await check(shallow, "fetch", headTime(shallow));
+    expect(failed).toBe(true);
+    expect(lines.at(0)).toContain("git fetch --unshallow");
+  }, 60_000);
+});
+
+// timeout: a git clone and two bun starts, slow on a loaded runner.
+test("an entry the promoted release cannot be read for is not one it lacks", () => {
+  const root = temporaryRoot();
+  const origin = createOrigin(root);
+  const entry = "apps/api/src/db/online-migration-entries/fixture.ts";
+  const body = (lifecycle: string) =>
+    `export default {\n  lifecycle: "${lifecycle}",\n};\n`;
+  commitFiles(origin, {
+    [entry]: body("pending"),
+    "apps/landing/src/data/changelog-release-dates.json": `${JSON.stringify({ "v1.0.0": "2026-01-01T00:00:00Z" })}\n`,
+    "scripts/online-migration-lifecycle-exemptions.json": `${JSON.stringify({
+      entries: { [entry]: "Finalized before the release that carries it." },
+    })}\n`,
+  });
+  fixtureGit(origin, ["tag", "v1.0.0"]);
+  commitFiles(origin, { [entry]: body("finalized") });
+  const command = ["bun", script("check-online-migration-lifecycle.ts")];
+  // With every object, the guard finds the exemption has lapsed.
+  expect(runIn(origin, command).stderr).toContain("remove its exemption");
+
+  const { clone } = unreachableBloblessClone(root, origin);
+  const unread = runIn(clone, command);
+  expect(unread.exitCode).not.toBe(0);
+  expect(unread.stderr).toContain(`Cannot read ${entry} at refs/tags/v1.0.0`);
+  expect(unread.stderr).toContain("scripts/prefetch-comparison-objects.sh");
+}, 60_000);
+
+// timeout: a git clone and two bun starts, slow on a loaded runner.
+test("a lockfile that cannot be read is not one without pins", () => {
+  const root = temporaryRoot();
+  const origin = createOrigin(root);
+  copySources(origin, [
+    "scripts/check-lockfile-release-ages.ts",
+    "scripts/bun-lock-text.ts",
+    "scripts/check-stll-quarantine-excludes.ts",
+    "scripts/crates-io-release-age.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
+  ]);
+  const lock = (workspace: string) =>
+    `${JSON.stringify({ lockfileVersion: 1, workspaces: { "": { name: workspace } }, packages: {} })}\n`;
+  const base = commitFiles(origin, { "bun.lock": lock("base") });
+  const head = commitFiles(origin, { "bun.lock": lock("head") });
+  commitFiles(origin, { "bun.lock": lock("later") });
+  const command = [
+    "bun",
+    "scripts/check-lockfile-release-ages.ts",
+    "--base",
+    base,
+    "--head",
+    head,
+  ];
+  const read = runIn(origin, command);
+  expect(read.exitCode, read.stderr).toBe(0);
+
+  const { clone } = unreachableBloblessClone(root, origin);
+  const unread = runIn(clone, command);
+  expect(unread.exitCode).toBe(2);
+  expect(unread.stderr).toContain(`Cannot read bun.lock at ${head}`);
+}, 60_000);
+
+// timeout: a git clone and two bun starts, slow on a loaded runner.
+test("a build configuration that cannot be read deploys", () => {
+  const root = temporaryRoot();
+  const origin = createOrigin(root);
+  const turbo = (input: string) =>
+    `${JSON.stringify({ tasks: { "@stll/landing#build": { inputs: [input] } } })}\n`;
+  const base = commitFiles(origin, {
+    "bun.lock": `${JSON.stringify({
+      lockfileVersion: 1,
+      workspaces: {
+        "": { name: "fixture" },
+        "apps/landing": { name: "@stll/landing" },
+      },
+      packages: { "@stll/landing": ["@stll/landing@workspace:apps/landing"] },
+    })}\n`,
+    "turbo.json": turbo("$TURBO_ROOT$/docs/changelog/**"),
+  });
+  const head = commitFiles(origin, { "docs/changelog/v1.0.0.md": "notes\n" });
+  commitFiles(origin, { "turbo.json": turbo("$TURBO_ROOT$/elsewhere/**") });
+  const command = [
+    "bun",
+    script("landing-deploy-scope.ts"),
+    "--package",
+    "@stll/landing",
+    "--base",
+    base,
+    "--head",
+    head,
+  ];
+  expect(runIn(origin, command).stdout.trim()).toBe("true");
+
+  const { clone } = unreachableBloblessClone(root, origin);
+  const unread = runIn(clone, command);
+  expect(unread.stdout.trim()).toBe("true");
+  expect(unread.stderr).toContain(`cannot read ${head}:turbo.json`);
+}, 60_000);
+
+// timeout: a git clone and a bun start, slow on a loaded runner.
+test("a diff that fails is not one without changed files", () => {
+  const root = temporaryRoot();
+  const origin = createOrigin(root);
+  const lines = Array.from(
+    { length: 50 },
+    (_, line) => `export const value${String(line)} = ${String(line)};\n`,
+  ).join("");
+  commitFiles(origin, { "scripts/before.ts": lines });
+  const { clone } = unreachableBloblessClone(root, origin);
+  // The move's rename detection reads the old file. The checkout fetched it, so
+  // drop the pack that holds it: it is then as absent as an unfetched blob.
+  fixtureGit(clone, ["mv", "scripts/before.ts", "scripts/after.ts"]);
+  commitFiles(clone, {
+    "scripts/after.ts": `${lines}export const added = 1;\n`,
+  });
+  const packs = runIn(clone, [
+    "bash",
+    "-c",
+    `blob=$(git rev-parse origin/main:scripts/before.ts) && for pack in .git/objects/pack/*.pack; do if git verify-pack -v "\${pack%.pack}.idx" | grep -q "^$blob"; then rm -f "\${pack%.pack}".*; fi; done`,
+  ]);
+  expect(packs.exitCode, packs.stderr).toBe(0);
+
+  const unread = runIn(clone, ["bun", script("lint-changed.ts")]);
+  expect(unread.exitCode).toBe(1);
+  expect(unread.stderr).toContain("cannot list the files changed since");
+  expect(unread.stderr).toContain("git fetch origin main");
+}, 60_000);
+
+// timeout: a git clone, slow on a loaded runner.
+test("a push whose commits cannot be listed is refused", () => {
+  const root = temporaryRoot();
+  const origin = createOrigin(root);
+  commitFiles(origin, { "file.txt": "published\n" });
+  const { clone } = unreachableBloblessClone(root, origin);
+  const missing = "1".repeat(40);
+  const pushed = runIn(clone, [
+    "bash",
+    "-c",
+    `printf 'refs/heads/topic ${missing} refs/heads/topic ${"0".repeat(40)}\\n' | bash "$1"`,
+    "push",
+    script("check-pushed-signatures.sh"),
+  ]);
+  expect(pushed.exitCode).toBe(1);
+  expect(pushed.stderr).toContain(missing);
+  expect(pushed.stderr).toContain("git fetch origin");
+}, 60_000);

@@ -349,6 +349,72 @@ describe("prefetch-comparison-objects.sh", () => {
     expect(checkout.exitCode, checkout.stderr).toBe(0);
   });
 
+  test("--history makes every version of a path local, or those since a date", () => {
+    const { root, origin } = source();
+    const commitAt = (text: string | null, seconds: number) => {
+      if (text === null) {
+        git(origin, ["rm", "--quiet", "kept.txt"]);
+      } else {
+        writeFileSync(path.join(origin, "kept.txt"), text);
+      }
+      const date = `@${String(seconds)} +0000`;
+      const committed = spawn(
+        origin,
+        [
+          "git",
+          "-c",
+          "user.name=Prefetch Test",
+          "-c",
+          "user.email=prefetch-test@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--quiet",
+          "-am",
+          "edit",
+        ],
+        { GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+      );
+      expect(committed.exitCode, committed.stderr).toBe(0);
+    };
+    const DAY = 86_400;
+    const now = 4_000_000_000;
+    commitAt("a retired version\n", now - 10 * DAY);
+    commitAt("the version before the window\n", now - 5 * DAY);
+    commitAt("the last version\n", now - 60);
+    commitAt(null, now - 30);
+    const log = (cwd: string, args: readonly string[]) =>
+      spawn(cwd, ["git", "log", "-p", "--format=", ...args, "--", "kept.txt"], {
+        GIT_NO_LAZY_FETCH: "1",
+      });
+    const clone = blobless(root, origin);
+    const since = `--since=@${String(now - DAY)}`;
+    expect(log(clone, [since]).exitCode).not.toBe(0);
+
+    const recent = prefetch(clone, [
+      `--history=@${String(now - DAY)}`,
+      "--",
+      "kept.txt",
+    ]);
+    expect(recent.exitCode, recent.stderr).toBe(0);
+    expect(log(clone, [since]).stdout).toContain(
+      "-the version before the window",
+    );
+    expect(log(clone, []).exitCode).not.toBe(0);
+
+    const all = prefetch(clone, ["--history", "--", "kept.txt"]);
+    expect(all.exitCode, all.stderr).toBe(0);
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    expect(log(clone, [])).toEqual(log(origin, []));
+  });
+
+  test("--history without paths is refused", () => {
+    const { root, origin } = source();
+    const refused = prefetch(blobless(root, origin), ["--history"]);
+    expect(refused.exitCode).toBe(2);
+    expect(refused.stderr).toContain("--history requires paths");
+  });
+
   test("a named commit that does not resolve fails", () => {
     const { root, origin } = source();
     const clone = blobless(root, origin);
@@ -429,9 +495,15 @@ describe("prefetch-comparison-objects.sh", () => {
 
   // The wrapper fails one Git read and passes every other command on.
   test.each([
-    { name: "the first tree listing", match: "diff-tree", call: 1 },
-    { name: "the last object scan", match: "cat-file", call: 2 },
-  ])("a failure of $name is not an empty result", ({ match, call }) => {
+    { name: "the first tree listing", match: "diff-tree", call: 1, args: [] },
+    { name: "the last object scan", match: "cat-file", call: 2, args: [] },
+    {
+      name: "the history listing",
+      match: "--full-history",
+      call: 1,
+      args: ["--history", "--", "kept.txt"],
+    },
+  ])("a failure of $name is not an empty result", ({ match, call, args }) => {
     const { root, origin } = source();
     const clone = blobless(root, origin);
     const bin = path.join(root, "bin");
@@ -448,7 +520,7 @@ exec "${Bun.which("git") ?? "git"}" "$@"
 `,
       { mode: 0o755 },
     );
-    const result = prefetch(clone, [], {
+    const result = prefetch(clone, args, {
       PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
     });
     expect(result.exitCode).not.toBe(0);

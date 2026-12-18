@@ -14,6 +14,7 @@ import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { unreachableBloblessClone } from "./blobless-clone.test-support";
 import { CAPABILITY_CATALOG_RELEASE_INPUTS } from "./capability-catalog-sources";
 import {
   checkChangesetPackages,
@@ -699,6 +700,45 @@ describe("catalog versions a published package ships", () => {
     ).toEqual([note]);
   });
 });
+
+// timeout: a git clone and two bun starts, slow on a loaded runner.
+test("an unreadable version history is not a package that was never published", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "stella-changeset-history-"));
+  const origin = createGuardFixture("stella-changeset-origin-");
+  try {
+    const manifestFile = "packages/docx-utils/package.json";
+    const write = (file: string, text: string) => {
+      mkdirSync(path.dirname(path.join(origin, file)), { recursive: true });
+      writeFileSync(path.join(origin, file), text);
+    };
+    write("package.json", "{}\n");
+    write(manifestFile, '{"name":"@stll/docx-utils", "version": "0.1.0"}\n');
+    commitAll(origin, "publish");
+    write(
+      manifestFile,
+      '{"name":"@stll/docx-utils", "version": "0.1.0", "type": "module"}\n',
+    );
+    commitAll(origin, "base");
+    const base = git(origin, ["rev-parse", "HEAD"]).trim();
+    write("packages/docx-utils/src/index.ts", "export const value = 1;\n");
+    write(
+      ".changeset/change.md",
+      '---\n"@stll/docx-utils": patch\n---\n\nA change.\n',
+    );
+    commitAll(origin, "change");
+    expect(runPackageCheck(origin, base).exitCode).toBe(0);
+
+    const { clone } = unreachableBloblessClone(root, origin);
+    const unread = runPackageCheck(clone, base);
+    expect(unread.exitCode).not.toBe(0);
+    expect(unread.stderr.toString()).toContain(
+      `Could not read the history of ${manifestFile} at HEAD`,
+    );
+  } finally {
+    rmSync(origin, { force: true, recursive: true });
+    rmSync(root, { force: true, recursive: true });
+  }
+}, 60_000);
 
 describe("capability catalog sources", () => {
   const CLI = "@stll/cli";

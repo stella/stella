@@ -29,6 +29,15 @@ const [committed, worktree] = await Promise.all([
   $`git diff --name-only --diff-filter=ACMR HEAD`.quiet().nothrow(),
 ]);
 
+for (const { exitCode, stderr } of [committed, worktree]) {
+  if (exitCode !== 0) {
+    console.error(
+      `lint:changed: cannot list the files changed since ${base}: ${stderr.toString().trim()}\nRun \`git fetch origin main\`, then lint again.`,
+    );
+    process.exit(1);
+  }
+}
+
 const files = [
   ...new Set(
     [

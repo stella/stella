@@ -665,6 +665,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/scripts/src/generated-input-identity.ts",
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/capability-catalog-sources.ts",
+    "scripts/blobless-clone.test-support.ts",
     "scripts/changeset-guard.test.ts",
     "scripts/changeset-guard.ts",
     "scripts/ci-check-pool-registry.ts",

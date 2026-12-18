@@ -642,10 +642,33 @@ const commitOf = (ref: string): string | null => {
 
 const hasCommit = (ref: string): boolean => commitOf(ref) !== null;
 
-/** A file as committed at `ref`, or null when it is not there. */
+const listedFiles = new Map<string, ReadonlySet<string>>();
+
+/** Every path in `ref`'s tree, listed once per ref. */
+const filesAt = (ref: string): ReadonlySet<string> => {
+  const listed =
+    listedFiles.get(ref) ??
+    new Set(gitPaths(["ls-tree", "-r", "-z", "--name-only", ref]));
+  listedFiles.set(ref, listed);
+  return listed;
+};
+
+/**
+ * A file as committed at `ref`, or null when the commit holds no such file. A
+ * failed read is not a missing file: it would drop the package from the check.
+ * (The no-install runner loads this module, so it cannot use the reader in
+ * ledger-membership.ts.)
+ */
 const readAt = (ref: string, file: string): string | null => {
+  if (!filesAt(ref).has(file)) {
+    return null;
+  }
   const result = git(["show", `${ref}:${file}`]);
-  return result.ok ? result.stdout : null;
+  return result.ok
+    ? result.stdout
+    : panic(
+        `Could not read ${file} at ${ref}. Make the commit's files local with \`bash scripts/prefetch-comparison-objects.sh ${ref} -- ${file}\`, then run the guard again.`,
+      );
 };
 
 const manifestVersion = (text: string | null, file: string): unknown =>
@@ -695,7 +718,7 @@ const resolvePublishedReference = (
   if (tagged !== null) {
     return { reference: tag, commit: tagged };
   }
-  const versionCommit = git([
+  const versionHistory = git([
     "log",
     "-1",
     "--format=%H",
@@ -703,7 +726,13 @@ const resolvePublishedReference = (
     "HEAD",
     "--",
     manifestFile,
-  ]).stdout.trim();
+  ]);
+  if (!versionHistory.ok) {
+    return panic(
+      `Could not read the history of ${manifestFile} at HEAD. Make it local with \`bash scripts/prefetch-comparison-objects.sh --history -- ${manifestFile}\`, then run the guard again.`,
+    );
+  }
+  const versionCommit = versionHistory.stdout.trim();
   return versionCommit === ""
     ? null
     : {

@@ -1043,13 +1043,17 @@ jobs:
             echo "::error::Autofix cannot modify baselines, ledgers, waivers, allowances or changesets."
             exit 1
           }
-          if [[ -n "$(git ls-files --others --exclude-standard -- "${protected_specs[@]}")" ]]; then
+          # Each listing lands in a file: a command or process substitution in
+          # a test or redirection drops a failure and reads as no changes.
+          git ls-files --others --exclude-standard -z -- "${protected_specs[@]}" > "$RUNNER_TEMP/autofix-protected-new"
+          if [[ -s "$RUNNER_TEMP/autofix-protected-new" ]]; then
             refuse_protected
           fi
+          git diff --name-only -z "$HEAD_SHA" -- "${protected_specs[@]}" > "$RUNNER_TEMP/autofix-protected-changed"
           pruned=()
           while IFS= read -r -d '' path; do
             pruned+=("$path")
-          done < <(git diff --name-only -z "$HEAD_SHA" -- "${protected_specs[@]}")
+          done < "$RUNNER_TEMP/autofix-protected-changed"
           if (( ${#pruned[@]} > 0 )); then
             verifier=$(mktemp -d)
             for source in autofix-baseline-prune.ts baseline-shrink.ts baseline-paths.ts; do
