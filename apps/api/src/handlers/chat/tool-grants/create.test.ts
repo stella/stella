@@ -183,7 +183,14 @@ test("an external tool grant covers its connector and applies in every conversat
     reads: [
       [OWN_THREAD],
       [OWN_THREAD],
-      [{ id: connectorId, slug: "acme" }],
+      [
+        {
+          id: connectorId,
+          slug: "acme",
+          writePolicy: "allow_writes",
+          cachedTools: null,
+        },
+      ],
       [],
     ],
   });

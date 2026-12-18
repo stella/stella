@@ -362,13 +362,16 @@ export const persistCachedMcpToolsForConnection = async ({
   userConnectionId: SafeId<"mcpUserConnection">;
   userId: SafeId<"user">;
 }): Promise<void> => {
-  await persistMcpConnectionToolCacheRow({
+  const updated = await persistMcpConnectionToolCacheRow({
     cachedTools,
     connectionId: userConnectionId,
     organizationId,
     safeDb,
     userId,
   });
+  if (Result.isError(updated)) {
+    observeFailure(updated.error, { sink: TOOL_CACHE_REFRESH_FAILED });
+  }
 };
 
 export const loadActiveMcpConnectionsForUser = async ({
