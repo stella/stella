@@ -423,8 +423,14 @@ const composeAction = (args: readonly string[]) => {
   return args.at(index);
 };
 
+const COMPOSE_ACTIONS = ["up", "down", "ps"] as const;
+export type DevComposeAction = (typeof COMPOSE_ACTIONS)[number];
+
 const DOCKER_COMMAND_POLICY = {
-  compose: (args) => ["up", "down", "ps"].includes(composeAction(args) ?? ""),
+  compose: (args) => {
+    const action = composeAction(args);
+    return COMPOSE_ACTIONS.some((allowed) => allowed === action);
+  },
   info: (_args) => true,
   ps: (_args) => true,
   version: (_args) => true,

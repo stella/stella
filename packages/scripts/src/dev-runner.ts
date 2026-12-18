@@ -22,6 +22,7 @@ import { Temporal } from "@stll/time";
 import { isSealTrusted, parseSealStatus } from "./agent-evidence";
 import { childExitStatus } from "./child-exit-status";
 import {
+  type DevComposeAction,
   dockerCommand,
   DockerEndpointError,
   type DockerTarget,
@@ -836,7 +837,7 @@ export const getSharedDockerServicesWaitFailure = (
 
 type DockerComposeCommandOptions = {
   dockerTarget: DockerTarget;
-  args: readonly string[];
+  args: readonly [DevComposeAction, ...string[]];
   composeFile: string;
   dockerProject: string;
 };
@@ -1055,14 +1056,9 @@ const waitForSharedDockerServices = async ({
   infraPorts: InfraPorts;
   rootDir: string;
 }) => {
-  const monitors = new Map<
-    string,
-    {
-      watch: ReturnType<typeof startupWatch>;
-      lastRead: number;
-      lastLine: string;
-    }
-  >();
+  // The pinned Docker policy permits compose ps. Observe each service's
+  // health independently without reading container logs during startup.
+  const monitors = new Map<string, ReturnType<typeof startupWatch>>();
   while (true) {
     const statuses = readSharedDockerServiceStatuses({
       dockerTarget,
@@ -1075,38 +1071,13 @@ const waitForSharedDockerServices = async ({
       return;
     }
     for (const { service, detail, failed } of pending) {
-      const monitor = monitors.get(service) ?? {
-        watch: startupWatch(() => performance.now()),
-        lastRead: -Infinity,
-        lastLine: "",
-      };
+      const monitor =
+        monitors.get(service) ?? startupWatch(() => performance.now());
       monitors.set(service, monitor);
-      // Sample only pending services. Healthy siblings generate unrelated traffic.
-      if (failed || performance.now() - monitor.lastRead >= 10_000) {
-        monitor.lastRead = performance.now();
-        const logs = dockerComposeCommand({
-          dockerTarget,
-          args: ["logs", "--no-color", "--timestamps", "--tail", "1", service],
-          composeFile: path.resolve(rootDir, "docker-compose.yml"),
-          dockerProject,
-        });
-        const result = Bun.spawnSync(logs.cmd, {
-          cwd: rootDir,
-          env: resolveEnv(dockerComposeEnv(dockerTarget, infraPorts)),
-          timeout: 5000,
-          stdout: "pipe",
-          stderr: "pipe",
-        });
-        if (result.success) {
-          monitor.lastLine =
-            decodeOutput(result.stdout).trimEnd().split("\n").at(-1) ?? "";
-        }
-      }
-      const error = monitor.watch({
+      const error = monitor({
         step: service,
         state: detail,
-        output: monitor.lastLine,
-        lastLine: monitor.lastLine,
+        lastLine: detail,
         failure: failed ? detail : undefined,
       });
       if (error) {
