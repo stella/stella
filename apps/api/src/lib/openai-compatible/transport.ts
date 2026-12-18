@@ -85,7 +85,7 @@ export const createOpenAICompatibleFetch = ({
       permit,
       redirect: "error",
       signal: signal ?? undefined,
-      timeoutMs: OPENAI_COMPATIBLE_HEADERS_TIMEOUT_MS,
+      timeout: { type: "headers", ms: OPENAI_COMPATIBLE_HEADERS_TIMEOUT_MS },
       url: requestUrl(input),
     });
     if (Result.isError(response)) {

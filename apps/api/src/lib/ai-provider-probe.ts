@@ -490,16 +490,17 @@ const probeOpenAICompatible = async ({
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
   }
+  // A models list is finite metadata: a total deadline and the metadata cap
+  // bound the whole check.
   const response = await fetchBytes({
     permit,
     url: new URL(`${normalized.baseURL}/models`),
     ...(apiKey === undefined
       ? {}
       : { headers: { Authorization: `Bearer ${apiKey}` } }),
-    maxBytes: PROBE_MAX_BYTES,
     method: "GET",
     network,
-    timeoutMs,
+    transfer: { type: "bounded-metadata", totalTimeoutMs: timeoutMs },
   });
   if (Result.isError(response)) {
     return probeFetchFailure("openai_compatible", response.error);

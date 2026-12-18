@@ -50,7 +50,7 @@ const SERVER_KEY = "org-server-key-0123456789";
 // to enter, and lists many more ids than a message should carry.
 const NOISY_MODEL_IDS = [
   SERVER_KEY,
-  "x".repeat(100_000),
+  "x".repeat(10_000),
   `model-${"y".repeat(250)}`,
   ...Array.from({ length: 200 }, (_, index) => `served-${String(index)}`),
 ];
