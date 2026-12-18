@@ -262,7 +262,7 @@ export const ChatComposer = ({
   const glass = Platform.OS === "ios";
 
   return (
-    <View className={`${glass ? "" : "bg-background"} gap-1 px-3 pt-1 pb-2`}>
+    <View className={`${glass ? "" : "bg-background"} gap-1 px-4 pt-1 pb-2`}>
       {notice === undefined ? null : (
         <Text accessibilityLiveRegion="polite" className="px-1" variant="error">
           {notice.text}

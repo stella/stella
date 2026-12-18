@@ -17,9 +17,10 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { useRevisedLoad } from "@/components/changes";
-import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { EntityRow } from "@/components/entity-row";
 import { LoadFailedCard } from "@/components/load-failure";
+import { listContentStyle } from "@/components/screen-content";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -192,14 +193,10 @@ const LoadedEntities = ({
     <SectionList
       // An empty matter holds only its card, which fits: nothing to bounce.
       alwaysBounceVertical={current.entities.length > 0}
-      contentContainerStyle={
-        Platform.OS === "android"
-          ? [
-              styles.content,
-              { paddingBottom: styles.content.paddingBottom + bottom },
-            ]
-          : styles.content
-      }
+      contentContainerStyle={listContentStyle(
+        current.entities.length === 0,
+        Platform.OS === "android" ? bottom : 0,
+      )}
       contentInsetAdjustmentBehavior="automatic"
       keyExtractor={(tree) => tree.entity.entityId}
       ListEmptyComponent={
@@ -257,25 +254,21 @@ const LoadedEntities = ({
         />
       )}
       renderSectionHeader={({ section }) => (
-        <Text
-          accessibilityRole="header"
-          style={[styles.sectionHeader, { color: colors.muted }]}
-        >
-          {t(section.key)}
-        </Text>
+        <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
+          <Text accessibilityRole="header" variant="section">
+            {t(section.key)}
+          </Text>
+        </View>
       )}
-      sections={entitySections(current.entities, openFolders)}
+      sections={entitySections(current.entities, openFolders).map(
+        (section, index) => ({ ...section, first: index === 0 }),
+      )}
       stickySectionHeadersEnabled={false}
     />
   );
 };
 
 const styles = StyleSheet.create({
-  content: {
-    ...screenStyles.readable,
-    paddingBottom: 32,
-    paddingHorizontal: 20,
-  },
   footer: {
     alignItems: "center",
     gap: 8,
@@ -286,13 +279,5 @@ const styles = StyleSheet.create({
   },
   loading: {
     flex: 1,
-  },
-  sectionHeader: {
-    fontSize: 13,
-    fontWeight: "600",
-    letterSpacing: 0.4,
-    paddingBottom: 8,
-    paddingTop: 20,
-    textTransform: "uppercase",
   },
 });

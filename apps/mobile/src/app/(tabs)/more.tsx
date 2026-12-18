@@ -94,7 +94,7 @@ const MoreScreen = () => {
           screenStyles.content,
           {
             paddingBottom: bottom + screenStyles.content.padding,
-            paddingTop: headerHeight + screenStyles.content.paddingTop,
+            paddingTop: headerHeight + 12,
           },
         ]}
         contentInsetAdjustmentBehavior="never"

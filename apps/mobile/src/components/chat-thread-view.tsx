@@ -2,7 +2,8 @@ import { Suspense, use, useRef, useState, useTransition } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { Result } from "better-result";
-import { RefreshControl, StyleSheet, View } from "react-native";
+import { GlassView } from "expo-glass-effect";
+import { Platform, RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
@@ -19,6 +20,7 @@ import type {
   QueuedMessageRights,
 } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { Text } from "@stll/ui/text";
@@ -47,6 +49,7 @@ import {
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { LocalRunRequestCard } from "@/components/local-run-request-card";
 import { ReadingAnchoredList } from "@/components/reading-anchor";
+import type { ReadingAnchoredListHandle } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -58,6 +61,7 @@ import { WriteFailureNotice } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { ArrowDownIcon } from "@/icons.gen";
 import type { Load } from "@/state/api-request";
 import { waitSendRoute } from "@/state/chat-attachments";
 import type { ChatDraft, DraftSendMode } from "@/state/chat-attachments";
@@ -350,7 +354,9 @@ const ThreadMessages = ({
   const [pending, setPending] = useState(firstPage.pendingInput);
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
   const composer = useRef<ChatComposerHandle>(null);
+  const listHandle = useRef<ReadingAnchoredListHandle>(null);
   const startRead = useNewestRead();
   const turn = useChatTurn({
     activeTurnId: firstPage.activeTurnId,
@@ -524,33 +530,7 @@ const ThreadMessages = ({
     seat.type === "owner"
   ) {
     return (
-      <View style={styles.fill}>
-        <View style={[screenStyles.readable, styles.landing]}>
-          <View style={styles.greeting}>
-            <StellaMark size={28} />
-            <Text className="text-center" variant="title">
-              {t("greeting")}
-            </Text>
-            <Text className="text-center" variant="caption">
-              {t("greetingSubtitle")}
-            </Text>
-          </View>
-          {/* The composer says why a send was refused, as in a thread. A
-              share or a dictation starts only an empty conversation, so
-              only this one takes it. */}
-          <ChatComposer
-            busy={turn.busy}
-            canStop={turn.canStop}
-            dictated={dictated}
-            onSend={turn.send}
-            onSteer={undefined}
-            onStop={turn.stop}
-            sendError={turn.sendError}
-            shareId={shareId}
-            steerRefusal={undefined}
-          />
-        </View>
-      </View>
+      <EmptyThreadLanding dictated={dictated} shareId={shareId} turn={turn} />
     );
   }
 
@@ -566,59 +546,70 @@ const ThreadMessages = ({
           threadId={threadId}
         />
       </View>
-      <ReadingAnchoredList
-        contentContainerStyle={styles.content}
-        data={[...shown].reverse()}
-        inverted
-        keyExtractor={(entry) => entry.id}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        // Inverted, the footer sits above the oldest message.
-        ListFooterComponent={
-          <PagingFooter
-            label={t("loadOlderFailed")}
-            onRetry={() => {
-              void loadOlder();
+      <View style={styles.listFrame}>
+        <ReadingAnchoredList
+          contentContainerStyle={styles.content}
+          data={[...shown].reverse()}
+          handle={listHandle}
+          inverted
+          keyExtractor={(entry) => entry.id}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          // Inverted, the footer sits above the oldest message.
+          ListFooterComponent={
+            <PagingFooter
+              label={t("loadOlderFailed")}
+              onRetry={() => {
+                void loadOlder();
+              }}
+              state={older}
+            />
+          }
+          // And the header below the newest.
+          ListHeaderComponent={
+            <ThreadEnd
+              answerable={actsOn(pausedEntryOf(entries, pending))}
+              inputNotice={inputNotice}
+              onAnswer={answer}
+              pending={pending}
+              self={self}
+              source={source}
+              threadId={threadId}
+              turn={turn}
+            />
+          }
+          onAwayFromStartChange={setAwayFromLatest}
+          onEndReached={() => {
+            void loadOlder();
+          }}
+          onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              onRefresh={onReload}
+              refreshing={refreshing}
+              tintColor={colors.muted}
+            />
+          }
+          renderItem={({ item }) =>
+            item.drafts.length === 0 ? (
+              messageOf(item)
+            ) : (
+              // The drafts the answer wrote follow it, each opening its pages.
+              <View style={styles.live}>
+                {messageOf(item)}
+                <ChatDraftDocuments drafts={item.drafts} />
+              </View>
+            )
+          }
+        />
+        {awayFromLatest ? (
+          <ScrollToLatestButton
+            onPress={() => {
+              listHandle.current?.scrollToStart();
             }}
-            state={older}
           />
-        }
-        // And the header below the newest.
-        ListHeaderComponent={
-          <ThreadEnd
-            answerable={actsOn(pausedEntryOf(entries, pending))}
-            inputNotice={inputNotice}
-            onAnswer={answer}
-            pending={pending}
-            self={self}
-            source={source}
-            threadId={threadId}
-            turn={turn}
-          />
-        }
-        onEndReached={() => {
-          void loadOlder();
-        }}
-        onEndReachedThreshold={0.5}
-        refreshControl={
-          <RefreshControl
-            onRefresh={onReload}
-            refreshing={refreshing}
-            tintColor={colors.muted}
-          />
-        }
-        renderItem={({ item }) =>
-          item.drafts.length === 0 ? (
-            messageOf(item)
-          ) : (
-            // The drafts the answer wrote follow it, each opening its pages.
-            <View style={styles.live}>
-              {messageOf(item)}
-              <ChatDraftDocuments drafts={item.drafts} />
-            </View>
-          )
-        }
-      />
+        ) : null}
+      </View>
       <ThreadBottom
         composer={composer}
         editForm={edits.form}
@@ -1001,12 +992,90 @@ const LiveTurnView = ({
   );
 };
 
+/** Centered greeting and composer for a brand-new conversation. */
+const EmptyThreadLanding = ({
+  dictated,
+  shareId,
+  turn,
+}: {
+  dictated: string | undefined;
+  shareId: string | undefined;
+  turn: ReturnType<typeof useChatTurn>;
+}) => {
+  const t = useTranslations("chat");
+  return (
+    <View style={styles.fill}>
+      <View style={[screenStyles.readable, styles.landing]}>
+        <View style={styles.greeting}>
+          <StellaMark size={28} />
+          <Text className="text-center" variant="title">
+            {t("greeting")}
+          </Text>
+          <Text className="text-center" variant="caption">
+            {t("greetingSubtitle")}
+          </Text>
+        </View>
+        {/* The composer says why a send was refused, as in a thread. A
+            share or a dictation starts only an empty conversation, so
+            only this one takes it. */}
+        <ChatComposer
+          busy={turn.busy}
+          canStop={turn.canStop}
+          dictated={dictated}
+          onSend={turn.send}
+          onSteer={undefined}
+          onStop={turn.stop}
+          sendError={turn.sendError}
+          shareId={shareId}
+          steerRefusal={undefined}
+        />
+      </View>
+    </View>
+  );
+};
+
+/** Floating glass pill to jump back to the latest message when scrolled up. */
+const ScrollToLatestButton = ({ onPress }: { onPress: () => void }) => {
+  const colors = useAppColors();
+  const t = useTranslations("chat");
+  const icon = <ArrowDownIcon color={colors.text} size={18} />;
+
+  return (
+    <View pointerEvents="box-none" style={styles.scrollToLatestDock}>
+      <Button
+        accessibilityLabel={t("queue.moveDown")}
+        hitSlop={6}
+        onPress={onPress}
+        variant="plain"
+      >
+        {Platform.OS === "ios" ? (
+          <GlassView
+            glassEffectStyle="regular"
+            isInteractive
+            style={styles.scrollToLatestPill}
+          >
+            {icon}
+          </GlassView>
+        ) : (
+          <View
+            className="bg-card border-border border"
+            style={styles.scrollToLatestPill}
+          >
+            {icon}
+          </View>
+        )}
+      </Button>
+    </View>
+  );
+};
+
 const styles = StyleSheet.create({
   content: {
     ...screenStyles.readable,
     flexGrow: 1,
     gap: 16,
-    padding: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
   },
   fill: {
     flex: 1,
@@ -1017,32 +1086,48 @@ const styles = StyleSheet.create({
   greeting: {
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
   },
   landing: {
     flex: 1,
     gap: 24,
     justifyContent: "center",
   },
+  listFrame: {
+    flex: 1,
+  },
   live: {
     gap: 16,
   },
   markFailure: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingTop: 8,
   },
   notice: {
     fontSize: 13,
-    paddingHorizontal: 16,
     paddingVertical: 4,
   },
   padded: {
     flex: 1,
     padding: 20,
   },
+  scrollToLatestDock: {
+    alignItems: "center",
+    bottom: 10,
+    left: 0,
+    position: "absolute",
+    right: 0,
+  },
+  scrollToLatestPill: {
+    alignItems: "center",
+    borderRadius: 19,
+    height: 38,
+    justifyContent: "center",
+    width: 38,
+  },
   working: {
     alignItems: "center",
     flexDirection: "row",
-    gap: 4,
+    gap: 6,
   },
 });

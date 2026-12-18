@@ -135,7 +135,7 @@ export const RoleFailureNotice = () => {
     return null;
   }
   return (
-    <View className="border-border bg-card gap-2 rounded-xl border p-3">
+    <View className="border-border bg-card mb-3 gap-2 rounded-xl border p-3">
       <Text variant="caption">{t("readFailed")}</Text>
       <Button
         className="self-start"

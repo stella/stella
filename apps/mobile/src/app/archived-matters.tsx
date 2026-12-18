@@ -124,7 +124,7 @@ const LoadedArchived = ({
           variant="ghost"
         >
           <Separator className="absolute inset-x-0 bottom-0" />
-          <View className="flex-1 flex-row items-center gap-3 px-4">
+          <View className="flex-1 flex-row items-center gap-3">
             <MatterIcon
               locale={locale}
               matter={{
