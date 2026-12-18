@@ -1041,12 +1041,16 @@ const readAnsweringIdentities = async (
       panic("Read an alias row without a canonical decision id");
     }
     aliases.push({ canonicalId: row.canonicalId, id: row.decisionId });
+    const copyKey = String(row.decisionId);
+    if (!identifiersByDecision.has(copyKey)) {
+      identifiersByDecision.set(copyKey, []);
+    }
     if (
       row.publishedId !== null &&
       row.caseNumber !== null &&
       row.caseNumberType !== null
     ) {
-      publishedCopies.set(String(row.decisionId), {
+      publishedCopies.set(copyKey, {
         caseNumber: row.caseNumber,
         caseNumberType: row.caseNumberType,
         ecli: row.ecli,
@@ -1057,7 +1061,8 @@ const readAnsweringIdentities = async (
   }
 
   const identifiersOf = (id: SafeId<"caseLawDecision">) =>
-    identifiersByDecision.get(String(id)) ?? [];
+    identifiersByDecision.get(String(id)) ??
+    panic("Lost a decision's identifier list");
   const copyIdentity = (
     id: SafeId<"caseLawDecision">,
   ): DecisionCopyIdentity => {
