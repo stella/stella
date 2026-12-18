@@ -40,6 +40,7 @@ import { createSha256 } from "@stll/sha256/node";
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCorpusPackRefs,
   caseLawDecisionAliases,
   caseLawDecisions,
@@ -434,7 +435,12 @@ test("erasing a canonical decision removes raw objects under both original owner
   const reverseOutcome = await runExclusiveCitationGraphTransaction(
     db.transaction.bind(db),
     async (tx) =>
-      await reverseRepublishedDecisionBatch(tx, 10, async () => undefined),
+      await reverseRepublishedDecisionBatch(
+        tx,
+        CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+        10,
+        async () => undefined,
+      ),
   );
   expect(reverseOutcome).toEqual([{ type: "refused_erased", retiredId }]);
   expect(await db.select().from(caseLawDecisionAliases)).toEqual([

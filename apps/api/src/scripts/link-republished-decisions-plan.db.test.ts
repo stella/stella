@@ -7,8 +7,10 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { compareCodeUnit } from "@stll/collation";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
+  type CaseLawDecisionAliasPairKind,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawSources,
@@ -36,7 +38,9 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
-const REPUBLISHED = { type: "republished" } as const;
+const REPUBLISHED = {
+  type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+} as const;
 
 type TestTransaction = Parameters<
   Parameters<ReturnType<typeof drizzle>["transaction"]>[0]
@@ -478,6 +482,7 @@ test("apply resolves the retired id and reverse restores identity ownership", as
     expect(
       await reverseRepublishedDecisionBatch(
         tx,
+        REPUBLISHED.type,
         10,
         async (reversed, direction) => {
           reconciled.push(
@@ -621,7 +626,12 @@ test("a survivor cannot be retired into a later publication", async () => {
     await inGraph(
       db,
       async (tx) =>
-        await reverseRepublishedDecisionBatch(tx, 1, async () => undefined),
+        await reverseRepublishedDecisionBatch(
+          tx,
+          REPUBLISHED.type,
+          1,
+          async () => undefined,
+        ),
     ),
   ).toEqual([{ type: "reversed", retiredId: firstId }]);
   const fixtureIds = [firstId, survivorId, laterId];
@@ -1159,6 +1169,7 @@ test("reverse restores the projection desired state for every repaired pair", as
   await inGraph(db, async (tx) => {
     await reverseRepublishedDecisionBatch(
       tx,
+      REPUBLISHED.type,
       10,
       async (reversed, direction) => {
         await tx
@@ -1306,14 +1317,24 @@ test("reverse prioritizes a reversible pair and refuses erased or unrestorable p
     await inGraph(
       db,
       async (tx) =>
-        await reverseRepublishedDecisionBatch(tx, 1, recordReconciled),
+        await reverseRepublishedDecisionBatch(
+          tx,
+          REPUBLISHED.type,
+          1,
+          recordReconciled,
+        ),
     ),
   ).toEqual([{ type: "reversed", retiredId: reversibleRetiredId }]);
   expect(
     await inGraph(
       db,
       async (tx) =>
-        await reverseRepublishedDecisionBatch(tx, 2, recordReconciled),
+        await reverseRepublishedDecisionBatch(
+          tx,
+          REPUBLISHED.type,
+          2,
+          recordReconciled,
+        ),
     ),
   ).toEqual([
     { type: "refused_erased", retiredId: erasedRetiredId },
@@ -1356,6 +1377,9 @@ const collectionPartFixture = async () => {
   const otherHostId = createSafeId<"caseLawDecision">();
   const firstPartId = createSafeId<"caseLawDecision">();
   const secondPartId = createSafeId<"caseLawDecision">();
+  const thirdPartId = createSafeId<"caseLawDecision">();
+  // A post of the host's own source; no part folds into its own source.
+  const sameSourcePartId = createSafeId<"caseLawDecision">();
   await db.insert(caseLawSources).values([
     { id: hostSource, adapterKey: ADAPTER_KEYS.CZ_NS, name: "Host court" },
     {
@@ -1403,6 +1427,13 @@ const collectionPartFixture = async () => {
       },
       { ...part, id: firstPartId, sourceDocumentId: "post-1" },
       { ...part, id: secondPartId, sourceDocumentId: "post-2" },
+      { ...part, id: thirdPartId, sourceDocumentId: "post-3" },
+      {
+        ...part,
+        id: sameSourcePartId,
+        sourceId: hostSource,
+        sourceDocumentId: "host-post",
+      },
     ]);
   });
   await db.insert(caseLawDecisionSourceIdentities).values([
@@ -1415,6 +1446,16 @@ const collectionPartFixture = async () => {
       sourceId: collectionSource,
       sourceDocumentId: "post-2",
       decisionId: secondPartId,
+    },
+    {
+      sourceId: collectionSource,
+      sourceDocumentId: "post-3",
+      decisionId: thirdPartId,
+    },
+    {
+      sourceId: hostSource,
+      sourceDocumentId: "host-post",
+      decisionId: sameSourcePartId,
     },
   ]);
   const candidate = (
@@ -1440,7 +1481,13 @@ const collectionPartFixture = async () => {
         eq(caseLawDecisionSourceIdentities.sourceDocumentId, sourceDocumentId),
       );
   const cleanUp = async () => {
-    const parts = [firstPartId, secondPartId];
+    const parts = [
+      firstPartId,
+      secondPartId,
+      thirdPartId,
+      sameSourcePartId,
+      hostId,
+    ];
     await db
       .delete(caseLawDecisionAliasMovedIdentities)
       .where(
@@ -1467,13 +1514,36 @@ const collectionPartFixture = async () => {
   return {
     hostId,
     otherHostId,
+    hostSource,
+    collectionSource,
     firstPartId,
     secondPartId,
+    thirdPartId,
+    sameSourcePartId,
+    candidate,
     candidates: [candidate(firstPartId), candidate(secondPartId)],
     ownerOf,
     cleanUp,
   };
 };
+
+/** Every alias of these retired ids, with its kind. */
+const aliasesOf = async (retiredIds: readonly SafeId<"caseLawDecision">[]) =>
+  await db
+    .select({
+      retiredDecisionId: caseLawDecisionAliases.retiredDecisionId,
+      canonicalDecisionId: caseLawDecisionAliases.canonicalDecisionId,
+      pairKind: caseLawDecisionAliases.pairKind,
+    })
+    .from(caseLawDecisionAliases)
+    .where(inArray(caseLawDecisionAliases.retiredDecisionId, retiredIds))
+    .orderBy(caseLawDecisionAliases.retiredDecisionId);
+
+/** Each named part's post points at the host. */
+const pointingAtHost =
+  (hostId: SafeId<"caseLawDecision">): ReadPartHosts =>
+  async (_tx, retiredIds) =>
+    await Promise.resolve(new Map(retiredIds.map((id) => [id, hostId])));
 
 /** Runs `run` over a fresh fixture and removes it whatever happens. */
 const withCollectionParts = async (
@@ -1610,5 +1680,267 @@ test("a collection part whose post points at no host is skipped", async () => {
           eq(caseLawDecisionAliases.retiredDecisionId, fixture.firstPartId),
         ),
     ).toEqual([]);
+  });
+});
+
+test("two parts fold into one host in one batch, each alias recorded as a collection part", async () => {
+  await withCollectionParts(async (fixture) => {
+    const outcomes = await inGraph(
+      db,
+      async (tx) =>
+        await applyRepublishedDecisionBatch(
+          tx,
+          {
+            type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+            readPartHosts: pointingAtHost(fixture.hostId),
+          },
+          fixture.candidates,
+          async () => undefined,
+        ),
+    );
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes).toContainEqual({
+      type: "linked",
+      retiredId: fixture.firstPartId,
+    });
+    expect(outcomes).toContainEqual({
+      type: "linked",
+      retiredId: fixture.secondPartId,
+    });
+    expect(await fixture.ownerOf("post-1")).toEqual([
+      { decisionId: fixture.hostId },
+    ]);
+    expect(await fixture.ownerOf("post-2")).toEqual([
+      { decisionId: fixture.hostId },
+    ]);
+    expect(
+      await aliasesOf([fixture.firstPartId, fixture.secondPartId]),
+    ).toEqual(
+      [fixture.firstPartId, fixture.secondPartId]
+        .toSorted(compareCodeUnit)
+        .map((retiredDecisionId) => ({
+          retiredDecisionId,
+          canonicalDecisionId: fixture.hostId,
+          pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+        })),
+    );
+  });
+});
+
+test("a part of its host's own source is not folded, so reverse never meets a pair apply cannot write", async () => {
+  await withCollectionParts(async (fixture) => {
+    const outcomes = await inGraph(
+      db,
+      async (tx) =>
+        await applyRepublishedDecisionBatch(
+          tx,
+          {
+            type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+            readPartHosts: pointingAtHost(fixture.hostId),
+          },
+          [fixture.candidate(fixture.sameSourcePartId)],
+          async () => panic("A same-source part must not be reconciled"),
+        ),
+    );
+    expect(outcomes).toEqual([
+      { type: "skipped_changed", retiredId: fixture.sameSourcePartId },
+    ]);
+    expect(await aliasesOf([fixture.sameSourcePartId])).toEqual([]);
+    expect(await fixture.ownerOf("host-post")).toEqual([
+      { decisionId: fixture.sameSourcePartId },
+    ]);
+  });
+});
+
+test("a host erased between plan and write takes no part", async () => {
+  await withCollectionParts(async (fixture) => {
+    await db
+      .update(caseLawDecisions)
+      .set({ redactedAt: new Date("2026-12-18") })
+      .where(eq(caseLawDecisions.id, fixture.hostId));
+    const outcomes = await inGraph(
+      db,
+      async (tx) =>
+        await applyRepublishedDecisionBatch(
+          tx,
+          {
+            type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+            readPartHosts: pointingAtHost(fixture.hostId),
+          },
+          fixture.candidates,
+          async () => panic("No part of an erased host is reconciled"),
+        ),
+    );
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes).toContainEqual({
+      type: "skipped_erased",
+      retiredId: fixture.firstPartId,
+    });
+    expect(outcomes).toContainEqual({
+      type: "skipped_erased",
+      retiredId: fixture.secondPartId,
+    });
+    expect(
+      await aliasesOf([fixture.firstPartId, fixture.secondPartId]),
+    ).toEqual([]);
+  });
+});
+
+test("a host retired between plan and write takes no part", async () => {
+  await withCollectionParts(async (fixture) => {
+    await db.insert(caseLawDecisionAliases).values({
+      retiredDecisionId: fixture.hostId,
+      canonicalDecisionId: fixture.otherHostId,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
+    const outcomes = await inGraph(
+      db,
+      async (tx) =>
+        await applyRepublishedDecisionBatch(
+          tx,
+          {
+            type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+            readPartHosts: pointingAtHost(fixture.hostId),
+          },
+          fixture.candidates,
+          async () => panic("No part of a retired host is reconciled"),
+        ),
+    );
+    expect(outcomes).toHaveLength(2);
+    expect(outcomes).toContainEqual({
+      type: "separate_already_retired",
+      retiredId: fixture.firstPartId,
+    });
+    expect(outcomes).toContainEqual({
+      type: "separate_already_retired",
+      retiredId: fixture.secondPartId,
+    });
+    expect(
+      await aliasesOf([fixture.firstPartId, fixture.secondPartId]),
+    ).toEqual([]);
+    expect(await fixture.ownerOf("post-1")).toEqual([
+      { decisionId: fixture.firstPartId },
+    ]);
+  });
+});
+
+/**
+ * An alias with its moved identity, written as an apply of `pairKind` would
+ * leave it (or as one recorded before kinds were, with a null kind).
+ */
+const aliasAsApplied = async ({
+  retiredDecisionId,
+  canonicalDecisionId,
+  sourceId,
+  sourceDocumentId,
+  pairKind,
+}: {
+  retiredDecisionId: SafeId<"caseLawDecision">;
+  canonicalDecisionId: SafeId<"caseLawDecision">;
+  sourceId: SafeId<"caseLawSource">;
+  sourceDocumentId: string;
+  pairKind: CaseLawDecisionAliasPairKind | null;
+}) => {
+  // The identity moves first: a cross-source alias needs the canonical to own
+  // a post of the retired row's source.
+  await db
+    .update(caseLawDecisionSourceIdentities)
+    .set({ decisionId: canonicalDecisionId })
+    .where(
+      eq(caseLawDecisionSourceIdentities.sourceDocumentId, sourceDocumentId),
+    );
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId,
+    canonicalDecisionId,
+    pairKind,
+  });
+  await db.insert(caseLawDecisionAliasMovedIdentities).values({
+    retiredDecisionId,
+    sourceId,
+    sourceDocumentId,
+  });
+};
+
+test("reverse takes only its own kind: never the other, never one recorded before kinds", async () => {
+  await withCollectionParts(async (fixture) => {
+    await inGraph(
+      db,
+      async (tx) =>
+        await applyRepublishedDecisionBatch(
+          tx,
+          {
+            type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+            readPartHosts: pointingAtHost(fixture.hostId),
+          },
+          [fixture.candidate(fixture.firstPartId)],
+          async () => undefined,
+        ),
+    );
+    await aliasAsApplied({
+      retiredDecisionId: fixture.secondPartId,
+      canonicalDecisionId: fixture.otherHostId,
+      sourceId: fixture.collectionSource,
+      sourceDocumentId: "post-2",
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    });
+    await aliasAsApplied({
+      retiredDecisionId: fixture.thirdPartId,
+      canonicalDecisionId: fixture.hostId,
+      sourceId: fixture.collectionSource,
+      sourceDocumentId: "post-3",
+      pairKind: null,
+    });
+    const reverse = async (pairKind: CaseLawDecisionAliasPairKind) =>
+      await inGraph(
+        db,
+        async (tx) =>
+          await reverseRepublishedDecisionBatch(
+            tx,
+            pairKind,
+            100,
+            async () => undefined,
+          ),
+      );
+    const fixtureParts = [
+      fixture.firstPartId,
+      fixture.secondPartId,
+      fixture.thirdPartId,
+    ];
+    const ours = (
+      outcomes: Awaited<ReturnType<typeof reverse>>,
+    ): Awaited<ReturnType<typeof reverse>> =>
+      outcomes.filter((outcome) => fixtureParts.includes(outcome.retiredId));
+
+    // The republished reverse undoes the republished alias alone.
+    expect(ours(await reverse(REPUBLISHED.type))).toEqual([
+      { type: "reversed", retiredId: fixture.secondPartId },
+    ]);
+    expect(await fixture.ownerOf("post-2")).toEqual([
+      { decisionId: fixture.secondPartId },
+    ]);
+    expect(await fixture.ownerOf("post-1")).toEqual([
+      { decisionId: fixture.hostId },
+    ]);
+
+    // The collection-part reverse undoes the collection part alone.
+    expect(
+      ours(await reverse(CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart)),
+    ).toEqual([{ type: "reversed", retiredId: fixture.firstPartId }]);
+    expect(await fixture.ownerOf("post-1")).toEqual([
+      { decisionId: fixture.firstPartId },
+    ]);
+
+    // The alias recorded before kinds is left to its writer by both.
+    expect(ours(await reverse(REPUBLISHED.type))).toEqual([]);
+    expect(await aliasesOf(fixtureParts)).toEqual([
+      {
+        retiredDecisionId: fixture.thirdPartId,
+        canonicalDecisionId: fixture.hostId,
+        pairKind: null,
+      },
+    ]);
+    expect(await fixture.ownerOf("post-3")).toEqual([
+      { decisionId: fixture.hostId },
+    ]);
   });
 });

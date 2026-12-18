@@ -6,6 +6,8 @@ import {
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
+import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
+import type { CaseLawDecisionAliasPairKind } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { republishedRulingCourtPredicate } from "@/api/lib/case-law/ruling-identity-match";
@@ -439,8 +441,11 @@ export type ReadPartHosts = (
  *   now; a pair whose post no longer points at its canonical is skipped.
  */
 export type RepublishedPairKind =
-  | { type: "republished" }
-  | { type: "collection-part"; readPartHosts: ReadPartHosts };
+  | { type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished }
+  | {
+      type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart;
+      readPartHosts: ReadPartHosts;
+    };
 
 /**
  * The pairs of a batch, with what still holds of each, by its kind. Each
@@ -453,14 +458,14 @@ const requestedPairsSql = async (
   candidates: readonly RepublishedDecisionCandidate[],
 ): Promise<SQL> => {
   switch (kind.type) {
-    case "republished":
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished:
       return sql`
         SELECT retired_id, canonical_id, NULL::boolean AS points_at_host
           FROM unnest(
             ${decisionIdArray(candidates, "duplicate")},
             ${decisionIdArray(candidates, "canonical")}
           ) AS pair(retired_id, canonical_id)`;
-    case "collection-part": {
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart: {
       const hosts = await kind.readPartHosts(
         tx,
         candidates.map(({ duplicate }) => duplicate.id),
@@ -485,13 +490,18 @@ const requestedPairsSql = async (
   }
 };
 
-/** Whether a joined pair is still one its kind may alias. */
+/**
+ * Whether a joined pair is still one its kind may alias. Both kinds join two
+ * sources, which is also what reverse takes: a part never folds into a host
+ * of its own source.
+ */
 const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
   switch (kind.type) {
-    case "republished":
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished:
       return stillOnlyMatchSql();
-    case "collection-part":
-      return sql`COALESCE(requested.points_at_host, false)`;
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart:
+      return sql`(retired.source_id <> canonical.source_id
+                  AND COALESCE(requested.points_at_host, false))`;
     default:
       kind satisfies never;
       return panic(`Unhandled republished pair kind: ${String(kind)}`);
@@ -550,8 +560,8 @@ export const applyRepublishedDecisionBatch = async (
                   identity.source_id, identity.source_document_id
       ), aliases AS (
         INSERT INTO case_law_decision_aliases
-          (retired_decision_id, canonical_decision_id)
-        SELECT DISTINCT retired_id, canonical_id
+          (retired_decision_id, canonical_decision_id, pair_kind)
+        SELECT DISTINCT retired_id, canonical_id, ${kind.type}
           FROM moved
         RETURNING retired_decision_id
       ), moved_identities AS (
@@ -614,11 +624,13 @@ export const applyRepublishedDecisionBatch = async (
 };
 
 /**
- * Undo aliases in a bounded page and restore identities to their stored
- * owner, under an exclusive graph admission like apply.
+ * Undo aliases of one pair kind in a bounded page and restore identities to
+ * their stored owner, under an exclusive graph admission like apply. An alias
+ * of another kind, or one recorded before kinds were, is never taken.
  */
 export const reverseRepublishedDecisionBatch = async (
   tx: ExclusiveCitationGraphTransaction,
+  pairKind: CaseLawDecisionAliasPairKind,
   limit: number,
   reconcile: Reconcile,
 ): Promise<ReverseRepublishedDecisionOutcome[]> => {
@@ -651,7 +663,8 @@ export const reverseRepublishedDecisionBatch = async (
         JOIN case_law_decisions c ON c.id = a.canonical_decision_id
         JOIN case_law_sources ds ON ds.id = d.source_id
         JOIN case_law_sources cs ON cs.id = c.source_id
-       WHERE d.source_id <> c.source_id
+       WHERE a.pair_kind = ${pairKind}
+         AND d.source_id <> c.source_id
          AND EXISTS (SELECT 1 FROM case_law_decision_alias_moved_identities m
                       WHERE m.retired_decision_id = a.retired_decision_id)
        ORDER BY either_erased, unrestorable, a.retired_decision_id

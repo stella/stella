@@ -16,6 +16,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  *   bun run src/scripts/link-republished-decisions.ts --reverse --limit 5000
  */
 
+import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -100,7 +101,12 @@ await runScriptWithErrorOutput(async () => {
     const outcomes = await runExclusiveCitationGraphTransaction(
       aggregateTransaction,
       async (tx) =>
-        await reverseRepublishedDecisionBatch(tx, limit, reconcile(tx)),
+        await reverseRepublishedDecisionBatch(
+          tx,
+          CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          limit,
+          reconcile(tx),
+        ),
     );
     const reversed = outcomes.filter(({ type }) => type === "reversed").length;
     const refusedErased = outcomes.filter(
@@ -166,7 +172,7 @@ await runScriptWithErrorOutput(async () => {
     async (tx) =>
       await applyRepublishedDecisionBatch(
         tx,
-        { type: "republished" },
+        { type: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished },
         candidates,
         reconcile(tx),
       ),
