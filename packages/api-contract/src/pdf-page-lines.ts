@@ -170,6 +170,7 @@ type SegmentInk = {
   /** Ink-weighted, so the mean over segments is the mean over glyphs. */
   baselineSum: number;
   fontSizeSum: number;
+  largestFontSize: number;
   inkCount: number;
   /** Consecutive ink glyphs that step left, or right: the line's direction. */
   leftward: number;
@@ -210,6 +211,7 @@ const addInk = (
       right,
       baselineSum: glyph.baseline,
       fontSizeSum: glyph.fontSize,
+      largestFontSize: glyph.fontSize,
       inkCount: 1,
       leftward: 0,
       rightward: 0,
@@ -220,6 +222,7 @@ const addInk = (
   ink.right = Math.max(ink.right, right);
   ink.baselineSum += glyph.baseline;
   ink.fontSizeSum += glyph.fontSize;
+  ink.largestFontSize = Math.max(ink.largestFontSize, glyph.fontSize);
   ink.inkCount += 1;
   ink.leftward += step < 0 ? 1 : 0;
   ink.rightward += step > 0 ? 1 : 0;
@@ -671,12 +674,16 @@ const partChars = ({ row, segments }: Part): ExtractedPdfChar[] => {
  * LibPDF's lines.
  */
 const isSound = ({ bbox, baseline, fontSize }: ExtractedPdfChar): boolean =>
-  [bbox.x, bbox.y, bbox.width, bbox.height, baseline, fontSize].every(
-    Number.isFinite,
-  ) &&
+  Number.isFinite(bbox.x) &&
+  Number.isFinite(bbox.y) &&
+  Number.isFinite(baseline) &&
+  // Finite and not negative; NaN fails every comparison.
   bbox.width >= 0 &&
+  bbox.width < Number.POSITIVE_INFINITY &&
   bbox.height >= 0 &&
-  fontSize > 0;
+  bbox.height < Number.POSITIVE_INFINITY &&
+  fontSize > 0 &&
+  fontSize < Number.POSITIVE_INFINITY;
 
 /**
  * Two glyphs drawn one after the other, of one size and within this many
@@ -771,41 +778,135 @@ const turnedGlyphs = (
  * line of them alone as it is, a line's share of them among other text as
  * a line of its own.
  */
-export const readPdfPageLines = (
-  pageText: ExtractedPdfPageText,
-): PdfPageLines => {
-  const extracted = pageText.lines.map((line) =>
-    line.spans.flatMap((span) => span.chars),
-  );
-  if (!extracted.every((line) => line.every(isSound))) {
-    return { order: PDF_PAGE_LINE_ORDER.extracted, lines: extracted };
-  }
-  const turned = turnedGlyphs(extracted);
-  const level: PdfPageLine[] = [];
-  const angled: PdfPageLine[] = [];
-  for (const line of extracted) {
-    const kept = line.filter((glyph) => !turned.has(glyph));
-    if (kept.length === line.length) {
-      level.push(line);
-    } else if (kept.some((glyph) => kindOf(glyph) === GLYPH_KIND.ink)) {
-      level.push(kept);
-      angled.push(line.filter((glyph) => turned.has(glyph)));
-    } else {
-      angled.push(line);
-    }
-  }
-  const rows = level.map(segmentRow);
-  const em = median(
+const typicalSize = (rows: readonly Row[]) =>
+  median(
     rows.flatMap(({ segments }) =>
       inkOf(segments).map(
         ({ fontSizeSum, inkCount }) => fontSizeSum / inkCount,
       ),
     ),
   );
+
+/**
+ * Glyphs this many times the page's typical size (a watermark) may cross a
+ * gutter without hiding it from `mayHoldColumns`, which runs before text
+ * set at an angle is told apart.
+ */
+const OUTSIZED_EM = 2;
+
+/** Whether a segment's ink, outsized glyphs aside, reaches into a gutter. */
+const crossesGutter = (row: Row, segment: Segment, gutter: Gutter) => {
+  const { ink } = segment;
+  if (ink === null || sideOf(ink, gutter) !== GUTTER_SIDE.crossing) {
+    return false;
+  }
+  if (ink.largestFontSize <= OUTSIZED_EM * gutter.em) {
+    return true;
+  }
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  for (const glyph of row.chars.slice(segment.start, segment.end)) {
+    if (
+      kindOf(glyph) === GLYPH_KIND.ink &&
+      glyph.fontSize <= OUTSIZED_EM * gutter.em
+    ) {
+      left = Math.min(left, glyph.bbox.x);
+      right = Math.max(right, glyph.bbox.x + glyph.bbox.width);
+    }
+  }
+  return left <= right && right > gutter.from && left < gutter.to;
+};
+
+/**
+ * Whether a page may be in columns: beside some candidate gutter, a run of
+ * lines that leave it empty (outsized glyphs aside) holds at least
+ * `MIN_COLUMN_LINES` lines of ink on each side. Every page in columns
+ * passes, so a page that fails reads as LibPDF reads it without the costlier
+ * search for text set at an angle.
+ */
+const mayHoldColumns = (rows: readonly Row[], em: number) => {
+  const parts = rows.map((row) => ({ row, segments: row.segments }));
+  return candidateGutters(parts, em).some((gutter) => {
+    let left = 0;
+    let right = 0;
+    let previousBaseline: number | null = null;
+    for (const row of rows) {
+      const inks = inkOf(row.segments);
+      const baseline = baselineOf(inks);
+      const crosses = row.segments.some((segment) =>
+        crossesGutter(row, segment, gutter),
+      );
+      const gapAbove =
+        baseline !== null &&
+        previousBaseline !== null &&
+        Math.abs(previousBaseline - baseline) > BLOCK_GAP_EM * em;
+      if (crosses || gapAbove) {
+        if (left >= MIN_COLUMN_LINES && right >= MIN_COLUMN_LINES) {
+          return true;
+        }
+        left = 0;
+        right = 0;
+      }
+      if (!crosses) {
+        left += inks.some((ink) => sideOf(ink, gutter) === GUTTER_SIDE.left)
+          ? 1
+          : 0;
+        right += inks.some((ink) => sideOf(ink, gutter) === GUTTER_SIDE.right)
+          ? 1
+          : 0;
+      }
+      previousBaseline = baseline ?? previousBaseline;
+    }
+    return left >= MIN_COLUMN_LINES && right >= MIN_COLUMN_LINES;
+  });
+};
+
+/**
+ * The page's lines in reading order. A page without columns, or with a
+ * glyph of unsound geometry (`isSound`), keeps LibPDF's lines. Glyphs set at
+ * an angle (`turnedGlyphs`) are left out while columns are found; on a page
+ * in columns they follow its other text, line by line in LibPDF's order: a
+ * line of them alone as it is, a line's share of them among other text as
+ * a line of its own. Only a page that `mayHoldColumns` is searched for them.
+ */
+export const readPdfPageLines = (
+  pageText: ExtractedPdfPageText,
+): PdfPageLines => {
+  const extracted = pageText.lines.map((line) =>
+    line.spans.flatMap((span) => span.chars),
+  );
+  const asExtracted = {
+    order: PDF_PAGE_LINE_ORDER.extracted,
+    lines: extracted,
+  };
+  if (!extracted.every((line) => line.every(isSound))) {
+    return asExtracted;
+  }
+  const extractedRows = extracted.map(segmentRow);
+  const pageEm = typicalSize(extractedRows);
+  if (pageEm === null || !mayHoldColumns(extractedRows, pageEm)) {
+    return asExtracted;
+  }
+  const turned = turnedGlyphs(extracted);
+  const rows: Row[] = [];
+  const angled: PdfPageLine[] = [];
+  for (const row of extractedRows) {
+    const line = row.chars;
+    const kept = line.filter((glyph) => !turned.has(glyph));
+    if (kept.length === line.length) {
+      rows.push(row);
+    } else if (kept.some((glyph) => kindOf(glyph) === GLYPH_KIND.ink)) {
+      rows.push(segmentRow(kept));
+      angled.push(line.filter((glyph) => turned.has(glyph)));
+    } else {
+      angled.push(line);
+    }
+  }
+  const em = typicalSize(rows);
   const parts = rows.map((row) => ({ row, segments: row.segments }));
   const ordered = em === null ? parts : orderRegion(parts, em, 0);
   return ordered === parts
-    ? { order: PDF_PAGE_LINE_ORDER.extracted, lines: extracted }
+    ? asExtracted
     : {
         order: PDF_PAGE_LINE_ORDER.columns,
         lines: [...ordered.map(partChars), ...angled],

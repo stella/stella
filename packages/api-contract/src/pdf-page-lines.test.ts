@@ -788,6 +788,25 @@ describe("PDF page lines in reading order", () => {
       },
     );
 
+    test("a watermark across the gutter on every other line does not hide it", () => {
+      // "A" joins the second line and "R" stands alone between the third
+      // and fourth, both across the gutter: no three lines in a row leave it
+      // empty.
+      const across: Fragment = {
+        text: "DRAFT",
+        x: 237.6,
+        baseline: 645.6,
+        angle: 45,
+        size: 60,
+      };
+      const page = columnsUnder([across]);
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.columns);
+      expect(ownText(read.lines)).toBe(
+        [...twoColumns.left, ...twoColumns.right].join("\n"),
+      );
+    });
+
     test("a page in one column under a watermark reads exactly as LibPDF reads it", () => {
       const page = libpdfPage([
         ...columnLines({
