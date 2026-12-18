@@ -111,7 +111,7 @@ describe("cx (clsx compatibility)", () => {
 
   test("property: matches reference flatten, is idempotent, and produces clean spacing", () => {
     assertProperty(
-      "ui-cx-matches-reference-and-is-idempotent",
+      "property: matches reference flatten, is idempotent, and produces clean spacing",
       fc.property(fc.array(classValueArb, { maxLength: 6 }), (inputs) => {
         const result = joinClasses(...inputs);
         const expected = inputs.flatMap(referenceFlatten).join(" ");

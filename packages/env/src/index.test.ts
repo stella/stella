@@ -139,7 +139,7 @@ describe("@stll/env", () => {
 
   test("property: source record is never mutated for any input", () => {
     assertProperty(
-      "env-source-never-mutated",
+      "property: source record is never mutated for any input",
       fc.property(
         fc.dictionary(
           fc.stringMatching(/^[A-Z_]{1,8}$/u),

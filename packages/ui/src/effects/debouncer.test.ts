@@ -203,7 +203,7 @@ describe("createDebouncer", () => {
     );
 
     assertProperty(
-      "debouncer-matches-reference-oracle",
+      "model property: random call/advance/flush/cancel sequences match reference oracle",
       fc.property(
         fc.integer({ min: 1, max: 50 }),
         fc.option(fc.integer({ min: 1, max: 120 }), { nil: undefined }),

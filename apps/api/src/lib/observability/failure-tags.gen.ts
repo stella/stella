@@ -275,6 +275,7 @@ export const FAILURE_TAGS = [
   "EntityCheckUnavailableError",
   "EntityLimitError",
   "EntityVersionTargetError",
+  "EnvValidationError",
   "EuCompletionStop",
   "ExecutorSavepointError",
   "ExportCorpusSliceArgumentsError",
