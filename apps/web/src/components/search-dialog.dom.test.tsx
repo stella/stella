@@ -517,23 +517,33 @@ test.each([
 
 test("an empty page with another behind it does not say the search found nothing", async () => {
   searchHits = [];
-  await mount();
-  await typeQuery(supplementalHit.title);
   const nothingFound = messages.search.noResults.replace(
     "{query}",
     "engagement",
   );
-  await testing.waitFor(() =>
-    expect(testing.screen.queryByText(nothingFound) === null).toBe(false),
-  );
+  // The last page empty: the search found nothing.
+  await mount();
+  await typeQuery(nothingFound);
 
   testing.cleanup();
   searchNextCursor = "page-2";
   searchRequestBodies.length = 0;
   await mount();
-  await typeQuery(supplementalHit.title);
+  const input = testing.screen.getByRole("combobox", {
+    name: messages.common.search,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.input(input, { target: { value: "engagement" } });
+  });
   await testing.waitFor(() =>
     expect(searchRequestBodies.length).toBeGreaterThan(0),
+  );
+  // Answered once the loading skeleton is gone; a page follows, so the
+  // answer is not "nothing found".
+  await testing.waitFor(() =>
+    expect(document.querySelector('[data-slot="skeleton"]') === null).toBe(
+      true,
+    ),
   );
   expect(testing.screen.queryByText(nothingFound)).toBeNull();
 });
