@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 
 import { SKILL_PROPOSAL_NOT_FOUND_CODE } from "@stll/api-contract";
 
+import { resultTx } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillProposals } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -22,7 +24,7 @@ type LoadWritableProposalOptions = {
 };
 
 /** The one answer for a proposal, or its skill, the caller cannot reach. */
-export const proposalNotFound = () =>
+const proposalNotFound = () =>
   new HandlerError({
     status: 404,
     code: SKILL_PROPOSAL_NOT_FOUND_CODE,
@@ -88,3 +90,67 @@ export const loadWritableProposal = async (
   }
   return Result.ok(proposal);
 };
+
+type AuthorizeProposalWriteOptions = {
+  safeDb: SafeDb;
+  params: {
+    skillId: SafeId<"agentSkill">;
+    proposalId: SafeId<"agentSkillProposal">;
+  };
+  organizationId: SafeId<"organization">;
+  memberRole: AuthorizedMemberRole;
+  userId: SafeId<"user">;
+};
+
+/**
+ * The visible skill, once the caller may write the proposal: a manager of the
+ * skill, or the proposal's author. Its own transaction, before the edit's
+ * locked read, so access is checked before revealing whether the proposal
+ * version has changed. Refuses as `loadWritableProposal` does.
+ */
+export const authorizeProposalWrite = async ({
+  safeDb,
+  params,
+  organizationId,
+  memberRole,
+  userId,
+}: AuthorizeProposalWriteOptions) =>
+  await resultTx(safeDb, async (tx) => {
+    const visible = await loadVisibleSkill(tx, {
+      skillId: params.skillId,
+      organizationId,
+    });
+    // Its only refusal: a skill the caller cannot see hides its proposals too.
+    if (visible.isErr()) {
+      return Result.err(proposalNotFound());
+    }
+    if (
+      !canManageSkill({
+        skill: visible.value,
+        memberRole,
+        userId,
+        spends: "update",
+      })
+    ) {
+      const [proposal] = await tx
+        .select({ authorId: agentSkillProposals.authorId })
+        .from(agentSkillProposals)
+        .where(
+          and(
+            eq(agentSkillProposals.id, params.proposalId),
+            eq(agentSkillProposals.skillId, params.skillId),
+            eq(agentSkillProposals.organizationId, organizationId),
+          ),
+        )
+        .limit(1);
+      if (!proposal) {
+        return Result.err(proposalNotFound());
+      }
+      if (proposal.authorId !== userId) {
+        return Result.err(
+          new HandlerError({ status: 403, message: "Forbidden" }),
+        );
+      }
+    }
+    return Result.ok(visible.value);
+  });

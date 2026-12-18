@@ -10,7 +10,7 @@ import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { AuditedSkillBody } from "@/api/lib/agent-skills/audited-body";
-import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-write-access";
+import { authorizeProposalWrite } from "@/api/lib/agent-skills/proposal-access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
