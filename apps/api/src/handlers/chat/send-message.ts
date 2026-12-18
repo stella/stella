@@ -58,7 +58,10 @@ import {
   resolveActiveChatSkillContext,
 } from "@/api/handlers/chat/active-skill-context";
 import { createTurnAnswerQuoteChecker } from "@/api/handlers/chat/answer-quote-checks";
-import { bindActiveFile } from "@/api/handlers/chat/bind-active-file";
+import {
+  bindActiveFile,
+  docxEditPromptMode,
+} from "@/api/handlers/chat/bind-active-file";
 import type { TurnBrowserExtension } from "@/api/handlers/chat/browser-extension-capability";
 import { loadBrowserSiteGrants } from "@/api/handlers/chat/browser-site-grants/load";
 import {
@@ -3866,7 +3869,10 @@ export const createSendMessage = (
               : undefined,
           threadId: thread.data.id,
           toolAvailability: {
-            docxEditMode: registeredDocxEditMode,
+            docxEditMode: docxEditPromptMode(
+              boundActiveFile,
+              registeredDocxEditMode,
+            ),
             templateAuthoring: areTemplateAuthoringToolsRegistered(memberRole),
             webResearch: areWebResearchToolsRegistered({
               webSearchEnabled: thread.data.webSearchEnabled,
