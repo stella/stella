@@ -115,10 +115,13 @@ export const BlockingFields = ({
  * the nested form settles, including writes that never reach the network. */
 export const BlockingSubmissionGroup = ({
   children,
+  owner,
 }: {
   children: ReactNode;
+  owner?: ReturnType<typeof useSingleFlight>;
 }) => {
-  const flight = useSingleFlight();
+  const localFlight = useSingleFlight();
+  const flight = owner ?? localFlight;
   return (
     <SubmissionContext value={flight}>
       <BlockingFields pending={flight.pending}>{children}</BlockingFields>

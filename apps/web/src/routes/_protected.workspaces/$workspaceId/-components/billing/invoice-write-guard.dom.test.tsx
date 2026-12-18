@@ -12,7 +12,7 @@ GlobalRegistrator.register({
 const originalFetch = globalThis.fetch;
 const { act, cleanup, render, fireEvent, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -20,6 +20,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AdvanceDeductionDialog } = await import("./advance-deduction-dialog");
+const { invoicesKeys } = await import("@/lib/workspaces/queries/invoices");
 const { RecordPaymentDialog } = await import("./invoice-payments");
 const WORKSPACE = "matter-1";
 const INVOICE = "invoice-1";
@@ -39,7 +40,10 @@ afterAll(async () => {
 });
 
 const cases = [{ kind: "payment" }, { kind: "deduction" }] as const;
-const openDialog = (kind: (typeof cases)[number]["kind"]) => {
+const openDialog = (
+  kind: (typeof cases)[number]["kind"],
+  readAmount?: () => Promise<number>,
+) => {
   const changes: boolean[] = [];
   const bubbles: string[] = [];
   const client = new QueryClient({
@@ -53,7 +57,39 @@ const openDialog = (kind: (typeof cases)[number]["kind"]) => {
       changes.push(open);
     },
   };
-  const surface = (invoiceId: string, deductionAmount = 2000) => (
+  const invoice = (id: string, amount: number) => ({
+    id,
+    currency: CURRENCY,
+    advanceDeductions: [{ advanceInvoiceId: ADVANCE, amount }],
+  });
+  const readById = (id: string) => async () =>
+    invoice(id, readAmount ? await readAmount() : 2000);
+  const Deduction = ({ id }: { id: string }) => {
+    const detail = useQuery({
+      queryKey: invoicesKeys.byId(WORKSPACE, id),
+      initialData: () => invoice(id, 2000),
+      queryFn: readById(id),
+      staleTime: Infinity,
+      retry: false,
+    });
+    return (
+      <AdvanceDeductionDialog
+        {...props}
+        detail={detail}
+        advances={[
+          {
+            id: ADVANCE,
+            invoiceNumber: "ADV-1",
+            invoiceDate: "2026-01-03",
+            paidAmount: 5000,
+            deductedAmount: 0,
+            deductibleAmount: 5000,
+          },
+        ]}
+      />
+    );
+  };
+  const surface = (invoiceId: string) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en-GB" timeZone="UTC">
@@ -84,26 +120,7 @@ const openDialog = (kind: (typeof cases)[number]["kind"]) => {
                 />
               </AuthenticatedUserProvider>
             ) : (
-              <AdvanceDeductionDialog
-                {...props}
-                invoice={{
-                  id: invoiceId,
-                  currency: CURRENCY,
-                  advanceDeductions: [
-                    { advanceInvoiceId: ADVANCE, amount: deductionAmount },
-                  ],
-                }}
-                advances={[
-                  {
-                    id: ADVANCE,
-                    invoiceNumber: "ADV-1",
-                    invoiceDate: "2026-01-03",
-                    paidAmount: 5000,
-                    deductedAmount: 0,
-                    deductibleAmount: 5000,
-                  },
-                ]}
-              />
+              <Deduction id={invoiceId} />
             )}
           </div>
         </FormattingProvider>
@@ -115,22 +132,34 @@ const openDialog = (kind: (typeof cases)[number]["kind"]) => {
     changes,
     bubbles,
     client,
-    replaceInvoice: (invoiceId = "invoice-2", deductionAmount?: number) =>
-      view.rerender(surface(invoiceId, deductionAmount)),
+    replaceInvoice: (invoiceId = "invoice-2", deductionAmount?: number) => {
+      if (deductionAmount !== undefined) {
+        client.setQueryData(
+          invoicesKeys.byId(WORKSPACE, invoiceId),
+          invoice(invoiceId, deductionAmount),
+        );
+      }
+      view.rerender(surface(invoiceId));
+    },
   };
 };
 
 const deferWrites = () => {
   const first = Promise.withResolvers<Response>();
   const retry = Promise.withResolvers<Response>();
-  const calls: { method: string; capability: string | null; body: unknown }[] =
-    [];
+  const calls: {
+    method: string;
+    replayKey: string | null;
+    capability: string | null;
+    body: unknown;
+  }[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
         input instanceof Request ? input : new Request(input, init);
       calls.push({
         method: request.method,
+        replayKey: request.headers.get("Idempotency-Key"),
         capability: request.headers.get(CAPABILITY_REQUEST_HEADER),
         body: await request.json(),
       });
@@ -186,6 +215,7 @@ test.each(cases)(
       };
       const expectedWrite = (value: string) => ({
         method: payment ? "POST" : "PATCH",
+        replayKey: payment ? expect.stringMatching(/\S/u) : null,
         capability: payment ? "invoices.payments.create" : "invoices.update",
         body: payment
           ? expect.objectContaining({
@@ -325,11 +355,85 @@ test("submitting with a payment picker open closes its portal through refusal", 
   }
 });
 
+test("a refreshed deduction replaces a reverted choice but keeps a real edit", async () => {
+  const { calls, first } = deferWrites();
+  const { replaceInvoice, changes } = openDialog("deduction");
+  const field = await screen.findByRole("textbox", { name: /ADV-1/u });
+  fireEvent.change(field, { target: { value: "1500" } });
+  replaceInvoice(INVOICE, 2500);
+  expect(field).toHaveProperty("value", "1500");
+  fireEvent.change(field, { target: { value: "2500" } });
+  replaceInvoice(INVOICE, 3000);
+  await waitFor(() =>
+    expect(field instanceof HTMLInputElement && field.value).toBe("3000"),
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.billing.invoices.deduction.save,
+    }),
+  );
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls.at(0)?.body).toEqual({
+    advanceDeductions: [{ advanceInvoiceId: ADVANCE, amount: 3000 }],
+  });
+  first.resolve(Response.json({ id: INVOICE }));
+  await waitFor(() => expect(changes).toEqual([false]));
+});
+
+test("a reopened deduction requires a successful detail read after a failed refresh", async () => {
+  const { calls, first, retry } = deferWrites();
+  const recovered = Promise.withResolvers<number>();
+  let unavailable = true;
+  const { client, changes, replaceInvoice } = openDialog(
+    "deduction",
+    async () => {
+      if (unavailable) {
+        throw new TypeError("Detail unavailable");
+      }
+      return await recovered.promise;
+    },
+  );
+  const field = await screen.findByRole("textbox", { name: /ADV-1/u });
+  const save = () =>
+    screen.getByRole("button", {
+      name: messages.billing.invoices.deduction.save,
+    });
+  fireEvent.change(field, { target: { value: "1500" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(calls).toHaveLength(1));
+  replaceInvoice();
+  replaceInvoice(INVOICE);
+  first.resolve(Response.json({ id: INVOICE }));
+  const refresh = await screen.findByRole("button", {
+    name: messages.common.retry,
+  });
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(changes).toEqual([]);
+  expect(screen.queryByRole("textbox", { name: /ADV-1/u })).toBeNull();
+  fireEvent.click(save());
+  expect(calls).toHaveLength(1);
+  unavailable = false;
+  fireEvent.click(refresh);
+  await waitFor(() => expect(client.isFetching()).toBe(1));
+  fireEvent.click(save());
+  expect(calls).toHaveLength(1);
+  recovered.resolve(1500);
+  const updated = await screen.findByRole("textbox", { name: /ADV-1/u });
+  expect(updated).toHaveProperty("value", "1500");
+  fireEvent.click(save());
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls.at(1)?.body).toEqual({
+    advanceDeductions: [{ advanceInvoiceId: ADVANCE, amount: 1500 }],
+  });
+  retry.resolve(Response.json({ id: INVOICE }));
+  await waitFor(() => expect(changes).toEqual([false]));
+});
+
 test("deductions stay locked until invoice refresh completes", async () => {
   const { calls, first } = deferWrites();
-  const { client, changes } = openDialog("deduction");
-  const refresh = Promise.withResolvers<undefined>();
-  const invalidate = spyOn(client, "invalidateQueries").mockImplementation(
+  const refresh = Promise.withResolvers<number>();
+  const { client, changes } = openDialog(
+    "deduction",
     async () => await refresh.promise,
   );
   try {
@@ -341,7 +445,7 @@ test("deductions stay locked until invoice refresh completes", async () => {
     fireEvent.click(save);
     await waitFor(() => expect(calls).toHaveLength(1));
     first.resolve(Response.json({ id: INVOICE }));
-    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    await waitFor(() => expect(client.isFetching()).toBe(1));
     expect(field.closest("fieldset")?.disabled).toBe(true);
     fireEvent.click(save);
     fireEvent.click(
@@ -349,18 +453,21 @@ test("deductions stay locked until invoice refresh completes", async () => {
     );
     attemptDismissals();
     expect(changes).toEqual([]);
-    refresh.resolve(undefined);
+    refresh.resolve(1500);
     await waitFor(() => expect(changes).toEqual([false]));
     expect(calls).toHaveLength(1);
   } finally {
-    refresh.resolve(undefined);
-    invalidate.mockRestore();
+    refresh.resolve(1500);
   }
 });
 
 test("a reopened deduction stays locked and submits the refreshed amount", async () => {
   const { calls, first, retry } = deferWrites();
-  const { client, replaceInvoice, changes } = openDialog("deduction");
+  const refresh = Promise.withResolvers<number>();
+  const { client, replaceInvoice, changes } = openDialog(
+    "deduction",
+    async () => await refresh.promise,
+  );
   const field = await screen.findByRole("textbox", { name: /ADV-1/u });
   fireEvent.change(field, { target: { value: "1500" } });
   fireEvent.click(
@@ -377,16 +484,11 @@ test("a reopened deduction stays locked and submits the refreshed amount", async
   expect(reopened === field).toBe(false);
   expect(reopened.closest("fieldset")?.disabled).toBe(true);
   expect(reopened).toHaveProperty("value", "2000");
-  const refresh = Promise.withResolvers<undefined>();
-  const invalidate = spyOn(client, "invalidateQueries").mockImplementation(
-    async () => await refresh.promise,
-  );
   try {
     first.resolve(Response.json({ id: INVOICE }));
-    await waitFor(() => expect(invalidate).toHaveBeenCalled());
-    replaceInvoice(INVOICE, 1500);
+    await waitFor(() => expect(client.isFetching()).toBe(1));
     expect(reopened.closest("fieldset")?.disabled).toBe(true);
-    refresh.resolve(undefined);
+    refresh.resolve(1500);
     await waitFor(() =>
       expect(reopened.closest("fieldset")?.disabled).toBe(false),
     );
@@ -404,8 +506,7 @@ test("a reopened deduction stays locked and submits the refreshed amount", async
     retry.resolve(Response.json({ id: INVOICE }));
     await waitFor(() => expect(changes).toEqual([false]));
   } finally {
-    refresh.resolve(undefined);
+    refresh.resolve(1500);
     retry.resolve(Response.json({ id: INVOICE }));
-    invalidate.mockRestore();
   }
 });

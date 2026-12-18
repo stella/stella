@@ -2,6 +2,39 @@ import { expect, test } from "bun:test";
 
 import { lintSingleRule } from "./lint-single-rule.ts";
 
+test("schema submissions own mutation completion through aliases and local handlers", async () => {
+  const cases = [
+    'import { schemaFormOptions as options } from "@/lib/schema";',
+    'import * as schema from "@/lib/schema";',
+    'import { schemaFormOptions as foreign } from "another-package";',
+    'import { useMutation as useWrite } from "@tanstack/react-query";',
+    "const write = useWrite();",
+    "const save = useSettingsMutation();",
+    "async function submit({value}) { if (valid) write.mutate(value); }",
+    "const onSubmit = async () => save.mutate();",
+    "options({onSubmit: async () => { write.mutate(); }});",
+    "schema.schemaFormOptions({onSubmit: submit});",
+    "options({onSubmit});",
+    'options({async onSubmit() { await save["mutate"](); }});',
+    "options({onSubmit: async () => { await write.mutateAsync(); }});",
+    "options({onSubmit: () => new Promise(resolve => write.mutate(value, {onSettled: resolve}))});",
+    "const localHelper = options => options({onSubmit: submit});",
+    "const localSubmit = submit => options({onSubmit: submit});",
+    "const localWrite = write => options({onSubmit: async () => write.mutate()});",
+    "foreign({onSubmit: submit});",
+    "options({onSubmit: async () => { const later = () => write.mutate(); }});",
+    "options({onSubmit: async () => { await cache.mutate(); }});",
+    'import { useMutation as useGraph } from "another-package";',
+    "const client = useGraph();",
+    "options({onSubmit: async () => { await client.mutate(); }});",
+    "options({onSubmit: async () => { await write.mutateAsync(); }, onChange: submit});",
+  ];
+  const lines = await lintSingleRule("no-stale-form-reset", cases.join("\n"), {
+    sourcePath: "editor.ts",
+  });
+  expect(lines.toSorted((a, b) => a - b)).toEqual([9, 10, 11, 12]);
+});
+
 const cases = [
   'import { Form as Editor } from "@stll/ui/form";',
   'import { BlockingForm } from "@/components/blocking-form";',

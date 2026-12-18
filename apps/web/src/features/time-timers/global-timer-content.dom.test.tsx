@@ -17,7 +17,8 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 const { Profiler } = await import("react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { act, cleanup, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, waitFor } =
+  await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { roleOptions } = await import("@/lib/auth-queries");
@@ -40,7 +41,7 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const serveNoTimers = () => {
+const serveNoTimers = (start?: Promise<Response>) => {
   const paths: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
@@ -55,6 +56,15 @@ const serveNoTimers = () => {
           features: { timeBilling: true },
         });
       }
+      if (url.pathname === "/v1/chat/threads") {
+        return Response.json({ global: [], workspaces: [], nextCursor: null });
+      }
+      if (url.pathname === "/v1/organization-settings") {
+        return Response.json({ timeNarrativeRequired: false });
+      }
+      if (start && url.pathname === "/v1/time-timers/start") {
+        return await start;
+      }
       if (url.pathname === TIME_TIMERS_PATH) {
         return Response.json({ items: [], nextCursor: null });
       }
@@ -65,43 +75,81 @@ const serveNoTimers = () => {
   return paths;
 };
 
-test("the header timer does not re-render while no timer runs", async () => {
-  const paths = serveNoTimers();
+const mountTimer = (onRender: () => void) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   queryClient.setQueryData(roleOptions.queryKey, "owner");
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: "org-a",
+              email: "member@example.test",
+              id: "member",
+              image: null,
+              name: "Member",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <Profiler id="global-timer" onRender={onRender}>
+              <GlobalTimerContent />
+            </Profiler>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  return { view, queryClient };
+};
+
+test("a pending timer keeps its narrative through dismissal and refusal", async () => {
+  const start = Promise.withResolvers<Response>();
+  const paths = serveNoTimers(start.promise);
+  const { view } = mountTimer(() => undefined);
+  const toggle = view.getByRole("button", {
+    name: messages.billing.globalTimer.title,
+  });
+  fireEvent.click(toggle);
+  fireEvent.click(
+    await view.findByRole("button", { name: messages.billing.startTimer }),
+  );
+  const description = await view.findByLabelText(messages.billing.narrative);
+  fireEvent.change(description, { target: { value: "Prepare hearing" } });
+  try {
+    fireEvent.click(
+      view.getByRole("button", { name: messages.billing.startTimer }),
+    );
+    await waitFor(() => expect(paths).toContain("/v1/time-timers/start"));
+    fireEvent.click(toggle);
+    expect(view.getByDisplayValue("Prepare hearing") === description).toBe(
+      true,
+    );
+    expect(description.closest("fieldset")).toHaveProperty("disabled", true);
+  } finally {
+    start.resolve(Response.json({ message: "Timer refused" }, { status: 400 }));
+  }
+  await waitFor(() => {
+    expect(view.getByDisplayValue("Prepare hearing") === description).toBe(
+      true,
+    );
+    expect(description.closest("fieldset")?.disabled).toBe(false);
+  });
+  fireEvent.click(view.getByRole("button", { name: messages.common.cancel }));
+  expect(view.queryByDisplayValue("Prepare hearing")).toBeNull();
+});
+
+test("the header timer does not re-render while no timer runs", async () => {
+  const paths = serveNoTimers();
   let commits = 0;
   await withFakeTimers(async (timers) => {
-    render(
-      <QueryClientProvider client={queryClient}>
-        <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <FormattingProvider locale="en-GB" timeZone="UTC">
-            <AuthenticatedUserProvider
-              user={{
-                activeOrganizationId: "org-a",
-                email: "member@example.test",
-                id: "member",
-                image: null,
-                name: "Member",
-                preferredName: null,
-                timezoneId: "UTC",
-                wordEditShortcut: null,
-              }}
-            >
-              <Profiler
-                id="global-timer"
-                onRender={() => {
-                  commits += 1;
-                }}
-              >
-                <GlobalTimerContent />
-              </Profiler>
-            </AuthenticatedUserProvider>
-          </FormattingProvider>
-        </IntlProvider>
-      </QueryClientProvider>,
-    );
+    const { queryClient } = mountTimer(() => {
+      commits += 1;
+    });
     // Let the timers and navigation queries settle without moving the clock.
     for (let round = 0; round < 10; round += 1) {
       await act(async () => {

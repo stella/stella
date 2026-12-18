@@ -86,15 +86,19 @@ type BaseSchemaFormOptions<TSchema extends v.GenericSchema> = {
   schema: TSchema;
 };
 
+// Only local UI transitions settle synchronously. A mutation's void-returning
+// callback cannot represent completion of a submission.
+type Submission = "local" | Promise<void>;
+
 type RawSchemaFormOptions<TSchema extends v.GenericSchema> =
   BaseSchemaFormOptions<TSchema> & {
-    onSubmit: (props: NativeSubmitProps<TSchema>) => void | Promise<void>;
+    onSubmit: (props: NativeSubmitProps<TSchema>) => Submission;
     submitValues: "raw";
   };
 
 type ParsedSchemaFormOptions<TSchema extends v.GenericSchema> =
   BaseSchemaFormOptions<TSchema> & {
-    onSubmit: (props: SchemaOutputSubmitProps<TSchema>) => void | Promise<void>;
+    onSubmit: (props: SchemaOutputSubmitProps<TSchema>) => Submission;
     submitValues: "schema-output";
   };
 

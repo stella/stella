@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,12 +19,16 @@ import {
 } from "@stll/ui/select";
 import { SwitchField } from "@stll/ui/switch";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { schemaFormOptions } from "@/lib/schema";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
@@ -58,8 +62,8 @@ export const TimePolicyCard = () => {
     }),
   );
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  if (query.error !== null) {
-    return (
+  const error =
+    query.error !== null ? (
       <div className="flex items-center gap-2">
         <p className="text-destructive text-sm" role="alert">
           {query.error.message}
@@ -71,22 +75,111 @@ export const TimePolicyCard = () => {
           {t("common.retry")}
         </Button>
       </div>
-    );
-  }
-  if (!query.data) {
-    return <TimePolicyCardPending />;
+    ) : null;
+  if (
+    !query.data ||
+    (APIError.is(query.error) &&
+      (query.error.status === 401 || query.error.status === 403))
+  ) {
+    return error ?? <TimePolicyCardPending />;
   }
   return (
+    <>
+      {error}
+      <TimePolicySession
+        key={JSON.stringify([user.activeOrganizationId, user.id])}
+        settings={query.data}
+        updatedAt={query.dataUpdatedAt}
+        canEdit={canEdit && query.error === null}
+      />
+    </>
+  );
+};
+
+type TimePolicySessionProps = {
+  settings: TimePolicySettings;
+  canEdit: boolean;
+};
+const policyKey = (settings: TimePolicySettings) =>
+  JSON.stringify({
+    timeMinimumUnitMinutes: settings.timeMinimumUnitMinutes,
+    timeEditWindowDays: settings.timeEditWindowDays,
+    timeLockedThroughMonth: settings.timeLockedThroughMonth,
+    timeNarrativeRequired: settings.timeNarrativeRequired,
+    timeZone: settings.timeZone,
+  } satisfies TimePolicySettings);
+
+export const TimePolicySession = ({
+  settings,
+  canEdit,
+  updatedAt,
+}: TimePolicySessionProps & { updatedAt: number }) => {
+  // Mutation success precedes the background settings refresh. Bridge only
+  // the read that supplied this write until the next server snapshot arrives.
+  const [acknowledged, setAcknowledged] = useState<{
+    read: string;
+    updatedAt: number;
+    policy: TimePolicySettings;
+  } | null>(null);
+  const latest =
+    acknowledged?.read === policyKey(settings) &&
+    acknowledged.updatedAt === updatedAt
+      ? acknowledged.policy
+      : settings;
+  // A refresh may replace a pristine form. Once edited the draft owns its
+  // original policy until acknowledged or explicitly discarded.
+  const [base, setBase] = useState<TimePolicySettings | null>(null);
+  const original = base ?? latest;
+  return (
     <TimePolicyForm
-      key={`${user.activeOrganizationId}:${String(query.data.timeMinimumUnitMinutes)}:${String(query.data.timeEditWindowDays)}:${String(query.data.timeLockedThroughMonth)}:${String(query.data.timeNarrativeRequired)}:${query.data.timeZone}`}
-      settings={query.data}
+      key={policyKey(original)}
+      settings={original}
       canEdit={canEdit}
+      conflict={policyKey(original) !== policyKey(latest)}
+      onSaved={(value) => {
+        setAcknowledged({
+          read: policyKey(settings),
+          updatedAt,
+          policy: { ...value, timeZone: original.timeZone },
+        });
+        setBase(null);
+      }}
+      onEdit={() => setBase(original)}
+      release={() => setBase(null)}
     />
   );
 };
 
-type TimePolicyFormProps = { settings: TimePolicySettings; canEdit: boolean };
-export const TimePolicyForm = ({ settings, canEdit }: TimePolicyFormProps) => {
+type TimePolicyFormProps = TimePolicySessionProps & {
+  conflict: boolean;
+  onEdit: () => void;
+  onSaved: (value: TimePolicy) => void;
+  release: () => void;
+};
+
+const TimePolicyConflict = ({ onReload }: { onReload: () => void }) => {
+  const t = useTranslations();
+  return (
+    <div className="flex flex-col gap-2">
+      <p role="alert">
+        {t("errors.apiCodes.versionConflict")}{" "}
+        {t("common.reloadDiscardChanges")}
+      </p>
+      <Button className="self-start" type="button" onClick={onReload}>
+        {t("common.reload")}
+      </Button>
+    </div>
+  );
+};
+
+const TimePolicyForm = ({
+  settings,
+  canEdit,
+  conflict,
+  onEdit,
+  onSaved,
+  release,
+}: TimePolicyFormProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const id = useId();
@@ -142,8 +235,8 @@ export const TimePolicyForm = ({ settings, canEdit }: TimePolicyFormProps) => {
         },
       }),
       submitValues: "schema-output",
-      onSubmit: ({ value }) => {
-        if (!canEdit || mutation.isPending) {
+      onSubmit: async ({ value }) => {
+        if (!canEdit || conflict || mutation.isPending) {
           return;
         }
         if (
@@ -152,12 +245,25 @@ export const TimePolicyForm = ({ settings, canEdit }: TimePolicyFormProps) => {
         ) {
           return;
         }
-        mutation.mutate(value);
+        await mutation.mutateAsync(value);
+        onSaved(value);
       },
     }),
   );
-  const dirty = useSelector(form.store, (state) => state.isDirty);
-  const disabled = !canEdit || mutation.isPending;
+  const dirty = useSelector(form.store, (state) => !state.isDefaultValue);
+  const afterChange = () => {
+    if (form.state.isDefaultValue) {
+      release();
+    } else {
+      onEdit();
+    }
+  };
+  const submission = useBlockingSubmission({
+    busy: mutation.isPending,
+    validate: () => canEdit && !conflict,
+    onSubmit: async () => await form.handleSubmit(),
+  });
+  const disabled = !canEdit || submission.pending;
   const errorKey = timePolicyErrorKey(mutation.error);
   const clearDateDisabledReason = (() => {
     if (mutation.isPending) {
@@ -170,184 +276,195 @@ export const TimePolicyForm = ({ settings, canEdit }: TimePolicyFormProps) => {
   })();
   return (
     <TimePolicyCardFrame>
-      <Form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (disabled) {
-            return;
-          }
-          detached(form.handleSubmit(), "time-policy.submit");
-        }}
-      >
-        <form.Field name="timeMinimumUnitMinutes">
-          {(field) => (
-            <Field>
-              <FieldLabel htmlFor={`${id}-unit`}>
-                {t("settings.organization.timePolicy.minimumUnit")}
-              </FieldLabel>
-              <Select
-                disabled={disabled}
-                value={String(field.state.value)}
-                onValueChange={(value) => {
-                  if (value !== null) {
-                    field.handleChange(Number(value));
-                  }
-                }}
-              >
-                <SelectTrigger
-                  id={`${id}-unit`}
-                  aria-describedby={`${id}-unit-help`}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  {[
-                    ...new Set([
-                      ...TIME_UNIT_OPTIONS,
-                      settings.timeMinimumUnitMinutes,
-                    ]),
-                  ]
-                    .toSorted((a, b) => a - b)
-                    .map((value) => (
-                      <SelectItem key={value} value={String(value)}>
-                        {t("guides.minutes", {
-                          count: format.number(value),
-                        })}
-                      </SelectItem>
-                    ))}
-                </SelectPopup>
-              </Select>
-              <p
-                className="text-muted-foreground text-xs"
-                id={`${id}-unit-help`}
-              >
-                {t("settings.organization.timePolicy.minimumUnitHelp")}
-              </p>
-            </Field>
-          )}
-        </form.Field>
-        <form.Field name="timeEditWindowDays">
-          {(field) => (
-            <Field>
-              <FieldLabel htmlFor={`${id}-window`}>
-                {t("settings.organization.timePolicy.editWindow")}
-              </FieldLabel>
-              <NumberInput
-                disabled={disabled}
-                id={`${id}-window`}
-                inputProps={{
-                  "aria-describedby": `${id}-window-help`,
-                  onBlur: field.handleBlur,
-                }}
-                min={0}
-                onValueChange={(next) =>
-                  field.handleChange(next === null ? "" : String(next))
-                }
-                step={1}
-                value={parseDecimalToken(field.state.value).unwrapOr(null)}
-              />
-              <p
-                className="text-muted-foreground text-xs"
-                id={`${id}-window-help`}
-              >
-                {t("settings.organization.timePolicy.editWindowHelp")}
-              </p>
-              {field.state.meta.errors.map(
-                (error) =>
-                  error && (
-                    <p
-                      className="text-destructive text-sm"
-                      key={error.message}
-                      role="alert"
-                    >
-                      {error.message}
-                    </p>
-                  ),
-              )}
-            </Field>
-          )}
-        </form.Field>
-        <form.Field name="timeLockedThroughMonth">
-          {(field) => (
-            <Field>
-              <FieldLabel htmlFor={`${id}-month`}>
-                {t("settings.organization.timePolicy.lockedThrough")}
-              </FieldLabel>
-              <div className={TIME_POLICY_MONTH_ROW_CLASS}>
-                <MonthLockPicker
-                  describedBy={`${id}-month-help`}
+      <Form aria-busy={submission.pending} onSubmit={submission.submit}>
+        <BlockingFields pending={submission.pending}>
+          <form.Field name="timeMinimumUnitMinutes">
+            {(field) => (
+              <Field>
+                <FieldLabel htmlFor={`${id}-unit`}>
+                  {t("settings.organization.timePolicy.minimumUnit")}
+                </FieldLabel>
+                <Select
+                  {...submission.picker(field.name)}
                   disabled={disabled}
-                  id={`${id}-month`}
-                  today={today}
-                  value={field.state.value}
-                  onChange={field.handleChange}
-                />
-                <Button
-                  disabled={disabled || field.state.value === ""}
-                  disabledReason={clearDateDisabledReason}
-                  onClick={() => field.handleChange("")}
-                  type="button"
-                  variant="ghost"
+                  value={String(field.state.value)}
+                  onValueChange={(value) => {
+                    if (value !== null) {
+                      field.handleChange(Number(value));
+                      afterChange();
+                    }
+                  }}
                 >
-                  {t("common.clearDate")}
-                </Button>
-              </div>
-              <p
-                className="text-muted-foreground text-xs"
-                id={`${id}-month-help`}
-              >
-                {t("settings.organization.timePolicy.lockedThroughHelp")}
-              </p>
-              {field.state.meta.errors.map(
-                (error) =>
-                  error && (
-                    <p
-                      className="text-destructive text-sm"
-                      key={error.message}
-                      role="alert"
-                    >
-                      {error.message}
-                    </p>
-                  ),
-              )}
-            </Field>
+                  <SelectTrigger
+                    id={`${id}-unit`}
+                    aria-describedby={`${id}-unit-help`}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {[
+                      ...new Set([
+                        ...TIME_UNIT_OPTIONS,
+                        settings.timeMinimumUnitMinutes,
+                      ]),
+                    ]
+                      .toSorted((a, b) => a - b)
+                      .map((value) => (
+                        <SelectItem key={value} value={String(value)}>
+                          {t("guides.minutes", {
+                            count: format.number(value),
+                          })}
+                        </SelectItem>
+                      ))}
+                  </SelectPopup>
+                </Select>
+                <p
+                  className="text-muted-foreground text-xs"
+                  id={`${id}-unit-help`}
+                >
+                  {t("settings.organization.timePolicy.minimumUnitHelp")}
+                </p>
+              </Field>
+            )}
+          </form.Field>
+          <form.Field name="timeEditWindowDays">
+            {(field) => (
+              <Field>
+                <FieldLabel htmlFor={`${id}-window`}>
+                  {t("settings.organization.timePolicy.editWindow")}
+                </FieldLabel>
+                <NumberInput
+                  disabled={disabled}
+                  id={`${id}-window`}
+                  inputProps={{
+                    "aria-describedby": `${id}-window-help`,
+                    onBlur: field.handleBlur,
+                  }}
+                  min={0}
+                  onValueChange={(next) => {
+                    field.handleChange(next === null ? "" : String(next));
+                    afterChange();
+                  }}
+                  step={1}
+                  value={parseDecimalToken(field.state.value).unwrapOr(null)}
+                />
+                <p
+                  className="text-muted-foreground text-xs"
+                  id={`${id}-window-help`}
+                >
+                  {t("settings.organization.timePolicy.editWindowHelp")}
+                </p>
+                {field.state.meta.errors.map(
+                  (error) =>
+                    error && (
+                      <p
+                        className="text-destructive text-sm"
+                        key={error.message}
+                        role="alert"
+                      >
+                        {error.message}
+                      </p>
+                    ),
+                )}
+              </Field>
+            )}
+          </form.Field>
+          <form.Field name="timeLockedThroughMonth">
+            {(field) => (
+              <Field>
+                <FieldLabel htmlFor={`${id}-month`}>
+                  {t("settings.organization.timePolicy.lockedThrough")}
+                </FieldLabel>
+                <div className={TIME_POLICY_MONTH_ROW_CLASS}>
+                  <MonthLockPicker
+                    popup={submission.picker(field.name)}
+                    onEdit={onEdit}
+                    describedBy={`${id}-month-help`}
+                    disabled={disabled}
+                    id={`${id}-month`}
+                    today={today}
+                    value={field.state.value}
+                    onChange={(month) => {
+                      field.handleChange(month);
+                      afterChange();
+                    }}
+                  />
+                  <Button
+                    disabled={disabled || field.state.value === ""}
+                    disabledReason={clearDateDisabledReason}
+                    onClick={() => {
+                      field.handleChange("");
+                      afterChange();
+                    }}
+                    type="button"
+                    variant="ghost"
+                  >
+                    {t("common.clearDate")}
+                  </Button>
+                </div>
+                <p
+                  className="text-muted-foreground text-xs"
+                  id={`${id}-month-help`}
+                >
+                  {t("settings.organization.timePolicy.lockedThroughHelp")}
+                </p>
+                {field.state.meta.errors.map(
+                  (error) =>
+                    error && (
+                      <p
+                        className="text-destructive text-sm"
+                        key={error.message}
+                        role="alert"
+                      >
+                        {error.message}
+                      </p>
+                    ),
+                )}
+              </Field>
+            )}
+          </form.Field>
+          <form.Field name="timeNarrativeRequired">
+            {(field) => (
+              <SwitchField
+                checked={field.state.value}
+                disabled={disabled}
+                disabledReason={
+                  mutation.isPending
+                    ? t("common.saving")
+                    : t("errors.api.forbidden")
+                }
+                id={`${id}-narrative`}
+                label={t("settings.organization.timePolicy.narrativeRequired")}
+                onCheckedChange={(checked) => {
+                  field.handleChange(checked);
+                  afterChange();
+                }}
+              />
+            )}
+          </form.Field>
+          {mutation.error !== null && (
+            <p className="text-destructive text-sm" role="alert">
+              {errorKey === null ? mutation.error.message : t(errorKey)}
+            </p>
           )}
-        </form.Field>
-        <form.Field name="timeNarrativeRequired">
-          {(field) => (
-            <SwitchField
-              checked={field.state.value}
-              disabled={disabled}
+          {conflict && !submission.pending && (
+            <TimePolicyConflict onReload={release} />
+          )}
+          {canEdit && !conflict && (
+            <Button
+              className="self-start"
+              disabled={!dirty || mutation.isPending}
               disabledReason={
                 mutation.isPending
                   ? t("common.saving")
-                  : t("errors.api.forbidden")
+                  : t("common.noChangesToSave")
               }
-              id={`${id}-narrative`}
-              label={t("settings.organization.timePolicy.narrativeRequired")}
-              onCheckedChange={field.handleChange}
-            />
+              type="submit"
+            >
+              {t("common.saveChanges")}
+            </Button>
           )}
-        </form.Field>
-        {mutation.error !== null && (
-          <p className="text-destructive text-sm" role="alert">
-            {errorKey === null ? mutation.error.message : t(errorKey)}
-          </p>
-        )}
-        {canEdit && (
-          <Button
-            className="self-start"
-            disabled={!dirty || mutation.isPending}
-            disabledReason={
-              mutation.isPending
-                ? t("common.saving")
-                : t("common.noChangesToSave")
-            }
-            type="submit"
-          >
-            {t("common.saveChanges")}
-          </Button>
-        )}
+        </BlockingFields>
       </Form>
     </TimePolicyCardFrame>
   );
