@@ -9,7 +9,7 @@ import {
   pdfPageLineText,
   readPdfPageLines,
 } from "./pdf-page-lines";
-import type { ExtractedPdfPageText } from "./pdf-page-lines";
+import type { ExtractedPdfChar, ExtractedPdfPageText } from "./pdf-page-lines";
 import {
   extractedText,
   LETTER_EM,
@@ -247,17 +247,62 @@ const singleColumnRowArb = fc.oneof(
     .map((text) => [rightToLeft({ text, x: 500, baseline: 0 })]),
 );
 
+// A block of short lines above a block of indented or right-aligned ones:
+// both wide enough for a column and separated by an empty band, but stacked,
+// not side by side.
+const STACKED_INDENT_X = 280;
+const STACKED_RIGHT_EDGE = 500;
+const stackedBlocksArb = fc
+  .tuple(
+    fc.array(wordsArb(24, 40), { minLength: 3, maxLength: 8 }),
+    fc.array(wordsArb(24, 44), { minLength: 3, maxLength: 8 }),
+    fc.constantFrom("indented", "right-aligned"),
+  )
+  .map(([upper, lower, placement]) => [
+    ...upper.map((text) => [{ text, x: MARGIN }]),
+    ...lower.map((text) => [
+      {
+        text,
+        x:
+          placement === "indented"
+            ? STACKED_INDENT_X
+            : STACKED_RIGHT_EDGE - widthOf(text),
+      },
+    ]),
+  ]);
+
 const singleColumnPageArb = fc
   .array(
-    fc.tuple(singleColumnRowArb, fc.double({ min: 1.1, max: 3, noNaN: true })),
-    { minLength: 1, maxLength: 40 },
+    fc.oneof(
+      {
+        weight: 4,
+        arbitrary: fc.tuple(
+          singleColumnRowArb.map((row) => [row]),
+          fc.double({ min: 1.1, max: 3, noNaN: true }),
+        ),
+      },
+      {
+        // Close enough for one run of lines: no vertical gap ends it.
+        weight: 1,
+        arbitrary: fc.tuple(
+          stackedBlocksArb,
+          fc.double({ min: 1.1, max: 2.4, noNaN: true }),
+        ),
+      },
+    ),
+    { minLength: 1, maxLength: 30 },
   )
-  .map((rows) => {
+  .map((blocks) => {
     let baseline = 760;
-    return rows.flatMap(([fragments, pitchEm]) => {
-      baseline -= pitchEm * SIZE;
-      return fragments.map((fragment): Fragment => ({ ...fragment, baseline }));
-    });
+    return blocks.flatMap(([rows, pitchEm]) =>
+      rows.flatMap((fragments) => {
+        baseline -= pitchEm * SIZE;
+        return fragments.map((fragment): Fragment => ({
+          ...fragment,
+          baseline,
+        }));
+      }),
+    );
   });
 
 describe("PDF page lines in reading order", () => {
@@ -482,6 +527,114 @@ describe("PDF page lines in reading order", () => {
       expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
       expect(pdfPageLinesText(read.lines)).toBe(extractedText(page));
     }
+  });
+
+  describe("geometry the pass cannot measure keeps LibPDF's lines", () => {
+    const columnsPage = () =>
+      libpdfPage([
+        ...columnLines({
+          texts: twoColumns.left,
+          x: MARGIN,
+          top: 700,
+          pitch: 12,
+        }),
+        ...columnLines({
+          texts: twoColumns.right,
+          x: RIGHT_X,
+          top: 700,
+          pitch: 12,
+        }),
+      ]);
+    const withGlyph = (
+      page: ExtractedPdfPageText,
+      change: (glyph: ExtractedPdfChar) => ExtractedPdfChar,
+    ): ExtractedPdfPageText => ({
+      lines: page.lines.map((line, lineAt) => ({
+        spans: line.spans.map((span, spanAt) => ({
+          chars: span.chars.map((glyph, glyphAt) =>
+            lineAt === 1 && spanAt === 0 && glyphAt === 2
+              ? change(glyph)
+              : glyph,
+          ),
+        })),
+      })),
+    });
+    const expectExtracted = (page: ExtractedPdfPageText) => {
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
+      expect(pdfPageLinesText(read.lines)).toBe(extractedText(page));
+    };
+
+    test("the unchanged page is read in columns", () => {
+      expect(readPdfPageLines(columnsPage()).order).toBe(
+        PDF_PAGE_LINE_ORDER.columns,
+      );
+    });
+
+    test("a mirrored glyph: negative width", () => {
+      expectExtracted(
+        withGlyph(columnsPage(), (glyph) => ({
+          ...glyph,
+          bbox: { ...glyph.bbox, width: -glyph.bbox.width },
+        })),
+      );
+    });
+
+    test("a glyph turned upside down: negative height", () => {
+      expectExtracted(
+        withGlyph(columnsPage(), (glyph) => ({
+          ...glyph,
+          bbox: { ...glyph.bbox, height: -glyph.bbox.height },
+        })),
+      );
+    });
+
+    test("text turned 180°: boxes below their baselines", () => {
+      const page = columnsPage();
+      expectExtracted({
+        lines: page.lines.map(({ spans }) => ({
+          spans: spans.map(({ chars }) => ({
+            chars: chars.map((glyph) => ({
+              ...glyph,
+              bbox: { ...glyph.bbox, y: glyph.baseline - glyph.bbox.height },
+            })),
+          })),
+        })),
+      });
+    });
+
+    for (const fontSize of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      0,
+    ]) {
+      test(`a font size of ${String(fontSize)}`, () => {
+        expectExtracted(
+          withGlyph(columnsPage(), (glyph) => ({ ...glyph, fontSize })),
+        );
+      });
+    }
+
+    test("a non-finite coordinate", () => {
+      expectExtracted(
+        withGlyph(columnsPage(), (glyph) => ({
+          ...glyph,
+          bbox: { ...glyph.bbox, x: Number.NaN },
+        })),
+      );
+    });
+
+    test("an empty page", () => {
+      expect(readPdfPageLines({ lines: [] })).toEqual({
+        order: PDF_PAGE_LINE_ORDER.extracted,
+        lines: [],
+      });
+    });
+
+    test("a page of one glyph", () => {
+      expectExtracted(libpdfPage([{ text: "7", x: 300, baseline: 40 }]));
+    });
   });
 
   test("a line set right to left keeps LibPDF's order", () => {

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -5,7 +6,6 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   DETACHED_REASON,
-  mergePdfTextBoxes,
   placeMark,
   readPdfPageAnchorText,
   readPdfPageGlyphText,
@@ -15,7 +15,13 @@ import type {
   MarkPageText,
   PdfPageAnchorText,
 } from "./pdf-mark-placement";
-import { extractedText, libpdfPage, MARGIN } from "./pdf-page-lines.fixtures";
+import {
+  extractedText,
+  libpdfPage,
+  MARGIN,
+  SIZE,
+  widthOf,
+} from "./pdf-page-lines.fixtures";
 
 const coordinate = fc.double({ min: -2000, max: 2000, noNaN: true });
 
@@ -106,6 +112,8 @@ const markPageOf = ({
 });
 
 describe("a mark made on a page in columns before it was read in reading order", () => {
+  const RIGHT_COLUMN_OFFSET = 240;
+  const FIRST_BASELINE = 700;
   const left = [
     "The authority shall notify the parties",
     "within thirty days of receipt of the",
@@ -120,8 +128,8 @@ describe("a mark made on a page in columns before it was read in reading order",
     [left, right].flatMap((texts, column) =>
       texts.map((text, row) => ({
         text,
-        x: MARGIN + column * 240,
-        baseline: 700 - row * 12,
+        x: MARGIN + column * RIGHT_COLUMN_OFFSET,
+        baseline: FIRST_BASELINE - row * 12,
       })),
     ),
   );
@@ -157,16 +165,25 @@ describe("a mark made on a page in columns before it was read in reading order",
       pagesRead: true,
       viewedFieldId: "field-of-this-version",
     });
-    const legacyGlyphs = readPdfPageAnchorText(page).lineOrder;
-    expect(placement).toEqual({
-      type: "placed",
-      boxes: mergePdfTextBoxes(
-        (legacyGlyphs?.boxesByOffset ?? [])
-          .slice(startOffset, startOffset + quote.length)
-          .filter((box) => box !== null),
-      ),
-      range: { start: startOffset, end: startOffset + quote.length },
+    // One box over the first row, as the words were marked: from "the
+    // parties" at the end of the left column's line, across the gutter, to
+    // the end of "A member state" in the right column; glyph boxes span 0.2
+    // em below the baseline to 0.8 em above it.
+    const from = MARGIN + widthOf("The authority shall notify ");
+    const to = MARGIN + RIGHT_COLUMN_OFFSET + widthOf("A member state");
+    if (placement.type !== "placed") {
+      panic(`expected a placed mark, got ${placement.type}`);
+    }
+    expect(placement.range).toEqual({
+      start: startOffset,
+      end: startOffset + quote.length,
     });
+    expect(placement.boxes.length).toBe(1);
+    const box = placement.boxes.at(0);
+    expect(box?.x).toBeCloseTo(from, 6);
+    expect(box?.width).toBeCloseTo(to - from, 6);
+    expect(box?.y).toBeCloseTo(FIRST_BASELINE - 0.2 * SIZE, 6);
+    expect(box?.height).toBeCloseTo(SIZE, 6);
   });
 
   test("without the line order, the mark on another version is detached", () => {

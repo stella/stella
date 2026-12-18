@@ -19,6 +19,7 @@ import type {
   ReaderAnnotationStyle,
 } from "./legal-reader-annotations";
 import {
+  isUprightGlyph,
   PDF_PAGE_LINE_ORDER,
   pdfPageLinesText,
   readPdfPageLines,
@@ -55,17 +56,13 @@ export const PDF_COMMENT_MARK = {
 const NOMINAL_DESCENT_EM = 0.2;
 const NOMINAL_ASCENT_EM = 0.8;
 
-/**
- * `baseline` is a y coordinate, so the band only applies to upright text: a
- * box that rises at least this far above its baseline. Text turned 180° or
- * clockwise sits at or below it and keeps its stated box.
- */
-const UPRIGHT_MIN_RISE_EM = 0.3;
-
 /** A glyph's box grown to the nominal band when upright; it never shrinks
  *  (redaction covers what the descriptor's box covered). */
-const toGlyphBox = ({ bbox, baseline, fontSize }: ExtractedPdfChar) => {
-  if (bbox.y + bbox.height - baseline < UPRIGHT_MIN_RISE_EM * fontSize) {
+const toGlyphBox = (glyph: ExtractedPdfChar) => {
+  const { bbox, baseline, fontSize } = glyph;
+  // `baseline` is a y coordinate, so the band only applies to upright text;
+  // text turned 180° or clockwise keeps its stated box.
+  if (!isUprightGlyph(glyph)) {
     return bbox;
   }
   const bottom = Math.min(bbox.y, baseline - NOMINAL_DESCENT_EM * fontSize);

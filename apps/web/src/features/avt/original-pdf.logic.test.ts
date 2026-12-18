@@ -2,7 +2,6 @@ import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
 import {
   pdfPageLinesText,
   readPdfPageLines,
@@ -155,9 +154,12 @@ describe("locateClaimsOnPages", () => {
     const bytes = await pdf.save();
     // What the server stored before reading order: LibPDF's own lines,
     // which join the columns line by line.
-    const legacy = (await PDF.load(bytes)).getPages().at(0)?.extractText().text;
+    const extracted =
+      (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
+      panic("Missing first page");
+    const legacy = extracted.text;
     const words = "both parties Rent fell due";
-    const start = legacy?.indexOf(words) ?? -1;
+    const start = legacy.indexOf(words);
     expect(start).toBeGreaterThan(0);
     const pages = await viewerPages(bytes, [1]);
     const viewed = pages.get(1) ?? panic("Missing first page");
@@ -165,18 +167,36 @@ describe("locateClaimsOnPages", () => {
 
     const locations = locateClaimsOnPages({
       pages,
-      blocks: storedBlocks([{ pageNumber: 1, text: legacy ?? "" }]),
+      blocks: storedBlocks([{ pageNumber: 1, text: legacy }]),
       claims: [pdfClaim(1, 1, start, start + words.length)],
     });
 
+    // Where the words stand, from LibPDF's own first line: one box from
+    // "both" in the left column, over LibPDF's space across the gutter, to
+    // "due" in the right one.
+    const firstLine =
+      extracted.lines.at(0)?.spans.flatMap(({ chars }) => chars) ?? [];
+    const lineStart = firstLine
+      .map(({ char }) => char)
+      .join("")
+      .indexOf(words);
+    const glyphs = firstLine.slice(lineStart, lineStart + words.length);
+    const first = glyphs.at(0) ?? panic("The words are not on the first line");
+    const last = glyphs.at(-1) ?? panic("The words are not on the first line");
+    const bottom = Math.min(...glyphs.map(({ bbox }) => bbox.y));
+    const top = Math.max(...glyphs.map(({ bbox }) => bbox.y + bbox.height));
+
     expect(locations.unlocated).toEqual([]);
-    expect(locations.located.at(0)?.boxes).toEqual(
-      mergePdfTextBoxes(
-        (viewed.lineOrder?.boxesByOffset ?? [])
-          .slice(start, start + words.length)
-          .filter((box) => box !== null),
-      ),
+    const boxes = locations.located.at(0)?.boxes ?? [];
+    expect(boxes.length).toBe(1);
+    const box = boxes.at(0);
+    expect(box?.x).toBeCloseTo(first.bbox.x, 6);
+    expect(box?.width).toBeCloseTo(
+      last.bbox.x + last.bbox.width - first.bbox.x,
+      6,
     );
+    expect(box?.y).toBeCloseTo(bottom, 6);
+    expect(box?.height).toBeCloseTo(top - bottom, 6);
   });
 
   test("a stored offset range becomes boxes over exactly its words", async () => {

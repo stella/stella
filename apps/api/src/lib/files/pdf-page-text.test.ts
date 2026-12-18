@@ -1,4 +1,5 @@
 import { PDF } from "@libpdf/core";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -90,10 +91,7 @@ const pdfOf = async (draws: readonly Draw[]) => {
 
 const pageOne = async (bytes: Uint8Array) => {
   const [page] = await readPdfPageTexts({ bytes });
-  if (page === undefined) {
-    throw new Error("the fixture has no first page");
-  }
-  return page;
+  return page ?? panic("the fixture has no first page");
 };
 
 describe("a PDF page's text as the server reads it", () => {

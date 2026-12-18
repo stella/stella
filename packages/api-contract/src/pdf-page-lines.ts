@@ -90,6 +90,16 @@ const SAME_BASELINE_EM = 0.1;
 const ALIGNED_ROW_SHARE = 0.5;
 const FILLED_LINE_RATIO = 0.75;
 const FILLED_LINE_SHARE = 0.6;
+/**
+ * Columns stand side by side: nearly every line of the side spanning less
+ * height has a line of the other side within this distance of its baseline,
+ * about one line apart at most even when the columns' baselines drift. The
+ * other side may run on below or above it (a column ending early). Blocks
+ * stacked one above the other (short lines, then indented ones) leave every
+ * line but those where they meet without a neighbour.
+ */
+const BESIDE_EM = 1.5;
+const BESIDE_LINE_SHARE = 0.9;
 /** A vertical gap this tall ends a run of columns (a header above them, a
  *  figure across the page). */
 const BLOCK_GAP_EM = 2.5;
@@ -97,6 +107,19 @@ const BLOCK_GAP_EM = 2.5;
 const MAX_GUTTER_CANDIDATES = 8;
 /** Columns split inside columns at most this deep. */
 const MAX_SPLIT_DEPTH = 4;
+
+/**
+ * Whether a glyph's box stands upright on its baseline: rising at least
+ * this far above it. `baseline` is a y coordinate, so text turned 180° or
+ * clockwise sits at or below it.
+ */
+const UPRIGHT_MIN_RISE_EM = 0.3;
+export const isUprightGlyph = ({
+  bbox,
+  baseline,
+  fontSize,
+}: ExtractedPdfChar): boolean =>
+  bbox.y + bbox.height - baseline >= UPRIGHT_MIN_RISE_EM * fontSize;
 
 /** Combining marks and spacing accents sit over other glyphs (as LibPDF
  *  treats them). */
@@ -381,23 +404,81 @@ const splitInks = (part: Part, gutter: Gutter) => {
   return { left, right };
 };
 
+/** The share of `baselines` with one of `others` within `reach`: sorted
+ *  together, a baseline's nearest other is the last before it or the first
+ *  after it. */
+const shareBeside = (
+  baselines: readonly number[],
+  others: readonly number[],
+  reach: number,
+): number => {
+  type Mark = { at: number; other: number | null };
+  const own: Mark[] = baselines.map((at) => ({ at, other: null }));
+  const marks = [...own, ...others.map((at) => ({ at, other: at }))].toSorted(
+    (a, b) => a.at - b.at,
+  );
+  const beside = new Set<Mark>();
+  for (const ordered of [marks, marks.toReversed()]) {
+    let nearest: number | null = null;
+    for (const mark of ordered) {
+      if (mark.other !== null) {
+        nearest = mark.other;
+      } else if (nearest !== null && Math.abs(mark.at - nearest) <= reach) {
+        beside.add(mark);
+      }
+    }
+  }
+  return beside.size / own.length;
+};
+
+const spanOf = (baselines: readonly number[]) =>
+  Math.max(...baselines) - Math.min(...baselines);
+
+/** Whether two sides' lines, by baseline, stand beside each other: judged
+ *  from the side spanning less height, or from both when they span as much.
+ *  Both sides hold lines. */
+const standBeside = (
+  left: readonly number[],
+  right: readonly number[],
+  em: number,
+): boolean => {
+  const reach = BESIDE_EM * em;
+  const leftSpan = spanOf(left);
+  const rightSpan = spanOf(right);
+  return (
+    (leftSpan > rightSpan ||
+      shareBeside(left, right, reach) >= BESIDE_LINE_SHARE) &&
+    (rightSpan > leftSpan ||
+      shareBeside(right, left, reach) >= BESIDE_LINE_SHARE)
+  );
+};
+
 /**
  * Whether the text on the two sides of a gutter, over a run of lines, is two
- * columns: both hold enough lines, both are wide, and both are prose, one
- * stretch of words per line. Sides whose lines share baselines (as a table
- * row's cells do) must also fill their width line after line; a table's
- * cells, however long, leave most of their column's width empty.
+ * columns: both hold enough lines, both are wide, both are prose (one
+ * stretch of words per line), and they stand side by side. Sides whose lines
+ * share baselines (as a table row's cells do) must also fill their width
+ * line after line; a table's cells, however long, leave most of their
+ * column's width empty.
  */
 const isColumnRun = (parts: readonly Part[], gutter: Gutter): boolean => {
   const split = parts.map((part) => splitInks(part, gutter));
   const left = emptySide();
   const right = emptySide();
+  const leftBaselines: number[] = [];
+  const rightBaselines: number[] = [];
   let alignedRows = 0;
   for (const inks of split) {
     addLine(left, inks.left);
     addLine(right, inks.right);
     const leftBaseline = baselineOf(inks.left);
     const rightBaseline = baselineOf(inks.right);
+    if (leftBaseline !== null) {
+      leftBaselines.push(leftBaseline);
+    }
+    if (rightBaseline !== null) {
+      rightBaselines.push(rightBaseline);
+    }
     if (
       leftBaseline !== null &&
       rightBaseline !== null &&
@@ -410,7 +491,11 @@ const isColumnRun = (parts: readonly Part[], gutter: Gutter): boolean => {
     side.lines >= MIN_COLUMN_LINES &&
     side.right - side.left >= MIN_COLUMN_WIDTH_EM * gutter.em &&
     side.continuous >= CONTINUOUS_LINE_SHARE * side.lines;
-  if (!isProse(left) || !isProse(right)) {
+  if (
+    !isProse(left) ||
+    !isProse(right) ||
+    !standBeside(leftBaselines, rightBaselines, gutter.em)
+  ) {
     return false;
   }
   if (alignedRows < ALIGNED_ROW_SHARE * Math.min(left.lines, right.lines)) {
@@ -478,9 +563,14 @@ const columnRuns = (parts: readonly Part[], em: number): Run[] => {
       (a, b) =>
         b.lines - a.lines || a.from - b.from || a.gutter.from - b.gutter.from,
     );
+  // Each gutter's runs are disjoint, so the candidates span at most
+  // `MAX_GUTTER_CANDIDATES` times the region's parts, and checking each run's
+  // parts against the ones already claimed is linear in the region.
+  const claimed = new Uint8Array(parts.length);
   const chosen: Run[] = [];
   for (const run of candidates) {
-    if (chosen.every((other) => run.to <= other.from || run.from >= other.to)) {
+    if (claimed.subarray(run.from, run.to).every((taken) => taken === 0)) {
+      claimed.fill(1, run.from, run.to);
       chosen.push(run);
     }
   }
@@ -570,12 +660,37 @@ const partChars = ({ row, segments }: Part): ExtractedPdfChar[] => {
   return chars;
 };
 
+/**
+ * Whether the pass can measure a glyph: finite coordinates, a box of no
+ * negative size, a positive size, and, for ink, upright on its baseline.
+ * Mirrored, rotated or malformed text leaves the page as LibPDF reads it.
+ */
+const isMeasurable = (glyph: ExtractedPdfChar): boolean => {
+  const { bbox, baseline, fontSize } = glyph;
+  return (
+    [bbox.x, bbox.y, bbox.width, bbox.height, baseline, fontSize].every(
+      Number.isFinite,
+    ) &&
+    bbox.width >= 0 &&
+    bbox.height >= 0 &&
+    fontSize > 0 &&
+    (kindOf(glyph) !== GLYPH_KIND.ink || isUprightGlyph(glyph))
+  );
+};
+
+/**
+ * The page's lines in reading order. A page without columns, or with any
+ * glyph the pass cannot measure (`isMeasurable`), keeps LibPDF's lines.
+ */
 export const readPdfPageLines = (
   pageText: ExtractedPdfPageText,
 ): PdfPageLines => {
   const extracted = pageText.lines.map((line) =>
     line.spans.flatMap((span) => span.chars),
   );
+  if (!extracted.every((line) => line.every(isMeasurable))) {
+    return { order: PDF_PAGE_LINE_ORDER.extracted, lines: extracted };
+  }
   const rows = extracted.map(segmentRow);
   const em = median(
     rows.flatMap(({ segments }) =>
@@ -585,7 +700,7 @@ export const readPdfPageLines = (
     ),
   );
   const parts = rows.map((row) => ({ row, segments: row.segments }));
-  const ordered = em === null || em <= 0 ? parts : orderRegion(parts, em, 0);
+  const ordered = em === null ? parts : orderRegion(parts, em, 0);
   return ordered === parts
     ? { order: PDF_PAGE_LINE_ORDER.extracted, lines: extracted }
     : { order: PDF_PAGE_LINE_ORDER.columns, lines: ordered.map(partChars) };

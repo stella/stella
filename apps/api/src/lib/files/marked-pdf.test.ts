@@ -5,6 +5,7 @@ import {
   PdfNumber,
   rectsToQuadPoints,
 } from "@libpdf/core";
+import { panic } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 import { READER_ANNOTATION_STYLES } from "@stll/api-contract/legal-reader-annotations";
@@ -58,10 +59,9 @@ const createTextPdf = async (): Promise<Uint8Array> => {
 
 /** Page one's text and glyph boxes, read the way the viewer reads them. */
 const readPageOne = async (bytes: Uint8Array) => {
-  const page = (await PDF.load(bytes)).getPages().at(0);
-  if (page === undefined) {
-    throw new Error("the fixture has no first page");
-  }
+  const page =
+    (await PDF.load(bytes)).getPages().at(0) ??
+    panic("the fixture has no first page");
   return readPdfPageGlyphText(page.extractText());
 };
 
@@ -139,7 +139,7 @@ const markedBytes = async (
 ) => {
   const marked = await write(source, marks, mode);
   if (marked.status !== "marked") {
-    throw new Error(`expected a marked copy, got ${marked.reason}`);
+    return panic(`expected a marked copy, got ${marked.reason}`);
   }
   return marked;
 };
@@ -156,10 +156,7 @@ describe("a downloaded PDF with the reader's marks", () => {
       const mark = await markOn(source, "seller");
       const pdf = await PDF.load(source);
       const pages = pdf.getPages();
-      const page = pages.at(0);
-      if (page === undefined) {
-        throw new Error("the fixture has no first page");
-      }
+      const page = pages.at(0) ?? panic("the fixture has no first page");
       spyOn(pdf, "getPages").mockReturnValue(pages);
       const failure = new Error("PDF marking fixture failure");
       const fault =
@@ -328,18 +325,44 @@ describe("a downloaded PDF with the reader's marks", () => {
       page.drawText(text, { x: 310, y: 700 - row * 12, size: 10 });
     }
     const source = await pdf.save();
-    const extracted = (await PDF.load(source)).getPages().at(0)?.extractText();
+    const extracted =
+      (await PDF.load(source)).getPages().at(0)?.extractText() ??
+      panic("the fixture has no first page");
     const read = await readPageOne(source);
-    const anchorText = readPdfPageAnchorText(extracted ?? { lines: [] });
+    const anchorText = readPdfPageAnchorText(extracted);
     // LibPDF's own text, which marks made before reading order index, joins
     // the columns line by line; the quote runs from one column into the
     // other and is nowhere in the page as it now reads.
-    const legacy = extracted?.text ?? "";
+    const legacy = extracted.text;
     expect(anchorText.lineOrder?.text).toBe(legacy);
     const quote = "goods The buyer";
     expect(legacy).toContain(quote);
     expect(read.text).not.toContain(quote);
     const startOffset = legacy.indexOf(quote);
+    // Where the words stand, from LibPDF's own first line: one rectangle from
+    // "goods" in the left column, over LibPDF's space across the gutter, to
+    // "buyer" in the right one. LibPDF's boxes for this font already span the
+    // band from 0.2 em below the baseline to 0.8 em above it.
+    const firstLine =
+      extracted.lines.at(0)?.spans.flatMap(({ chars }) => chars) ?? [];
+    const lineStart = firstLine
+      .map(({ char }) => char)
+      .join("")
+      .indexOf(quote);
+    const glyphs = firstLine.slice(lineStart, lineStart + quote.length);
+    const first = glyphs.at(0) ?? panic("the quote is not on the first line");
+    const last = glyphs.at(-1) ?? panic("the quote is not on the first line");
+    const bottom = Math.min(...glyphs.map(({ bbox }) => bbox.y));
+    const top = Math.max(...glyphs.map(({ bbox }) => bbox.y + bbox.height));
+    const wordsQuads = rectsToQuadPoints([
+      {
+        x: first.bbox.x,
+        y: bottom,
+        width: last.bbox.x + last.bbox.width - first.bbox.x,
+        height: top - bottom,
+      },
+    ]);
+    expect(top - bottom).toBeCloseTo(10, 6);
     const legacyMark = (fieldId: string): PdfMark => ({
       authorName: "Alex Author",
       body: null,
@@ -362,16 +385,7 @@ describe("a downloaded PDF with the reader's marks", () => {
           .getPages()
           .at(0)
           ?.getHighlightAnnotations() ?? [];
-      expectSameQuads(
-        highlight?.quadPoints ?? [],
-        rectsToQuadPoints(
-          mergePdfTextBoxes(
-            (anchorText.lineOrder?.boxesByOffset ?? [])
-              .slice(startOffset, startOffset + quote.length)
-              .filter((box) => box !== null),
-          ),
-        ),
-      );
+      expectSameQuads(highlight?.quadPoints ?? [], wordsQuads);
     }
   });
 
@@ -385,7 +399,7 @@ describe("a downloaded PDF with the reader's marks", () => {
     // it can only rewrite; either way nothing is appended to them.
     const garbled = await write(new TextEncoder().encode("not a pdf"), [mark]);
     if (garbled.status !== "unchanged") {
-      throw new Error("garbled bytes were given annotations");
+      panic("garbled bytes were given annotations");
     }
     const handedOver: readonly MarkedPdfUnchangedReason[] = [
       MARKED_PDF_UNCHANGED.unreadable,
