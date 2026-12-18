@@ -58,9 +58,12 @@ const titleSchema = v.pipe(
   v.description("Subject shown to the user, in their language."),
 );
 
+// Lowercased once here: the run is looked up, priced and claimed by this
+// value, and stored ids are lowercase.
 const runIdSchema = v.pipe(
   v.string(),
   v.uuid(),
+  v.toLowerCase(),
   v.description("The runId of an earlier result."),
 );
 

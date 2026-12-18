@@ -82,6 +82,21 @@ describe("spawn_subagents continuation and result contract", () => {
     ).toBe(false);
   });
 
+  test("a continued run's id reads lowercase, however it was written", () => {
+    const parsed = v.parse(spawnSubagentsInputSchema, {
+      subagents: [
+        {
+          action: SUBAGENT_ACTION.continue,
+          runId: RUN_ID.toUpperCase(),
+          title: "Read",
+          instruction: "Go on",
+        },
+      ],
+    });
+
+    expect(parsed.subagents.at(0)).toMatchObject({ runId: RUN_ID });
+  });
+
   test("a question and an exhausted budget always name the run to continue", () => {
     for (const result of [
       { index: 0, status: SUBAGENT_RESULT_STATUS.needsInput, question: "?" },

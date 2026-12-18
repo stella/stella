@@ -343,6 +343,27 @@ describe("subagent titles are required and bounded at the model boundary", () =>
       });
     }
   });
+
+  test("reads a continued run's id lowercase and still states its schema for providers", async () => {
+    const schema = SPAWN_SUBAGENTS_TOOL_DEFINITION.inputSchema;
+    const runId = "019E7000-0000-7000-8000-0000000000AB";
+
+    const result = await schema["~standard"].validate({
+      subagents: [
+        { action: "continue", runId, title: "Lease", instruction: "Go on" },
+      ],
+    });
+
+    expect(result.issues).toBeUndefined();
+    expect(
+      result.issues === undefined ? result.value.subagents.at(0) : undefined,
+    ).toMatchObject({ runId: runId.toLowerCase() });
+    expect(
+      JSON.stringify(
+        schema["~standard"].jsonSchema.input({ target: "draft-07" }),
+      ),
+    ).toContain('"runId"');
+  });
 });
 
 describe("createSpawnSubagentsTool — batch usage pre-flight", () => {

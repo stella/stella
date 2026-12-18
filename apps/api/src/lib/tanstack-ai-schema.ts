@@ -133,7 +133,7 @@ const strictifyJsonSchema = (
 // returns. It has no JSON Schema representation, so omit it from the provider
 // contract while retaining every representable constraint around it. All
 // other unsupported actions still fail conversion at this boundary.
-const PROVIDER_SCHEMA_IGNORED_ACTIONS = ["trim"];
+const PROVIDER_SCHEMA_IGNORED_ACTIONS = ["trim", "to_lower_case"];
 
 const valibotJsonSchemaTarget = (
   target: StandardJSONSchemaV1.Target,
