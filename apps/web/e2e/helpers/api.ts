@@ -57,19 +57,19 @@ const url = (path: string) =>
 export const apiGet = async <T = unknown>(
   request: APIRequestContext,
   path: string,
-): Promise<T> => {
-  const response = await withStaleSocketRetry(
-    async () =>
-      await request.get(url(path), { timeout: API_REQUEST_TIMEOUT_MS }),
-  );
-  if (!response.ok()) {
-    throw new Error(
-      `GET ${path} -> ${String(response.status())}: ${await response.text()}`,
+): Promise<T> =>
+  await observeRead("GET", async () => {
+    const response = await withStaleSocketRetry(
+      async () =>
+        await request.get(url(path), { timeout: API_REQUEST_TIMEOUT_MS }),
     );
-  }
-  observeRead("GET", response);
-  return (await response.json()) as T;
-};
+    if (!response.ok()) {
+      throw new Error(
+        `GET ${path} -> ${String(response.status())}: ${await response.text()}`,
+      );
+    }
+    return { response, value: (await response.json()) as T };
+  });
 
 export const apiStatus = async (
   request: APIRequestContext,
@@ -105,19 +105,19 @@ export const apiPost = async <T = unknown>(
   request: APIRequestContext,
   path: string,
   body: Json,
-): Promise<T> => {
-  const response = await request.post(url(path), {
-    data: body,
-    timeout: API_REQUEST_TIMEOUT_MS,
+): Promise<T> =>
+  await observeRead("POST", async () => {
+    const response = await request.post(url(path), {
+      data: body,
+      timeout: API_REQUEST_TIMEOUT_MS,
+    });
+    if (!response.ok()) {
+      throw new Error(
+        `POST ${path} -> ${String(response.status())}: ${await response.text()}`,
+      );
+    }
+    return { response, value: (await response.json()) as T };
   });
-  if (!response.ok()) {
-    throw new Error(
-      `POST ${path} -> ${String(response.status())}: ${await response.text()}`,
-    );
-  }
-  observeRead("POST", response);
-  return (await response.json()) as T;
-};
 
 export const apiDelete = async (
   request: APIRequestContext,
@@ -233,18 +233,19 @@ export const apiDownloadFileField = async (
   request: APIRequestContext,
   workspaceId: string,
   fieldId: string,
-): Promise<Buffer> => {
-  const metadata = await apiGet<{ presignedUrl: string }>(
-    request,
-    `/files/${workspaceId}/url/${fieldId}?purpose=download`,
-  );
-  const response = await request.get(metadata.presignedUrl, {
-    timeout: API_REQUEST_TIMEOUT_MS,
-  });
-  if (!response.ok()) {
-    throw new Error(
-      `GET presigned file ${fieldId} -> ${String(response.status())}: ${await response.text()}`,
+): Promise<Buffer> =>
+  await readDownload(async () => {
+    const metadata = await apiGet<{ presignedUrl: string }>(
+      request,
+      `/files/${workspaceId}/url/${fieldId}?purpose=download`,
     );
-  }
-  return await readDownload(response);
-};
+    const response = await request.get(metadata.presignedUrl, {
+      timeout: API_REQUEST_TIMEOUT_MS,
+    });
+    if (!response.ok()) {
+      throw new Error(
+        `GET presigned file ${fieldId} -> ${String(response.status())}: ${await response.text()}`,
+      );
+    }
+    return response;
+  });
