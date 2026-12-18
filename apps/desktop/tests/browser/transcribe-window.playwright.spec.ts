@@ -1505,6 +1505,7 @@ test("editing a misspelled word in the cleaned-up editor suggests saving a learn
   page,
 }) => {
   const { pageErrors } = await open(page, "light", { history: KEPT });
+  await historyRow(page, "Porada s klientem").click();
   const editor = cleanedEditor(page);
   const heading = editor.getByRole("heading", { name: "Settlement" });
   await expect(heading).toBeVisible();
