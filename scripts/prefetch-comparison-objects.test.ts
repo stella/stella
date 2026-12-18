@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
+
 const script = fileURLToPath(
   new URL("prefetch-comparison-objects.sh", import.meta.url),
 );
@@ -17,10 +19,13 @@ afterAll(() => {
   }
 });
 
-// Hooks export GIT_DIR and similar selectors; none may reach the fixtures.
+// Hooks export GIT_DIR and similar selectors, and CI its event and base; none
+// may reach the fixtures.
 const environment = (extra: Record<string, string> = {}) => ({
   ...Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+    Object.entries(process.env).filter(
+      ([name]) => !/^(?:GIT|GITHUB|RATCHET|MERGE_GROUP|CI)_/u.test(name),
+    ),
   ),
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_TERMINAL_PROMPT: "0",
@@ -62,8 +67,11 @@ const git = (cwd: string, args: readonly string[]) => {
   return result.stdout.trim();
 };
 
-const prefetch = (cwd: string, args: readonly string[] = []) =>
-  spawn(cwd, ["bash", script, ...args]);
+const prefetch = (
+  cwd: string,
+  args: readonly string[] = [],
+  extra: Record<string, string> = {},
+) => spawn(cwd, ["bash", script, ...args], extra);
 
 const renames = (cwd: string, base: string) =>
   spawn(
@@ -146,6 +154,66 @@ describe("prefetch-comparison-objects.sh", () => {
     const again = prefetch(clone);
     expect(again.exitCode, again.stderr).toBe(0);
     expect(again.stdout).toContain("is local");
+  });
+
+  // scripts/cli-runtime-pack.test.ts archives the whole base tree it resolves
+  // from the event payload; two commits later, no other default covers it.
+  test.each([
+    ["merge_group", (sha: string) => ({ merge_group: { base_sha: sha } })],
+    ["pull_request", (sha: string) => ({ pull_request: { base: { sha } } })],
+  ])("a %s base archives offline after the prefetch", (event, payload) => {
+    const { root, origin, base } = source();
+    writeFileSync(path.join(origin, "kept.txt"), "kept and edited twice\n");
+    git(origin, ["commit", "--quiet", "-am", "advance"]);
+    const clone = blobless(root, origin);
+    const eventPath = path.join(root, "event.json");
+    writeFileSync(eventPath, JSON.stringify(payload(base)));
+    const ci = {
+      GITHUB_EVENT_NAME: event,
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_WORKSPACE: clone,
+    };
+    const revision = treeBaseRevision({
+      repoRoot: clone,
+      env: environment(ci),
+    });
+    expect(revision).toBe(base);
+    const archive = () =>
+      spawn(clone, [
+        "git",
+        "archive",
+        "--format=tar",
+        `--output=${path.join(root, "base.tar")}`,
+        revision,
+        "--",
+        ".",
+      ]);
+
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const before = archive();
+    expect(before.exitCode).not.toBe(0);
+    expect(before.stderr).toContain("from promisor remote");
+
+    git(clone, ["remote", "set-url", "origin", `file://${origin}`]);
+    const fetched = prefetch(clone, [], ci);
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const after = archive();
+    expect(after.exitCode, after.stderr).toBe(0);
+    expect(
+      git(clone, [
+        "--no-lazy-fetch",
+        "rev-list",
+        "--objects",
+        "--missing=print",
+        "--no-walk",
+        revision,
+      ]),
+    ).not.toMatch(/^\?/mu);
+    expect(
+      spawn(root, ["tar", "-xOf", "base.tar", "kept.txt", "ledger.txt"]).stdout,
+    ).toStartWith("kept\nentry 0\n");
   });
 
   test("paths limit the fetch to what a sparse checkout reads", () => {

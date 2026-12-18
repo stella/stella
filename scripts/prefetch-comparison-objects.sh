@@ -12,7 +12,8 @@ set -euo pipefail
 #
 # Usage: prefetch-comparison-objects.sh [<commit>...] [-- <path>...]
 # Covers HEAD's first parent, the base branch tip (origin/$GITHUB_BASE_REF,
-# else origin/main), its merge base with HEAD, $CI_COMPARISON_BASE when set,
+# else origin/main), its merge base with HEAD, $CI_COMPARISON_BASE when set, the
+# base the event payload records (a pull request's can trail all of the above),
 # and every named commit, which must resolve. Paths limit the fetch to the
 # files a sparse checkout's reads stay within, and cover HEAD as well. Before
 # a first checkout there is no HEAD, and the named commits alone count.
@@ -31,7 +32,8 @@ if [[ -z "$promisor" ]]; then
 fi
 
 resolve() {
-  git rev-parse --verify --quiet --end-of-options "$1^{commit}"
+  git --no-lazy-fetch rev-parse --verify --quiet --end-of-options \
+    "$1^{commit}" 2>/dev/null
 }
 
 commits=()
@@ -65,6 +67,13 @@ fi
 if [[ -n "${CI_COMPARISON_BASE:-}" ]] &&
   planned="$(resolve "$CI_COMPARISON_BASE")"; then
   commits+=("$planned")
+fi
+if [[ -n "$head" && -n "${GITHUB_EVENT_PATH:-}" ]]; then
+  event_base="$(jq -r '.merge_group.base_sha // .pull_request.base.sha // empty' \
+    "$GITHUB_EVENT_PATH")"
+  if [[ -n "$event_base" ]] && recorded="$(resolve "$event_base")"; then
+    commits+=("$recorded")
+  fi
 fi
 if [[ ${#commits[@]} -eq 0 ]]; then
   echo "No comparison commits: nothing to fetch."
