@@ -427,13 +427,12 @@ const defaultSpawnSubagentsDependencies = {
 export const SPAWN_SUBAGENTS_TOOL_DEFINITION = toolDefinition({
   name: SPAWN_SUBAGENTS_TOOL_NAME,
   description:
-    "Delegate independent subtasks to parallel subagents. Use this when a " +
-    "task splits into pieces that do not depend on each other's results — " +
-    "each subagent runs its own read/write tool loop concurrently and " +
-    "reports back. Prefer this over doing independent work serially " +
-    "yourself. A result's runId continues that run with its transcript; " +
-    "needs_input means the subagent asks you a question. Do not use it for " +
-    "a single sequential task.",
+    "Delegate subtasks that do not depend on each other's results to " +
+    "parallel subagents, each running its own read/write tool loop and " +
+    "reporting back. Prefer this over doing independent work serially; " +
+    "not for a single sequential task. A result's runId continues that " +
+    "run with its transcript; needs_input means the subagent asks you a " +
+    "question.",
   inputSchema: toTanStackToolSchema(spawnSubagentsInputSchema),
   outputSchema: toTanStackToolSchema(spawnSubagentsOutputSchema),
 });

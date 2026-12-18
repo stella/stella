@@ -55,15 +55,13 @@ const titleSchema = v.pipe(
   v.trim(),
   v.minLength(1),
   v.maxLength(SUBAGENT_TITLE_MAX_CHARS),
-  v.description(
-    `User-facing subject in the user's language (1–${SUBAGENT_TITLE_MAX_CHARS} characters); no identifiers or instructions.`,
-  ),
+  v.description("Subject shown to the user, in their language."),
 );
 
 const runIdSchema = v.pipe(
   v.string(),
   v.uuid(),
-  v.description("The runId an earlier spawn_subagents result returned."),
+  v.description("The runId of an earlier result."),
 );
 
 // `action` may be omitted on a new run: calls stored before runs could be
@@ -72,7 +70,7 @@ const startSubagentSchema = v.strictObject({
   action: v.optional(
     v.pipe(
       v.literal(SUBAGENT_ACTION.start),
-      v.description('"start" (the default) runs a new subagent.'),
+      v.description("Default; runs a new subagent."),
     ),
   ),
   title: titleSchema,
@@ -86,14 +84,14 @@ const startSubagentSchema = v.strictObject({
     v.pipe(
       v.string(),
       v.maxLength(SUBAGENT_TASK_MAX_CHARS),
-      v.description("Optional background/context the subagent needs."),
+      v.description("Background the subagent needs."),
     ),
   ),
   expectedOutput: v.optional(
     v.pipe(
       v.string(),
       v.maxLength(1000),
-      v.description("Optional description of the result shape you want back."),
+      v.description("The result shape you want back."),
     ),
   ),
   effort: v.optional(
@@ -111,8 +109,8 @@ const startSubagentSchema = v.strictObject({
       v.minLength(1),
       v.maxLength(MAX_SUBAGENT_DOCUMENTS),
       v.description(
-        `Refs (ent_N) of up to ${MAX_SUBAGENT_DOCUMENTS} matter documents the subagent may read ` +
-          "(public law stays readable); omit to let it read what you can.",
+        "Refs (ent_N) of the matter documents the subagent may read (public law stays readable); " +
+          "omit to let it read what you can.",
       ),
     ),
   ),
@@ -120,7 +118,7 @@ const startSubagentSchema = v.strictObject({
     v.pipe(
       v.string(),
       v.description(
-        "Optional exact model id within the effort's model; omit to use its default.",
+        "Exact model id within the effort's model; omit for its default.",
       ),
     ),
   ),
@@ -130,7 +128,7 @@ const continueSubagentSchema = v.strictObject({
   action: v.pipe(
     v.literal(SUBAGENT_ACTION.continue),
     v.description(
-      '"continue" resumes an earlier run of this chat, with its transcript, effort and documents.',
+      '"continue" resumes an earlier run of this chat with its transcript, effort and documents.',
     ),
   ),
   runId: runIdSchema,
@@ -140,7 +138,7 @@ const continueSubagentSchema = v.strictObject({
     v.minLength(1),
     v.maxLength(SUBAGENT_TASK_MAX_CHARS),
     v.description(
-      "The follow-up instruction, or your answer to the question the run asked.",
+      "The follow-up instruction, or your answer to the run's question.",
     ),
   ),
 });
@@ -151,7 +149,7 @@ export const spawnSubagentsInputSchema = v.strictObject({
     v.minLength(1),
     v.maxLength(MAX_SUBAGENTS_PER_CALL),
     v.description(
-      "One or more independent subtasks to run in parallel: new subagents, or continuations of earlier runs.",
+      "Independent subtasks run in parallel: new subagents or continuations of earlier runs.",
     ),
   ),
 });
