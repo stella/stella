@@ -60,7 +60,7 @@ export const courtProceedingInput = v.strictObject({
             v.string(),
             v.maxLength(COURT_INPUT_MAX_CHARS),
             v.description(
-              "Court code (KSPH) or name, if file_number does not start with the code.",
+              "Court code (KSPH) or name, unless file_number starts with it.",
             ),
           ),
         ),
@@ -97,7 +97,12 @@ type CourtProceedingInput = {
   signal?: AbortSignal | undefined;
 };
 
-type RefusedSourceField = keyof Omit<CourtProceedingInput["source"], "type">;
+/** Every source's own fields: a union's plain keyof keeps only shared ones. */
+type SourceFields<Source> = Source extends unknown
+  ? keyof Omit<Source, "type">
+  : never;
+
+type RefusedSourceField = SourceFields<CourtProceedingInput["source"]>;
 
 /** A register's refusal of one source field, as the tool's input names it. */
 const refusedSource = (
@@ -115,19 +120,25 @@ const refusedSource = (
     issues: [{ path: `source.${field}`, message, reason }],
   } as const);
 
-/** The source field an insolvency file number's refusal names; it reads no
- *  other input. */
+/** The source field an insolvency lookup's refusal names: its file number
+ *  or its filings cursor; it reads no other input. */
 const ISIR_SOURCE_FIELDS = {
   fileNumber: "file_number",
   courtCode: "court",
+  cursor: "cursor",
   value: null,
   firstName: null,
   lastName: null,
   birthDate: null,
   asOf: null,
-} as const satisfies Record<EntityCheckInput, RefusedSourceField | null>;
+} as const satisfies Record<
+  EntityCheckInput | "cursor",
+  RefusedSourceField | null
+>;
 
-const isirSourceField = (input: EntityCheckInput): RefusedSourceField =>
+const isirSourceField = (
+  input: keyof typeof ISIR_SOURCE_FIELDS,
+): RefusedSourceField =>
   ISIR_SOURCE_FIELDS[input] ??
   panic(`An insolvency file number refused ${input}`);
 

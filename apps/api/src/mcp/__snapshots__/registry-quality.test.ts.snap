@@ -5280,8 +5280,8 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 },
                 "court": {
                   "type": "string",
-                  "maxLength": 16,
-                  "description": "Court code, such as KSPH, if file_number does not start with it."
+                  "maxLength": 160,
+                  "description": "Court code (KSPH) or name, unless file_number starts with it."
                 },
                 "file_number": {
                   "type": "string",
@@ -13979,8 +13979,8 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 },
                 "court": {
                   "type": "string",
-                  "maxLength": 16,
-                  "description": "Court code, such as KSPH, if file_number does not start with it."
+                  "maxLength": 160,
+                  "description": "Court code (KSPH) or name, unless file_number starts with it."
                 },
                 "file_number": {
                   "type": "string",

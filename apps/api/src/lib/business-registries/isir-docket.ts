@@ -10,6 +10,7 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
 import {
@@ -341,11 +342,17 @@ const readSharedDocket: IsirDocketReader = async (request) => {
   return await sharedReader(request);
 };
 
-export const invalidFilingsCursor = () =>
+export const invalidFilingsCursor = (
+  reason:
+    | typeof AGENT_INPUT_REFUSAL_REASON.malformedCursor
+    | typeof AGENT_INPUT_REFUSAL_REASON.foreignCursor,
+) =>
   Result.err({
     code: "validation_error",
     message: "The filings cursor is no longer valid for this proceeding",
     hint: "Repeat the lookup without a cursor.",
+    input: "cursor",
+    reason,
   } as const);
 
 const unavailable = (reason: IsirDocketFailure): IsirDocketAnswer => ({
@@ -384,23 +391,24 @@ export const readFilingsCursor = (cursor: string) => {
 };
 
 /**
- * Where the filings a cursor still has to list start, or null when they are
- * no longer the docket's oldest. New filings come first, so they move the
- * start and leave the cursor valid.
+ * Where the filings a cursor still has to list start, or why it lists none:
+ * it does not decode, or its filings are no longer the docket's oldest. New
+ * filings come first, so they move the start and leave the cursor valid.
  */
 const cursorStart = (
   cursor: string,
   sourceUrl: string,
   filings: readonly IsirFiling[],
-): number | null => {
+) => {
   const issued = readFilingsCursor(cursor);
-  if (issued === null || issued.remaining > filings.length) {
-    return null;
+  if (issued === null) {
+    return invalidFilingsCursor(AGENT_INPUT_REFUSAL_REASON.malformedCursor);
   }
   const start = filings.length - issued.remaining;
-  return issued.key === remainderKey(sourceUrl, filings.slice(start))
-    ? start
-    : null;
+  return start >= 0 &&
+    issued.key === remainderKey(sourceUrl, filings.slice(start))
+    ? Result.ok(start)
+    : invalidFilingsCursor(AGENT_INPUT_REFUSAL_REASON.foreignCursor);
 };
 
 /**
@@ -422,11 +430,14 @@ export const listIsirDocket = async (
     docket: { filings, disputes },
     readAt,
   } = read.value;
-  const start =
-    cursor === undefined ? 0 : cursorStart(cursor, sourceUrl, filings);
-  if (start === null) {
-    return invalidFilingsCursor();
+  const resumed =
+    cursor === undefined
+      ? Result.ok(0)
+      : cursorStart(cursor, sourceUrl, filings);
+  if (resumed.isErr()) {
+    return resumed;
   }
+  const start = resumed.value;
   const next = start + ISIR_FILINGS_PAGE_SIZE;
   const remainder = filings.slice(next);
   return Result.ok({
