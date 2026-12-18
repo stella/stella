@@ -1,0 +1,9 @@
+{
+  "name": "check_counterparty",
+  "nameChars": 18,
+  "descriptionChars": 400,
+  "inputSchemaChars": 4251,
+  "totalChars": 4669,
+  "estimatedTokens": 1911,
+  "modelVisibleTokens": 1911
+}

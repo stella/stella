@@ -45,7 +45,6 @@ import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
 import { adHocFileDeliveries } from "@/api/lib/file-delivery/identity";
 import { FILE_DELIVERY_LEGACY_SHAPES } from "@/api/lib/file-delivery/output-aliases";
 import { isRecord } from "@/api/lib/type-guards";
-import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { DYNAMIC_TOOL_FAMILY_POLICIES } from "@/api/mcp/gateway/dynamic-tool-policy";
@@ -91,7 +90,6 @@ import {
   surfaceVocabularyGrowth,
   TOOL_SURFACE_PATHS,
 } from "@/api/mcp/surface-vocabulary";
-import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 import {
   deriveMcpOutputSchema,
   mcpOutputSchemaSource,
@@ -291,28 +289,6 @@ const isInsideEchoedInput = (path: string): boolean =>
   Object.keys(ECHOED_INPUT_SUBTREES).some(
     (subtree) => path === subtree || path.startsWith(`${subtree}.`),
   );
-
-// --- connect budget ------------------------------------------------------
-
-/**
- * What a model is handed when a client connects to the default audience: the
- * tools it can call, at the weight the shared estimator gives them. The
- * ceilings are today's measurements and only move down; the targets are where
- * the surface is headed, so the distance stays visible in one place.
- * The FileDelivery change took the tool count from 77 to 80 and the
- * estimate from 56,550 to 59,670 tokens: its three new tools
- * (compare_documents_download, reformat_into_template_download,
- * read_file_delivery_text) and its new inputs on existing tools. The
- * registry lookup changes merged after it bring the estimate to 59,690
- * tokens. The Czech energy licence register on lookup_business_registry,
- * with its holder and facility filters, adds 563.
- */
-const {
-  modelVisibleTools: MODEL_VISIBLE_TOOL_CEILING,
-  modelVisibleTokens: MODEL_VISIBLE_TOKEN_CEILING,
-} = SURFACE_EXCEPTIONS.connectBudgetCeilings;
-const MODEL_VISIBLE_TOOL_TARGET = 45;
-const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 
 /**
  * The tools whose listed output schema stops above a renamed key, with the
@@ -802,7 +778,7 @@ describe("MCP surface vocabulary", () => {
           search_gazette_laws: "kept",
           thing_coverage: "kept",
         },
-        connectBudgetCeilings: { tools: 10 },
+        openCapabilityInputObjects: { "things.list": 10 },
       },
     };
     // The base has the file: a table it lacks is refused entry by entry,
@@ -817,13 +793,13 @@ describe("MCP surface vocabulary", () => {
     ).toEqual([
       "toolNameExceptions.search_gazette_laws",
       "toolNameExceptions.thing_coverage",
-      "connectBudgetCeilings.tools",
+      "openCapabilityInputObjects.things.list",
     ]);
     expect(surfaceExceptionGrowth(current, { vocabulary: {} })).toEqual([
       "inputNameExceptions.read_things.page",
       "toolNameExceptions.search_gazette_laws",
       "toolNameExceptions.thing_coverage",
-      "connectBudgetCeilings.tools",
+      "openCapabilityInputObjects.things.list",
     ]);
     // An empty table is a rule the catalogue already meets.
     expect(
@@ -937,24 +913,40 @@ describe("MCP surface vocabulary", () => {
     ).toEqual([]);
   });
 
-  test("a ceiling moves down, never up", () => {
+  test("a count moves down, never up", () => {
     const base = {
-      exceptions: { connectBudgetCeilings: { tokens: 500, tools: 10 } },
+      exceptions: {
+        openCapabilityInputObjects: { "things.list": 500, "things.get": 10 },
+      },
     };
     expect(
       surfaceExceptionGrowth(
-        { exceptions: { connectBudgetCeilings: { tokens: 480, tools: 10 } } },
+        {
+          exceptions: {
+            openCapabilityInputObjects: {
+              "things.list": 480,
+              "things.get": 10,
+            },
+          },
+        },
         base,
       ),
     ).toEqual([]);
     expect(
       surfaceExceptionGrowth(
-        { exceptions: { connectBudgetCeilings: { tokens: 520, tools: 11 } } },
+        {
+          exceptions: {
+            openCapabilityInputObjects: {
+              "things.list": 520,
+              "things.get": 11,
+            },
+          },
+        },
         base,
       ),
     ).toEqual([
-      "connectBudgetCeilings.tokens (500 to 520)",
-      "connectBudgetCeilings.tools (10 to 11)",
+      "openCapabilityInputObjects.things.list (500 to 520)",
+      "openCapabilityInputObjects.things.get (10 to 11)",
     ]);
   });
 
@@ -1378,34 +1370,5 @@ describe("MCP surface consistency", () => {
         .map(({ index }) => index),
       "An entry of FILE_DELIVERY_LEGACY_SHAPES (by position) describes no file any tool returns; delete it with its path.",
     ).toEqual([]);
-  });
-
-  test("the default audience stays inside its connect budget", () => {
-    // The listing a client is sent, deprecated aliases included.
-    const visible = toMcpTools(listStaticMcpToolDefinitions("default"), {
-      mode: "default",
-    }).filter((tool) => isMcpToolVisibleTo(tool, "model"));
-    const tokens = visible.reduce(
-      (total, tool) =>
-        total +
-        measureConnectTool({ ...tool, description: tool.description ?? "" })
-          .estimatedTokens,
-      0,
-    );
-    // Each ceiling equals the measurement: a smaller surface lowers it in the
-    // same change, and the surface file's base comparison keeps it from
-    // rising.
-    expect(
-      visible.length,
-      `The default audience hands a model ${String(visible.length)} tools; the ceiling is ${String(MODEL_VISIBLE_TOOL_CEILING)} and the target ${String(MODEL_VISIBLE_TOOL_TARGET)}. Every tool is read at connect whether or not the task needs it: merge into an existing tool, or move a rarely used one behind the capability tools. Fewer tools lower connectBudgetCeilings.modelVisibleTools to the count.`,
-    ).toBe(MODEL_VISIBLE_TOOL_CEILING);
-    expect(
-      tokens,
-      `The default audience's tool list is an estimated ${String(tokens)} tokens at connect; the ceiling is ${String(MODEL_VISIBLE_TOKEN_CEILING)} and the target ${String(MODEL_VISIBLE_TOKEN_TARGET)}. Shorten the description or the schema before adding to it; a shorter list lowers connectBudgetCeilings.modelVisibleTokens to the estimate.`,
-    ).toBe(MODEL_VISIBLE_TOKEN_CEILING);
-    expect(MODEL_VISIBLE_TOOL_TARGET).toBeLessThan(MODEL_VISIBLE_TOOL_CEILING);
-    expect(MODEL_VISIBLE_TOKEN_TARGET).toBeLessThan(
-      MODEL_VISIBLE_TOKEN_CEILING,
-    );
   });
 });

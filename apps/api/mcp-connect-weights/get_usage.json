@@ -1,0 +1,9 @@
+{
+  "name": "get_usage",
+  "nameChars": 9,
+  "descriptionChars": 259,
+  "inputSchemaChars": 76,
+  "totalChars": 344,
+  "estimatedTokens": 121,
+  "modelVisibleTokens": 121
+}

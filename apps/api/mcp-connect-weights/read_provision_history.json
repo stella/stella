@@ -1,0 +1,9 @@
+{
+  "name": "read_provision_history",
+  "nameChars": 22,
+  "descriptionChars": 668,
+  "inputSchemaChars": 1586,
+  "totalChars": 2276,
+  "estimatedTokens": 891,
+  "modelVisibleTokens": 891
+}

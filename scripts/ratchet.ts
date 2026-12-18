@@ -41,6 +41,7 @@ import {
 } from "../.oxlint-plugins/retained-promise-sites.ts";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
+import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-files";
 import {
   gitIn,
   listCommitBlobs,
@@ -2955,6 +2956,60 @@ const PER_RULE_SUPPRESSION_METRICS: readonly RatchetMetric[] =
     count: countTrackedRuleSuppressions(rule),
   }));
 
+type ConnectWeight = {
+  readonly file: string;
+  readonly totalChars: number;
+  readonly modelVisibleTokens: number | null;
+};
+
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/**
+ * The committed connect-time weight files, one per default MCP tool. The
+ * budget test holds them equal to the registry, so the base tree's files are
+ * the base's measurement and no total is committed anywhere.
+ */
+const connectWeights = (context: ScanContext): readonly ConnectWeight[] =>
+  globFiles(context, `${MCP_CONNECT_WEIGHT_DIRECTORY}/*.json`)
+    .toSorted(compareCodeUnit)
+    .map((file) => {
+      const parsed: unknown = JSON.parse(readSource(context, file));
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        !("totalChars" in parsed) ||
+        !("modelVisibleTokens" in parsed)
+      ) {
+        return panic(`${file} is not a connect weight`);
+      }
+      const { totalChars, modelVisibleTokens } = parsed;
+      if (
+        !isCount(totalChars) ||
+        (modelVisibleTokens !== null && !isCount(modelVisibleTokens))
+      ) {
+        return panic(`${file} holds a weight that is not a count`);
+      }
+      return { file, totalChars, modelVisibleTokens };
+    });
+
+const sumOfWeights = (
+  weights: readonly ConnectWeight[],
+  weightOf: (weight: ConnectWeight) => number | null,
+): RepoMetricResult => {
+  const files = new Map<string, number>();
+  for (const weight of weights) {
+    const value = weightOf(weight);
+    if (value !== null && value > 0) {
+      files.set(weight.file, value);
+    }
+  }
+  return {
+    count: [...files.values()].reduce((total, value) => total + value, 0),
+    files: Object.fromEntries(files),
+  };
+};
+
 const SEARCH_SCORE_BASELINE_REL =
   "apps/api/src/tests/query-perf/search-score.baseline.json";
 
@@ -3779,6 +3834,52 @@ export const RATCHET_METRICS: readonly RatchetMetric[] = [
         files,
       };
     },
+  },
+  {
+    scope: "repo",
+    id: "mcp-connect-characters",
+    description:
+      "characters of every default MCP tool definition a client loads at connect (name, description and input schema JSON), summed over the per-tool files in apps/api/mcp-connect-weights; shorten another tool before adding text, or fund the rise with an allowance saying what the agent gains",
+    count: (context) =>
+      sumOfWeights(connectWeights(context), ({ totalChars }) => totalChars),
+  },
+  {
+    scope: "repo",
+    id: "mcp-connect-largest-tool-characters",
+    description:
+      "connect-time characters of the largest default MCP tool definition (apps/api/mcp-connect-weights); split or shorten the tool, or fund the rise with an allowance",
+    count: (context) => {
+      const largest = connectWeights(context)
+        .toSorted((left, right) => right.totalChars - left.totalChars)
+        .at(0);
+      return largest === undefined || largest.totalChars === 0
+        ? { count: 0, files: {} }
+        : {
+            count: largest.totalChars,
+            files: { [largest.file]: largest.totalChars },
+          };
+    },
+  },
+  {
+    scope: "repo",
+    id: "mcp-model-visible-tools",
+    description:
+      "tools the default MCP audience hands a model at connect (apps/api/mcp-connect-weights files with modelVisibleTokens), headed for 45: every one is read whether or not the task needs it, so merge into an existing tool or move a rarely used one behind the capability tools",
+    count: (context) =>
+      sumOfWeights(connectWeights(context), ({ modelVisibleTokens }) =>
+        modelVisibleTokens === null ? null : 1,
+      ),
+  },
+  {
+    scope: "repo",
+    id: "mcp-model-visible-tokens",
+    description:
+      "estimated tokens of the tool list the default MCP audience hands a model at connect (modelVisibleTokens in apps/api/mcp-connect-weights), headed for 25,000; shorten a description or schema before adding to it",
+    count: (context) =>
+      sumOfWeights(
+        connectWeights(context),
+        ({ modelVisibleTokens }) => modelVisibleTokens,
+      ),
   },
   {
     scope: "repo",

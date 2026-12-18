@@ -146,18 +146,6 @@ const exceptionsSchema = v.strictObject({
    */
   capabilityDateInputsThatAreNotACalendarDate: reasoned,
   /**
-   * What a client is handed when it connects to the default audience: how
-   * many tools a model sees and their estimated tokens, and the characters of
-   * every definition together and of the largest one. Each ceiling equals
-   * today's measurement, so it moves down with the surface and never up.
-   */
-  connectBudgetCeilings: v.strictObject({
-    modelVisibleTools: v.pipe(v.number(), v.integer()),
-    modelVisibleTokens: v.pipe(v.number(), v.integer()),
-    totalConnectCharacters: v.pipe(v.number(), v.integer()),
-    perToolConnectCharacters: v.pipe(v.number(), v.integer()),
-  }),
-  /**
    * Date inputs that are not a plain ISO calendar date. Everything else named
    * like a date declares `format: "date"`.
    */
