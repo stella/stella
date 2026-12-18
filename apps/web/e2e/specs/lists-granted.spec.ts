@@ -105,8 +105,10 @@ test(
           exact: true,
         });
         await newItem.fill("Confirm signing date");
-        const entityId = await createdTaskId(page, workspace.id, () =>
-          newItem.press("Enter"),
+        const entityId = await createdTaskId(
+          page,
+          workspace.id,
+          async () => await newItem.press("Enter"),
         );
         const savedItem = listsPage
           .getByRole("table")
