@@ -113,9 +113,13 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
   ? Omit<T, K>
   : never;
 
-const probeProvider = async (
-  options: DistributiveOmit<ProbeProviderOptions, "fetchBytes" | "permit">,
-) =>
+/** The keyed providers' options; the fake transport answers their probes. */
+type KeyedProbeOptions = DistributiveOmit<
+  Extract<ProbeProviderOptions, { apiKey: string }>,
+  "fetchBytes" | "permit"
+>;
+
+const probeProvider = async (options: KeyedProbeOptions) =>
   await probeProviderImpl({
     ...options,
     fetchBytes: mockSafeOutboundFetchBytes,
@@ -772,14 +776,9 @@ const largeModelListOptions = [
     apiKey: "fixture-key",
     endpoint: "https://example.endpoints.huggingface.cloud/v1",
   },
-] as const satisfies readonly Omit<
-  ProbeProviderOptions,
-  "fetchBytes" | "permit"
->[];
+] as const satisfies readonly KeyedProbeOptions[];
 
-const assertLargeModelList = async (
-  options: DistributiveOmit<ProbeProviderOptions, "fetchBytes" | "permit">,
-) => {
+const assertLargeModelList = async (options: KeyedProbeOptions) => {
   const body = {
     data: [
       {
@@ -796,9 +795,7 @@ const assertLargeModelList = async (
   expect(calls.at(0)?.maxBytes).toBe(1_000_000);
 };
 
-const assertOversizedError = async (
-  options: DistributiveOmit<ProbeProviderOptions, "fetchBytes" | "permit">,
-) => {
+const assertOversizedError = async (options: KeyedProbeOptions) => {
   const message = "Neutral provider diagnostic ".repeat(3000);
   nextResponse = { kind: "ok", status: 400, body: { error: { message } } };
   const result = await probeProvider(options);
