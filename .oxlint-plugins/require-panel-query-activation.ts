@@ -401,7 +401,7 @@ const bindVariableDeclaration = (
         if (!element) {
           continue;
         }
-        let identifier: Identifier | undefined;
+        let identifier: BindingIdentifier | undefined;
         if (element.type === "Identifier") {
           identifier = element;
         } else if (
@@ -671,6 +671,115 @@ const visitJsxName = (
   }
 };
 
+const hoistVarsInStatement = (
+  stmt: Statement,
+  varScope: Scope,
+  functions: Map<Binding, Component>,
+): void => {
+  switch (stmt.type) {
+    case "VariableDeclaration":
+      if (stmt.kind === "var") {
+        bindVariableDeclaration(stmt, varScope, varScope, functions);
+      }
+      return;
+    case "ExportNamedDeclaration":
+      if (
+        stmt.declaration?.type === "VariableDeclaration" &&
+        stmt.declaration.kind === "var"
+      ) {
+        bindVariableDeclaration(
+          stmt.declaration,
+          varScope,
+          varScope,
+          functions,
+        );
+      }
+      return;
+    case "BlockStatement":
+      hoistVarsInStatements(stmt.body, varScope, functions);
+      return;
+    case "IfStatement":
+      hoistVarsInStatement(stmt.consequent, varScope, functions);
+      if (stmt.alternate) {
+        hoistVarsInStatement(stmt.alternate, varScope, functions);
+      }
+      return;
+    case "LabeledStatement":
+    case "WithStatement":
+    case "WhileStatement":
+    case "DoWhileStatement":
+      hoistVarsInStatement(stmt.body, varScope, functions);
+      return;
+    case "ForStatement":
+      if (
+        stmt.init?.type === "VariableDeclaration" &&
+        stmt.init.kind === "var"
+      ) {
+        bindVariableDeclaration(stmt.init, varScope, varScope, functions);
+      }
+      hoistVarsInStatement(stmt.body, varScope, functions);
+      return;
+    case "ForInStatement":
+    case "ForOfStatement":
+      if (
+        stmt.left.type === "VariableDeclaration" &&
+        stmt.left.kind === "var"
+      ) {
+        bindVariableDeclaration(stmt.left, varScope, varScope, functions);
+      }
+      hoistVarsInStatement(stmt.body, varScope, functions);
+      return;
+    case "SwitchStatement":
+      for (const switchCase of stmt.cases) {
+        hoistVarsInStatements(switchCase.consequent, varScope, functions);
+      }
+      return;
+    case "TryStatement":
+      hoistVarsInStatements(stmt.block.body, varScope, functions);
+      if (stmt.handler) {
+        hoistVarsInStatements(stmt.handler.body.body, varScope, functions);
+      }
+      if (stmt.finalizer) {
+        hoistVarsInStatements(stmt.finalizer.body, varScope, functions);
+      }
+      return;
+    case "BreakStatement":
+    case "ClassDeclaration":
+    case "ClassExpression":
+    case "ContinueStatement":
+    case "DebuggerStatement":
+    case "EmptyStatement":
+    case "ExportAllDeclaration":
+    case "ExportDefaultDeclaration":
+    case "ExpressionStatement":
+    case "FunctionDeclaration":
+    case "FunctionExpression":
+    case "ImportDeclaration":
+    case "ReturnStatement":
+    case "TSDeclareFunction":
+    case "TSEmptyBodyFunctionExpression":
+    case "TSEnumDeclaration":
+    case "TSExportAssignment":
+    case "TSImportEqualsDeclaration":
+    case "TSInterfaceDeclaration":
+    case "TSModuleDeclaration":
+    case "TSNamespaceExportDeclaration":
+    case "TSTypeAliasDeclaration":
+    case "ThrowStatement":
+      return;
+  }
+};
+
+const hoistVarsInStatements = (
+  statements: readonly Statement[],
+  varScope: Scope,
+  functions: Map<Binding, Component>,
+): void => {
+  for (const stmt of statements) {
+    hoistVarsInStatement(stmt, varScope, functions);
+  }
+};
+
 const visitStatements = (
   statements: readonly Statement[],
   scope: Scope,
@@ -718,6 +827,7 @@ const visitFunctionNode = (
     return;
   }
   if (node.body.type === "BlockStatement") {
+    hoistVarsInStatements(node.body.body, fnScope, state.functions);
     visitStatements(node.body.body, fnScope, fnScope, state);
   }
 };
@@ -763,6 +873,7 @@ const visitScopedNode = (
   state: WalkState,
 ): boolean => {
   if (node.type === "Program") {
+    hoistVarsInStatements(node.body, varScope, state.functions);
     visitStatements(node.body, scope, varScope, state);
     return true;
   }

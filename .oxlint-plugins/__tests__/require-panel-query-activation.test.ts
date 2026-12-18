@@ -278,4 +278,15 @@ describe(RULE, () => {
       ).toEqual([2]);
     },
   );
+
+  test.concurrent(
+    "hoists nested var declarations before resolving references in earlier functions",
+    async () => {
+      expect(
+        await lint([
+          "function Panel({active,customHook}){function Child(){useQuery(opts);return null}{var useQuery=customHook;}return <div hidden={!active}><Child/></div>}",
+        ]),
+      ).toEqual([]);
+    },
+  );
 });
