@@ -129,7 +129,13 @@ test.each([
     const view = renderHistory(nextCursor);
     expect({
       empty: view.queryByText(en.statutes.provisionHistoryEmpty) !== null,
+      // No wording read yet: no empty list for a screen reader to announce.
+      list: view.queryByRole("list") !== null,
       next: view.queryByRole("button", { name: en.common.loadMore }) !== null,
-    }).toEqual({ empty: nextCursor === null, next: nextCursor !== null });
+    }).toEqual({
+      empty: nextCursor === null,
+      list: false,
+      next: nextCursor !== null,
+    });
   },
 );
