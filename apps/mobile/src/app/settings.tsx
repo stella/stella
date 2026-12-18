@@ -17,15 +17,17 @@ import {
 import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 
+import { AppUpdateBanner } from "@/components/app-update-banner";
 import { DevicePrivacySetting } from "@/components/device-privacy-setting";
 import { DictationSetting } from "@/components/dictation-setting";
 import { screenStyles } from "@/components/empty-state-screen";
+import { useCurrentUser } from "@/components/role";
+import { UserAvatar } from "@/components/user-avatar";
 import { accountPageUrl } from "@/connection/account-page";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   ChevronRightIcon,
-  CircleUserRoundIcon,
   DictateIcon,
   ExternalLinkIcon,
   KeyboardIcon,
@@ -51,7 +53,9 @@ const serverHostOf = (serverUrl: string | null): string | null => {
 
 const SettingsScreen = () => {
   const t = useTranslations();
+  const ui = useUiColors();
   const router = useRouter();
+  const currentUser = useCurrentUser();
   const { signOut, state } = useSession();
   const [pending, startTransition] = useTransition();
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -71,17 +75,31 @@ const SettingsScreen = () => {
         contentContainerStyle={[screenStyles.content, { gap: 24 }]}
         contentInsetAdjustmentBehavior="automatic"
       >
+        <AppUpdateBanner />
         {session === null ? null : (
           <View className="border-border/60 bg-card overflow-hidden rounded-2xl border">
-            <SettingsDisclosureRow
-              Icon={CircleUserRoundIcon}
-              label={t("settings.accountTitle")}
-              last
+            <Button
+              className="active:bg-accent/60 w-full rounded-none border-0"
               onPress={() => {
                 setAccountOpen(true);
               }}
-              subtitle={serverHost ?? undefined}
-            />
+              variant="plain"
+            >
+              <View className="flex-row items-center gap-3.5 pl-4">
+                <UserAvatar size={36} user={currentUser} />
+                <View className="min-h-16 flex-1 flex-row items-center gap-2 py-3 pr-4">
+                  <View className="flex-1 gap-0.5">
+                    <Text numberOfLines={1} variant="rowTitle">
+                      {currentUser?.name?.trim() || t("settings.accountTitle")}
+                    </Text>
+                    <Text numberOfLines={1} variant="caption">
+                      {currentUser?.email?.trim() || serverHost}
+                    </Text>
+                  </View>
+                  <ChevronRightIcon color={ui.mutedForeground} size={18} />
+                </View>
+              </View>
+            </Button>
           </View>
         )}
 

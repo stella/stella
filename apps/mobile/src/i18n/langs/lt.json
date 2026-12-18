@@ -946,6 +946,9 @@
   "more": {
     "timers": "Laikmačiai"
   },
+  "network": {
+    "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
+  },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",
     "placeholder": "Ieškokite bylų ir pokalbių arba paleiskite komandą"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Daugiau užduočių įkelti nepavyko.",
     "loadOneFailed": "Šios užduoties įkelti nepavyko.",
     "markDone": "Pažymėti kaip atliktą",
+    "markedDone": "Užduotis atlikta",
     "matterTitle": "Byla",
     "mattersFailed": "Nepavyko įkelti jūsų bylų.",
     "membersFailed": "Nepavyko įkelti bylos narių.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Prioritetas",
     "readOnly": "Ši užduotis gauta iš prijungto kalendoriaus, todėl čia jos keisti negalima.",
     "reopen": "Atidaryti iš naujo",
+    "reopened": "Užduotis vėl atidaryta",
     "retry": "Bandyti dar kartą",
     "saveFailed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Paleisti laikmatį",
     "title": "Laikmačiai",
     "unavailable": "Jūsų organizacijoje laiko apskaita neįjungta."
+  },
+  "updates": {
+    "ready": "Atnaujinimas paruoštas",
+    "restart": "Paleisti iš naujo"
   },
   "writes": {
     "consentNeeded": "Kad galėtumėte keisti duomenis programėlėje, stella reikia jūsų leidimo. Prisijunkite iš naujo, kad jį suteiktumėte.",

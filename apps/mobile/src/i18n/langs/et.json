@@ -946,6 +946,9 @@
   "more": {
     "timers": "Taimerid"
   },
+  "network": {
+    "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
+  },
   "palette": {
     "noResults": "Päringule „{query}” ei vasta midagi",
     "placeholder": "Otsi toimikuid ja vestlusi või käivita käsk"
@@ -1186,6 +1189,7 @@
     "loadMoreFailed": "Rohkem ülesandeid ei õnnestunud laadida.",
     "loadOneFailed": "Seda ülesannet ei õnnestunud laadida.",
     "markDone": "Märgi tehtuks",
+    "markedDone": "Ülesanne tehtud",
     "matterTitle": "Toimik",
     "mattersFailed": "Teie toimikuid ei õnnestunud laadida.",
     "membersFailed": "Toimiku liikmeid ei õnnestunud laadida.",
@@ -1205,6 +1209,7 @@
     "priorityTitle": "Prioriteet",
     "readOnly": "See ülesanne pärineb ühendatud kalendrist ja seda ei saa siin muuta.",
     "reopen": "Ava uuesti",
+    "reopened": "Ülesanne uuesti avatud",
     "retry": "Proovi uuesti",
     "saveFailed": "Muudatust ei õnnestunud salvestada. Proovige uuesti.",
     "show": {
@@ -1241,6 +1246,10 @@
     "startTimer": "Käivita taimer",
     "title": "Taimerid",
     "unavailable": "Teie organisatsioonis pole ajaarvestus sisse lülitatud."
+  },
+  "updates": {
+    "ready": "Uuendus on valmis",
+    "restart": "Taaskäivita"
   },
   "writes": {
     "consentNeeded": "Et rakendusest muudatusi teha, vajab stella teie luba. Selle andmiseks logige uuesti sisse.",

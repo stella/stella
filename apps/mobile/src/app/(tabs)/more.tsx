@@ -13,6 +13,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
+import { AppUpdateBanner } from "@/components/app-update-banner";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useScan } from "@/components/use-scan";
@@ -116,6 +117,7 @@ const MoreScreen = () => {
         contentInsetAdjustmentBehavior="never"
         scrollIndicatorInsets={{ bottom, top: headerHeight }}
       >
+        <AppUpdateBanner />
         {groups.map((rows) => (
           <View
             className="border-border bg-card overflow-hidden rounded-2xl border"

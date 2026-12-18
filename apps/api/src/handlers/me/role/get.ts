@@ -23,12 +23,19 @@ const config = {
  */
 const readMemberRole = createSafeRootHandler(
   config,
-  async function* ({ memberRole }) {
-    // The membership the request already resolved: no read of its own.
+  async function* ({ memberRole, user }) {
+    // The membership and user the request already resolved: no read of its own.
     const role = yield* Result.await(
       Promise.resolve(Result.ok(roleForDisplay(memberRole))),
     );
-    return Result.ok({ role });
+    return Result.ok({
+      role,
+      user: {
+        email: user.email ?? null,
+        image: user.image ?? null,
+        name: user.name ?? null,
+      },
+    });
   },
 );
 
