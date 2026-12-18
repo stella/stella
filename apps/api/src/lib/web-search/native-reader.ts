@@ -21,10 +21,10 @@ import {
 } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
-import { captureError } from "@/api/lib/analytics/capture";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   fetchBytesFollowingRedirects,
   RedirectChainError,
@@ -454,12 +454,14 @@ const transportFailure = (
 type ExtractPage = typeof extractMainContent;
 type CaptureReadFailure = (error: HtmlReadFailed) => void;
 
+const HTML_READ_FAILURE_SINK = failureSink({
+  event: "web_search.native_reader.html_read_failed",
+  expected: [],
+});
+
 /** A page the HTML tooling failed on is the page's problem, and ours to see. */
 const captureHtmlReadFailure: CaptureReadFailure = (error) => {
-  captureError(
-    error,
-    handlerErrorContext("webSearch.nativeReader.htmlReadFailed"),
-  );
+  observeFailure(error, { sink: HTML_READ_FAILURE_SINK });
 };
 
 type NativeUrlFetcherDependencies = {
