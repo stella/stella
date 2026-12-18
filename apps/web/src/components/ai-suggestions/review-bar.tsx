@@ -67,6 +67,7 @@ import {
   reviewChangeStatus,
 } from "@/components/ai-suggestions/review-bar.logic";
 import type { ReviewChange } from "@/components/ai-suggestions/review-bar.logic";
+import { showReviewInspector } from "@/components/ai-suggestions/review-inspector";
 import { describeSuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import type { SuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import {
@@ -85,7 +86,6 @@ import type {
   DocxEditBlockReason,
   DocxEditModeResult,
 } from "@/components/docx/docx-browser-editor.logic";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { detached } from "@/lib/detached";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
@@ -247,14 +247,7 @@ export const ReviewBar = ({
       return;
     }
     setFocusedId(entityId, target.id);
-    const tabs = useInspectorTabsStore.getState();
-    const tab = tabs.tabs.find(
-      (candidate) =>
-        candidate.type === "pdf" && candidate.entityId === entityId,
-    );
-    if (tab) {
-      tabs.setFileFacet(tab.id, "playbook", { pulse: true });
-    }
+    showReviewInspector(entityId);
   });
 
   const revertActive = useLatestCallback(() => {

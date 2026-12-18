@@ -5284,7 +5284,7 @@ const ChatSuggestionCard = ({
         ))}
         {status === "skipped" && first.skipReason !== undefined && (
           <p className="text-destructive text-xs">
-            {t("docxReview.skipped", { reason: first.skipReason })}
+            {t("docxReview.notApplied")}
           </p>
         )}
         <section

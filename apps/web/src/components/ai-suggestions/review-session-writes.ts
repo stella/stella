@@ -103,6 +103,20 @@ export const serializeSuggestionWrite = async <T>({
   return await next;
 };
 
+// Capture before registering a dependent write. Waiting until idle inside
+// that write would include the write itself and deadlock a session reset.
+export const earlierReviewSessionWrites = async (
+  reviewSessionId: string,
+): Promise<void> => {
+  const writes = reviewSessionWrites.get(reviewSessionId);
+  if (writes !== undefined) {
+    await Promise.allSettled([
+      ...writes.inFlight,
+      ...writes.suggestionTails.values(),
+    ]);
+  }
+};
+
 /**
  * Wait until a review session has no write in flight, including writes that
  * start while earlier ones settle. A failed write counts as settled: its
@@ -111,13 +125,7 @@ export const serializeSuggestionWrite = async <T>({
 export const settleReviewSessionWrites = async (
   reviewSessionId: string,
 ): Promise<void> => {
-  const writes = reviewSessionWrites.get(reviewSessionId);
-  if (writes === undefined) {
-    return;
+  while (reviewSessionWrites.get(reviewSessionId) !== undefined) {
+    await earlierReviewSessionWrites(reviewSessionId);
   }
-  await Promise.allSettled([
-    ...writes.inFlight,
-    ...writes.suggestionTails.values(),
-  ]);
-  await settleReviewSessionWrites(reviewSessionId);
 };

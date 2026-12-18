@@ -2,8 +2,17 @@ import { describe, expect, test } from "bun:test";
 
 import type { DocxEditorRef, FolioAIEditOperation } from "@stll/folio-react";
 
-import { applyReviewChange } from "./review-change-apply.logic";
+import {
+  applyReviewChange,
+  skipEveryMember,
+} from "./review-change-apply.logic";
 import type { ReviewChangeApplyEditor } from "./review-change-apply.logic";
+import { settleSkippedApplies } from "./review-change-resolution.logic";
+import {
+  earlierReviewSessionWrites,
+  trackReviewSessionWrite,
+} from "./review-session-writes";
+import { useReviewStore } from "./review-store";
 import type { ReviewSuggestion } from "./review-store";
 
 const snapshot = { anchors: {}, blocks: [] };
@@ -116,8 +125,105 @@ describe("accepting a deletion run", () => {
         outcome.undoHandle,
       ]),
     ).toEqual([
-      ["skipped", "changedBlock", null, null],
+      ["skipped", "atomicBatchRejected", null, null],
       ["skipped", "changedBlock", null, null],
     ]);
+  });
+});
+
+describe("retiring outdated proposals", () => {
+  test("a mixed batch waits for create and only retires stale rows under their server ids", async () => {
+    const entityId = "review-creation";
+    const store = useReviewStore.getState();
+    const peer = deletion("peer", "b1");
+    const outdated = deletion("stale", "b2");
+    const client = { ...outdated, id: "op-stale" };
+    const finding = {
+      ...deletion("finding", "b4"),
+      origin: "review",
+      persisted: true,
+    } as const;
+    const manual = { ...deletion("manual", "b3"), status: "rejected" } as const;
+    store.appendSuggestions(entityId, [peer, client, manual, finding]);
+    store.setFocusedId(entityId, client.id);
+    const create = Promise.withResolvers<undefined>();
+    const tracked = trackReviewSessionWrite(
+      entityId,
+      create.promise.then(() =>
+        store.reconcileServerIds(entityId, {
+          refToId: { [client.id]: "server", [peer.id]: "other" },
+          createdAt: new Date(0),
+        }),
+      ),
+    );
+    const rejected: string[] = [];
+    const resolution = settleSkippedApplies({
+      entityId,
+      skipped: [
+        skipEveryMember([finding], "direct", "changedBlock"),
+        skipEveryMember([peer, client], "tracked-changes", (member) =>
+          member === client ? "preconditionFailed" : "atomicBatchRejected",
+        ),
+      ],
+      earlierWrites: earlierReviewSessionWrites(entityId),
+      rejectPending: async (ids) => {
+        rejected.push(...ids);
+        return "synced";
+      },
+    });
+    expect(rejected).toEqual([]);
+    create.resolve(undefined);
+    await tracked;
+    expect(await resolution).toBe("outdated");
+    expect(rejected).toEqual(["server"]);
+    expect(useReviewStore.getState().focusedId[entityId]).toBeNull();
+    expect(
+      useReviewStore
+        .getState()
+        .sessions[entityId]?.map(({ id, status }) => [id, status]),
+    ).toEqual([
+      ["other", "pending"],
+      ["manual", "rejected"],
+      ["finding", "pending"],
+    ]);
+    store.resetSession(entityId);
+  });
+
+  test("a refused write restores the card and retryable skips never send a rejection", async () => {
+    const entityId = "review-failure";
+    const store = useReviewStore.getState();
+    const row = { ...deletion("row", "b1"), persisted: true };
+    store.appendSuggestions(entityId, [row]);
+    const rejected: string[] = [];
+    for (const [reason, expected] of [
+      ["missingBlock", "failed"],
+      ["changedBlock", "failed"],
+      ["missingFind", "failed"],
+      ["staleRange", "failed"],
+      ["overlappingOperation", "not-applied"],
+      ["documentNotEditable", "not-applied"],
+      ["pendingDeletion", "not-applied"],
+      ["existingRevisionConflict", "not-applied"],
+      ["unsupportedMode", "not-applied"],
+      ["atomicBatchRejected", "not-applied"],
+      ["documentVersionMismatch", "not-applied"],
+    ] as const) {
+      store.setStatusBatch(entityId, [row.id], "applying");
+      const status = await settleSkippedApplies({
+        entityId,
+        skipped: [skipEveryMember([row], "direct", reason)],
+        earlierWrites: earlierReviewSessionWrites(entityId),
+        rejectPending: async (ids) => {
+          rejected.push(...ids);
+          return "failed";
+        },
+      });
+      expect(status).toBe(expected);
+      expect(useReviewStore.getState().sessions[entityId]?.at(0)?.status).toBe(
+        "pending",
+      );
+    }
+    expect(rejected).toEqual(["row", "row", "row", "row"]);
+    store.resetSession(entityId);
   });
 });
