@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillProposals, agentSkillRevisions } from "@/api/db/schema";
 import {
   canManageSkill,
@@ -42,11 +42,14 @@ const getSkillProposal = createSafeRootHandler(
   config,
   async function* ({ params, safeDb, session, user, memberRole }) {
     const proposal = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
+      resultTx(safeDb, async (tx) => {
         const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
         const rows = await tx
           .select({
@@ -86,10 +89,12 @@ const getSkillProposal = createSafeRootHandler(
 
         const row = rows.at(0);
         if (!row) {
-          throw new HandlerError({
-            status: 404,
-            message: "Proposal not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Proposal not found",
+            }),
+          );
         }
 
         const latest = await loadLatestSkillRevision(tx, {
@@ -98,7 +103,7 @@ const getSkillProposal = createSafeRootHandler(
         });
         const baseIsCurrent = latest?.id === row.baseRevisionId;
         const canReview = canManageSkill({
-          skill,
+          skill: skill.value,
           userId: user.id,
           memberRole,
           spends: "update",
@@ -108,7 +113,7 @@ const getSkillProposal = createSafeRootHandler(
           baseIsCurrent &&
           row.status === "proposed" &&
           publicationTiming(row, new Date()) === "future";
-        return { ...row, baseIsCurrent, canReview, canSchedule };
+        return Result.ok({ ...row, baseIsCurrent, canReview, canSchedule });
       }),
     );
 

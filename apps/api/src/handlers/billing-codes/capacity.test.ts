@@ -57,7 +57,7 @@ test("concurrent creates serialize the cap decision with the insert", async () =
         }),
       };
       try {
-        return Result.ok(await operation(tx));
+        return await Result.tryPromise(async () => await operation(tx));
       } finally {
         lockRelease.resolve(undefined);
       }

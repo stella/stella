@@ -472,25 +472,32 @@ const repair = async (connection: OnlineMigrationConnection): Promise<void> => {
       expectedResources,
     );
 
-    const seeded = await seedOAuthResources(transaction, verifiedResources);
-    if (Result.isError(seeded)) {
-      throw seeded.error;
-    }
+    const written = await (async () => {
+      const seeded = await seedOAuthResources(transaction, verifiedResources);
+      if (Result.isError(seeded)) {
+        return Result.err(seeded.error);
+      }
 
-    const linked = await backfillOAuthClients(
-      transaction,
-      CLIENT_PAGE_SIZE,
-      buildEveryClientOAuthResources(origin),
-    );
-    if (Result.isError(linked)) {
-      throw linked.error;
-    }
+      const linked = await backfillOAuthClients(
+        transaction,
+        CLIENT_PAGE_SIZE,
+        buildEveryClientOAuthResources(origin),
+      );
+      if (Result.isError(linked)) {
+        return Result.err(linked.error);
+      }
 
-    await linkOwnNativeClientResources(transaction, origin);
-    return { end: "commit", value: undefined };
+      await linkOwnNativeClientResources(transaction, origin);
+      return Result.ok();
+    })();
+    // A refusal rolls back whatever seeding wrote before it.
+    return { end: written.isOk() ? "commit" : "rollback", value: written };
   });
   if (repaired.isErr()) {
     abortTransaction(repaired.error);
+  }
+  if (repaired.value.isErr()) {
+    abortTransaction(repaired.value.error);
   }
 };
 
