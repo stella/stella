@@ -216,6 +216,89 @@ const orderedListStart = (el: Element): number =>
     max: MAX_ORDERED_LIST_START,
   }).unwrapOr(1);
 
+/** `<ol type>` numbering styles other than decimal. */
+const LETTER_TYPES: Readonly<Record<string, { case: "lower" | "upper" }>> = {
+  a: { case: "lower" },
+  A: { case: "upper" },
+};
+const ROMAN_TYPES: Readonly<Record<string, { case: "lower" | "upper" }>> = {
+  i: { case: "lower" },
+  I: { case: "upper" },
+};
+
+/** 1 → a, 26 → z, 27 → aa, as browsers count `type="a"`. */
+const letterLabel = (n: number): string => {
+  let label = "";
+  for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+    label = String.fromCodePoint(97 + ((rest - 1) % 26)) + label;
+  }
+  return label;
+};
+
+const ROMAN_DIGITS = [
+  [1000, "m"],
+  [900, "cm"],
+  [500, "d"],
+  [400, "cd"],
+  [100, "c"],
+  [90, "xc"],
+  [50, "l"],
+  [40, "xl"],
+  [10, "x"],
+  [9, "ix"],
+  [5, "v"],
+  [4, "iv"],
+  [1, "i"],
+] as const;
+
+/** Roman numerals stop at 3999; browsers count on in decimal past it. */
+const MAX_ROMAN = 3999;
+
+const romanLabel = (n: number): string => {
+  let label = "";
+  let rest = n;
+  for (const [value, digits] of ROMAN_DIGITS) {
+    for (; rest >= value; rest -= value) {
+      label += digits;
+    }
+  }
+  return label;
+};
+
+/**
+ * The item label an `<ol type>` asks for, or null for decimal numbering.
+ * Markdown numbers ordered lists only in decimal, so lettered and Roman
+ * lists keep their labels as text in a bullet list.
+ */
+const orderedListLabel = (el: Element, n: number): string | null => {
+  const type = el.attribs["type"]?.trim() ?? "";
+  const letters = LETTER_TYPES[type];
+  const roman = ROMAN_TYPES[type];
+  let label: string | null = null;
+  if (letters !== undefined && n >= 1) {
+    label = letterLabel(n);
+  } else if (roman !== undefined && n >= 1 && n <= MAX_ROMAN) {
+    label = romanLabel(n);
+  }
+  const style = letters ?? roman;
+  if (label === null || style === undefined) {
+    return null;
+  }
+  return style.case === "upper" ? label.toUpperCase() : label;
+};
+
+const listMarker = (
+  el: Element,
+  n: number,
+): { marker: string; indent: string } => {
+  const label = orderedListLabel(el, n);
+  if (label !== null) {
+    return { marker: `- ${label}. `, indent: "  " };
+  }
+  const marker = `${n}. `;
+  return { marker, indent: " ".repeat(marker.length) };
+};
+
 const renderList = (el: Element, ordered: boolean): string => {
   const items = el.children.filter(
     (c): c is Element => isTag(c) && tagNameOf(c) === "li",
@@ -223,8 +306,9 @@ const renderList = (el: Element, ordered: boolean): string => {
   const start = ordered ? orderedListStart(el) : 1;
   return items
     .map((li, index) => {
-      const marker = ordered ? `${start + index}. ` : "- ";
-      const indent = " ".repeat(marker.length);
+      const { marker, indent } = ordered
+        ? listMarker(el, start + index)
+        : { marker: "- ", indent: "  " };
       const content = renderListItem(li);
       return marker + content.replace(/\n/g, () => `\n${indent}`);
     })

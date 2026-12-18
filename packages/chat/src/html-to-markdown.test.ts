@@ -106,6 +106,26 @@ describe("htmlToMarkdown", () => {
     expect(htmlToMarkdown('<ol start="-2"><li>x</li></ol>')).toBe("1. x\n");
   });
 
+  test("a lettered or Roman ordered list keeps its labels", () => {
+    expect(htmlToMarkdown('<ol type="a"><li>x</li><li>y</li></ol>')).toBe(
+      "- a. x\n- b. y\n",
+    );
+    expect(
+      htmlToMarkdown('<ol type="A" start="26"><li>x</li><li>y</li></ol>'),
+    ).toBe("- Z. x\n- AA. y\n");
+    expect(
+      htmlToMarkdown(
+        '<ol type="i" start="3"><li>x</li><li>y<p>z</p></li></ol>',
+      ),
+    ).toBe("- iii. x\n- iv. y\n  \n  z\n");
+    expect(htmlToMarkdown('<ol type="I" start="1994"><li>x</li></ol>')).toBe(
+      "- MCMXCIV. x\n",
+    );
+    expect(htmlToMarkdown('<ol type="i" start="4000"><li>x</li></ol>')).toBe(
+      "4000. x\n",
+    );
+  });
+
   test("blockquote prefixes each line with '> '", () => {
     expect(htmlToMarkdown("<blockquote><p>quoted</p></blockquote>")).toBe(
       "> quoted\n",
