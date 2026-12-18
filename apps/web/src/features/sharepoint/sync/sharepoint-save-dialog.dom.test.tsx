@@ -85,11 +85,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 const mount = ({
+  fileName = FILE_NAME,
   grant = "readwrite",
   writeAllowed = true,
   refusal = null,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
 }: {
+  fileName?: string;
   grant?: Grant;
   /** Whether the organization lets members save files. */
   writeAllowed?: boolean;
@@ -227,7 +229,7 @@ const mount = ({
             >
               <SharepointSaveDialog
                 entityId={ENTITY_ID}
-                fileName={FILE_NAME}
+                fileName={fileName}
                 onOpenChange={(next) => {
                   openChanges.push(next);
                 }}
@@ -398,6 +400,19 @@ test("going back from the question saves nothing and keeps the chosen name", asy
   ).toHaveProperty("value", "Engagement letter (signed)");
   expect(server.creates).toHaveLength(1);
   expect(server.openChanges).toEqual([]);
+});
+
+test("an extensionless file cannot acquire an extension when renamed", async () => {
+  const server = mount({ fileName: "Notes" });
+  await choosePleadings();
+  const input = await screen.findByRole("textbox", { name: save.fileName });
+  fireEvent.change(input, { target: { value: "Notes.v2" } });
+  const button = screen.getByRole("button", { name: messages.common.save });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(server.creates).toEqual([]);
+  fireEvent.change(input, { target: { value: "Notes v2" } });
+  expect(button.getAttribute("aria-disabled")).not.toBe("true");
 });
 
 test("a name SharePoint would refuse is caught before saving", async () => {

@@ -531,7 +531,7 @@ const ConfirmStep = ({
           {t("common.back")}
         </Button>
         <Button
-          disabled={checked.type === "invalid"}
+          disabled={nameError !== null}
           disabledReason={nameError}
           loading={pending}
           onClick={onSave}
