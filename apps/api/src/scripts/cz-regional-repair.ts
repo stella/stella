@@ -436,6 +436,7 @@ const counts = {
   listed: 0,
   held: 0,
   missing: 0,
+  excluded: 0,
   uningestable: 0,
   duplicate: 0,
   processed: 0,
@@ -552,6 +553,7 @@ try {
         counts.listed += listed.items.length;
         counts.held += diff.held.length;
         counts.missing += diff.missing.length;
+        counts.excluded += diff.excluded.length;
         counts.uningestable += diff.unidentifiable.length;
         counts.duplicate += diff.duplicate.length;
         missingItems.push(...diff.missing);
@@ -601,6 +603,7 @@ try {
     counts.listed += suppliedItems.length;
     counts.held += fileDiff.held.length;
     counts.missing += fileDiff.missing.length;
+    counts.excluded += fileDiff.excluded.length;
     counts.uningestable += fileDiff.unidentifiable.length;
     counts.duplicate += fileDiff.duplicate.length;
     for (const item of fileDiff.missing) {
@@ -642,6 +645,7 @@ if (apply) {
   console.log(`written:           ${counts.written}`);
   console.log(`retryable:         ${counts.retryable}`);
 }
+console.log(`excluded:          ${counts.excluded}`);
 console.log(`uningestable:      ${counts.uningestable}`);
 if (failedItems.length > 0) {
   await Bun.write(failedOutPath, `${JSON.stringify(failedItems, null, 2)}\n`);

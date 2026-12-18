@@ -4,7 +4,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
-import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  LISTING_EXCLUSION_REASON,
+  listingIdentityKey,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -40,6 +43,7 @@ import {
   resolveReconciliationItem,
   resolveReconciliationItems,
   retireReconciliationItem,
+  retireReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -687,6 +691,130 @@ test("a reset puts retired items back into the hunt, due immediately", async () 
       })
     ).map(({ identityKey }) => identityKey),
   ).toEqual([DOCUMENT_KEY]);
+});
+
+test("an excluded listing is kept retired with its reason and payload, and replays", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  expect(
+    await retireReconciliationItem(scopedDb, {
+      revisionOf: (payload) => payload,
+      leaseToken: LEASE_TOKEN,
+      sourceId,
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: PAYLOAD,
+      errorTag: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+      now,
+    }),
+  ).toEqual({ outcome: "recorded" });
+
+  const retired = await readRow(sourceId, DOCUMENT_KEY);
+  expect(retired?.status).toBe(RECONCILIATION_ITEM_STATUS.TERMINAL);
+  expect(retired?.lastError).toBe("non_court_listing");
+  expect(retired?.payload).toEqual(PAYLOAD);
+  expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+    parked: 0,
+    owed: 0,
+    terminal: 1,
+  });
+
+  // A changed rule replays it through the same path as any retired item.
+  expect(
+    await resetTerminalReconciliationItems(scopedDb, {
+      sourceId,
+      now,
+      limit: 10,
+    }),
+  ).toBe(1);
+  expect((await readRow(sourceId, DOCUMENT_KEY))?.status).toBe(
+    RECONCILIATION_ITEM_STATUS.PARKED,
+  );
+});
+
+test("a page's items retire in one call: new, already retired, newer revision, repeated", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  const page = {
+    revisionOf: (payload: unknown) => payload,
+    leaseToken: LEASE_TOKEN,
+    sourceId,
+  };
+  const newerKey =
+    listingIdentityKey({
+      type: "document",
+      sourceDocumentId: "7b4e2a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b",
+    }) ?? "";
+  const excluded = {
+    slice: SLICE,
+    payload: PAYLOAD,
+    errorTag: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+  };
+  await retireReconciliationItem(scopedDb, {
+    ...page,
+    ...excluded,
+    identityKey: DOCKET_KEY,
+    now,
+  });
+  const alreadyRetired = await readRow(sourceId, DOCKET_KEY);
+  await parkReconciliationItem(scopedDb, {
+    ...page,
+    slice: SLICE,
+    identityKey: newerKey,
+    payload: { ...PAYLOAD, jednaciCislo: "11 C 153/2025-40" },
+    errorTag: "publisher-miss",
+    now,
+  });
+  const newer = await readRow(sourceId, newerKey);
+
+  expect(
+    await retireReconciliationItems(scopedDb, {
+      ...page,
+      items: [
+        { ...excluded, identityKey: DOCUMENT_KEY },
+        { ...excluded, identityKey: DOCKET_KEY },
+        { ...excluded, identityKey: newerKey },
+        { ...excluded, identityKey: DOCUMENT_KEY },
+      ],
+      now: new Date(now.getTime() + DAY_IN_MS),
+      listingObservedAt: new Date(now.getTime() + DAY_IN_MS),
+    }),
+  ).toEqual({ outcome: "recorded", superseded: [newerKey] });
+
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+    attempts: 1,
+    lastError: "non_court_listing",
+    payload: PAYLOAD,
+    nextAttemptAt: null,
+  });
+  expect(await readRow(sourceId, DOCKET_KEY)).toEqual(alreadyRetired);
+  expect(await readRow(sourceId, newerKey)).toEqual(newer);
+});
+
+test("a page retired after its lease moved on writes nothing", async () => {
+  const sourceId = await seedSource();
+  await db
+    .update(caseLawSources)
+    .set({ ingestionLeaseToken: createSafeId<"caseLawSourceIngestionLease">() })
+    .where(eq(caseLawSources.id, sourceId));
+  expect(
+    await retireReconciliationItems(scopedDb, {
+      revisionOf: (payload) => payload,
+      leaseToken: LEASE_TOKEN,
+      sourceId,
+      items: [
+        {
+          slice: SLICE,
+          identityKey: DOCUMENT_KEY,
+          payload: PAYLOAD,
+          errorTag: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+        },
+      ],
+      now: new Date("2026-08-11T09:00:00.000Z"),
+    }),
+  ).toEqual({ outcome: "superseded" });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
 });
 
 test("a sliced reset leaves the other slices retired", async () => {

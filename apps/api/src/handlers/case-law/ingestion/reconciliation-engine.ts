@@ -49,6 +49,7 @@ import {
 import type {
   HeldRowRules,
   IngestionResult,
+  ListingExclusionReason,
   ListingIdentity,
   PendingReconciliationPart,
   ReconciliationListingItem,
@@ -2100,6 +2101,43 @@ const settleOutOfScopeListing = async (
   return true;
 };
 
+/**
+ * Retire a listed record the source rule keeps out of the corpus, with its
+ * reason and listing, before any publisher request: the slice counts it as
+ * accounted for, and resetting terminal rows replays it under a later rule.
+ */
+const retireExcludedListing = async ({
+  item,
+  lease,
+  listingObservedAt,
+  now,
+  reason,
+  reconciliation,
+  slice,
+  sourceId,
+  summary,
+  turn,
+}: IngestItemOptions & { reason: ListingExclusionReason }): Promise<void> => {
+  await beforeReconciliationMark(lease, turn);
+  const retired = await retireReconciliationItem(lease.fencedDb, {
+    revisionOf: reconciliation.revisionOf,
+    revisionCompatibility: reconciliation.revisionCompatibility,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    slice,
+    identityKey: item.identityKey,
+    payload: item.payload,
+    errorTag: reason,
+    now,
+    listingObservedAt,
+  });
+  if (retired.outcome === "recorded") {
+    summary.terminal += 1;
+  } else {
+    summary.deferred += 1;
+  }
+};
+
 /** Build and store one listed item, parking publisher and pipeline failures. */
 const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
   const {
@@ -2484,6 +2522,14 @@ const ingestListedWithinRequestDay = async ({
     listed.reconciliation.listingInScope !== undefined &&
     (await settleOutOfScopeListing(listed))
   ) {
+    return "ingested";
+  }
+  if (listed.item.identity.type === "excluded") {
+    await retireExcludedListing({
+      ...listed,
+      reason: listed.item.identity.reason,
+      now: now(),
+    });
     return "ingested";
   }
   const ingestion = ingestWithinRequestDay({

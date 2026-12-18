@@ -257,6 +257,16 @@ const propertyKeyText = (property: ObjectProperty): string => {
   return isStringLiteral(property.key) ? property.key.value : "";
 };
 
+/**
+ * What a `*Failures` field may hold and still carry its failures: a count
+ * object, a literal list of records, or the list a walk collected.
+ */
+const FAILURE_CARRIERS: ReadonlySet<string> = new Set([
+  "ObjectExpression",
+  "ArrayExpression",
+  "Identifier",
+]);
+
 const isTypedRecord = (
   expression: Node,
   { failureCollection = false } = {},
@@ -276,7 +286,7 @@ const isTypedRecord = (
       (["type", "status", "kind", "code", "reason"].includes(name) &&
         (isStringLiteral(value) || memberName(value) !== undefined) &&
         (failureCollection || FAILURE_DISCRIMINANT.test(textOf(value)))) ||
-      (name.endsWith("Failures") && value.type === "ObjectExpression")
+      (name.endsWith("Failures") && FAILURE_CARRIERS.has(value.type))
     );
   });
 };
