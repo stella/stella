@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { createSha256 } from "@stll/sha256/node";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import { findMigrationIdentityViolation } from "./check-migration-order";
 import {
   checkMigrationLocks,
@@ -544,27 +545,21 @@ const ONLINE_ENTRY = "apps/api/src/db/online-migration-entries/feature.ts";
 /** The lock check over the fixture's migrations and allowances. */
 const fixtureLockErrors = (root: string) =>
   checkMigrationLocks({
-    sources: git(root, "ls-files", "--cached", "--others", "apps/api/drizzle")
-      .split("\n")
+    sources: workingTreePaths(root, {
+      pathspecs: ["apps/api/drizzle"],
+      excludeStandard: false,
+    })
       .filter((file) => file.endsWith(".sql"))
       .map((file) => ({ file, source: readRepoFile(root, file) })),
     baseline: [],
-    allowances: git(
-      root,
-      "ls-files",
-      "--cached",
-      "--others",
-      "scripts/migration-lock-allowances",
-    )
-      .split("\n")
-      .filter(Boolean)
-      .flatMap(
-        (file) =>
-          parseMigrationLockAllowances(
-            file,
-            JSON.parse(readRepoFile(root, file)),
-          ).allowances,
-      ),
+    allowances: workingTreePaths(root, {
+      pathspecs: ["scripts/migration-lock-allowances"],
+      excludeStandard: false,
+    }).flatMap(
+      (file) =>
+        parseMigrationLockAllowances(file, JSON.parse(readRepoFile(root, file)))
+          .allowances,
+    ),
   }).errors;
 
 /** A migration named by its lock allowance, a source step, a test and a doc. */

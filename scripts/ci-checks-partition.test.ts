@@ -12,6 +12,7 @@ import { assertProperty } from "@stll/property-testing";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { testProcessBudgets } from "../apps/api/scripts/test-process-supervisor";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
 import {
   CHECK_POOL_JOBS,
@@ -320,9 +321,7 @@ const git = (args: string[]) => {
   }
   return result.stdout.toString().trim();
 };
-const trackedFiles = new Set(
-  git(["ls-files", "-z"]).split("\0").filter(Boolean),
-);
+const trackedFiles = new Set(trackedPaths(repository));
 
 const normalizeGuardPathLines = (run: string, tracked: ReadonlySet<string>) =>
   run.replace(

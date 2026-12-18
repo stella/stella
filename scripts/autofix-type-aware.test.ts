@@ -88,6 +88,7 @@ test.each(cases)(
       for (const file of [
         "tsc-native.ts",
         "child-exit-status.ts",
+        "git-tracked-paths.ts",
         "syntax-tree.ts",
       ]) {
         writeFileSync(
@@ -398,7 +399,11 @@ test.each(projectCases)("autofix $name", ({ name, layout, invalid }) => {
       readFileSync(new URL("typecheck-coverage.ts", import.meta.url)),
     );
     mkdirSync(path.join(root, "packages/scripts/src"), { recursive: true });
-    for (const file of ["tsc-native.ts", "child-exit-status.ts"]) {
+    for (const file of [
+      "tsc-native.ts",
+      "child-exit-status.ts",
+      "git-tracked-paths.ts",
+    ]) {
       writeFileSync(
         path.join(root, "packages/scripts/src", file),
         readFileSync(path.join(repo, "packages/scripts/src", file)),

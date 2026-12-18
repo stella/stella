@@ -1,0 +1,18 @@
+{
+  "id": "git-tracked-paths",
+  "type": "full",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "confine-owner/confine-owner",
+    "apps",
+    "packages",
+    "scripts"
+  ]
+}

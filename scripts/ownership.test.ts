@@ -20,6 +20,10 @@ import {
   MEMBER_RUN_SCHEDULER_TASKS,
 } from "../apps/api/src/lib/member-run-queues.ts";
 import {
+  trackedPaths,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
+import {
   type Node,
   parseSource,
   type Statement,
@@ -207,12 +211,7 @@ test("independent row additions merge cleanly and pass the production check", ()
       );
       ownership("--write");
       expect(git("diff", "--name-only", "base")).toBe("");
-      expect(
-        git("ls-files", "--others", "--exclude-standard")
-          .trim()
-          .split("\n")
-          .toSorted(),
-      ).toEqual([
+      expect(untrackedPaths(root).toSorted()).toEqual([
         `docs/module-ownership/${id}.md`,
         `scripts/ownership/${id}.ts`,
       ]);
@@ -1560,4 +1559,23 @@ describe("unusable-answer verdict ownership", () => {
       ).toEqual([1, 2, 3, 4]);
     }
   }, 60_000);
+});
+
+test("shell inventories use the Git path owner", () => {
+  const owner = OWNERSHIP.find(({ id }) => id === "git-tracked-paths");
+  if (owner?.enforcement.kind !== "literal-pattern") {
+    throw new TypeError("Missing Git path inventory ownership");
+  }
+  const pattern = new RegExp(owner.enforcement.pattern, "u");
+  const scripts = trackedPaths(repoRoot, {
+    pathspecs: ["apps/*.sh", "packages/*.sh", "scripts/*.sh"],
+  });
+  expect(scripts).toContain("scripts/check-ai-skill-sync.sh");
+  expect(
+    scripts.filter((file) =>
+      readFileSync(path.join(repoRoot, file), "utf-8")
+        .split("\n")
+        .some((line) => pattern.test(line)),
+    ),
+  ).toEqual([]);
 });

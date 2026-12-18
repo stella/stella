@@ -1,3 +1,14 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 // Resolve generated, proven indentation-only, and independent bun.lock conflicts.
 //
 // When main moves under a same-repository pull request and the two sides
@@ -22,23 +33,12 @@
 //    verifies source bytes and frozen lock pins, and requires the identical tree. `push` then creates the merge commit and
 //    moves the branch with a compare-and-swap on the resolved head.
 //
-// It imports nothing outside this directory and needs no dependencies.
-
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+// The trusted checkout needs only repository sources and built-ins.
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { isAutofixProtectedPath } from "./autofix-protected-paths";
 import { parseBunLockText } from "./bun-lock-text";
 import {
@@ -1630,20 +1630,9 @@ export const resolveDerived = ({
     const selected = orderGenerators(
       generators.filter(({ id }) => planned.ids.includes(id)),
     );
-    const ignoredBefore = new Set(
-      run([
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "-z",
-        "--",
-        ".",
-      ])
-        .stdout.toString()
-        .split("\0")
-        .filter(Boolean),
-    );
+    const ignoredFiles = () =>
+      untrackedPaths(repo, { ignored: true, pathspecs: ["."] });
+    const ignoredBefore = new Set(ignoredFiles());
     const failed = runGenerators(
       selected,
       (command) =>
@@ -1654,25 +1643,14 @@ export const resolveDerived = ({
           env: { ...process.env, STELLA_LOCAL_AUTOFIX: "true" },
         }).exitCode,
     );
-    const generatedCaches = run([
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "-z",
-      "--",
-      ".",
-    ])
-      .stdout.toString()
-      .split("\0")
-      .filter(
-        (file) =>
-          file !== "" &&
-          !ignoredBefore.has(file) &&
-          selected.some(({ cacheOutputs = [] }) =>
-            cacheOutputs.some((output) => matchesGeneratedGlob(output, file)),
-          ),
-      );
+    const generatedCaches = ignoredFiles().filter(
+      (file) =>
+        file !== "" &&
+        !ignoredBefore.has(file) &&
+        selected.some(({ cacheOutputs = [] }) =>
+          cacheOutputs.some((output) => matchesGeneratedGlob(output, file)),
+        ),
+    );
     for (const file of generatedCaches) {
       rmSync(path.join(repo, file));
     }
@@ -1684,25 +1662,14 @@ export const resolveDerived = ({
         `Generator ${failed.id} failed; merge remains pending for inspection or git merge --abort`,
       );
     }
-    const unexpectedIgnored = run([
-      "ls-files",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "-z",
-      "--",
-      ".",
-    ])
-      .stdout.toString()
-      .split("\0")
-      .filter(
-        (file) =>
-          file !== "" &&
-          !ignoredBefore.has(file) &&
-          !selected.some(({ outputs }) =>
-            outputs.some((output) => matchesGeneratedGlob(output, file)),
-          ),
-      );
+    const unexpectedIgnored = ignoredFiles().filter(
+      (file) =>
+        file !== "" &&
+        !ignoredBefore.has(file) &&
+        !selected.some(({ outputs }) =>
+          outputs.some((output) => matchesGeneratedGlob(output, file)),
+        ),
+    );
     if (unexpectedIgnored.length > 0) {
       fail(
         `Regeneration created ignored files outside the owning generators' outputs: ${unexpectedIgnored.join(", ")}; merge remains pending`,

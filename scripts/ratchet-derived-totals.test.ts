@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   allowanceAdjustmentCommand,
   allowanceRemovalCommand,
@@ -401,7 +402,7 @@ test.concurrent(
         "as-casts dropped 5 -> 4",
       );
       expect(await git(root, "status", "--porcelain")).toBe("");
-      expect(await git(root, "ls-files", BASELINE)).toBe("");
+      expect(trackedPaths(root, { pathspecs: [BASELINE] })).toEqual([]);
     });
   },
   30_000,

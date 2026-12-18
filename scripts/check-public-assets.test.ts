@@ -4,13 +4,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   findDuplicateRasterAssets,
   findUnpinnedChangelogMedia,
   findUnreferencedPublicAssets,
   groupDuplicateRasterAssets,
   isRasterAsset,
-  listRepositoryFiles,
 } from "./check-public-assets";
 import { isManifestMediaFile } from "./product-media";
 
@@ -152,7 +152,7 @@ describe("manifest-pinned media guard", () => {
     );
     git("add", "--force", "--", ...tracked, ...allowed);
 
-    const files = listRepositoryFiles(rootDir);
+    const files = workingTreePaths(rootDir);
     expect(files).toContain(`${landingMedia}/products/editor.png`);
     expect(files.filter(isManifestMediaFile).toSorted()).toEqual(tracked);
   });

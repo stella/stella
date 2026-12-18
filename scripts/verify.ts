@@ -8,6 +8,7 @@ import {
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
+import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   admitLocal,
   BOTH_GATES_REFUSED,
@@ -436,14 +437,7 @@ const localChecks = async (
     const runChecks = async (): Promise<number> => {
       if (options.mode === "fix" || options.mode === "fix-check") {
         // Compare the live tree, so staged, unstaged and new files all participate.
-        const untracked = git([
-          "ls-files",
-          "--others",
-          "--exclude-standard",
-          "-z",
-        ])
-          .split("\0")
-          .filter(Boolean);
+        const untracked = untrackedPaths(repo);
         const changed = [
           ...new Set([
             ...git([

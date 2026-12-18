@@ -26,6 +26,7 @@ import {
   CI_GENERATED_DIRECTORIES,
   TAILWIND_CLASS_CACHE,
 } from "../packages/scripts/src/generated-files";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   checkCache,
   mergeCache,
@@ -721,11 +722,11 @@ test("the cache is a derived output with every Tailwind entry point as input", (
   expect(autofix).toContain(
     'bun "$GITHUB_WORKSPACE/scripts/generate-tailwind-classes.ts" --write',
   );
-  const tracked = Bun.spawnSync(["git", "ls-files", ".tailwind-cache"], {
-    cwd: repositoryRoot,
+  const tracked = trackedPaths(repositoryRoot, {
+    pathspecs: [".tailwind-cache"],
   });
-  expect(tracked.exitCode).toBe(0);
-  expect(tracked.stdout.toString()).toBe("");
+  expect(tracked).toBeArray();
+  expect(tracked).toEqual([]);
 });
 
 test("CI lint jobs reuse the producer's cache instead of filling it beside lint", () => {

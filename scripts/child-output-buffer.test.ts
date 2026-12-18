@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 
 // node:child_process' synchronous calls keep at most `maxBuffer` bytes of a
@@ -73,32 +74,16 @@ const callsWithoutMaxBuffer = (file: string, text: string) => {
 };
 
 test("every synchronous child process call states its output limit", () => {
-  const listed = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "-z",
-      "--",
-      "*.ts",
-      "*.tsx",
-      "*.mts",
-      "*.cts",
-      "*.mjs",
-      "*.js",
-    ],
-    { cwd: root, stdout: "pipe", stderr: "pipe" },
-  );
-  expect(listed.exitCode).toBe(0);
-  const missing = listed.stdout
-    .toString()
-    .split("\0")
-    .filter((file) => file !== "")
-    .flatMap((file) => {
-      const text = readFileSync(path.join(root, file), "utf-8");
-      return text.includes("child_process")
-        ? callsWithoutMaxBuffer(file, text).map((line) => `${file}:${line}`)
-        : [];
-    });
+  const listed = trackedPaths(root, {
+    pathspecs: ["*.ts", "*.tsx", "*.mts", "*.cts", "*.mjs", "*.js"],
+  });
+  expect(listed).toContain("scripts/child-output-buffer.test.ts");
+  const missing = listed.flatMap((file) => {
+    const text = readFileSync(path.join(root, file), "utf-8");
+    return text.includes("child_process")
+      ? callsWithoutMaxBuffer(file, text).map((line) => `${file}:${line}`)
+      : [];
+  });
   expect(missing).toEqual([]);
 });
 

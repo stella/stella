@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   AUTOFIX_PROTECTED_PATHS,
   isAutofixProtectedPath,
@@ -21,14 +22,9 @@ test("every committed baseline and decision ledger is protected", () => {
   expect(isAutofixProtectedPath("scripts/guard-rollouts/new-guard.json")).toBe(
     true,
   );
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(tracked.exitCode).toBe(0);
-  const candidates = tracked.stdout
-    .toString()
-    .split("\0")
+  const tracked = trackedPaths(process.cwd());
+  expect(tracked).toContain("package.json");
+  const candidates = tracked
     .filter(
       (file) =>
         /(?:baseline|backlog|ledger|waiver|bailouts)[^/]*\.(?:json|txt)$|[.-]allowlist\.json$/u.test(
@@ -135,6 +131,7 @@ test.each(workflowCases)(
         "scripts/bun-lock-text.ts",
         "scripts/generated-files.ts",
         "packages/scripts/src/generated-files.ts",
+        "packages/scripts/src/git-tracked-paths.ts",
       ]) {
         const destination = path.join(workflowTooling, file);
         mkdirSync(path.dirname(destination), { recursive: true });

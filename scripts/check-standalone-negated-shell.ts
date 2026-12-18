@@ -4,7 +4,6 @@
  * exit before its writer finishes.
  */
 
-import { execFileSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -14,6 +13,8 @@ import {
   statSync,
 } from "node:fs";
 import path from "node:path";
+
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const SHELL_FILE = /\.(?:sh|bash)$/u;
@@ -1009,13 +1010,7 @@ export const findEarlyExitPipelines = (
 };
 
 const trackedSources = (): Map<string, string> => {
-  const files = execFileSync("git", ["ls-files", "-z"], {
-    maxBuffer: 2 ** 30,
-    cwd: REPO_ROOT,
-    encoding: "utf-8",
-  })
-    .split("\0")
-    .filter(Boolean);
+  const files = trackedPaths(REPO_ROOT);
   const sources = new Map<string, string>();
   for (const file of files) {
     const absoluteFile = path.join(REPO_ROOT, file);

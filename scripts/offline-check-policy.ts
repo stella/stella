@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type Expression,
   type Node,
@@ -228,11 +229,8 @@ export const protectedOfflineCheckCallerViolations = (
 
 export const trackedOfflineCheckCallerSources =
   (): OfflineCheckCallerSource[] => {
-    const tracked = Bun.spawnSync(
-      [
-        "git",
-        "ls-files",
-        "-z",
+    const tracked = trackedPaths(root, {
+      pathspecs: [
         "package.json",
         "apps/*/package.json",
         "packages/*/package.json",
@@ -243,32 +241,22 @@ export const trackedOfflineCheckCallerSources =
         "apps/**/*.test.ts",
         "packages/**/*.test.ts",
       ],
-      { cwd: root },
-    );
-    if (tracked.exitCode !== 0) {
-      throw new OfflineCheckPolicyError({
-        message: "Cannot enumerate offline check callers",
-      });
-    }
-    return tracked.stdout
-      .toString()
-      .split("\0")
-      .filter(Boolean)
-      .map((file) => {
-        let type: OfflineCheckCallerSource["type"] = "test";
-        if (file.endsWith("package.json")) {
-          type = "package";
-        } else if (file === "turbo.json") {
-          type = "turbo";
-        } else if (file.startsWith(".github/workflows/")) {
-          type = "workflow";
-        }
-        return {
-          file,
-          source: readFileSync(path.join(root, file), "utf-8"),
-          type,
-        };
-      });
+    });
+    return tracked.map((file) => {
+      let type: OfflineCheckCallerSource["type"] = "test";
+      if (file.endsWith("package.json")) {
+        type = "package";
+      } else if (file === "turbo.json") {
+        type = "turbo";
+      } else if (file.startsWith(".github/workflows/")) {
+        type = "workflow";
+      }
+      return {
+        file,
+        source: readFileSync(path.join(root, file), "utf-8"),
+        type,
+      };
+    });
   };
 
 const packageCheckEntry = (words: readonly string[]) => {
@@ -1009,23 +997,14 @@ if (import.meta.main) {
       trackedOfflineCheckCallerSources(),
     ),
   );
-  const trackedBunfigs = Bun.spawnSync(
-    ["git", "ls-files", "-z", "*bunfig.toml"],
-    { cwd: root },
-  );
-  if (trackedBunfigs.exitCode !== 0) {
-    throw new OfflineCheckPolicyError({
-      message: "Cannot enumerate tracked bunfig.toml files",
-    });
-  }
+  const trackedBunfigs = trackedPaths(root, { pathspecs: ["*bunfig.toml"] });
   violations.push(
     ...bunfigRuntimePreloadViolations(
       new Map(
-        trackedBunfigs.stdout
-          .toString()
-          .split("\0")
-          .filter(Boolean)
-          .map((file) => [file, readFileSync(path.join(root, file), "utf-8")]),
+        trackedBunfigs.map((file) => [
+          file,
+          readFileSync(path.join(root, file), "utf-8"),
+        ]),
       ),
     ),
   );

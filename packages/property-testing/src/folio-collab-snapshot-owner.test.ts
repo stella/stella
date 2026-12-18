@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { workingTreePaths } from "../../scripts/src/git-tracked-paths";
 import { rejectionOf } from "./rejection";
 
 const ROOT = path.join(import.meta.dir, "../../..");
@@ -23,19 +24,7 @@ const git = (root: string, args: readonly string[]): string => {
 };
 
 const sourceFiles = (root: string): string[] =>
-  [
-    ...new Set(
-      git(root, [
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "-z",
-        "--",
-        "apps",
-      ]).split("\0"),
-    ),
-  ]
+  workingTreePaths(root, { pathspecs: ["apps"] })
     .filter(
       (file) =>
         !path.basename(file).includes(".test.") && /\.tsx?$/u.test(file),

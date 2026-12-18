@@ -59,6 +59,7 @@ import {
   SCHEDULER_TASK_AUTHORITY,
 } from "../apps/api/src/lib/scheduler/task-authority.ts";
 import type { SchedulerTaskAuthorityEntry } from "../apps/api/src/lib/scheduler/task-authority.ts";
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type ArrowFunctionExpression,
   type CallExpression,
@@ -1205,27 +1206,10 @@ const treeInput = () => {
   }
   const workerQueues = new Map<string, readonly string[] | null>();
   const workerOwnershipErrors: string[] = [];
-  const sources = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      "apps",
-      "packages",
-      "scripts",
-    ],
-    { cwd: ROOT },
-  );
-  if (sources.exitCode !== 0) {
-    return panic("Cannot enumerate BullMQ worker source files");
-  }
-  for (const file of sources.stdout
-    .toString()
-    .split("\0")
+  const sources = workingTreePaths(ROOT, {
+    pathspecs: ["apps", "packages", "scripts"],
+  });
+  for (const file of sources
     .filter((filename) => /\.[cm]?[jt]sx?$/u.test(filename))
     .filter(isProductionSource)
     .toSorted()) {

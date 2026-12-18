@@ -41,6 +41,7 @@ import {
 } from "../.oxlint-plugins/retained-promise-sites.ts";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type CallExpression,
   type EcmaScriptModule,
@@ -4961,9 +4962,7 @@ const runReport = (): number => {
   const started = performance.now();
   // The index includes staged additions and keeps local source edits visible,
   // without letting untracked files enter either file or repository metrics.
-  const trackedFiles = new Set(
-    readGit(["ls-files", "-z"]).split("\0").filter(Boolean),
-  );
+  const trackedFiles = new Set(trackedPaths(REPO_ROOT));
   const tree = openSourceTree(REPO_ROOT, { trackedFiles });
   const head = scanTree({ tree, metrics: RATCHET_METRICS });
   const current = head.snapshot;
@@ -5339,9 +5338,7 @@ const scanCheckedHead = (headRef: string | undefined): TreeScan => {
   }
   // The index includes staged additions and keeps local source edits visible,
   // without letting untracked files enter either file or repository metrics.
-  const trackedFiles = new Set(
-    readGit(["ls-files", "-z"]).split("\0").filter(Boolean),
-  );
+  const trackedFiles = new Set(trackedPaths(REPO_ROOT));
   const tree = openSourceTree(REPO_ROOT, { trackedFiles });
   printReportOnlyMetrics(tree);
   return scanTree({ tree, metrics: RATCHET_METRICS });

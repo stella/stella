@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
 
-import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ArrayExpression,
   type ArrayExpressionElement,
@@ -1381,13 +1381,8 @@ export const isDockerMountGuardInput = (
 
 if (import.meta.main) {
   const root = path.resolve(import.meta.dir, "..");
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  const status = childExitStatus(tracked);
-  if (status !== 0) {
-    process.exit(status);
-  }
   const failures: string[] = [];
-  for (const file of tracked.stdout.toString().split("\0")) {
+  for (const file of trackedPaths(root)) {
     if (!isDockerMountGuardCandidate(file)) {
       continue;
     }
