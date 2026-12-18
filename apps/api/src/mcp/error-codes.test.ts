@@ -97,7 +97,7 @@ const handlerIssue = fc.oneof(
 
 test("every handler refusal read as a validation error names an issue with a closed reason", () => {
   assertProperty(
-    "a projected validation refusal names an issue",
+    "every handler refusal read as a validation error names an issue with a closed reason",
     fc.property(
       fc.record(
         {
