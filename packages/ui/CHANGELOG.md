@@ -1,5 +1,13 @@
 # @stll/ui
 
+## 0.122.0
+
+### Minor Changes
+
+- [#11599](https://github.com/stella/stella/pull/11599) [`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an optional `submitting` prop to `DialogFormState` to keep guarded dialogs open until their form submission settles.
+
+- [#11596](https://github.com/stella/stella/pull/11596) [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inline class joining (`cx`/`cn`) and variant composition (`cva`/`VariantProps`), dropping `clsx` and `class-variance-authority`, and export `useDebouncedCallback` and `useDebouncedValue` from `@stll/ui/effects`.
+
 ## 0.121.0
 
 ### Minor Changes

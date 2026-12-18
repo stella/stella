@@ -1,5 +1,13 @@
 # @stll/chat
 
+## 0.6.55
+
+### Patch Changes
+
+- Updated dependencies [[`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372), [`27c7b0b`](https://github.com/stella/stella/commit/27c7b0b615b8f0f5be7ff7550a727e91d607faab), [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d)]:
+  - @stll/ui@0.122.0
+  - @stll/ai-catalog@0.27.0
+
 ## 0.6.54
 
 ### Patch Changes

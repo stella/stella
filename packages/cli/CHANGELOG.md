@@ -1,5 +1,23 @@
 # @stll/cli
 
+## 9.9.0
+
+### Minor Changes
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search_case_law`, `search_legislation` and `search` answer inside the call: a complete page, `action_concurrency_busy` with `retryAfterMs` while capacity is full, or `public_read_timeout` with a hint on how to narrow the search. `continuation_token` and the `status: "running"` answer are gone; a request that still sends `continuation_token` is refused with a hint to remove it.
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A counterparty check's sanctions list can answer `warming` while the list loads; ask again shortly.
+
+### Patch Changes
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A search page merged from several reads reports a stop that depends on the moment (`empty_page`, `exclusion_budget`, `partial_matches_budget`) over `scan_budget` when its parts stopped differently.
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A search page merged from several reads keeps `empty_page` when one of them read empty, even beside hits another read found.
+
+- [#11606](https://github.com/stella/stella/pull/11606) [`482eda4`](https://github.com/stella/stella/commit/482eda45a3c9588bdbd13f8fc4ca6905e1c75f9c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `invoices.payments.create` as supporting keyed retries in the capability catalog.
+
+- [#11576](https://github.com/stella/stella/pull/11576) [`fd4e28d`](https://github.com/stella/stella/commit/fd4e28d07847591723a68ba60247fe2ad959f5b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `batch` waits out a busy server like a rate limit, honouring its `retryAfterMs`, and reports `action_concurrency_busy` if it stays busy.
+
 ## 9.8.0
 
 ### Minor Changes

@@ -824,7 +824,7 @@
     },
     "packages/ai-catalog": {
       "name": "@stll/ai-catalog",
-      "version": "0.26.0",
+      "version": "0.27.0",
       "dependencies": {
         "valibot": "catalog:",
       },
@@ -1097,7 +1097,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.54",
+      "version": "0.6.55",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1147,7 +1147,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "9.8.0",
+      "version": "9.9.0",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -2068,7 +2068,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.121.0",
+      "version": "0.122.0",
       "dependencies": {
         "better-result": "catalog:",
         "input-otp": "^1.5.0",
@@ -2170,7 +2170,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.27.18",
+      "version": "0.27.19",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
