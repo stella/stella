@@ -1,14 +1,19 @@
 /**
- * A PDF's text page by page, as LibPDF extracts it: each page's `text`, the
- * lines of span characters joined by "\n". Anchors into a PDF (a
- * verification claim, a reader's mark) are UTF-16 offsets into exactly this
- * string, and the web viewer reads the same bytes with the same extractor
- * (`extractPDFPageSearchTexts`), so an offset stored here indexes the same
- * unit there.
+ * A PDF's text page by page, as LibPDF extracts it in reading order
+ * (`readPdfPageLines`): each page's `text`, its lines joined by "\n".
+ * Anchors into a PDF (a verification claim, a reader's mark) are UTF-16
+ * offsets into exactly this string, and the web viewer reads the same bytes
+ * with the same extractor (`extractPDFPageSearchTexts`), so an offset stored
+ * here indexes the same unit there.
  */
 
 import { PDF } from "@libpdf/core";
 
+import {
+  pdfPageLinesText,
+  readPdfPageLines,
+} from "@stll/api-contract/pdf-page-lines";
+import type { PdfPageLine } from "@stll/api-contract/pdf-page-lines";
 import { sha256Hex } from "@stll/sha256/bun";
 
 /** Where one extracted line sits on its page, in PDF points. */
@@ -26,28 +31,29 @@ export type PdfPageText = {
   text: string;
   /**
    * One box per line of `text` (its "\n"-separated lines, in order), so a
-   * reader of paragraphs can weigh indents and gaps. Null when the
-   * extractor's lines do not spell `text` exactly, so a box is never paired
-   * with the wrong line.
+   * reader of paragraphs can weigh indents and gaps. Null for a text not
+   * read from a PDF's lines, which has no geometry to pair with them.
    */
   lineBoxes: readonly PdfLineBox[] | null;
 };
 
-const lineBoxesOf = ({
-  text,
-  lines,
-}: {
-  text: string;
-  lines: readonly { text: string; bbox: PdfLineBox }[];
-}): PdfLineBox[] | null =>
-  lines.map((line) => line.text).join("\n") === text
-    ? lines.map(({ bbox }) => ({
-        x: bbox.x,
-        y: bbox.y,
-        width: bbox.width,
-        height: bbox.height,
-      }))
-    : null;
+/** The box around a line's glyphs, its spaces included, as LibPDF boxes a
+ *  line. */
+const lineBoxOf = (line: PdfPageLine): PdfLineBox => {
+  let left = Number.POSITIVE_INFINITY;
+  let bottom = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  let top = Number.NEGATIVE_INFINITY;
+  for (const { bbox } of line) {
+    left = Math.min(left, bbox.x);
+    bottom = Math.min(bottom, bbox.y);
+    right = Math.max(right, bbox.x + bbox.width);
+    top = Math.max(top, bbox.y + bbox.height);
+  }
+  return line.length === 0
+    ? { x: 0, y: 0, width: 0, height: 0 }
+    : { x: left, y: bottom, width: right - left, height: top - bottom };
+};
 
 type ReadPdfPageTextsOptions = {
   bytes: Uint8Array;
@@ -67,11 +73,11 @@ export const readPdfPageTexts = async ({
     if (pageNumbers !== undefined && !pageNumbers.has(pageNumber)) {
       continue;
     }
-    const extracted = page.extractText();
+    const { lines } = readPdfPageLines(page.extractText());
     pages.push({
       pageNumber,
-      text: extracted.text,
-      lineBoxes: lineBoxesOf(extracted),
+      text: pdfPageLinesText(lines),
+      lineBoxes: lines.map(lineBoxOf),
     });
   }
   return pages;

@@ -35,11 +35,13 @@ import type { MatterTimerAction, Timer } from "@/state/timers";
  * where the device can scan.
  */
 export const MatterRow = ({
+  last = false,
   matter,
   source,
   timers,
   underClient = false,
 }: {
+  last?: boolean;
   matter: MatterSummary;
   source: AccessTokenSource;
   /** Every timer as the last load read them; null when they could not be read. */
@@ -130,7 +132,9 @@ export const MatterRow = ({
               size="row"
               variant="ghost"
             >
-              <Separator className="absolute inset-x-0 bottom-0" />
+              {last ? null : (
+                <Separator className="absolute inset-x-0 bottom-0" />
+              )}
               <View className="flex-1 flex-row gap-3">
                 <View className="pt-0.5">
                   <MatterIcon

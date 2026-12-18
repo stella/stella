@@ -7,6 +7,7 @@ import {
   type ChatLimitReminderResponse,
 } from "@stll/api-contract/chat-limit-reminder";
 
+import { resultTx } from "@/api/db/safe-db";
 import { chatLimitReminders } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
@@ -61,8 +62,8 @@ const setChatLimitReminder = createSafeRootHandler(
       getWorkspaceAccess,
       workspaceId,
     });
-    const outcome = yield* Result.await(
-      safeDb(async (tx) => {
+    const stored = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
         const thread = await readOwnThread({
           tx,
           threadId,
@@ -154,7 +155,6 @@ const setChatLimitReminder = createSafeRootHandler(
         return Result.ok(inserted);
       }),
     );
-    const stored = yield* outcome;
     return Result.ok({
       remindAt: stored.remindAt.toISOString(),
       onReset: stored.onReset,

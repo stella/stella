@@ -225,6 +225,7 @@ export const LIMITS = {
   reformatRoleBlockIdMaxLength: 64,
   /** Role decisions one reformat call may carry. */
   reformatRoleDecisionsMax: 500,
+  /** One export or import may carry an entire organization’s library. */
   clausesPerOrganization: 500,
   clausesPageSizeDefault: 50,
   clausesPageSizeMax: 200,
@@ -458,8 +459,7 @@ export const LIMITS = {
   contactsCount: 10_000,
   contactsPageSizeDefault: 50,
   contactsPageSizeMax: 100,
-  /** Max rows in one reviewed contact import batch (mirrors
-   *  clauseImportBatchLimit's role for clause JSON import). */
+  /** Max rows in one reviewed contact import batch. */
   contactsImportRowsMax: 500,
   /** Max characters in one imported contact's notes cell. */
   contactsImportNotesMaxChars: 50_000,
@@ -737,8 +737,6 @@ export const LIMITS = {
   mcpWindowAnonymizationCacheMaxBytes: 64 * 1024 * 1024,
   /** Wall-clock ceiling for writing one generated chat export to object storage. */
   chatExportObjectIoTimeoutMs: 30_000,
-  clauseExportLimit: 500,
-  clauseImportBatchLimit: 200,
   templateFillsRetentionDays: 365,
   caseLawMatterLinksPerWorkspace: 1000,
   legislationMatterLinksPerWorkspace: 1000,

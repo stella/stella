@@ -1,9 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
+import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
 
+import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { organizationQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -71,5 +74,59 @@ export const organizationOptions = (organizationId: string) =>
     {
       resources: [RESOURCE_TYPE.ORGANIZATION],
       scope: { type: "organization", organizationId },
+    },
+  );
+
+const groupPage = async (signal: AbortSignal, cursor?: string) =>
+  unwrapApiResponse(
+    await api["organization-settings"].groups.get({
+      query: cursor ? { cursor } : {},
+      fetch: { signal },
+    }),
+  );
+
+const listOrganizationGroups = async (signal: AbortSignal) => {
+  let page = await groupPage(signal);
+  // A rename during pagination can move a group to a later page.
+  const groups = new Map(page.groups.map((group) => [group.id, group]));
+  const seen = new Set<string>();
+  while (page.nextCursor !== null) {
+    if (seen.has(page.nextCursor)) {
+      return panic("Organization group pagination did not advance");
+    }
+    seen.add(page.nextCursor);
+    page = await groupPage(signal, page.nextCursor);
+    for (const group of page.groups) {
+      groups.set(group.id, group);
+    }
+  }
+  return { groups: [...groups.values()] };
+};
+
+export type OrganizationGroup = Awaited<
+  ReturnType<typeof listOrganizationGroups>
+>["groups"][number];
+
+export const organizationGroupsOptions = ({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}) =>
+  resourceQueryOptions(
+    queryOptions({
+      // Removing an organization member invalidates this prefix too.
+      queryKey: [
+        ...organizationKeys.byOrganization(organizationId),
+        "groups",
+        userId,
+      ] as const,
+      queryFn: async ({ signal }) => await listOrganizationGroups(signal),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
     },
   );

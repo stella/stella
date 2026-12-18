@@ -41,7 +41,7 @@ const reminderPath = ({
 }: Pick<ReminderRequest, "matterId" | "threadId">) =>
   `/v1/chat/threads/${encodeURIComponent(threadId)}/limit-reminder${
     matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`
-  }`;
+  }` as const;
 
 export const readChatLimitReminder = async ({
   fetch,

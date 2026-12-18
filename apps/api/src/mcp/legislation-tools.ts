@@ -96,7 +96,6 @@ import {
 } from "@/api/mcp/bound-text-window";
 import type { McpRequestContext } from "@/api/mcp/context";
 import {
-  continuationTokenInput,
   countryInputSchema,
   countryNormalization,
   cursorInput,
@@ -124,10 +123,7 @@ import {
   isLegislationSearchSuccess,
   isStatuteDocument,
 } from "@/api/mcp/public-law-handlers";
-import {
-  createToolContinuation,
-  runContinuablePublicRead,
-} from "@/api/mcp/public-read-continuation";
+import { runPublicSearch } from "@/api/mcp/public-read-request";
 import { serializeAuthorizedCorpusMcpResourceName } from "@/api/mcp/resource-serialization";
 import { buildStatuteOutline } from "@/api/mcp/statute-outline";
 import {
@@ -287,7 +283,6 @@ const searchLegislationArgsSchema = nullAsAbsent(
       description: "Opaque cursor from a previous search_legislation call",
       maxLength: CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH,
     }),
-    continuation_token: continuationTokenInput,
   }),
 );
 
@@ -386,8 +381,7 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "No facets are returned; `total` is not counted, so page with nextCursor. " +
       "A hit is metadata only: pass its `eli` to read_statute for the " +
       "text, the outline of anchors and the consolidated versions. " +
-      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. " +
-      'Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token.',
+      "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     inputSchema: searchLegislationArgsSchema,
     inputNormalization: {
       country: countryNormalization({
@@ -622,34 +616,6 @@ const invalidCursorError = (toolName: LegislationToolName, cursor: string) =>
 // --- search_legislation ---------------------------------------------------
 
 type SearchLegislationData = v.InferInput<typeof SEARCH_LEGISLATION_PROJECTION>;
-type FinishedSearchLegislationData = Exclude<
-  SearchLegislationData,
-  { status: "running" }
->;
-
-export const createLegislationContinuation = (
-  options: Pick<
-    Parameters<typeof createToolContinuation>[1],
-    "store" | "ownerId" | "limits"
-  > = {},
-) =>
-  createToolContinuation<
-    typeof searchLegislationArgsSchema,
-    FinishedSearchLegislationData,
-    null
-  >(searchLegislationArgsSchema, { ...options, progress: () => null });
-
-export type LegislationContinuation = ReturnType<
-  typeof createLegislationContinuation
->;
-
-let legislationContinuation: LegislationContinuation | undefined;
-
-/** One per process, so concurrent calls on this task can find each other. */
-const getLegislationContinuation = (): LegislationContinuation => {
-  legislationContinuation ??= createLegislationContinuation();
-  return legislationContinuation;
-};
 
 const handleSearchLegislationTool: TypedMcpToolHandler<
   SearchLegislationData
@@ -658,26 +624,17 @@ const handleSearchLegislationTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { continuation_token: continuationToken, ...searchArgs } =
-    parsed.output;
-  return await runContinuablePublicRead({
+  return await runPublicSearch({
     toolName: SEARCH_LEGISLATION_TOOL,
-    continuation:
-      context.testDependencies?.legislationSearchContinuation ??
-      getLegislationContinuation(),
-    args: searchArgs,
-    continuationToken,
     context,
-    execute: async (workArgs) => await searchLegislationWork(workArgs, context),
-    finish: async (response) => await Promise.resolve(response),
+    execute: async () => await searchLegislationWork(parsed.output, context),
   });
 };
 
-/** The search itself; it may outlive the call that started it. */
 const searchLegislationWork = async (
   searchArgs: v.InferOutput<typeof searchLegislationArgsSchema>,
   context: AuthorizedMcpRequestContext,
-): Promise<InternalToolResult<FinishedSearchLegislationData>> => {
+): Promise<InternalToolResult<SearchLegislationData>> => {
   const {
     country,
     as_of: asOf,
@@ -1455,7 +1412,7 @@ const parseProvisionEntries = (
             ],
             message: "Pass consolidation_id or as_of, not both",
             status: PROVISION_STATUS.invalid,
-            basis: requestBasis(index),
+            basis: requestBasis(`items[${String(index)}]`),
           },
         };
       }
@@ -1479,7 +1436,7 @@ const parseProvisionEntries = (
           ],
           message,
           status: PROVISION_STATUS.invalid,
-          basis: requestBasis(index),
+          basis: requestBasis(`items[${String(index)}]`),
         },
       };
     }
@@ -1492,7 +1449,7 @@ const parseProvisionEntries = (
         message:
           issues.at(0)?.message ?? "This entry does not match items[]'s shape",
         status: PROVISION_STATUS.invalid,
-        basis: requestBasis(index),
+        basis: requestBasis(`items[${String(index)}]`),
       },
     };
   });
@@ -1651,7 +1608,7 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
               ],
               message,
               status: PROVISION_STATUS.invalid,
-              basis: requestBasis(index),
+              basis: requestBasis(`items[${String(index)}]`),
             } satisfies ProvisionItemResult;
           }
           default:

@@ -246,6 +246,16 @@ test.describe("PDF save and sign on the document route", () => {
 
     await openOrganizer(page);
     await rotateFirstPage(page);
+    const revealedFields = new Set<string | null>();
+    page.on("framenavigated", (frame) => {
+      if (frame !== page.mainFrame()) {
+        return;
+      }
+      const search = new URL(frame.url()).searchParams;
+      if (!search.has("pdfMode")) {
+        revealedFields.add(search.get("field"));
+      }
+    });
     await organizerSignControl(page).click();
 
     await expect(page.getByRole("list", { name: "PDF pages" })).toBeHidden();
@@ -258,6 +268,7 @@ test.describe("PDF save and sign on the document route", () => {
     await placeAndConfirm(page);
     await expect.poll(() => handoffs.requests.length).toBe(1);
     const savedFieldId = await expectSavedRotation();
+    expect(revealedFields).toEqual(new Set([savedFieldId]));
     expect(handoffs.requests.at(0)?.fieldId).toBe(savedFieldId);
   });
 

@@ -1,6 +1,6 @@
 // parser-output-unchanged: the held-decision identifier bound reads the stored cap; parsed output is unchanged.
 import { panic, Result } from "better-result";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { docketFamilyKeysToRead } from "@stll/api-contract/decision-docket-reference";
@@ -68,6 +68,7 @@ import {
   lockCaseLawDecisionRows,
   shareCaseLawSourcePolicy,
 } from "@/api/lib/db/aggregate-lock";
+import type { TransactionRunner } from "@/api/lib/db/fenced-transaction";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
@@ -277,24 +278,27 @@ const orderMarkFor = (
     : { ...mark, metadataKey: declaration.metadataKey };
 };
 
+type HostMatchOptions = Pick<
+  AttachToHeldDecisionOptions,
+  "declaration" | "observation" | "sourceId"
+>;
+
 /**
  * The held decisions the record names: by its stated ECLI where any host
  * decision carries it as an identifier, otherwise by court, docket and
  * decision date. A redacted host still matches: the takedown covers the
- * record too, which is the caller's to settle. A writer acts on this read's
- * misses too, so it runs only with the graph held exclusive: no host or
- * publisher post can insert a row it would match beside it.
+ * record too, which is the caller's to settle. Without the graph held, a
+ * concurrent writer may insert a row this read misses, so only
+ * `matchHostDecisionsTx` (graph exclusive) and `readHostMatch` (read-only)
+ * reach it.
  */
-export const matchHostDecisionsTx = async (
-  tx: ExclusiveGraphTransaction,
+const hostMatchTx = async (
+  tx: Transaction,
   {
     declaration,
     observation: { observed, persistedDecisionDate },
     sourceId,
-  }: Pick<
-    AttachToHeldDecisionOptions,
-    "declaration" | "observation" | "sourceId"
-  >,
+  }: HostMatchOptions,
 ): Promise<HostMatch> => {
   const ecliIdentity = heldDecisionEcliIdentity(
     observed.country,
@@ -424,6 +428,44 @@ export const matchHostDecisionsTx = async (
       otherDates.type === "complete" ? otherDates.rows.map(({ id }) => id) : [],
   };
 };
+
+/**
+ * The held decisions the record names, for a writer: it acts on this read's
+ * misses too, so it runs only with the graph held exclusive, and no host or
+ * publisher post can insert a row it would match beside it.
+ */
+export const matchHostDecisionsTx = async (
+  tx: ExclusiveGraphTransaction,
+  options: HostMatchOptions,
+): Promise<HostMatch> => await hostMatchTx(tx, options);
+
+/**
+ * Runs `read` in a transaction it makes `READ ONLY` first, so nothing can be
+ * written from an answer read without the attach write's locks: a write in
+ * it, or in a caller's transaction a runner hands over, fails with SQLSTATE
+ * 25006.
+ */
+const readOnlyTransaction = async <T>(
+  transact: TransactionRunner<Transaction>,
+  read: (tx: Transaction) => Promise<T>,
+): Promise<T> =>
+  await transact(async (tx) => {
+    await tx.execute(sql`SET TRANSACTION READ ONLY`);
+    return await read(tx);
+  });
+
+/**
+ * The held decisions the record names, for a caller that writes nothing
+ * from them (a preview or a report), in a read-only transaction of its own.
+ */
+export const readHostMatch = async (
+  transact: TransactionRunner<Transaction>,
+  options: HostMatchOptions,
+): Promise<HostMatch> =>
+  await readOnlyTransaction(
+    transact,
+    async (tx) => await hostMatchTx(tx, options),
+  );
 
 /** The host a stored attachment names, through any alias it was retired into. */
 const readHostTx = async (
@@ -665,6 +707,92 @@ const identifierKey = ({
   type,
   normalizedValue,
 }: HeldDecisionDeclaredIdentifier) => `${type}\u0000${normalizedValue}`;
+
+/** The identifiers an attachment would declare on its host, or why it cannot. */
+type HostIdentifierChange =
+  | {
+      type: "admitted";
+      /** What the attachment stores as declared: none for a source that may not redistribute. */
+      admitted: HeldDecisionDeclaredIdentifier[];
+      /** The admitted identifiers the host does not hold yet. */
+      added: HeldDecisionDeclaredIdentifier[];
+    }
+  | { type: "too-many-identifiers" };
+
+/**
+ * The attach write's identifier rule, one owner for the write and its
+ * preview: a source that may not redistribute declares nothing, and the host
+ * gains the declared identifiers it does not hold yet, refused past the
+ * stored cap. The write reads the source policy under its share lock.
+ */
+const hostIdentifierChangeTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    hostId,
+    declared,
+    read,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    hostId: SafeId<"caseLawDecision">;
+    declared: HeldDecisionDeclaredIdentifier[];
+    read: "plan" | "write";
+  },
+): Promise<HostIdentifierChange> => {
+  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, read))
+    ? declared
+    : [];
+  const hostIdentifiers = await tx
+    .select({
+      type: caseLawDecisionIdentifiers.type,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, hostId));
+  const held = new Set(
+    hostIdentifiers.map((identifier) =>
+      identifierKey({ ...identifier, value: "" }),
+    ),
+  );
+  const added = admitted.filter(
+    (identifier) => !held.has(identifierKey(identifier)),
+  );
+  return hostIdentifiers.length + added.length >
+    DECISION_IDENTIFIER_STORED_MAX_COUNT
+    ? { type: "too-many-identifiers" }
+    : { type: "admitted", admitted, added };
+};
+
+/**
+ * What attaching the record to `hostId` would declare there, by the write's
+ * own rule, in a read-only transaction of its own. Nothing is locked, so a
+ * concurrent write may change the answer; the write decides again under its
+ * locks.
+ */
+export const previewHostIdentifierChange = async (
+  transact: TransactionRunner<Transaction>,
+  {
+    declaration,
+    observed,
+    sourceId,
+    hostId,
+  }: {
+    declaration: HeldDecisionAttachment<string>;
+    observed: ObservedDecision["observed"];
+    sourceId: SafeId<"caseLawSource">;
+    hostId: SafeId<"caseLawDecision">;
+  },
+): Promise<HostIdentifierChange> =>
+  await readOnlyTransaction(
+    transact,
+    async (tx) =>
+      await hostIdentifierChangeTx(tx, {
+        sourceId,
+        hostId,
+        declared: declaredIdentifiersOf(declaration, observed),
+        read: "plan",
+      }),
+  );
 
 type PlanAttachmentOptions = AttachToHeldDecisionOptions & {
   sourceDocumentId: string;
@@ -998,13 +1126,6 @@ type AttachmentWrite =
   | { type: "contention" }
   | { type: "too-many-identifiers" };
 
-/**
- * Write the attachment and its declared identifiers, with the host's
- * projection, under the record's identity locks and a lock on the host
- * row: an erasure that takes the host after this commits sees the attachment
- * and parks it, and one that took it before leaves this write nothing to
- * attach to.
- */
 const heldEcliDiscrepancy = (
   basis: HeldDecisionAttachingBasis,
   observation: ObservedDecision,
@@ -1037,6 +1158,13 @@ const attachmentMatchesPlan = ({
   current?.documentBodySha256 === planned?.documentBodySha256 &&
   (current?.hostWithdrawnAt ?? null) === null;
 
+/**
+ * Write the attachment and its declared identifiers, with the host's
+ * projection, under the record's identity locks and a lock on the host
+ * row: an erasure that takes the host after this commits sees the attachment
+ * and parks it, and one that took it before leaves this write nothing to
+ * attach to.
+ */
 const writeAttachmentTx = async (
   tx: ExclusiveGraphTransaction,
   {
@@ -1098,35 +1226,21 @@ const writeAttachmentTx = async (
   }
   // Read again under the write, which decides what is stored: callers pass
   // every identifier the record declares.
-  const admitted = (await sourceDeclaresIdentifiersTx(tx, sourceId, "write"))
-    ? declared
-    : [];
+  const change = await hostIdentifierChangeTx(tx, {
+    sourceId,
+    hostId: host.id,
+    declared,
+    read: "write",
+  });
+  if (change.type === "too-many-identifiers") {
+    return change;
+  }
+  const { admitted, added } = change;
   const previous = current === undefined ? [] : current.declaredIdentifiers;
   const incoming = new Set(admitted.map(identifierKey));
   const withdrawn = previous.filter(
     (identifier) => !incoming.has(identifierKey(identifier)),
   );
-  const hostIdentifiers = await tx
-    .select({
-      type: caseLawDecisionIdentifiers.type,
-      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(eq(caseLawDecisionIdentifiers.decisionId, host.id));
-  const held = new Set(
-    hostIdentifiers.map((identifier) =>
-      identifierKey({ ...identifier, value: "" }),
-    ),
-  );
-  const added = admitted.filter(
-    (identifier) => !held.has(identifierKey(identifier)),
-  );
-  if (
-    hostIdentifiers.length + added.length >
-    DECISION_IDENTIFIER_STORED_MAX_COUNT
-  ) {
-    return { type: "too-many-identifiers" };
-  }
 
   const values = {
     matchBasis: basis,
@@ -1715,15 +1829,21 @@ export const attachToHeldDecision = async (
   );
 };
 
-export type HeldAttachmentRemoval =
-  { type: "absent" } | { type: "removed"; sourceRawS3Key: string | null };
+export type HeldAttachmentRemoval = { type: "absent" } | { type: "removed" };
 
 /**
  * Remove a record its publisher no longer serves from the decision it
  * enriches: the attachment row goes, its declared identifiers leave the host
  * unless another claim still holds them. The caller erases its listed
- * payloads and deletes the returned raw object once this has committed. A later
- * observation, should the publisher serve the record again, attaches it anew.
+ * payloads once this has committed. A later observation, should the
+ * publisher serve the record again, attaches it anew.
+ *
+ * No stored object is deleted. The record's raw payload and document body
+ * are content-addressed under the host's prefix, where the host row, a
+ * self-part or another post with the same bytes may name the same key, so
+ * they stay there unserved and go with the host's erasure, which deletes the
+ * whole prefix. A record observed again with the same bytes reuses its keys.
+ * Payloads superseded by a rewrite are not reclaimed while the host lives.
  */
 export const removeHeldAttachmentAtPublisher = async ({
   scopedDb,
@@ -1789,5 +1909,5 @@ export const removeHeldAttachmentAtPublisher = async ({
       }
     }
     await clearIngestionFailureEvidenceTx(tx, { sourceId, sourceDocumentId });
-    return { type: "removed", sourceRawS3Key: stored.sourceRawS3Key };
+    return { type: "removed" };
   });

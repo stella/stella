@@ -1,6 +1,8 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
+import { readChatHistory } from "../helpers/chat-history";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import {
@@ -171,10 +173,37 @@ test("an undo refused while the computer is offline sends nothing and keeps the 
   // The browser logs the refused undo.
   browserErrors.expectCaptured(/status of 409 \(Conflict\)/u);
   const file = await writeNotes(page);
+  const before = await readFile(file);
+  expect(before.byteLength).toBeGreaterThan(0);
+  const deliveries = agentLog("codex");
+  await expect(page).toHaveURL(THREAD_URL);
+  const thread = new URL(page.url()).pathname;
+  const history = async () => {
+    const { messages } = await readChatHistory(request, thread);
+    return messages.map(({ id, role, parts }) => ({ id, role, parts }));
+  };
+  const original = await history();
+  expect(original.map(({ role }) => role)).toEqual(["user", "assistant"]);
+  const replacement = "What is in the folder now?";
+  const sends: string[] = [];
+  page.on("request", (sent) => {
+    if (
+      sent.method() === "POST" &&
+      new URL(sent.url()).pathname === "/v1/chat"
+    ) {
+      sends.push(sent.url());
+    }
+  });
+  const checkOriginal = async () => {
+    expect(new URL(page.url()).pathname).toBe(thread);
+    expect(await history()).toEqual(original);
+    expect(await readFile(file)).toEqual(before);
+    expect(sends).toEqual([]);
+  };
   await page.reload({ waitUntil: "commit" });
   await expectTurnsFinished(page, 1);
   const form = await editNotesMessage(page);
-  await sendEdit(form, "What is in the folder now?");
+  await sendEdit(form, replacement);
   const revertAndSend = form.getByRole("button", { name: SEND_AND_REVERT });
   await expect(revertAndSend).toBeEnabled({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -190,12 +219,36 @@ test("an undo refused while the computer is offline sends nothing and keeps the 
   // The draft stays, the confirmation stays open, and the turn is not replaced.
   await expect(
     form.getByRole("textbox", { name: "Edited message" }),
-  ).toHaveText("What is in the folder now?");
+  ).toHaveText(replacement);
   await expect(
     form.getByRole("button", { name: SEND_KEEP_FILES }),
   ).toBeEnabled();
   await expect(transcript(page)).toContainText(WROTE_ANSWER);
-  expect(existsSync(file)).toBe(true);
+  await checkOriginal();
+  expect(messagesReceived(deliveries)).toEqual([]);
+  await setComputerOnline(request, true);
+  // Keep the refused edit open until a separate chat has completed on this runner.
+  const control = await page.context().newPage();
+  const prompt = "Check that the computer is back online.";
+  try {
+    await openNewChat(control);
+    await chooseRunOn(control, {
+      place: "computer",
+      agent: "codex",
+      model: "text",
+    });
+    await send(control, prompt);
+    await expectTurnsFinished(control, 1);
+    expect(
+      messagesReceived(deliveries).some((entry) => entry.includes(prompt)),
+    ).toBe(true);
+    expect(
+      messagesReceived(deliveries).some((entry) => entry.includes(replacement)),
+    ).toBe(false);
+    await checkOriginal();
+  } finally {
+    await control.close();
+  }
 });
 
 test("the first send of a new chat while no computer is connected says why and keeps the message", async ({

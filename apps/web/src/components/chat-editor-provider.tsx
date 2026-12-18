@@ -313,7 +313,9 @@ export type ChatEditorController = {
   focus: () => void;
   handleDragOver: (event: React.DragEvent) => void;
   handleDrop: (event: React.DragEvent) => void;
-  handlePaste: (event: React.ClipboardEvent) => void;
+  handlePaste: (
+    event: Pick<ClipboardEvent, "clipboardData" | "preventDefault">,
+  ) => void;
   isEmpty: boolean;
   openFilePicker: () => void;
   /**
@@ -1686,7 +1688,10 @@ export const useChatEditor = ({
   );
 
   const handlePaste = useCallback(
-    (event: React.ClipboardEvent) => {
+    (event: Pick<ClipboardEvent, "clipboardData" | "preventDefault">) => {
+      if (event.clipboardData === null) {
+        return;
+      }
       const files: File[] = [];
 
       for (const item of event.clipboardData.items) {

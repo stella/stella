@@ -462,6 +462,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
       signal.throwIfAborted();
     };
 
+    // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one ingestion unit's own renewal, shared by its heartbeat and marks
     let pending: Promise<void> | undefined;
     const renew = async (): Promise<void> => {
       // The heartbeat and immediate marks share an in-flight renewal. Once

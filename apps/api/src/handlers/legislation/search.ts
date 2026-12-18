@@ -138,7 +138,8 @@ import type {
 } from "@/api/lib/legal-search/legislation-work-names";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { publicLawCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
-import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { runPublicRead } from "@/api/lib/legal-search/public-read-timeout";
+import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
   stableBlendUpperBound,
@@ -174,6 +175,7 @@ import {
   TS_HEADLINE_CONFIG,
 } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 
 type LegislationHit = Parameters<typeof projectLegislationSearchHit>[0];
 
@@ -187,7 +189,7 @@ type CorpusLegislationReadDependencies = {
 
 type SearchLegislationDependencies = {
   provider?: typeof envBase.LEGAL_SEARCH_PROVIDER;
-  loadSearchConfigs: () => Promise<readonly FtsSearchConfig[]>;
+  loadSearchConfigs?: () => Promise<readonly FtsSearchConfig[]>;
   countryAdmission?: {
     unavailable: typeof publicLawCountryUnavailable;
     isAdmitted: typeof isPublicLegislationCountry;
@@ -197,6 +199,8 @@ type SearchLegislationDependencies = {
   servingGeneration?: Awaited<
     ReturnType<typeof readLegislationServingGeneration>
   >;
+  /** The call's cancellation, which its engine reads stop on. */
+  signal?: AbortSignal;
   now?: () => number;
   emitStage?: typeof emitRequestStage;
   stageTool?: string;
@@ -213,10 +217,6 @@ type ObserveLegislationStage = <T>(
     resultCount?: number;
   },
 ) => Promise<T>;
-
-const defaultSearchLegislationDependencies: SearchLegislationDependencies = {
-  loadSearchConfigs: loadPublicFtsSearchConfigs,
-};
 
 const toNullableString = (x: unknown): string | null => {
   if (x === null || x === undefined) {
@@ -1217,7 +1217,9 @@ const pgSearch = async (
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
   );
-  const configs = await dependencies.loadSearchConfigs();
+  const configs = await (
+    dependencies.loadSearchConfigs ?? loadPublicFtsSearchConfigs
+  )();
   const requestFilters = legislationRequestFilters(body);
   const read = await legislationDb(async (tx) => {
     const named = await readNamedLegislationWorks(tx, {
@@ -1421,6 +1423,7 @@ type CorpusLegislationSearchOptions = {
     outcome: RequestStageOutcome,
   ) => void;
   reads: CorpusLegislationReadDependencies;
+  signal: AbortSignal | undefined;
 };
 
 type CorpusLegislationSearchResult = {
@@ -1561,6 +1564,7 @@ const corpusIndexSearch = async ({
   now,
   recordIndexScan,
   reads,
+  signal,
 }: CorpusLegislationSearchOptions): Promise<CorpusLegislationSearchResult> => {
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
@@ -1597,6 +1601,7 @@ const corpusIndexSearch = async ({
     const pending = reads.readPage({
       hitDispositions,
       observer,
+      signal,
       cluster,
       indexId,
       query,
@@ -1910,16 +1915,16 @@ const createSearchStageAccumulator = (
 type LegislationSearchAnswer = Awaited<ReturnType<typeof runSearchLegislation>>;
 
 /** Answers kept per process; a burst's length, as for case-law search. */
-const LEGISLATION_SEARCH_COALESCER_TTL_MS = 30 * 1000;
-const LEGISLATION_SEARCH_COALESCER_MAX_ENTRIES = 256;
-const LEGISLATION_SEARCH_COALESCER_MAX_BYTES = 16 * 1024 * 1024;
+const LEGISLATION_SEARCH_ANSWERS_TTL_MS = 30 * 1000;
+const LEGISLATION_SEARCH_ANSWERS_MAX_ENTRIES = 256;
+const LEGISLATION_SEARCH_ANSWERS_MAX_BYTES = 16 * 1024 * 1024;
 
-const legislationSearchCoalescer =
-  createPublicSearchCoalescer<LegislationSearchAnswer>({
+const legislationSearchAnswers =
+  createPublicSearchAnswers<LegislationSearchAnswer>({
     limits: {
-      maxEntries: LEGISLATION_SEARCH_COALESCER_MAX_ENTRIES,
-      maxBytes: LEGISLATION_SEARCH_COALESCER_MAX_BYTES,
-      ttlMs: LEGISLATION_SEARCH_COALESCER_TTL_MS,
+      maxEntries: LEGISLATION_SEARCH_ANSWERS_MAX_ENTRIES,
+      maxBytes: LEGISLATION_SEARCH_ANSWERS_MAX_BYTES,
+      ttlMs: LEGISLATION_SEARCH_ANSWERS_TTL_MS,
     },
     now: () => Temporal.Now.instant().epochMilliseconds,
   });
@@ -2012,7 +2017,7 @@ export const searchLegislationHandler = async <
   body: SearchLegislationRequest & { projection?: Projection },
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
-  dependencies = defaultSearchLegislationDependencies,
+  dependencies: SearchLegislationDependencies = {},
 ): Promise<LegislationSearchHandlerAnswer<Projection>> => {
   const answer = await answerLegislationSearch(
     body,
@@ -2072,8 +2077,9 @@ const answerLegislationSearch = async (
   if (Result.isError(servingRead) || servingRead.value === null) {
     return await run();
   }
-  return await legislationSearchCoalescer.search({
+  return await legislationSearchAnswers.search({
     key: legislationSearchCoalescingKey(body, servingRead.value),
+    signal: dependencies.signal,
     cacheable: (answer) =>
       "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
     run,
@@ -2250,6 +2256,7 @@ const runSearchLegislation = async (
             now,
             recordIndexScan,
             reads: corpusLegislationReadsOf(dependencies),
+            signal: dependencies.signal,
           },
           dependencies,
         )
@@ -2297,21 +2304,27 @@ const config = {
   response: searchLegislationResponseSchema,
 } satisfies HandlerConfig;
 
-const searchLegislation = createSafeRootHandler(
-  config,
-  async function* ({ body }) {
+/** The member statute search; `search` is injectable for tests. */
+export const createCorpusStatuteSearch = (search = searchLegislationHandler) =>
+  createSafeRootHandler(config, async function* ({ body, request }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await searchLegislationHandler(
-            body,
-            legislationPublicReadDb,
-            "unobserved",
+          // The public statute search's work, under its budget.
+          await runPublicRead(
+            {
+              label: "POST /legislation/corpus/search",
+              corpusClass:
+                PUBLIC_CORPUS_ROUTE_POLICY["POST /law/statutes/search"],
+            },
+            async () =>
+              await search(body, legislationPublicReadDb, "unobserved", {
+                signal: request.signal,
+              }),
           ),
       ),
     );
     return Result.ok(response);
-  },
-);
+  });
 
-export default searchLegislation;
+export default createCorpusStatuteSearch();

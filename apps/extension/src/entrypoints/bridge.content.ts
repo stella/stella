@@ -11,6 +11,7 @@ import {
 
 import {
   STELLA_CONTENT_SCRIPT_MATCHES,
+  STELLA_ORIGIN_QUERY,
   trustedStellaOriginFromUrl,
 } from "../lib/trusted-origin";
 
@@ -64,7 +65,11 @@ export default defineContentScript({
       chrome.runtime.sendMessage(request).catch(() => undefined);
     });
 
-    chrome.runtime.onMessage.addListener((rawResponse) => {
+    chrome.runtime.onMessage.addListener((rawResponse, _sender, reply) => {
+      if (rawResponse === STELLA_ORIGIN_QUERY) {
+        reply(window.location.origin);
+        return;
+      }
       const response = parseBrowserExtensionResponse(rawResponse);
       if (!response) {
         return;

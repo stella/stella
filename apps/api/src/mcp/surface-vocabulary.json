@@ -37,10 +37,10 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 60088,
+      "modelVisibleTokens": 59959,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 157004
+      "totalConnectCharacters": 156453
     },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
@@ -792,10 +792,15 @@
       "search.results.list.body.updatedFrom": "a bound on when a result last changed, an ISO date-time",
       "search.results.list.body.updatedTo": "a bound on when a result last changed, an ISO date-time",
       "signals.snoozes.create.body.until": "the moment a snooze ends, an ISO date-time",
+      "skills.proposals.base.update.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
+      "skills.proposals.review.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.proposals.update.body.expectedUpdatedAt": "the proposal update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
+      "skills.resources.changes.create.body.changes.expectedUpdatedAt": "the ISO date-time of the skill version used to preview this file, checked for each operation",
+      "skills.resources.changes.create.body.expectedUpdatedAt": "the ISO date-time of the skill version reviewed before applying the package",
       "skills.resources.create.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.resources.delete.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.resources.rename.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
+      "skills.resources.rewrite.body.preview.expectedUpdatedAt": "the ISO date-time of the skill version open when the member requests a preview",
       "skills.resources.update.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.resources.upload.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
       "skills.update.body.expectedUpdatedAt": "the skill update timestamp from the last read, an ISO date-time compared exactly to refuse a stale write",
@@ -1000,6 +1005,7 @@
       "remove_matter_member.reassign_to": "the member who takes over the removed member's work, which is not the end of a range",
       "search_guidance.jurisdiction": "the legal system a body issues guidance for, which may be supranational (EU) and so is not a country",
       "signals.snoozes.create.body.until": "the moment a snooze ends, which is a deadline and not the end of a date range",
+      "skills.resources.changes.create.body.changes.to": "the destination path of a reviewed skill file, or null for a deletion",
       "style-sets.from-editor.create.body.settings.page": "the page layout of a style set, which is not a page of results",
       "style-sets.from-editor.update.body.settings.page": "the page layout of a style set, which is not a page of results"
     },

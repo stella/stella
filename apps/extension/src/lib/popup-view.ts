@@ -3,6 +3,9 @@ import { panic } from "better-result";
 import type enMessages from "../../public/_locales/en/messages.json";
 import type { BrowserController } from "./controller";
 import { DESKTOP_LINK_STATE, type DesktopLinkState } from "./desktop-link";
+import { parseControllableUrl } from "./origin-policy";
+import type { PopupTab } from "./popup-actions";
+import { trustedStellaOriginFromUrl } from "./trusted-origin";
 
 export type PopupMessageKey = keyof typeof enMessages;
 export type PopupActiveTab =
@@ -10,6 +13,20 @@ export type PopupActiveTab =
   | { kind: "controllable" }
   | { kind: "unsupported" };
 export type PopupController = Pick<BrowserController, "origin">;
+
+export const activeTabKind = (tab: PopupTab | null): PopupActiveTab => {
+  const url = tab?.url ?? "";
+  const stellaOrigin = trustedStellaOriginFromUrl(url);
+  if (stellaOrigin !== null) {
+    return tab?.id !== undefined
+      ? { kind: "stella", origin: stellaOrigin, tabId: tab.id }
+      : { kind: "unsupported" };
+  }
+  if (parseControllableUrl(url) !== null) {
+    return { kind: "controllable" };
+  }
+  return { kind: "unsupported" };
+};
 
 /**
  * Connecting the stella website, all in one click: website access first

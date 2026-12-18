@@ -30,8 +30,9 @@ let unavailableReason: NonNullable<
 let providerConfiguration: OrganizationAIAvailability["providerConfiguration"] =
   "allowed";
 let aiConfigRequests = 0;
+let saveFailure: { code: string; status: number } | null = null;
 globalThis.fetch = Object.assign(
-  async (input: RequestInfo | URL) => {
+  async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.pathname.startsWith("/api/auth/")) {
       return Response.json(null);
@@ -91,6 +92,16 @@ globalThis.fetch = Object.assign(
     }
     if (url.pathname.endsWith("/organization-settings/ai-config")) {
       aiConfigRequests += 1;
+      if (
+        saveFailure &&
+        (init?.method ?? (input instanceof Request ? input.method : "GET")) ===
+          "POST"
+      ) {
+        return Response.json(
+          { code: saveFailure.code, message: "Internal diagnostic" },
+          { status: saveFailure.status },
+        );
+      }
       return configStatus === 200
         ? Response.json({
             configured: false,
@@ -146,6 +157,7 @@ afterEach(() => {
   instanceProvisioned = false;
   unavailableReason = "provider_not_configured";
   aiConfigRequests = 0;
+  saveFailure = null;
 });
 
 afterAll(async () => {
@@ -470,6 +482,73 @@ const renderSurface = (
   );
   return { queryClient, gates };
 };
+
+const { useTemplateFieldSuggestions } =
+  await import("@/routes/knowledge/-components/use-template-field-suggestions");
+
+test("automatic template suggestions follow availability through setup and revocation", async () => {
+  const Probe = () => (
+    <output>{useTemplateFieldSuggestions() ? "enabled" : "manual"}</output>
+  );
+  const { queryClient, gates } = renderSurface(
+    surfaceBoundaries.panel,
+    <Probe />,
+  );
+  await waitFor(() =>
+    expect(gates.get("gate")?.availability).toBe("unavailable"),
+  );
+  expect(screen.getByText("manual")).toBeDefined();
+  for (const available of [true, false]) {
+    instanceProvisioned = available;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    expect(
+      await screen.findByText(available ? "enabled" : "manual"),
+    ).toBeDefined();
+  }
+  queryClient.clear();
+});
+
+test.each([
+  {
+    code: "ai_config_provider_validation_failed",
+    status: 400,
+    message: messages.errors.apiCodes.aiConfigProviderValidationFailed,
+  },
+  {
+    code: "ai_config_provider_unavailable",
+    status: 502,
+    message: messages.errors.apiCodes.aiConfigProviderUnavailable,
+  },
+])(
+  "a failed provider save keeps corrective guidance in the dialog for $code",
+  async ({ code, status, message }) => {
+    configStatus = 200;
+    saveFailure = { code, status };
+    const { queryClient } = renderSurface(surfaceBoundaries.panel);
+    fireEvent.click(
+      await screen.findByRole("button", { name: messages.ai.keyRequired.cta }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const input = await dialog.findByLabelText(
+      messages.organization.aiConfig.apiKey,
+    );
+    fireEvent.change(input, { target: { value: "example-credential" } });
+    const save = dialog.getByRole("button", {
+      name: messages.organization.aiConfig.configure,
+    });
+    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
+    fireEvent.click(save);
+    expect(await dialog.findByText(message)).toBeDefined();
+    expect(dialog.queryByText("Internal diagnostic")).toBeNull();
+    fireEvent.change(input, { target: { value: "corrected-credential" } });
+    await waitFor(() =>
+      expect(dialog.queryByText(message) === null).toBe(true),
+    );
+    queryClient.clear();
+  },
+);
 
 // These are the production admission boundaries mounted by the three surfaces;
 // send remains independently authorized by the API.

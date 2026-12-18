@@ -410,6 +410,14 @@ describe("connect connector card", () => {
     {
       response: () =>
         Response.json(
+          { code: "mcp_oauth_client_metadata_rejected", message: "Rejected" },
+          { status: 502 },
+        ),
+      message: messages.errors.apiCodes.mcpOAuthClientMetadataRejected,
+    },
+    {
+      response: () =>
+        Response.json(
           { code: "upstream_unavailable", message: "Unavailable" },
           { status: 502 },
         ),

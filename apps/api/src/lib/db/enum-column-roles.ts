@@ -337,6 +337,9 @@ export const ENUM_COLUMN_ROLES = {
     pass_expectation: ATTRIBUTE,
     revoke_reason: ATTRIBUTE,
   },
+  corpus_index_route_date_walks: {
+    family: ATTRIBUTE,
+  },
   corpus_index_route_seedings: {
     family: ATTRIBUTE,
   },
@@ -374,6 +377,7 @@ export const ENUM_COLUMN_ROLES = {
   desktop_edit_sessions: {
     entity_feature_gate: ATTRIBUTE,
     file_type: ATTRIBUTE,
+    on_expiry: ATTRIBUTE,
   },
   desktop_runner_commands: {
     kind: ATTRIBUTE,

@@ -826,12 +826,6 @@
   },
   {
     "file": "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts",
-    "fingerprint": "95ec1e149a9686df0c658ac82b7377cee5c0b4e7102ec8d0c1ffba845ca21640",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts",
     "fingerprint": "ee08f90355717ef8012f3fba2b5796a645a86dc2de8f68989a2c4f34ce3dcf87",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -874,12 +868,6 @@
   },
   {
     "file": "apps/api/src/handlers/entities/finalize-desktop-edit-session.ts",
-    "fingerprint": "68f722f8973d3d49c55d016ca76cc1a715640d0d3a1bcfb22341cd8006c4a128",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/finalize-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/finalize-desktop-edit-session.ts",
     "fingerprint": "ee08f90355717ef8012f3fba2b5796a645a86dc2de8f68989a2c4f34ce3dcf87",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/finalize-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -903,28 +891,10 @@
     "reason": "The move's target folder row lock reads the parent id from an argument instead of the request body; same row, same transaction, same lock order."
   },
   {
-    "file": "apps/api/src/handlers/entities/release-desktop-edit-lock.ts",
-    "fingerprint": "bc87c514d22e05bc815af453c81039d20880e4541066bb700bab7158bb5e73cc",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/release-desktop-edit-lock.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/handlers/entities/rename-operation.ts",
     "fingerprint": "27aa0a792bc5c43d8020b3d3bf2d09301267960457e7625ac5e11e6250144716",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/rename-operation.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/request-desktop-edit-takeover.ts",
-    "fingerprint": "f4d9f22399ee30b56f46a7b0474048fe55ee805011ec258a00a3459a93a94bd7",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/request-desktop-edit-takeover.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/respond-desktop-edit-takeover.ts",
-    "fingerprint": "7368ffe90a1d7ce6e202f6968b61a816e95a40bd38f77d738c9d437dc17aa9f8",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/entities/respond-desktop-edit-takeover.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/entities/upload.ts",

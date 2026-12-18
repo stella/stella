@@ -2,9 +2,6 @@ import { useImperativeHandle, useRef, useState } from "react";
 import type { Ref } from "react";
 
 import {
-  CommentModeController,
-  CommentsModel,
-  CommentsView,
   EditorController,
   EditorModel,
   EditorView,
@@ -21,21 +18,18 @@ import "@neftaly/editcontext-polyfill";
 import { useDebouncedCallback } from "use-debounce";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
+import { COMMENT_MARK, textMarkBoxClass } from "@stll/ui/text-mark";
 import { useLatest } from "@stll/ui/use-latest";
 import { cn } from "@stll/ui/utils";
 
 import "@vscode/markdown-editor/editor.css";
 import "@vscode/markdown-editor/themes/vscode-default.css";
-import "@vscode/markdown-editor/commentWidget.css";
-import "@vscode/markdown-editor/commentInput.css";
 import "katex/dist/katex.min.css";
 
 import "./markdown-hybrid-editor.css";
 
 // Coalesce keystrokes before emitting upward: hosts persist on every change.
 const EMIT_DELAY_MS = 400;
-
-const NO_COMMENTS: readonly MarkdownEditorComment[] = [];
 
 /** Strips every rendered `<img>` under `root` whose source the host refuses. */
 const enforceImagePolicy = (
@@ -49,18 +43,18 @@ const enforceImagePolicy = (
   }
 };
 
-/** A comment the host owns, anchored to a range of {@link MarkdownHybridEditorProps.markdown}. */
-export type MarkdownEditorComment = {
-  id: string;
-  /** Inclusive start offset into the editor markdown. */
+export type MarkdownSelection = {
   start: number;
-  /** Exclusive end offset into the editor markdown. */
   end: number;
-  body: string;
-  author?: string | undefined;
+  anchorRect: DOMRect;
+  doc: Document;
+  host: HTMLElement;
+  clear: () => void;
 };
 
 export type MarkdownHybridEditorHandle = {
+  /** Inspect pending edits without flushing or locking the editor. */
+  currentMarkdown: () => string;
   /** Flush the current source and lock input before publication begins. */
   captureForSave: () => string;
   /** Replace the source without allowing a pending edit to reappear later. */
@@ -102,18 +96,9 @@ export type MarkdownHybridEditorProps = {
    * render as read-only decorations. Clearing it returns to plain rendering.
    */
   baseline?: string | undefined;
-  /** Comments to display beside their ranges. Mirrored into the editor on change. */
-  comments?: readonly MarkdownEditorComment[] | undefined;
-  /**
-   * Enables the "add comment" affordance for a non-empty selection. Only
-   * mounted while `readOnly` is also set — the engine's comment mode is a
-   * review-view feature. Decided at mount, like `markdown`: a host that toggles
-   * comment mode must remount the editor with a different `key`.
-   */
-  onAddComment?:
-    ((input: { start: number; end: number; text: string }) => void) | undefined;
-  /** Fired when the user removes a comment through its widget. */
-  onDeleteComment?: ((id: string) => void) | undefined;
+  highlights?: readonly { start: number; end: number }[] | undefined;
+  onRangeSelection?:
+    ((selection: MarkdownSelection | null) => void) | undefined;
   className?: string;
 };
 
@@ -139,9 +124,8 @@ export const MarkdownHybridEditor = ({
   allowsImageSource,
   readOnly = false,
   baseline,
-  comments = NO_COMMENTS,
-  onAddComment,
-  onDeleteComment,
+  highlights,
+  onRangeSelection,
   className,
 }: MarkdownHybridEditorProps) => {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -152,17 +136,10 @@ export const MarkdownHybridEditor = ({
     created.replaceSourceText(new StringValue(markdown));
     return created;
   });
-  const [commentsModel] = useState(() => new CommentsModel());
+  const viewRef = useRef<EditorView | null>(null);
   const [hostReadOnly] = useState(() =>
     observableValue("markdown host read-only", readOnly),
   );
-  // The ids this host last pushed into `commentsModel`. A deletion the user
-  // performs in a comment widget mutates the model directly, so the difference
-  // between this set and the model's current ids is exactly "removed in the
-  // editor" — and because a host push updates the latch *before* writing the
-  // model, a host-driven removal can never be mistaken for a user one and
-  // echoed back.
-  const pushedCommentIds = useRef<ReadonlySet<string>>(new Set());
   const emit = useDebouncedCallback(onMarkdownChange, EMIT_DELAY_MS);
   // The engine and its subscriptions outlive the render that created them, so
   // they call the host's latest callbacks through these refs.
@@ -179,22 +156,12 @@ export const MarkdownHybridEditor = ({
         panic("Unhandled markdown change emission mode");
     }
   });
-  const addComment = useLatest(
-    (input: { start: number; end: number; text: string }) => {
-      onAddComment?.(input);
-    },
-  );
-  const deleteComment = useLatest((id: string) => {
-    onDeleteComment?.(id);
-  });
+  const selectionHandler = useLatest(onRangeSelection);
+  const observeSelection = readOnly && onRangeSelection !== undefined;
   const openLink = useLatest(onOpenLink);
-  // Decided at mount, like `markdown`: a host that changes the image policy or
-  // toggles comment mode remounts the editor with a new `key`.
-  const [mountChoices] = useState(() => ({
-    allowsImageSource,
-    commentMode: readOnly && onAddComment !== undefined,
-  }));
+  const [mountChoices] = useState(() => ({ allowsImageSource }));
   useImperativeHandle(ref, () => ({
+    currentMarkdown: () => model.sourceText.get().value,
     captureForSave: () => {
       hostReadOnly.set(true, undefined);
       model.readonlyMode.set(true, undefined);
@@ -216,7 +183,7 @@ export const MarkdownHybridEditor = ({
   // reach the engine through the latest-value refs above and the sync effects
   // below.
   useExternalSyncEffect(() => {
-    const { allowsImageSource: allowsSource, commentMode } = mountChoices;
+    const { allowsImageSource: allowsSource } = mountChoices;
     const host = hostRef.current;
     if (!host) {
       panic("markdown editor host is not mounted");
@@ -266,20 +233,7 @@ export const MarkdownHybridEditor = ({
         model.readonlyMode.set(true, undefined);
       }
     });
-    const commentsView = new CommentsView(commentsModel, view);
-    // The engine only shows the affordance in read-only mode, so mounting it
-    // outside a review view would be dead weight.
-    const commentModeController = commentMode
-      ? new CommentModeController(model, view, {
-          onSubmit: ({ range, text }) => {
-            addComment.current({
-              start: range.start,
-              end: range.endExclusive,
-              text,
-            });
-          },
-        })
-      : undefined;
+    viewRef.current = view;
     // Seeded content must not read as an edit; only later changes emit.
     let lastEmitted = model.sourceText.get().value;
     const subscription = createEffect((reader) => {
@@ -289,44 +243,18 @@ export const MarkdownHybridEditor = ({
         publishChange.current(text);
       }
     });
-    const commentsSubscription = createEffect((reader) => {
-      const present = new Set(
-        commentsModel.comments.read(reader).map((comment) => comment.id),
-      );
-      const removed = [...pushedCommentIds.current].filter(
-        (id) => !present.has(id),
-      );
-      if (removed.length > 0) {
-        pushedCommentIds.current = present;
-        for (const id of removed) {
-          deleteComment.current(id);
-        }
-      }
-    });
     return () => {
       // A pending debounced edit would otherwise be lost on tab switch.
       emit.flush();
       imageObserver.disconnect();
-      commentsSubscription.dispose();
+      viewRef.current = null;
       subscription.dispose();
       readonlySubscription.dispose();
-      commentModeController?.dispose();
-      commentsView.dispose();
       controller.dispose();
       view.dispose();
       view.element.remove();
     };
-  }, [
-    addComment,
-    commentsModel,
-    deleteComment,
-    emit,
-    hostReadOnly,
-    model,
-    mountChoices,
-    openLink,
-    publishChange,
-  ]);
+  }, [emit, hostReadOnly, model, mountChoices, openLink, publishChange]);
 
   // Pushes the host's lock into the engine whenever it changes.
   useExternalSyncEffect(() => {
@@ -342,16 +270,97 @@ export const MarkdownHybridEditor = ({
   }, [model, baseline]);
 
   useExternalSyncEffect(() => {
-    pushedCommentIds.current = new Set(comments.map((comment) => comment.id));
-    commentsModel.set(
-      comments.map((comment) => ({
-        id: comment.id,
-        range: OffsetRange.fromTo(comment.start, comment.end),
-        body: comment.body,
-        ...(comment.author === undefined ? {} : { author: comment.author }),
-      })),
-    );
-  }, [commentsModel, comments]);
+    const view = viewRef.current;
+    const host = hostRef.current;
+    if (!view || !host || !observeSelection) {
+      return undefined;
+    }
+    const clear = () => model.selection.set(undefined, undefined);
+    const doc = host.ownerDocument;
+    const publish = () => {
+      const range = model.selection.get()?.range;
+      const caret = view.caretRect.get();
+      if (
+        model.isSelecting.get() ||
+        model.selectionSource.get() !== "user" ||
+        !range ||
+        range.isEmpty ||
+        !caret
+      ) {
+        selectionHandler.current?.(null);
+        return;
+      }
+      const origin = view.overlayContainer.getBoundingClientRect();
+      const anchorRect = new DOMRect(
+        origin.left + caret.x,
+        origin.top + caret.y,
+        caret.width,
+        caret.height,
+      );
+      selectionHandler.current?.({
+        doc,
+        host,
+        anchorRect,
+        start: range.start,
+        end: range.endExclusive,
+        clear,
+      });
+    };
+    const subscription = createEffect((reader) => {
+      model.isSelecting.read(reader);
+      model.selectionSource.read(reader);
+      model.selection.read(reader);
+      view.caretRect.read(reader);
+      publish();
+    });
+    const scroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(host)) {
+        publish();
+      }
+    };
+    doc.addEventListener("scroll", scroll, true);
+    doc.defaultView?.addEventListener("resize", publish);
+    return () => {
+      subscription.dispose();
+      doc.removeEventListener("scroll", scroll, true);
+      doc.defaultView?.removeEventListener("resize", publish);
+    };
+  }, [model, selectionHandler, observeSelection]);
+
+  useExternalSyncEffect(() => {
+    const view = viewRef.current;
+    if (!view || highlights === undefined || highlights.length === 0) {
+      return undefined;
+    }
+    const layer = view.element.ownerDocument.createElement("div");
+    layer.className = "pointer-events-none absolute inset-0";
+    const overlay = view.mountOverlay(layer, "below-selection");
+    const length = model.sourceText.get().value.length;
+    const ranges = highlights
+      .filter(({ start, end }) => start >= 0 && start < end && end <= length)
+      .map(({ start, end }) => view.rangeRects(OffsetRange.fromTo(start, end)));
+    const paint = createEffect((reader) => {
+      layer.replaceChildren(
+        ...ranges.flatMap((range) =>
+          range.read(reader).map((rect) => {
+            const mark = layer.ownerDocument.createElement("span");
+            mark.className = cn("absolute", textMarkBoxClass(COMMENT_MARK));
+            Object.assign(mark.style, {
+              left: `${String(rect.x)}px`,
+              top: `${String(rect.y)}px`,
+              width: `${String(rect.width)}px`,
+              height: `${String(rect.height)}px`,
+            });
+            return mark;
+          }),
+        ),
+      );
+    });
+    return () => {
+      paint.dispose();
+      overlay.dispose();
+    };
+  }, [highlights, model]);
 
   return (
     <div

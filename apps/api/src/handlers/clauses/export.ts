@@ -40,7 +40,7 @@ const exportBodySchema = v.object({
     v.pipe(
       v.array(resourceIdSchema("clause")),
       v.minLength(1),
-      v.maxLength(LIMITS.clauseExportLimit),
+      v.maxLength(LIMITS.clausesPerOrganization),
       uniqueItems(),
     ),
   ),
@@ -81,7 +81,7 @@ export const exportHandler = async function* ({
         })
         .from(clauses)
         .where(and(...conditions))
-        .limit(LIMITS.clauseExportLimit),
+        .limit(LIMITS.clausesPerOrganization),
     ),
   );
 

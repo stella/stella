@@ -934,6 +934,7 @@
     "signInToChat": "سجّل الدخول للدردشة حول هذا المستند",
     "signInToChatAbout": "سجّل الدخول للدردشة حول",
     "skills": {
+      "provisionChanged": "تغيّر حكم قانوني تستند إليه المهارة (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "مهاراتك",
         "team": "مهارات الفريق"
@@ -967,7 +968,6 @@
       "notRecorded": "نُفذت هذه الخطوة قبل أن تبدأ stella بتسجيل ما تبحث عنه كل خطوة.",
       "nothingFound": "لا توجد نتائج مطابقة.",
       "passagesMatched": "{count, plural, zero {لا توجد مقاطع مطابقة} one {مقطع واحد مطابق} two {مقطعان مطابقان} few {# مقاطع مطابقة} many {# مقطعًا مطابقًا} other {# مقطع مطابق}}",
-      "stillRunning": "لا يزال البحث جاريًا. سيجلب استعلام لاحق النتائج.",
       "technicalDetails": "التفاصيل التقنية",
       "usedInAnswer": "مستخدم في الإجابة",
       "versionFrom": "الصيغة السارية منذ {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "قبول واستبدال التعديلات الأحدث",
     "backToCurrent": "العودة إلى النسخة الحالية",
     "basedOnCurrent": "مبني على المراجعة الحالية",
     "clearComparison": "إلغاء المقارنة",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "اتخذ شخص آخر قرارًا بشأن هذا الاقتراح بالفعل",
     "reviewAlreadyDecidedDescription": "تُعرض الآن حالته الحالية.",
     "reviewBaseChanged": "تغيّرت المهارة أثناء مراجعتك لهذا الاقتراح",
-    "reviewBaseChangedDescription": "راجع التعديلات الأحدث، ثم اقبل مرة أخرى لاستبدالها.",
+    "reviewBaseChangedDescription": "حدّث الاقتراح إلى النسخة الحالية وراجع التعديلات الأحدث قبل قبوله.",
     "reviewNotSubmitted": "استعاد المؤلف هذا الاقتراح لتعديله",
     "reviewNotSubmittedDescription": "يمكنك مراجعته بعد إرساله مرة أخرى.",
     "revisionLabel": "المراجعة {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "اقتراح تحسينات",
     "suggestingImprovements": "جارٍ الاقتراح…",
     "summaryLabel": "الملخص",
-    "summaryPlaceholder": "ما الذي يتغيّر؟"
+    "summaryPlaceholder": "ما الذي يتغيّر؟",
+    "updateToCurrent": "التحديث إلى النسخة الحالية"
   },
   "webSearch": {
     "settings": {

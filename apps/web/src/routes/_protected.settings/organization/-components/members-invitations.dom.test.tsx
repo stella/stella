@@ -1,6 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  assignableRoles,
+  ORGANIZATION_MANAGEMENT_ROLES,
+} from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json" with { type: "json" };
@@ -69,6 +73,7 @@ test("only open invitations count as pending; history excludes accepted and lets
       <FormattingProvider locale="en" timeZone="UTC">
         <TooltipProvider>
           <MembersInvitations
+            manageableRoles={assignableRoles("admin")}
             invitations={invitations}
             now={NOW}
             onResend={(invitation) => {
@@ -126,6 +131,7 @@ test("cancelling an invitation waits for a confirmation", async () => {
       <FormattingProvider locale="en" timeZone="UTC">
         <TooltipProvider>
           <MembersInvitations
+            manageableRoles={assignableRoles("admin")}
             invitations={invitations}
             now={NOW}
             onResend={() => {}}
@@ -158,3 +164,45 @@ test("cancelling an invitation waits for a confirmation", async () => {
   );
   await waitFor(() => expect(cancelled).toEqual(["open"]));
 });
+
+test.each(ORGANIZATION_MANAGEMENT_ROLES)(
+  "%s can resend an expired owner invitation only when allowed to assign ownership",
+  async (role) => {
+    render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <TooltipProvider>
+            <MembersInvitations
+              manageableRoles={assignableRoles(role)}
+              invitations={[
+                {
+                  ...base,
+                  id: "owner",
+                  email: "owner@example.com",
+                  role: "owner",
+                  status: "pending",
+                  expiresAt: "2025-01-01T12:00:00Z",
+                },
+              ]}
+              now={NOW}
+              onResend={() => {}}
+              onCancel={() => {}}
+              resendPending={false}
+              cancelPending={false}
+            />
+          </TooltipProvider>
+        </FormattingProvider>
+      </IntlProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Past invitations/u }));
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.actions }),
+    );
+    const resend = await screen.findByRole("menuitem", {
+      name: messages.organization.invitations.resendInvitation,
+    });
+    expect(resend.getAttribute("aria-disabled") === "true").toBe(
+      role === "admin",
+    );
+  },
+);

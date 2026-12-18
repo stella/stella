@@ -19,6 +19,7 @@ import {
   corpusIndexProjectionDeleteTasks,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
+  corpusIndexRouteDateWalks,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -378,6 +379,46 @@ export const lockCorpusIndexGenerationSeedingPass = async (
         and(
           eq(corpusIndexGenerationSeedingPasses.family, family),
           eq(corpusIndexGenerationSeedingPasses.generation, generation),
+        ),
+      )
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+/**
+ * One route's decision-date walk, locked for update after the registry row,
+ * so two walkers of one route never advance the same walk.
+ */
+export const lockCorpusIndexRouteDateWalk = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    indexId,
+  }: CorpusIndexGenerationKey & { indexId: string },
+) =>
+  (
+    await tx
+      .select({
+        startedAt: corpusIndexRouteDateWalks.startedAt,
+        // As text: `-infinity` has no JavaScript date.
+        afterDate: sql<
+          string | null
+        >`${corpusIndexRouteDateWalks.afterDate}::text`,
+        afterEntityId: corpusIndexRouteDateWalks.afterEntityId,
+        walkedCount: corpusIndexRouteDateWalks.walkedCount,
+        seededCount: corpusIndexRouteDateWalks.seededCount,
+        deferredCount: corpusIndexRouteDateWalks.deferredCount,
+        firstSeq: corpusIndexRouteDateWalks.firstSeq,
+        lastSeq: corpusIndexRouteDateWalks.lastSeq,
+        completedAt: corpusIndexRouteDateWalks.completedAt,
+      })
+      .from(corpusIndexRouteDateWalks)
+      .where(
+        and(
+          eq(corpusIndexRouteDateWalks.family, family),
+          eq(corpusIndexRouteDateWalks.generation, generation),
+          eq(corpusIndexRouteDateWalks.indexId, indexId),
         ),
       )
       .limit(1)

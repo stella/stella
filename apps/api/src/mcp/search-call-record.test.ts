@@ -23,11 +23,9 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import type { LogRecord } from "@/api/lib/observability/logger";
-import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { runCaseLawPhrasing } from "@/api/mcp/stella-tools-case-law-helpers";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import {
   installRecordingLogger,
   type RecordingLogger,
@@ -149,7 +147,7 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     },
     earlyStopped: false,
     engineRequests: n + 1,
-    facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+    facetCache: { hits: 0, misses: 0 },
     facetMs: 0,
     hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
     hitsReturned,
@@ -245,9 +243,6 @@ const callSearch = async (args: Record<string, unknown>) => {
     scopedDb,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
-      caseLawSearchContinuation: createCaseLawContinuation({
-        store: createFakeContinuationStore().store,
-      }),
       readCaseLawCourtNames: async () => ["Nejvyšší soud"],
       searchDecisionsHandler: asTestRaw(searchPhrasing),
     },

@@ -890,6 +890,9 @@
         "title": "Document types"
       },
       "enterSlug": "Enter the organization URL slug.",
+      "knowhowGroupNameTaken": "A group with this name already exists.",
+      "knowhowGroups": "Knowhow groups",
+      "knowhowGroupsEmpty": "No groups yet.",
       "localRuns": {
         "description": "The most chat may do without asking: a coding agent running a chat on a member's computer, and steps in a member's browser. A lower limit applies from each member's next message; a run already going keeps its permissions.",
         "title": "Chat permissions",
@@ -984,6 +987,7 @@
           "certificateLoaded": "Loaded",
           "clientIdLabel": "Client ID",
           "clientSecretLabel": "Client secret",
+          "importPhotos": "Import profile photos at first sign-in (User.Read)",
           "connectionCheck": "Your identity provider must have exactly these values. They contain this connection’s ID, which a setup continued from another administrator’s link keeps.",
           "connectionIdLabel": "Connection ID",
           "discoveryEndpointLabel": "Discovery endpoint (optional)",

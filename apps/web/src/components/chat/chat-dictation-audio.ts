@@ -5,6 +5,7 @@ import {
   DEFAULT_DICTATION_CITATION_FORM,
   writeDictationCitations,
 } from "@stll/transcript/citations";
+import { joinDictation } from "@stll/transcript/join";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { composerText } from "@/components/chat-editor-source";
@@ -172,6 +173,7 @@ const recordingToWav = async (recording: Blob): Promise<File> => {
 export const applyDictatedText = (
   controller: Pick<ChatEditorController, "editor" | "focus" | "setContent">,
   text: string,
+  locale = "",
 ) => {
   const liveEditor = getLiveEditor(controller.editor);
   if (liveEditor === null) {
@@ -182,12 +184,27 @@ export const applyDictatedText = (
     controller.focus();
     return;
   }
-  const separator = /\s$/u.test(liveEditor.getText()) ? "" : " ";
-  liveEditor
-    .chain()
-    .focus("end")
-    .insertContent({ type: "text", text: `${separator}${text}` })
-    .run();
+  const before = liveEditor.getText();
+  const joined = joinDictation({ before, text, names: [], locale });
+  if (joined.text === "" && joined.erase === 0) {
+    liveEditor.chain().focus("end").run();
+    return;
+  }
+  const chain = liveEditor.chain().focus("end");
+  if (joined.erase > 0) {
+    const textEnd = Math.max(1, liveEditor.state.doc.content.size - 1);
+    const tail = liveEditor.state.doc.textBetween(
+      Math.max(1, textEnd - joined.erase),
+      textEnd,
+    );
+    if (tail.length === joined.erase && /^\s+$/u.test(tail)) {
+      chain.deleteRange({ from: textEnd - joined.erase, to: textEnd });
+    }
+  }
+  if (joined.text !== "") {
+    chain.insertContent({ type: "text", text: joined.text });
+  }
+  chain.run();
 };
 
 export const transcribeDictationAudio = async ({

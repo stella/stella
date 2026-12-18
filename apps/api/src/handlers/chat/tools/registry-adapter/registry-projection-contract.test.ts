@@ -2333,6 +2333,7 @@ const CONTRACT_CORPUS = {
             decisionDate: "2020-05-01",
             language: "cs",
             languageAlternates: [{ decisionId: uid(95), language: "en" }],
+            identityMatch: "only_held",
             readerUrl: `https://example.test/case-law/${uid(54)}`,
             text: { status: "readable", charCount: 18 },
             appealReviews: noDecisionReviewFound(),

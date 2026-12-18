@@ -1,6 +1,6 @@
 import { panic } from "better-result";
-import { afterEach, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { chmod, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
@@ -70,7 +70,6 @@ const REFRESH_PATHS = [
   "packages/catalogue/src/catalogue-install-payloads.gen.ts",
   "packages/catalogue/upstream/pinned-content.gen.json",
 ] as const;
-const directories: string[] = [];
 const byCodeUnit = (left: string | undefined, right: string | undefined) => {
   const a = left ?? "";
   const b = right ?? "";
@@ -79,16 +78,6 @@ const byCodeUnit = (left: string | undefined, right: string | undefined) => {
   }
   return a < b ? -1 : 1;
 };
-
-afterEach(async () => {
-  await Promise.all(
-    directories
-      .splice(0)
-      .map(async (directory) =>
-        rm(directory, { recursive: true, force: true }),
-      ),
-  );
-});
 
 type FixtureMode =
   | "advanced"
@@ -229,10 +218,17 @@ const parseOutputFile = async (file: string): Promise<Map<string, string>> => {
   );
 };
 
-const runWorkflow = async (mode: FixtureMode, fixtureSteps = steps) => {
-  const root = await mkdtemp(path.join(tmpdir(), "pinned-refresh-"));
-  const tools = await mkdtemp(path.join(tmpdir(), "pinned-refresh-tools-"));
-  directories.push(root, tools);
+const currentRev = "a".repeat(40);
+const latestRev = "b".repeat(40);
+const suiteDirectory = await mkdtemp(path.join(tmpdir(), "pinned-refresh-"));
+
+// The workflow writes both the checkout and its runner files. Seed once,
+// then give every run a private copy, including the Git index and objects.
+beforeAll(async () => {
+  const seed = path.join(suiteDirectory, "seed");
+  const root = path.join(seed, "repo");
+  const tools = path.join(seed, "tools");
+  await mkdir(tools, { recursive: true });
   for (const directory of [
     "packages/catalogue/entries/skills/reviewed",
     "packages/catalogue/src",
@@ -241,8 +237,6 @@ const runWorkflow = async (mode: FixtureMode, fixtureSteps = steps) => {
     await mkdir(path.join(root, directory), { recursive: true });
   }
 
-  const currentRev = "a".repeat(40);
-  const latestRev = "b".repeat(40);
   await Bun.write(
     path.join(root, "packages/catalogue/entries/skills/reviewed/manifest.json"),
     `${JSON.stringify({ rev: currentRev })}\n`,
@@ -279,6 +273,46 @@ const runWorkflow = async (mode: FixtureMode, fixtureSteps = steps) => {
     expect(await child.exited).toBe(0);
   }
 
+  const bun = path.join(tools, "bun");
+  await Bun.write(
+    bun,
+    `#!/bin/bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$CALLS_FILE"
+case "$*" in
+  "packages/catalogue/scripts/check-upstream.ts --json") printf '%s\\n' "$UPSTREAM_FIXTURE" ;;
+  "run --filter @stll/catalogue validate") ;;
+  "run --filter @stll/catalogue generate")
+    printf '%s\\n' '// regenerated catalogue' > packages/catalogue/src/catalogue.gen.ts
+    printf '%s\\n' '// regenerated payloads' > packages/catalogue/src/catalogue-install-payloads.gen.ts
+    ;;
+  "--filter @stll/catalogue refresh-pinned")
+    if [[ "$FIXTURE_MODE" == refresh-failed ]]; then exit 23; fi
+    if [[ "$FIXTURE_MODE" == advanced ]]; then
+      printf '%s\\n' '{"refreshed":true}' > packages/catalogue/upstream/pinned-content.gen.json
+    elif [[ "$FIXTURE_MODE" == out-of-allowlist ]]; then
+      printf '%s\\n' 'unreviewed' > packages/catalogue/src/unreviewed.ts
+    fi
+    ;;
+  "--filter @stll/catalogue check-pinned")
+    if [[ "$FIXTURE_MODE" == validation-failed ]]; then exit 24; fi
+    ;;
+  *) printf 'Unsupported Bun command: %s\\n' "$*" >&2; exit 64 ;;
+esac
+`,
+  );
+  await chmod(bun, 0o755);
+});
+
+afterAll(async () => {
+  await rm(suiteDirectory, { recursive: true, force: true });
+});
+
+const runWorkflow = async (mode: FixtureMode, fixtureSteps = steps) => {
+  const directory = await mkdtemp(path.join(suiteDirectory, "run-"));
+  await cp(path.join(suiteDirectory, "seed"), directory, { recursive: true });
+  const root = path.join(directory, "repo");
+  const tools = path.join(directory, "tools");
   let report: {
     failures: { message: string; repo: string; slug: string }[];
     updates: {
@@ -317,36 +351,6 @@ const runWorkflow = async (mode: FixtureMode, fixtureSteps = steps) => {
       updates: [],
     };
   }
-  const bun = path.join(tools, "bun");
-  await Bun.write(
-    bun,
-    `#!/bin/bash
-set -euo pipefail
-printf '%s\\n' "$*" >> "$CALLS_FILE"
-case "$*" in
-  "packages/catalogue/scripts/check-upstream.ts --json") printf '%s\\n' "$UPSTREAM_FIXTURE" ;;
-  "run --filter @stll/catalogue validate") ;;
-  "run --filter @stll/catalogue generate")
-    printf '%s\\n' '// regenerated catalogue' > packages/catalogue/src/catalogue.gen.ts
-    printf '%s\\n' '// regenerated payloads' > packages/catalogue/src/catalogue-install-payloads.gen.ts
-    ;;
-  "--filter @stll/catalogue refresh-pinned")
-    if [[ "$FIXTURE_MODE" == refresh-failed ]]; then exit 23; fi
-    if [[ "$FIXTURE_MODE" == advanced ]]; then
-      printf '%s\\n' '{"refreshed":true}' > packages/catalogue/upstream/pinned-content.gen.json
-    elif [[ "$FIXTURE_MODE" == out-of-allowlist ]]; then
-      printf '%s\\n' 'unreviewed' > packages/catalogue/src/unreviewed.ts
-    fi
-    ;;
-  "--filter @stll/catalogue check-pinned")
-    if [[ "$FIXTURE_MODE" == validation-failed ]]; then exit 24; fi
-    ;;
-  *) printf 'Unsupported Bun command: %s\\n' "$*" >&2; exit 64 ;;
-esac
-`,
-  );
-  await chmod(bun, 0o755);
-
   const githubEnvironment = path.join(tools, "environment");
   const outputs = new Map<string, ReadonlyMap<string, string>>();
   const outcomes = new Map<string, string>();
@@ -404,6 +408,14 @@ esac
         .filter(Boolean)
         .map((line) => line.slice(3));
       expect(await status.exited).toBe(0);
+      const manifest = path.join(
+        root,
+        "packages/catalogue/entries/skills/reviewed/manifest.json",
+      );
+      const rev = mode === "advanced" ? latestRev : currentRev;
+      expect(await Bun.file(manifest).text()).toBe(
+        `${JSON.stringify({ rev })}\n`,
+      );
       published.push(changed);
       continue;
     }

@@ -2,6 +2,7 @@ import { UnhandledException } from "better-result";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
 import { isAIFailureCode } from "@stll/api-contract/ai-errors";
+import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import {
@@ -20,10 +21,26 @@ import { UploadFileSizeError } from "@/lib/files/upload-file-validation";
 const SERVER_ERROR_THRESHOLD = 500;
 
 /**
+ * A connector's authorization server caused these gateway errors, and trying
+ * again does not clear them: the message names who can.
+ */
+const CONNECTOR_GATEWAY_CODES: ReadonlySet<string> = new Set([
+  "mcp_oauth_binding_invalid",
+  "mcp_oauth_client_metadata_rejected",
+  "mcp_oauth_registration_unusable",
+] as const satisfies readonly ApiRefusalCode[]);
+
+/** A server error whose message says what the user can do about it. */
+const isActionableServerError = ({ code }: APIError): boolean =>
+  isAIFailureCode(code) ||
+  code === "ai_config_provider_unavailable" ||
+  (typeof code === "string" && CONNECTOR_GATEWAY_CODES.has(code));
+
+/**
  * Which text the user sees for an API error. A server error keeps the
  * caller's own fallback: its message describes the server, not the action.
- * The one exception is a typed AI failure, whose message says what to do
- * (retry, fix the provider key), and which is often answered with a 5xx.
+ * The exceptions are typed failures whose message says what to do: an AI
+ * failure (retry, fix the provider key) and a connector's failed sign-in setup.
  */
 const displayedMessage = (error: APIError, fallback: string): string => {
   if (isActionAdmissionCode(error.code)) {
@@ -32,7 +49,7 @@ const displayedMessage = (error: APIError, fallback: string): string => {
   if (!isDisplayableAPIError(error)) {
     return fallback;
   }
-  return error.status < SERVER_ERROR_THRESHOLD || isAIFailureCode(error.code)
+  return error.status < SERVER_ERROR_THRESHOLD || isActionableServerError(error)
     ? error.message
     : fallback;
 };

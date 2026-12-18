@@ -529,7 +529,11 @@ type CreateChatRuntimeProps = {
   /** Whether that turn takes a message mid-turn; absent where the thread's
    *  turns run on stella and take none. */
   activeTurnSteering?: ChatTurnSteering | undefined;
-  context: ChatThreadOptionsContext | undefined;
+  /** A registry-owned runtime reads the attached surface at send time. */
+  context:
+    | ChatThreadOptionsContext
+    | undefined
+    | (() => ChatThreadOptionsContext | undefined);
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
   /** Hears each error the page shows; the runtime then reloads the thread. */
@@ -660,8 +664,6 @@ const requestChatTurnStop = async ({
     : sent.value;
 };
 
-const ignoreAbandonedStreamError = (_error: unknown): void => undefined;
-
 export class ChatMessageStartError extends ChatRequestError {
   readonly messageId: SafeId<"chatMessage">;
 
@@ -719,6 +721,7 @@ export const createChatRuntime = ({
   storedRunTarget,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
+  const readContext = typeof context === "function" ? context : () => context;
   const observeTurnTimings = createChatTurnTimingObserver();
   observeTurnTimings(initialMessages, performance.now());
   const sendTiming = createChatSendTiming(getAnalytics);
@@ -916,7 +919,7 @@ export const createChatRuntime = ({
     operation: () => Promise<void>,
   ): Promise<void> => {
     const queued = toolResultQueue.then(operation);
-    toolResultQueue = queued.catch(ignoreAbandonedStreamError);
+    toolResultQueue = Promise.allSettled([queued]).then(() => undefined);
     await queued;
   };
 
@@ -1196,7 +1199,7 @@ export const createChatRuntime = ({
       const prepared = Result.try({
         try: () =>
           buildSendRequestBody({
-            context,
+            context: readContext(),
             key,
             messages: toPersistedChatMessages(messages),
             run: runContext,
@@ -1248,7 +1251,7 @@ export const createChatRuntime = ({
           {
             scope: {
               type: "handler",
-              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(context)}`,
+              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(readContext())}`,
             },
             onDiagnostic: (diagnostic) => {
               providerDiagnostic = diagnostic;
@@ -2496,7 +2499,7 @@ export const createChatRuntime = ({
       turnIntent: _turnIntent,
       ...send
     } = buildSendRequestBody({
-      context,
+      context: readContext(),
       key,
       messages: toPersistedChatMessages([
         {
@@ -2534,6 +2537,9 @@ const toChatSendDocxEditSnapshot = (
     id: block.id,
     kind: block.kind,
     text: block.text,
+    ...(block.blockTextHash === undefined
+      ? {}
+      : { blockTextHash: block.blockTextHash }),
     ...(block.displayLabel === undefined
       ? {}
       : { displayLabel: block.displayLabel }),

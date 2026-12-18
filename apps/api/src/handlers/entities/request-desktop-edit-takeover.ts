@@ -2,14 +2,20 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+
 import { member, user } from "@/api/db/auth-schema";
 import { desktopEditSessions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
+import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
+import { BROWSER_EDIT_LEASE_MS } from "@/api/lib/desktop-edit-sessions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { broadcastSessionEvent } from "@/api/lib/sse";
 
 const config = {
@@ -36,34 +42,52 @@ export default createSafeHandler(
   }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const sessions = await tx
-          .select({
-            id: desktopEditSessions.id,
-            createdBy: desktopEditSessions.createdBy,
-          })
-          .from(desktopEditSessions)
-          .where(
-            and(
-              eq(desktopEditSessions.entityId, body.entityId),
-              eq(desktopEditSessions.propertyId, body.propertyId),
-              eq(desktopEditSessions.workspaceId, workspaceId),
-              ...liveDesktopEditSessionPredicates(new Date()),
-            ),
-          )
-          .orderBy(desktopEditSessions.createdAt)
-          .limit(1)
-          .for("update");
-
-        const editSession = sessions.at(0);
+        const editSession = await lockDesktopEditSession(
+          tx,
+          and(
+            eq(desktopEditSessions.entityId, body.entityId),
+            eq(desktopEditSessions.propertyId, body.propertyId),
+            eq(desktopEditSessions.workspaceId, workspaceId),
+            ...liveDesktopEditSessionPredicates(new Date()),
+          ),
+        );
         if (!editSession) {
           return { status: "no_session" as const };
         }
 
-        if (editSession.createdBy === currentUser.id) {
+        if (
+          editSession.createdBy === currentUser.id &&
+          editSession.onExpiry !== "finalize"
+        ) {
           return { status: "own_session" as const };
         }
 
         const now = new Date();
+        // An open stream renews six times per lease. A live holder decides
+        // whether to finish. Only an unresponsive browser can be evicted.
+        if (
+          editSession.onExpiry === "finalize" &&
+          editSession.tokenExpiresAt.getTime() <=
+            now.getTime() + BROWSER_EDIT_LEASE_MS / 2
+        ) {
+          await tx
+            .update(desktopEditSessions)
+            .set({ tokenExpiresAt: now })
+            .where(eq(desktopEditSessions.id, editSession.id));
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+            resourceId: editSession.id,
+            changes: {
+              tokenExpiresAt: {
+                old: editSession.tokenExpiresAt.toISOString(),
+                new: now.toISOString(),
+              },
+            },
+            metadata: { reason: "stale_browser_lock_released" },
+          });
+          return { status: "released" as const, sessionId: editSession.id };
+        }
 
         await tx
           .update(desktopEditSessions)
@@ -103,6 +127,7 @@ export default createSafeHandler(
 
         return {
           status: "requested" as const,
+          onExpiry: editSession.onExpiry,
           sessionId: editSession.id,
           requestedByName,
           requestedAt: now.toISOString(),
@@ -128,16 +153,27 @@ export default createSafeHandler(
       );
     }
 
-    // Push SSE event after transaction commits to avoid notifying
-    // before the DB state is visible.
-    broadcastSessionEvent(result.sessionId, {
-      type: "takeover-requested",
-      data: {
-        requestedBy: result.requestedByName,
-        requestedAt: result.requestedAt,
-      },
-    });
-
-    return Result.ok({ status: "requested" });
+    if (result.status === "released") {
+      closeSessionConnections(result.sessionId);
+      broadcastWorkspaceResourceUpdated(
+        workspaceId,
+        resourceRef({ type: RESOURCE_TYPE.ENTITY, id: body.entityId }),
+      );
+    } else {
+      // Push SSE event after transaction commits to avoid notifying
+      // before the DB state is visible.
+      broadcastSessionEvent(result.sessionId, {
+        type: "takeover-requested",
+        data: {
+          requestedBy: result.requestedByName,
+          requestedAt: result.requestedAt,
+        },
+      });
+    }
+    return Result.ok(
+      result.status === "released"
+        ? { status: result.status }
+        : { status: result.status, onExpiry: result.onExpiry },
+    );
   },
 );

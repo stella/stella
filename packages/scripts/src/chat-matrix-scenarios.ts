@@ -16,6 +16,7 @@ import {
 const MATRIX_FILES = [
   "apps/api/scripts/chat-mutation-matrix.json",
   "apps/api/scripts/sharepoint-mutation-matrix.json",
+  "apps/api/scripts/document-mutation-matrix.json",
 ];
 
 /** Entry paths are relative to apps/api; one under this prefix lies in the

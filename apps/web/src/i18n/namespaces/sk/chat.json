@@ -934,6 +934,7 @@
     "signInToChat": "Prihláste sa a chatujte o tomto dokumente",
     "signInToChatAbout": "Prihláste sa a chatujte o",
     "skills": {
+      "provisionChanged": "Ustanovenie, na ktoré sa zručnosť odvoláva, sa zmenilo (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vaše zručnosti",
         "team": "Tímové zručnosti"
@@ -967,7 +968,6 @@
       "notRecorded": "Tento krok prebehol skôr, ako stella začala zaznamenávať, čo ktorý krok hľadá.",
       "nothingFound": "Nič nezodpovedá.",
       "passagesMatched": "{count, plural, one {# zodpovedajúca pasáž} few {# zodpovedajúce pasáže} many {# zodpovedajúcej pasáže} other {# zodpovedajúcich pasáží}}",
-      "stillRunning": "Ešte beží. Výsledky načíta ďalší dotaz.",
       "technicalDetails": "Technické detaily",
       "usedInAnswer": "Použité v odpovedi",
       "versionFrom": "Znenie od {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Prijať a prepísať novšie úpravy",
     "backToCurrent": "Späť na aktuálne znenie",
     "basedOnCurrent": "Vychádza z aktuálnej revízie",
     "clearComparison": "Zrušiť porovnanie",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "O tomto návrhu zmeny už rozhodol niekto iný",
     "reviewAlreadyDecidedDescription": "Teraz sa zobrazuje jeho aktuálny stav.",
     "reviewBaseChanged": "Zručnosť sa zmenila, kým ste tento návrh zmeny posudzovali",
-    "reviewBaseChangedDescription": "Skontrolujte novšie úpravy a potom návrh prijmite znova, aby ste ich prepísali.",
+    "reviewBaseChangedDescription": "Aktualizujte základ návrhu na aktuálnu revíziu a pred prijatím skontrolujte novšie úpravy.",
     "reviewNotSubmitted": "Autor si tento návrh zmeny vzal späť na úpravy",
     "reviewNotSubmittedDescription": "Posúdiť ho budete môcť, keď ho znova odošle.",
     "revisionLabel": "Revízia {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Navrhnúť vylepšenia",
     "suggestingImprovements": "Navrhujem…",
     "summaryLabel": "Zhrnutie",
-    "summaryPlaceholder": "Čo sa mení?"
+    "summaryPlaceholder": "Čo sa mení?",
+    "updateToCurrent": "Aktualizovať základ na aktuálnu revíziu"
   },
   "webSearch": {
     "settings": {

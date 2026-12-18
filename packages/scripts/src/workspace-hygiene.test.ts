@@ -898,6 +898,7 @@ describe("workspace hygiene", () => {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
     manifest.catalog.tsrs = "0.25.0-ts7.1.0-beta";
     manifest.catalog.typescript6 = "npm:typescript@6.0.4";
+    manifest.catalogs.ts6.typescript = "5.9.0";
     writeFileSync(manifestPath, JSON.stringify(manifest));
 
     expect(await validateWorkspaceRoot(rootDir, LOCAL)).toEqual(
@@ -914,7 +915,12 @@ describe("workspace hygiene", () => {
         },
         {
           message:
-            "catalogs.ts6.typescript must match catalog.typescript6 (6.0.4); found 6.0.3",
+            "catalog.typescript6 must be removed; all compiler-API tools use tsrs (found npm:typescript@6.0.4)",
+          path: "package.json",
+        },
+        {
+          message:
+            "catalogs.ts6.typescript must be an exact 6.x version for Astro's checker; found 5.9.0",
           path: "package.json",
         },
       ]),
@@ -959,7 +965,7 @@ describe("workspace hygiene", () => {
         },
         {
           message:
-            "The TypeScript 6 compiler API is compatibility-only and may only be declared by the root",
+            "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
           path: "apps/web/package.json",
         },
       ]),
@@ -979,7 +985,7 @@ describe("workspace hygiene", () => {
     });
     expect(await validateWorkspaceRoot(declaring, LOCAL)).toContainEqual({
       message:
-        "The TypeScript 6 compiler API is compatibility-only and may only be declared by the root",
+        "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
       path: "apps/api/package.json",
     });
 
@@ -1018,12 +1024,12 @@ describe("workspace hygiene", () => {
 
     expect(await validateWorkspaceRoot(rootDir, LOCAL)).toContainEqual({
       message:
-        "The TypeScript 6 compiler API is compatibility-only and may only be declared by the root",
+        "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
       path: "packages/scripts/package.json",
     });
   });
 
-  test("the TypeScript 6 root-only check sees an npm alias", async () => {
+  test("the TypeScript 6 removal check sees an npm alias", async () => {
     const rootDir = createWorkspaceRoot({
       rootPackageJson: {},
       webPackageJson: {
@@ -1044,7 +1050,7 @@ describe("workspace hygiene", () => {
 
     expect(await validateWorkspaceRoot(rootDir, LOCAL)).toContainEqual({
       message:
-        "The TypeScript 6 compiler API is compatibility-only and may only be declared by the root",
+        "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
       path: "packages/scripts/package.json",
     });
   });
@@ -1080,13 +1086,11 @@ const createWorkspaceRoot = ({
         : {}),
       oxlint: repositoryPackage.catalog.oxlint,
       tsrs: repositoryPackage.catalog.tsrs,
-      typescript6: "npm:typescript@6.0.3",
     },
     catalogs: { ts6: { typescript: "6.0.3" } },
     devDependencies: {
       "@stll/oxlint-config":
         repositoryPackage.devDependencies["@stll/oxlint-config"],
-      typescript6: "catalog:",
       "oxlint-tsgolint": repositoryPackage.devDependencies["oxlint-tsgolint"],
       tsrs: "catalog:",
       ...rootDevDependencies,

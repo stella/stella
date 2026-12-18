@@ -686,6 +686,12 @@ export type GetChatToolsProps = {
    */
   mentionedEntities?: readonly MentionedEntity[] | undefined;
   /**
+   * The web addresses the user wrote in the turn's latest message, which
+   * `fetch_url` may read without a search first. Run set only, like
+   * `sourceScopes`; subagents inherit them through the props re-spread.
+   */
+  latestUserMessageUrls?: readonly string[] | undefined;
+  /**
    * The loaded external connectors behind `externalTools`, so a scoped turn
    * keeps a named connector's tools by that connector's own tool list.
    */
@@ -711,6 +717,7 @@ export type GetChatToolsProps = {
   /** The operation a skill loaded in this turn counts as a use for; absent
    *  where loads are not counted. */
   skillUseOperationKey?: LibraryUseOperationKey | undefined;
+  onSkillLoaded?: Parameters<typeof createSkillTools>[0]["onSkillLoaded"];
   /**
    * Execution-time matter provenance for durable memories created during this
    * turn. The resolver must include the initial prompt/thread scope and refs
@@ -1271,6 +1278,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     disabledNativeToolSlugs,
     sourceScopes = [],
     mentionedEntities = [],
+    latestUserMessageUrls,
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1279,6 +1287,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     recordAuditEvent,
     recordReadAuditEvent,
     skillUseOperationKey,
+    onSkillLoaded,
     resolveMemorySourceWorkspaceIds,
     workspaceStatusById,
     editApplyMode = DEFAULT_CHAT_EDIT_APPLY_MODE,
@@ -1376,6 +1385,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     safeDb,
     skills: skillMetadata,
     skillUseOperationKey,
+    onSkillLoaded,
     userId,
   });
   const skillPackageTools = createSkillPackageTools({
@@ -1460,6 +1470,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ? createWebSearchTools({
           webSearchProvider,
           urlFetcher,
+          latestUserMessageUrls,
           observeWebSearch: actionRequestObserver(
             organizationId,
             ACTION_COST_CALL_KIND.webSearchRequest,

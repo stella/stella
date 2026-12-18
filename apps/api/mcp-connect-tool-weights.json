@@ -289,17 +289,17 @@
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 117,
-      "inputSchemaChars": 2505,
-      "totalChars": 2646,
+      "inputSchemaChars": 2504,
+      "totalChars": 2645,
       "estimatedTokens": 1091
     },
     {
       "name": "lookup_court_proceeding",
       "nameChars": 23,
-      "descriptionChars": 304,
-      "inputSchemaChars": 1358,
+      "descriptionChars": 342,
+      "inputSchemaChars": 1320,
       "totalChars": 1685,
-      "estimatedTokens": 675
+      "estimatedTokens": 672
     },
     {
       "name": "mint_web_handoff",
@@ -632,10 +632,10 @@
     {
       "name": "search_case_law",
       "nameChars": 15,
-      "descriptionChars": 740,
-      "inputSchemaChars": 6242,
-      "totalChars": 6997,
-      "estimatedTokens": 2853
+      "descriptionChars": 585,
+      "inputSchemaChars": 6104,
+      "totalChars": 6704,
+      "estimatedTokens": 2744
     },
     {
       "name": "search_guidance",
@@ -648,10 +648,10 @@
     {
       "name": "search_legislation",
       "nameChars": 18,
-      "descriptionChars": 715,
-      "inputSchemaChars": 2472,
-      "totalChars": 3205,
-      "estimatedTokens": 1275
+      "descriptionChars": 596,
+      "inputSchemaChars": 2334,
+      "totalChars": 2948,
+      "estimatedTokens": 1178
     },
     {
       "name": "set_field_value",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157004,
-    "estimatedTokens": 62508
+    "characters": 156453,
+    "estimatedTokens": 62299
   }
 }

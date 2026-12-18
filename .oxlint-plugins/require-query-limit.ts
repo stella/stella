@@ -58,6 +58,7 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifierReference,
+  memberPropertyName,
   resolveImport,
   resolveVariable,
   stableInitializer,
@@ -144,20 +145,16 @@ const getField = (node: unknown, field: string): unknown => {
   return node[field];
 };
 
-const isComputed = (node: unknown): boolean =>
-  getField(node, "computed") === true;
-
 // Name of the method invoked by a `CallExpression` whose callee is a
-// non-computed `MemberExpression` (e.g. `foo.bar()` -> "bar"). Null otherwise.
+// static `MemberExpression` (e.g. `foo.bar()` or `foo["bar"]()` -> "bar").
+// Returns null for dynamic computed keys like `foo[bar]()`.
 const calleeMethodName = (callExpression: unknown): string | null => {
-  if (getType(callExpression) !== "CallExpression") {
+  const call = unwrapExpression(callExpression);
+  if (getType(call) !== "CallExpression") {
     return null;
   }
-  const callee = getField(callExpression, "callee");
-  if (getType(callee) !== "MemberExpression" || isComputed(callee)) {
-    return null;
-  }
-  return getPropertyName(getField(callee, "property"));
+  const callee = unwrapExpression(getField(call, "callee"));
+  return memberPropertyName(callee);
 };
 
 // Collect every method name invoked across the whole fluent chain that
@@ -167,27 +164,36 @@ const calleeMethodName = (callExpression: unknown): string | null => {
 const collectChainMethodNames = (node: unknown): Set<string> => {
   const names = new Set<string>();
 
-  let current: unknown = node;
+  let current: unknown = unwrapExpression(node);
   while (
     getType(current) === "CallExpression" &&
-    getType(getField(current, "callee")) === "MemberExpression"
+    getType(unwrapExpression(getField(current, "callee"))) ===
+      "MemberExpression"
   ) {
-    const callee = getField(current, "callee");
-    const name = getPropertyName(getField(callee, "property"));
+    const callee = unwrapExpression(getField(current, "callee"));
+    const name = memberPropertyName(callee);
     if (name !== null) {
       names.add(name);
     }
-    current = getField(callee, "object");
+    current = unwrapExpression(getField(callee, "object"));
   }
 
   let child: unknown = node;
   let parent: unknown = getField(node, "parent");
   while (parent !== null) {
+    if (isAstNode(parent) && unwrapExpression(parent) === child) {
+      child = parent;
+      parent = getField(parent, "parent");
+      continue;
+    }
     if (
       getType(parent) !== "MemberExpression" ||
-      isComputed(parent) ||
       getField(parent, "object") !== child
     ) {
+      break;
+    }
+    const name = memberPropertyName(parent);
+    if (name === null) {
       break;
     }
     const grandparent = getField(parent, "parent");
@@ -197,10 +203,7 @@ const collectChainMethodNames = (node: unknown): Set<string> => {
     ) {
       break;
     }
-    const name = getPropertyName(getField(parent, "property"));
-    if (name !== null) {
-      names.add(name);
-    }
+    names.add(name);
     child = grandparent;
     parent = getField(grandparent, "parent");
   }
@@ -299,7 +302,7 @@ const findManyLimitState = (callExpression: unknown): FindManyState => {
   if (!Array.isArray(args) || args.length === 0) {
     return "missing";
   }
-  const options = args[0];
+  const options = unwrapExpression(args[0]);
   if (getType(options) !== "ObjectExpression") {
     return "opaque";
   }
@@ -331,10 +334,11 @@ const scanWithObject = (
   reportUnboundedRelation: (node: AstNode) => void,
   withObject: unknown,
 ): void => {
-  if (getType(withObject) !== "ObjectExpression") {
+  const unwrappedWith = unwrapExpression(withObject);
+  if (getType(unwrappedWith) !== "ObjectExpression") {
     return;
   }
-  const relations = getField(withObject, "properties");
+  const relations = getField(unwrappedWith, "properties");
   if (!Array.isArray(relations)) {
     return;
   }
@@ -342,7 +346,7 @@ const scanWithObject = (
     if (getType(relation) !== "Property") {
       continue;
     }
-    const config = getField(relation, "value");
+    const config = unwrapExpression(getField(relation, "value"));
     if (getType(config) !== "ObjectExpression") {
       continue;
     }
@@ -389,7 +393,7 @@ const scanRelationalWith = (
   if (!Array.isArray(args) || args.length === 0) {
     return;
   }
-  const options = args[0];
+  const options = unwrapExpression(args[0]);
   if (getType(options) !== "ObjectExpression") {
     return;
   }

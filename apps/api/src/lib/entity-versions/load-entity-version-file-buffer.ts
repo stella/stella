@@ -35,6 +35,8 @@ type ResolveEntityVersionFileOptions = {
   workspaceId: SafeId<"workspace">;
   entityId: SafeId<"entity">;
   fileFieldId: SafeId<"field">;
+  /** Pin a proposal to the version the caller saw before resolving its field. */
+  expectedCurrentVersionId?: SafeId<"entityVersion">;
   /**
    * Read-only entities are rejected by default because callers write a new
    * version back. A caller that only reads the bytes (to derive a separate
@@ -62,6 +64,7 @@ export const resolveEntityVersionFile = async ({
   workspaceId,
   entityId,
   fileFieldId,
+  expectedCurrentVersionId,
   allowReadOnly = false,
   expectMimeType,
 }: ResolveEntityVersionFileOptions): Promise<
@@ -94,6 +97,22 @@ export const resolveEntityVersionFile = async ({
   }
 
   const currentVersionId = entity.value.currentVersionId;
+
+  // A new version gets new field ids. Looking up the old id first would
+  // report an uneditable file instead of the version conflict.
+  if (
+    expectedCurrentVersionId !== undefined &&
+    currentVersionId !== expectedCurrentVersionId
+  ) {
+    return Result.err(
+      new HandlerError({
+        code: "current_version_changed",
+        status: 409,
+        message:
+          "The document changed after these edits were proposed. Read the current version and propose the edits again.",
+      }),
+    );
+  }
 
   const version = await safeDb((tx) =>
     tx.query.entityVersions.findFirst({

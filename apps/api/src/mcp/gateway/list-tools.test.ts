@@ -184,6 +184,24 @@ const contextWithExternalServer = (
 };
 
 describe("external gateway mode boundary", () => {
+  test("a catalog filter can only narrow connector grants", async () => {
+    const external = ["stella:external_mcps"];
+    for (const projection of [
+      { context: contextWithExternalServer([]) },
+      { context: contextWithExternalServer([]), scopes: external },
+      { context: contextWithExternalServer(external), scopes: [] },
+    ]) {
+      const definitions = await listGatewayMcpToolDefinitions({
+        ...projection,
+        mode: "advanced",
+        externalGatewayDependencies,
+      });
+      expect(definitions.some(({ name }) => name === externalToolName)).toBe(
+        false,
+      );
+    }
+  });
+
   for (const scopes of [[], ["stella:external_mcps"]] as const) {
     const scopeLabel = scopes.length === 0 ? "without scope" : "with scope";
 
@@ -269,6 +287,23 @@ const skillFixtureContext = (
 };
 
 describe("skill gateway mode boundary", () => {
+  test("skill discovery and lookup honor the session grant", async () => {
+    const context = { ...skillFixtureContext(undefined), grantedScopes: [] };
+    const definitions = await listGatewayMcpToolDefinitions({
+      context,
+      mode: "advanced",
+      scopes: ["stella:skills"],
+    });
+    expect(definitions.some(({ name }) => name === "skill__alpha")).toBe(false);
+    expect(
+      await getGatewayMcpToolDefinition({
+        context,
+        mode: "advanced",
+        toolName: "skill__alpha",
+      }),
+    ).toBeUndefined();
+  });
+
   test("a direct default-surface skill call returns unknown_tool", async () => {
     const result = await handleMcpToolCall({
       args: {},

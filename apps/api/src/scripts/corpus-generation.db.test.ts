@@ -1166,6 +1166,112 @@ describe("corpus generation operator command", () => {
     ).toBe(6);
     expect(exit({ type: "inactive", status: "retiring" }, null).code).toBe(1);
   });
+
+  test("a generation walked by date is seeded only after walk-dates has walked it", async () => {
+    const manifest = CORPUS_INDEX_MANIFESTS.case_law_v13;
+    const sourceId = toSafeId<"caseLawSource">(
+      "0198e331-e578-7000-8000-000000000990",
+    );
+    const clearCheckpoints = async () =>
+      await db
+        .delete(databaseBackfillStates)
+        .where(
+          sql`${databaseBackfillStates.name} LIKE 'corpus-seeding:%' OR ${databaseBackfillStates.name} LIKE 'corpus-date-walk:%'`,
+        );
+    await clearCheckpoints();
+    try {
+      // A generation that walks no route by date has nothing to walk.
+      const none = await run({ args: caseLaw("walk-dates", "case_law_v10") });
+      expect(none.code).toBe(1);
+      expect(none.err).toContain("walks no route by decision date; run seed");
+
+      await db.insert(corpusIndexGenerations).values({
+        family: "case_law",
+        generation: "case_law_v13",
+        cluster: manifest.cluster,
+        manifestDigest: corpusIndexManifestDigest(manifest),
+        status: "building",
+      });
+      await db.insert(caseLawSources).values({
+        id: sourceId,
+        adapterKey: "date-walk-command",
+        name: "Date walk command",
+      });
+      // Decisions that predate the generation: the rows the walks exist for.
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT set_config(${CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING}, 'off', true)`,
+        );
+        await tx.insert(caseLawDecisions).values(
+          [
+            { n: 1, decisionDate: "2010-03-04" },
+            { n: 2, decisionDate: null },
+          ].map(({ n, decisionDate }) => ({
+            id: toSafeId<"caseLawDecision">(
+              `0198e331-e578-7000-8000-00000000099${String(n)}`,
+            ),
+            sourceId,
+            caseNumber: `No. ${String(n)}-1392`,
+            court: "Supreme Court of the United States",
+            courtId: "scotus",
+            country: "USA",
+            language: "en",
+            decisionDate,
+            contentHash: String(n).repeat(64),
+          })),
+        );
+      });
+
+      const refused = await run({ args: caseLaw("seed", "case_law_v13") });
+      expect(refused.code).toBe(9);
+      expect(refused.out).toContain(
+        "run `bun run src/scripts/corpus-generation.ts walk-dates --family case_law --generation case_law_v13`",
+      );
+
+      const budget = await run({
+        args: caseLaw("walk-dates", "case_law_v13", "--pages", "1"),
+        seeding: { verdict: "normal", pageSize: 1 },
+      });
+      expect(budget.code).toBe(5);
+      expect(budget.out).toContain("page budget spent");
+
+      const walked = await run({
+        args: caseLaw("walk-dates", "case_law_v13"),
+      });
+      expect(walked.code).toBe(0);
+      expect(walked.out).toContain(
+        "case_law_v13_usa: walked by date (2 decisions",
+      );
+
+      const seeded = await run({ args: caseLaw("seed", "case_law_v13") });
+      expect(seeded.code).toBe(0);
+      expect(seeded.out).toContain("every route of the generation is seeded");
+
+      // A status round trip deletes the walk and keeps its states, which a
+      // new walk cannot number by date.
+      const setStatus = async (status: "retiring" | "building") =>
+        await db
+          .update(corpusIndexGenerations)
+          .set({ status })
+          .where(eq(corpusIndexGenerations.generation, "case_law_v13"));
+      await setStatus("retiring");
+      await setStatus("building");
+      const predating = await run({
+        args: caseLaw("walk-dates", "case_law_v13"),
+      });
+      expect(predating.code).toBe(10);
+      expect(predating.out).toContain(
+        "already holds desired states for case_law_v13_usa",
+      );
+    } finally {
+      // The registry row and its states go with the next test's truncate.
+      await db
+        .delete(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId));
+      await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+      await clearCheckpoints();
+    }
+  });
 });
 
 describe("retire", () => {

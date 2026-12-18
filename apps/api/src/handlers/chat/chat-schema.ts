@@ -40,6 +40,7 @@ import {
 } from "@stll/api-contract/chat-ask-user";
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import { createDocxEditSnapshotSchema } from "@stll/api-contract/chat-docx-suggestions";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -154,22 +155,7 @@ const userContextSchema = v.object({
   wordEditShortcut: v.exactOptional(boundedText(64)),
 });
 
-const docxEditSnapshotSchema = v.object({
-  canApplyEdits: v.exactOptional(v.boolean()),
-  blocks: v.pipe(
-    v.array(
-      v.object({
-        id: boundedText(128),
-        kind: v.picklist(["heading", "listItem", "paragraph"]),
-        text: boundedText(LIMITS.chatDocxSnapshotBlockTextMaxChars),
-        displayLabel: v.exactOptional(boundedText(256)),
-        styleId: v.exactOptional(boundedText(256)),
-        blockTextHash: v.exactOptional(boundedText(128)),
-      }),
-    ),
-    v.maxLength(LIMITS.chatDocxSnapshotBlocksMax),
-  ),
-});
+const docxEditSnapshotSchema = createDocxEditSnapshotSchema(LIMITS);
 
 /**
  * One active document the chat can be bound to.
@@ -2030,6 +2016,8 @@ const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
   metadata.activeDraftContext === undefined &&
   metadata.anonRestorations === undefined &&
   metadata.answerQuotes === undefined &&
+  metadata.skillLawNotices === undefined &&
+  metadata.pendingLawSkillIds === undefined &&
   metadata.contextNotice === undefined &&
   metadata.docxEditPreferences === undefined &&
   metadata.mentions === undefined &&

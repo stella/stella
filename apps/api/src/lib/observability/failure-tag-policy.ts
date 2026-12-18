@@ -288,8 +288,6 @@ export const TAGGED_FAILURE_REASON = {
   EmailParseError: "tagged_failure",
   EmptiedDocumentBatchError: "tagged_failure",
   EmptiedDocumentRepairArgumentsError: "tagged_failure",
-  // A detached read that never got an engine slot: capacity, never a defect.
-  EngineQueueStarvedError: "work_capacity_unavailable",
   EntityCheckCancelledError: "tagged_failure",
   EntityCheckInputError: "tagged_failure",
   EntityCheckUnavailableError: "tagged_failure",
@@ -338,6 +336,10 @@ export const TAGGED_FAILURE_REASON = {
   HealthCheckError: "tagged_failure",
   HeavyWorkSlotError: "tagged_failure",
   HostedCustomerErasureTerminalError: "tagged_failure",
+  // Fetched markup that builds more DOM than its reader budgets for.
+  HtmlAllocationBudgetExceeded: "publisher_resource_limit",
+  HtmlParseFailed: "tagged_failure",
+  HtmlReadFailed: "tagged_failure",
   HostedEventNeedsOperator: "tagged_failure",
   HostedEventOrderingConflict: "tagged_failure",
   HostedProviderContractMismatch: "tagged_failure",
@@ -367,11 +369,17 @@ export const TAGGED_FAILURE_REASON = {
   InvalidUuidError: "tagged_failure",
   InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
+  // The register's filings are left out of the answer, with the reason. A page
+  // whose layout changed is a defect of its reader, reported on its own.
+  IsirDocketError: "upstream_unavailable",
+  IsirDocketPageError: "tagged_failure",
   // A lookup the register's request budget cannot pay for: the register is
   // not asked, and the caller is told it is unavailable for now.
   IsirLookupBudgetError: "upstream_unavailable",
   JustificationDataError: "tagged_failure",
   JustificationTextError: "tagged_failure",
+  // The caller's own deadline passed before a kept answer was copied.
+  KeptAnswerDeadlineError: "work_deadline_exceeded",
   KsefError: "tagged_failure",
   LatestDecisionsError: "tagged_failure",
   LegacyChatContentError: "tagged_failure",
@@ -453,6 +461,8 @@ export const TAGGED_FAILURE_REASON = {
   OutputUploadFailed: "tagged_failure",
   OwnerAccessLostError: "tagged_failure",
   P7mParseError: "request_invalid",
+  // A web page past the native reader's script, DOM or depth budget.
+  PageBudgetExceeded: "publisher_resource_limit",
   ParameterStoreError: "tagged_failure",
   ParseXmlError: "tagged_failure",
   PartnerClientOperatorError: "tagged_failure",
@@ -494,6 +504,8 @@ export const TAGGED_FAILURE_REASON = {
   PushDeliveryRejectedError: "tagged_failure",
   PushDeliveryRetryError: "upstream_unavailable",
   QueueJobFailedError: "tagged_failure",
+  // A command met the limiter store while it connects; the outage policy answers.
+  RateLimitStoreConnectingError: "limiter_store_unavailable",
   RawDocumentErasureIncompleteError: "tagged_failure",
   RawSourceObjectCopyError: "tagged_failure",
   RawSourceObjectUnhomeableError: "tagged_failure",

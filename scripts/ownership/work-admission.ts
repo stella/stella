@@ -31,6 +31,11 @@ export default {
         path: "apps/api/src/lib/files/file-thumbnail.ts",
         reason: "PDF first-page thumbnail renders hold the pdf-render pool.",
       },
+      {
+        path: "apps/api/src/lib/web-search/native-reader.ts",
+        reason:
+          "PDF text of a page the chat reads holds the heavy-sidecar pool.",
+      },
     ],
   },
 } as const satisfies OwnershipEntry;

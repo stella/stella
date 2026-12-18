@@ -223,6 +223,7 @@ type PublisherRunControls = {
   limitResponse?: (response: Response) => Response;
 };
 
+// context-store: case-law-ingestion.publisher-limit
 const runPublisherLimit = new AsyncLocalStorage<RunPublisherLimit>();
 
 export const publisherRunControls = (gateId: PublisherGateId) => {

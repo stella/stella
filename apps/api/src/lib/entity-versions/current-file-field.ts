@@ -16,6 +16,7 @@ type ReadCurrentFileFieldOptions = {
 };
 
 type CurrentFileField = {
+  propertyId: SafeId<"property">;
   currentVersionId: SafeId<"entityVersion">;
   fieldId: SafeId<"field">;
   /** The type the current version's file was stored as. */
@@ -38,6 +39,7 @@ export const readCurrentFileField = async (
     .select({
       currentVersionId: entities.currentVersionId,
       fieldId: fields.id,
+      propertyId: fields.propertyId,
       content: fields.content,
     })
     .from(readFields)
@@ -71,6 +73,7 @@ export const readCurrentFileField = async (
   return {
     currentVersionId: row.currentVersionId,
     fieldId: row.fieldId,
+    propertyId: row.propertyId,
     mimeType: row.content.mimeType,
   };
 };

@@ -46,3 +46,16 @@ test("rejects explicitly strict throwing and unknown opt-out values", async () =
     ),
   ).toEqual([2, 3, 4, 5]);
 });
+
+test("rejects direct getRouteApi() calls and asserted options", async () => {
+  expect(
+    await lintSingleRule(
+      "no-strict-route-read-in-chrome",
+      [
+        'import { getRouteApi, useParams } from "@tanstack/react-router";',
+        'getRouteApi("/_protected").useRouteContext();',
+        'useParams({ from: "/_protected" } as const);',
+      ].join("\n"),
+    ),
+  ).toEqual([2, 3]);
+});

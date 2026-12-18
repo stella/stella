@@ -934,6 +934,7 @@
     "signInToChat": "Přihlaste se a chatujte o tomto dokumentu",
     "signInToChatAbout": "Přihlaste se a chatujte o",
     "skills": {
+      "provisionChanged": "Ustanovení, na které se skill odkazuje, se změnilo (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vaše dovednosti",
         "team": "Týmové dovednosti"
@@ -967,7 +968,6 @@
       "notRecorded": "Tento krok proběhl dříve, než stella začala zaznamenávat, co který krok hledá.",
       "nothingFound": "Nic neodpovídá.",
       "passagesMatched": "{count, plural, one {# odpovídající pasáž} few {# odpovídající pasáže} many {# odpovídající pasáže} other {# odpovídajících pasáží}}",
-      "stillRunning": "Ještě běží. Výsledky načte další dotaz.",
       "technicalDetails": "Technické detaily",
       "usedInAnswer": "Použito v odpovědi",
       "versionFrom": "Znění od {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Přijmout a přepsat novější úpravy",
     "backToCurrent": "Zpět na aktuální znění",
     "basedOnCurrent": "Vychází z aktuální revize",
     "clearComparison": "Zrušit porovnání",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "O tomto návrhu změny už rozhodl někdo jiný",
     "reviewAlreadyDecidedDescription": "Nyní se zobrazuje jeho aktuální stav.",
     "reviewBaseChanged": "Dovednost se změnila, zatímco jste tento návrh změny posuzovali",
-    "reviewBaseChangedDescription": "Zkontrolujte novější úpravy a pak návrh přijměte znovu, abyste je přepsali.",
+    "reviewBaseChangedDescription": "Aktualizujte návrh na aktuální znění a před přijetím zkontrolujte novější úpravy.",
     "reviewNotSubmitted": "Autor si tento návrh změny vzal zpět k úpravám",
     "reviewNotSubmittedDescription": "Posoudit ho budete moci, až ho znovu odešle.",
     "revisionLabel": "Revize {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Navrhnout vylepšení",
     "suggestingImprovements": "Navrhuji…",
     "summaryLabel": "Shrnutí",
-    "summaryPlaceholder": "Co se mění?"
+    "summaryPlaceholder": "Co se mění?",
+    "updateToCurrent": "Aktualizovat na aktuální znění"
   },
   "webSearch": {
     "settings": {

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -20,12 +20,15 @@ import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
 import type { DesktopEditFileType } from "@/api/lib/desktop-edit-file-types";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import {
   expiredOwnDesktopEditSessionTargetPredicates,
   liveDesktopEditSessionPredicates,
-  liveOwnDesktopEditSessionTargetPredicates,
+  recoverableDocxDraft,
+  resumableEditSession,
+  resumableOwnDesktopEditSessionTargetPredicates,
 } from "@/api/lib/desktop-edit-session-predicates";
 import {
   computeTokenExpiresAt,
@@ -51,6 +54,7 @@ import { requireSessionCredentialIssuer } from "@/api/lib/synthetic-principal/cr
 const openDesktopEditSessionBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
   force: v.optional(v.boolean()),
+  onExpiry: v.optional(v.literal("finalize")),
   propertyId: resourceIdSchema("property"),
 });
 
@@ -81,15 +85,6 @@ const isUniqueViolationSafeDbError = (
 ): boolean =>
   "cause" in error && isPgError(error.cause, PG_ERROR.UNIQUE_VIOLATION);
 
-type ExistingOpenDesktopEditSession = {
-  baseVersionId: SafeId<"entityVersion">;
-  checkpointFileId: SafeId<"userFile">;
-  checkpointUpdatedAt: Date | null;
-  fileName: string;
-  fileType: DesktopEditFileType;
-  id: SafeId<"desktopEditSession">;
-};
-
 const readExistingOpenDesktopEditSession = async ({
   entityId,
   now,
@@ -104,32 +99,19 @@ const readExistingOpenDesktopEditSession = async ({
   tx: Transaction;
   userId: SafeId<"user">;
   workspaceId: SafeId<"workspace">;
-}) => {
-  const existingSessions = await tx
-    .select({
-      baseVersionId: desktopEditSessions.baseVersionId,
-      checkpointFileId: desktopEditSessions.checkpointFileId,
-      checkpointUpdatedAt: desktopEditSessions.checkpointUpdatedAt,
-      fileName: desktopEditSessions.fileName,
-      fileType: desktopEditSessions.fileType,
-      id: desktopEditSessions.id,
-    })
-    .from(desktopEditSessions)
-    .where(
-      and(
-        ...liveOwnDesktopEditSessionTargetPredicates({
-          entityId,
-          now,
-          propertyId,
-          userId,
-          workspaceId,
-        }),
-      ),
-    )
-    .limit(1);
-
-  return existingSessions.at(0) ?? null;
-};
+}) =>
+  (await lockDesktopEditSession(
+    tx,
+    and(
+      ...resumableOwnDesktopEditSessionTargetPredicates({
+        entityId,
+        now,
+        propertyId,
+        userId,
+        workspaceId,
+      }),
+    ),
+  )) ?? null;
 
 const expireStaleOwnDesktopEditSessions = async ({
   entityId,
@@ -164,6 +146,7 @@ const expireStaleOwnDesktopEditSessions = async ({
     })
     .where(
       and(
+        not(recoverableDocxDraft()),
         ...expiredOwnDesktopEditSessionTargetPredicates({
           entityId,
           now,
@@ -236,8 +219,13 @@ const hasActiveFolioCollabRoom = async ({
   return rooms.at(0) !== undefined;
 };
 
+type ExistingOpenDesktopEditSession = NonNullable<
+  Awaited<ReturnType<typeof readExistingOpenDesktopEditSession>>
+>;
+
 const buildExistingOpenDesktopEditSessionResponse = async ({
   existingSession,
+  onExpiry,
   userId,
   organizationId,
   propertyId,
@@ -249,6 +237,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   workspaceId,
 }: {
   existingSession: ExistingOpenDesktopEditSession;
+  onExpiry: ExistingOpenDesktopEditSession["onExpiry"];
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   propertyId: SafeId<"property">;
@@ -259,6 +248,29 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
 }) => {
+  if (onExpiry === "finalize" && existingSession.fileType !== "docx") {
+    return {
+      error: {
+        statusCode: 400,
+        message: "Browser editing requires a DOCX file.",
+      },
+    } as const;
+  }
+  if (
+    onExpiry === "expire" &&
+    existingSession.onExpiry === "finalize" &&
+    existingSession.checkpointUpdatedAt !== null
+  ) {
+    // A native client has no copy yet. Do not silently downgrade an
+    // acknowledged browser draft before its owner finishes it.
+    return {
+      error: {
+        statusCode: 409,
+        message:
+          "Finish the browser draft before opening this file on desktop.",
+      },
+    } as const;
+  }
   const baseVersionRows = await tx
     .select({
       versionNumber: entityVersions.versionNumber,
@@ -280,13 +292,16 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   const updatedSessions = await tx
     .update(desktopEditSessions)
     .set({
+      onExpiry,
+      takeoverRequestedBy: null,
+      takeoverRequestedAt: null,
       sessionTokenHash,
-      tokenExpiresAt: computeTokenExpiresAt(),
+      tokenExpiresAt: computeTokenExpiresAt(onExpiry),
     })
     .where(
       and(
         eq(desktopEditSessions.id, existingSession.id),
-        ...liveDesktopEditSessionPredicates(new Date()),
+        ...resumableEditSession(new Date()),
       ),
     )
     .returning({ id: desktopEditSessions.id });
@@ -366,7 +381,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
 };
 
 export const openDesktopEditSessionHandler = async function* ({
-  body: { entityId, force, propertyId },
+  body: { entityId, force, propertyId, onExpiry: requestedExpiry },
   organizationId,
   recordAuditEvent,
   safeDb,
@@ -374,6 +389,7 @@ export const openDesktopEditSessionHandler = async function* ({
   userId,
   workspaceId,
 }: OpenDesktopEditSessionHandlerProps) {
+  const onExpiry = requestedExpiry ?? "expire";
   requireSessionCredentialIssuer("desktopEdit", { userId, organizationId });
   const sessionToken = createDesktopEditSessionToken({
     userId,
@@ -387,7 +403,7 @@ export const openDesktopEditSessionHandler = async function* ({
   // local copy is preserved. The new user resumes from the latest
   // checkpoint. Uses SELECT + UPDATE-by-ID to avoid updating multiple
   // sessions if duplicates exist.
-  if (force) {
+  if (force && onExpiry === "expire") {
     const takenOverSessionId = yield* Result.await(
       safeDb(async (tx) => {
         await lockDesktopEditTarget({
@@ -409,6 +425,7 @@ export const openDesktopEditSessionHandler = async function* ({
               eq(desktopEditSessions.entityId, entityId),
               eq(desktopEditSessions.propertyId, propertyId),
               eq(desktopEditSessions.workspaceId, workspaceId),
+              eq(desktopEditSessions.onExpiry, "expire"),
               ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
             ),
           )
@@ -424,14 +441,16 @@ export const openDesktopEditSessionHandler = async function* ({
           .update(desktopEditSessions)
           .set({
             createdBy: userId,
+            onExpiry,
             sessionTokenHash,
-            tokenExpiresAt: computeTokenExpiresAt(),
+            tokenExpiresAt: computeTokenExpiresAt(onExpiry),
             takeoverRequestedBy: null,
             takeoverRequestedAt: null,
           })
           .where(
             and(
               eq(desktopEditSessions.id, target.id),
+              eq(desktopEditSessions.onExpiry, "expire"),
               ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
             ),
           )
@@ -504,6 +523,7 @@ export const openDesktopEditSessionHandler = async function* ({
           value: await buildExistingOpenDesktopEditSessionResponse({
             userId,
             existingSession,
+            onExpiry,
             organizationId,
             propertyId,
             recordAuditEvent,
@@ -527,7 +547,10 @@ export const openDesktopEditSessionHandler = async function* ({
         workspaceId,
       });
 
-      if (!currentTarget) {
+      if (
+        !currentTarget ||
+        (onExpiry === "finalize" && currentTarget.fileType !== "docx")
+      ) {
         return {
           value: {
             error: {
@@ -568,9 +591,10 @@ export const openDesktopEditSessionHandler = async function* ({
         fileName: currentTarget.fileContent.fileName,
         fileType: currentTarget.fileType,
         id: sessionId,
+        onExpiry,
         propertyId,
         sessionTokenHash,
-        tokenExpiresAt: computeTokenExpiresAt(),
+        tokenExpiresAt: computeTokenExpiresAt(onExpiry),
         workspaceId,
       });
 

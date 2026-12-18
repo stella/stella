@@ -890,6 +890,9 @@
         "title": "Typy dokumentów"
       },
       "enterSlug": "Wpisz identyfikator organizacji używany w adresie URL.",
+      "knowhowGroupNameTaken": "Grupa o tej nazwie już istnieje.",
+      "knowhowGroups": "Grupy wymiany wiedzy",
+      "knowhowGroupsEmpty": "Nie ma jeszcze żadnych grup.",
       "localRuns": {
         "description": "Najwięcej, ile czat może zrobić bez pytania: agent programistyczny prowadzący czat na komputerze członka oraz kroki w przeglądarce członka. Niższy limit obowiązuje od następnej wiadomości każdego członka; trwające już uruchomienie zachowuje swoje uprawnienia.",
         "title": "Uprawnienia czatu",
@@ -984,6 +987,7 @@
           "certificateLoaded": "Wczytano",
           "clientIdLabel": "Identyfikator klienta",
           "clientSecretLabel": "Klucz tajny klienta",
+          "importPhotos": "Importuj zdjęcia profilowe przy pierwszym logowaniu (User.Read)",
           "connectionCheck": "Dostawca tożsamości musi mieć dokładnie te wartości. Zawierają identyfikator tego połączenia, który zachowuje konfiguracja kontynuowana z linku innego administratora.",
           "connectionIdLabel": "Identyfikator połączenia",
           "discoveryEndpointLabel": "Punkt końcowy discovery (opcjonalnie)",

@@ -42,16 +42,18 @@ if (import.meta.main) {
     process.argv.slice(2),
     publishedPackageDirs(),
   );
-  const reports = await formattedArtifactsLikeRepository(
-    packageDirs.map((relative) => ({
+  const reportEntries = [];
+  for (const relative of packageDirs) {
+    reportEntries.push({
       path: `${relative}/${REPORT_FILE}`,
       contents: JSON.stringify(
-        generateApiReport(path.join(ROOT, relative)),
+        await generateApiReport(path.join(ROOT, relative)),
         null,
         2,
       ),
-    })),
-  );
+    });
+  }
+  const reports = await formattedArtifactsLikeRepository(reportEntries);
   for (const report of reports) {
     writeFileSync(path.join(ROOT, report.path), report.contents);
   }

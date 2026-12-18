@@ -4,7 +4,7 @@ import * as v from "valibot";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
-import type { ApiError, Load } from "@/state/api-request";
+import type { ApiError, Load, PutIntent } from "@/state/api-request";
 
 /** The REST route the web app lists matters from; the API admits the app's token on it. */
 const MATTERS_PATH = "/v1/workspaces";
@@ -126,7 +126,7 @@ export const createMatter = async ({
   fetch,
   memberUserIds,
   name,
-  requestId,
+  intent,
   source,
 }: {
   /** The contact the matter is for; null opens a personal matter. */
@@ -134,12 +134,7 @@ export const createMatter = async ({
   readonly fetch: Fetch;
   readonly memberUserIds: readonly string[];
   readonly name: string;
-  /**
-   * The request's Idempotency-Key: the server mints the matter's id, and the
-   * request repeated under this key, even on a fresh token, gets the same
-   * matter back rather than a second one.
-   */
-  readonly requestId: string;
+  readonly intent: PutIntent;
   readonly source: AccessTokenSource;
 }): Promise<Result<string, ApiError>> =>
   await Result.gen(async function* () {
@@ -151,11 +146,13 @@ export const createMatter = async ({
             ? {}
             : {
                 clientId,
-                ...(memberUserIds.length === 0 ? {} : { memberUserIds }),
+                ...(memberUserIds.length === 0
+                  ? {}
+                  : { memberUserIds: [...new Set(memberUserIds)].sort() }),
               }),
         },
         fetch,
-        idempotencyKey: requestId,
+        intent,
         method: "PUT",
         path: MATTERS_PATH,
         schema: createdMatterSchema,

@@ -19,10 +19,6 @@ import {
 import type { McpMode } from "@/api/mcp/constants";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import type { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
-import {
-  markMcpToolCallStillRunning,
-  MCP_TOOL_CALL_STILL_RUNNING,
-} from "@/api/mcp/tool-call-outcome";
 import type {
   InternalToolResult,
   McpCompatFetchSubject,
@@ -470,9 +466,7 @@ const finalizeCompatSearch = async ({
       results,
     }),
   );
-  return plan[MCP_TOOL_CALL_STILL_RUNNING] === true
-    ? markMcpToolCallStillRunning(answered)
-    : answered;
+  return answered;
 };
 
 const finalizeCompatFetch = async ({

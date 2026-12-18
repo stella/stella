@@ -934,6 +934,7 @@
     "signInToChat": "Logi sisse, et sellest dokumendist vestelda",
     "signInToChatAbout": "Logi sisse, et vestelda:",
     "skills": {
+      "provisionChanged": "Oskuses viidatud säte on muutunud (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Teie oskused",
         "team": "Tiimi oskused"
@@ -967,7 +968,6 @@
       "notRecorded": "See samm tehti enne, kui stella hakkas salvestama, mida iga samm otsib.",
       "nothingFound": "Vasteid ei leitud.",
       "passagesMatched": "{count, plural, one {# sobiv lõik} other {# sobivat lõiku}}",
-      "stillRunning": "Veel käib. Tulemused toob hilisem päring.",
       "technicalDetails": "Tehnilised üksikasjad",
       "usedInAnswer": "Kasutati vastuses",
       "versionFrom": "Redaktsioon alates {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Võta vastu ja kirjuta uuemad muudatused üle",
     "backToCurrent": "Tagasi praeguse versiooni juurde",
     "basedOnCurrent": "Põhineb praegusel versioonil",
     "clearComparison": "Tühista võrdlus",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "Selle muudatusettepaneku kohta on keegi teine juba otsuse teinud",
     "reviewAlreadyDecidedDescription": "Nüüd kuvatakse selle praegune olek.",
     "reviewBaseChanged": "Oskus muutus sel ajal, kui Te seda muudatusettepanekut läbi vaatasite",
-    "reviewBaseChangedDescription": "Vaadake uuemad muudatused üle ja võtke ettepanek siis uuesti vastu, et need üle kirjutada.",
+    "reviewBaseChangedDescription": "Uuendage ettepanek praegusele versioonile ja vaadake enne vastuvõtmist uuemad muudatused üle.",
     "reviewNotSubmitted": "Autor võttis selle muudatusettepaneku muutmiseks tagasi",
     "reviewNotSubmittedDescription": "Saate selle läbi vaadata, kui see uuesti esitatakse.",
     "revisionLabel": "Versioon {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Soovita parandusi",
     "suggestingImprovements": "Soovitan…",
     "summaryLabel": "Kokkuvõte",
-    "summaryPlaceholder": "Mis muutub?"
+    "summaryPlaceholder": "Mis muutub?",
+    "updateToCurrent": "Uuenda praegusele versioonile"
   },
   "webSearch": {
     "settings": {

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred, settledWithin } from "@stll/test-kit";
 
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { createJinaFetcher, validateJinaKey } from "@/api/lib/web-search/jina";
 import {
   createTavilyProvider,
@@ -53,8 +54,10 @@ describe("provider response body ownership", () => {
           url: "https://example.com/page",
           maxChars: 5,
           signal: new AbortController().signal,
+          permit: grantThirdPartyOutboundPermit(),
         }),
       ).toEqual({
+        status: "ok",
         url: "https://example.com/canonical",
         title: "Document title",
         publishedAt: "2026-11-16",
@@ -160,14 +163,17 @@ describe("provider response body ownership", () => {
       ),
     );
     expect(
-      await rejectionOf(
-        createJinaFetcher({ apiKey: undefined }).fetch({
-          url: "https://example.com/page",
-          maxChars: 5,
-          signal: new AbortController().signal,
-        }),
-      ),
-    ).toMatchObject({ provider: "jina", status: 403 });
+      await createJinaFetcher({ apiKey: undefined }).fetch({
+        url: "https://example.com/page",
+        maxChars: 5,
+        signal: new AbortController().signal,
+        permit: grantThirdPartyOutboundPermit(),
+      }),
+    ).toMatchObject({
+      provider: "jina",
+      status: "http_error",
+      httpStatus: 403,
+    });
     expect(cancelled).toBe(true);
   });
 
@@ -187,19 +193,22 @@ describe("provider response body ownership", () => {
     try {
       expect(
         await settledWithin(
-          rejectionOf(
-            createJinaFetcher({ apiKey: undefined }).fetch({
-              url: "https://example.com/page",
-              maxChars: 5,
-              signal: new AbortController().signal,
-            }),
-          ),
+          createJinaFetcher({ apiKey: undefined }).fetch({
+            url: "https://example.com/page",
+            maxChars: 5,
+            signal: new AbortController().signal,
+            permit: grantThirdPartyOutboundPermit(),
+          }),
           {
             description: "Jina HTTP refusal independent of cleanup settlement",
             timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           },
         ),
-      ).toMatchObject({ provider: "jina", status: 403 });
+      ).toMatchObject({
+        provider: "jina",
+        status: "http_error",
+        httpStatus: 403,
+      });
     } finally {
       cancellation.resolve(undefined);
     }

@@ -934,6 +934,7 @@
     "signInToChat": "Sign in to chat about this document",
     "signInToChatAbout": "Sign in to chat about",
     "skills": {
+      "provisionChanged": "A provision cited by the skill has changed (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Your skills",
         "team": "Team skills"
@@ -967,7 +968,6 @@
       "notRecorded": "This step ran before stella recorded what each step looks up.",
       "nothingFound": "Nothing matched.",
       "passagesMatched": "{count, plural, one {# matching passage} other {# matching passages}}",
-      "stillRunning": "Still running. A later lookup collects the results.",
       "technicalDetails": "Technical details",
       "usedInAnswer": "Used in the answer",
       "versionFrom": "Version from {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Accept and overwrite newer edits",
     "backToCurrent": "Back to current",
     "basedOnCurrent": "Based on the current revision",
     "clearComparison": "Clear comparison",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "Someone else has already decided on this proposal",
     "reviewAlreadyDecidedDescription": "Its current status is shown now.",
     "reviewBaseChanged": "The skill changed while you were reviewing this proposal",
-    "reviewBaseChangedDescription": "Check the newer edits, then accept again to overwrite them.",
+    "reviewBaseChangedDescription": "Update it to the current version and check the newer edits before accepting.",
     "reviewNotSubmitted": "The author took this proposal back to edit it",
     "reviewNotSubmittedDescription": "You can review it once it is submitted again.",
     "revisionLabel": "Revision {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Suggest improvements",
     "suggestingImprovements": "Suggesting…",
     "summaryLabel": "Summary",
-    "summaryPlaceholder": "What does this change?"
+    "summaryPlaceholder": "What does this change?",
+    "updateToCurrent": "Update to current version"
   },
   "webSearch": {
     "settings": {

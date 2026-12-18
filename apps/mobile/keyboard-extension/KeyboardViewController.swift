@@ -1,20 +1,12 @@
 import UIKit
 
-/// The stella keyboard: dictation into any app. A keyboard may not record,
-/// so the stella app records and transcribes, and the two talk through the
-/// App Group (`KeyboardDictationBridge.swift`, copied in at prebuild). While
-/// the app keeps the microphone warm, the big key starts and stops a
-/// dictation here; otherwise it opens the app, which starts recording, and
-/// the person comes back to stop it. Text that arrives while the keyboard is
-/// shown goes in at the cursor; text that arrives after it closed is kept for
-/// ten minutes behind a Paste dictation chip.
+/// The stella keyboard: dictation into any app with Stella's cloud models,
+/// full typing keys or a compact dictation bar, live voice waveform, safe
+/// dictation undo, and configurable haptics (including a true non-haptic mode).
 ///
-/// Its letters (`KeyboardKeys.swift`) type with or without Full Access; only
-/// dictation needs it, and without it the big key says how to turn it on.
-///
-/// The keyboard records nothing, makes no network request and keeps nothing
-/// typed; it reads the text before the cursor only to space what it inserts
-/// and to capitalize a sentence's first letter.
+/// A keyboard may not record, so the stella app records and transcribes through
+/// the signed-in account's cloud models, and the two talk through the App Group
+/// (`KeyboardDictationBridge.swift`, copied in at prebuild).
 final class KeyboardViewController: UIInputViewController {
   private struct Configuration {
     let group: String
@@ -40,21 +32,36 @@ final class KeyboardViewController: UIInputViewController {
     case failed
   }
 
+  private enum ActionKind {
+    case none
+    case cancel
+    case undo
+    case paste
+  }
+
   /// Held this long, the big key records until it is let go.
   private static let holdToTalk: TimeInterval = 0.35
   /// A start the app has not taken up within this long was refused.
   private static let startWindowMs: Int64 = 3_000
+  private static let fullKeyboardHeight: CGFloat = 316
+  private static let dictationBarHeight: CGFloat = 148
 
   private let strings = KeyboardStrings.current
+  private let haptics = KeyboardHaptics()
   private var configuration: Configuration?
   private var store: KeyboardDictationStore?
   private var language = KeyboardDictationBridge.languages[0]
+  private var cloudModels: [KeyboardCloudModel] = []
+  private var selectedModelId: String?
+  private var keyboardMode: KeyboardModeChoice = .full
   /// The dictation this keyboard started or came back to stop; its text
   /// goes in at the cursor when it arrives.
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
+  private var lastUndo: KeyboardDictationUndo?
   private var notice: Notice?
   private var mode: Mode = .cold
+  private var actionKind: ActionKind = .none
   private var holdTimer: Timer?
   private var holding = false
   private var stopOnRelease = false
@@ -65,6 +72,12 @@ final class KeyboardViewController: UIInputViewController {
   private let actionButton = UIButton(type: .system)
   private let micButton = UIButton(type: .system)
   private let languageButton = UIButton(type: .system)
+  private let modelButton = UIButton(type: .system)
+  private let waveform = KeyboardWaveformView()
+  private let compactBar = UIStackView()
+  private let compactNextKeyboardButton = UIButton(type: .system)
+  private var heightConstraint: NSLayoutConstraint?
+
   private lazy var keys = KeyboardKeys(
     layout: .fallback,
     labels: KeyboardKeys.Labels(
@@ -82,13 +95,9 @@ final class KeyboardViewController: UIInputViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     store = hasFullAccess ? configuration.flatMap { KeyboardDictationStore(group: $0.group) } : nil
+    syncPreferencesFromStore()
     if let store {
       store.write(KeyboardDictationBridge.now(), KeyboardDictationBridge.keyboardSeenKey)
-      if let chosen = store.read(String.self, KeyboardDictationBridge.languageKey),
-        KeyboardDictationBridge.languages.contains(chosen)
-      {
-        language = chosen
-      }
       // Back from the app with a dictation still recording: this keyboard
       // stops it, and inserts its text.
       let now = KeyboardDictationBridge.now()
@@ -100,9 +109,6 @@ final class KeyboardViewController: UIInputViewController {
       }
       startObserving(group: store.group)
     }
-    keys.use(
-      store?.read(String.self, KeyboardDictationBridge.layoutKey)
-        .flatMap(KeyboardLayoutChoice.init(rawValue:)) ?? .fallback)
     keys.followCursor()
     refreshTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       self?.render()
@@ -121,8 +127,6 @@ final class KeyboardViewController: UIInputViewController {
     }
     holding = false
     stopOnRelease = false
-    // Text for a dictation still under way now waits behind the chip:
-    // the field it was meant for may be gone.
     pendingJob = nil
     notice = nil
     stopObserving()
@@ -131,15 +135,49 @@ final class KeyboardViewController: UIInputViewController {
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
     keys.nextKeyboardButton.isHidden = !needsInputModeSwitchKey
+    compactNextKeyboardButton.isHidden = !needsInputModeSwitchKey
   }
 
   // MARK: - State
 
+  private func syncPreferencesFromStore() {
+    haptics.configure(store?.haptics ?? .off, allowed: hasFullAccess)
+    keys.haptics = haptics
+    let nextMode = store?.mode ?? .full
+    if nextMode != keyboardMode {
+      keyboardMode = nextMode
+      applyKeyboardMode()
+    }
+    if let store {
+      if let chosen = store.read(String.self, KeyboardDictationBridge.languageKey),
+        KeyboardDictationBridge.languages.contains(chosen)
+      {
+        language = chosen
+      }
+      cloudModels = store.cloudModels
+      selectedModelId = store.selectedCloudModelId
+    } else {
+      cloudModels = []
+      selectedModelId = nil
+    }
+    keys.use(
+      store?.read(String.self, KeyboardDictationBridge.layoutKey)
+        .flatMap(KeyboardLayoutChoice.init(rawValue:)) ?? .fallback)
+  }
+
+  private func applyKeyboardMode() {
+    let compact = keyboardMode == .dictationBar
+    keys.isHidden = compact
+    compactBar.isHidden = !compact
+    heightConstraint?.constant = compact ? Self.dictationBarHeight : Self.fullKeyboardHeight
+  }
+
   private func render() {
+    syncPreferencesFromStore()
     let now = KeyboardDictationBridge.now()
     guard let store else {
       mode = .noFullAccess
-      apply(offered: false)
+      apply(offered: false, audioLevel: nil)
       return
     }
     let snapshot = store.snapshot
@@ -155,7 +193,6 @@ final class KeyboardViewController: UIInputViewController {
       } else if now - pendingSince < Self.startWindowMs {
         mode = .starting
       } else {
-        // The app is there but never took the dictation up.
         pendingJob = nil
         notice = .failed
         mode = snapshot?.isWarm(at: now) == true ? .ready : .cold
@@ -163,11 +200,11 @@ final class KeyboardViewController: UIInputViewController {
     } else {
       mode = snapshot?.isWarm(at: now) == true ? .ready : .cold
     }
-    apply(offered: pendingJob == nil && !store.offeredResults(at: now).isEmpty)
+    apply(
+      offered: pendingJob == nil && !store.offeredResults(at: now).isEmpty,
+      audioLevel: mode == .recording ? snapshot?.audioLevel : nil)
   }
 
-  /// The pending dictation's outcome: its text goes in, or the notice says
-  /// why there is none.
   private func take(_ result: KeyboardResult, store: KeyboardDictationStore) {
     switch result.outcome {
     case .text:
@@ -189,7 +226,18 @@ final class KeyboardViewController: UIInputViewController {
       KeyboardDictationBridge.insertedKey)
   }
 
-  private func apply(offered: Bool) {
+  private func canUndoLastDictation() -> Bool {
+    guard let undo = lastUndo else {
+      return false
+    }
+    let proxy = textDocumentProxy
+    return undo.plan(
+      before: proxy.documentContextBeforeInput ?? "",
+      after: proxy.documentContextAfterInput ?? "",
+      selected: proxy.selectedText) != nil
+  }
+
+  private func apply(offered: Bool, audioLevel: Float?) {
     statusLabel.text = statusText()
     let recording = mode == .recording
     let busy = mode == .starting || mode == .transcribing
@@ -204,6 +252,12 @@ final class KeyboardViewController: UIInputViewController {
     micButton.configuration = mic
     micButton.isEnabled = !busy
     micButton.accessibilityLabel = recording ? strings.stop : strings.dictate
+
+    waveform.isHidden = !recording
+    if recording {
+      waveform.update(level: audioLevel)
+    }
+
     if busy {
       spinner.startAnimating()
     } else {
@@ -211,16 +265,62 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     let cancellable = recording || mode == .transcribing || mode == .starting
-    actionButton.isHidden = !(cancellable || offered)
+    if cancellable {
+      actionKind = .cancel
+    } else if canUndoLastDictation() {
+      actionKind = .undo
+    } else if offered {
+      actionKind = .paste
+    } else {
+      actionKind = .none
+    }
+    actionButton.isHidden = actionKind == .none
     var action = actionButton.configuration ?? .tinted()
-    action.title = cancellable ? strings.cancel : strings.paste
-    action.image = cancellable ? nil : UIImage(systemName: "doc.on.clipboard")
+    switch actionKind {
+    case .none:
+      break
+    case .cancel:
+      action.title = strings.cancel
+      action.image = nil
+    case .undo:
+      action.title = strings.undo
+      action.image = UIImage(systemName: "arrow.uturn.backward")
+    case .paste:
+      action.title = strings.paste
+      action.image = UIImage(systemName: "doc.on.clipboard")
+    }
     actionButton.configuration = action
 
     var languageKey = languageButton.configuration ?? .filled()
     languageKey.title = language == "auto" ? strings.languageAutoShort : language.uppercased()
     languageButton.configuration = languageKey
     languageButton.accessibilityValue = languageName(language)
+
+    modelButton.isHidden = cloudModels.isEmpty
+    if !cloudModels.isEmpty {
+      var modelKey = modelButton.configuration ?? .filled()
+      let label = activeCloudModelLabel()
+      modelKey.title = label
+      modelButton.configuration = modelKey
+      modelButton.accessibilityValue = label
+    }
+  }
+
+  private func activeCloudModelLabel() -> String {
+    guard let selectedModelId,
+      let match = cloudModels.first(where: { $0.id == selectedModelId })
+    else {
+      return strings.modelDefault
+    }
+    return Self.shortModelLabel(match.label)
+  }
+
+  private static func shortModelLabel(_ label: String) -> String {
+    let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.count > 12 else {
+      return trimmed
+    }
+    return String(trimmed.prefix(11)) + "…"
   }
 
   private func statusText() -> String {
@@ -262,7 +362,7 @@ final class KeyboardViewController: UIInputViewController {
       }
       self.holdTimer = nil
       self.holding = true
-      UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      self.haptics.dictationStart()
       self.startDictation()
     }
   }
@@ -275,13 +375,14 @@ final class KeyboardViewController: UIInputViewController {
       holding = false
       stopOnRelease = false
       if let jobId = pendingJob {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        haptics.dictationStop()
         send(.stop, jobId: jobId)
       }
       render()
       return
     }
     if tapped {
+      haptics.dictationStart()
       startDictation()
       return
     }
@@ -289,20 +390,19 @@ final class KeyboardViewController: UIInputViewController {
     case .noFullAccess:
       open(route: \.setupRoute, query: [])
     case .cold:
-      // The app starts recording as it opens; the person comes back here
-      // to stop it. The handoff in the App Group is what tells the app this
-      // link came from here.
       let handoff = KeyboardHandoff(
-        jobId: UUID().uuidString.lowercased(), language: language,
+        jobId: UUID().uuidString.lowercased(), language: language, modelId: selectedModelId,
         sentAt: KeyboardDictationBridge.now())
       store?.write(handoff, KeyboardDictationBridge.handoffKey)
-      open(
-        route: \.dictateRoute,
-        query: [
-          URLQueryItem(name: "job", value: handoff.jobId),
-          URLQueryItem(name: "language", value: handoff.language),
-          URLQueryItem(name: "at", value: String(handoff.sentAt)),
-        ])
+      var query = [
+        URLQueryItem(name: "job", value: handoff.jobId),
+        URLQueryItem(name: "language", value: handoff.language),
+        URLQueryItem(name: "at", value: String(handoff.sentAt)),
+      ]
+      if let modelId = handoff.modelId, !modelId.isEmpty {
+        query.append(URLQueryItem(name: "model", value: modelId))
+      }
+      open(route: \.dictateRoute, query: query)
     case .stalled:
       open(route: \.dictateRoute, query: [])
     case .ready, .starting, .recording, .transcribing:
@@ -320,22 +420,54 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   @objc private func actionTapped() {
-    guard let store else {
-      return
-    }
-    if let jobId = pendingJob {
-      send(.cancel, jobId: jobId)
-      pendingJob = nil
-      render()
-      return
-    }
-    if let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
-      let text = result.text
-    {
-      insert(text)
-      markTaken(result.jobId, store: store)
+    haptics.keyTap()
+    switch actionKind {
+    case .none:
+      break
+    case .cancel:
+      if let jobId = pendingJob {
+        send(.cancel, jobId: jobId)
+        pendingJob = nil
+      }
+    case .undo:
+      performUndo()
+    case .paste:
+      if let store,
+        let result = store.offeredResults(at: KeyboardDictationBridge.now()).first,
+        let text = result.text
+      {
+        insert(text)
+        markTaken(result.jobId, store: store)
+      }
     }
     render()
+  }
+
+  private func performUndo() {
+    guard let undo = lastUndo else {
+      return
+    }
+    let proxy = textDocumentProxy
+    guard
+      let plan = undo.plan(
+        before: proxy.documentContextBeforeInput ?? "",
+        after: proxy.documentContextAfterInput ?? "",
+        selected: proxy.selectedText)
+    else {
+      lastUndo = nil
+      return
+    }
+    if plan.toEnd != 0 {
+      proxy.adjustTextPosition(byCharacterOffset: plan.toEnd)
+    }
+    for _ in 0..<plan.deleteCount {
+      proxy.deleteBackward()
+    }
+    if plan.back != 0 {
+      proxy.adjustTextPosition(byCharacterOffset: plan.back)
+    }
+    lastUndo = nil
+    keys.followCursor()
   }
 
   private func send(_ kind: KeyboardCommandKind, jobId: String) {
@@ -344,15 +476,13 @@ final class KeyboardViewController: UIInputViewController {
     }
     let command = KeyboardCommand(
       id: UUID().uuidString.lowercased(), kind: kind, jobId: jobId, language: language,
-      sentAt: KeyboardDictationBridge.now())
+      modelId: selectedModelId, sentAt: KeyboardDictationBridge.now())
     store.write(
       Array((store.commands + [command]).suffix(KeyboardDictationBridge.keptCommands)),
       KeyboardDictationBridge.commandsKey)
     KeyboardDictationBridge.post(KeyboardDictationBridge.commandNotification(group: store.group))
   }
 
-  /// Opens the app on one of its routes. A keyboard has no `openURL`; the
-  /// application at the end of the responder chain opens it.
   private func open(route: KeyPath<Configuration, String>, query: [URLQueryItem]) {
     guard let configuration,
       var components = URLComponents(string: "\(configuration.scheme)://\(configuration[keyPath: route])")
@@ -375,13 +505,16 @@ final class KeyboardViewController: UIInputViewController {
 
   // MARK: - Typing
 
-  /// Inserts dictated text at the cursor, a space before it when it would
-  /// otherwise run into the word before.
   private func insert(_ text: String) {
-    let before = textDocumentProxy.documentContextBeforeInput?.last
+    let proxy = textDocumentProxy
+    let beforeContext = proxy.documentContextBeforeInput ?? ""
+    let afterContext = proxy.documentContextAfterInput ?? ""
+    let before = beforeContext.last
     let opensWord = text.first.map { !".,;:!?)]}…".contains($0) } ?? false
     let runsOn = before.map { !$0.isWhitespace && !"([{„“‚'\"".contains($0) } ?? false
-    textDocumentProxy.insertText(runsOn && opensWord ? " \(text)" : text)
+    let inserted = runsOn && opensWord ? " \(text)" : text
+    proxy.insertText(inserted)
+    lastUndo = KeyboardDictationUndo(text: inserted, before: beforeContext, after: afterContext)
     keys.followCursor()
   }
 
@@ -390,8 +523,6 @@ final class KeyboardViewController: UIInputViewController {
     keys.followCursor()
   }
 
-  /// A capital where the field asks for one: at its start, or after a
-  /// sentence's end, a space and nothing else.
   private func wantsCapital() -> Bool {
     let proxy = textDocumentProxy
     switch proxy.autocapitalizationType ?? .sentences {
@@ -414,6 +545,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   @objc private func nextLanguage() {
+    haptics.keyTap()
     let languages = KeyboardDictationBridge.languages
     let next = ((languages.firstIndex(of: language) ?? 0) + 1) % languages.count
     language = languages[next]
@@ -421,7 +553,38 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
-  /// A language by its own name; `auto` lets the transcription hear which.
+  @objc private func nextCloudModel() {
+    guard !cloudModels.isEmpty else {
+      return
+    }
+    haptics.keyTap()
+    let ids: [String?] = [nil] + cloudModels.map(\.id)
+    let currentIndex = ids.firstIndex(where: { $0 == selectedModelId }) ?? 0
+    let nextModelId = ids[(currentIndex + 1) % ids.count]
+    selectedModelId = nextModelId
+    if let nextModelId {
+      store?.write(nextModelId, KeyboardDictationBridge.cloudModelIdKey)
+    } else {
+      store?.remove(KeyboardDictationBridge.cloudModelIdKey)
+    }
+    render()
+  }
+
+  @objc private func compactSpaceTapped() {
+    haptics.keyTap()
+    textDocumentProxy.insertText(" ")
+  }
+
+  @objc private func compactDeleteTapped() {
+    haptics.keyTap()
+    textDocumentProxy.deleteBackward()
+  }
+
+  @objc private func compactReturnTapped() {
+    haptics.keyTap()
+    textDocumentProxy.insertText("\n")
+  }
+
   private func languageName(_ code: String) -> String {
     guard code != "auto" else {
       return strings.languageAuto
@@ -486,6 +649,15 @@ final class KeyboardViewController: UIInputViewController {
       : UIColor(red: 0.67, green: 0.69, blue: 0.73, alpha: 1)
   }
 
+  private static func compactKey(title: String? = nil, symbol: String? = nil) -> UIButton {
+    var config = UIButton.Configuration.filled()
+    config.baseBackgroundColor = functionKey
+    config.baseForegroundColor = .label
+    config.cornerStyle = .medium
+    config.title = title
+    config.image = symbol.flatMap { UIImage(systemName: $0) }
+    return UIButton(configuration: config)
+  }
 
   private func layout() {
     statusLabel.font = .preferredFont(forTextStyle: .footnote)
@@ -515,22 +687,38 @@ final class KeyboardViewController: UIInputViewController {
     micButton.addTarget(self, action: #selector(micUp), for: [.touchUpInside, .touchUpOutside])
     micButton.addTarget(self, action: #selector(micUp), for: .touchCancel)
     micButton.heightAnchor.constraint(equalToConstant: 48).isActive = true
+
+    waveform.translatesAutoresizingMaskIntoConstraints = false
+    waveform.isHidden = true
+    micButton.addSubview(waveform)
+
     spinner.translatesAutoresizingMaskIntoConstraints = false
     spinner.hidesWhenStopped = true
     spinner.color = .white
     micButton.addSubview(spinner)
     NSLayoutConstraint.activate([
+      waveform.trailingAnchor.constraint(equalTo: micButton.trailingAnchor, constant: -14),
+      waveform.centerYAnchor.constraint(equalTo: micButton.centerYAnchor),
       spinner.trailingAnchor.constraint(equalTo: micButton.trailingAnchor, constant: -16),
       spinner.centerYAnchor.constraint(equalTo: micButton.centerYAnchor),
     ])
 
+    keys.haptics = haptics
     keys.nextKeyboardButton.addTarget(
       self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
     keys.insert = { [weak self] text in
+      self?.lastUndo = nil
       self?.textDocumentProxy.insertText(text)
     }
     keys.deleteBackward = { [weak self] in
+      self?.lastUndo = nil
       self?.textDocumentProxy.deleteBackward()
+    }
+    keys.adjustCursor = { [weak self] offset in
+      self?.textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+    }
+    keys.textBeforeCursor = { [weak self] in
+      self?.textDocumentProxy.documentContextBeforeInput ?? ""
     }
     keys.wantsCapital = { [weak self] in
       self?.wantsCapital() ?? false
@@ -545,17 +733,63 @@ final class KeyboardViewController: UIInputViewController {
     languageButton.addTarget(self, action: #selector(nextLanguage), for: .touchUpInside)
     languageButton.widthAnchor.constraint(equalToConstant: 52).isActive = true
 
-    // The microphone stays the biggest key, right above the letters.
-    let dictation = UIStackView(arrangedSubviews: [languageButton, micButton])
+    var modelKey = UIButton.Configuration.filled()
+    modelKey.baseBackgroundColor = Self.functionKey
+    modelKey.baseForegroundColor = .label
+    modelKey.cornerStyle = .medium
+    modelKey.buttonSize = .small
+    modelKey.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+      var attributes = $0
+      attributes.font = .systemFont(ofSize: 12, weight: .medium)
+      return attributes
+    }
+    modelButton.configuration = modelKey
+    modelButton.accessibilityLabel = strings.model
+    modelButton.addTarget(self, action: #selector(nextCloudModel), for: .touchUpInside)
+    modelButton.setContentHuggingPriority(.required, for: .horizontal)
+    modelButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+    modelButton.isHidden = true
+
+    let dictation = UIStackView(arrangedSubviews: [languageButton, micButton, modelButton])
     dictation.spacing = 6
 
-    let stack = UIStackView(arrangedSubviews: [top, dictation, keys])
+    // Compact utility row shown only in Dictation bar mode.
+    compactNextKeyboardButton.configuration = Self.compactKey(symbol: "globe").configuration
+    compactNextKeyboardButton.accessibilityLabel = strings.nextKeyboard
+    compactNextKeyboardButton.addTarget(
+      self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+    compactNextKeyboardButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+
+    let compactSpace = Self.compactKey(title: strings.space)
+    compactSpace.addTarget(self, action: #selector(compactSpaceTapped), for: .touchUpInside)
+
+    let compactDelete = Self.compactKey(symbol: "delete.left")
+    compactDelete.accessibilityLabel = strings.delete
+    compactDelete.addTarget(self, action: #selector(compactDeleteTapped), for: .touchUpInside)
+    compactDelete.widthAnchor.constraint(equalToConstant: 48).isActive = true
+
+    let compactReturn = Self.compactKey(symbol: "return")
+    compactReturn.accessibilityLabel = strings.newLine
+    compactReturn.addTarget(self, action: #selector(compactReturnTapped), for: .touchUpInside)
+    compactReturn.widthAnchor.constraint(equalToConstant: 72).isActive = true
+
+    compactBar.axis = .horizontal
+    compactBar.spacing = 6
+    compactBar.addArrangedSubview(compactNextKeyboardButton)
+    compactBar.addArrangedSubview(compactSpace)
+    compactBar.addArrangedSubview(compactDelete)
+    compactBar.addArrangedSubview(compactReturn)
+    compactBar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+    compactBar.isHidden = true
+
+    let stack = UIStackView(arrangedSubviews: [top, dictation, compactBar, keys])
     stack.axis = .vertical
     stack.spacing = 8
     stack.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(stack)
-    let height = view.heightAnchor.constraint(equalToConstant: 310)
+    let height = view.heightAnchor.constraint(equalToConstant: Self.fullKeyboardHeight)
     height.priority = .defaultHigh
+    heightConstraint = height
     NSLayoutConstraint.activate([
       height,
       stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),

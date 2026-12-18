@@ -120,12 +120,18 @@ describe("the session's answers", () => {
         jobId: JOB,
         keyboardSeenAt: NOW - 5,
         layout: "qwerty",
+        haptics: "medium",
+        mode: "dictation-bar",
+        selectedModelId: "openai/gpt-4o-transcribe",
       }),
     ).toEqual({
       session: { type: "warm", phase: "recording", warmUntil: NOW, jobId: JOB },
       keepWarm: 900,
       keyboardSeenAt: NOW - 5,
       layout: "qwerty",
+      haptics: "medium",
+      mode: "dictation-bar",
+      selectedModelId: "openai/gpt-4o-transcribe",
     });
     expect(
       parseKeyboardStatus({
@@ -138,6 +144,9 @@ describe("the session's answers", () => {
       keepWarm: 0,
       keyboardSeenAt: null,
       layout: null,
+      haptics: "off",
+      mode: "full",
+      selectedModelId: null,
     });
   });
 

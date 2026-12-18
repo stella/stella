@@ -126,7 +126,10 @@ person runs the prompts through a local agent and the script scores the
 results); `e2e/playbook-journey.ts` and
 `apps/api/scripts/chat-orientation-eval.ts`, which drive a running stack over
 HTTP; `avt-verification.ts`, which measures accuracy over labelled sets with
-its own subcommands; and `recording-cleanup.ts`, which scores nothing.
+its own subcommands; `page-extraction.ts`, which scores the page reader's
+main-content extraction against gold article text (word-shingle F1 and time
+per page) over a local directory of pages kept outside the repository; and
+`recording-cleanup.ts`, which scores nothing.
 `suite.ts` is not an eval either: it starts the harness evals one after
 another (see [Suite and results table](#suite-and-results-table)).
 

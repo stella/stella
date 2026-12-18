@@ -134,6 +134,11 @@ export const NATIVE_CHAT_TOOL_DELEGATIONS = {
     type: "waiver",
     reason: "Reads the mounted editor's document without modifying it.",
   },
+  read_template: {
+    type: "waiver",
+    reason:
+      "Reads only the scanned template text without modifying the template.",
+  },
   read_section: {
     type: "waiver",
     reason: "Reads a mounted editor section without modifying it.",

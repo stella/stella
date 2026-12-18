@@ -17,6 +17,11 @@ class ChunkRulesRecord : Record {
   @Field var totalMaxMs: Double = 300_000.0
 }
 
+class CloudModelRecord : Record {
+  @Field var id: String = ""
+  @Field var label: String = ""
+}
+
 /**
  * Android counterpart to `KeyboardDictationModule.swift`: bridges the
  * in-process `StellaInputMethodService` and `KeyboardDictationSession` to the
@@ -53,6 +58,25 @@ class KeyboardDictationModule : Module() {
       KeyboardDictationSession.setLayout(context, layout)
     }
 
+    Function("setHaptics") { haptics: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setHaptics(context, haptics)
+    }
+
+    Function("setMode") { mode: String ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setMode(context, mode)
+    }
+
+    Function("setCloudModels") { models: List<CloudModelRecord>, selectedModelId: String? ->
+      val context = appContext.reactContext ?: return@Function false
+      KeyboardDictationSession.setCloudModels(
+        context,
+        models.map { CloudModel(id = it.id, label = it.label) },
+        selectedModelId,
+      )
+    }
+
     Function("setMicrophone") { microphone: String ->
       val context = appContext.reactContext ?: return@Function false
       KeyboardDictationSession.setMicrophone(context, microphone)
@@ -82,8 +106,8 @@ class KeyboardDictationModule : Module() {
       false
     }
 
-    Function("startCapture") { jobId: String, language: String ->
-      KeyboardDictationSession.startCapture(jobId, language)
+    Function("startCapture") { jobId: String, language: String, modelId: String? ->
+      KeyboardDictationSession.startCapture(jobId, language, modelId)
     }
 
     Function("stopCapture") { jobId: String ->

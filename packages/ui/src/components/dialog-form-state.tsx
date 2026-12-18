@@ -6,6 +6,7 @@ import { useLayoutSyncEffect } from "../effects/effects";
 
 export type DialogFormSource = {
   dirty: boolean;
+  submitting?: boolean;
   onDiscard?: (() => void) | undefined;
 };
 
@@ -20,22 +21,21 @@ export const DialogFormContext = createContext<DialogFormRegistry | null>(null);
 export const DialogFormState = ({
   dirty,
   onDiscard,
-}: {
-  dirty: boolean;
-  onDiscard?: (() => void) | undefined;
-}) => {
+  submitting = false,
+}: DialogFormSource) => {
   const registry = useContext(DialogFormContext);
   const id = useId();
   useLayoutSyncEffect(() => {
     if (registry === null) {
       return undefined;
     }
-    if (registry.sources.get(id)?.dirty !== dirty) {
+    const previous = registry.sources.get(id);
+    if (previous?.dirty !== dirty || previous.submitting !== submitting) {
       registry.clearConfirmation();
     }
-    registry.sources.set(id, { dirty, onDiscard });
+    registry.sources.set(id, { dirty, onDiscard, submitting });
     return undefined;
-  }, [dirty, id, onDiscard, registry]);
+  }, [dirty, id, onDiscard, registry, submitting]);
   useLayoutSyncEffect(
     () => () => {
       registry?.sources.delete(id);

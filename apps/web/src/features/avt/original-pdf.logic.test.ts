@@ -3,6 +3,11 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  pdfPageLinesText,
+  readPdfPageLines,
+} from "@stll/api-contract/pdf-page-lines";
+
+import {
   claimId,
   makeClaim,
   supported,
@@ -17,7 +22,7 @@ import {
 } from "@/features/avt/original-pdf.logic";
 import type { VerificationRun } from "@/features/avt/types";
 import { extractPDFPageSearchTexts } from "@/lib/pdf/pdf-search";
-import type { PageSearchText } from "@/lib/pdf/pdf-search";
+import type { NumberedPageSearchText } from "@/lib/pdf/pdf-search";
 
 /** Two pages with several lines, mixed font sizes on one line and a gap
  *  LibPDF turns into a synthetic space. */
@@ -49,9 +54,10 @@ const readRulingPDF = async () =>
 
 /** The page text the server stores, read exactly as the API reads it. */
 const serverPageTexts = async (bytes: Uint8Array) =>
-  (await PDF.load(bytes))
-    .extractText()
-    .map((page) => ({ pageNumber: page.pageIndex + 1, text: page.text }));
+  (await PDF.load(bytes)).getPages().map((page, pageIndex) => ({
+    pageNumber: pageIndex + 1,
+    text: pdfPageLinesText(readPdfPageLines(page.extractText()).lines),
+  }));
 
 const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
   new Map(
@@ -61,7 +67,7 @@ const viewerPages = async (bytes: Uint8Array, pageNumbers: number[]) =>
         pageNumbers,
         signal: new AbortController().signal,
       })
-    ).map((page): [number, PageSearchText] => [page.pageNumber, page]),
+    ).map((page): [number, NumberedPageSearchText] => [page.pageNumber, page]),
   );
 
 const storedBlocks = (
@@ -121,6 +127,78 @@ describe("server and viewer page text parity", () => {
 });
 
 describe("locateClaimsOnPages", () => {
+  test("a run stored before reading order keeps its claims on a page in columns", async () => {
+    const pdf = PDF.create();
+    const page = pdf.addPage({ size: "letter" });
+    const columns = [
+      [
+        "The lease was signed by both parties",
+        "on 3 March 2021 and registered with",
+        "the land registry in the same month.",
+      ],
+      [
+        "Rent fell due on the first day of each",
+        "month and the tenant paid it on time",
+        "until the lender refused an extension.",
+      ],
+    ];
+    for (const [column, lines] of columns.entries()) {
+      for (const [row, text] of lines.entries()) {
+        page.drawText(text, {
+          x: 72 + column * 250,
+          y: 700 - row * 14,
+          size: 11,
+        });
+      }
+    }
+    const bytes = await pdf.save();
+    // What the server stored before reading order: LibPDF's own lines,
+    // which join the columns line by line.
+    const extracted =
+      (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
+      panic("Missing first page");
+    const legacy = extracted.text;
+    const words = "both parties Rent fell due";
+    const start = legacy.indexOf(words);
+    expect(start).toBeGreaterThan(0);
+    const pages = await viewerPages(bytes, [1]);
+    const viewed = pages.get(1) ?? panic("Missing first page");
+    expect(viewed.text).not.toContain(words);
+
+    const locations = locateClaimsOnPages({
+      pages,
+      blocks: storedBlocks([{ pageNumber: 1, text: legacy }]),
+      claims: [pdfClaim(1, 1, start, start + words.length)],
+    });
+
+    // Where the words stand, from LibPDF's own first line: one box from
+    // "both" in the left column, over LibPDF's space across the gutter, to
+    // "due" in the right one.
+    const firstLine =
+      extracted.lines.at(0)?.spans.flatMap(({ chars }) => chars) ?? [];
+    const lineStart = firstLine
+      .map(({ char }) => char)
+      .join("")
+      .indexOf(words);
+    const glyphs = firstLine.slice(lineStart, lineStart + words.length);
+    const first = glyphs.at(0) ?? panic("The words are not on the first line");
+    const last = glyphs.at(-1) ?? panic("The words are not on the first line");
+    const bottom = Math.min(...glyphs.map(({ bbox }) => bbox.y));
+    const top = Math.max(...glyphs.map(({ bbox }) => bbox.y + bbox.height));
+
+    expect(locations.unlocated).toEqual([]);
+    const boxes = locations.located.at(0)?.boxes ?? [];
+    expect(boxes.length).toBe(1);
+    const box = boxes.at(0);
+    expect(box?.x).toBeCloseTo(first.bbox.x, 6);
+    expect(box?.width).toBeCloseTo(
+      last.bbox.x + last.bbox.width - first.bbox.x,
+      6,
+    );
+    expect(box?.y).toBeCloseTo(bottom, 6);
+    expect(box?.height).toBeCloseTo(top - bottom, 6);
+  });
+
   test("a stored offset range becomes boxes over exactly its words", async () => {
     const bytes = await createStatementPDF();
     const server = await serverPageTexts(bytes);

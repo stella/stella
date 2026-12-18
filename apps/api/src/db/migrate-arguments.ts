@@ -5,9 +5,10 @@ import { parseOnlineRepairRehearsalArguments } from "./online-migration-rehearsa
 import { ONLINE_SCOPE } from "./online-step-lifecycle";
 import type { OnlineScope } from "./online-step-lifecycle";
 
+const MOVE_ORIGIN_FLAG = "--move-oauth-origin";
 const ONLINE_FLAG = "--online=";
 const USAGE =
-  "Usage: migrate.ts [--online=all|finalized] [--rehearsal-online-repair-report <path>]";
+  "Usage: migrate.ts [--online=all|finalized] [--rehearsal-online-repair-report <path>] | --move-oauth-origin <from> <to>";
 
 /** The migrate scopes; the pending scope belongs to the API's runner alone. */
 const MIGRATE_SCOPES: readonly OnlineScope[] = [
@@ -19,11 +20,30 @@ export type MigrateArguments = {
   /** Where the rehearsal writes its repair report, when it asks for one. */
   reportPath: string | null;
   onlineScope: OnlineScope;
+  moveOAuthOrigin?: { from: string; to: string };
 };
 
 export const parseMigrateArguments = (
   args: readonly string[],
 ): MigrateArguments => {
+  if (args.includes(MOVE_ORIGIN_FLAG)) {
+    const [flag, from, to] = args;
+    if (
+      flag !== MOVE_ORIGIN_FLAG ||
+      args.length !== 3 ||
+      !from ||
+      !to ||
+      from.startsWith("-") ||
+      to.startsWith("-")
+    ) {
+      return panic(USAGE);
+    }
+    return {
+      reportPath: null,
+      onlineScope: ONLINE_SCOPE.all,
+      moveOAuthOrigin: { from, to },
+    };
+  }
   const scopes = args.filter((arg) => arg.startsWith(ONLINE_FLAG));
   if (scopes.length > 1) {
     return panic(USAGE);

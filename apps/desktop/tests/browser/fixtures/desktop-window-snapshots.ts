@@ -109,6 +109,7 @@ export const SETTINGS_DICTATION = {
   holdKey: "fn",
   holdKeys: ["fn", "rightOption", "rightCommand", "combination"],
   holdKeyWaiting: false,
+  systemRespondsToHoldKey: true,
   instructionPhrases: {
     builtIn: ["pokyn k úpravě", "cleanup instruction"],
     mode: "own",

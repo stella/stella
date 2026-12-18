@@ -95,3 +95,20 @@ test("still rejects a mixed pattern when only one dynamic input is escaped", asy
     ),
   ).toEqual([3]);
 });
+
+test("rejects NFKC after escapeLike, transformed patterns, and SQL-wrapped LIKE operands", async () => {
+  expect(
+    await lintSingleRule(
+      "require-escape-like",
+      [
+        'import { ilike, sql } from "drizzle-orm";',
+        'import { escapeLike } from "@/api/lib/escape-like";',
+        `ilike(col, \`%\${escapeLike(q).normalize("NFKC")}%\`);`,
+        `ilike(col, \`%\${q}%\`.toLowerCase());`,
+        `sql\`\${col} ILIKE lower('%' || \${q} || '%')\`;`,
+        `ilike(col, \`%\${escapeLike(q).toLowerCase()}%\`);`,
+      ].join("\n"),
+      { sourcePath: "apps/api/src/handlers/search.ts", cwd: "scratch" },
+    ),
+  ).toEqual([3, 4, 5]);
+});

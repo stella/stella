@@ -34,11 +34,9 @@ import { LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { MAX_SEARCH_LIMIT } from "@/api/mcp/input-schemas";
 import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
-import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { searchCaseLawArgs } from "@/api/mcp/stella-tools-case-law-helpers";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -257,7 +255,6 @@ const searchCaseLawToolSurface: RequestSurface<SearchCaseLawInput> = {
     },
     limit: { type: "values", values: [1, MAX_SEARCH_LIMIT] },
     cursor: { type: "values", values: ["not-a-cursor"] },
-    continuation_token: { type: "values", values: ["0".repeat(64)] },
     court: membership(court),
     courts: courtLists,
     category: { type: "values", values: ["A"] },
@@ -335,12 +332,6 @@ export const callSearchCaseLawTool = async (
       thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
       testDependencies: {
         caseLawPublicReadDb: caseLawDb,
-        // A fresh store per request: no answer of another request is kept.
-        caseLawSearchContinuation: createCaseLawContinuation({
-          store: createFakeContinuationStore().store,
-        }),
-        // The call waits for its own answer instead of handing a token back.
-        publicReadResponseDeadlineMs: 120_000,
       },
       userId: toSafeId<"user">(userId),
       userEmail: "request-work@example.test",

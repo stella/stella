@@ -934,6 +934,7 @@
     "signInToChat": "Entre para conversar sobre este documento",
     "signInToChatAbout": "Entre para conversar sobre",
     "skills": {
+      "provisionChanged": "Uma disposição citada pela habilidade mudou (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Suas habilidades",
         "team": "Habilidades da equipe"
@@ -967,7 +968,6 @@
       "notRecorded": "Esta etapa foi executada antes de a stella registrar o que cada etapa consulta.",
       "nothingFound": "Nenhum resultado.",
       "passagesMatched": "{count, plural, one {# trecho correspondente} many {# trechos correspondentes} other {# trechos correspondentes}}",
-      "stillRunning": "Ainda em andamento. Uma consulta posterior traz os resultados.",
       "technicalDetails": "Detalhes técnicos",
       "usedInAnswer": "Usada na resposta",
       "versionFrom": "Versão desde {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Aceitar e sobrescrever edições mais recentes",
     "backToCurrent": "Voltar à versão atual",
     "basedOnCurrent": "Baseada na revisão atual",
     "clearComparison": "Limpar comparação",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "Outra pessoa já decidiu sobre esta proposta",
     "reviewAlreadyDecidedDescription": "O status atual dela é mostrado agora.",
     "reviewBaseChanged": "A habilidade mudou enquanto você analisava esta proposta",
-    "reviewBaseChangedDescription": "Confira as edições mais recentes e aceite novamente para sobrescrevê-las.",
+    "reviewBaseChangedDescription": "Atualize a proposta para a versão atual e confira as edições mais recentes antes de aceitá-la.",
     "reviewNotSubmitted": "O autor retirou esta proposta para editá-la",
     "reviewNotSubmittedDescription": "Você poderá analisá-la quando ela for enviada novamente.",
     "revisionLabel": "Revisão {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Sugerir melhorias",
     "suggestingImprovements": "Sugerindo…",
     "summaryLabel": "Resumo",
-    "summaryPlaceholder": "O que muda?"
+    "summaryPlaceholder": "O que muda?",
+    "updateToCurrent": "Atualizar para a versão atual"
   },
   "webSearch": {
     "settings": {

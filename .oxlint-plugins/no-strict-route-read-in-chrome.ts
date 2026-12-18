@@ -83,44 +83,46 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
+        const isRouteApiCall = (expression) => {
+          const unwrapped = unwrapExpression(expression);
+          if (unwrapped?.type !== "CallExpression") {
+            return false;
+          }
+          const factory = resolveImportedExpressionForEnforcement(
+            context,
+            unwrapped.callee,
+          );
+          return (
+            factory?.source === ROUTER_MODULE &&
+            factory.imported === "getRouteApi"
+          );
+        };
+
         const isRouteApiBinding = (identifier) => {
           const variable = resolveVariable(context, identifier);
           // Reassignment does not erase the strict route API acquired by this
           // binding; inspect its declarations without trusting the name.
           return (
-            variable?.defs.some((definition) => {
-              if (
-                definition.type !== "Variable" ||
-                !isAstNode(definition.node) ||
-                definition.node.type !== "VariableDeclarator" ||
-                !isIdentifier(definition.node.id)
-              ) {
-                return false;
-              }
-              const initializer = unwrapExpression(definition.node.init);
-              if (initializer?.type !== "CallExpression") {
-                return false;
-              }
-              const factory = resolveImportedExpressionForEnforcement(
-                context,
-                initializer.callee,
-              );
-              return (
-                factory?.source === ROUTER_MODULE &&
-                factory.imported === "getRouteApi"
-              );
-            }) ?? false
+            variable?.defs.some(
+              (definition) =>
+                definition.type === "Variable" &&
+                isAstNode(definition.node) &&
+                definition.node.type === "VariableDeclarator" &&
+                isIdentifier(definition.node.id) &&
+                isRouteApiCall(definition.node.init),
+            ) ?? false
           );
         };
 
         return {
           CallExpression(node) {
-            const callee = node.callee;
+            const callee = unwrapExpression(node.callee);
             if (
-              callee.type === "MemberExpression" &&
+              callee?.type === "MemberExpression" &&
               !callee.computed &&
-              isIdentifierReference(callee.object) &&
-              isRouteApiBinding(callee.object) &&
+              (isRouteApiCall(callee.object) ||
+                (isIdentifierReference(callee.object) &&
+                  isRouteApiBinding(callee.object))) &&
               isIdentifier(callee.property) &&
               STRICT_ROUTE_READS.has(callee.property.name)
             ) {
@@ -139,7 +141,7 @@ export default eslintCompatPlugin({
               return;
             }
 
-            const options = node.arguments[0];
+            const options = unwrapExpression(node.arguments[0]);
             // No options at all is the non-strict form (`useParams()`).
             if (options?.type !== "ObjectExpression") {
               return;

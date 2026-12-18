@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type * as HocuspocusProviderModule from "@hocuspocus/provider";
@@ -34,6 +35,7 @@ import {
 } from "@stll/ui/effects";
 
 import { env } from "@/env";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -89,6 +91,7 @@ const ROOM_UNAVAILABLE: FolioCollaborationRoomState = {
 };
 
 type UseFolioCollaborationRoomOptions = {
+  hasSessionChangesRef: RefObject<boolean>;
   enabled: boolean;
   entityId: string;
   propertyId: string;
@@ -331,6 +334,7 @@ const createRoomConnection = (): {
 };
 
 export const useFolioCollaborationRoom = ({
+  hasSessionChangesRef,
   enabled,
   entityId,
   propertyId,
@@ -393,6 +397,12 @@ export const useFolioCollaborationRoom = ({
   const [connectionState, setState] =
     useKeyedState<FolioCollaborationRoomState>(connectionKey, ROOM_CONNECTING);
   const state = canConnect ? connectionState : ROOM_UNAVAILABLE;
+  const [unsequenced, setUnsequenced] = useKeyedState(connectionKey, false);
+  useUnsavedWork({
+    surface: "docx-edit-session",
+    guard: "unload",
+    isDirty: unsequenced,
+  });
 
   useExternalSyncEffect(() => {
     if (!canConnect) {
@@ -937,8 +947,14 @@ export const useFolioCollaborationRoom = ({
                 }
                 return;
               case "pending":
+                if (disposed) {
+                  return;
+                }
                 unsequencedBatches = event.batches;
-                if (unsequencedBatches === 0) {
+                setUnsequenced(unsequencedBatches > 0);
+                if (unsequencedBatches > 0) {
+                  hasSessionChangesRef.current = true;
+                } else {
                   for (const [resolve, timer] of sequencedWaiters) {
                     clearTimeout(timer);
                     resolve();
@@ -1066,8 +1082,10 @@ export const useFolioCollaborationRoom = ({
     getEditRefusedMessage,
     getEditPermissionDeniedMessage,
     getSnapshotRecoveryMessage,
+    hasSessionChangesRef,
     propertyId,
     setState,
+    setUnsequenced,
     workspaceId,
   ]);
 

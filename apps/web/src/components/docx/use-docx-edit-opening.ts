@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
+import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -14,7 +14,6 @@ import {
   editSessionErrorDescriptionKey,
   getDocxEditBlockReason,
   isDocxEditorUnlocked,
-  shouldRequestEditFromMouseDown,
 } from "./docx-browser-editor.logic";
 import type {
   DocxEditModeResult,
@@ -247,59 +246,19 @@ export const useDocxEditOpening = ({
     }
   };
 
-  const { handleLockedEditAttempt, handleReadonlySurfaceMouseDown } =
-    useDocxUnlockGestures({ canUnlock, handleUnlock, isUnlocked });
+  const handleLockedEditAttempt = () => {
+    if (!isUnlocked) {
+      handleUnlock();
+    }
+  };
 
   return {
     didOpenRef,
     handleLockedEditAttempt,
-    handleReadonlySurfaceMouseDown,
     isUnlocked,
     reopenReleasedSession,
     requestEditMode,
   };
-};
-
-type UseDocxUnlockGesturesOptions = {
-  canUnlock: boolean;
-  handleUnlock: () => void;
-  isUnlocked: boolean;
-};
-
-/** Unlocks the read-only document when the reader starts editing it. */
-const useDocxUnlockGestures = ({
-  canUnlock,
-  handleUnlock,
-  isUnlocked,
-}: UseDocxUnlockGesturesOptions) => {
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- this hook's one memo keeps it a hook, so the React Compiler compiles it
-  const handleLockedEditAttempt = useCallback(() => {
-    if (isUnlocked) {
-      return;
-    }
-    handleUnlock();
-  }, [handleUnlock, isUnlocked]);
-
-  const handleReadonlySurfaceMouseDown = (
-    event: ReactMouseEvent<HTMLDivElement>,
-  ) => {
-    const target = event.target;
-    const isToolbarTarget =
-      target instanceof Element && target.closest('[role="toolbar"]') !== null;
-    if (
-      !shouldRequestEditFromMouseDown({
-        canUnlock,
-        isEditing: isUnlocked,
-        isToolbarTarget,
-      })
-    ) {
-      return;
-    }
-
-    handleLockedEditAttempt();
-  };
-
-  return { handleLockedEditAttempt, handleReadonlySurfaceMouseDown };
 };
 
 type UseDocxOpenErrorToastOptions = {

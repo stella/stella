@@ -34,6 +34,28 @@ export const KEYBOARD_LAYOUTS = ["qwertz", "qwerty"] as const;
 export type KeyboardLayout = (typeof KEYBOARD_LAYOUTS)[number];
 
 /**
+ * Key and dictation haptic feedback strength; `off` disables every haptic
+ * generator across the keyboard. Pinned to `KeyboardHapticsChoice` in the bridge.
+ */
+export const KEYBOARD_HAPTICS = ["off", "light", "medium", "strong"] as const;
+
+export type KeyboardHaptics = (typeof KEYBOARD_HAPTICS)[number];
+
+/**
+ * Full typing keyboard or compact dictation bar. Pinned to `KeyboardModeChoice`
+ * in the bridge.
+ */
+export const KEYBOARD_MODES = ["full", "dictation-bar"] as const;
+
+export type KeyboardMode = (typeof KEYBOARD_MODES)[number];
+
+/** One cloud dictation model synced to the keyboard extension. */
+export type KeyboardCloudModel = {
+  readonly id: string;
+  readonly label: string;
+};
+
+/**
  * The layout the keyboard uses before one is picked: Czech QWERTZ for a
  * Czech or Slovak speaker, QWERTY otherwise. The keyboard decides the same
  * by the phone's first language (`KeyboardLayoutChoice.fallback`).
@@ -73,12 +95,14 @@ export type KeyboardHandoff =
       readonly type: "record";
       readonly jobId: string;
       readonly language: KeyboardLanguage;
+      readonly modelId?: string | undefined;
     }
   | { readonly type: "warm" };
 
 const handoffSchema = v.object({
   job: v.pipe(v.string(), v.uuid()),
   language: v.picklist(KEYBOARD_LANGUAGES),
+  model: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   at: v.pipe(v.string(), v.digits(), v.transform(Number)),
 });
 
@@ -98,10 +122,15 @@ export const readKeyboardHandoff = (
   if (!parsed.success) {
     return { type: "warm" };
   }
-  const { at, job, language } = parsed.output;
+  const { at, job, language, model } = parsed.output;
   const age = now - at;
   return age >= 0 && age <= KEYBOARD_HANDOFF_WINDOW_MS && claim(job, language)
-    ? { type: "record", jobId: job, language }
+    ? {
+        type: "record",
+        jobId: job,
+        language,
+        ...(model === undefined ? {} : { modelId: model }),
+      }
     : { type: "warm" };
 };
 
@@ -111,6 +140,7 @@ const pieceSchema = v.object({
   /** Absent when the piece held no audio: a stop right after a cut. */
   uri: v.optional(v.string()),
   language: v.picklist(KEYBOARD_LANGUAGES),
+  modelId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   durationMs: v.number(),
   last: v.boolean(),
 });
@@ -134,6 +164,9 @@ const statusSchema = v.object({
   jobId: v.optional(v.string()),
   keyboardSeenAt: v.optional(v.number()),
   layout: v.optional(v.picklist(KEYBOARD_LAYOUTS)),
+  haptics: v.optional(v.picklist(KEYBOARD_HAPTICS)),
+  mode: v.optional(v.picklist(KEYBOARD_MODES)),
+  selectedModelId: v.optional(v.string()),
 });
 
 /** The session as the app shows it. */
@@ -154,17 +187,26 @@ export type KeyboardStatus = {
   readonly keyboardSeenAt: number | null;
   /** The layout picked in Settings; null before one is. */
   readonly layout: KeyboardLayout | null;
+  /** Key and dictation haptic strength; `off` disables all haptics. */
+  readonly haptics: KeyboardHaptics;
+  /** Full typing keyboard or compact dictation bar. */
+  readonly mode: KeyboardMode;
+  /** Cloud dictation model selected on the keyboard; null for default. */
+  readonly selectedModelId: string | null;
 };
 
 /** The session's status, as `parseKeyboardPieces` reads its pieces. */
 export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
   const {
     active,
+    haptics,
     jobId,
     keepWarmSeconds,
     keyboardSeenAt,
     layout,
+    mode,
     phase,
+    selectedModelId,
     warmUntil,
   } = v.parse(statusSchema, raw);
   return {
@@ -174,6 +216,12 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     keepWarm: keepWarmOf(keepWarmSeconds),
     keyboardSeenAt: keyboardSeenAt ?? null,
     layout: layout ?? null,
+    haptics: haptics ?? "off",
+    mode: mode ?? "full",
+    selectedModelId:
+      selectedModelId !== undefined && selectedModelId !== ""
+        ? selectedModelId
+        : null,
   };
 };
 
@@ -188,7 +236,11 @@ type KeyboardJobsOptions<Setup> = {
   readonly prepare: () => Promise<Setup>;
   /** One piece's text, null when it could not be transcribed. */
   readonly transcribe: (
-    piece: { readonly uri: string; readonly language: KeyboardLanguage },
+    piece: {
+      readonly uri: string;
+      readonly language: KeyboardLanguage;
+      readonly modelId?: string | undefined;
+    },
     setup: Setup,
   ) => Promise<string | null>;
   /**
@@ -261,10 +313,11 @@ const transcribed = async <Setup>(
   options: KeyboardJobsOptions<Setup>,
   job: Job<Setup>,
   uri: string,
-  { language }: KeyboardPiece,
+  { language, modelId }: KeyboardPiece,
 ): Promise<string | null> => {
   const text = await Result.tryPromise(
-    async () => await options.transcribe({ uri, language }, await job.setup),
+    async () =>
+      await options.transcribe({ uri, language, modelId }, await job.setup),
   );
   return text.isOk() ? text.value : null;
 };

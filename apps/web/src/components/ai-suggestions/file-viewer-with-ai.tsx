@@ -50,6 +50,7 @@ const ACTIVATION_FLOATS_COMPOSER = {
 } as const satisfies Record<FileChatOverlayActivation, boolean>;
 
 export const FileViewerWithAI = ({
+  activeSkillFile,
   overlayActivation = FILE_CHAT_OVERLAY_ACTIVATION.active,
   workspaceId,
   chatThreadId,
@@ -73,6 +74,8 @@ export const FileViewerWithAI = ({
     overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.active;
   const overlayKey = [
     chatThreadId ?? "mapped-file-chat",
+    activeSkillFile?.skillId ?? "",
+    activeSkillFile?.path ?? "",
     workspaceId ?? "",
     activeFile?.entityId ?? "",
     activeFile?.fileFieldId ?? "",
@@ -145,6 +148,7 @@ export const FileViewerWithAI = ({
             pending={<DockedComposerPending surface="chat" />}
           >
             <LazyFileChatOverlayHost
+              activeSkillFile={activeSkillFile}
               activeExternal={activeExternal}
               activeDraft={activeDraft}
               activeFile={activeFile}

@@ -50,7 +50,7 @@ export const createPublicStatuteSearch = (search = searchLegislationHandler) =>
       body: publicStatuteSearchBodySchema,
       response: searchLegislationResponseSchema,
     },
-    async function* ({ body: { country, ...query } }) {
+    async function* ({ body: { country, ...query }, request }) {
       const countryRead = readPublicLawCountry(country, {
         domain: "legislation",
         admitted: PUBLIC_LEGISLATION_COUNTRIES,
@@ -72,6 +72,7 @@ export const createPublicStatuteSearch = (search = searchLegislationHandler) =>
                 },
                 legislationPublicReadDb,
                 "unobserved",
+                { signal: request.signal },
               );
             default:
               countryRead satisfies never;

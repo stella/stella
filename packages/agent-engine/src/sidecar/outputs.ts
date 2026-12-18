@@ -34,8 +34,8 @@ export const MAX_RUN_OUTPUT_FILES = 20;
 /** How many files beyond the cap are named; a tree of thousands is not listed. */
 export const MAX_REPORTED_UNSHARED_OUTPUTS = 20;
 /** How much of the folder is read: a dependency tree written here is not walked. */
-const MAX_SCANNED_ENTRIES = 5000;
-const MAX_FOLDER_DEPTH = 8;
+export const MAX_SCANNED_ENTRIES = 5000;
+export const MAX_FOLDER_DEPTH = 8;
 const UPLOAD_TIMEOUT_MS = 120_000;
 /** The chat turn waits for these before it ends, so they get a bound together. */
 const OUTPUT_SHARING_BUDGET_MS = 5 * 60_000;
@@ -47,60 +47,118 @@ type OutputEntry = {
   mtimeMs: number;
 };
 
-/** The folder's entries by path relative to it. */
-export type OutputSnapshot = ReadonlyMap<string, OutputEntry>;
+type ScanFailure = {
+  status: "incomplete";
+  reason: "unreadable" | "entry-limit" | "depth-limit";
+};
 
-/** What is at `target`, without following a link; `undefined` is nothing. */
-const entryAt = (target: string) =>
-  lstatSync(target, { throwIfNoEntry: false });
+/** A partial baseline cannot distinguish old outputs from this turn's files. */
+export type OutputSnapshot =
+  | { status: "complete"; entries: ReadonlyMap<string, OutputEntry> }
+  | ScanFailure;
 
-const scanFolder = async (
-  folder: string,
-  relative: string,
-  depth: number,
-  entries: Map<string, OutputEntry>,
-): Promise<void> => {
-  const names = await Result.tryPromise(async () => await readdir(folder));
-  if (Result.isError(names)) {
-    return;
-  }
-  for (const name of names.value.toSorted()) {
-    if (entries.size >= MAX_SCANNED_ENTRIES) {
-      return;
+export const outputReader = {
+  entryAt: (target: string) => lstatSync(target, { throwIfNoEntry: false }),
+  names: async (folder: string) => await readdir(folder),
+};
+
+type OutputScan = {
+  entries: Map<string, OutputEntry>;
+  remaining: number;
+  reader: typeof outputReader;
+};
+
+type ScanFolderOptions = {
+  folder: string;
+  relative: string;
+  depth: number;
+  scan: OutputScan;
+};
+
+const scanFolder = async ({
+  folder,
+  relative,
+  depth,
+  scan,
+}: ScanFolderOptions): Promise<OutputSnapshot> => {
+  const listed = await Result.tryPromise({
+    try: async () => await scan.reader.names(folder),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(listed)) {
+    // A folder may disappear between lstat and readdir. Confirm absence:
+    // a replaced or still-present folder could hide earlier outputs.
+    const cause = listed.error;
+    if (
+      cause instanceof Error &&
+      "code" in cause &&
+      cause.code === "ENOENT" &&
+      scan.reader.entryAt(folder) === undefined
+    ) {
+      return { status: "complete", entries: scan.entries };
     }
+    return { status: "incomplete", reason: "unreadable" };
+  }
+  const names = listed.value;
+  if (names.length > scan.remaining) {
+    return { status: "incomplete", reason: "entry-limit" };
+  }
+  scan.remaining -= names.length;
+  for (const name of names.toSorted()) {
     const target = path.join(folder, name);
     const entryPath = relative === "" ? name : `${relative}/${name}`;
-    const entry = Result.try(() => entryAt(target));
-    if (Result.isError(entry) || entry.value === undefined) {
+    const stat = scan.reader.entryAt(target);
+    if (!stat) {
+      // A temporary file can disappear between listing and inspecting it.
       continue;
     }
-    const stat = entry.value;
     if (stat.isDirectory()) {
-      if (depth < MAX_FOLDER_DEPTH) {
-        // await-in-loop: one folder at a time, in a stable order, under the cap.
-        await scanFolder(target, entryPath, depth + 1, entries);
+      if (depth >= MAX_FOLDER_DEPTH) {
+        return { status: "incomplete", reason: "depth-limit" };
+      }
+      // await-in-loop: one folder at a time under a shared entry budget.
+      const nested = await scanFolder({
+        folder: target,
+        relative: entryPath,
+        depth: depth + 1,
+        scan,
+      });
+      if (nested.status === "incomplete") {
+        return nested;
       }
       continue;
     }
-    entries.set(entryPath, {
+    scan.entries.set(entryPath, {
       kind: stat.isFile() ? "file" : "other",
       size: stat.size,
       mtimeMs: stat.mtimeMs,
     });
   }
+  return { status: "complete", entries: scan.entries };
 };
 
-/** The folder as it stands; empty when it is missing or is not a folder. */
+/** A missing or non-directory root is known to have no outputs. */
 export const snapshotOutputs = async (
   workspaceDir: string,
+  reader = outputReader,
 ): Promise<OutputSnapshot> => {
   const entries = new Map<string, OutputEntry>();
   const folder = path.join(workspaceDir, OUTPUTS_FOLDER);
-  const root = Result.try(() => entryAt(folder));
-  if (Result.isOk(root) && root.value?.isDirectory() === true) {
-    await scanFolder(folder, "", 0, entries);
-  }
-  return entries;
+  const scanned = await Result.tryPromise(async (): Promise<OutputSnapshot> => {
+    const root = reader.entryAt(folder);
+    if (!root?.isDirectory()) {
+      return { status: "complete", entries };
+    }
+    return await scanFolder({
+      folder,
+      relative: "",
+      depth: 0,
+      scan: { entries, remaining: MAX_SCANNED_ENTRIES, reader },
+    });
+  });
+  return Result.isError(scanned)
+    ? { status: "incomplete", reason: "unreadable" }
+    : scanned.value;
 };
 
 const isChanged = (entry: OutputEntry, before: OutputEntry | undefined) =>
@@ -141,7 +199,9 @@ const shareOne = async (
   entryPath: string,
   upload: UploadOutput,
   signal: AbortSignal,
-): Promise<string | null> => {
+): Promise<
+  { status: "uploaded"; fileId: string } | { status: "not-shared" }
+> => {
   const shared = await Result.tryPromise(async () => {
     const bytes = await readOutput(workspaceDir, entryPath);
     if (bytes === null) {
@@ -153,15 +213,22 @@ const shareOne = async (
     );
   });
   if (Result.isError(shared) || shared.value === null) {
-    return null;
+    return { status: "not-shared" };
   }
-  return Result.isOk(shared.value) ? shared.value.value : null;
+  return Result.isOk(shared.value)
+    ? { status: "uploaded", fileId: shared.value.value }
+    : { status: "not-shared" };
 };
 
 type ShareOutputsOptions = {
   workspaceDir: string;
   /** The folder when the run started. */
   before: OutputSnapshot;
+  reader?: typeof outputReader;
+  onIncomplete?: (
+    phase: "before" | "after",
+    reason: ScanFailure["reason"],
+  ) => void;
   upload: UploadOutput;
   /** Ends the sharing when the run is stopped: what is left is reported. */
   signal: AbortSignal;
@@ -172,11 +239,13 @@ type ShareOutputsOptions = {
  * and bandwidth, and report each as it settles. Files past the cap and anything
  * that is not a regular file are reported as not shared.
  *
- * @yields One report per file the turn wrote, up to what is named.
+ * @yields One report per changed file, or a folder failure if a scan was incomplete.
  */
 export async function* shareOutputs({
   workspaceDir,
   before,
+  reader,
+  onIncomplete,
   upload,
   signal,
 }: ShareOutputsOptions): AsyncGenerator<DesktopRunnerOutputEvent> {
@@ -184,9 +253,21 @@ export async function* shareOutputs({
     signal,
     AbortSignal.timeout(OUTPUT_SHARING_BUDGET_MS),
   ]);
-  const current = await snapshotOutputs(workspaceDir);
-  const changed = [...current]
-    .filter(([entryPath, entry]) => isChanged(entry, before.get(entryPath)))
+  if (before.status === "incomplete") {
+    onIncomplete?.("before", before.reason);
+    yield { status: "failed", fileName: OUTPUTS_FOLDER };
+    return;
+  }
+  const current = await snapshotOutputs(workspaceDir, reader);
+  if (current.status === "incomplete") {
+    onIncomplete?.("after", current.reason);
+    yield { status: "failed", fileName: OUTPUTS_FOLDER };
+    return;
+  }
+  const changed = [...current.entries]
+    .filter(([entryPath, entry]) =>
+      isChanged(entry, before.entries.get(entryPath)),
+    )
     .toSorted(([left], [right]) => (left < right ? -1 : 1));
   let attempted = 0;
   let unnamed = MAX_REPORTED_UNSHARED_OUTPUTS;
@@ -199,9 +280,9 @@ export async function* shareOutputs({
     if (mayUpload) {
       attempted += 1;
       // await-in-loop: one file in memory at a time.
-      const fileId = await shareOne(workspaceDir, entryPath, upload, stopped);
-      if (fileId !== null) {
-        yield { status: "uploaded", fileId, fileName };
+      const outcome = await shareOne(workspaceDir, entryPath, upload, stopped);
+      if (outcome.status === "uploaded") {
+        yield { status: "uploaded", fileId: outcome.fileId, fileName };
         continue;
       }
     }

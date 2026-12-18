@@ -9,6 +9,7 @@ import { useTranslations } from "use-intl";
 import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
+  docxReviewScopeError,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
   CHAT_MEMBER_SEND_ACTION,
@@ -93,7 +94,7 @@ import {
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
-import { isNoopReviewOperation } from "@/components/ai-suggestions/review-operation-utils";
+import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
 import {
   serializeSuggestionWrite,
   settleReviewSessionWrites,
@@ -214,6 +215,11 @@ import {
   runReservedChatCommand,
 } from "@/lib/reserved-chat-commands";
 import { createUuid } from "@/lib/uuid";
+
+import {
+  SkillFileComposer,
+  type SkillFileContext,
+} from "./skill-file-composer";
 
 type ActiveFile = {
   docxEditSnapshot?:
@@ -460,17 +466,13 @@ const queueReviewSuggestions = ({
     }
   }
   const queuedIds: string[] = [];
-  const skipped: { id: string; reason: "noopOperation" | "missingBlock" }[] =
-    [];
+  const skipped: FolioDocumentOperationResult["skipped"] = [];
   const proposalBatchId = createUuid();
   const items: ReviewSuggestion[] = prepared.flatMap(
     ({ id, reportId, folio }) => {
-      // Drop true no-ops before they ever reach the panel: the model
-      // occasionally emits `find === replace` (or replaceBlock text
-      // identical to the source) as a side effect of running through
-      // every block. Showing them as "X → X" cards is noise.
-      if (isNoopReviewOperation(folio, blocksById)) {
-        skipped.push({ id: reportId, reason: "noopOperation" });
+      const reason = reviewOperationSkipReason(folio, blocksById);
+      if (reason !== null) {
+        skipped.push({ id: reportId, reason });
         return [];
       }
       const preview = buildPreview(folio, blocksById);
@@ -757,6 +759,7 @@ const normalizeDocxComments = (
 };
 
 type FileChatOverlayProps = {
+  activeSkillFile?: SkillFileContext | undefined;
   /** Workspace this viewer belongs to. Scopes the thread + mention sources. */
   workspaceId?: string | undefined;
   /** Explicit thread id for non-file previews and newly-created chat sessions. */
@@ -839,6 +842,7 @@ const hasPersistedActiveDraftChatBinding = ({
   });
 
 export const FileChatOverlay = ({
+  activeSkillFile,
   workspaceId,
   chatThreadId,
   activeFile,
@@ -856,6 +860,11 @@ export const FileChatOverlay = ({
   presets,
   requestDocxEditMode,
 }: FileChatOverlayProps) => {
+  // File instructions use the scoped rewrite owner. A general chat thread
+  // would also expose tools that write outside the reviewed change set.
+  if (activeSkillFile) {
+    return <SkillFileComposer file={activeSkillFile} />;
+  }
   if (chatThreadId === undefined) {
     const fileFieldId = activeFile?.fileFieldId;
     if (
@@ -2008,14 +2017,16 @@ const FileChatOverlayInner = ({
           let output = outputCache?.get(part.id);
           if (output === undefined) {
             const queueBridge = createReviewQueueBridge();
-            output = queueBridge
-              ? executeFolioToolCall(
-                  SUGGEST_CHANGES_TOOL_NAME,
-                  part.input,
-                  queueBridge,
-                  FILE_OVERLAY_TOOL_OPTIONS,
-                )
-              : { ok: false, error: "No document is open." };
+            output =
+              docxReviewScopeError(part.input) ??
+              (queueBridge
+                ? executeFolioToolCall(
+                    SUGGEST_CHANGES_TOOL_NAME,
+                    part.input,
+                    queueBridge,
+                    FILE_OVERLAY_TOOL_OPTIONS,
+                  )
+                : { ok: false, error: "No document is open." });
             outputCache?.set(part.id, output);
           }
           await addToolResult({

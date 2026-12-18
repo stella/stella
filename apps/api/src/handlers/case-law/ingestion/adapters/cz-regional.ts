@@ -2891,7 +2891,7 @@ export const czRegionalAdapter = defineSourceAdapter({
           adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
           cursor: String(year),
         };
-        // One gated year at a time: after a raised refusal there must be no later send.
+        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- one gated year at a time: after a raised refusal there must be no later send
         const read = await readPublisher(`${BASE_URL}/opendata/${year}`, {
           fetchStage: "listing",
           adapterKey: context.adapterKey,
@@ -2904,6 +2904,7 @@ export const czRegionalAdapter = defineSourceAdapter({
             ? { type: "probe-failed", errorTag: errorTag(read.cause.error) }
             : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
         }
+        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- reads the body of the gated year response above before advancing
         const text = await readPageResponseText(read.value, signal);
         if (text.type !== "present") {
           return sourceTotalProbeFailed(

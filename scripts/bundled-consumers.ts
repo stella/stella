@@ -204,6 +204,16 @@ export const compareSiteCounts = (
 // therefore requires an explicit decision about how the packaged output boots.
 export const BUNDLED_CONSUMERS = [
   {
+    file: ".github/workflows/visual-preview.yml",
+    command:
+      'bun build scripts/lambda/smoke.ts --target=bun --outfile "$fixtures/smoke.mjs"',
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
+    },
+  },
+  {
     file: ".github/workflows/publish-npm.yml",
     command:
       'bun build src/cli.ts --compile --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig',
@@ -454,21 +464,21 @@ export const BUNDLED_CONSUMERS = [
   {
     file: "apps/skill-runner/Dockerfile",
     command:
-      "bun build apps/skill-runner/src/handler.ts --target=node --format=esm --outfile /app/handler.mjs",
+      "bun build apps/skill-runner/src/handler.ts --target=bun --format=esm --outfile /app/handler.mjs",
     bootCheck: {
-      type: "none",
-      reason:
-        "The Lambda image packages a handler export rather than a directly bootable program.",
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
     },
   },
   {
     file: "apps/visual-preview/Dockerfile",
     command:
-      "bun build apps/visual-preview/src/handler.ts --target=node --format=esm --external playwright-core --outfile /app/handler.mjs",
+      "bun build apps/visual-preview/src/handler.ts --target=bun --format=esm --external playwright-core --outfile /app/handler.mjs",
     bootCheck: {
-      type: "none",
-      reason:
-        "The Lambda image packages a handler export rather than a directly bootable program.",
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
     },
   },
   {

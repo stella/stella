@@ -43,6 +43,15 @@ describe("no-network-await-in-loop", () => {
       ),
     ).toEqual([]);
   });
+  test("reports relative fetch imports, undici, node:https, and optional AWS send inside loops", async () => {
+    expect(
+      await lintSingleRule(
+        "no-network-await-in-loop",
+        'import { safeOutboundFetchBytes } from "./auth/authorized-outbound-fetch";\nimport { request as undiciRequest } from "undici";\nimport https from "node:https";\nasync function load() {\n  for (const url of urls) {\n    await safeOutboundFetchBytes({ url, maxBytes: 1024, timeoutMs: 1000 });\n    await undiciRequest(url);\n    await https.get(url);\n    await client?.send(new GetObjectCommand({ Key: url }));\n  }\n}',
+        { sourcePath: "apps/api/src/lib/loader.ts", cwd: "scratch" },
+      ),
+    ).toEqual([6, 7, 8, 9]);
+  });
   test("accepts batched and unrelated local operations", async () => {
     expect(
       await lintSingleRule(

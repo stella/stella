@@ -1,12 +1,15 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
 import type { RawIngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { propertyTestTimeout } from "@stll/property-testing";
@@ -16,6 +19,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionAliases,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
@@ -24,8 +28,12 @@ import {
   relations,
 } from "@/api/db/schema";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { observeDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import {
+  type AttachToHeldDecisionOptions,
+  previewHostIdentifierChange,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
@@ -44,6 +52,7 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { WITHHELD_DESCRIPTOR } from "@/api/tests/helpers/controlled-source-row";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   createIngestionRoleScopedDb,
@@ -571,4 +580,121 @@ test("approved aliases route repeated parts but changed identity preserves the h
       .where(eq(caseLawDecisions.id, canonicalId)),
   ).toEqual(canonical);
   expect(await f.rows()).toHaveLength(2);
+});
+
+const HOST_IDENTIFIERS = {
+  room: "room",
+  withheldSource: "withheld-source",
+  atCap: "at-cap",
+} as const;
+
+/**
+ * Preview a part's identifiers on its host, then write the part through the
+ * pipeline: the identifiers the write adds to the host, and the preview.
+ */
+const previewThenWrite = async (
+  index: number,
+  host: (typeof HOST_IDENTIFIERS)[keyof typeof HOST_IDENTIFIERS],
+) => {
+  const f = await fixture(index);
+  await f.ingest(
+    f.input({ post: "held", ordinal: 0, text: "The held decision" }),
+    "publisher",
+  );
+  const hostId =
+    (
+      await db
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, f.publisher.id))
+    ).at(0)?.id ?? panic("Held decision was not inserted");
+  switch (host) {
+    case HOST_IDENTIFIERS.room:
+      break;
+    case HOST_IDENTIFIERS.withheldSource:
+      await db
+        .update(caseLawSources)
+        .set({ descriptor: WITHHELD_DESCRIPTOR })
+        .where(eq(caseLawSources.id, f.collection.id));
+      break;
+    case HOST_IDENTIFIERS.atCap:
+      await db.insert(caseLawDecisionIdentifiers).values(
+        Array.from(
+          { length: DECISION_IDENTIFIER_STORED_MAX_COUNT },
+          (_, n) => ({
+            decisionId: hostId,
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            value: `held-${String(n)}`,
+            normalizedValue: `held-${String(n)}`,
+          }),
+        ),
+      );
+      break;
+    default:
+      host satisfies never;
+      return panic("Unhandled host identifier case");
+  }
+  const item = {
+    ...f.input({ post: "part", ordinal: 1, text: "A collected section" }),
+    identifiers: [
+      {
+        type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        value: `${String(index)} U.S. 101`,
+      },
+    ],
+  } satisfies RawIngestionResult;
+  const hostKeys = async () =>
+    (
+      await db
+        .select({
+          key: sql<string>`${caseLawDecisionIdentifiers.type} || ':' || ${caseLawDecisionIdentifiers.normalizedValue}`,
+        })
+        .from(caseLawDecisionIdentifiers)
+        .where(eq(caseLawDecisionIdentifiers.decisionId, hostId))
+    ).map(({ key }) => key);
+  const before = await hostKeys();
+  const observation = observeDecision({
+    sourceId: f.collection.id,
+    input: plainTextIngestionResult(item),
+    heldDecisionAttachment: f.declaration,
+  }).unwrap();
+  const preview = await previewHostIdentifierChange(f.scopedDb, {
+    declaration: f.declaration,
+    observed: observation.observed,
+    sourceId: f.collection.id,
+    hostId,
+  });
+  const written = await f.ingestOutcome(item);
+  const added = (await hostKeys()).filter((key) => !before.includes(key));
+  return { preview, written, added };
+};
+
+const previewKeys = (
+  preview: Awaited<ReturnType<typeof previewThenWrite>>["preview"],
+) =>
+  preview.type === "admitted"
+    ? preview.added.map(
+        ({ type, normalizedValue }) => `${type}:${normalizedValue}`,
+      )
+    : panic(`Preview refused: ${preview.type}`);
+
+test("the identifier preview answers what the attach write declares on its host", async () => {
+  const room = await previewThenWrite(19, HOST_IDENTIFIERS.room);
+  expect(room.written.isOk()).toBe(true);
+  expect(room.added).not.toEqual([]);
+  expect(previewKeys(room.preview).toSorted()).toEqual(room.added.toSorted());
+
+  const withheld = await previewThenWrite(20, HOST_IDENTIFIERS.withheldSource);
+  expect(withheld.written.isOk()).toBe(true);
+  expect(withheld.preview).toEqual({
+    type: "admitted",
+    admitted: [],
+    added: [],
+  });
+  expect(withheld.added).toEqual([]);
+
+  const atCap = await previewThenWrite(21, HOST_IDENTIFIERS.atCap);
+  expect(atCap.preview).toEqual({ type: "too-many-identifiers" });
+  expect(atCap.written.isErr()).toBe(true);
+  expect(atCap.added).toEqual([]);
 });

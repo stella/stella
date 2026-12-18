@@ -1,13 +1,21 @@
-import { panic } from "better-result";
-import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, asc, eq, gt, inArray, isNull, lt, not, sql } from "drizzle-orm";
+
+import { mapWithConcurrency } from "@stll/concurrency";
 
 import {
   bufferObjectCleanupIntents,
   desktopEditSessions,
   workspaces,
 } from "@/api/db/schema";
+import { finalizeExpiredDocxDraft } from "@/api/handlers/entities/finalize-desktop-edit-session";
+import { isHttpStatusResponse } from "@/api/http/status";
 import { recordAuditGroups } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { recoverableDocxDraft } from "@/api/lib/desktop-edit-session-predicates";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   buildExpiryAuditEvents,
   selectTransitionedExpirableSessions,
@@ -38,22 +46,25 @@ type DesktopEditSessionExpiryDependencies = {
   publisher?: DesktopEditSessionExpiryNotificationPublisher;
 };
 
+const recoveryRejected = failureSink({
+  event: "scheduler.desktop_edit_recovery_rejected",
+  expected: [],
+});
+
 const defaultPublisher = { publishSessionEvent, publishWorkspaceEvent };
 
 /**
- * Transition abandoned desktop edit sessions whose liveness TTL has lapsed
- * from "open" to "expired". Live desktop event streams refresh the TTL, and
- * `authorizeDesktopEditSession` rejects expired tokens. Once nothing has
- * refreshed a session within the TTL, the row still stays "open" until
- * something closes it: it keeps holding the partial unique index that blocks
- * re-opening the same file. This sweep is that "something".
+ * Publish abandoned browser checkpoints and expire other stale locks.
+ * Live desktop streams and checkpoint writes extend the token TTL.
  */
 export const expireDesktopEditSessions = async (
   { db, logger, signal }: SchedulerTaskContext,
   { publisher = defaultPublisher }: DesktopEditSessionExpiryDependencies = {},
 ): Promise<void> => {
   let expired = 0;
-
+  const now = new Date();
+  let after: SafeId<"desktopEditSession"> | undefined;
+  let retained = 0;
   while (!signal.aborted) {
     // db-await-in-loop: keyset page per iteration; the page is the batch
     const unnotifiedExpiredSessions = await db
@@ -84,10 +95,11 @@ export const expireDesktopEditSessions = async (
 
     // Mirror authorizeDesktopEditSession's liveness check: a session past
     // tokenExpiresAt has no connected desktop stream refreshing it.
-    const now = new Date();
     // db-await-in-loop: keyset page per iteration; the page is the batch
     const batch = await db
       .select({
+        recover: sql<boolean>`${recoverableDocxDraft()}`,
+        tokenHash: desktopEditSessions.sessionTokenHash,
         checkpointFileId: desktopEditSessions.checkpointFileId,
         checkpointSizeBytes: desktopEditSessions.checkpointSizeBytes,
         fileType: desktopEditSessions.fileType,
@@ -102,16 +114,52 @@ export const expireDesktopEditSessions = async (
         and(
           eq(desktopEditSessions.status, "open"),
           lt(desktopEditSessions.tokenExpiresAt, now),
+          after === undefined ? undefined : gt(desktopEditSessions.id, after),
         ),
       )
-      .orderBy(asc(desktopEditSessions.tokenExpiresAt))
+      .orderBy(asc(desktopEditSessions.id))
       .limit(EXPIRE_SWEEP_BATCH_SIZE);
 
     if (batch.length === 0) {
       break;
     }
 
-    const batchIds = batch.map((session) => session.id);
+    // Advance past retained drafts so a denied or conflicting version can
+    // be retried on the next sweep without starving later sessions.
+    after = batch.at(-1)?.id;
+    const recoveries = await mapWithConcurrency({
+      items: batch.filter((row) => row.recover),
+      limit: 1,
+      operation: async ({ id, tokenHash }) => {
+        if (signal.aborted) {
+          return false;
+        }
+        const attempt = await Result.tryPromise({
+          try: async () =>
+            await finalizeExpiredDocxDraft(
+              { sessionId: id, tokenHash, type: "expiry", cutoff: now, signal },
+              db,
+            ),
+          catch: (error: unknown) => error,
+        });
+        if (Result.isError(attempt)) {
+          observeFailure(attempt.error, { sink: recoveryRejected });
+          return true;
+        }
+        // An owner who resumed after the scan already owns the draft.
+        return (
+          isHttpStatusResponse(attempt.value) && attempt.value.code !== 404
+        );
+      },
+    });
+    signal.throwIfAborted();
+    retained += recoveries.filter(Boolean).length;
+    const batchIds = batch
+      .filter((row) => !row.recover)
+      .map((session) => session.id);
+    if (!batchIds.length) {
+      continue;
+    }
 
     // db-await-in-loop: one transition per swept page
     const expiredSessions = await withAggregateTransaction(db, async (tx) => {
@@ -134,6 +182,7 @@ export const expireDesktopEditSessions = async (
             // session. Without this guard we would expire a freshly-renewed
             // active session and close the editor.
             lt(desktopEditSessions.tokenExpiresAt, now),
+            not(recoverableDocxDraft()),
           ),
         )
         // The checkpoint the transition clears, read from the row it locked:
@@ -225,6 +274,7 @@ export const expireDesktopEditSessions = async (
 
   logger.info("scheduler.desktop_edit_sessions_expired", {
     "desktopEditSessions.expired": expired,
+    "desktopEditSessions.retained": retained,
   });
 
   if (signal.aborted) {

@@ -24896,30 +24896,6 @@
         "job": "measure-2"
       }
     },
-    "src/lib/legal-search/public-read-continuation-store.test.ts": {
-      "peakMb": 232,
-      "baselineMb": 232,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-3"
-      }
-    },
-    "src/lib/legal-search/public-read-continuation-store.valkey.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-1"
-      }
-    },
-    "src/lib/legal-search/public-read-continuation.test.ts": {
-      "peakMb": 226,
-      "baselineMb": 226,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-2"
-      }
-    },
     "src/lib/legal-search/public-read-timeout-context.test.ts": {
       "peakMb": 232,
       "baselineMb": 232,
@@ -24936,7 +24912,7 @@
         "job": "measure-1"
       }
     },
-    "src/lib/legal-search/public-search-coalescer.test.ts": {
+    "src/lib/legal-search/public-search-answers.test.ts": {
       "peakMb": 226,
       "baselineMb": 226,
       "source": {
@@ -31638,14 +31614,6 @@
       "source": {
         "runId": "49057020868",
         "job": "measure-3"
-      }
-    },
-    "src/mcp/public-read-continuation.test.ts": {
-      "peakMb": 365,
-      "baselineMb": 225,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-1"
       }
     },
     "src/mcp/read-classification.test.ts": {

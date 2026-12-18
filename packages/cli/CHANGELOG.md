@@ -1,5 +1,35 @@
 # @stll/cli
 
+## 9.8.0
+
+### Minor Changes
+
+- [#11486](https://github.com/stella/stella/pull/11486) [`fdd5b96`](https://github.com/stella/stella/commit/fdd5b9643dd5efd9c7920019bf602fbc5ccf7f27) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skill proposal review supports scheduling publication for the effective date of a law change.
+
+- [#11465](https://github.com/stella/stella/pull/11465) [`abd54ef`](https://github.com/stella/stella/commit/abd54ef28bbc6e75bdd8d7db06b64b18fc538488) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List knowhow groups and their members with `stella capability organization-settings groups-list`. Organization owners and admins can also create, rename and delete groups and add or remove members.
+
+- [#11464](https://github.com/stella/stella/pull/11464) [`c5bb0f6`](https://github.com/stella/stella/commit/c5bb0f6d5e030c1470f69a7c5d5c7e637777077a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `stella capability skills proposals-base-update`, which moves an open skill change proposal onto the skill's newest revision. Accepting a proposal no longer takes `allowStale`: a proposal on an older revision must be updated first, and its author cannot accept it.
+
+- [#11517](https://github.com/stella/stella/pull/11517) [`3ed5adb`](https://github.com/stella/stella/commit/3ed5adb77bb5d94d89bf8086517ab9c64822dc47) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `resolve_case_law_decision` states how far an identifier settles the decision: `identityMatch` is `exact`, `only_held` where the number names a case and one decision of it is stored, or `sheet_unchecked`. Every decision that was not found carries `coverage`, and its `basis` is `partial` where the lookup stopped early.
+
+- [#11509](https://github.com/stella/stella/pull/11509) [`eed3dc3`](https://github.com/stella/stella/commit/eed3dc370010e17366e48d87efc1f1448fd2c0cf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella matter lookup-court-proceeding` with a `cz-isir` source also lists the proceeding's published filings, newest first, with links to their documents, and its incidental disputes. Pass `cursor` in the source to list older filings.
+
+### Patch Changes
+
+- [#11531](https://github.com/stella/stella/pull/11531) [`d8f748a`](https://github.com/stella/stella/commit/d8f748a76ecb917a968574032b6fdc6838056e31) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `resolve_case_law_decision` distinguishes `only_of_kind` when a decision is the only one of the named kind in a case file holding others, and preserves `file_truncated` read bounds when the file read is cut.
+
+- [#11477](https://github.com/stella/stella/pull/11477) [`2f0f6fb`](https://github.com/stella/stella/commit/2f0f6fbbe70eeaa2ee3709fc68d7f7ff52baecfb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the single-file skill download in the capability catalog and point JSON clients to skill text and package exports.
+
+- [#11511](https://github.com/stella/stella/pull/11511) [`3e6b64c`](https://github.com/stella/stella/commit/3e6b64cee3d95124a5fc38dccb9574bd281afee9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Name the FDIC register by its registry value in the business registry lookup's field descriptions.
+
+- [#11519](https://github.com/stella/stella/pull/11519) [`3384504`](https://github.com/stella/stella/commit/3384504d1c4d81c192604debc63a690df1375296) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose reviewed skill file changes and the atomic apply operation in the capability catalog.
+
+- [#11518](https://github.com/stella/stella/pull/11518) [`19bd359`](https://github.com/stella/stella/commit/19bd3597ce571be15b6c0b024973c44f7b364eda) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe selected skill file archives and their package export alternative in the capability catalog.
+
+- [#11581](https://github.com/stella/stella/pull/11581) [`5e77f60`](https://github.com/stella/stella/commit/5e77f6066d411b508f7ccb3d25a8b4b2caecac0b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document the empty link result for files that are not linked to SharePoint.
+
+- [#11553](https://github.com/stella/stella/pull/11553) [`f6c7953`](https://github.com/stella/stella/commit/f6c795352a2345f321bd1ab0f6197002022c7d82) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the per-part SHA256SUMS digest returned by data-exports.get in the capability catalog.
+
 ## 9.7.2
 
 ### Patch Changes

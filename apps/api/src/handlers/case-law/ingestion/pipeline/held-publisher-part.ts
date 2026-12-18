@@ -1,6 +1,5 @@
 import { Result } from "better-result";
 import { eq } from "drizzle-orm";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { publisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -12,6 +11,7 @@ import {
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isLocalTestRun } from "@/api/runtime-mode";
 
@@ -22,7 +22,9 @@ type PartSource = {
   probe?: PartProbe & { used: boolean };
 } & ({ id: SafeId<"caseLawSource"> } | { adapterKey: string });
 
-const sourceScope = new AsyncLocalStorage<PartSource>();
+const sourceScope = contextStore<PartSource>(
+  "case-law.held-publisher-part-source",
+);
 class PublisherPartDeferredError extends AdapterFetchError {
   override name = "PublisherPartDeferredError";
   readonly holdKey: string;

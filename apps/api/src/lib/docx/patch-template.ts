@@ -263,6 +263,7 @@ const preProcessTemplateDirectives = async (
       value: paragraphOffset + paragraphCount,
     });
     const prepared = inspection?.prepare(container);
+    // oxlint-disable-next-line no-failure-as-empty/no-failure-as-empty -- inspection.prepare records markerError for the caller before this early stop
     if (prepared !== undefined && Result.isError(prepared)) {
       return null;
     }

@@ -1,6 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { isAgentInputRefusalReason } from "@stll/agent-input";
 
@@ -10,6 +9,7 @@ import {
   type McpToolCalledProperties,
   SERVER_ANALYTICS_EVENTS,
 } from "@/api/lib/analytics/server-analytics";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { productUsagePrincipal } from "@/api/lib/auth/principal-audience";
 import { getReviewAccountConfig } from "@/api/lib/auth/review-account";
 import {
@@ -50,9 +50,8 @@ type ObserveMcpToolCallOptions = {
   run: () => Promise<CallToolResult>;
 };
 
-const activeCall = new AsyncLocalStorage<
-  Omit<ObserveMcpToolCallOptions, "run">
->();
+const activeCall =
+  contextStore<Omit<ObserveMcpToolCallOptions, "run">>("mcp.active-call");
 
 const classifyInternalError = (error: unknown): McpInternalErrorClass => {
   if (error instanceof TimeoutError) {
@@ -90,7 +89,6 @@ const captureMcpToolCalled = ({
   const properties: McpToolCalledProperties = (() => {
     switch (resultOutcome.outcome) {
       case "ok":
-      case "still_running":
       case "tool_error":
         return { ...base, outcome: resultOutcome.outcome };
       case "refused":

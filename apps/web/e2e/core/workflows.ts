@@ -1,0 +1,170 @@
+import {
+  EVIDENCE_ANNOTATION,
+  MOCK_ANNOTATION,
+  type WorkflowEvidence,
+} from "./evidence";
+
+/** One stable id per user-visible outcome, independent of Playwright titles. */
+export const CORE_WORKFLOW = {
+  close: "@core-docx-close",
+  aiEdit: "@core-docx-ai-edit",
+  allMarkup: "@core-docx-all-markup",
+  simpleMarkup: "@core-docx-simple-markup",
+  noMarkup: "@core-docx-no-markup",
+  originalMarkup: "@core-docx-original-markup",
+  fullscreen: "@core-docx-fullscreen",
+  handoff: "@core-docx-handoff",
+  switchFile: "@core-docx-switch",
+  resume: "@core-docx-resume",
+  checkpoints: "@core-docx-checkpoints",
+  unchanged: "@core-docx-unchanged",
+  restore: "@core-docx-restore",
+  upload: "@core-file-drop",
+  rename: "@core-file-rename",
+  visibility: "@core-matter-visibility",
+  template: "@core-template-authoring",
+  chat: "@core-chat-rename",
+  newThread: "@core-chat-new-thread",
+  taskName: "@core-task-name-on-close",
+  organizationLogin: "@core-organization-login",
+  professionalUse: "@core-professional-use",
+  searchTask: "@core-search-task",
+} as const;
+
+type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
+
+const published = ["finalize", "versions", "download", "navigation"] as const;
+const display = [...published, "versions"] as const;
+const approved = ["send", "entity", "download", "versions"] as const;
+const task = ["update-task", "task", "navigation"] as const;
+
+// Ordered subsequences: setup reads cannot satisfy a post-write requirement.
+// Poll retries and unrelated requests need not be counted.
+export const REQUIRED_EVIDENCE = {
+  [CORE_WORKFLOW.close]: published,
+  [CORE_WORKFLOW.fullscreen]: published,
+  [CORE_WORKFLOW.handoff]: published,
+  [CORE_WORKFLOW.switchFile]: published,
+  [CORE_WORKFLOW.resume]: ["checkpoint", "navigation", ...published],
+  [CORE_WORKFLOW.checkpoints]: [
+    "checkpoint",
+    "versions",
+    "checkpoint",
+    "versions",
+    ...published,
+    "versions",
+  ],
+  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
+  [CORE_WORKFLOW.aiEdit]: [
+    ...approved,
+    ...approved,
+    "navigation",
+    "entity",
+    "versions",
+  ],
+  [CORE_WORKFLOW.allMarkup]: display,
+  [CORE_WORKFLOW.simpleMarkup]: display,
+  [CORE_WORKFLOW.noMarkup]: display,
+  [CORE_WORKFLOW.originalMarkup]: display,
+  [CORE_WORKFLOW.restore]: [
+    "restore",
+    "navigation",
+    "versions",
+    "entity",
+    "download",
+    "download",
+    "download",
+  ],
+  [CORE_WORKFLOW.upload]: ["upload", "tree", "navigation"],
+  [CORE_WORKFLOW.rename]: ["rename-file", "navigation", "entity"],
+  [CORE_WORKFLOW.visibility]: [
+    "update-matter",
+    "matter",
+    "update-matter",
+    "matter",
+    "navigation",
+  ],
+  [CORE_WORKFLOW.template]: ["save-template", "template", "navigation"],
+  [CORE_WORKFLOW.chat]: ["rename-chat", "title"],
+  [CORE_WORKFLOW.newThread]: [
+    "send",
+    "send",
+    "messages",
+    "messages",
+    "navigation",
+  ],
+  [CORE_WORKFLOW.taskName]: task,
+  [CORE_WORKFLOW.searchTask]: ["create-task", ...task],
+  [CORE_WORKFLOW.organizationLogin]: ["activate", "navigation", "session"],
+  [CORE_WORKFLOW.professionalUse]: ["accept", "acceptance", "matter-list"],
+} as const satisfies Record<
+  WorkflowTag,
+  readonly [WorkflowEvidence, ...WorkflowEvidence[]]
+>;
+
+type WorkflowAnnotation = { type: string; description?: string | undefined };
+
+const evidenceFailures = (
+  tag: WorkflowTag,
+  annotations: readonly WorkflowAnnotation[],
+) => {
+  const required = REQUIRED_EVIDENCE[tag];
+  let next = 0;
+  for (const { type, description } of annotations) {
+    if (type === MOCK_ANNOTATION) {
+      return [`${tag} supplied a mocked response`];
+    }
+    if (
+      type === EVIDENCE_ANNOTATION &&
+      description !== undefined &&
+      description === required.at(next)
+    ) {
+      next += 1;
+    }
+  }
+  const missing = required.slice(next);
+  return missing.length === 0
+    ? []
+    : [`${tag} missing ordered evidence: ${missing.join(", ")}`];
+};
+
+type WorkflowRun = {
+  tags: readonly string[];
+  expectedStatus: string;
+  results: readonly {
+    status: string;
+    annotations: readonly WorkflowAnnotation[];
+  }[];
+};
+
+export const workflowFailures = (runs: readonly WorkflowRun[]) => {
+  const failures: string[] = [];
+  for (const tag of Object.values(CORE_WORKFLOW)) {
+    const matches = runs.filter((run) => run.tags.includes(tag));
+    const run = matches.at(0);
+    const result = run?.results.at(0);
+    if (!run || matches.length !== 1) {
+      failures.push(`${tag} matched ${matches.length} tests, expected one`);
+    } else if (
+      run.expectedStatus !== "passed" ||
+      run.results.length !== 1 ||
+      result?.status !== "passed"
+    ) {
+      failures.push(`${tag} must pass on its first and only attempt`);
+    } else {
+      failures.push(...evidenceFailures(tag, result.annotations));
+    }
+  }
+  for (const run of runs) {
+    const tags = run.tags.filter((tag) => tag.startsWith("@core-"));
+    if (
+      tags.length !== 1 ||
+      !Object.values(CORE_WORKFLOW).some((tag) => tags.includes(tag))
+    ) {
+      failures.push(
+        `Expected one registered workflow per test, received ${tags.join(", ")}`,
+      );
+    }
+  }
+  return failures;
+};

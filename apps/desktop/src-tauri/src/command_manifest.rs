@@ -69,6 +69,7 @@ macro_rules! with_stella_commands {
       dictation_words_file::dictation_words_save_file => "dictation_words_save_file",
       dictation::dictation_set_destination => "dictation_set_destination",
       dictation::dictation_set_hold_key => "dictation_set_hold_key",
+      dictation::dictation_open_keyboard_settings => "dictation_open_keyboard_settings",
       dictation::dictation_set_key_mode => "dictation_set_key_mode",
       dictation::dictation_set_stop_phrases => "dictation_set_stop_phrases",
       dictation::dictation_set_instruction_phrases => "dictation_set_instruction_phrases",

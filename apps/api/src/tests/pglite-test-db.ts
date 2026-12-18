@@ -856,6 +856,12 @@ export const ROLE_GRANT_STATEMENTS = [
     GRANT SELECT, INSERT, UPDATE ON TABLE "corpus_index_route_seedings"
     TO stella_ingestion
   `,
+  // Date walks: the walk writes them; the transition that takes a generation
+  // out of the active set deletes them through its trigger.
+  `
+    GRANT SELECT, INSERT, UPDATE ON TABLE "corpus_index_route_date_walks"
+    TO stella_ingestion
+  `,
   `
     GRANT INSERT, UPDATE ON TABLE
       ${CORPUS_PROJECTION_HISTORY_TABLES_SQL}

@@ -585,7 +585,7 @@ describe.skipIf(!runEngineTests)(
       const nativeStart = nativeScanQueries.length;
       const callStart = searchCalls.length;
       // A limit no other test here asks for: a repeated search is answered
-      // from the coalescer and reaches no engine.
+      // from the kept answers and reaches no engine.
       await search({
         query: "závazek pohledávka",
         jurisdiction: "CZE",

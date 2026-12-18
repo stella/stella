@@ -1598,13 +1598,6 @@ describe("court-filtered search probe", () => {
     ).toMatchObject({ status: "passed" });
     expect(
       answer({
-        status: "running",
-        continuationToken: "work",
-        retryAfterMs: 3000,
-      }),
-    ).toMatchObject({ status: "failed" });
-    expect(
-      answer({
         searches: args.queries.map((query, index) =>
           search(query, index === 1 ? "time_budget" : undefined),
         ),
@@ -1660,13 +1653,13 @@ describe("tool latency budgets", () => {
     expect(
       judgeToolCallProbe(answered, {
         toolName: "search_legislation",
-        elapsedMs: 10_512.4,
+        elapsedMs: 20_512.4,
       }),
     ).toEqual({
       name: "POST /mcp (search_legislation)",
       status: "failed",
       detail:
-        "search_legislation answered in 10512 ms, over its 8000 ms latency budget",
+        "search_legislation answered in 20512 ms, over its 20000 ms latency budget",
     });
   });
 
@@ -1688,10 +1681,10 @@ describe("tool latency budgets", () => {
     expect(
       judgeToolCallProbe(wrong, {
         toolName: "search_case_law",
-        elapsedMs: 9000,
+        elapsedMs: 21_000,
       }).detail,
     ).toBe(
-      `${wrong.detail}; search_case_law answered in 9000 ms, over its 8000 ms latency budget`,
+      `${wrong.detail}; search_case_law answered in 21000 ms, over its 20000 ms latency budget`,
     );
   });
 

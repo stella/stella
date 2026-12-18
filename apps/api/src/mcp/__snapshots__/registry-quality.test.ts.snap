@@ -34,7 +34,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26987,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -202,7 +202,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Search case law is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token; \\"partial\\" is never the full answer. Reader: \`url\`; publisher: \`source_url\`.",
+    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: \`url\`; publisher: \`source_url\`.",
     "annotations": {
       "title": "Search case law",
       "destructiveHint": false,
@@ -259,12 +259,6 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "minLength": 1,
           "maxLength": 12450,
           "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         },
         "court": {
           "type": "string",
@@ -1290,7 +1284,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -1400,12 +1394,6 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "minLength": 1,
           "maxLength": 5364,
           "description": "Opaque cursor from a previous search_legislation call"
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         }
       }
     }
@@ -1775,7 +1763,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -5128,13 +5116,13 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": [
@@ -5142,7 +5130,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
@@ -5233,7 +5221,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -5293,13 +5281,19 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                 "court": {
                   "type": "string",
                   "maxLength": 16,
-                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                  "description": "Court code, such as KSPH, if file_number does not start with it."
                 },
                 "file_number": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                  "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "cursor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "nextCursor, for older filings."
                 }
               },
               "required": [
@@ -8615,7 +8609,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
 {
   "add_matter_member": "be74ae7c3fbfe548",
   "case_law_coverage": "ca0a36255aa25cfc",
-  "check_counterparty": "68881268a2bf53ca",
+  "check_counterparty": "d4927cf73a25d422",
   "compare_documents": "4dd3c9e69f79caef",
   "compare_documents_download": "ac5447d69ddac73a",
   "configure_template_fields": "cceff9e8c47215f0",
@@ -8649,7 +8643,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "lookup_court_proceeding": "1fe048c231741b63",
+  "lookup_court_proceeding": "1d530db8aac06927",
   "mint_web_handoff": "33a4fe7b9ececdb1",
   "open_case_law_decision": "b98ee749e3d18b61",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
@@ -8675,8 +8669,8 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
-  "resolve_case_law_decision": "63b294827200a1f9",
-  "resolve_law_citation": "63b294827200a1f9",
+  "resolve_case_law_decision": "7053a00f6d65567b",
+  "resolve_law_citation": "7053a00f6d65567b",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "eb4b63ae55bc4b85",
   "save_clause": "636b5bfc7ea2c39a",
@@ -8691,9 +8685,9 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "search": "3f2021f16ec5119a",
   "search_across_matters": "c23ee934d92cafd4",
   "search_boe_legislation": "5a1d05a4de52f5ff",
-  "search_case_law": "7edbc8c580058121",
+  "search_case_law": "b7f674aa9aa615e7",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "17f3195c3a734b6d",
+  "search_legislation": "ba643ee3acce1bc6",
   "set_field_value": "154646e7c6e49d34",
   "set_practice_jurisdictions": "4e44ee132be91e3c",
   "submit_feedback": "814866a1751f02b0",
@@ -8739,7 +8733,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26987,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -8907,7 +8901,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Search case law is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token; \\"partial\\" is never the full answer. Reader: \`url\`; publisher: \`source_url\`.",
+    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: \`url\`; publisher: \`source_url\`.",
     "annotations": {
       "title": "Search case law",
       "destructiveHint": false,
@@ -8964,12 +8958,6 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "minLength": 1,
           "maxLength": 12450,
           "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         },
         "court": {
           "type": "string",
@@ -9995,7 +9983,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -10105,12 +10093,6 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "minLength": 1,
           "maxLength": 5364,
           "description": "Opaque cursor from a previous search_legislation call"
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         }
       }
     }
@@ -10480,7 +10462,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -13833,13 +13815,13 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": [
@@ -13847,7 +13829,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
@@ -13938,7 +13920,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Look up a Czech court proceeding does not change state.",
       "openWorldHint": "Look up a Czech court proceeding can access public or external entities outside the private workspace."
     },
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "annotations": {
       "title": "Look up a Czech court proceeding",
       "destructiveHint": false,
@@ -13998,13 +13980,19 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                 "court": {
                   "type": "string",
                   "maxLength": 16,
-                  "description": "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code."
+                  "description": "Court code, such as KSPH, if file_number does not start with it."
                 },
                 "file_number": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately."
+                  "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "cursor": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "nextCursor, for older filings."
                 }
               },
               "required": [
@@ -17059,7 +17047,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
 {
   "add_matter_member": "be74ae7c3fbfe548",
   "case_law_coverage": "ca0a36255aa25cfc",
-  "check_counterparty": "68881268a2bf53ca",
+  "check_counterparty": "d4927cf73a25d422",
   "compare_documents": "4dd3c9e69f79caef",
   "compare_documents_download": "ac5447d69ddac73a",
   "configure_template_fields": "cceff9e8c47215f0",
@@ -17090,7 +17078,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "list_templates": "1e5b1c0433b2abc8",
   "list_time_entries": "04b687d0ccecd3e9",
   "lookup_business_registry": "0c0c26c865a662a5",
-  "lookup_court_proceeding": "1fe048c231741b63",
+  "lookup_court_proceeding": "1d530db8aac06927",
   "mint_web_handoff": "33a4fe7b9ececdb1",
   "open_case_law_decision": "b98ee749e3d18b61",
   "open_document_version_upload": "34ae8b20ca1b7fc3",
@@ -17115,8 +17103,8 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
-  "resolve_case_law_decision": "63b294827200a1f9",
-  "resolve_law_citation": "63b294827200a1f9",
+  "resolve_case_law_decision": "7053a00f6d65567b",
+  "resolve_law_citation": "7053a00f6d65567b",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "eb4b63ae55bc4b85",
   "save_clause": "636b5bfc7ea2c39a",
@@ -17131,9 +17119,9 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "search": "3f2021f16ec5119a",
   "search_across_matters": "c23ee934d92cafd4",
   "search_boe_legislation": "5a1d05a4de52f5ff",
-  "search_case_law": "7edbc8c580058121",
+  "search_case_law": "b7f674aa9aa615e7",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "17f3195c3a734b6d",
+  "search_legislation": "ba643ee3acce1bc6",
   "set_field_value": "154646e7c6e49d34",
   "set_practice_jurisdictions": "4e44ee132be91e3c",
   "submit_feedback": "814866a1751f02b0",
@@ -18424,7 +18412,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26987,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -18592,7 +18580,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Search case law is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token; \\"partial\\" is never the full answer. Reader: \`url\`; publisher: \`source_url\`.",
+    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: \`url\`; publisher: \`source_url\`.",
     "annotations": {
       "title": "Search case law",
       "destructiveHint": false,
@@ -18649,12 +18637,6 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "minLength": 1,
           "maxLength": 12450,
           "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         },
         "court": {
           "type": "string",
@@ -19370,7 +19352,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -19480,12 +19462,6 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "minLength": 1,
           "maxLength": 5364,
           "description": "Opaque cursor from a previous search_legislation call"
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         }
       }
     }
@@ -19855,7 +19831,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -20318,13 +20294,13 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": [
@@ -20332,7 +20308,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
@@ -21124,15 +21100,15 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "read_site_notes": "447918b474b9b5be",
   "read_statute": "6aa85ccd4489f8b3",
   "read_statute_provisions": "286acb567f805669",
-  "resolve_case_law_decision": "63b294827200a1f9",
-  "resolve_law_citation": "63b294827200a1f9",
+  "resolve_case_law_decision": "7053a00f6d65567b",
+  "resolve_law_citation": "7053a00f6d65567b",
   "resolve_rate": "abbcf8f41f0fcd97",
   "search": "3f2021f16ec5119a",
   "search_across_matters": "c23ee934d92cafd4",
   "search_boe_legislation": "5a1d05a4de52f5ff",
-  "search_case_law": "7edbc8c580058121",
+  "search_case_law": "b7f674aa9aa615e7",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "17f3195c3a734b6d",
+  "search_legislation": "ba643ee3acce1bc6",
   "verify_quote": "3ef175069ea06af5",
 }
 `;
@@ -21172,7 +21148,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26879,
+          "maxLength": 26827,
           "description": "nextCursor from the previous page"
         }
       }
@@ -21228,7 +21204,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Search case law is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token; \\"partial\\" is never the full answer. Reader: \`url\`; publisher: \`source_url\`.",
+    "description": "Search case law. \`queries\` merges phrasings; matchedQueries names each hit's phrasings. \`limit\` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: \`url\`; publisher: \`source_url\`.",
     "annotations": {
       "title": "Search case law",
       "destructiveHint": false,
@@ -21285,12 +21261,6 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "minLength": 1,
           "maxLength": 12450,
           "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         },
         "court": {
           "type": "string",
@@ -21938,7 +21908,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source. Under load it may answer status \\"running\\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -22048,12 +22018,6 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "minLength": 1,
           "maxLength": 5364,
           "description": "Opaque cursor from a previous search_legislation call"
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \\"running\\" answer; collects that work."
         }
       }
     }
@@ -22423,7 +22387,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Resolve a decision by docket or ECLI is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "annotations": {
       "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
@@ -22597,12 +22561,12 @@ exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = 
   "read_provision_history": "23332e20a3d866eb",
   "read_statute": "6aa85ccd4489f8b3",
   "read_statute_provisions": "286acb567f805669",
-  "resolve_case_law_decision": "63b294827200a1f9",
-  "resolve_law_citation": "63b294827200a1f9",
+  "resolve_case_law_decision": "7053a00f6d65567b",
+  "resolve_law_citation": "7053a00f6d65567b",
   "search": "3f2021f16ec5119a",
-  "search_case_law": "7edbc8c580058121",
+  "search_case_law": "b7f674aa9aa615e7",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "17f3195c3a734b6d",
+  "search_legislation": "ba643ee3acce1bc6",
   "verify_quote": "3ef175069ea06af5",
 }
 `;

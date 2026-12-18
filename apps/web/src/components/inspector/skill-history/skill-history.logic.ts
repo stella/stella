@@ -4,6 +4,7 @@ import {
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   type SkillProposalReviewRefusal,
 } from "@stll/api-contract";
+import { roleGrantsAction } from "@stll/permissions/role-grants";
 
 import type { SkillResourceOrigin } from "@/components/inspector/inspector-store-types";
 import type { TranslationKey } from "@/i18n/types";
@@ -39,6 +40,9 @@ export type SkillCommentRow = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillCommentsOptions>["queryFn"]>>
 >["items"][number];
 
+export const canCommentOnSkill = (role: string | undefined) =>
+  role !== undefined && roleGrantsAction(role, "agentSkill", "comment");
+
 const NO_MEMBERS: readonly never[] = [];
 
 export type SkillProposalStatus = SkillProposalSummary["status"];
@@ -63,6 +67,41 @@ export const isOpenProposalStatus = (status: SkillProposalStatus): boolean =>
 export const isReviewableProposalStatus = (
   status: SkillProposalStatus,
 ): boolean => status === "proposed";
+
+type ProposalBarActionsInput = {
+  status: SkillProposalStatus;
+  isAuthor: boolean;
+  canManage: boolean;
+  /** The skill moved on since the proposal's base revision. */
+  isStale: boolean;
+};
+
+type ProposalBarActions = {
+  accept: boolean;
+  reject: boolean;
+  updateToCurrent: boolean;
+};
+
+/**
+ * The review actions the proposal bar offers, mirroring what the API admits:
+ * its author never accepts their own proposal, and nobody accepts one whose
+ * base is out of date until it is updated to the current version, so the
+ * diff shows every newer edit the proposal would undo.
+ */
+export const proposalBarActions = ({
+  status,
+  isAuthor,
+  canManage,
+  isStale,
+}: ProposalBarActionsInput): ProposalBarActions => {
+  const reviewable = canManage && isReviewableProposalStatus(status);
+  return {
+    accept: reviewable && !isAuthor && !isStale,
+    reject: reviewable,
+    updateToCurrent:
+      isStale && isOpenProposalStatus(status) && (isAuthor || canManage),
+  };
+};
 
 type ProposalReviewRefusalNotice = {
   title: TranslationKey;

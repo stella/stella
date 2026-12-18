@@ -6,6 +6,8 @@ import type {
   SKILL_FROM_CHAT_REFUSAL_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_SELF_REVIEW_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
   SkillProposalReviewRefusal,
@@ -109,6 +111,7 @@ import type {
 import type { ModelRunCapCode } from "./model-run-caps";
 import type { OAuthCallbackErrorCode } from "./oauth-callback-error";
 import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-create";
+import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
 import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
@@ -198,6 +201,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
   | ValueOf<typeof MEMBER_BILLING_ACCESS_REFUSAL_CODE>
+  | ValueOf<typeof ORGANIZATION_GROUP_ERROR>
   | ValueOf<typeof ORGANIZATION_DATA_BOX_REFUSAL_CODE>
   | ValueOf<typeof MATTER_DEADLINE_REFUSAL_CODE>
   | ValueOf<typeof OUTBOUND_ACTION_REFUSAL_CODE>
@@ -257,6 +261,8 @@ export type DomainApiRefusalCode =
   | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
+  | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
+  | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
@@ -300,6 +306,7 @@ export type StructuralApiRefusalCode =
   | "ai_config_decision_validation_failed"
   | "ai_config_model_invalid"
   | "ai_config_provider_invalid"
+  | "ai_config_provider_unavailable"
   | "ai_config_provider_validation_failed"
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"
@@ -449,10 +456,15 @@ export type StructuralApiRefusalCode =
   | "max_tokens"
   | "mcp_authorization_approval_required"
   | "mcp_oauth_binding_invalid"
+  | "mcp_oauth_client_auth_unsupported"
+  | "mcp_oauth_client_metadata_rejected"
+  | "mcp_oauth_code_grant_unsupported"
   | "mcp_oauth_discovery_failed"
   | "mcp_oauth_discovery_timeout"
   | "mcp_oauth_invalid_grant"
+  | "mcp_oauth_redirect_uri_refused"
   | "mcp_oauth_registration_refused"
+  | "mcp_oauth_registration_unusable"
   | "missing_file_field"
   | "missing_scope"
   | "model_output_invalid"

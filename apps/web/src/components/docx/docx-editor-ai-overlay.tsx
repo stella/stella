@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 
@@ -11,12 +11,16 @@ import {
   getDocxEditSafety,
 } from "./docx-browser-editor.logic";
 import type { DocxEditModeResult } from "./docx-browser-editor.logic";
+import { DocxEditSurface } from "./docx-edit-surface";
 
 type DocxEditorAiOverlayProps = {
   canSafelyEdit: boolean | undefined;
   canUnlock: boolean;
   /** The editor the overlay's AI tools and review stepper act on. */
-  children: ReactNode;
+  children: ReactElement;
+  citationCheckCard: ReactNode;
+  closing: boolean;
+  onEditAttempt: () => void;
   docxComments: DocxComments;
   editorRef: RefObject<DocxEditorRef | null>;
   entityId: string;
@@ -33,6 +37,9 @@ export const DocxEditorAiOverlay = ({
   canSafelyEdit,
   canUnlock,
   children,
+  citationCheckCard,
+  closing,
+  onEditAttempt,
   docxComments,
   editorRef,
   entityId,
@@ -43,34 +50,43 @@ export const DocxEditorAiOverlay = ({
   requestEditMode,
   workspaceId,
 }: DocxEditorAiOverlayProps) => (
-  <FileViewerWithAI
-    activeFile={{
-      editable: canUnlock,
-      entityId,
-      fileFieldId: fieldId,
-      fileName,
-    }}
-    docxComments={docxComments}
-    docxEditable={isUnlocked}
-    docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
-    docxEditorRef={editorRef}
-    onDocxCommentsChange={onDocxCommentsChange}
-    requestDocxEditMode={requestEditMode}
-    workspaceId={workspaceId}
-  >
-    {children}
-    {/* Floating bottom-center review stepper for the AI's pending
+  <div inert={closing} className="min-w-0 flex-1 overflow-hidden">
+    <FileViewerWithAI
+      activeFile={{
+        editable: canUnlock,
+        entityId,
+        fileFieldId: fieldId,
+        fileName,
+      }}
+      docxComments={docxComments}
+      docxEditable={isUnlocked}
+      docxEditSafety={getDocxEditSafety({ canSafelyEdit })}
+      docxEditorRef={editorRef}
+      onDocxCommentsChange={onDocxCommentsChange}
+      requestDocxEditMode={requestEditMode}
+      workspaceId={workspaceId}
+    >
+      <DocxEditSurface
+        canUnlock={canUnlock}
+        isEditing={isUnlocked}
+        onEditAttempt={onEditAttempt}
+      >
+        {children}
+      </DocxEditSurface>
+      {citationCheckCard}
+      {/* Floating bottom-center review stepper for the AI's pending
         DOCX suggestions. Rendered inside the FileViewerWithAI
         positioned container so it shares the chat composer's
         coordinate space (it clears the composer at `bottom-24`).
         Returns null unless this entity has pending suggestions. */}
-    <ReviewBar
-      applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
-      docxEditable={isUnlocked}
-      docxEditorRef={editorRef}
-      entityId={entityId}
-      persistence={{ type: "workspace", workspaceId }}
-      requestDocxEditMode={requestEditMode}
-    />
-  </FileViewerWithAI>
+      <ReviewBar
+        applyBlockReason={getDocxEditBlockReason({ canSafelyEdit })}
+        docxEditable={isUnlocked}
+        docxEditorRef={editorRef}
+        entityId={entityId}
+        persistence={{ type: "workspace", workspaceId }}
+        requestDocxEditMode={requestEditMode}
+      />
+    </FileViewerWithAI>
+  </div>
 );

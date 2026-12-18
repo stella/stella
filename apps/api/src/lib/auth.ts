@@ -4,6 +4,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { createAuthEndpoint } from "@better-auth/core/api";
 import {
   getCurrentAdapter,
+  queueAfterTransactionHook,
   tryGetCurrentAuthEndpointContext,
 } from "@better-auth/core/context";
 import type { BetterAuthPlugin, HookEndpointContext } from "better-auth";
@@ -216,6 +217,8 @@ import type {
   WorkspaceCaller,
 } from "@/api/lib/auth/member-caller";
 import { createMemberInvitationSectionsPlugin } from "@/api/lib/auth/member-invitation-sections";
+import { grantsProfileRead } from "@/api/lib/auth/microsoft365/capabilities";
+import { readProfilePhoto } from "@/api/lib/auth/microsoft365/profile-photo";
 import { sendNewDeviceNotice } from "@/api/lib/auth/new-device-notice";
 import { withConfiguredOAuthResources } from "@/api/lib/auth/oauth-configured-resources";
 import { createOAuthConsentInfoPlugin } from "@/api/lib/auth/oauth-consent-info";
@@ -349,6 +352,7 @@ import {
   ssoSessionProvenance,
   ssoUserCreateFields,
 } from "@/api/lib/auth/sso-sign-in";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { withoutTrustedDeviceBypass } from "@/api/lib/auth/two-factor-trusted-device";
 import { unlinkAccountWithConfirmation } from "@/api/lib/auth/unlink-account-runtime";
 import { AUTH_USER_ADDITIONAL_FIELDS } from "@/api/lib/auth/user-additional-fields";
@@ -2771,7 +2775,54 @@ export const createAuth = (
           before: async (account, ctx) => {
             syntheticAuthHooks.accountCreateBefore(account);
             await reviewDatabaseHooks.accountCreateBefore(account, ctx);
-            const data = await ssoAccountCreateFields(account, ctx);
+            const data = await ssoAccountCreateFields(
+              account,
+              ctx,
+              async () => {
+                const { accessToken, scope, userId } = account;
+                if (
+                  !ctx ||
+                  !accessToken ||
+                  !scope ||
+                  !grantsProfileRead(scope)
+                ) {
+                  return;
+                }
+                // Graph must never hold the sign-up transaction open.
+                await queueAfterTransactionHook(
+                  async () => {
+                    const photo = await readProfilePhoto({
+                      accessToken,
+                      permit: grantThirdPartyOutboundPermit(),
+                    });
+                    if (photo.type === "unavailable") {
+                      logger.warn("auth.profile_photo_unavailable", {
+                        reason: photo.reason,
+                      });
+                      return;
+                    }
+                    if (photo.type === "photo") {
+                      // This is the newly created auth identity, before organization membership.
+                      await ctx.context.adapter.updateMany({
+                        model: "user",
+                        where: [
+                          { field: "id", value: userId },
+                          { field: "image", value: null },
+                        ],
+                        update: { image: photo.image },
+                      });
+                    }
+                  },
+                  {
+                    onError: () => {
+                      logger.warn("auth.profile_photo_unavailable", {
+                        reason: "import",
+                      });
+                    },
+                  },
+                );
+              },
+            );
             return data === undefined ? undefined : { data };
           },
         },

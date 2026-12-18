@@ -20,13 +20,20 @@
 //
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
+  filenameForContext,
+  getPropertyName,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
   isMemberAccess,
   memberPropertyName,
   repoRelativeFilename,
+  resolveVariable,
+  type ScopeContext,
+  stableInitializer,
   unwrapExpression,
 } from "./utils.ts";
 
@@ -48,6 +55,7 @@ type Shape =
   | "promise-catch-empty"
   | "result-catch-empty"
   | "not-ok-returns-empty"
+  | "database-error-as-empty"
   | "result-error-returns-empty";
 
 const children = (node: AstNode): AstNode[] =>
@@ -242,7 +250,25 @@ const isFailedResponseTest = (test: unknown): boolean => {
 
 const isResultErrorTest = (test: unknown): boolean => {
   const node = unwrapExpression(test);
-  if (node?.type !== "CallExpression") {
+  if (node === null) {
+    return false;
+  }
+  if (node.type === "LogicalExpression") {
+    return isResultErrorTest(node.left) || isResultErrorTest(node.right);
+  }
+  if (node.type === "UnaryExpression" && node.operator === "!") {
+    const inner = unwrapExpression(node.argument);
+    if (inner?.type !== "CallExpression") {
+      return false;
+    }
+    const innerCallee = unwrapExpression(inner.callee);
+    return (
+      isMemberAccess(innerCallee, "Result", "isOk") ||
+      (innerCallee?.type === "MemberExpression" &&
+        memberPropertyName(innerCallee) === "isOk")
+    );
+  }
+  if (node.type !== "CallExpression") {
     return false;
   }
   const callee = unwrapExpression(node.callee);
@@ -250,6 +276,59 @@ const isResultErrorTest = (test: unknown): boolean => {
     isMemberAccess(callee, "Result", "isError") ||
     (callee?.type === "MemberExpression" &&
       memberPropertyName(callee) === "isErr")
+  );
+};
+
+// A conditional can discard a read failure before a downstream check
+// interprets the empty value as absence. Only follow stable database
+// results, leaving synchronous parsers and stated absence alone.
+const emptyDatabaseFailure = (
+  node: AstNode,
+  context: ScopeContext,
+): boolean => {
+  let test = unwrapExpression(node.test);
+  const negated = test?.type === "UnaryExpression" && test.operator === "!";
+  if (negated) {
+    test = unwrapExpression(test?.argument);
+  }
+  if (test?.type !== "CallExpression") {
+    return false;
+  }
+  const callee = unwrapExpression(test.callee);
+  if (callee?.type !== "MemberExpression") {
+    return false;
+  }
+  const method = memberPropertyName(callee);
+  const helper = isIdentifier(callee.object, "Result");
+  if (method !== "isOk" && method !== (helper ? "isError" : "isErr")) {
+    return false;
+  }
+  const failureFirst = (method !== "isOk") !== negated;
+  if (!isEmptyValue(failureFirst ? node.consequent : node.alternate)) {
+    return false;
+  }
+  const target = unwrapExpression(
+    helper && Array.isArray(test.arguments)
+      ? test.arguments.at(0)
+      : callee.object,
+  );
+  if (!isIdentifierReference(target)) {
+    return false;
+  }
+  const binding = resolveVariable(context, target);
+  const init = binding && unwrapExpression(stableInitializer(binding));
+  if (init?.type !== "AwaitExpression") {
+    return false;
+  }
+  const call = unwrapExpression(init.argument);
+  if (call?.type !== "CallExpression") {
+    return false;
+  }
+  const reader = unwrapExpression(call.callee);
+  return (
+    isIdentifier(reader, "safeDb") ||
+    (reader?.type === "MemberExpression" &&
+      memberPropertyName(reader) === "safeDb")
   );
 };
 
@@ -406,7 +485,7 @@ const findingFor = (node: AstNode): Finding | null => {
         memberPropertyName(callee) === "catch" &&
         args.length === 1
       ) {
-        const handler = args.at(0);
+        const handler = unwrapExpression(args.at(0));
         if (
           isFunction(handler) &&
           (handlerReturnsEmpty(handler) ||
@@ -421,14 +500,14 @@ const findingFor = (node: AstNode): Finding | null => {
         if (options?.type !== "ObjectExpression") {
           return null;
         }
-        const handler = (
-          Array.isArray(options.properties) ? options.properties : []
-        ).find(
-          (property): property is AstNode =>
-            isAstNode(property) &&
-            property.type === "Property" &&
-            isIdentifier(property.key, "catch"),
-        )?.value;
+        const handler = unwrapExpression(
+          (Array.isArray(options.properties) ? options.properties : []).find(
+            (property): property is AstNode =>
+              isAstNode(property) &&
+              property.type === "Property" &&
+              getPropertyName(property.key) === "catch",
+          )?.value,
+        );
         return isFunction(handler) && handlerReturnsEmpty(handler)
           ? { node, shape: "result-catch-empty" }
           : null;
@@ -468,6 +547,29 @@ export default eslintCompatPlugin({
           },
           CatchClause: collect,
           IfStatement: collect,
+          ConditionalExpression(node) {
+            if (!isAstNode(node) || !emptyDatabaseFailure(node, context)) {
+              return;
+            }
+            const start = context.sourceCode.getLocFromIndex(
+              node.range[0],
+            ).line;
+            const end = context.sourceCode.getLocFromIndex(
+              node.range[1] - 1,
+            ).line;
+            for (let line = start; line <= end; line += 1) {
+              if (
+                guardEnforcesLine({
+                  guard: "database-error-as-empty",
+                  file: filenameForContext(context),
+                  line,
+                })
+              ) {
+                findings.push({ node, shape: "database-error-as-empty" });
+                return;
+              }
+            }
+          },
           CallExpression: collect,
           "Program:exit"() {
             const file = repoRelativeFilename(context);

@@ -379,6 +379,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(startup?.env).toEqual({
       CLAUDE_CONFIG_DIR: claudeConfigDir,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: "1",
       DISABLE_AUTOUPDATER: "1",
       ENABLE_CLAUDEAI_MCP_SERVERS: "false",
       FAKE_KEEP: "1",
@@ -2230,6 +2231,28 @@ describe("Claude Code approval modes", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("an approved plan fails with a protocol violation when set_permission_mode reports a different effective mode", async () => {
+    const { events } = await run("plan_approved_mode_mismatch", {
+      overrides: {
+        policy: { network: "open", fs: "workspace", approvals: "plan" },
+      },
+      onEvent: async (event, turn) => {
+        if (event.type !== "approval.requested") {
+          return;
+        }
+        await turn.respond({
+          type: "approval",
+          requestId: event.request.requestId,
+          decision: "approve",
+        });
+      },
+    });
+    expect(terminal(events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "protocol_violation" },
+    });
+  });
+
   test("a plan a subagent proposes is asked about on its step, and approving it keeps the turn in plan mode", async () => {
     const asked: HarnessEvent[] = [];
     const { events, controlRequests } = await run("subagent_plan", {
@@ -3756,6 +3779,35 @@ describe("Claude Code background commands after a turn", () => {
     const args = resumed?.args ?? [];
     expect(claudeArgValue(args, "--resume")).toBe(live.sessionId);
     expect(claudeArgValue(args, "--effort")).toBe("high");
+  });
+
+  test("a kept process relaunches when set_permission_mode reports a different effective mode", async () => {
+    const { adapter, workspaceDir, startups, turn } = await completedTurn(
+      "background_command_mode_mismatch",
+    );
+    const live = await turn.release();
+    if (live === null) {
+      throw new Error("The turn did not keep its process.");
+    }
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        continuation: { type: "live", session: live },
+      }),
+    );
+    if (Result.isError(next)) {
+      throw next.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of next.value.events) {
+      events.push(event);
+    }
+    await next.value.dispose();
+    expect(terminal(events)).toMatchObject({ type: "turn.completed" });
+    expect(startups()).toHaveLength(2);
+    const [, resumed] = startups();
+    expect(claudeArgValue(resumed?.args ?? [], "--resume")).toBe(
+      live.sessionId,
+    );
   });
 
   test("a sub-agent is stopped at the turn's end and a turn the CLI opens itself is interrupted", async () => {

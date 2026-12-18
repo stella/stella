@@ -48,7 +48,7 @@ use crate::{
   dictation_focus::{self, FocusTarget},
   dictation_gesture::{self, Claimer, DictationId, GestureDriver, GestureInputs},
   dictation_hold_key::{
-    self, Action, Gesture, HoldChoice, KeyMode, LockGestures, MenuCommand,
+    self, Action, Gesture, GlobeKey, HoldChoice, KeyMode, LockGestures, MenuCommand,
   },
   dictation_language::{self, Choice, LanguageSnapshot},
   dictation_local_cleanup::{self, CleanupPlace, End, LocalMiss, LocalSkip, Side},
@@ -349,6 +349,9 @@ pub struct DictationSnapshot {
   /// The hold key cannot be heard yet: on a Mac, until stella has
   /// Accessibility access.
   hold_key_waiting: bool,
+  /// The system acts on the hold key as well, as macOS does on fn until its
+  /// Keyboard settings say otherwise.
+  system_responds_to_hold_key: bool,
   /// How the key starts and ends a dictation, what is offered, and how the
   /// chosen key locks a dictation.
   key_mode: KeyMode,
@@ -682,6 +685,7 @@ impl DictationState {
       hold_key: inner.hold_key,
       hold_keys: HoldChoice::OFFERED,
       hold_key_waiting: inner.hold_key_waiting,
+      system_responds_to_hold_key: false,
       key_mode: inner.key_mode,
       key_modes: KeyMode::OFFERED,
       lock_gestures: inner.hold_key.lock_gestures(),
@@ -1814,6 +1818,8 @@ fn read_snapshot(app: &AppHandle, state: &DictationState) -> DictationSnapshot {
     snapshot.custom_words = dictation_words::custom_words(app);
   }
   snapshot.cleanup_computer_miss = dictation_local_cleanup::miss(app);
+  snapshot.system_responds_to_hold_key =
+    snapshot.hold_key.system_responds(GlobeKey::read());
   snapshot
 }
 
@@ -2324,9 +2330,6 @@ pub fn dictation_set_destination(
   Ok(read_snapshot(&app, &state))
 }
 
-/// The models stella AI offers this organization; the window picks from it.
-/// A stored model the region no longer offers is replaced by the one
-/// dictation would use, so the window shows what is used.
 /// The key dictation listens for, from what this computer offers. Applies
 /// from the next press.
 #[tauri::command]
@@ -2355,6 +2358,28 @@ pub fn dictation_set_hold_key(
     crate::activity::refresh_tray(&app);
   }
   Ok(read_snapshot(&app, &state))
+}
+
+/// The Keyboard pane, and the same pane by its older name for releases that
+/// do not know the newer one.
+#[cfg(target_os = "macos")]
+const KEYBOARD_SETTINGS_URLS: [&str; 2] = [
+  "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+  "x-apple.systempreferences:com.apple.preference.keyboard",
+];
+
+/// The Keyboard settings, where a Mac's speaker keeps the system from acting
+/// on fn.
+#[tauri::command]
+pub async fn dictation_open_keyboard_settings() -> Result<(), String> {
+  #[cfg(target_os = "macos")]
+  {
+    crate::permissions::open_first_page(&KEYBOARD_SETTINGS_URLS)
+  }
+  #[cfg(not(target_os = "macos"))]
+  {
+    Err("only a Mac offers fn for dictation".to_string())
+  }
 }
 
 /// How the key starts and ends a dictation. Applies from the next press.
@@ -2460,6 +2485,9 @@ fn relisten(app: &AppHandle, state: &DictationState) {
   }
 }
 
+/// The models stella AI offers this organization; the window picks from it.
+/// A stored model the region no longer offers is replaced by the one
+/// dictation would use, so the window shows what is used.
 #[tauri::command]
 pub async fn dictation_get_cloud_models(app: AppHandle) -> Result<CloudModels, String> {
   if !cloud_available(&app) {

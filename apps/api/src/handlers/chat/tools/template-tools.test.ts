@@ -4,6 +4,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { ZipArchive } from "@stll/docx-core/zip";
 import type { FieldMeta } from "@stll/docx-engine/types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { filtersFromFieldConfig } from "@stll/template-conditions";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -11,6 +12,7 @@ import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-bo
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { toSafeId } from "@/api/lib/branded-types";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
+import { LIMITS } from "@/api/lib/limits";
 import * as tanstackModels from "@/api/lib/tanstack-ai-models";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import * as decisionModel from "@/api/lib/workflow/decisions/decision-model";
@@ -27,6 +29,7 @@ import {
   DESCRIBE_TEMPLATE_TOOL_NAME,
   FILL_TEMPLATE_TOOL_NAME,
   LIST_TEMPLATES_TOOL_NAME,
+  READ_TEMPLATE_TOOL_NAME,
   SUGGEST_TEMPLATE_FIELDS_TOOL_NAME,
 } from "./template-tools.js";
 
@@ -64,7 +67,7 @@ const stubSafeDb = (() => {
 }) as unknown as SafeDb;
 
 describe("createTemplateTools", () => {
-  test("registers list, describe and fill template tools", () => {
+  test("registers list, describe, read and fill template tools", () => {
     const tools = createTemplateTools({
       orgAIConfig: null,
       managedAIResidency: "eu" as const,
@@ -77,6 +80,7 @@ describe("createTemplateTools", () => {
     });
     expect(tools[LIST_TEMPLATES_TOOL_NAME]).toBeDefined();
     expect(tools[DESCRIBE_TEMPLATE_TOOL_NAME]).toBeDefined();
+    expect(tools[READ_TEMPLATE_TOOL_NAME]).toBeDefined();
     expect(tools[FILL_TEMPLATE_TOOL_NAME]).toBeDefined();
   });
 
@@ -128,6 +132,85 @@ describe("createTemplateTools", () => {
       where: { organizationId: { eq: orgId } },
     });
   });
+});
+
+describe("read_template", () => {
+  const read = async (findFirst: (options: unknown) => Promise<unknown>) => {
+    const { scopedDb } = createScopedDbMock({
+      query: { templates: { findFirst } },
+    });
+    const tools = createTemplateTools({
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      scopedDb,
+      safeDb: stubSafeDb,
+      organizationId: orgId,
+      modelAdmission: testModelAdmission(orgId),
+      userId,
+      thirdPartyBoundary: { type: "raw" },
+    });
+    const execute = asTestRaw<
+      (input: unknown, options: unknown) => Promise<unknown>
+    >(tools[READ_TEMPLATE_TOOL_NAME].execute);
+    return await execute({ templateId }, {});
+  };
+
+  test("requires a template in the current organization before reading bytes", async () => {
+    let query: unknown;
+    expect(
+      await rejectionOf(
+        read(async (options) => {
+          query = options;
+          return undefined;
+        }),
+      ),
+    ).toMatchObject({ kind: "not-found" });
+    expect(query).toMatchObject({
+      where: { id: { eq: templateId }, organizationId: { eq: orgId } },
+    });
+  });
+
+  test.each([-1, 0, 1])(
+    "preserves cell markers and signals truncation at the file limit %i",
+    async (delta) => {
+      const marker = '{{ buyer.name | text | label("Buyer") }}';
+      const tail = "a".repeat(
+        LIMITS.chatContextFileMaxChars - marker.length - 1 + delta,
+      );
+      const text = `${marker}\n${tail}`;
+      const zip = new ZipArchive();
+      zip.set(
+        "word/document.xml",
+        `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>${marker}</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>${tail}</w:t></w:r></w:p></w:body></w:document>`,
+      );
+      zip.set(
+        "[Content_Types].xml",
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
+      );
+      const s3Key = buildTemplateS3Key(orgId, templateId);
+      const fakeS3 = startFakeS3();
+      try {
+        fakeS3.put(
+          "stella",
+          s3Key,
+          new Uint8Array(await zip.generate({ compression: "store" })),
+        );
+        const result = await read(async () => ({
+          name: "Purchase agreement",
+          fileName: "agreement.docx",
+          s3Key,
+          scanState: "scanned",
+          languages: [],
+        }));
+        expect(result).toEqual({
+          text: text.slice(0, LIMITS.chatContextFileMaxChars),
+          truncated: delta > 0,
+        });
+      } finally {
+        fakeS3.stop();
+      }
+    },
+  );
 });
 
 describe("fill_template grades the fill", () => {

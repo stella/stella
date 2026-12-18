@@ -137,6 +137,7 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   execute_typescript: { category: "computation", label: "execute_typescript" },
   read_changes: { category: "research", label: "read_changes" },
   read_comments: { category: "research", label: "read_comments" },
+  read_template: { category: "research", label: "read_document" },
   read_document: { category: "research", label: "read_document" },
   read_section: { category: "research", label: "read_section" },
   read_story: { category: "research", label: "read_story" },
@@ -537,6 +538,7 @@ const RESEARCH_TOOL_READ_AREA = {
   "read-skill-resource": null,
   read_changes: "openDocument",
   read_comments: "openDocument",
+  read_template: "other",
   read_document: "openDocument",
   read_section: "openDocument",
   // The agent's own notes about a website, not a read of the web.

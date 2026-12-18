@@ -693,8 +693,8 @@ struct Dictation {
 /// correction after it holds. A formatting command, another marker or a
 /// sentence end closes the words a marker reaches. The marker consumes
 /// itself and the words before it back to the previous punctuation, unless
-/// it is a negation word that neither punctuation sets off nor numbers
-/// surround ("no later than"), which is dictated, not a correction.
+/// it is a negation word that no punctuation sets off ("42 ne 24", "no later
+/// than"), which is dictated, not a correction.
 /// `dictation-cleanup-model.ts` measures the same way.
 fn dictated_content(transcript: &str) -> Dictation {
   let phrases = phrases();
@@ -749,14 +749,6 @@ fn dictated_content(transcript: &str) -> Dictation {
       .last()
       .is_some_and(|&chunk| chunks[chunk].closes)
   };
-  let is_number = |said: &Said| {
-    said.kind == Kind::Content
-      && said.words.iter().all(|word| {
-        word
-          .chars()
-          .all(|character| digit_value(Some(character)).is_some())
-      })
-  };
   let mut dictated = 0;
   let mut discardable = 0;
   let mut consumed = BTreeSet::new();
@@ -772,14 +764,10 @@ fn dictated_content(transcript: &str) -> Dictation {
       continue;
     }
     discardable += said.length() + before.min(after);
-    let previous = spoken[at - 1].as_ref();
-    // "42, ne, 24" and "42 ne 24" correct a number; "no later than" is
+    // "42, ne, 24" corrects a number; "42 ne 24" and "no later than" are
     // dictated.
-    let explicit = opens(said)
-      || closes(said)
-      || previous.is_some_and(closes)
-      || (previous.is_some_and(is_number)
-        && spoken[at + 1].as_ref().is_some_and(is_number));
+    let explicit =
+      opens(said) || closes(said) || spoken[at - 1].as_ref().is_some_and(closes);
     if !explicit
       && said
         .words

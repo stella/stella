@@ -102,6 +102,8 @@ type AnalyticsMetadata = Record<string, AnalyticsPrimitive>;
 // What a cancelled send's model-call record names as its error.
 const SEND_CANCELLED_MESSAGE = "The model call was cancelled";
 
+const HTTP_SERVER_ERROR_MIN = 500;
+
 // A fault recording a request's end, inside its retry loop: reported, never
 // thrown in place of the request's own outcome.
 const VERDICT_RECORD_FAILED = failureSink({
@@ -1166,7 +1168,12 @@ const createFamilyMember = (
 
     return failureProperties({
       error,
-      failureReason: "provider",
+      failureReason:
+        run === undefined &&
+        HandlerError.is(error) &&
+        error.status < HTTP_SERVER_ERROR_MIN
+          ? "validation"
+          : "provider",
       failureKind: kind,
       providerStatus,
       resolvedModelInfo,

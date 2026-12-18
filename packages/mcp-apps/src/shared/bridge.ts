@@ -9,11 +9,9 @@ import type {
   McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 import { Result } from "better-result";
-import * as v from "valibot";
 
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
 import { MCP_WEB_HANDOFF_TOOL_NAME } from "@stll/api-contract/mcp-web-handoff";
-import { sleep } from "@stll/concurrency/sleep";
 import { createDetached } from "@stll/errors";
 
 import type { PresentationApp } from "../manifest";
@@ -127,8 +125,7 @@ export const openPresentationLink = async ({
 
 type ResultState<View> =
   | { status: "idle" }
-  /** `continuing`: the server said the work is still running. */
-  | { status: "loading"; phase?: "continuing" }
+  | { status: "loading" }
   | { status: "ready"; view: View }
   | {
       status: "error";
@@ -216,93 +213,8 @@ type PresentationHost = Pick<
   | "onteardown"
 >;
 
-/** How long an app follows a read the server is still working on. */
-const CONTINUATION_FOLLOW_MS = 120_000;
-
-const runningAnswerSchema = v.object({
-  status: v.literal("running"),
-  continuationToken: v.string(),
-  retryAfterMs: v.number(),
-});
-
-const readRunningAnswer = (payload: unknown) => {
-  const parsed = v.safeParse(runningAnswerSchema, payload);
-  return parsed.success ? parsed.output : undefined;
-};
-
-type RunningAnswer = NonNullable<ReturnType<typeof readRunningAnswer>>;
-
-type FollowRunningReadOptions = {
-  app: Pick<App, "callServerTool">;
-  manifest: PresentationApp;
-  first: RunningAnswer;
-  request: { name: ToolName; input: Record<string, unknown> };
-  wait: (ms: number) => Promise<void>;
-  /** False once anything newer replaced the read this is following. */
-  isCurrent: () => boolean;
-  onFailure: (failure: AppFailure) => void;
-  onAnswer: (result: AppToolResult, requestId: string) => void;
-};
-
-/**
- * Keep asking for a read the server is still working on until it answers,
- * something newer replaces it, or the follow window ends.
- */
-const followRunningRead = async ({
-  app,
-  manifest,
-  first,
-  request,
-  wait,
-  isCurrent,
-  onFailure,
-  onAnswer,
-}: FollowRunningReadOptions): Promise<void> => {
-  let running = first;
-  for (
-    let waitedMs = 0;
-    waitedMs < CONTINUATION_FOLLOW_MS;
-    waitedMs += running.retryAfterMs
-  ) {
-    await wait(running.retryAfterMs);
-    if (!isCurrent()) {
-      return;
-    }
-    const polled = await requestPresentationTool({
-      app,
-      manifest,
-      request: {
-        name: request.name,
-        arguments: {
-          ...request.input,
-          continuation_token: running.continuationToken,
-        },
-      },
-    });
-    if (!isCurrent()) {
-      return;
-    }
-    if (polled.status === "error") {
-      onFailure(polled.failure);
-      return;
-    }
-    const still =
-      polled.result.isError === true
-        ? undefined
-        : readRunningAnswer(parseAppToolPayload(polled.result));
-    if (still === undefined) {
-      onAnswer(polled.result, polled.requestId);
-      return;
-    }
-    running = still;
-  }
-  onFailure(appFailure("unavailable", createAppRequestId(), true));
-};
-
 type PresentationBridgeOptions<View> = {
   host?: PresentationHost;
-  /** A wait between polls of a read the server is still working on. */
-  wait?: (ms: number) => Promise<void>;
   title?: (context: McpUiHostContext) => string;
   manifest: PresentationApp;
   parse: (payload: unknown, input: Record<string, unknown>) => View | undefined;
@@ -482,7 +394,6 @@ export const createPresentationBridge = <View>({
   parse,
   title,
   host,
-  wait = sleep,
 }: PresentationBridgeOptions<View>) => {
   const app = host ?? createViewportApp(`stella ${manifest.directory}`);
   setAppDocumentLocale(undefined);
@@ -520,25 +431,6 @@ export const createPresentationBridge = <View>({
     const payload = parseAppToolPayload(result);
     if (result.isError === true) {
       publishFailure(toolAppFailure(payload, requestId));
-      return;
-    }
-    const running = readRunningAnswer(payload);
-    if (running !== undefined) {
-      const currentGeneration = generation;
-      publish({ status: "loading", phase: "continuing" });
-      detached(
-        followRunningRead({
-          app,
-          manifest,
-          first: running,
-          request: { name: snapshot.tool, input: snapshot.input },
-          wait,
-          isCurrent: () => currentGeneration === generation,
-          onFailure: publishFailure,
-          onAnswer: receive,
-        }),
-        "presentationBridge.followRunningRead",
-      );
       return;
     }
     const view = parse(payload, snapshot.input);

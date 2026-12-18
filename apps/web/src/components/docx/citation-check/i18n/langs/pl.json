@@ -13,6 +13,7 @@
     "heldAsOtherKind": "Baza orzecznictwa zawiera {citation} wyłącznie jako:",
     "noPassage": "Żaden pojedynczy fragment orzeczenia nie zawiera tego wniosku.",
     "notFound": "W bazie orzecznictwa nie ma orzeczenia odpowiadającego {citation}",
+    "notFullyChecked": "Odwołanie {citation} nie zostało w pełni sprawdzone w bazie orzecznictwa.",
     "probability": "prawdopodobieństwo {probability, number, percent}",
     "showPassage": "Pokaż fragment",
     "supports": "Potwierdza",

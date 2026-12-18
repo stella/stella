@@ -1,4 +1,10 @@
-import { type ReactNode, useId, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useId,
+  useImperativeHandle,
+  useState,
+} from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -38,6 +44,8 @@ export type ManualTimeEntryValues = {
 
 type ManualTimeEntryFormProps = {
   defaultValues: ManualTimeEntryValues;
+  /** A matter picker outside the form must guard changes that remount it. */
+  dirtyRef?: Ref<boolean>;
   /** The day is fixed by the caller (a suggestion belongs to its day). */
   dateLocked?: boolean;
   autofocusDuration?: boolean;
@@ -162,6 +170,7 @@ const timeEntrySaveDisabledReason = ({
 
 export const ManualTimeEntryForm = ({
   defaultValues,
+  dirtyRef,
   dateLocked = false,
   autofocusDuration = false,
   narrativeRequired = true,
@@ -193,7 +202,13 @@ export const ManualTimeEntryForm = ({
 
   const canManageRates = usePermissions({ rate: ["create"] });
   const { rateQuery, missingRate, rateReady, recordRefusal } = useTimeEntryRate(
-    { workspaceId, userId, activityCode, date: dateWorked, billable },
+    {
+      workspaceId,
+      userId,
+      activityCode,
+      date: dateWorked,
+      billable,
+    },
   );
 
   const valid =
@@ -242,15 +257,17 @@ export const ManualTimeEntryForm = ({
     );
   };
 
+  const dirty =
+    dateWorked !== defaultValues.dateWorked ||
+    durationMinutes !== defaultValues.durationMinutes ||
+    narrative !== defaultValues.narrative ||
+    narrativeLanguage !== defaultValues.narrativeLanguage ||
+    billable !== defaultValues.billable;
+  useImperativeHandle(dirtyRef, () => dirty, [dirty]);
+
   return (
     <Form
-      dirty={
-        dateWorked !== defaultValues.dateWorked ||
-        durationMinutes !== defaultValues.durationMinutes ||
-        narrative !== defaultValues.narrative ||
-        narrativeLanguage !== defaultValues.narrativeLanguage ||
-        billable !== defaultValues.billable
-      }
+      dirty={dirty}
       onDiscard={() => {
         setDateWorked(defaultValues.dateWorked);
         setDurationMinutes(defaultValues.durationMinutes);

@@ -35,6 +35,10 @@ import { analyse } from "scslre";
 
 import { compareCodeUnit } from "@stll/collation";
 
+import {
+  isPublicReadPathModule,
+  retainsPromise,
+} from "../.oxlint-plugins/retained-promise-sites.ts";
 import { GRADED_HANDLER_CODE_REASON } from "../apps/api/src/lib/errors/graded-handler-codes";
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types";
 import {
@@ -3629,7 +3633,37 @@ const RESULT_BOUNDARY_METRICS = [
 const countUnsignalledSkipMetric: FileCounter = (content, { file }) =>
   countUnsignalledSkips(content, { file });
 
+// The `no-retained-promise` lint's own detector, over the sources it would
+// read outside the public read path, where it does not fail.
+const countRetainedPromises: FileCounter = (content, { file }) => {
+  const { program } = parseSyntax({ fileName: file, text: content });
+  let total = 0;
+  walk(program, (node, ancestors) => {
+    if (retainsPromise(node, ancestors)) {
+      total += 1;
+    }
+  });
+  return total;
+};
+
+const isOutsideRetainedPromiseScope = (file: string): boolean =>
+  isExcludedSource(file) ||
+  file.endsWith(".tear.ts") ||
+  /(?:^|\/)(?:test|__fixtures__)\//u.test(file) ||
+  isPublicReadPathModule(file);
+
 export const RATCHET_METRICS: readonly RatchetMetric[] = [
+  {
+    scope: "file",
+    id: "retained-promise",
+    description:
+      "promises kept beyond the call that made them (a promise-holding Map/Set, module variable, class field or object type property) outside the public read path, where `no-retained-promise` fails them; in ingestion and process jobs one is often correct, so the count is held rather than banned; per-file shrink-only",
+    include: ["apps/api/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+    exclude: isOutsideRetainedPromiseScope,
+    perFile: true,
+    growth: "shrink-only",
+    count: countRetainedPromises,
+  },
   {
     scope: "file",
     id: "unsignalled-skip",

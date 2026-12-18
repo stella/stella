@@ -205,9 +205,6 @@ describe("case-law corpus upload intents", () => {
       "CREATE TRIGGER case_law_decisions_legacy_redaction_fence",
     );
     expect(redactionMigration).toContain(
-      "CREATE TRIGGER case_law_index_jobs_legacy_redaction_tombstone",
-    );
-    expect(redactionMigration).toContain(
       "cannot restore a historically redacted case-law payload",
     );
     expect(redactionMigration).toContain(

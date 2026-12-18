@@ -31,6 +31,10 @@ export const isOutboundResponseTooLarge = (cause: unknown): boolean =>
   SafeOutboundFetchError.is(cause) &&
   cause.message === RESPONSE_SIZE_LIMIT_MESSAGE;
 
+/** The request ran past its own deadline (DNS, connect, headers or body). */
+export const isOutboundTimeout = (error: SafeOutboundFetchError): boolean =>
+  error.message === REQUEST_TIMED_OUT_MESSAGE;
+
 /**
  * Whether the request reached the network and failed there, by its timeout or
  * a transport error it carries as its cause. Any other refusal is this client's

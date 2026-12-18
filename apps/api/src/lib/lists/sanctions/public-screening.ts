@@ -90,6 +90,7 @@ type EditionWarmerState = {
   db: SanctionsReadDb | null;
   /** A pass will look at the targets again before it ends. */
   active: boolean;
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- the process warm-up pass; requests answer `warming` and never await it
   running: Promise<void> | null;
   holdsMatcher: boolean;
 };
@@ -113,6 +114,7 @@ const warmFailure = (
 type EditionRead = {
   editionId: string;
   controller: AbortController;
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- the process warm-up's edition read; requests never await it
   settled: Promise<Result<SanctionsEntry[], unknown>>;
 };
 

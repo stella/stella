@@ -56,7 +56,6 @@ export const COORDINATION_SCOPES = {
   "mcp-gateway-ratelimit": { expiry: "ttl", identities: ["api"] },
   "action-admission": { expiry: "ttl", identities: ["api"] },
   "mcp-read-fence": { expiry: "ttl", identities: ["api"] },
-  "public-read-continuation": { expiry: "ttl", identities: ["api"] },
   "feedback-intake": { expiry: "ttl", identities: ["api"] },
   "sign-in-code-delivery": { expiry: "ttl", identities: ["api"] },
   // A sealed file delivery grant, under the hash of its link's token; the

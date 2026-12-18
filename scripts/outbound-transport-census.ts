@@ -658,6 +658,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
+    path: "apps/web/src/components/docx/use-docx-session-events.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Reads edit-session events from the configured API.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "apps/web/src/components/docx/use-edit-session.ts",
     class: "operator-configured-infrastructure",
     reason: "Downloads edit-session documents from API-issued storage URLs.",
@@ -1076,6 +1082,11 @@ export type OutboundPermitGrantOwner = {
 /** Direct request boundaries allowed to create outbound permits. */
 export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
+    path: "apps/api/src/lib/auth.ts",
+    reason:
+      "Verified Entra sign-up callback reads the member's own Graph photo.",
+  },
+  {
     path: "apps/api/src/handlers/chat/link-icons/get-exact.ts",
     reason:
       "Authenticated direct boundary for verified public connector and catalogue icon bytes.",
@@ -1087,6 +1098,11 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/chat/tools/secret-tools.ts",
     reason: "Native chat tool boundary for a scoped connector request.",
+  },
+  {
+    path: "apps/api/src/handlers/chat/tools/web-search-tools.ts",
+    reason:
+      "Native chat tool boundary for reading one page the turn offered (a search result or a URL in the user's message).",
   },
   {
     path: "apps/api/src/handlers/catalogue/install.ts",
@@ -1125,6 +1141,10 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/chat/tools/calendar-tools.ts",
     reason: "Native chat tool boundary for delegated calendar reads.",
+  },
+  {
+    path: "apps/api/src/handlers/chat/tools/court-proceeding-tools.ts",
+    reason: "Native chat tool boundary for court and insolvency registers.",
   },
   {
     path: "apps/api/src/handlers/chat/tools/counterparty-check-tools.ts",

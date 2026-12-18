@@ -23,8 +23,10 @@ const checkout = ({
   head,
   main = MAIN_TIP,
   history,
+  secondParent,
 }: {
   head: string;
+  secondParent?: string;
   main?: string;
   history: Readonly<Record<string, readonly string[]>>;
 }): GitRead => {
@@ -44,6 +46,10 @@ const checkout = ({
   };
   return (args) => {
     const [command, ...rest] = args;
+    if (command === "rev-list") {
+      const parents = [head, history[head]?.[0], secondParent];
+      return { ok: true, out: parents.filter(Boolean).join(" ") };
+    }
     if (command === "rev-parse") {
       const commit = resolve(rest.at(-1) ?? "");
       return { ok: commit !== undefined, out: commit ?? "" };
@@ -103,6 +109,39 @@ describe("the revision the surface file is compared with", () => {
         readEvent: () => ({ pull_request: { base: { sha: MAIN_BEFORE } } }),
       }),
     ).toEqual({ ok: true, revision: MAIN_BEFORE });
+  });
+
+  test("a test merge excludes target changes since the pull request event", () => {
+    const merge = sha("d");
+    const git = checkout({
+      head: merge,
+      history: {
+        ...HISTORY,
+        [BRANCH_TIP]: [MAIN_BEFORE],
+        [merge]: [MAIN_TIP, MAIN_BEFORE],
+      },
+      secondParent: BRANCH_TIP,
+    });
+    const compare = (head: string, base: string) =>
+      surfaceBaseRevision({
+        env: { GITHUB_EVENT_NAME: "pull_request" },
+        git,
+        readEvent: () => ({
+          pull_request: { base: { sha: base }, head: { sha: head } },
+        }),
+      });
+
+    expect(compare(BRANCH_TIP, MAIN_BEFORE)).toEqual({
+      ok: true,
+      revision: MAIN_TIP,
+    });
+    // Checking out a branch which is itself a merge must keep its own changes.
+    expect(compare(merge, MAIN_BEFORE)).toEqual({
+      ok: true,
+      revision: MAIN_BEFORE,
+    });
+    expect(compare(BRANCH_TIP, ELSEWHERE).ok).toBe(false);
+    expect(compare(BRANCH_TIP, ABSENT).ok).toBe(false);
   });
 
   test("a pull request whose base moved on is compared with where its branch left it", () => {

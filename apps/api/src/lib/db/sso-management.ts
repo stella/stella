@@ -13,6 +13,7 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
 import {
+  DEFAULT_OIDC_SCOPES,
   domainTxtInstruction,
   identifySsoBrand,
   normalizeSsoDomain,
@@ -61,8 +62,6 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
-
-const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
 /** An organization without a policy row does not require SSO. */

@@ -934,6 +934,7 @@
     "signInToChat": "Inicia sesión para chatear sobre este documento",
     "signInToChatAbout": "Inicia sesión para chatear sobre",
     "skills": {
+      "provisionChanged": "Ha cambiado una disposición citada por la habilidad (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Tus habilidades",
         "team": "Habilidades del equipo"
@@ -967,7 +968,6 @@
       "notRecorded": "Este paso se ejecutó antes de que stella registrara lo que consulta cada paso.",
       "nothingFound": "Sin resultados.",
       "passagesMatched": "{count, plural, one {# pasaje coincidente} many {# pasajes coincidentes} other {# pasajes coincidentes}}",
-      "stillRunning": "Aún en curso. Una consulta posterior recoge los resultados.",
       "technicalDetails": "Detalles técnicos",
       "usedInAnswer": "Usada en la respuesta",
       "versionFrom": "Versión desde {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Aceptar y sobrescribir cambios más recientes",
     "backToCurrent": "Volver a la versión actual",
     "basedOnCurrent": "Basada en la revisión actual",
     "clearComparison": "Quitar la comparación",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "Otra persona ya ha decidido sobre esta propuesta",
     "reviewAlreadyDecidedDescription": "Ahora se muestra su estado actual.",
     "reviewBaseChanged": "La habilidad cambió mientras revisabas esta propuesta",
-    "reviewBaseChangedDescription": "Revisa los cambios más recientes y vuelve a aceptarla para sobrescribirlos.",
+    "reviewBaseChangedDescription": "Actualiza la propuesta a la versión actual y revisa los cambios más recientes antes de aceptarla.",
     "reviewNotSubmitted": "El autor retiró esta propuesta para editarla",
     "reviewNotSubmittedDescription": "Podrás revisarla cuando se vuelva a enviar.",
     "revisionLabel": "Revisión {number} · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Sugerir mejoras",
     "suggestingImprovements": "Sugiriendo…",
     "summaryLabel": "Resumen",
-    "summaryPlaceholder": "¿Qué cambia?"
+    "summaryPlaceholder": "¿Qué cambia?",
+    "updateToCurrent": "Actualizar a la versión actual"
   },
   "webSearch": {
     "settings": {

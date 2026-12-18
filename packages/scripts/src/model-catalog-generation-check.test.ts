@@ -252,6 +252,23 @@ describe("model catalog newer-generation guard", () => {
     ]);
   });
 
+  test("a newer generation-first Mistral tier is reported", () => {
+    const upstreamIds = emptyProviderMap();
+    upstreamIds.mistral.push("mistral-5-flash", "mistral-6-flash");
+    const offered = emptyProviderMap();
+    offered.mistral.push("mistral-5-flash");
+
+    expect(
+      findNewerGenerationModels({ upstreamIds, offered, asOf: "2026-10-10" }),
+    ).toEqual([
+      {
+        type: "newer-generation",
+        provider: "mistral",
+        modelId: "mistral-6-flash",
+      },
+    ]);
+  });
+
   test("an unknown Mistral family shape fails closed", () => {
     const upstreamIds = emptyProviderMap();
     upstreamIds.mistral.push("mistral-ultra-3");

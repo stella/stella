@@ -1,8 +1,8 @@
 import { Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { Temporal } from "@stll/time";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { getDemoAccountConfig } from "@/api/lib/auth/demo-account";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
@@ -47,7 +47,7 @@ type DemoActionCaller = {
 
 type DemoActionScope = DemoActionCaller & { status: "active" | "settled" };
 
-const demoActionScope = new AsyncLocalStorage<DemoActionScope>();
+const demoActionScope = contextStore<DemoActionScope>("rate-limit.demo-action");
 
 // Every admission resolves the demo account, so a lookup (found or not) is
 // reused briefly; expiry picks up an account created or replaced later.

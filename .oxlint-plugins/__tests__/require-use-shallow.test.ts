@@ -46,3 +46,15 @@ test("accepts the other documented shallow entry point", async () => {
     ),
   ).toEqual([]);
 });
+
+test("rejects conditional and nullish-coalescing fresh object/array selectors", async () => {
+  expect(
+    await lintSingleRule(
+      "require-use-shallow",
+      [
+        "useChatStore((s) => s.items ?? []);",
+        "useChatStore((s) => (s.ready ? { a: s.a } : null));",
+      ].join("\n"),
+    ),
+  ).toEqual([1, 2]);
+});

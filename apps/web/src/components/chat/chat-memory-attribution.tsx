@@ -214,6 +214,7 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         <div className="space-y-2">
           <Textarea
             aria-label={commonT("edit")}
+            disabled={editMutation.isPending}
             onChange={(event) => setDraft(event.target.value)}
             rows={3}
             value={draft}

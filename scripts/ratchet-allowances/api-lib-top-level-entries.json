@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "async-context owns every AsyncLocalStorage in the API and which of them a request owns; load, legal-search, rate-limit, observability, db, auth and mcp all make their stores there, so no existing lib directory owns it."
+}

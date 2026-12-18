@@ -467,6 +467,34 @@ The results file stays inside the one-off API container and is removed with it b
 
 The seed writes JSON Lines containing each policy key, its `mode` (`apply` or `dry_run`), and its `inserted`, `updated`, `unchanged`, `hidden`, `deactivated`, or `failed` outcome (with a redacted failure reason), even when its transaction rolls back; failures exit non-zero. A free policy absent from the configuration is deactivated, including when the configuration is empty (`[]`); an empty configuration hides no other policy. Add `--dry-run` to preview a configuration: the seed performs the same writes inside a transaction it then rolls back, so it reports the outcomes and exit code a real run would produce and changes nothing. Omit `--results` for a timestamped path in `/tmp`; an existing results file is never overwritten. The command prints the path and the same rows in a fenced JSON Lines block, so operators can retrieve one-off ECS task results from its CloudWatch stdout logs after the container exits.
 
+### Move the public API origin
+
+OAuth resource registrations use the origin of `PUBLIC_URL` (or
+`BETTER_AUTH_URL` when `PUBLIC_URL` is unset). Changing that origin on an
+existing installation requires an explicit database update. Skip this step if
+only the web address changes and the public API origin stays the same.
+
+Back up the database, stop all API instances and workers, and run the normal
+migrations above. With those services still stopped, run the following command
+once with the old and new API origins. Include any nonstandard port and omit
+paths, query strings and credentials.
+
+```bash
+docker compose --env-file deploy/selfhost/.env \
+  -f docker-compose.selfhost.yml run --rm --no-deps api \
+  bun /app/apps/api/src/db/migrate.js --move-oauth-origin \
+  https://old-api.example.com https://new-api.example.com
+```
+
+The command updates registered resources and their existing client links in
+one transaction. It verifies the policy on retry and refuses mixed or
+unexpected origins. If it fails, keep services stopped and verify the database,
+release and origin arguments before retrying.
+
+Update the API configuration and web build as described above, then start the
+services and check readiness. Reconnect OAuth clients to the new address and
+authorize them again. Existing tokens and consents retain their old audiences.
+
 ## Container images
 
 Releases publish multi-architecture API and web images to GitHub Container

@@ -6,6 +6,16 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
+import { Button } from "@stll/ui/button";
+import {
   Dialog,
   DialogFormState,
   DialogHeader,
@@ -23,6 +33,7 @@ import type { ManualTimeEntryValues } from "@/components/billing/manual-time-ent
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
 import { QuickEntryRefusal } from "@/components/quick-entry-refusal";
 import { emptyQuickEntryValues } from "@/components/quick-entry.logic";
+import { useQuickEntryMatter } from "@/components/use-quick-entry-matter";
 import { MatterCombobox } from "@/components/workspaces/matter-combobox";
 import type { MatterOption } from "@/components/workspaces/matter-combobox";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -63,7 +74,9 @@ const QuickEntryDialog = () => {
   const createExpense = useCreateExpense();
   const submitOnce = useSingleFlight();
   const matterId = useId();
-  const [matter, setMatter] = useState<MatterOption | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const selection = useQuickEntryMatter(() => setError(null));
+  const { matter } = selection;
   const [matterBaseline, setMatterBaseline] = useState<MatterOption | null>(
     null,
   );
@@ -72,7 +85,6 @@ const QuickEntryDialog = () => {
     defaults: emptyQuickEntryValues(localISODate()),
     revision: 0,
   });
-  const [error, setError] = useState<unknown>(null);
   const pending = createTime.isPending || createExpense.isPending;
 
   const saveTime = async (
@@ -194,7 +206,7 @@ const QuickEntryDialog = () => {
       <DialogPopup className="max-w-xl" finalFocus={returnFocus}>
         <DialogFormState
           dirty={matter?.id !== matterBaseline?.id}
-          onDiscard={() => setMatter(matterBaseline)}
+          onDiscard={() => selection.discardTo(matterBaseline)}
         />
         <DialogHeader>
           <DialogTitle>
@@ -218,13 +230,42 @@ const QuickEntryDialog = () => {
                   activeOrganizationId={user.activeOrganizationId}
                   userId={user.id}
                   id={matterId}
-                  onChange={(value) => {
-                    setMatter(value);
-                    setError(null);
-                  }}
+                  onChange={selection.request}
                   value={matter}
                 />
               </fieldset>
+              {selection.confirmation && (
+                <AlertDialog
+                  open
+                  onOpenChange={(open) => {
+                    if (!open) {
+                      selection.cancel();
+                    }
+                  }}
+                >
+                  <AlertDialogPopup>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t("common.unsavedChanges")}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {t("common.unsavedLeaveConfirm")}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogClose render={<Button variant="ghost" />}>
+                        {t("common.cancel")}
+                      </AlertDialogClose>
+                      <Button
+                        variant="destructive"
+                        onClick={selection.confirmation.discard}
+                      >
+                        {t("folio.discardChanges")}
+                      </Button>
+                    </AlertDialogFooter>
+                  </AlertDialogPopup>
+                </AlertDialog>
+              )}
               {settings !== undefined &&
                 settings.timeMinimumUnitMinutes > 1 && (
                   <p className="text-muted-foreground text-sm">
@@ -237,6 +278,7 @@ const QuickEntryDialog = () => {
                   workspaceId={matter.id}
                   userId={user.id}
                   defaultValues={step.defaults}
+                  dirtyRef={selection.dirtyRef}
                   autofocusDuration
                   narrativeRequired={settings?.timeNarrativeRequired ?? false}
                   pending={pending}

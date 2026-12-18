@@ -1,5 +1,11 @@
 # @stll/html
 
+## 0.2.0
+
+### Minor Changes
+
+- [#11556](https://github.com/stella/stella/pull/11556) [`d77bdd3`](https://github.com/stella/stella/commit/d77bdd35b71bb6e0eb0fb3fe072c4ceb8547d087) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `loadWithAllocationBudget(html, maxDomAllocations)` returns a `Result`: the document, or `HtmlAllocationBudgetExceeded` when the markup builds more DOM than the budget allows, or `HtmlParseFailed`. The `reject` callback is gone.
+
 ## 0.1.3
 
 ### Patch Changes

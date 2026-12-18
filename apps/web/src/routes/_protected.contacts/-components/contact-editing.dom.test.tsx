@@ -328,6 +328,54 @@ test("ordinary page unmount commits an active hourly-rate draft", async () => {
   client.clear();
 });
 
+test.each(["Call after the filing deadline", ""])(
+  "a rejected note edit survives a refetch and retries unchanged on blur: %s",
+  async (draft) => {
+    const client = createClient();
+    const options = contactOptions(ORGANIZATION, A);
+    client.setQueryData(options.queryKey, contact(A, "Call before filing"));
+    const toast = spyOn(stellaToast, "add").mockReturnValue("notes-save-error");
+    const { view } = await mountPage(NotesPage, client);
+    const notes = view.getByRole("textbox");
+    testing.fireEvent.change(notes, { target: { value: draft } });
+    testing.fireEvent.blur(notes);
+    const first = await nextPost();
+    expect(first.body).toEqual({ notes: draft === "" ? null : draft });
+    await testing.act(async () => {
+      first.response.resolve(
+        Response.json(
+          { message: "Contact update unavailable" },
+          { status: 500 },
+        ),
+      );
+    });
+    await testing.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    await testing.waitFor(() =>
+      expect(notes).toHaveProperty("disabled", false),
+    );
+    await testing.act(async () => {
+      await client.query({
+        ...options,
+        staleTime: 0,
+        queryFn: async () => contact(A, "Call before filing"),
+      });
+    });
+    expect(view.getByRole("textbox")).toHaveProperty("value", draft);
+    testing.fireEvent.blur(view.getByRole("textbox"));
+    const retry = await nextPost(1);
+    expect(retry.body).toEqual(first.body);
+    expect(retry.url).toBe(first.url);
+    serverContacts.set(A, contact(A, draft === "" ? null : draft));
+    await testing.act(async () => {
+      retry.response.resolve(Response.json({ success: true }));
+    });
+    await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+    view.unmount();
+    expect(posts).toHaveLength(2);
+    client.clear();
+  },
+);
+
 test("a same-contact refetch preserves an active notes draft", async () => {
   const client = createClient();
   client.setQueryData(
@@ -345,14 +393,63 @@ test("a same-contact refetch preserves an active notes draft", async () => {
       queryFn: async () => contact(A, "refetched"),
     });
   });
+
+  expect((await view.findByRole("alert")).textContent).toContain("refetched");
   expect(view.getByRole("textbox")).toHaveProperty("value", "active draft");
   testing.fireEvent.blur(view.getByRole("textbox"));
+  expect(posts).toHaveLength(0);
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.clauses.keepMyText }),
+  );
   const post = await nextPost();
   expect(post.body).toEqual({ notes: "active draft" });
   view.unmount();
   await testing.act(async () =>
     post.response.resolve(Response.json({ success: true })),
   );
+  client.clear();
+});
+
+test("taking a concurrent update retires the local draft without publishing it on leave", async () => {
+  const client = createClient();
+  const options = contactOptions(ORGANIZATION, A);
+  client.setQueryData(options.queryKey, contact(A, "original"));
+  const { view, appRouter } = await mountPage(NotesPage, client);
+  testing.fireEvent.change(view.getByRole("textbox"), {
+    target: { value: "" },
+  });
+  await testing.act(async () => {
+    await client.query({
+      ...options,
+      staleTime: 0,
+      queryFn: async () => contact(A, "another device"),
+    });
+  });
+
+  expect((await view.findByRole("alert")).textContent).toContain(
+    "another device",
+  );
+  testing.fireEvent.blur(view.getByRole("textbox"));
+  await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
+  const dialog = await view.findByRole("alertdialog");
+  expect(Object.hasOwn(dialog.dataset, "open")).toBe(true);
+  const stay = await view.findByRole("button", {
+    name: messages.common.goBackToEditing,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(stay);
+  });
+  await testing.waitFor(() =>
+    expect(Object.hasOwn(dialog.dataset, "open")).toBe(false),
+  );
+  expect(appRouter.history.location.pathname).toBe(`/contacts/${A}`);
+  expect(view.getByRole("textbox")).toHaveProperty("value", "");
+  testing.fireEvent.click(
+    view.getByRole("button", { name: messages.clauses.takeTheirText }),
+  );
+  expect(view.getByRole("textbox")).toHaveProperty("value", "another device");
+  view.unmount();
+  expect(posts).toHaveLength(0);
   client.clear();
 });
 

@@ -16,6 +16,10 @@ import {
   parseCorpusIndexClusterForGeneration,
   type QuickwitCluster,
 } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  beginCorpusIndexDateWalksTx,
+  corpusIndexDateWalkedRoutes,
+} from "@/api/lib/legal-search/corpus-index-date-walk-gate";
 import { clearJurisdictionServingTx } from "@/api/lib/legal-search/corpus-index-jurisdiction-serving-store";
 import {
   type CorpusIndexManifest,
@@ -176,7 +180,9 @@ const requireActiveGenerationTarget = (
 
 /**
  * Register one immutable final-generation contract before any writer targets
- * it. Replays converge; an existing retired or mismatched binding fails closed.
+ * it, and begin each walk by decision date it declares
+ * (`corpus-index-route-date-walk.ts`). Replays converge; an existing retired
+ * or mismatched binding fails closed.
  */
 export const registerCorpusIndexGenerationTx = async (
   tx: Transaction,
@@ -244,6 +250,12 @@ export const registerCorpusIndexGenerationTx = async (
       `Active corpus generation registration failed: ${target.family}/${target.generation}`,
     );
   }
+  // Before any writer can give one of their decisions a state.
+  await beginCorpusIndexDateWalksTx(
+    tx,
+    manifest,
+    corpusIndexDateWalkedRoutes(manifest),
+  );
   return requireRegisteredCorpusIndexManifest(row);
 };
 

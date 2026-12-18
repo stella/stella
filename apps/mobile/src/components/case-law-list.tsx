@@ -10,11 +10,12 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { DecisionRow } from "@/components/decision-row";
-import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
 import { PagingFooter } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
+import { listContentStyle } from "@/components/screen-content";
 import { epochMilliseconds } from "@/connection/clock";
 import type { ApiError, Load } from "@/state/api-request";
 import {
@@ -178,7 +179,7 @@ const DecisionTimeline = ({
 
   return (
     <FlatList
-      contentContainerStyle={screenStyles.content}
+      contentContainerStyle={listContentStyle(decisions.length === 0)}
       // The header is the platform's translucent bar; the list scrolls under it.
       contentInsetAdjustmentBehavior="automatic"
       data={decisions}

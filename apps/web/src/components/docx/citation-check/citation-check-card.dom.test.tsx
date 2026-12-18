@@ -130,6 +130,32 @@ test("an ambiguous reference lists its candidates and reads none of them", async
   ]);
 });
 
+test.each([
+  ["complete", "No decision matching 21 Cdo 1/2020 in the case-law database"],
+  [
+    "partial",
+    "21 Cdo 1/2020 was not fully checked against the case-law database.",
+  ],
+  [
+    "unchecked",
+    "21 Cdo 1/2020 was not fully checked against the case-law database.",
+  ],
+] as const)(
+  "a %s lookup that found nothing says so",
+  async (completeness, text) => {
+    await renderCard({
+      key: "21 Cdo 1/2020",
+      blockId: null,
+      status: "not_found",
+      citation: "21 Cdo 1/2020",
+      claim: "As held in 21 Cdo 1/2020.",
+      completeness,
+    });
+
+    expect(await screen.findByText(text)).toBeDefined();
+  },
+);
+
 // A number held only as another kind is neither missing nor checked: the
 // card says what is held and offers it to choose.
 test("a number held only as another kind lists what is held", async () => {
@@ -139,6 +165,7 @@ test("a number held only as another kind lists what is held", async () => {
     status: "not_found",
     citation: "C-131/12",
     claim: "As held in C-131/12, the operator controls the data.",
+    completeness: "complete",
     heldDecisions: [
       candidate(
         "00000000-0000-7000-8000-000000000003",

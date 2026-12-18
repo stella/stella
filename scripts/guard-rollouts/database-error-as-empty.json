@@ -1,0 +1,18 @@
+{
+  "id": "database-error-as-empty",
+  "rules": ["no-failure-as-empty/no-failure-as-empty"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-25T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-failure-as-empty/no-failure-as-empty",
+    "."
+  ]
+}

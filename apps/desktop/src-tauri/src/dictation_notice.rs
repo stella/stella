@@ -561,20 +561,11 @@ pub async fn dictation_notice_respond(
   ))?
 }
 
-/// The sound input settings, trying each address this OS may know.
+/// The sound input settings.
 fn open_sound_input_settings() -> Result<(), String> {
   #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
-    let mut last = Err("no sound settings address".to_string());
-    for url in SOUND_INPUT_URLS {
-      last = opener::open(url).map_err(crate::logging::with_cause_logged(
-        "sound settings could not be opened",
-      ));
-      if last.is_ok() {
-        break;
-      }
-    }
-    last
+    permissions::open_first_page(&SOUND_INPUT_URLS)
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   {

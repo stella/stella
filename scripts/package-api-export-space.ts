@@ -1,80 +1,138 @@
 import { panic } from "better-result";
-import ts from "typescript6";
+import * as ts from "tsrs/ast";
+import type { Checker, Program, Symbol as CompilerSymbol } from "tsrs/async";
 
-/** `import type` marks the whole clause; TypeScript 6 spells it as a phase. */
+/** `import type` marks the whole clause; TypeScript 7 spells it as a phase. */
 const typeOnlyImport = (clause: ts.ImportClause): boolean =>
   clause.phaseModifier === ts.SyntaxKind.TypeKeyword;
 
-type RuntimeExportOptions = { program: ts.Program; file: string; name: string };
+type RuntimeExportOptions = {
+  program: Program;
+  checker: Checker;
+  file: string;
+  name: string;
+};
+
+const resolveDeclarations = async (
+  symbol: CompilerSymbol,
+): Promise<ts.Declaration[]> =>
+  (
+    await Promise.all(
+      symbol.declarations.map(async (handle) => handle.resolve()),
+    )
+  ).filter(
+    (declaration): declaration is ts.Declaration => declaration !== undefined,
+  );
 
 // Following alias targets alone erases `export type` and `import type` edges.
 // Inspect those edges before asking whether a published name has a value.
-export const hasRuntimeExport = ({
+export const hasRuntimeExport = async ({
   program,
+  checker,
   file,
   name,
-}: RuntimeExportOptions): boolean => {
-  const checker = program.getTypeChecker();
+}: RuntimeExportOptions): Promise<boolean> => {
   const source =
-    program.getSourceFile(file) ?? panic(`Missing API entrypoint: ${file}`);
-  const seen = new Map<ts.Symbol, Set<string>>();
-  const moduleFrom = (node: ts.Expression) => checker.getSymbolAtLocation(node);
-  const fromSpecifier = (specifier: ts.ExportSpecifier): boolean => {
+    (await program.getSourceFile(file)) ??
+    panic(`Missing API entrypoint: ${file}`);
+  const seen = new Map<CompilerSymbol, Set<string>>();
+  const moduleFrom = async (node: ts.Expression) =>
+    checker.getSymbolAtLocation(node);
+  const fromSpecifier = async (
+    specifier: ts.ExportSpecifier,
+  ): Promise<boolean> => {
     const declaration = specifier.parent.parent;
+    if (!ts.isExportDeclaration(declaration)) {
+      return false;
+    }
     if (declaration.isTypeOnly || specifier.isTypeOnly) {
       return false;
     }
     if (declaration.moduleSpecifier !== undefined) {
-      const module = moduleFrom(declaration.moduleSpecifier);
+      const module = await moduleFrom(declaration.moduleSpecifier);
       return (
         module !== undefined &&
         fromModule(module, specifier.propertyName?.text ?? specifier.name.text)
       );
     }
-    const local = checker.getExportSpecifierLocalTargetSymbol(specifier);
+    const local = await checker.getExportSpecifierLocalTargetSymbol(specifier);
     return local !== undefined && fromLocal(local);
   };
-  const fromLocal = (symbol: ts.Symbol): boolean =>
-    (symbol.declarations ?? []).some((declaration) => {
+  const fromLocal = async (symbol: CompilerSymbol): Promise<boolean> => {
+    const declarations = await resolveDeclarations(symbol);
+    for (const declaration of declarations) {
       if (ts.isImportSpecifier(declaration)) {
         const clause = declaration.parent.parent;
-        if (declaration.isTypeOnly || typeOnlyImport(clause)) {
-          return false;
+        if (
+          !ts.isImportClause(clause) ||
+          declaration.isTypeOnly ||
+          typeOnlyImport(clause) ||
+          !ts.isImportDeclaration(clause.parent)
+        ) {
+          continue;
         }
-        const module = moduleFrom(clause.parent.moduleSpecifier);
-        return (
+        const module = await moduleFrom(clause.parent.moduleSpecifier);
+        if (
           module !== undefined &&
-          fromModule(
+          (await fromModule(
             module,
             declaration.propertyName?.text ?? declaration.name.text,
-          )
-        );
+          ))
+        ) {
+          return true;
+        }
+        continue;
       }
       if (ts.isImportClause(declaration)) {
-        const module = moduleFrom(declaration.parent.moduleSpecifier);
-        return (
+        if (!ts.isImportDeclaration(declaration.parent)) {
+          continue;
+        }
+        const module = await moduleFrom(declaration.parent.moduleSpecifier);
+        if (
           !typeOnlyImport(declaration) &&
           module !== undefined &&
-          fromModule(module, "default")
-        );
+          (await fromModule(module, "default"))
+        ) {
+          return true;
+        }
+        continue;
       }
       if (ts.isNamespaceImport(declaration)) {
-        return !typeOnlyImport(declaration.parent);
+        if (
+          ts.isImportClause(declaration.parent) &&
+          !typeOnlyImport(declaration.parent)
+        ) {
+          return true;
+        }
+        continue;
       }
       if (ts.isImportEqualsDeclaration(declaration)) {
-        return !declaration.isTypeOnly;
+        if (!declaration.isTypeOnly) {
+          return true;
+        }
+        continue;
       }
       if (ts.isExportSpecifier(declaration)) {
-        return fromSpecifier(declaration);
+        if (await fromSpecifier(declaration)) {
+          return true;
+        }
+        continue;
       }
-      return (
+      if (
         !ts.isInterfaceDeclaration(declaration) &&
         !ts.isTypeAliasDeclaration(declaration) &&
         !ts.isTypeParameterDeclaration(declaration)
-      );
-    });
-  const statementsFrom = (module: ts.Symbol): readonly ts.Statement[] =>
-    (module.declarations ?? []).flatMap((declaration) => {
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const statementsFrom = async (
+    module: CompilerSymbol,
+  ): Promise<readonly ts.Statement[]> => {
+    const declarations = await resolveDeclarations(module);
+    return declarations.flatMap((declaration) => {
       if (ts.isSourceFile(declaration)) {
         return [...declaration.statements];
       }
@@ -87,7 +145,11 @@ export const hasRuntimeExport = ({
       }
       return [];
     });
-  const fromModule = (module: ts.Symbol, exported: string): boolean => {
+  };
+  const fromModule = async (
+    module: CompilerSymbol,
+    exported: string,
+  ): Promise<boolean> => {
     const visited = seen.get(module);
     if (visited?.has(exported) === true) {
       return false;
@@ -97,13 +159,13 @@ export const hasRuntimeExport = ({
     } else {
       visited.add(exported);
     }
-    const symbol = checker
-      .getExportsOfModule(module)
-      .find(({ name: candidate }) => candidate === exported);
+    const symbol = (await checker.getExportsOfModule(module)).find(
+      ({ name: candidate }) => candidate === exported,
+    );
     if (symbol === undefined) {
       return false;
     }
-    for (const statement of statementsFrom(module)) {
+    for (const statement of await statementsFrom(module)) {
       if (ts.isExportDeclaration(statement)) {
         if (statement.isTypeOnly) {
           continue;
@@ -115,7 +177,7 @@ export const hasRuntimeExport = ({
           const specifier = statement.exportClause.elements.find(
             ({ name: candidate }) => candidate.text === exported,
           );
-          if (specifier !== undefined && fromSpecifier(specifier)) {
+          if (specifier !== undefined && (await fromSpecifier(specifier))) {
             return true;
           }
           continue;
@@ -132,26 +194,32 @@ export const hasRuntimeExport = ({
         if (exported === "default" || statement.moduleSpecifier === undefined) {
           continue;
         }
-        const target = moduleFrom(statement.moduleSpecifier);
-        if (target !== undefined && fromModule(target, exported)) {
+        const target = await moduleFrom(statement.moduleSpecifier);
+        if (target !== undefined && (await fromModule(target, exported))) {
           return true;
         }
       }
     }
     // A directly declared export has no export-specifier edge to inspect.
     // Alias declarations are evaluated above, including type-only ones.
-    return (symbol.declarations ?? []).some(
-      (declaration) =>
+    const moduleDeclaration = await module.declarations.at(0)?.resolve();
+    const moduleFile = moduleDeclaration?.getSourceFile();
+    const declarations = await resolveDeclarations(symbol);
+    for (const declaration of declarations) {
+      if (
         !ts.isExportSpecifier(declaration) &&
         !ts.isExportDeclaration(declaration) &&
         !ts.isNamespaceExport(declaration) &&
-        declaration.getSourceFile() ===
-          module.declarations?.at(0)?.getSourceFile() &&
-        fromLocal(symbol),
-    );
+        declaration.getSourceFile() === moduleFile &&
+        (await fromLocal(symbol))
+      ) {
+        return true;
+      }
+    }
+    return false;
   };
   const module =
-    checker.getSymbolAtLocation(source) ??
+    (await checker.getSymbolAtLocation(source)) ??
     panic(`API entrypoint is not a module: ${file}`);
   return fromModule(module, name);
 };

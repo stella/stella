@@ -36,6 +36,7 @@ export const NON_PLUGIN_MODULES: ReadonlySet<string> = new Set([
   "raw-hash-from-source-fingerprint-scope.ts",
   "regex-sources.ts",
   "restricted-import.ts",
+  "retained-promise-sites.ts",
   "utils.ts",
   "test-determinism-rule.ts",
   "test-time-resolver.ts",

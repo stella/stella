@@ -5,6 +5,7 @@ import { parseStreamingXml, type XmlElement } from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { apiGet } from "./api";
+import type { ApiOk } from "./route-mock";
 
 type EntityFileField = {
   id: string;
@@ -23,6 +24,27 @@ export const readEntity = async (
     request,
     `/entities/${workspaceId}/entity/${entityId}`,
   );
+
+export const readDocumentHistory = async (
+  request: APIRequestContext,
+  entityPath: string,
+) => {
+  const history = await apiGet<
+    ApiOk<"v1/entities/:workspaceId/entity/:entityId/versions", "get">
+  >(request, `${entityPath}/versions`);
+  if (history.olderCursor !== null) {
+    return panic("Expected the complete document history on one page");
+  }
+  return history;
+};
+
+export const readDocumentVersionIds = async (
+  request: APIRequestContext,
+  entityPath: string,
+) => {
+  const history = await readDocumentHistory(request, entityPath);
+  return history.versions.map(({ id }) => id);
+};
 
 export const findFileFieldForProperty = (
   entity: EntityWithFields,

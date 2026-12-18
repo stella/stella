@@ -146,15 +146,6 @@ export const chatScriptReadToolNames = (
   );
 
 /**
- * Script read parameters Code Mode's secret-name heuristic flags that carry
- * no secret: the opaque cursor a search returned for its next page, which a
- * script must pass back to read on.
- */
-const NON_SECRET_SCRIPT_PARAMETER_PATHS: ReadonlySet<string> = new Set([
-  "continuation_token",
-]);
-
-/**
  * Every value a script passes is visible to the model-written code, so a read
  * whose input looks like a credential stops the catalog from building: the
  * tool set is built in every chat test, so such an input fails before it
@@ -164,11 +155,9 @@ export const refuseSecretScriptParameter = ({
   toolName,
   paramPath,
 }: SecretParameterInfo): void => {
-  if (!NON_SECRET_SCRIPT_PARAMETER_PATHS.has(paramPath.join("."))) {
-    panic(
-      `Script read ${toolName} takes ${paramPath.join(".")}, which looks like a secret: keep it server-side, or list it in NON_SECRET_SCRIPT_PARAMETER_PATHS if it carries none.`,
-    );
-  }
+  panic(
+    `Script read ${toolName} takes ${paramPath.join(".")}, which looks like a secret: keep it server-side.`,
+  );
 };
 
 /**

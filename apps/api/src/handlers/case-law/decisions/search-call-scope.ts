@@ -1,8 +1,15 @@
+import type { Result } from "better-result";
+
+import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import {
   callScopedCaseLawFilterScopeReader,
   type readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
 import type { ServableCaseLawCopy } from "@/api/lib/legal-search/case-law-indexed-candidates";
+import type {
+  ServingCorpusIndexTarget,
+  ServingCorpusIndexTargetError,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 
 import {
   createSharedKeyedReads,
@@ -32,10 +39,37 @@ export type CaseLawSearchCallScope = {
    * for the same words.
    */
   termDecisionCounts: ReadSharedKeys<number>;
+  /** The generation the call's country is served from, read once for the call. */
+  servingTarget: ReadOncePerCall<
+    Result<ServingCorpusIndexTarget, ServingCorpusIndexTargetError>
+  >;
+  /** The court registry, loaded once for the call. */
+  courtWeights: ReadOncePerCall<CourtWeightMap>;
+};
+
+/**
+ * A read made once per key for the call: the first phrasing to ask reads,
+ * and every later one is answered by that read, success or failure.
+ */
+type ReadOncePerCall<Value> = (
+  key: string,
+  read: () => Promise<Value>,
+) => Promise<Value>;
+
+const readOncePerCall = <Value>(): ReadOncePerCall<Value> => {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per search call: its phrasings share reads under its deadline
+  const reads = new Map<string, Promise<Value>>();
+  return async (key, read) => {
+    const pending = reads.get(key) ?? read();
+    reads.set(key, pending);
+    return await pending;
+  };
 };
 
 export const createCaseLawSearchCallScope = (): CaseLawSearchCallScope => ({
   readFilterScope: callScopedCaseLawFilterScopeReader(),
   servableCopies: createSharedKeyedReads(),
   termDecisionCounts: createSharedKeyedReads(),
+  servingTarget: readOncePerCall(),
+  courtWeights: readOncePerCall(),
 });

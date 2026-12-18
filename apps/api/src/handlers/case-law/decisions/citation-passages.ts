@@ -508,6 +508,7 @@ const versionedPayloadBatch = <K extends DecisionPayloadColumn>({
   column,
   versions,
 }: VersionedPayloadBatchOptions<K>) => {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one request's bounded group shares its one read; the loader never outlives that request
   let pending: Promise<Map<string, DecisionPayloadRead<K>>> | undefined;
   return async (pointer: PassageSourcePointer) => {
     pending ??= caseLawDb(

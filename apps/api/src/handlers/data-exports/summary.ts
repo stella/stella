@@ -114,6 +114,8 @@ export const toDataExportSummary = (row: SummaryRow, now = new Date()) => ({
           fileName: sanitizeFilename(part.fileName),
           sizeBytes: part.sizeBytes,
           sha256: part.sha256,
+          // Absent on a part written before parts carried SHA256SUMS.
+          checksumsSha256: part.checksumsSha256 ?? null,
           matterCount: part.matterIds.length,
           fileCount: part.fileCount,
         }))

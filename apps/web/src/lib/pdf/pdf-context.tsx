@@ -10,7 +10,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { panic, Result } from "better-result";
 import { createStore, useStore } from "zustand";
 
-import type { PdfTextBox } from "@stll/api-contract/pdf-mark-placement";
+import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";

@@ -29,7 +29,7 @@ import {
 import { listDecisionsPageQuery } from "@/api/handlers/case-law/decisions/list";
 import {
   absorbedCitationCountSql,
-  decisionIdsByIdentityQuery,
+  decisionIdsByIdentitiesQuery,
   servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
@@ -411,14 +411,18 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "public-law-reader",
     build: (tx) =>
-      decisionIdsByIdentityQuery({
+      decisionIdsByIdentitiesQuery({
         country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        familyKey: null,
-        identity: {
-          type: "identifier",
-          kind: "ecli",
-          value: QUERY_PLAN_SAMPLE.caseLaw.sharedEcli,
-        },
+        reads: [
+          {
+            familyKey: null,
+            identity: {
+              type: "identifier",
+              kind: "ecli",
+              value: QUERY_PLAN_SAMPLE.caseLaw.sharedEcli,
+            },
+          },
+        ],
         tx,
       }),
     seed: "case-law",
@@ -433,17 +437,21 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "public-law-reader",
     build: (tx) =>
-      decisionIdsByIdentityQuery({
+      decisionIdsByIdentitiesQuery({
         country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        familyKey: null,
-        identity: {
-          type: "identifier",
-          kind: "docket",
-          jurisdiction: "CZE",
-          value: "12 Cdo 3456/2021-7",
-          family: "12 Cdo 3456/2021",
-          selector: { kind: "sheet", value: "7" },
-        },
+        reads: [
+          {
+            familyKey: null,
+            identity: {
+              type: "identifier",
+              kind: "docket",
+              jurisdiction: "CZE",
+              value: "12 Cdo 3456/2021-7",
+              family: "12 Cdo 3456/2021",
+              selector: { kind: "sheet", value: "7" },
+            },
+          },
+        ],
         tx,
       }),
     seed: "case-law",
@@ -457,19 +465,23 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "root",
     build: (tx) =>
-      decisionIdsByIdentityQuery({
+      decisionIdsByIdentitiesQuery({
         country: QUERY_PLAN_SAMPLE.caseLaw.country,
-        familyKey:
-          docketFamilyKeyOf("12 Cdo 3456/2021", "CZE") ??
-          panic("The sample docket has no case-file key"),
-        identity: {
-          type: "identifier",
-          kind: "docket",
-          jurisdiction: "CZE",
-          value: "12 Cdo 3456/2021",
-          family: "12 Cdo 3456/2021",
-          selector: { kind: "none" },
-        },
+        reads: [
+          {
+            familyKey:
+              docketFamilyKeyOf("12 Cdo 3456/2021", "CZE") ??
+              panic("The sample docket has no case-file key"),
+            identity: {
+              type: "identifier",
+              kind: "docket",
+              jurisdiction: "CZE",
+              value: "12 Cdo 3456/2021",
+              family: "12 Cdo 3456/2021",
+              selector: { kind: "none" },
+            },
+          },
+        ],
         tx,
       }),
     seed: "case-law",

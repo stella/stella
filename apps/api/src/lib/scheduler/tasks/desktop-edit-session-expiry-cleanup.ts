@@ -1,3 +1,5 @@
+import { DAY_IN_MS } from "@stll/time";
+
 import { BUFFER_OBJECT_CLEANUP_INTENT_STATUS } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -7,7 +9,10 @@ import {
 } from "@/api/lib/desktop-edit-file-types";
 import { createFileKey } from "@/api/lib/files/utils";
 
-type ExpiredDesktopEditCheckpoint = {
+/** How long a checkpoint that became no version outlives its session. */
+export const UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS = 30 * DAY_IN_MS;
+
+type UnlandedDesktopEditCheckpoint = {
   checkpointFileId: SafeId<"userFile">;
   checkpointSizeBytes: number | null;
   fileType: DesktopEditFileType;
@@ -17,18 +22,21 @@ type ExpiredDesktopEditCheckpoint = {
 
 type BuildDesktopEditCheckpointCleanupIntentsOptions = {
   now: Date;
-  sessions: readonly ExpiredDesktopEditCheckpoint[];
+  sessions: readonly UnlandedDesktopEditCheckpoint[];
 };
 
 export const buildDesktopEditCheckpointCleanupIntents = ({
   now,
   sessions,
-}: BuildDesktopEditCheckpointCleanupIntentsOptions) =>
-  sessions
+}: BuildDesktopEditCheckpointCleanupIntentsOptions) => {
+  const nextAttemptAt = new Date(
+    now.getTime() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+  );
+  return sessions
     .filter(({ checkpointSizeBytes }) => checkpointSizeBytes !== null)
     .map((session) => ({
       id: createSafeId<"pendingUpload">(),
-      nextAttemptAt: now,
+      nextAttemptAt,
       objectKey: createFileKey({
         fileId: session.checkpointFileId,
         mimeType: desktopEditMimeTypeForFileType(session.fileType),
@@ -39,3 +47,4 @@ export const buildDesktopEditCheckpointCleanupIntents = ({
       status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
       workspaceId: session.workspaceId,
     }));
+};

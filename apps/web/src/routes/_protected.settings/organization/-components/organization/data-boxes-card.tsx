@@ -8,10 +8,10 @@ import {
   STORED_DATA_BOX_ID_PATTERN,
 } from "@stll/api-contract/data-box";
 import { Button } from "@stll/ui/button";
-import { Form } from "@stll/ui/form";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
+import { BlockingForm } from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
@@ -105,6 +105,15 @@ export const OrganizationDataBoxesCard = () => {
   }
   const { boxIds } = view.items;
   const pending = add.isPending || remove.isPending;
+  const draftBoxId = draft.trim().toLowerCase();
+  const validateBoxId = () => {
+    const valid = STORED_DATA_BOX_ID_PATTERN.test(draftBoxId);
+    setInvalid(!valid);
+    return valid;
+  };
+  const submitBoxId = async () => {
+    await add.mutateAsync(draftBoxId);
+  };
 
   return (
     <OrganizationDataBoxesCardFrame
@@ -143,18 +152,12 @@ export const OrganizationDataBoxesCard = () => {
         </ul>
       )}
       {canEdit && (
-        <Form
+        <BlockingForm
           density="compact"
           layout="inline"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const boxId = draft.trim().toLowerCase();
-            const valid = STORED_DATA_BOX_ID_PATTERN.test(boxId);
-            setInvalid(!valid);
-            if (valid) {
-              add.mutate(boxId);
-            }
-          }}
+          busy={pending}
+          validate={validateBoxId}
+          onSubmit={submitBoxId}
         >
           <Input
             aria-describedby={invalid ? errorId : undefined}
@@ -178,7 +181,7 @@ export const OrganizationDataBoxesCard = () => {
             <PlusIcon />
             {t("common.add")}
           </Button>
-        </Form>
+        </BlockingForm>
       )}
       {invalid && (
         <p className="text-destructive text-xs" id={errorId}>

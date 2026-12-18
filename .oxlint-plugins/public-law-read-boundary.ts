@@ -60,7 +60,7 @@ const ALTERNATE_READERS = new Set([
 
 const SEARCH_FUNCTIONS = new Set([
   "searchPostgresDecisions",
-  "searchCorpusIndexDecisions",
+  "answerCorpusIndexSearch",
   "listCaseLawProvisionDecisions",
 ]);
 

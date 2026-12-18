@@ -108,6 +108,8 @@ export const USER_OWNED_TABLE_NAMES = [
   "oauth_refresh_token",
   "organization_creation_requests",
   "organization_data_exports",
+  "organization_group_members",
+  "organization_groups",
   "organization_professional_use_acceptances",
   "organization_sso_domain",
   "organization_sso_pending_member",

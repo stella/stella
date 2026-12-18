@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page, Request } from "@playwright/test";
 import path from "node:path";
 
+import { CORE_WORKFLOW } from "../core/workflows";
 import { apiPost, apiPut, apiStatus } from "../helpers/api";
 import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
@@ -149,53 +150,72 @@ test.describe("workspace file drop", () => {
     workspace = null;
   });
 
-  test("the complete Files viewport accepts native file drops", async ({
-    page,
-    request,
-  }) => {
-    test.slow();
+  test(
+    "the complete Files viewport accepts native file drops",
+    { tag: CORE_WORKFLOW.upload },
+    async ({ page, request }) => {
+      test.slow();
 
-    const testWorkspace = workspace;
-    if (testWorkspace === null) {
-      throw new Error("Test workspace was not created");
-    }
+      const testWorkspace = workspace;
+      if (testWorkspace === null) {
+        throw new Error("Test workspace was not created");
+      }
 
-    await openFilesView(page, request, testWorkspace);
-    await expect(
-      page.getByRole("button", { name: "Upload your first documents" }),
-    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+      await openFilesView(page, request, testWorkspace);
+      await expect(
+        page.getByRole("button", { name: "Upload your first documents" }),
+      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 
-    const shellContent = page.locator('[data-slot="workspace-shell-content"]');
-    const dropZone = shellContent.locator(
-      ':scope > [data-slot="file-drop-zone"]',
-    );
-    await expect(dropZone).toHaveCount(1);
+      const shellContent = page.locator(
+        '[data-slot="workspace-shell-content"]',
+      );
+      const dropZone = shellContent.locator(
+        ':scope > [data-slot="file-drop-zone"]',
+      );
+      await expect(dropZone).toHaveCount(1);
 
-    const shellBox = await shellContent.boundingBox();
-    const dropZoneBox = await dropZone.boundingBox();
-    if (shellBox === null || dropZoneBox === null) {
-      throw new Error("Workspace file drop geometry is unavailable");
-    }
+      const shellBox = await shellContent.boundingBox();
+      const dropZoneBox = await dropZone.boundingBox();
+      if (shellBox === null || dropZoneBox === null) {
+        throw new Error("Workspace file drop geometry is unavailable");
+      }
 
-    expect(dropZoneBox.x).toBeCloseTo(shellBox.x, 0);
-    expect(dropZoneBox.y).toBeCloseTo(shellBox.y, 0);
-    expect(dropZoneBox.width).toBeCloseTo(shellBox.width, 0);
-    expect(dropZoneBox.height).toBeGreaterThanOrEqual(shellBox.height);
+      expect(dropZoneBox.x).toBeCloseTo(shellBox.x, 0);
+      expect(dropZoneBox.y).toBeCloseTo(shellBox.y, 0);
+      expect(dropZoneBox.width).toBeCloseTo(shellBox.width, 0);
+      expect(dropZoneBox.height).toBeGreaterThanOrEqual(shellBox.height);
 
-    await dropNativeFiles(
-      page,
-      {
-        x: shellBox.x + shellBox.width / 2,
-        y: shellBox.y + shellBox.height - 16,
-      },
-      { dragOperationsMask: 1, files: [DOCX_PATH], items: [] },
-    );
-
-    await expectSavedUpload(request, testWorkspace, null);
-    await expect(
-      shellContent.getByRole("button", { name: /^simple\.docx\b/u }),
-    ).toHaveCount(1, { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS });
-  });
+      // A file reservation can succeed even when writing its bytes fails.
+      const [finalized] = await Promise.all([
+        page.waitForResponse(
+          (response) => {
+            const pathname = new URL(response.url()).pathname;
+            return (
+              response.request().method() === "POST" &&
+              pathname.startsWith(`/v1/uploads/${testWorkspace.id}/`) &&
+              /\/[^/]+\/finalize\/?$/u.test(pathname)
+            );
+          },
+          { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS },
+        ),
+        dropNativeFiles(
+          page,
+          {
+            x: shellBox.x + shellBox.width / 2,
+            y: shellBox.y + shellBox.height - 16,
+          },
+          { dragOperationsMask: 1, files: [DOCX_PATH], items: [] },
+        ),
+      ]);
+      expect(finalized.ok()).toBe(true);
+      await expectSavedUpload(request, testWorkspace, null);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await openSavedView(page, "Files");
+      await expect(
+        shellContent.getByRole("button", { name: /^simple\.docx\b/u }),
+      ).toHaveCount(1, { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS });
+    },
+  );
   test("a native file dropped on a folder row uploads into that folder", async ({
     page,
     request,

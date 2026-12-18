@@ -1,6 +1,7 @@
 import { Suspense, useState, useTransition } from "react";
 
 import { Result } from "better-result";
+import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Platform, ScrollView, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
@@ -22,6 +23,7 @@ import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { createPutIntent } from "@/state/api-request";
 import { listMatters } from "@/state/matters";
 import { pickerDate } from "@/state/picked-day";
 import {
@@ -57,6 +59,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   const timeZone = useTimeZone() ?? "UTC";
   const params = useLocalSearchParams<{ matterId?: string }>();
   const today = dayAt(epochMilliseconds(), timeZone);
+  const [intent] = useState(() => createPutIntent(randomUUID));
   const [name, setName] = useState("");
   const field = useDictationField(name, setName);
   const [due, setDue] = useState<DueChoice>("none");
@@ -110,6 +113,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
         ),
         dueDate,
         fetch,
+        intent,
         matterId,
         name: taskName,
         source,
@@ -135,8 +139,10 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
           title: t("newTask"),
           unstable_headerLeftItems: () => [
             {
+              disabled: adding,
               label: tabs("close"),
               onPress: () => {
+                intent.reset();
                 router.back();
               },
               type: "button",

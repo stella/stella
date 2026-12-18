@@ -15,6 +15,7 @@ import {
 import { deriveManifest } from "@/api/lib/docx/derived-manifest";
 import { discoverClauseSlots } from "@/api/lib/docx/discover-clause-slots";
 import { discoverTemplate } from "@/api/lib/docx/discover-template";
+import { inspectTemplateDocument } from "@/api/lib/docx/render-template-preview";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
@@ -133,6 +134,44 @@ describe("template check: invalid markers", () => {
       marker: "{{my name}}",
       paragraphIndex: 0,
     });
+  });
+
+  test("table markers are checked per paragraph with the same indices as the preview", async () => {
+    const cells = [
+      ['{{ project.subject | text | label("Subject") | required }}'],
+      ["{{bad name}}", "{{second miss}}"],
+      ["{{across"],
+      ["cells}}"],
+    ];
+    const row = cells
+      .map((cell) => `<w:tc>${cell.map(P).join("")}</w:tc>`)
+      .join("");
+    const file = await makeDocx(WRAP(`<w:tbl><w:tr>${row}</w:tr></w:tbl>`));
+    const { discovered, clauseSlots, paragraphs } =
+      await inspectTemplateDocument(file);
+    const texts = paragraphs.map(({ text }) => text);
+    expect(texts).toEqual(cells.flat());
+    const findings = buildTemplateCheckFindings({
+      discovered,
+      manifest: deriveManifest(discovered),
+      clauseSlots,
+      clauseLinks: [],
+      paragraphs: texts,
+    });
+    expect(findings.filter(({ code }) => code === "invalidMarker")).toEqual([
+      {
+        code: "invalidMarker",
+        severity: "error",
+        marker: "{{bad name}}",
+        paragraphIndex: 1,
+      },
+      {
+        code: "invalidMarker",
+        severity: "error",
+        marker: "{{second miss}}",
+        paragraphIndex: 2,
+      },
+    ]);
   });
 
   test("recognized markers produce no invalidMarker finding", async () => {

@@ -299,6 +299,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.ORGANIZATION,
   },
+  organizationGroup: { type: "non_resource", reason: "subresource" },
   organizationSettings: { type: "non_resource", reason: "singleton" },
   outboundAction: { type: "non_resource", reason: "workflow" },
   fileComparisonUpload: { type: "non_resource", reason: "workflow" },

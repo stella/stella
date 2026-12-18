@@ -210,6 +210,7 @@ export const readDecisionWork = async (
   return { subjectId, manifestationIds: ids };
 };
 
+// oxlint-disable-next-line no-retained-promise/no-retained-promise -- keyed by one request's subject object, which no other request holds
 const workBySubject = new WeakMap<
   RedistributableDecisionSubject,
   Promise<DecisionWork>

@@ -163,12 +163,9 @@ import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import type { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
-import type { CompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
-import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
-import type { CaseLawContinuation } from "@/api/mcp/stella-tools";
 import type {
   claimTemplatePersistenceRequest,
   fingerprintTemplatePersistenceRequest,
@@ -244,12 +241,8 @@ export type McpRequestContext = {
     caseLawPublicReadDb?: Parameters<
       typeof searchDecisionsHandler
     >[0]["caseLawDb"];
-    caseLawSearchContinuation?: CaseLawContinuation;
-    compatCorpusContinuation?: CompatCorpusContinuation;
-    publicReadResponseDeadlineMs?: number;
-    /** The clock a continued run is timed on; the engine queue's in tests. */
-    publicReadRunClock?: () => number;
-    legislationSearchContinuation?: LegislationContinuation;
+    /** The clock a public search is timed on; the engine queue's in tests. */
+    publicSearchClock?: () => number;
     listCaseLawProvisionDecisions?: typeof listCaseLawProvisionDecisions;
     /** Reads a provision's citing set once per agent search. */
     readCaseLawProvisionScope?: (
@@ -951,7 +944,7 @@ export const resolveMcpSessionContext = async (
         organizationId,
         serverValidatedWorkspaceIds,
         tokenWorkspaceIds: hasTokenWorkspaceAttenuation
-          ? usableWorkspaceIds
+          ? workspaceAccessBoundary.operationWorkspaceIds()
           : undefined,
         userId,
       }),
@@ -1016,7 +1009,7 @@ export const resolveMcpSessionContext = async (
       : {}),
     loadEnabledRegistrySlugs,
     loadWebSearchProvider,
-    grantedScopes: session.scopes,
+    grantedScopes: Object.freeze([...session.scopes]),
     memberRole,
     billingAccess: authorization.billingAccess,
     organizationId,

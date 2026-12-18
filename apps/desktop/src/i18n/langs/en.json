@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Hold it on its own to dictate. A quick tap, or a shortcut that uses it, does nothing.",
+      "openKeyboardSettings": "Open Keyboard settings",
       "right": "Right {key}",
+      "systemResponds": "macOS also responds to {shortcut}, for example by opening the emoji picker. In Keyboard settings, choose “Do Nothing” for this key.",
       "title": "Key to hold",
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."

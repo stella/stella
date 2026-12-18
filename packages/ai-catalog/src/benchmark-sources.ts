@@ -222,6 +222,10 @@ export const MODEL_BENCHMARK_SOURCES = {
   "openai.gpt-oss-20b-1:0": [
     { sourceModelId: "gpt-oss-20b", reasoningEffort: null },
   ],
+  "mistral-5-flash": [],
+  "mistral-5-nano": [],
+  "mistralai/mistral-5-flash": [],
+  "mistralai/mistral-5-nano": [],
   "mistral-large-4": [],
   // `-latest` aliases move between pinned releases; Arena ranks pinned ones.
   "mistral-large-latest": [],
@@ -282,6 +286,10 @@ export const MODEL_UNRATED_REASON = {
   "gpt-6.1-terra": "too_new",
   "claude-sonnet-5-5": "too_new",
   "claude-fable-5-2": "too_new",
+  "mistralai/mistral-5-flash": "too_new",
+  "mistralai/mistral-5-nano": "too_new",
+  "mistral-5-flash": "too_new",
+  "mistral-5-nano": "too_new",
   "mistral-large-4": "too_new",
   "mistral-large-latest": "floating_alias",
   "mistral-small-latest": "floating_alias",

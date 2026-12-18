@@ -7,8 +7,8 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import {
-  decisionIdsNamedBy,
   docketFamilyKeyToRead,
+  namedPublishedDecisionsCondition,
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import type { DecisionIdentityLocator } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -171,19 +171,16 @@ export const listCaseFileDocuments = async ({
     )
     .where(
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
-          decisionIdsNamedBy({
-            country: decision.country,
-            familyKey,
-            locator,
-            tx,
-          }),
-        ),
+        namedPublishedDecisionsCondition({
+          country: decision.country,
+          familyKey,
+          locator,
+          tx,
+        }),
         eq(publishedCaseLawDecisions.country, decision.country),
         decision.courtId !== null
           ? eq(publishedCaseLawDecisions.courtId, decision.courtId)
-          : // sql-perf-allow: bounded by indexed decisionIdsNamedBy membership for this one docket
+          : // sql-perf-allow: bounded by indexed namedPublishedDecisionsCondition membership for this one docket
             or(
               eq(publishedCaseLawDecisions.court, decision.court),
               inArray(publishedCaseLawDecisions.court, localizedCourts),

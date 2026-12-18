@@ -934,6 +934,7 @@
     "signInToChat": "Jelentkezzen be, hogy erről a dokumentumról csevegjen",
     "signInToChatAbout": "Jelentkezzen be a csevegéshez:",
     "skills": {
+      "provisionChanged": "Megváltozott a készség által hivatkozott rendelkezés (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Saját készségek",
         "team": "A csapat készségei"
@@ -967,7 +968,6 @@
       "notRecorded": "Ez a lépés még azelőtt futott, hogy a stella rögzítette volna, mit keres az egyes lépés.",
       "nothingFound": "Nincs találat.",
       "passagesMatched": "{count, plural, one {# egyező szakasz} other {# egyező szakasz}}",
-      "stillRunning": "Még fut. Az eredményeket egy későbbi lekérdezés hozza.",
       "technicalDetails": "Technikai részletek",
       "usedInAnswer": "Szerepel a válaszban",
       "versionFrom": "{date} óta hatályos szöveg"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Elfogadás és az újabb módosítások felülírása",
     "backToCurrent": "Vissza az aktuális változatra",
     "basedOnCurrent": "Az aktuális változaton alapul",
     "clearComparison": "Összehasonlítás törlése",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "Erről a módosítási javaslatról már döntött valaki más",
     "reviewAlreadyDecidedDescription": "Most a jelenlegi állapota látható.",
     "reviewBaseChanged": "A készség megváltozott, miközben ezt a módosítási javaslatot bírálta el",
-    "reviewBaseChangedDescription": "Nézze át az újabb módosításokat, majd fogadja el újra a javaslatot, hogy felülírja őket.",
+    "reviewBaseChangedDescription": "Frissítse a javaslatot az aktuális változatra, és az elfogadás előtt nézze át az újabb módosításokat.",
     "reviewNotSubmitted": "A szerző visszavette ezt a módosítási javaslatot szerkesztésre",
     "reviewNotSubmittedDescription": "Akkor bírálhatja el, ha újra beküldik.",
     "revisionLabel": "{number}. változat · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Fejlesztések javaslása",
     "suggestingImprovements": "Javaslat készítése…",
     "summaryLabel": "Összefoglaló",
-    "summaryPlaceholder": "Mi változik?"
+    "summaryPlaceholder": "Mi változik?",
+    "updateToCurrent": "Frissítés az aktuális változatra"
   },
   "webSearch": {
     "settings": {

@@ -975,6 +975,26 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/groups": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/organization-settings/groups/:groupId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/organization-settings/groups/:groupId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/organization-settings/groups/:groupId/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/organization-settings/groups/:groupId/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/local-runs": {
     type: "non-replay",
     reason: "current-state",
@@ -1231,6 +1251,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",
     reason: "authorization-in-handler",
+  },
+  "POST /v1/skills/:skillId/resources/archive": {
+    type: "non-replay",
+    reason: "read",
+  },
+  "POST /v1/skills/:skillId/resources/changes": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources/rename": {
     type: "non-replay",
@@ -1532,6 +1560,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "credential",
   },
+  "PUT /v1/skills/:skillId/proposals/:proposalId/base": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/style-sets": {
     type: "non-replay",
     reason: "lifecycle",
@@ -1585,11 +1617,6 @@ const CREATE_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason:
       "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction.",
-  },
-  "src/handlers/invoices/payments/create.ts": {
-    type: "non-replay",
-    reason:
-      "Money movement keeps its current payment transaction and is never replayed.",
   },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",

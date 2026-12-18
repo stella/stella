@@ -144,7 +144,21 @@ export type ChatAnswerQuoteCheck =
   | { type: "unverified"; key: string }
   | { type: "unchecked"; key: string };
 
+export type SkillLawNotice = {
+  signalId: SafeId<"signal">;
+  provision: string;
+  inForce: string | null;
+  review: {
+    skillId: SafeId<"agentSkill">;
+    proposalId: SafeId<"agentSkillProposal">;
+  } | null;
+};
+
 export type ChatMessageMetadata = {
+  /** Owner-only checkpoint for a desktop run finishing on a different task. */
+  pendingLawSkillIds?: SafeId<"agentSkill">[] | undefined;
+  /** Server-owned. The signal identifies the observation to refresh on reload. */
+  skillLawNotices?: SkillLawNotice[] | undefined;
   /** Server-owned: the answer's quotations as checked once it completed.
    * Absent when the answer quotes nothing or the check could not run.
    * Incoming client metadata deliberately does not accept this field. */

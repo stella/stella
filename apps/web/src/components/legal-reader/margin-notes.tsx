@@ -18,13 +18,11 @@ import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { useObservedPixels } from "@stll/ui/effects-dom";
-import { Form } from "@stll/ui/form";
 import {
   PenIcon,
   SharedWithOrganizationIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
-import { Textarea } from "@stll/ui/textarea";
 import { containedHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
@@ -32,8 +30,11 @@ import { commentWasEdited } from "@/components/legal-reader/annotations/comment-
 import type { CommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { CitedProvisionExpansion } from "@/components/legal-reader/cited-provision-link";
+import {
+  SelectionCommentComposer,
+  SelectionCommentNote,
+} from "@/components/selection-comment";
 import Tooltip from "@/components/tooltip";
-import { UserIdentity } from "@/components/user-avatar";
 import {
   AnnotationVisibilityToggle,
   SHARED_LABEL_KEY,
@@ -546,13 +547,7 @@ const MarginNoteBody = ({
       );
     }
     case "composer": {
-      return (
-        <ComposerNote
-          draft={NEW_COMMENT_DRAFT}
-          item={item}
-          placement={placement}
-        />
-      );
+      return <SelectionCommentComposer item={item} placement={placement} />;
     }
     case "example": {
       return (
@@ -733,124 +728,6 @@ const AnalysisNote = ({
   );
 };
 
-/** What the composer opens with: a blank comment, or one being edited. */
-type ComposerDraft =
-  | { type: "new" }
-  | {
-      type: "edit";
-      body: string;
-      visibility: "private" | "shared";
-      /** Emptied words do not save; the author removes the comment instead. */
-      onDelete: () => void;
-    };
-
-const NEW_COMMENT_DRAFT = { type: "new" } as const satisfies ComposerDraft;
-
-/**
- * The comment being written, in the margin beside its paragraph so the text
- * stays uncovered. Enter (with or without Cmd or Ctrl) sends, Shift+Enter
- * breaks a line, Escape cancels.
- */
-const ComposerNote = ({
-  draft,
-  item,
-  placement,
-}: {
-  draft: ComposerDraft;
-  item: ComposerMarginItem;
-  placement: NotePlacement;
-}) => {
-  const t = useTranslations();
-  const position = notePlacementPresentation(placement);
-  const [body, setBody] = useState(draft.type === "edit" ? draft.body : "");
-  const [visibility, setVisibility] = useState<"private" | "shared">(
-    draft.type === "edit" ? draft.visibility : "private",
-  );
-  const empty = body.trim() === "";
-  const submit = () => {
-    const trimmed = body.trim();
-    if (trimmed !== "") {
-      item.onSubmit(trimmed, visibility);
-    }
-  };
-
-  return (
-    <div className={position.className} style={position.style}>
-      <Form
-        layout="sections"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <div
-          className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
-          style={{ borderInlineStartColor: "var(--option-sky)" }}
-        >
-          <Textarea
-            aria-label={t("folio.comment")}
-            autoFocus
-            className="min-h-14 text-xs"
-            onChange={(event) => setBody(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) {
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                item.onCancel();
-                return;
-              }
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={t("legalReader.annotations.commentPlaceholder")}
-            value={body}
-          />
-          <div className="flex items-center justify-between gap-1">
-            <AnnotationVisibilityToggle
-              targetType={item.targetType}
-              visibility={visibility}
-              onToggle={() =>
-                setVisibility(visibility === "private" ? "shared" : "private")
-              }
-            />
-            <div className="flex items-center gap-1">
-              <Button
-                className="text-2xs h-6 px-2"
-                onClick={item.onCancel}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              {/* An edit emptied of text deletes the comment; otherwise it saves. */}
-              <Button
-                className="text-2xs h-6 px-2"
-                size="sm"
-                {...(draft.type === "edit" && empty
-                  ? ({
-                      onClick: draft.onDelete,
-                      type: "button",
-                      variant: "destructive-ghost",
-                    } as const)
-                  : ({ disabled: empty, type: "submit" } as const))}
-              >
-                {draft.type === "edit" && empty
-                  ? t("common.delete")
-                  : t("common.save")}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </Form>
-    </div>
-  );
-};
-
 /** Says a comment changed after it was written, and when. */
 const EditedMark = ({ updatedAt }: { updatedAt: string }) => {
   const t = useTranslations();
@@ -898,7 +775,7 @@ const CommentNote = ({
       setEditing(false);
     };
     return (
-      <ComposerNote
+      <SelectionCommentComposer
         draft={{
           type: "edit",
           body: item.text,
@@ -923,66 +800,34 @@ const CommentNote = ({
     );
   }
 
-  const stripe =
-    presence === "dimmed"
-      ? "color-mix(in srgb, var(--option-sky) 22%, transparent)"
-      : "var(--option-sky)";
-
   return (
-    <div
-      className={cn(
-        "group/comment border-s-[3px] py-1 ps-2.5",
-        position.className,
-      )}
-      onMouseEnter={() => onHover?.(true)}
-      onMouseLeave={() => onHover?.(false)}
-      style={{
-        ...position.style,
-        borderInlineStartColor: stripe,
-        ...(presence === "highlighted" && {
-          boxShadow: "inset 2px 0 0 var(--option-sky)",
-        }),
-      }}
+    <SelectionCommentNote
+      author={item.author}
+      text={item.text}
+      onJump={onJump}
+      onHover={onHover}
+      presence={presence}
+      {...position}
+      metadata={
+        <>
+          {shared && (
+            <Tooltip
+              content={t(SHARED_LABEL_KEY[item.targetType])}
+              render={
+                <span
+                  aria-label={t(SHARED_LABEL_KEY[item.targetType])}
+                  className="text-muted-foreground"
+                  role="img"
+                />
+              }
+            >
+              <SharedWithOrganizationIcon className="size-3" />
+            </Tooltip>
+          )}
+          {commentWasEdited(item) && <EditedMark updatedAt={item.updatedAt} />}
+        </>
+      }
     >
-      <div className="flex items-center gap-1.5">
-        <UserIdentity
-          avatarClassName="size-4 shrink-0 text-[0.55rem]"
-          className="gap-1.5"
-          image={item.author.image}
-          name={item.author.name}
-          nameClassName="text-foreground-strong-muted text-[calc(0.72rem*var(--reader-text-scale))] font-medium"
-        />
-        {shared && (
-          <Tooltip
-            content={t(SHARED_LABEL_KEY[item.targetType])}
-            render={
-              <span
-                aria-label={t(SHARED_LABEL_KEY[item.targetType])}
-                className="text-muted-foreground"
-                role="img"
-              />
-            }
-          >
-            <SharedWithOrganizationIcon className="size-3" />
-          </Tooltip>
-        )}
-        {commentWasEdited(item) && <EditedMark updatedAt={item.updatedAt} />}
-      </div>
-      {onJump === undefined ? (
-        <p className="text-foreground-muted mt-0.5 text-start text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-          {item.text}
-        </p>
-      ) : (
-        <Button
-          className="mt-0.5 block w-full"
-          onClick={onJump}
-          variant="plain"
-        >
-          <span className="text-foreground-muted hover:text-foreground-strong-muted block text-[calc(0.75rem*var(--reader-text-scale))] leading-snug">
-            {item.text}
-          </span>
-        </Button>
-      )}
       {controllable && (
         <div
           className={cn(
@@ -1028,6 +873,6 @@ const CommentNote = ({
           </Button>
         </div>
       )}
-    </div>
+    </SelectionCommentNote>
   );
 };

@@ -103,6 +103,8 @@ export const COMBINED_TOOLS_AND_SCHEMA = {
     "anthropic/claude-sonnet-4.6": true,
     "openai/gpt-5.5": true,
     "openai/gpt-5.4-mini": true,
+    "mistralai/mistral-5-flash": true,
+    "mistralai/mistral-5-nano": true,
   },
 } as const satisfies {
   [TProvider in CombinedToolsAndSchemaProvider]: Record<
@@ -143,6 +145,8 @@ export const OPENROUTER_JSON_OBJECT_ONLY = {
   "anthropic/claude-sonnet-4.6": false,
   "openai/gpt-5.5": false,
   "openai/gpt-5.4-mini": false,
+  "mistralai/mistral-5-flash": false,
+  "mistralai/mistral-5-nano": false,
 } as const satisfies Record<BYOKModelIdByProvider["openrouter"], boolean>;
 
 const OPENAI_MID_CONVERSATION_CHANNELS_BY_ID: Readonly<

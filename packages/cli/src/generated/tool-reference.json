@@ -23,7 +23,7 @@
   {
     "access": "read",
     "command": ["matter", "lookup-court-proceeding"],
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "name": "lookup_court_proceeding",
     "title": "Look up a Czech court proceeding"
   },
@@ -58,7 +58,7 @@
   {
     "access": "read",
     "command": ["case-law", "search"],
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token; \"partial\" is never the full answer. Reader: `url`; publisher: `source_url`.",
+    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`.",
     "name": "search_case_law",
     "title": "Search case law"
   },
@@ -100,7 +100,7 @@
   {
     "access": "read",
     "command": ["case-law", "resolve"],
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "name": "resolve_case_law_decision",
     "title": "Resolve a decision by docket or ECLI"
   },
@@ -254,7 +254,7 @@
   {
     "access": "read",
     "command": ["legislation", "search"],
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "name": "search_legislation",
     "title": "Search legislation"
   },
@@ -1105,7 +1105,7 @@
   {
     "access": "read",
     "command": ["capability", "data-exports", "get"],
-    "description": "Read one data export: status (queued, running, ready, failed or expired), progress in matters and bytes, the finished parts with size and SHA-256, how many files could not be included, and when the files expire. Organization owners and admins only, and only while they can see every matter in the export.",
+    "description": "Read one data export: status (queued, running, ready, failed or expired), progress in matters and bytes, the finished parts with size, SHA-256 and the SHA-256 of each part's SHA256SUMS file (also in the audit log), how many files could not be included, and when the files expire. Organization owners and admins only, and only while they can see every matter in the export.",
     "name": "capability:data-exports.get",
     "title": "data-exports.get"
   },
@@ -2889,6 +2889,48 @@
   },
   {
     "access": "write",
+    "command": ["capability", "organization-settings", "groups-create"],
+    "description": "Create an empty knowhow group in the active organization. Group names are unique regardless of case.",
+    "name": "capability:organization-settings.groups.create",
+    "title": "organization-settings.groups.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "organization-settings", "groups-delete"],
+    "description": "Delete a knowhow group and its roster. Everyone stays in the organization.",
+    "name": "capability:organization-settings.groups.delete",
+    "title": "organization-settings.groups.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "organization-settings", "groups-list"],
+    "description": "List the active organization's knowhow groups by name, a page at a time, including each group ID and its members' user IDs.",
+    "name": "capability:organization-settings.groups.list",
+    "title": "organization-settings.groups.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "organization-settings", "groups-members-add"],
+    "description": "Add an organization member to a knowhow group by user ID. Repeating the request leaves the membership unchanged.",
+    "name": "capability:organization-settings.groups.members.add",
+    "title": "organization-settings.groups.members.add"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "organization-settings", "groups-members-remove"],
+    "description": "Remove a user from one knowhow group. Their organization membership and other groups stay unchanged.",
+    "name": "capability:organization-settings.groups.members.remove",
+    "title": "organization-settings.groups.members.remove"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "organization-settings", "groups-update"],
+    "description": "Rename a knowhow group. Omit description to keep it or pass null to clear it.",
+    "name": "capability:organization-settings.groups.update",
+    "title": "organization-settings.groups.update"
+  },
+  {
+    "access": "write",
     "command": [
       "capability",
       "organization-settings",
@@ -3455,7 +3497,7 @@
   {
     "access": "read",
     "command": ["capability", "sharepoint", "links-get"],
-    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode).",
+    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode). Returns link: null for a document without a link.",
     "name": "capability:sharepoint.links.get",
     "title": "sharepoint.links.get"
   },
@@ -3657,6 +3699,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "proposals-base-update"],
+    "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move an open change proposal for an agent skill onto the skill's newest revision. Law change proposals stay on their original revision. The proposed body is untouched; its diff is then taken against the current skill, so an edit made to the skill after the proposal was written that the proposal would undo shows as a deletion. A proposal branched from an older revision cannot be accepted until this is done. Only the author or someone who may edit the skill can, and only until the proposal is decided. Already current is a no-op.",
+    "name": "capability:skills.proposals.base.update",
+    "title": "skills.proposals.base.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "proposals-create"],
     "description": "Create a proposal against the newest skill revision. For a draft, supply body or omit it to copy that revision. To send a rule for review immediately, supply submitRule and a nonempty summary without body. The rule is appended to the revision in the proposal only. Bundled skills are read-only.",
     "name": "capability:skills.proposals.create",
@@ -3693,7 +3742,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-review"],
-    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself.",
+    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself. Authors cannot approve their own proposals. For an outdated ordinary proposal, call skills.proposals.base.update and review the new diff before accepting.",
     "name": "capability:skills.proposals.review",
     "title": "skills.proposals.review"
   },
@@ -3714,6 +3763,13 @@
     "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Edit a change proposal for an agent skill: its proposed body, its summary, or whether it is still a draft or now up for review. Only the author or someone who may edit the skill can, and only until the proposal is decided.",
     "name": "capability:skills.proposals.update",
     "title": "skills.proposals.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "skills", "resources-changes-create"],
+    "description": "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
+    "name": "capability:skills.resources.changes.create",
+    "title": "skills.resources.changes.create"
   },
   {
     "access": "write",
@@ -3739,7 +3795,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rewrite"],
-    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. Consumes AI usage.",
+    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. For a file change set including moves and splits, pass preview.expectedUpdatedAt from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
     "name": "capability:skills.resources.rewrite",
     "title": "skills.resources.rewrite"
   },

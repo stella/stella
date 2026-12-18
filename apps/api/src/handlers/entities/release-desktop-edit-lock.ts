@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -9,6 +9,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockDesktopEditSession } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
@@ -34,25 +35,21 @@ export default createSafeHandler(
     // Find the session ID before closing (for SSE notification)
     const releasedSessionId = yield* Result.await(
       safeDb(async (tx) => {
-        const sessions = await tx
-          .select({ id: desktopEditSessions.id })
-          .from(desktopEditSessions)
-          .where(
-            and(
-              ...liveOwnDesktopEditSessionTargetPredicates({
-                entityId: body.entityId,
-                now: new Date(),
-                propertyId: body.propertyId,
-                userId: user.id,
-                workspaceId,
-              }),
-            ),
-          )
-          .orderBy(desktopEditSessions.createdAt)
-          .limit(1)
-          .for("update");
-
-        const session = sessions.at(0);
+        const session = await lockDesktopEditSession(
+          tx,
+          and(
+            // A browser has no local copy. Its holder must finish through
+            // the editor, or let the server recover its last checkpoint.
+            eq(desktopEditSessions.onExpiry, "expire"),
+            ...liveOwnDesktopEditSessionTargetPredicates({
+              entityId: body.entityId,
+              now: new Date(),
+              propertyId: body.propertyId,
+              userId: user.id,
+              workspaceId,
+            }),
+          ),
+        );
         if (session) {
           const closed = await transition({
             tx,

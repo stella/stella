@@ -13,6 +13,7 @@
     "heldAsOtherKind": "Kohtupraktika andmebaasis on {citation} ainult järgmisena:",
     "noPassage": "Ükski lahendi üksik lõik seda järeldust ei kanna.",
     "notFound": "Kohtupraktika andmebaasis ei ole lahendit {citation}",
+    "notFullyChecked": "Viidet {citation} ei ole kohtupraktika andmebaasis täielikult kontrollitud.",
     "probability": "{probability, number, percent} tõenäosus",
     "showPassage": "Näita lõiku",
     "supports": "Toetab",

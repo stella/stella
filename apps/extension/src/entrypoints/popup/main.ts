@@ -9,14 +9,13 @@ import {
 import { readBrowserController } from "../../lib/controller";
 import { readDesktopLinkState } from "../../lib/desktop-link";
 import { downloadNoticeMessage } from "../../lib/download-guard";
-import { parseControllableUrl } from "../../lib/origin-policy";
 import { type PopupTab, runPopupAction } from "../../lib/popup-actions";
 import { type PopupResponse, sendPopupRequest } from "../../lib/popup-request";
 import {
+  activeTabKind,
   containedTabRows,
   desktopLineStatus,
   type PopupAction,
-  type PopupActiveTab,
   type PopupLineStatus,
   type PopupMessageKey,
   type PopupView,
@@ -25,7 +24,6 @@ import {
 } from "../../lib/popup-view";
 import { BROWSER_DESKTOP_LINK_STORAGE_KEY } from "../../lib/storage-keys";
 import { containedTabIds, readContainedTabs } from "../../lib/tab-containment";
-import { trustedStellaOriginFromUrl } from "../../lib/trusted-origin";
 
 const element = <T extends Element>(selector: string, type: new () => T): T => {
   const found = document.querySelector(selector);
@@ -72,20 +70,6 @@ containedTabsLabel.textContent = message("usingTabs");
 const readActiveTab = async (): Promise<PopupTab | null> =>
   (await chrome.tabs.query({ active: true, currentWindow: true })).at(0) ??
   null;
-
-const activeTabKind = (tab: PopupTab | null): PopupActiveTab => {
-  const url = tab?.url ?? "";
-  const stellaOrigin = trustedStellaOriginFromUrl(url);
-  if (stellaOrigin !== null) {
-    return tab?.id !== undefined
-      ? { kind: "stella", origin: stellaOrigin, tabId: tab.id }
-      : { kind: "unsupported" };
-  }
-  if (parseControllableUrl(url) !== null) {
-    return { kind: "controllable" };
-  }
-  return { kind: "unsupported" };
-};
 
 /** The tabs stella keeps contained: the controlled one first. */
 const readContainedTabsList = async (): Promise<chrome.tabs.Tab[]> => {

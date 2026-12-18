@@ -11,6 +11,7 @@ import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
+  docxReviewScopeError,
 } from "@stll/api-contract/chat-docx-suggestions";
 /**
  * Template Studio chat — the general document chat engine (same
@@ -133,11 +134,14 @@ import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-
 import {
   buildOperationSpecs,
   buildReplacementSuggestions,
-  extractCompletedStreamingOperations,
   extractFieldMarkerPath,
   filledByForFieldMeta,
+  isReviewableStudioSuggestion,
   operationFingerprint,
   resolveStudioSuggestions,
+  reviewableStudioSuggestions,
+  settleStudioPreviews,
+  streamedStudioOperations,
   toTemplateEditOperation,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 import type {
@@ -392,10 +396,14 @@ const TemplateStudioChatInner = ({
 
   // ---- in-document suggestions ----------------------------------------------
 
-  const [suggestions, setSuggestions] = useState<StudioSuggestion[]>([]);
+  const [decorations, setDecorations] = useState<StudioSuggestion[]>([]);
+  const suggestions = useMemo(
+    () => reviewableStudioSuggestions(decorations),
+    [decorations],
+  );
   useMountEffect(() => {
     documentChangeRef.current = (doc) => {
-      setSuggestions((previous) => {
+      setDecorations((previous) => {
         if (!previous.some((item) => item.status === "pending")) {
           return previous;
         }
@@ -462,7 +470,7 @@ const TemplateStudioChatInner = ({
       specs,
     );
     if (created.length > 0) {
-      setSuggestions((prev) => [...prev, ...created]);
+      setDecorations((prev) => [...prev, ...created]);
     }
     clearMirrorRequests();
   });
@@ -508,12 +516,17 @@ const TemplateStudioChatInner = ({
       return;
     }
     const meta = setAISuggestionsMeta(
-      suggestions.map(
-        ({ sourceText: _text, offset: _offset, ...item }) => item,
+      decorations.map(
+        ({
+          sourceText: _text,
+          offset: _offset,
+          previewCallId: _preview,
+          ...item
+        }) => item,
       ),
     );
     editorView.dispatch(editorView.state.tr.setMeta(meta.key, meta.payload));
-  }, [editorView, suggestions]);
+  }, [editorView, decorations]);
 
   useExternalSyncEffect(() => {
     if (!editorView) {
@@ -572,7 +585,7 @@ const TemplateStudioChatInner = ({
     if (result.edits.length > 0 && !write({ edits: result.edits })) {
       return;
     }
-    setSuggestions((prev) =>
+    setDecorations((prev) =>
       prev.map((s) => {
         if (result.applied.includes(s.id)) {
           return { ...s, status: "accepted" };
@@ -599,9 +612,11 @@ const TemplateStudioChatInner = ({
   };
 
   const rejectOne = (suggestionId: string) => {
-    setSuggestions((prev) =>
+    setDecorations((prev) =>
       prev.map((s) =>
-        s.id === suggestionId && s.status === "pending"
+        s.id === suggestionId &&
+        s.status === "pending" &&
+        isReviewableStudioSuggestion(s)
           ? { ...s, status: "rejected" }
           : s,
       ),
@@ -613,9 +628,11 @@ const TemplateStudioChatInner = ({
   };
 
   const rejectAllPending = () => {
-    setSuggestions((prev) =>
+    setDecorations((prev) =>
       prev.map((s) =>
-        s.status === "pending" ? { ...s, status: "rejected" } : s,
+        s.status === "pending" && isReviewableStudioSuggestion(s)
+          ? { ...s, status: "rejected" }
+          : s,
       ),
     );
   };
@@ -906,6 +923,7 @@ const TemplateStudioChatInner = ({
    * one pass stays overlap-free.
    */
   const placeOperation = ({
+    toolCallId,
     operation,
     index,
     view,
@@ -958,22 +976,21 @@ const TemplateStudioChatInner = ({
     for (const suggestion of created) {
       occupiedRanges.push(suggestion.range);
     }
-    setSuggestions((prev) => [...prev, ...created]);
+    setDecorations((prev) => [
+      ...prev,
+      ...created.map((item) => ({ ...item, previewCallId: toolCallId })),
+    ]);
     return { fingerprint, suggestionIds, result: { queued: true } };
   };
 
-  /** Remove suggestions that are still pending (accepted/rejected ones
-   *  represent user decisions and stay). */
+  /** Drop drifted previews, including ones marked stale by an editor change. */
   const removePendingSuggestions = (ids: readonly string[]) => {
     if (ids.length === 0) {
       return;
     }
     const idSet = new Set(ids);
-    setSuggestions((prev) =>
-      prev.filter(
-        (suggestion) =>
-          !(idSet.has(suggestion.id) && suggestion.status === "pending"),
-      ),
+    setDecorations((prev) =>
+      prev.filter((suggestion) => !idSet.has(suggestion.id)),
     );
     for (const id of ids) {
       fieldMetaMap.delete(id);
@@ -1019,7 +1036,7 @@ const TemplateStudioChatInner = ({
       const blockTextById = collectOperationBlockTexts();
       const fieldMetaByPath = collectSuggestedFieldMeta(currentMessages);
       const occupiedRanges: (typeof suggestions)[number]["range"][] = [];
-      for (const suggestion of suggestions) {
+      for (const suggestion of decorations) {
         if (suggestion.status === "pending") {
           occupiedRanges.push(suggestion.range);
         }
@@ -1036,6 +1053,7 @@ const TemplateStudioChatInner = ({
         record.outcomes.set(
           index,
           placeOperation({
+            toolCallId,
             operation,
             index,
             view,
@@ -1051,43 +1069,64 @@ const TemplateStudioChatInner = ({
   /** Drop a tool call's provisional suggestions (denied call). */
   const discardStreamedPlacements = useLatestCallback((toolCallId: string) => {
     const record = streamingPlacements.get(toolCallId);
-    if (!record) {
-      return;
+    if (record) {
+      streamingPlacements.delete(toolCallId);
+      for (const outcome of record.outcomes.values()) {
+        for (const id of outcome.suggestionIds) {
+          fieldMetaMap.delete(id);
+        }
+      }
     }
-    streamingPlacements.delete(toolCallId);
-    const ids: string[] = [];
-    for (const outcome of record.outcomes.values()) {
-      ids.push(...outcome.suggestionIds);
-    }
-    removePendingSuggestions(ids);
+    setDecorations((prev) =>
+      settleStudioPreviews(prev, { id: toolCallId, outcome: "discarded" }),
+    );
   });
+
+  // Unlike the executed-id set, this owns only calls currently awaiting a
+  // view. Removing an id cancels placement if that view resolves after Stop.
+  const [waitingForView] = useState(() => new Set<string>());
 
   // Watch the latest assistant message for streaming apply-tool input
   // and surface completed ops immediately; placements for calls that
   // end denied are discarded. The runtime calls back with each change it
   // publishes, so the placements go out with the messages that carry them.
   const placeFromLatestMessage = useLatestCallback(() => {
-    const current = chat.getSnapshot().messages;
+    const snapshot = chat.getSnapshot();
+    const current = snapshot.messages;
     const [message] = projectCanonicalChatUIMessages(current.slice(-1));
-    if (!message || message.role !== "assistant") {
-      return;
-    }
-    for (const part of message.parts) {
+    const active = new Set<string>();
+    for (const part of message?.role === "assistant" ? message.parts : []) {
       if (
         part.type !== "tool-call" ||
         part.name !== SUGGEST_CHANGES_TOOL_NAME
       ) {
         continue;
       }
-      if (part.state === "input-streaming") {
-        const operations = extractCompletedStreamingOperations(part.input);
-        if (operations.length > 0) {
-          placeStreamedOperations(part.id, operations, current);
-        }
+      if (isDeclinedChatToolCall(part)) {
         continue;
       }
-      if (isDeclinedChatToolCall(part)) {
-        discardStreamedPlacements(part.id);
+      const operations = streamedStudioOperations(
+        snapshot,
+        part,
+        waitingForView.has(part.id),
+      );
+      if (operations === null) {
+        continue;
+      }
+      active.add(part.id);
+      if (operations.length > 0) {
+        placeStreamedOperations(part.id, operations, current);
+      }
+    }
+    // A turn can stop or be replaced without a final tool input.
+    for (const id of waitingForView) {
+      if (!active.has(id)) {
+        waitingForView.delete(id);
+      }
+    }
+    for (const id of streamingPlacements.keys()) {
+      if (!active.has(id)) {
+        discardStreamedPlacements(id);
       }
     }
   });
@@ -1114,18 +1153,9 @@ const TemplateStudioChatInner = ({
     view: EditorView | null;
   }): FolioDocumentOperationResult => {
     const record = streamingPlacements.get(toolCallId);
-    streamingPlacements.delete(toolCallId);
 
     if (!view) {
-      // Provisional placements were made against a view that has
-      // since gone away; drop them so nothing dangles unreported.
-      const provisionalIds: string[] = [];
-      if (record) {
-        for (const outcome of record.outcomes.values()) {
-          provisionalIds.push(...outcome.suggestionIds);
-        }
-      }
-      removePendingSuggestions(provisionalIds);
+      discardStreamedPlacements(toolCallId);
       const skipped = batch.operations.map(({ id }) => ({
         id,
         reason: "documentNotEditable" as const,
@@ -1171,7 +1201,7 @@ const TemplateStudioChatInner = ({
     const blockTextById = collectOperationBlockTexts();
     const fieldMetaByPath = collectSuggestedFieldMeta(messages);
     const occupiedRanges: (typeof suggestions)[number]["range"][] = [];
-    for (const suggestion of suggestions) {
+    for (const suggestion of decorations) {
       if (suggestion.status === "pending" && !driftedIds.has(suggestion.id)) {
         occupiedRanges.push(suggestion.range);
       }
@@ -1188,6 +1218,7 @@ const TemplateStudioChatInner = ({
       const outcome =
         reusable.get(index) ??
         placeOperation({
+          toolCallId,
           operation,
           index,
           view,
@@ -1271,6 +1302,45 @@ const TemplateStudioChatInner = ({
     FolioToolCallResultFor<typeof SUGGEST_CHANGES_TOOL_NAME>
   > | null>(null);
   suggestChangesOutputCacheRef.current ??= new Map();
+  const resolveStudioToolOutput = useLatestCallback(
+    async (
+      part: Extract<
+        UnresolvedFolioAgentDocToolCallPart,
+        { name: typeof SUGGEST_CHANGES_TOOL_NAME }
+      >,
+    ) => {
+      const outputCache = suggestChangesOutputCacheRef.current;
+      const cached = outputCache?.get(part.id);
+      if (cached !== undefined) {
+        return cached;
+      }
+      // awaitView also resolves an existing view. Recheck ownership after
+      // it resolves, since Stop or a replacement turn can retire this call.
+      waitingForView.add(part.id);
+      const view = await awaitView();
+      if (!waitingForView.delete(part.id)) {
+        return undefined;
+      }
+      const output =
+        docxReviewScopeError(part.input) ??
+        executeFolioToolCall(
+          SUGGEST_CHANGES_TOOL_NAME,
+          part.input,
+          createStudioBridge({ toolCallId: part.id, view }),
+          STUDIO_TOOL_OPTIONS,
+        );
+      if (output.ok) {
+        streamingPlacements.delete(part.id);
+        setDecorations((prev) =>
+          settleStudioPreviews(prev, { id: part.id, outcome: "validated" }),
+        );
+      } else {
+        discardStreamedPlacements(part.id);
+      }
+      outputCache?.set(part.id, output);
+      return output;
+    },
+  );
   const runActiveDocxEditToolCall = useLatestCallback(
     async (part: UnresolvedFolioAgentDocToolCallPart) => {
       const latestUserMessageId = getLatestUserMessageId(messages);
@@ -1295,25 +1365,17 @@ const TemplateStudioChatInner = ({
         return;
       }
       try {
-        const outputCache = suggestChangesOutputCacheRef.current;
-        let output = outputCache?.get(part.id);
+        const output = await resolveStudioToolOutput(part);
         if (output === undefined) {
-          // Folio creates the editing view lazily; wait for it rather than
-          // failing a doc the user never clicked into.
-          const view = getView() ?? (await awaitView());
-          output = executeFolioToolCall(
-            SUGGEST_CHANGES_TOOL_NAME,
-            part.input,
-            createStudioBridge({ toolCallId: part.id, view }),
-            STUDIO_TOOL_OPTIONS,
-          );
-          outputCache?.set(part.id, output);
+          return;
         }
         await addToolResult(
           { output, tool: SUGGEST_CHANGES_TOOL_NAME, toolCallId: part.id },
           scopedContinuationOptions,
         );
       } catch (toolCallError) {
+        waitingForView.delete(part.id);
+        discardStreamedPlacements(part.id);
         // Allow a retry on a later render of the same unresolved part.
         executedActiveDocxEditToolCallIdsRef.current?.delete(part.id);
         getAnalytics().captureError(toolCallError, {
@@ -1352,7 +1414,11 @@ const TemplateStudioChatInner = ({
   );
   useExternalSyncEffect(() => {
     const message = messages.at(-1);
-    if (!message || message.role !== "assistant") {
+    if (
+      chat.getSnapshot().turnAbandoned ||
+      !message ||
+      message.role !== "assistant"
+    ) {
       return;
     }
 
@@ -1372,7 +1438,7 @@ const TemplateStudioChatInner = ({
         "template-studio-chat.run-suggest-changes-tool-call",
       );
     }
-  }, [messages, runActiveDocxEditToolCall]);
+  }, [chat, messages, runActiveDocxEditToolCall]);
 
   const canSubmitWithCurrentSnapshot = useLatestCallback(() => {
     const snapshot = editorRef.current?.createAIEditSnapshot() ?? null;
@@ -1748,6 +1814,7 @@ type StreamingPlacementRecord = {
 };
 
 type PlaceOperationOptions = {
+  toolCallId: string;
   operation: DocxEditOperation;
   /** Index within the full tool input (drives the reported op id). */
   index: number;

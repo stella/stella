@@ -1,11 +1,11 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 
+import type { MarkPageText } from "@stll/api-contract/pdf-mark-placement";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import type { NumberedPageSearchText } from "@/lib/pdf/pdf-search";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -81,7 +81,7 @@ export type DocumentAnnotation = Awaited<
 >[number];
 
 /** A page's text as the server reads it, and the digest a mark keeps of it. */
-export type DocumentMarkPage = NumberedPageSearchText & { sha256: string };
+export type DocumentMarkPage = MarkPageText & { pageNumber: number };
 
 type MarkedFile = { buffer: ArrayBuffer; fileId: string };
 
@@ -113,9 +113,13 @@ const readMarkPages = async ({
     signal,
   });
   const withDigests = await Promise.all(
-    pages.map(async (page): Promise<DocumentMarkPage> => ({
+    pages.map(async ({ lineOrder, ...page }): Promise<DocumentMarkPage> => ({
       ...page,
       sha256: await sha256Hex(page.text),
+      lineOrder:
+        lineOrder === null
+          ? null
+          : { ...lineOrder, sha256: await sha256Hex(lineOrder.text) },
     })),
   );
   return new Map(withDigests.map((page) => [page.pageNumber, page] as const));

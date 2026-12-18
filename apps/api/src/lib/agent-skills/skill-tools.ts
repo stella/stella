@@ -90,6 +90,8 @@ type CreateSkillToolsProps = {
    * the library item: validation sets and one-shot field generators.
    */
   skillUseOperationKey?: LibraryUseOperationKey | undefined;
+  /** Only a successful load of installed instructions counts as a use. */
+  onSkillLoaded?: ((skillId: SafeId<"agentSkill">) => void) | undefined;
   userId: SafeId<"user">;
 };
 
@@ -104,6 +106,7 @@ export const createSkillTools = ({
   safeDb,
   skills,
   skillUseOperationKey,
+  onSkillLoaded,
   userId,
 }: CreateSkillToolsProps) => {
   const auditRead = async (read: {
@@ -193,10 +196,14 @@ export const createSkillTools = ({
         skill,
         slug: skill.name,
       });
+      const skillId = chatSkillId(skill);
+      if (skillId !== null) {
+        onSkillLoaded?.(skillId);
+      }
       return {
         contentHash: skill.contentHash,
         name: skill.name,
-        skillId: chatSkillId(skill),
+        skillId,
         version: skill.version,
         description: skill.description,
         instructions: skill.body,

@@ -4,11 +4,9 @@ import {
   MICROSOFT365_CAPABILITIES,
   type Microsoft365Capability,
 } from "@stll/api-contract/microsoft365";
+import { GRAPH_USER_READ } from "@stll/api-contract/sso";
 
-const BASE_SCOPES = [
-  "offline_access",
-  "https://graph.microsoft.com/User.Read",
-] as const;
+const BASE_SCOPES = ["offline_access", GRAPH_USER_READ] as const;
 
 // Microsoft lists these delegated scopes as not needing administrator
 // consent, but a tenant that restricts user consent needs an administrator
@@ -116,6 +114,11 @@ export const scopeSet = (scope: string | null) =>
   [
     ...new Set((scope ?? "").split(/\s+/u).filter(Boolean).map(normalizeScope)),
   ].toSorted();
+
+export const grantsProfileRead = (scope: string) =>
+  scopeSet(scope.replaceAll(",", " ")).includes(
+    normalizeScope(GRAPH_USER_READ),
+  );
 
 export const grantedCapabilities = (scope: string | null) => {
   const granted = new Set(scopeSet(scope));

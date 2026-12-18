@@ -610,6 +610,11 @@ export const desktopEditSessions = p.pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
     closedAt: timestamptz("closed_at"),
+    // A browser has no local file to recover after a crash.
+    onExpiry: p
+      .text("on_expiry", { enum: ["expire", "finalize"] })
+      .notNull()
+      .default("expire"),
     expiryNotificationPublishedAt: timestamptz(
       "expiry_notification_published_at",
     ),

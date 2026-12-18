@@ -747,6 +747,7 @@
     "fillForm": "Compila modello",
     "generate": "Genera documento",
     "generating": "Generazione in corso…",
+    "importFromDocument": "Importa da un documento",
     "inputTypes": {
       "boolean": "Sì / No",
       "company": "Codice azienda",

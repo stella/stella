@@ -112,6 +112,7 @@ const prefill = (issueBlockers: InvoiceIssueBlocker[]) =>
 
 /** What the issue request answers; the draft save always succeeds. */
 let transitionAnswer: Response = Response.json({ id: INVOICE_ID });
+let holdDraft: Promise<void> | undefined;
 const requests: string[] = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
@@ -123,6 +124,7 @@ globalThis.fetch = Object.assign(
       request.method === "PUT" &&
       path.endsWith(`/invoices/${WORKSPACE_ID}`)
     ) {
+      await holdDraft;
       return Response.json({ id: INVOICE_ID, totalAmount: 20_000 });
     }
     if (
@@ -151,6 +153,7 @@ afterEach(async () => {
     client.clear();
   }
   clients.length = 0;
+  holdDraft = undefined;
   requests.length = 0;
   resetUserErrorReportDedupeForTests();
 });
@@ -349,4 +352,34 @@ test("a refusal without a code keeps the generic message", async () => {
     ]),
   );
   expect(toastText("description")).toEqual([]);
+});
+
+test("saving the draft locks every route back to editable invoice steps", async () => {
+  await mountAtIssueStep([]);
+  const gate = Promise.withResolvers<undefined>();
+  holdDraft = gate.promise;
+  try {
+    await click(messages.billing.invoiceComposer.saveDraft);
+    await waitFor(() =>
+      expect(button(messages.common.back).getAttribute("aria-disabled")).toBe(
+        "true",
+      ),
+    );
+    for (const name of [
+      messages.billing.invoiceComposer.steps.items,
+      messages.common.details,
+    ]) {
+      const step = button(name);
+      fireEvent.click(step);
+      expect(
+        screen.queryByRole("button", {
+          name: messages.billing.invoiceComposer.saveDraft,
+        }),
+      ).not.toBeNull();
+      expect(step.getAttribute("aria-disabled")).toBe("true");
+    }
+  } finally {
+    gate.resolve(undefined);
+    await waitFor(() => expect(clients.at(0)?.isMutating()).toBe(0));
+  }
 });

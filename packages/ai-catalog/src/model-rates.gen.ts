@@ -483,6 +483,20 @@ export const MODEL_RATES = {
     inputPerMTok: 7000,
     outputPerMTok: 30_000,
   },
+  // models.dev: mistral:mistral-5-flash
+  "mistral-5-flash": {
+    kind: "flat",
+    inputPerMTok: 21_000,
+    outputPerMTok: 60_000,
+    cachedInputPerMTok: 2500,
+  },
+  // models.dev: mistral:mistral-5-nano
+  "mistral-5-nano": {
+    kind: "flat",
+    inputPerMTok: 10_500,
+    outputPerMTok: 30_000,
+    cachedInputPerMTok: 1250,
+  },
   // models.dev: mistral:mistral-large-4
   "mistral-large-4": {
     kind: "flat",

@@ -16,7 +16,6 @@ import {
   resetFailureObservationsForTesting,
 } from "@/api/lib/observability/failure-shadow";
 import { isRecord } from "@/api/lib/type-guards";
-import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import {
   caseLawSearchTimeoutResult,
   searchRefusalResult,
@@ -24,7 +23,6 @@ import {
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { answeredCaseLawSearchPage } from "@/api/tests/helpers/case-law-search-page";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -35,7 +33,7 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 const state = createTestState({ file: import.meta.path, config: env });
 
 for (const failure of ["thrown", "returned", "provision lookup"] as const) {
-  test(`search_case_law answers a typed timeout, not "running", on ${failure} statement timeouts`, async () => {
+  test(`search_case_law answers the narrowing timeout on ${failure} statement timeouts`, async () => {
     state.setConfig("FEATURE_PUBLIC_LAW", true);
     const { safeDb, scopedDb } = createScopedDbMock({
       query: {
@@ -59,9 +57,6 @@ for (const failure of ["thrown", "returned", "provision lookup"] as const) {
       scopedDb,
       thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
       testDependencies: {
-        caseLawSearchContinuation: createCaseLawContinuation({
-          store: createFakeContinuationStore().store,
-        }),
         readCaseLawCourtNames: async () => [],
         readProvisionWorkLinked: async () => {
           provisionLookupReached = true;
@@ -110,7 +105,7 @@ for (const failure of ["thrown", "returned", "provision lookup"] as const) {
       throw new Error("Expected a text MCP result");
     }
     expect(JSON.parse(content.text)).toMatchObject({
-      error: { code: "public_read_timeout", retryable: true },
+      error: { code: "public_read_timeout", retryable: false },
     });
     expect(JSON.stringify(result)).not.toContain("SQL diagnostics");
   });
@@ -159,20 +154,39 @@ test.each([
   }
 });
 
-test.each([
-  { path: "the case-law time budget", read: caseLawSearchTimeoutResult },
-  { path: "a public read", read: searchRefusalResult },
-])("$path advises one identical repeat before narrowing", ({ read }) => {
+const timeoutBody = () =>
+  new HttpStatusResponse(503, {
+    code: PUBLIC_READ_TIMEOUT_CODE,
+    message: "Public read timed out. Please try again.",
+  });
+
+test("a case-law search that ran out of time is narrowed, never repeated unchanged", () => {
   const analytics = installRecordingAnalytics();
   const logs = installRecordingLogger();
   resetFailureObservationsForTesting();
   try {
-    const result = read(
-      new HttpStatusResponse(503, {
-        code: PUBLIC_READ_TIMEOUT_CODE,
-        message: "Public read timed out. Please try again.",
-      }),
-    );
+    const result = caseLawSearchTimeoutResult(timeoutBody());
+    if (result?.error.type !== "structured") {
+      throw new Error("Expected a structured error");
+    }
+    expect(result.error.retryable).toBe(false);
+    const hint = result.error.hint ?? "";
+    expect(hint.indexOf("Do not repeat it unchanged")).toBe(0);
+    expect(hint).toMatch(/fewer queries|narrower/u);
+    expect(hint).not.toMatch(/succeed|will work/iu);
+  } finally {
+    resetFailureObservationsForTesting();
+    logs.restore();
+    analytics.restore();
+  }
+});
+
+test("another public read advises one identical repeat before narrowing", () => {
+  const analytics = installRecordingAnalytics();
+  const logs = installRecordingLogger();
+  resetFailureObservationsForTesting();
+  try {
+    const result = searchRefusalResult(timeoutBody());
     if (result?.error.type !== "structured") {
       throw new Error("Expected a structured error");
     }
@@ -207,157 +221,94 @@ const cancelledStatement = () =>
     severity: "ERROR",
   });
 
-test("any mix of finished and timed-out phrasings answers one documented shape, and polling repeats a timeout at most once", async () => {
+test("any mix of finished and timed-out phrasings answers one documented shape inside the call", async () => {
   state.setConfig("FEATURE_PUBLIC_LAW", true);
   const { safeDb, scopedDb } = createScopedDbMock({
     query: { organizationSettings: { findFirst: async () => undefined } },
   });
-  const scenario = fc.record({
-    outcomes: fc.array(fc.constantFrom(...PHRASING_OUTCOMES), {
-      minLength: 1,
-      maxLength: 3,
-    }),
-    // A token is issued only when the first call answers "running".
-    issueToken: fc.boolean(),
-    storeUpAtCall: fc.boolean(),
-    storeUpAtPoll: fc.boolean(),
+  const scenario = fc.array(fc.constantFrom(...PHRASING_OUTCOMES), {
+    minLength: 1,
+    maxLength: 3,
   });
   await assertProperty(
-    "any mix of finished and timed-out phrasings answers one documented shape, and polling repeats a timeout at most once",
-    fc.asyncProperty(
-      scenario,
-      async ({ outcomes, issueToken, storeUpAtCall, storeUpAtPoll }) => {
-        const queries = outcomes.map((_, index) => `smlouva ${String(index)}`);
-        const outcomeOf = new Map<string, PhrasingOutcome>(
-          queries.map((query, index) => [query, outcomes[index] ?? "complete"]),
-        );
-        const fake = createFakeContinuationStore();
-        const continuation = createCaseLawContinuation({ store: fake.store });
-        let searches = 0;
-        const call = async (
-          responseDeadlineMs: number | undefined,
-          continuationToken?: string,
-        ) =>
-          await handleMcpToolCall({
-            args: {
-              country: "CZE",
-              queries,
-              ...(continuationToken === undefined
-                ? {}
-                : { continuation_token: continuationToken }),
-            },
-            context: authorizedMcpContextForTest({
-              accessibleWorkspaceIds: [],
-              accessibleWorkspaceIdSet: new Set(),
-              accessibleWorkspaceStatusById: new Map(),
-              accessibleWorkspaces: [],
-              grantedScopes: [],
-              memberRole: "owner",
-              organizationId: toSafeId<"organization">("org_1"),
-              recordAuditEvent: asTestRaw(async () => undefined),
-              safeDb,
-              scopedDb,
-              thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
-              testDependencies: {
-                caseLawSearchContinuation: continuation,
-                readCaseLawCourtNames: async () => [],
-                ...(responseDeadlineMs === undefined
-                  ? {}
-                  : { publicReadResponseDeadlineMs: responseDeadlineMs }),
-                searchDecisionsHandler: asTestRaw(
-                  async ({ body: { query } }: { body: { query: string } }) => {
-                    searches += 1;
-                    const outcome = outcomeOf.get(query) ?? "complete";
-                    switch (outcome) {
-                      case "complete":
-                        return answeredCaseLawSearchPage(query);
-                      case "timeout_thrown":
-                        throw cancelledStatement();
-                      case "timeout_answered":
-                        return new HttpStatusResponse(503, {
-                          code: PUBLIC_READ_TIMEOUT_CODE,
-                          message: "Public read timed out. Please try again.",
-                        });
-                      default:
-                        outcome satisfies never;
-                        throw new Error("Unhandled phrasing outcome");
-                    }
-                  },
-                ),
+    "any mix of finished and timed-out phrasings answers one documented shape inside the call",
+    fc.asyncProperty(scenario, async (outcomes) => {
+      const queries = outcomes.map((_, index) => `smlouva ${String(index)}`);
+      const outcomeOf = new Map<string, PhrasingOutcome>(
+        queries.map((query, index) => [query, outcomes[index] ?? "complete"]),
+      );
+      const result = await handleMcpToolCall({
+        args: { country: "CZE", queries },
+        context: authorizedMcpContextForTest({
+          accessibleWorkspaceIds: [],
+          accessibleWorkspaceIdSet: new Set(),
+          accessibleWorkspaceStatusById: new Map(),
+          accessibleWorkspaces: [],
+          grantedScopes: [],
+          memberRole: "owner",
+          organizationId: toSafeId<"organization">("org_1"),
+          recordAuditEvent: asTestRaw(async () => undefined),
+          safeDb,
+          scopedDb,
+          thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+          testDependencies: {
+            readCaseLawCourtNames: async () => [],
+            searchDecisionsHandler: asTestRaw(
+              async ({ body: { query } }: { body: { query: string } }) => {
+                const outcome = outcomeOf.get(query) ?? "complete";
+                switch (outcome) {
+                  case "complete":
+                    return answeredCaseLawSearchPage(query);
+                  case "timeout_thrown":
+                    throw cancelledStatement();
+                  case "timeout_answered":
+                    return new HttpStatusResponse(503, {
+                      code: PUBLIC_READ_TIMEOUT_CODE,
+                      message: "Public read timed out. Please try again.",
+                    });
+                  default:
+                    outcome satisfies never;
+                    throw new Error("Unhandled phrasing outcome");
+                }
               },
-              userId: toSafeId<"user">("user_1"),
-              userEmail: "standard@example.test",
-            }),
-            mode: "default",
-            toolName: "search_case_law",
-          });
-        const payloadOf = (
-          result: Awaited<ReturnType<typeof handleMcpToolCall>>,
-        ): unknown => {
-          const content = result.content.at(0);
-          return content?.type === "text" ? JSON.parse(content.text) : null;
-        };
-
-        fake.setAvailable(storeUpAtCall);
-        let answer = payloadOf(await call(issueToken ? 0 : undefined));
-        let token: string | undefined;
-        if (isRecord(answer) && answer["status"] === "running") {
-          token = String(answer["continuationToken"]);
-          fake.setAvailable(storeUpAtPoll);
-          answer = payloadOf(await call(5000, token));
-        }
-
-        const timedOut = outcomes.map((outcome) => outcome !== "complete");
-        if (timedOut.every(Boolean)) {
-          expect(answer).toMatchObject({
-            error: { code: "public_read_timeout", retryable: true },
-          });
-        } else {
-          if (!isRecord(answer) || !Array.isArray(answer["searches"])) {
-            throw new Error(`Expected a page, got ${JSON.stringify(answer)}`);
-          }
-          // Each phrasing says for itself whether time stopped it.
-          expect(
-            answer["searches"].map(
-              (search) =>
-                isRecord(search) &&
-                isRecord(search["paginationOutcome"]) &&
-                search["paginationOutcome"]["reason"] ===
-                  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason,
             ),
-          ).toEqual(timedOut);
-          const results = JSON.stringify(answer["results"]);
-          for (const [index, query] of queries.entries()) {
-            expect(results.includes(`dec-${query}`)).toBe(!timedOut[index]);
-          }
-        }
-        expect(JSON.stringify(answer)).not.toContain("SQL diagnostics");
-        expect(isRecord(answer) && answer["status"] === "running").toBe(false);
+          },
+          userId: toSafeId<"user">("user_1"),
+          userEmail: "standard@example.test",
+        }),
+        mode: "default",
+        toolName: "search_case_law",
+      });
+      const content = result.content.at(0);
+      const answer: unknown =
+        content?.type === "text" ? JSON.parse(content.text) : null;
 
-        if (token === undefined) {
-          return;
-        }
-        const searchesBefore = searches;
-        if (!timedOut.every(Boolean)) {
-          // A page: the token reads it again and runs nothing.
-          expect(payloadOf(await call(5000, token))).toEqual(answer);
-          expect(searches).toBe(searchesBefore);
-          return;
-        }
-        // Told once, the token's next call is the one repeat; it runs out of
-        // time again, and from then on nothing runs it.
-        const repeated = payloadOf(await call(5000, token));
-        expect(repeated).toMatchObject({
+      const timedOut = outcomes.map((outcome) => outcome !== "complete");
+      if (timedOut.every(Boolean)) {
+        expect(answer).toMatchObject({
           error: { code: "public_read_timeout", retryable: false },
         });
-        expect(searches).toBeGreaterThan(searchesBefore);
-        const searchesAfterRepeat = searches;
-        expect(payloadOf(await call(5000, token))).toMatchObject({
-          error: { code: "public_read_timeout", retryable: false },
-        });
-        expect(searches).toBe(searchesAfterRepeat);
-      },
-    ),
+      } else {
+        if (!isRecord(answer) || !Array.isArray(answer["searches"])) {
+          throw new Error(`Expected a page, got ${JSON.stringify(answer)}`);
+        }
+        // Each phrasing says for itself whether time stopped it.
+        expect(
+          answer["searches"].map(
+            (search) =>
+              isRecord(search) &&
+              isRecord(search["paginationOutcome"]) &&
+              search["paginationOutcome"]["reason"] ===
+                SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason,
+          ),
+        ).toEqual(timedOut);
+        const results = JSON.stringify(answer["results"]);
+        for (const [index, query] of queries.entries()) {
+          expect(results.includes(`dec-${query}`)).toBe(!timedOut[index]);
+        }
+      }
+      expect(JSON.stringify(answer)).not.toContain("SQL diagnostics");
+    }),
     { numRuns: 40, seed: propertySeed() },
   );
 });

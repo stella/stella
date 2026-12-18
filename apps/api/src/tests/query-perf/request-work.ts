@@ -9,8 +9,7 @@ import type {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   configureReadTransaction,
-  EXTERNAL_PUBLIC_LAW_READ_GUARDS,
-  setSharedPublicLawReaderRole,
+  SHARED_PUBLIC_LAW_READ_GUARDS,
 } from "@/api/lib/public-law-read-db";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -38,11 +37,10 @@ export const measuredCaseLawDb = (
     ): Promise<T> => {
       onRead();
       return await database.transaction(async (tx) => {
-        await setSharedPublicLawReaderRole(tx);
         await configureReadTransaction(
           tx,
           options?.isolation ?? "read-committed",
-          EXTERNAL_PUBLIC_LAW_READ_GUARDS,
+          SHARED_PUBLIC_LAW_READ_GUARDS,
         );
         return await read(asTestRaw<CaseLawPublicReadTransaction>(tx));
       });

@@ -1,6 +1,7 @@
 import { env } from "@/api/env";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { createJinaFetcher } from "@/api/lib/web-search/jina";
+import { createNativeUrlFetcher } from "@/api/lib/web-search/native-reader";
 import { createTavilyProvider } from "@/api/lib/web-search/tavily";
 import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
 
@@ -8,7 +9,8 @@ import type { UrlFetcher, WebSearchProvider } from "@/api/lib/web-search/types";
  * Per-organization BYOK web-search credentials. Either value may be
  * absent; resolution falls back to the platform's deploy-level env
  * key (and Jina works keyless, so its key is purely a rate-limit
- * elevation).
+ * elevation). Page reading needs no key: the built-in reader serves every
+ * deployment that did not choose Jina.
  */
 export type WebSearchKeys = {
   searchApiKey?: string | null | undefined;
@@ -57,11 +59,13 @@ export const resolveWebSearchProviders = (
       ? createTavilyProvider({ apiKey: searchApiKey })
       : null;
 
+  // The built-in reader is the default; the external reader runs only where
+  // the deployment chose it, and a failure there never falls back to ours.
   const fetchApiKey = keys?.fetchApiKey || deploy.platformFetchApiKey;
   const urlFetcher =
     deploy.fetchProvider === "jina"
       ? createJinaFetcher({ apiKey: fetchApiKey || undefined })
-      : null;
+      : createNativeUrlFetcher();
 
   return { webSearchProvider, urlFetcher };
 };

@@ -1,25 +1,16 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-  searchPageOutcome,
-} from "@stll/api-contract/search";
+import { searchPageOutcome } from "@stll/api-contract/search";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   loadAgentDocumentSources,
   loadCurrentExtractedContents,
 } from "@/api/lib/document-content-provenance";
-import {
-  ActionAdmissionError,
-  actionAdmissionRefusal,
-} from "@/api/lib/errors/action-admission-error";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
-import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
-import { reportPublicReadSlotWait } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -63,11 +54,6 @@ import type { McpRequestResources } from "@/api/mcp/context";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
 import {
-  combinedSearchSlotWait,
-  underFleetCallerSlot,
-} from "@/api/mcp/public-read-continuation";
-import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
-import {
   MCP_TOOL_CALL_PHASE,
   timeMcpToolCallPhase,
 } from "@/api/mcp/tool-call-phases";
@@ -88,7 +74,6 @@ import {
   internalFailureResult,
   MCP_CONTENT_MAX_CHARS,
   notFoundResult,
-  structuredErrorResult,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
 import {
@@ -469,28 +454,17 @@ const handleCompatSearchTool: McpToolHandler<
   const matterResult =
     position.matter === null
       ? Result.ok(EXHAUSTED_MATTER_PAGE)
-      : // The slot covers this read alone: holding it through the corpus wait
-        // would queue the continued read behind its own caller.
-        await timeMcpToolCallPhase(
+      : await timeMcpToolCallPhase(
           MCP_TOOL_CALL_PHASE.matter,
           async () =>
-            await underFleetCallerSlot({
+            await searchMatterKnowledge({
               context,
-              signal: getPublicReadSignal() ?? new AbortController().signal,
-              wait: combinedSearchSlotWait(),
-              onWaited: reportPublicReadSlotWait,
-              run: async () =>
-                await searchMatterKnowledge({
-                  context,
-                  cursor: position.matter ?? undefined,
-                  query,
-                }),
+              cursor: position.matter ?? undefined,
+              query,
             }),
         );
   if (matterResult.isErr()) {
-    return ActionAdmissionError.is(matterResult.error)
-      ? structuredErrorResult(actionAdmissionRefusal(matterResult.error))
-      : internalFailureResult(matterResult.error, "mcp.compatSearch.matter");
+    return internalFailureResult(matterResult.error, "mcp.compatSearch.matter");
   }
   const matter = matterResult.value;
 
@@ -510,26 +484,10 @@ const handleCompatSearchTool: McpToolHandler<
         ...(await resolveCompatCorpusScope(context)),
         cursors: position.corpus,
         query,
-        retryNonce: position.retryNonce,
       }),
   );
   if (corpus.type === "failed") {
     return corpus.result;
-  }
-  if (corpus.type === "deadline") {
-    // The cursor retries the same corpus page after the deadline. The matter
-    // hits already read still go out, but the call's corpus work is not done:
-    // still running, never a finished result.
-    return markMcpToolCallStillRunning({
-      egress: "compatSearch",
-      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-      nextCursor: encodeCompatSearchCursor({
-        matter: matter.nextCursor ?? null,
-        corpus: position.corpus,
-        retryNonce: corpus.retryNonce,
-      }),
-      results: matter.results,
-    });
   }
 
   // Matter hits first, then decisions, then statutes: a caller asking this

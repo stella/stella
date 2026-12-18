@@ -934,6 +934,7 @@
     "signInToChat": "Prisijunkite, kad galėtumėte kalbėtis apie šį dokumentą",
     "signInToChatAbout": "Prisijunkite, kad galėtumėte kalbėtis apie",
     "skills": {
+      "provisionChanged": "Pasikeitė įgūdyje nurodyta nuostata (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Jūsų įgūdžiai",
         "team": "Komandos įgūdžiai"
@@ -967,7 +968,6 @@
       "notRecorded": "Šis žingsnis atliktas anksčiau, nei stella pradėjo įrašyti, ko ieško kiekvienas žingsnis.",
       "nothingFound": "Nieko nerasta.",
       "passagesMatched": "{count, plural, one {# atitinkanti ištrauka} few {# atitinkančios ištraukos} many {# atitinkančios ištraukos} other {# atitinkančių ištraukų}}",
-      "stillRunning": "Dar vyksta. Rezultatus pateiks vėlesnė užklausa.",
       "technicalDetails": "Techninė informacija",
       "usedInAnswer": "Panaudota atsakyme",
       "versionFrom": "Redakcija nuo {date}"
@@ -1259,7 +1259,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Priimti ir perrašyti naujesnius pakeitimus",
     "backToCurrent": "Grįžti į dabartinę versiją",
     "basedOnCurrent": "Sukurta iš dabartinės versijos",
     "clearComparison": "Panaikinti palyginimą",
@@ -1283,7 +1282,7 @@
     "reviewAlreadyDecided": "Dėl šio pakeitimo pasiūlymo jau nusprendė kitas asmuo",
     "reviewAlreadyDecidedDescription": "Dabar rodoma jo dabartinė būsena.",
     "reviewBaseChanged": "Įgūdis pasikeitė, kol peržiūrėjote šį pakeitimo pasiūlymą",
-    "reviewBaseChangedDescription": "Patikrinkite naujesnius pakeitimus ir tada vėl priimkite pasiūlymą, kad juos perrašytumėte.",
+    "reviewBaseChangedDescription": "Atnaujinkite pasiūlymą iki dabartinės versijos ir prieš priimdami patikrinkite naujesnius pakeitimus.",
     "reviewNotSubmitted": "Autorius atsiėmė šį pakeitimo pasiūlymą, kad jį redaguotų",
     "reviewNotSubmittedDescription": "Galėsite jį peržiūrėti, kai jis vėl bus pateiktas.",
     "revisionLabel": "{number} versija · {author} · {date}",
@@ -1299,7 +1298,8 @@
     "suggestImprovements": "Siūlyti patobulinimus",
     "suggestingImprovements": "Siūloma…",
     "summaryLabel": "Santrauka",
-    "summaryPlaceholder": "Kas keičiasi?"
+    "summaryPlaceholder": "Kas keičiasi?",
+    "updateToCurrent": "Atnaujinti iki dabartinės versijos"
   },
   "webSearch": {
     "settings": {

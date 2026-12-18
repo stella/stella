@@ -137,6 +137,7 @@ const RESOLVED_DECISION = {
     decisionDate: "2026-01-01",
     language: "cs",
     languageAlternates: [],
+    identityMatch: "only_held",
     readerUrl: decisionReaderUrl,
     text: { status: "readable", charCount: 41 },
     appealReviews: noDecisionReviewFound(),

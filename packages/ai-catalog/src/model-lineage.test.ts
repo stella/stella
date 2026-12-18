@@ -73,6 +73,7 @@ const REVIEWED_STALE_DEFAULTS: ReadonlyMap<string, string> = new Map([
     "bedrock:us.anthropic.claude-sonnet-4-5-20250929-v1:0",
     "Bedrock offers no newer Sonnet or Opus model yet.",
   ],
+  ["mistral:mistral-large-4", "Mistral offers no newer Large model yet."],
 ]);
 
 const isOfferedProvider = (provider: string): provider is BYOKProvider =>

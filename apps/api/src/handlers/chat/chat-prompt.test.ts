@@ -1744,6 +1744,26 @@ describe("chat prompt builders", () => {
     expect(prompt).not.toContain("ready to review in the panel");
   });
 
+  test("an occupied document offers recovery guidance without an approval tool", () => {
+    const prompt = buildActiveFileSection({
+      activeFile: {
+        entityId: toSafeId<"entity">("entity_docx"),
+        fileName: "Contract.docx",
+        supportsDocxEdits: false,
+      },
+      entityExists: true,
+      refRegistry: createChatRefRegistry(),
+      toolAvailability: {
+        ...FULL_TOOL_AVAILABILITY,
+        docxEditMode: "edit-session-open",
+      },
+      workspaceId: WORKSPACE_ID,
+    });
+    expect(prompt).not.toContain("suggest_changes");
+    expect(prompt).toContain("close it where it is open");
+    expect(prompt).toContain("review the change in the open editor");
+  });
+
   test("names no DOCX edit tool when registration removed the capability", () => {
     const prompt = buildActiveFileSection({
       activeFile: {

@@ -747,6 +747,7 @@
     "fillForm": "Täida mall",
     "generate": "Loo dokument",
     "generating": "Loomine…",
+    "importFromDocument": "Impordi dokumendist",
     "inputTypes": {
       "boolean": "Jah / Ei",
       "company": "Ettevõtte ID",

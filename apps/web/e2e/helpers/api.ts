@@ -1,6 +1,8 @@
 import type { APIRequestContext } from "@playwright/test";
 import { Result } from "better-result";
 
+import { observeRead, readDownload } from "../core/evidence";
+
 /** The API server's origin; its auth and dev routes live outside `/v1`. */
 export const E2E_API_ORIGIN =
   process.env["E2E_API_URL"] ?? "http://localhost:3001";
@@ -65,6 +67,7 @@ export const apiGet = async <T = unknown>(
       `GET ${path} -> ${String(response.status())}: ${await response.text()}`,
     );
   }
+  observeRead("GET", response);
   return (await response.json()) as T;
 };
 
@@ -112,6 +115,7 @@ export const apiPost = async <T = unknown>(
       `POST ${path} -> ${String(response.status())}: ${await response.text()}`,
     );
   }
+  observeRead("POST", response);
   return (await response.json()) as T;
 };
 
@@ -139,6 +143,27 @@ export const apiDeleteStatus = async (
   const result = { status: response.status(), body: await response.text() };
   await response.dispose();
   return result;
+};
+
+type UploadVersionOptions = {
+  workspaceId: string;
+  entityId: string;
+  file: { name: string; mimeType: string; buffer: Buffer };
+};
+
+export const apiUploadDocxVersion = async (
+  request: APIRequestContext,
+  { workspaceId, entityId, file }: UploadVersionOptions,
+) => {
+  const response = await request.post(
+    url(`/entities/${workspaceId}/upload-version`),
+    {
+      timeout: API_REQUEST_TIMEOUT_MS,
+      multipart: { entityId, file },
+      failOnStatusCode: true,
+    },
+  );
+  await response.dispose();
 };
 
 export const apiUploadDocx = async (
@@ -221,5 +246,5 @@ export const apiDownloadFileField = async (
       `GET presigned file ${fieldId} -> ${String(response.status())}: ${await response.text()}`,
     );
   }
-  return await response.body();
+  return await readDownload(response);
 };

@@ -68,6 +68,7 @@ import {
   chatRunLogs,
   chatThreads,
   contacts,
+  desktopEditSessions,
   documentReviewRuns,
   entities,
   entityVersions,
@@ -6700,46 +6701,82 @@ export const caseLawWalkCountryCondition = (
   );
 
 /**
- * One bootstrap page of case-law decisions in id order, each source held
- * FOR KEY SHARE until the page commits: its key cannot change under the
+ * Where a case-law bootstrap walk resumes, in its order: by id, or by
+ * `coalesce(decision_date, '-infinity'), id`, the order
+ * `case_law_decisions_corpus_generation_date_cursor_idx` holds.
+ */
+export type CaseLawBootstrapWalkOrder =
+  | { type: "id"; afterId: SafeId<"caseLawDecision"> | undefined }
+  | {
+      type: "decision_date";
+      /** `date` is the order date as Postgres prints it, `-infinity` undated. */
+      after: { date: string; id: SafeId<"caseLawDecision"> } | undefined;
+    };
+
+/**
+ * One bootstrap page of case-law decisions in the walk's order, each source
+ * held FOR KEY SHARE until the page commits: its key cannot change under the
  * seeds, and no plain update of the source waits on the page. `countries`
- * null reads every country but the `excludedCountries`.
+ * null reads every country but the `excludedCountries`. Each candidate
+ * carries its order date as text (`-infinity` undated), whatever the order.
  */
 export const lockCaseLawBootstrapCandidateSources = async (
   tx: Transaction,
   {
     decisions,
-    afterId,
+    order,
     countries,
     excludedCountries,
     limit,
   }: {
     decisions: typeof caseLawDecisions;
-    afterId: SafeId<"caseLawDecision"> | undefined;
+    order: CaseLawBootstrapWalkOrder;
     countries:
       readonly (typeof caseLawDecisions.$inferSelect)["country"][] | null;
     excludedCountries: readonly (typeof caseLawDecisions.$inferSelect)["country"][];
     limit: number;
   },
 ) => {
+  // Spelled as the index's expression, so a page is an index range.
+  const orderDate = sql`coalesce(${decisions.decisionDate}, '-infinity'::date)`;
+  const resume = (() => {
+    switch (order.type) {
+      case "id":
+        return order.afterId === undefined
+          ? undefined
+          : gt(decisions.id, order.afterId);
+      case "decision_date":
+        return order.after === undefined
+          ? undefined
+          : sql`(${orderDate}, ${decisions.id}) > (${order.after.date}::date, ${order.after.id}::uuid)`;
+      default:
+        order satisfies never;
+        return panic(`Unhandled walk order: ${String(order)}`);
+    }
+  })();
   const candidates = await tx
     .select({
       documentId: decisions.id,
       sourceId: decisions.sourceId,
       sourceDescriptor: caseLawSources.descriptor,
+      orderDate: sql<string>`${orderDate}::text`,
     })
     .from(decisions)
     .innerJoin(caseLawSources, eq(caseLawSources.id, decisions.sourceId))
     .where(
       and(
-        afterId === undefined ? undefined : gt(decisions.id, afterId),
+        resume,
         caseLawWalkCountryCondition(decisions.country, {
           countries,
           excludedCountries,
         }),
       ),
     )
-    .orderBy(asc(decisions.id))
+    .orderBy(
+      ...(order.type === "id"
+        ? [asc(decisions.id)]
+        : [asc(orderDate), asc(decisions.id)]),
+    )
     .limit(limit)
     .for("key share", { of: caseLawSources });
   recordCaseLawSourceLocks(
@@ -7064,3 +7101,18 @@ export const lockSkillsForCitationBackfill = async (
       .orderBy(asc(agentSkills.id))
       .limit(ids.length),
   });
+
+/** Lock the oldest matching session before a handoff, reopen or publication. */
+export const lockDesktopEditSession = async (
+  tx: Pick<Transaction, "select">,
+  where: SQL | undefined,
+) =>
+  (
+    await tx
+      .select()
+      .from(desktopEditSessions)
+      .where(where ?? panic("A desktop session lock must identify its target"))
+      .orderBy(desktopEditSessions.createdAt)
+      .limit(1)
+      .for("update")
+  ).at(0);

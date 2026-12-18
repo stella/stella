@@ -1000,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Podržte ho samotný a hovorte. Krátke stlačenie ani skratka, ktorá ho používa, nič nespustí.",
+      "openKeyboardSettings": "Otvoriť nastavenia Klávesnice",
       "right": "Pravý {key}",
+      "systemResponds": "Na {shortcut} reaguje aj macOS, napríklad otvorí výber emoji. V nastaveniach Klávesnice vyberte pre tento kláves „Neurobí nič“.",
       "title": "Kláves na podržanie",
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."

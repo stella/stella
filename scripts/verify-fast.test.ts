@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -22,7 +22,7 @@ test("planFastPreflightSteps returns empty plan for empty diff", () => {
   ]);
 });
 
-test("planFastPreflightSteps runs type-aware oxlint only on changed existing .ts/.tsx files outside rule fixtures", () => {
+test("planFastPreflightSteps runs type-aware oxlint only on changed .ts/.tsx files present on disk outside rule fixtures", () => {
   const steps = planFastPreflightSteps(
     [
       "README.md",
@@ -32,7 +32,7 @@ test("planFastPreflightSteps runs type-aware oxlint only on changed existing .ts
       ".oxlint-plugins/__fixtures__/some-rule.fixture.ts",
     ],
     "origin/main",
-    { deletedFiles: new Set(["scripts/gone.ts"]) },
+    { missingFiles: new Set(["scripts/gone.ts"]) },
   );
   expect(ids(steps)).toEqual(["oxlint-type-aware"]);
   expect(steps[0]?.command).toEqual([
@@ -65,7 +65,7 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
   ).toEqual(["api-memory-batches"]);
   expect(
     ids(planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main")),
-  ).toEqual(["oxlint-type-aware", "api-memory-batches"]);
+  ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
   // Plain modification (not add/delete/rename) skips memory batches when context is provided.
   expect(
     ids(
@@ -73,14 +73,40 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
         apiTestTopologyChanged: false,
       }),
     ),
-  ).toEqual(["oxlint-type-aware"]);
+  ).toEqual(["oxlint-type-aware", "property-ids"]);
   expect(
     ids(
       planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main", {
         apiTestTopologyChanged: true,
       }),
     ),
-  ).toEqual(["oxlint-type-aware", "api-memory-batches"]);
+  ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
+});
+
+test("planFastPreflightSteps passes every changed, existing test file to the property id check", () => {
+  const steps = planFastPreflightSteps(
+    [
+      "apps/web/src/a.test.tsx",
+      "packages/folio/src/b.test.ts",
+      "packages/folio/src/gone.test.ts",
+      "packages/folio/src/c.ts",
+      "packages/property-testing/src/d.test.ts",
+      "scripts/e.test.ts",
+    ],
+    "origin/main",
+    { missingFiles: new Set(["packages/folio/src/gone.test.ts"]) },
+  );
+  expect(steps.find((step) => step.id === "property-ids")?.command).toEqual([
+    "bun",
+    "scripts/check-property-ids.ts",
+    "apps/web/src/a.test.tsx",
+    "packages/folio/src/b.test.ts",
+    "packages/property-testing/src/d.test.ts",
+    "scripts/e.test.ts",
+  ]);
+  expect(
+    ids(planFastPreflightSteps(["packages/folio/src/c.ts"], "origin/main")),
+  ).not.toContain("property-ids");
 });
 
 test("planFastPreflightSteps plans parser version check for case-law paths with base env", () => {
@@ -146,7 +172,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
   expect(
     ids(
       planFastPreflightSteps(["apps/web/src/old.ts"], "origin/main", {
-        deletedFiles: new Set(["apps/web/src/old.ts"]),
+        missingFiles: new Set(["apps/web/src/old.ts"]),
         deletedOrRenamedFiles: new Set(["apps/web/src/old.ts"]),
       }),
     ),
@@ -155,7 +181,7 @@ test("planFastPreflightSteps plans instruction-references for agent docs or move
   expect(
     ids(
       planFastPreflightSteps(["apps/web/src/keep.ts"], "origin/main", {
-        deletedFiles: new Set(),
+        missingFiles: new Set(),
         deletedOrRenamedFiles: new Set(),
       }),
     ),
@@ -213,10 +239,6 @@ test("parseNameStatusZ tracks deleted, renamed, and api test topology changes", 
   ].join("\0");
   const parsed = parseNameStatusZ(raw);
   expect(parsed.apiTestTopologyChanged).toBe(true);
-  expect([...parsed.deletedFiles].toSorted()).toEqual([
-    "apps/web/src/before.ts",
-    "apps/web/src/removed.ts",
-  ]);
   expect([...parsed.deletedOrRenamedFiles].toSorted()).toEqual([
     "apps/web/src/after.ts",
     "apps/web/src/before.ts",
@@ -334,6 +356,51 @@ test("collectFastPreflightDiff and --fast --list reflect git diff + untracked fi
       "fast: bun dedupe --check — bun --no-env-file dedupe --check",
       "fast: bun run lint:ws — bun run lint:ws",
     ]);
+  } finally {
+    rmSync(tempRepo, { recursive: true, force: true });
+  }
+});
+
+test("collectFastPreflightDiff keeps a deleted path recreated on disk in the checked lists", () => {
+  const tempRepo = mkdtempSync(path.join(tmpdir(), "stella-verify-fast-"));
+  const git = (args: string[]) => {
+    const result = Bun.spawnSync(["git", ...args], {
+      cwd: tempRepo,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(result.exitCode).toBe(0);
+    return result.stdout.toString().trim();
+  };
+  try {
+    git(["init", "-q"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    mkdirSync(path.join(tempRepo, "packages/a/src"), { recursive: true });
+    const recreated = "packages/a/src/recreated.test.ts";
+    const gone = "packages/a/src/gone.test.ts";
+    writeFileSync(path.join(tempRepo, recreated), "export {};\n");
+    writeFileSync(path.join(tempRepo, gone), "export {};\n");
+    git(["add", "."]);
+    git(["commit", "-q", "-m", "init"]);
+    const baseSha = git(["rev-parse", "HEAD"]);
+
+    git(["rm", "-q", recreated, gone]);
+    mkdirSync(path.join(tempRepo, "packages/a/src"), { recursive: true });
+    writeFileSync(path.join(tempRepo, recreated), "export {};\n");
+    const diff = collectFastPreflightDiff(tempRepo, baseSha);
+    expect(diff.changedFiles).toEqual([gone, recreated]);
+    expect([...(diff.context.missingFiles ?? [])]).toEqual([gone]);
+    const steps = planFastPreflightSteps(
+      diff.changedFiles,
+      diff.base,
+      diff.context,
+    );
+    for (const id of ["oxlint-type-aware", "property-ids"]) {
+      const command = steps.find((step) => step.id === id)?.command ?? [];
+      expect(command).toContain(recreated);
+      expect(command).not.toContain(gone);
+    }
   } finally {
     rmSync(tempRepo, { recursive: true, force: true });
   }

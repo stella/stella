@@ -11,7 +11,13 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+import {
+  FOLIO_AGENT_TOOL_NAMES,
+  getFolioToolDefinitions,
+  parseSuggestChangesInput,
+} from "@stll/folio-agents";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
@@ -401,6 +407,108 @@ describe("mockStructuredData", () => {
       }),
     ).toThrow("mock AI adapter cannot synthesise structured output");
   });
+});
+
+test("each DOCX turn calls once with its own version and paragraph hash", async () => {
+  const adapter = createMockTextAdapter("mock-edit");
+  const calls = new Set<string>();
+  for (const edit of [
+    {
+      content: MOCK_CHAT_PROMPT.editDocument,
+      version: "fixture-version",
+      hash: "h1a2b3",
+      find: "test document",
+      replace: "revised agreement",
+    },
+    {
+      content: MOCK_CHAT_PROMPT.editDocumentAgain,
+      version: "revised-version",
+      hash: "h4d5e6",
+      find: "revised agreement",
+      replace: "final contract",
+    },
+  ]) {
+    const block = {
+      blockId: "1234ABCD",
+      blockTextHash: edit.hash,
+      text: `Stella E2E ${edit.find}.`,
+    };
+    const suggestChanges = {
+      ...DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS,
+      documentVersion: { current: edit.version },
+    };
+    const tool =
+      getFolioToolDefinitions({ suggestChanges }).find(
+        ({ name }) => name === FOLIO_AGENT_TOOL_NAMES.suggestChanges,
+      ) ?? panic("Missing suggest_changes");
+    const prompt = {
+      role: "user",
+      content: edit.content,
+    } as const;
+    const run = async (answered?: string) => {
+      const chunks = [];
+      for await (const chunk of adapter.chatStream({
+        threadId: "test-thread",
+        logger: resolveDebugOption(false),
+        messages:
+          answered === undefined
+            ? [prompt]
+            : [prompt, { role: "tool", toolCallId: answered, content: "done" }],
+        tools: [
+          {
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          },
+        ],
+        systemPrompts: [
+          [
+            "Editable DOCX blocks:",
+            "```json",
+            JSON.stringify([block]),
+            "```",
+          ].join("\n"),
+        ],
+        model: adapter.model,
+      })) {
+        chunks.push(chunk);
+      }
+      return chunks;
+    };
+
+    const chunks = await run();
+    const start = chunks.find(
+      (chunk) => chunk.type === EventType.TOOL_CALL_START,
+    );
+    const callId = start?.toolCallId ?? panic("Missing DOCX tool call");
+    expect(calls.has(callId)).toBe(false);
+    calls.add(callId);
+    expect(start?.toolCallName).toBe(tool.name);
+    const input = chunks.find(
+      (chunk) => chunk.type === EventType.TOOL_CALL_ARGS,
+    );
+    const parsed = parseSuggestChangesInput(
+      v.parse(v.pipe(v.string(), v.parseJson()), input?.delta),
+      suggestChanges,
+    );
+    expect(parsed).toMatchObject({
+      ok: true,
+      precondition: { documentVersion: suggestChanges.documentVersion.current },
+      operations: [
+        {
+          type: "replaceInBlock",
+          blockId: block.blockId,
+          find: edit.find,
+          replace: edit.replace,
+          precondition: { blockTextHash: block.blockTextHash },
+        },
+      ],
+    });
+    const reply = await run(callId);
+    expect(
+      reply.some((chunk) => chunk.type === EventType.TOOL_CALL_START),
+    ).toBe(false);
+  }
 });
 
 test("the matter fixture asks two distinct questions and then stops", async () => {

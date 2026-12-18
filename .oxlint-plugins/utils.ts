@@ -61,14 +61,15 @@ export const isStringLiteral = (
 // `` `jsonb` `` and `"jsonb"` spell the same value, so a backtick literal
 // matches too.
 export const staticStringValue = (node: unknown): string | null => {
-  if (isStringLiteral(node)) {
-    return node.value;
+  const unwrapped = unwrapExpression(node);
+  if (isStringLiteral(unwrapped)) {
+    return unwrapped.value;
   }
-  if (!isAstNode(node) || node.type !== "TemplateLiteral") {
+  if (!isAstNode(unwrapped) || unwrapped.type !== "TemplateLiteral") {
     return null;
   }
-  const expressions = node.expressions;
-  const quasis = node.quasis;
+  const expressions = unwrapped.expressions;
+  const quasis = unwrapped.quasis;
   if (!Array.isArray(expressions) || expressions.length !== 0) {
     return null;
   }
@@ -87,58 +88,57 @@ export const staticStringValue = (node: unknown): string | null => {
 };
 
 export const getPropertyName = (node: unknown): string | null => {
-  if (isIdentifier(node)) {
-    return node.name;
+  const unwrapped = unwrapExpression(node);
+  if (isIdentifier(unwrapped)) {
+    return unwrapped.name;
   }
-  if (isStringLiteral(node)) {
-    return node.value;
-  }
-  return null;
+  return staticStringValue(unwrapped);
 };
 
-// Match `<object>.<property>` member access where both halves are
-// Identifiers and the access is not computed.
+// Match `<object>.<property>` (including optional chaining, transparent
+// wrappers, and static computed keys like `obj["prop"]`).
 export const isMemberAccess = (
   node: unknown,
   object: string,
   property: string,
-): boolean =>
-  isAstNode(node) &&
-  node.type === "MemberExpression" &&
-  node.computed === false &&
-  isIdentifier(node.object, object) &&
-  isIdentifier(node.property, property);
+): boolean => {
+  const unwrapped = unwrapExpression(node);
+  return (
+    isAstNode(unwrapped) &&
+    unwrapped.type === "MemberExpression" &&
+    isIdentifier(unwrapExpression(unwrapped.object), object) &&
+    memberPropertyName(unwrapped) === property
+  );
+};
 
 // Match `CallExpression` whose callee is an Identifier with the given name.
 export const isCallTo = (node: unknown, name: string): boolean =>
   isAstNode(node) &&
   node.type === "CallExpression" &&
-  isIdentifier(node.callee, name);
+  isIdentifier(unwrapExpression(node.callee), name);
 
 // Resolve the dot-notation name of a callee: an Identifier, or a
-// non-computed MemberExpression chain (e.g. `v.string`, `Schema.is`,
-// `process.stderr.write`). Returns null when the chain is computed
-// or the property name itself can't be resolved.
+// MemberExpression chain (e.g. `v.string`, `Schema.is`, `process.stderr.write`,
+// `obj?.method`, `obj["method"]`, `(fn as T)`). Returns null when a key is
+// dynamic or the property name itself can't be resolved.
 //
 // If the chain is rooted at a non-Identifier expression (e.g. `foo().bar`),
 // returns the bare property name ("bar") rather than null. Callers that
 // match the result against a fixed allowlist must consider whether they
 // need to distinguish `foo().createSafeHandler` from `createSafeHandler`.
 export const getCalleeName = (callee: unknown): string | null => {
-  if (isIdentifier(callee)) {
-    return callee.name;
+  const unwrapped = unwrapExpression(callee);
+  if (isIdentifier(unwrapped)) {
+    return unwrapped.name;
   }
-  if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+  if (!isAstNode(unwrapped) || unwrapped.type !== "MemberExpression") {
     return null;
   }
-  if (callee.computed !== false) {
-    return null;
-  }
-  const objectName = getCalleeName(callee.object);
-  const propertyName = getPropertyName(callee.property);
+  const propertyName = memberPropertyName(unwrapped);
   if (propertyName === null) {
     return null;
   }
+  const objectName = getCalleeName(unwrapped.object);
   return objectName === null ? propertyName : `${objectName}.${propertyName}`;
 };
 
@@ -524,6 +524,16 @@ const TEST_DIRECTORY_PATTERN = /(?:^|\/)(?:tests?|__tests__)\//u;
 // `tests/` or `__tests__/` directory.
 export const isTestFile = (filename: string): boolean =>
   TEST_FILE_PATTERN.test(filename) || TEST_DIRECTORY_PATTERN.test(filename);
+
+// A module that names a test source under the same patterns, by its canonical
+// id or by the specifier as written. canonicalModuleId drops a trailing
+// `/index`, so `./tests/index.ts` reaches the id as `./tests`, which a
+// `tests.ts` file could equally be; only the specifier still says which.
+export const isTestModuleId = (
+  moduleId: string,
+  source: string | null,
+): boolean =>
+  isTestFile(`${moduleId}.ts`) || (source !== null && isTestFile(source));
 
 // --- Identifiers and scope ---------------------------------------------------
 
@@ -941,14 +951,19 @@ export const reexportsModuleMember = (
 
 // A module an import may come from: a bare package specifier or a repository
 // path without extension (`apps/api/src/lib/escape-like`), or a predicate over
-// the canonical id.
-export type ModuleMatcher = string | ((moduleId: string) => boolean);
+// the canonical id and the specifier as written (null for an import reached
+// through a binding, whose specifier is gone).
+export type ModuleMatcher =
+  string | ((moduleId: string, source: string | null) => boolean);
 
 export const moduleMatches = (
   matcher: ModuleMatcher,
   moduleId: string,
+  source: string | null,
 ): boolean =>
-  typeof matcher === "function" ? matcher(moduleId) : matcher === moduleId;
+  typeof matcher === "function"
+    ? matcher(moduleId, source)
+    : matcher === moduleId;
 
 // The resolved import behind `node` with its module in canonical form.
 export type ResolvedImport = { moduleId: string; imported: string };
@@ -986,7 +1001,7 @@ export const isImportedFrom = ({
   return (
     resolved !== null &&
     names.has(resolved.imported) &&
-    modules.some((matcher) => moduleMatches(matcher, resolved.moduleId))
+    modules.some((matcher) => moduleMatches(matcher, resolved.moduleId, null))
   );
 };
 

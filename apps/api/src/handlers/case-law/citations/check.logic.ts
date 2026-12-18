@@ -27,6 +27,7 @@ import type {
   CitationRelationReading,
 } from "@stll/api-contract/citation-check";
 import {
+  DECISION_IDENTITY_READ,
   decisionIdentityAnswer,
   decisionReferenceContext,
   parseDecisionQuery,
@@ -245,8 +246,9 @@ export type CitedDecisionAnswer =
       /** Whether a read was cut before it reached every holder. */
       truncated: boolean;
     }
-  | { type: "other_kind"; held: DecisionIdentityRow[] }
-  | { type: "none" };
+  | { type: "other_kind"; held: DecisionIdentityRow[]; truncated: boolean }
+  /** `truncated`: a read was cut before it reached every holder. */
+  | { type: "none"; truncated: boolean };
 
 /**
  * The answer across every jurisdiction the citation reads in, each answered
@@ -266,6 +268,7 @@ const combineCitedDecisionAnswers = (
   for (const answer of answers) {
     switch (answer.type) {
       case "none":
+        truncated ||= answer.read === DECISION_IDENTITY_READ.TRUNCATED;
         break;
       case "decision":
         found.push(answer.decision);
@@ -285,9 +288,12 @@ const combineCitedDecisionAnswers = (
   }
   const [only, ...rest] = found;
   if (only === undefined) {
-    return held.length > 0 ? { type: "other_kind", held } : { type: "none" };
+    return held.length > 0
+      ? { type: "other_kind", held, truncated }
+      : { type: "none", truncated };
   }
-  return rest.length === 0 && !offered
+  // A corpus whose read was cut may hold another decision of the number.
+  return rest.length === 0 && !offered && !truncated
     ? { type: "decision", decision: only }
     : { type: "candidates", candidates: found, truncated };
 };
@@ -370,8 +376,7 @@ export const answerCitedReads = (
         {
           // A citation names its decision by number alone.
           constrained: false,
-          printedSheet:
-            intent.kind === "docket" && intent.selector.kind === "sheet",
+          identifier: intent,
         },
       ),
     };
@@ -407,7 +412,10 @@ export const answerCitedReads = (
     ({ id }) => String(id) === chosenId,
   );
   return chosen === undefined
-    ? { type: "none" }
+    ? {
+        type: "none",
+        truncated: combined.type !== "decision" && combined.truncated,
+      }
     : { type: "decision", decision: chosen };
 };
 

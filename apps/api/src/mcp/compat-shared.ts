@@ -13,7 +13,6 @@ import { LIMITS } from "@/api/lib/limits";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
-  isUuidPaginationCursorPart,
 } from "@/api/lib/pagination";
 import {
   getTenantActionSizePolicy,
@@ -61,7 +60,6 @@ export type CompatSearchPosition = {
    */
   matter: string | null | undefined;
   corpus: CompatCorpusCursors;
-  retryNonce?: string;
 };
 
 /**
@@ -73,17 +71,11 @@ export type CompatSearchPosition = {
 export const encodeCompatSearchCursor = ({
   corpus,
   matter,
-  retryNonce,
 }: {
   corpus: CompatCorpusCursors;
   matter: string | null;
-  retryNonce?: string | undefined;
 }): string =>
-  encodePaginationCursor(
-    retryNonce === undefined
-      ? [matter, corpus.decisions, corpus.statutes]
-      : [matter, corpus.decisions, corpus.statutes, retryNonce],
-  );
+  encodePaginationCursor([matter, corpus.decisions, corpus.statutes]);
 
 // Base64 sub-cursors need no JSON escaping. Running the actual wrapper over
 // their bounds includes country keys, separators and base64url framing exactly.
@@ -107,14 +99,12 @@ const MAXIMUM_CURSOR_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 export const LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH = encodeCompatSearchCursor({
   matter: null,
   corpus: maximumCorpusCursors,
-  retryNonce: MAXIMUM_CURSOR_UUID,
 }).length;
 
 export const COMPAT_SEARCH_CURSOR_MAX_LENGTH = encodeCompatSearchCursor({
   // The knowledge provider emits a finite score and an entity UUID.
   matter: encodeCursor(-0.0000012345678901234567, MAXIMUM_CURSOR_UUID),
   corpus: maximumCorpusCursors,
-  retryNonce: MAXIMUM_CURSOR_UUID,
 }).length;
 
 /** The position a cursor names, or null when it is not one this pair issued. */
@@ -125,10 +115,10 @@ export const decodeCompatSearchCursor = (
     return { matter: undefined, corpus: EMPTY_CORPUS_CURSORS };
   }
   const parts = decodePaginationCursor(cursor);
-  if (!parts || (parts.length !== 3 && parts.length !== 4)) {
+  if (!parts || parts.length !== 3) {
     return null;
   }
-  const [matter, decisions, statutes, retryNonce] = parts;
+  const [matter, decisions, statutes] = parts;
   if (matter !== null && typeof matter !== "string") {
     return null;
   }
@@ -137,13 +127,9 @@ export const decodeCompatSearchCursor = (
   if (decisionCursors === null || statuteCursors === null) {
     return null;
   }
-  if (retryNonce !== undefined && !isUuidPaginationCursorPart(retryNonce)) {
-    return null;
-  }
   return {
     matter,
     corpus: { decisions: decisionCursors, statutes: statuteCursors },
-    ...(retryNonce === undefined ? {} : { retryNonce }),
   };
 };
 

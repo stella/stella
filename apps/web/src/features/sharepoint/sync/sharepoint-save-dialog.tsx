@@ -8,6 +8,7 @@ import {
   checkSharepointFileName,
   SHAREPOINT_FILE_NAME_FORBIDDEN_CHARACTERS,
   SHAREPOINT_FILE_NAME_MAX_LENGTH,
+  splitSharepointFileName,
 } from "@stll/api-contract/sharepoint-file-name";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -326,9 +327,10 @@ const SaveSteps = ({
     type: "browse",
     location: SHAREPOINT_PICKER_START,
   });
-  const [name, setName] = useState(fileName);
+  const { stem, extension } = splitSharepointFileName(fileName);
+  const [name, setName] = useState(stem);
   const dirty = (
-    <DialogFormState dirty={step.type === "confirm" || name !== fileName} />
+    <DialogFormState dirty={step.type === "confirm" || name !== stem} />
   );
   switch (step.type) {
     case "browse":
@@ -360,6 +362,7 @@ const SaveSteps = ({
         <>
           {dirty}
           <ConfirmStep
+            extension={extension}
             folder={step.folder}
             name={name}
             onBack={() => setStep({ type: "browse", location: step.folder })}
@@ -367,7 +370,7 @@ const SaveSteps = ({
             onSave={() =>
               save({
                 folder: step.folder,
-                fileName: name,
+                fileName: name + extension,
                 confirmAccessWarning: false,
               })
             }
@@ -441,6 +444,7 @@ const FolderContentRow = ({ item }: { item: SharepointChildItem }) => (
 );
 
 const ConfirmStep = ({
+  extension,
   folder,
   name,
   pending,
@@ -449,6 +453,7 @@ const ConfirmStep = ({
   onBack,
   onSave,
 }: {
+  extension: string;
   folder: FolderLocation;
   name: string;
   pending: boolean;
@@ -462,7 +467,10 @@ const ConfirmStep = ({
   const path = sharepointBreadcrumb(folder)
     .slice(1)
     .map((crumb) => placeName(crumb.label));
-  const checked = checkSharepointFileName(name);
+  const fileName = name + extension;
+  const checked = checkSharepointFileName(
+    name === "" || name.endsWith(".") ? name : fileName,
+  );
   const nameError = (() => {
     if (checked.type === "invalid") {
       return t(SHAREPOINT_FILE_NAME_PROBLEM_KEY[checked.problem], {
@@ -470,7 +478,12 @@ const ConfirmStep = ({
         characters: SHAREPOINT_FILE_NAME_FORBIDDEN_CHARACTERS.join(" "),
       });
     }
-    return refusedName?.fileName === name ? t(refusedName.messageKey) : null;
+    if (splitSharepointFileName(fileName).extension !== extension) {
+      return t("errors.apiCodes.sharepointInvalidFileName");
+    }
+    return refusedName?.fileName === fileName
+      ? t(refusedName.messageKey)
+      : null;
   })();
   return (
     <>
@@ -488,11 +501,18 @@ const ConfirmStep = ({
         </div>
         <Field invalid={nameError !== null} name="fileName">
           <FieldLabel>{t("sharepoint.save.fileName")}</FieldLabel>
-          <Input
-            disabled={pending}
-            onChange={(event) => onNameChange(event.target.value)}
-            value={name}
-          />
+          <div className="flex items-center gap-2">
+            <Input
+              disabled={pending}
+              onChange={(event) => onNameChange(event.target.value)}
+              value={name}
+            />
+            {extension !== "" && (
+              <BidiText className="text-muted-foreground text-sm">
+                {extension}
+              </BidiText>
+            )}
+          </div>
           <FieldError match={nameError !== null} role="alert">
             {nameError}
           </FieldError>
@@ -511,7 +531,7 @@ const ConfirmStep = ({
           {t("common.back")}
         </Button>
         <Button
-          disabled={checked.type === "invalid"}
+          disabled={nameError !== null}
           disabledReason={nameError}
           loading={pending}
           onClick={onSave}
