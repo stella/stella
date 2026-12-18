@@ -752,6 +752,7 @@ export const TAGGED_FAILURE_REASON = {
   IngestPdfError: "tagged_failure",
   // A second primary practice jurisdiction is the caller's input to correct.
   MultiplePrimaryJurisdictionsError: "request_invalid",
+  EnvValidationError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(
