@@ -86,7 +86,7 @@ export const TimePolicyCard = () => {
   return (
     <>
       {error}
-      <TimePolicyForm
+      <TimePolicySession
         key={JSON.stringify([user.activeOrganizationId, user.id])}
         settings={query.data}
         updatedAt={query.dataUpdatedAt}
@@ -96,7 +96,10 @@ export const TimePolicyCard = () => {
   );
 };
 
-type TimePolicyFormProps = { settings: TimePolicySettings; canEdit: boolean };
+type TimePolicySessionProps = {
+  settings: TimePolicySettings;
+  canEdit: boolean;
+};
 const policyKey = (settings: TimePolicySettings) =>
   JSON.stringify({
     timeMinimumUnitMinutes: settings.timeMinimumUnitMinutes,
@@ -106,11 +109,11 @@ const policyKey = (settings: TimePolicySettings) =>
     timeZone: settings.timeZone,
   } satisfies TimePolicySettings);
 
-export const TimePolicyForm = ({
+export const TimePolicySession = ({
   settings,
   canEdit,
   updatedAt,
-}: TimePolicyFormProps & { updatedAt: number }) => {
+}: TimePolicySessionProps & { updatedAt: number }) => {
   // Mutation success precedes the background settings refresh. Bridge only
   // the read that supplied this write until the next server snapshot arrives.
   const [acknowledged, setAcknowledged] = useState<{
@@ -128,7 +131,7 @@ export const TimePolicyForm = ({
   const [base, setBase] = useState<TimePolicySettings | null>(null);
   const original = base ?? latest;
   return (
-    <TimePolicyEditor
+    <TimePolicyForm
       key={policyKey(original)}
       settings={original}
       canEdit={canEdit}
@@ -147,7 +150,7 @@ export const TimePolicyForm = ({
   );
 };
 
-type TimePolicyEditorProps = TimePolicyFormProps & {
+type TimePolicyFormProps = TimePolicySessionProps & {
   conflict: boolean;
   onEdit: () => void;
   onSaved: (value: TimePolicy) => void;
@@ -169,14 +172,14 @@ const TimePolicyConflict = ({ onReload }: { onReload: () => void }) => {
   );
 };
 
-const TimePolicyEditor = ({
+const TimePolicyForm = ({
   settings,
   canEdit,
   conflict,
   onEdit,
   onSaved,
   release,
-}: TimePolicyEditorProps) => {
+}: TimePolicyFormProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const id = useId();

@@ -65,7 +65,7 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { TimePolicyForm } = await import("./time-policy-card");
+const { TimePolicySession } = await import("./time-policy-card");
 
 afterEach(() => {
   held.resolve(Response.json(null, { status: 400 }));
@@ -88,7 +88,11 @@ const mountPolicy = () => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={USER}>
-            <TimePolicyForm settings={settings} updatedAt={updatedAt} canEdit />
+            <TimePolicySession
+              settings={settings}
+              updatedAt={updatedAt}
+              canEdit
+            />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
