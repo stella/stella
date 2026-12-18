@@ -5,7 +5,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
 import {
+  LISTING_EXCLUSION_EVIDENCE,
   LISTING_EXCLUSION_REASON,
+  listingExclusionErrorTag,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertProperty } from "@stll/property-testing";
@@ -67,6 +69,10 @@ let db: ReturnType<typeof connect>;
 const scopedDb: ScopedDb = async (callback) =>
   await db.transaction(async (tx) => await callback(testTransaction(tx)));
 const LEASE_TOKEN = createSafeId<"caseLawSourceIngestionLease">();
+const NON_COURT_TAG = listingExclusionErrorTag({
+  reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+  evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+});
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -704,14 +710,14 @@ test("an excluded listing is kept retired with its reason and payload, and repla
       slice: SLICE,
       identityKey: DOCUMENT_KEY,
       payload: PAYLOAD,
-      errorTag: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+      errorTag: NON_COURT_TAG,
       now,
     }),
   ).toEqual({ outcome: "recorded" });
 
   const retired = await readRow(sourceId, DOCUMENT_KEY);
   expect(retired?.status).toBe(RECONCILIATION_ITEM_STATUS.TERMINAL);
-  expect(retired?.lastError).toBe("non_court_listing");
+  expect(retired?.lastError).toBe("non_court_listing:court_code_none");
   expect(retired?.payload).toEqual(PAYLOAD);
   expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
     parked: 0,
@@ -748,7 +754,7 @@ test("a page's items retire in one call: new, already retired, newer revision, r
   const excluded = {
     slice: SLICE,
     payload: PAYLOAD,
-    errorTag: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+    errorTag: NON_COURT_TAG,
   };
   await retireReconciliationItem(scopedDb, {
     ...page,
@@ -784,7 +790,7 @@ test("a page's items retire in one call: new, already retired, newer revision, r
   expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
     status: RECONCILIATION_ITEM_STATUS.TERMINAL,
     attempts: 1,
-    lastError: "non_court_listing",
+    lastError: "non_court_listing:court_code_none",
     payload: PAYLOAD,
     nextAttemptAt: null,
   });
@@ -808,7 +814,7 @@ test("a page retired after its lease moved on writes nothing", async () => {
           slice: SLICE,
           identityKey: DOCUMENT_KEY,
           payload: PAYLOAD,
-          errorTag: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+          errorTag: NON_COURT_TAG,
         },
       ],
       now: new Date("2026-08-11T09:00:00.000Z"),

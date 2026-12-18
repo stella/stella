@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { censusListingEvidenceKey } from "./census-listing-identity";
-import { LISTING_EXCLUSION_REASON } from "./ingestion-types";
+import {
+  LISTING_EXCLUSION_EVIDENCE,
+  LISTING_EXCLUSION_REASON,
+} from "./ingestion-types";
 
 describe("the census key of a listed row", () => {
   test("an excluded row is counted without a stored-identity lookup", () => {
@@ -10,6 +13,7 @@ describe("the census key of a listed row", () => {
         type: "excluded",
         sourceDocumentId: "2f0a1d6c-9c7f-4a58-bd4a-6c1e0f7a1b23",
         reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+        evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
       }),
     ).toBeNull();
   });

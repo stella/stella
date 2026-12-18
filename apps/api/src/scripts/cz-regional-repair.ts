@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { listingExclusionErrorTag } from "@stll/case-law-ingestion-core/ingestion-types";
 import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { printError } from "@stll/errors";
@@ -342,6 +343,8 @@ const INGEST_OUTCOMES = {
   FAILED: "failed",
   /** The adapter would drop this item; a retry can never write it. */
   UNINGESTABLE: "uningestable",
+  /** Its document shows a record the source rule keeps out of the corpus. */
+  EXCLUDED: "excluded",
 } as const;
 
 type IngestOutcome = (typeof INGEST_OUTCOMES)[keyof typeof INGEST_OUTCOMES];
@@ -359,6 +362,18 @@ const ingestItem = async (
     if (built.type === "unkeyable") {
       console.error(`${docket}: no docket and court to key on; skipped`);
       return INGEST_OUTCOMES.UNINGESTABLE;
+    }
+    if (built.type === "excluded") {
+      console.error(
+        `${docket}: kept out of the corpus (${listingExclusionErrorTag(built)}); skipped`,
+      );
+      return INGEST_OUTCOMES.EXCLUDED;
+    }
+    if (built.type === "court-unread") {
+      console.error(
+        `${docket}: the document naming its court is unread; left for a retry`,
+      );
+      return INGEST_OUTCOMES.RETRYABLE;
     }
     if (built.type === "detail-unavailable") {
       // Deliberately not written: a listing-only row would make the identity
@@ -489,6 +504,10 @@ const recordOutcome = (item: unknown, outcome: IngestOutcome) => {
       counts.uningestable += 1;
       consecutiveFailures = 0;
       break;
+    case INGEST_OUTCOMES.EXCLUDED:
+      counts.excluded += 1;
+      consecutiveFailures = 0;
+      break;
     case INGEST_OUTCOMES.RETRYABLE:
       counts.retryable += 1;
       failedItems.push(item);
@@ -554,7 +573,6 @@ try {
         counts.listed += listed.items.length;
         counts.held += diff.held.length;
         counts.missing += diff.missing.length;
-        counts.excluded += diff.excluded.length;
         counts.uningestable += diff.unidentifiable.length;
         counts.duplicate += diff.duplicate.length;
         pushEach(missingItems, diff.missing);
@@ -604,7 +622,6 @@ try {
     counts.listed += suppliedItems.length;
     counts.held += fileDiff.held.length;
     counts.missing += fileDiff.missing.length;
-    counts.excluded += fileDiff.excluded.length;
     counts.uningestable += fileDiff.unidentifiable.length;
     counts.duplicate += fileDiff.duplicate.length;
     for (const item of fileDiff.missing) {

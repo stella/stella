@@ -43,18 +43,55 @@ export type CzEcliCourt =
   /** No ECLI, or not a Czech one: the identifier says nothing about a court. */
   | { type: "unstated" };
 
+/**
+ * Read a court out of its Ministry of Justice abbreviation, the code an ECLI
+ * carries and a publisher's document metadata states on its own.
+ */
+export const czCourtFromCode = (
+  code: string,
+): Exclude<CzEcliCourt, { type: "unstated" }> =>
+  isCzEcliCourtCode(code)
+    ? { type: "named", code, court: CZ_ECLI_COURTS[code] }
+    : { type: "unknown-code", code };
+
 /** Read the deciding court out of a Czech ECLI. */
 export const czCourtFromEcli = (ecli: string | undefined): CzEcliCourt => {
   const code =
     ecli === undefined
       ? undefined
       : CZ_ECLI_COURT_SEGMENT.exec(ecli)?.groups?.["code"];
-  if (code === undefined) {
-    return { type: "unstated" };
+  return code === undefined ? { type: "unstated" } : czCourtFromCode(code);
+};
+
+type CzCourtOfCodeOptions = {
+  /** The adapter resolving the court; telemetry context only. */
+  adapterKey: string;
+  /** The court code the publisher's document metadata states. */
+  code: string;
+  /** The publisher's document id, so a reported row can be looked up. */
+  sourceDocumentId: string | undefined;
+};
+
+/**
+ * The court a Czech decision is stored under when its court code is the one
+ * thing naming its court. A code the list does not know is reported and
+ * stored as the abbreviation itself, as {@link czDecisionCourt} does with one
+ * an ECLI carries.
+ */
+export const czCourtOfCode = ({
+  adapterKey,
+  code,
+  sourceDocumentId,
+}: CzCourtOfCodeOptions): string => {
+  const court = czCourtFromCode(code);
+  if (court.type === "named") {
+    return court.court;
   }
-  return isCzEcliCourtCode(code)
-    ? { type: "named", code, court: CZ_ECLI_COURTS[code] }
-    : { type: "unknown-code", code };
+  getIngestionDiagnosticsSink().error(
+    "case_law.ingestion.cz_ecli_court_code_unknown",
+    { adapterKey, code, sourceDocumentId: sourceDocumentId ?? "" },
+  );
+  return code;
 };
 
 type CzDecisionCourtOptions = {

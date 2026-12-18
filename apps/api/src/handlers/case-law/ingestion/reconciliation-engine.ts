@@ -49,7 +49,7 @@ import {
 import type {
   HeldRowRules,
   IngestionResult,
-  ListingExclusionReason,
+  ListingExclusion,
   ListingIdentity,
   PendingReconciliationPart,
   ReconciliationListingItem,
@@ -60,6 +60,7 @@ import type {
   WholeSourceSlice,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  listingExclusionErrorTag,
   listingIdentityKey,
   parseListingIdentityKey,
   SOURCE_TOTAL_BASIS,
@@ -2115,13 +2116,13 @@ const retireExcludedListing = async ({
   lease,
   listingObservedAt,
   now,
-  reason,
+  exclusion,
   reconciliation,
   slice,
   sourceId,
   summary,
   turn,
-}: IngestItemOptions & { reason: ListingExclusionReason }): Promise<void> => {
+}: IngestItemOptions & { exclusion: ListingExclusion }): Promise<void> => {
   await beforeReconciliationMark(lease, turn);
   const retired = await retireReconciliationItem(lease.fencedDb, {
     revisionOf: reconciliation.revisionOf,
@@ -2131,7 +2132,7 @@ const retireExcludedListing = async ({
     slice,
     identityKey: item.identityKey,
     payload: item.payload,
-    errorTag: reason,
+    errorTag: listingExclusionErrorTag(exclusion),
     now,
     listingObservedAt,
   });
@@ -2198,6 +2199,9 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       return;
     }
     switch (built.type) {
+      case "excluded":
+        await retireExcludedListing({ ...options, exclusion: built });
+        return;
       case "unkeyable": {
         if (failureDisposition === "hold") {
           await park("unkeyable");
@@ -2529,9 +2533,10 @@ const ingestListedWithinRequestDay = async ({
     return "ingested";
   }
   if (listed.item.identity.type === "excluded") {
+    const { reason, evidence } = listed.item.identity;
     await retireExcludedListing({
       ...listed,
-      reason: listed.item.identity.reason,
+      exclusion: { reason, evidence },
       now: now(),
     });
     return "ingested";
@@ -3288,7 +3293,14 @@ const walkSlice = async (
   // payload, which no longer says the record is excluded.
   const excluded = listedItems.flatMap(({ identity, identityKey, payload }) =>
     identity.type === "excluded"
-      ? [{ slice, identityKey, payload, errorTag: identity.reason }]
+      ? [
+          {
+            slice,
+            identityKey,
+            payload,
+            errorTag: listingExclusionErrorTag(identity),
+          },
+        ]
       : [],
   );
   const items = listedItems.filter(

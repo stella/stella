@@ -864,9 +864,8 @@ export type CrawlPartRetryListing = {
   readonly payload: unknown;
 };
 
-export type ExcludedListedItem = CrawlPartRetryListing & {
-  readonly reason: ListingExclusionReason;
-};
+export type ExcludedListedItem = CrawlPartRetryListing &
+  Readonly<ListingExclusion>;
 
 export type CrawlDeferredPart = CrawlPartRetryListing & {
   countsAttempt: boolean;
@@ -1417,11 +1416,7 @@ export const readStoredRawListing = ({
 export type ListingIdentity =
   | { type: "document"; sourceDocumentId: string }
   | { type: "case-number"; caseNumber: string; language: string }
-  | {
-      type: "excluded";
-      sourceDocumentId: string;
-      reason: ListingExclusionReason;
-    }
+  | ({ type: "excluded"; sourceDocumentId: string } & ListingExclusion)
   | { type: "unidentifiable" };
 
 /** Why a listed record is kept out of the corpus. */
@@ -1432,6 +1427,31 @@ export const LISTING_EXCLUSION_REASON = {
 
 export type ListingExclusionReason =
   (typeof LISTING_EXCLUSION_REASON)[keyof typeof LISTING_EXCLUSION_REASON];
+
+/** What the publisher stated that an exclusion rests on. */
+export const LISTING_EXCLUSION_EVIDENCE = {
+  /** The record's document states no court code. */
+  COURT_CODE_ABSENT: "court_code_absent",
+  /** The record's document states the publisher's no-court code. */
+  COURT_CODE_NONE: "court_code_none",
+} as const;
+
+export type ListingExclusionEvidence =
+  (typeof LISTING_EXCLUSION_EVIDENCE)[keyof typeof LISTING_EXCLUSION_EVIDENCE];
+
+export type ListingExclusion = {
+  reason: ListingExclusionReason;
+  evidence: ListingExclusionEvidence;
+};
+
+export type ListingExclusionErrorTag =
+  `${ListingExclusionReason}:${ListingExclusionEvidence}`;
+
+/** The error tag a retired excluded record carries: its reason and evidence. */
+export const listingExclusionErrorTag = ({
+  reason,
+  evidence,
+}: ListingExclusion): ListingExclusionErrorTag => `${reason}:${evidence}`;
 
 /**
  * Mirrors `case_law_reconciliation_items.identity_key`. A key longer than the
@@ -1586,6 +1606,8 @@ export type ReconciliationBuildOutcome =
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable" }
+  /** The read showed a listed record the source rule keeps out of the corpus. */
+  | ({ type: "excluded" } & ListingExclusion)
   | {
       type: "detail-unavailable";
       permanentlyUnavailable?: true;
@@ -2443,6 +2465,7 @@ const inspectBuiltPublisherRecords = async (
       await inspectRecord(outcome.supplement.document);
       break;
     case "unkeyable":
+    case "excluded":
     case "detail-unavailable":
     case "incomplete-locator":
       break;

@@ -750,8 +750,13 @@ describe("Word's non-breaking hyphen in the document text", () => {
   });
 });
 
-describe("records no court decided are excluded at the boundary", () => {
-  test("the listing row is keyed as excluded and never built", async () => {
+describe("records no court decided are excluded on their document's word", () => {
+  const ministryDocument = async (courtCode: unknown) =>
+    readCzRegionalDocument(
+      await documentWithMetadata(APPELLATE_DOCUMENT, { courtCode }),
+    );
+
+  test("the listing row is keyed on its document, which alone decides", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
 
     // The publisher states the court as "not entered" and the identifier as
@@ -760,13 +765,79 @@ describe("records no court decided are excluded at the boundary", () => {
     expect(item.ecli).not.toMatch(/^ECLI:/u);
 
     expect(czRegionalListingIdentity(item)).toEqual({
-      type: "excluded",
+      type: "document",
       sourceDocumentId: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
-      reason: "non_court_listing",
     });
+    // Nothing is guessed before the document is read.
     expect(
-      assembleCzRegionalDecision({ item, document: null, chain: null }).type,
-    ).toBe("unkeyable");
+      assembleCzRegionalDecision({ item, document: null, chain: null }),
+    ).toEqual({ type: "court-unread", httpStatus: null });
+    for (const [courtCode, evidence] of [
+      ["NONE", "court_code_none"],
+      [" NONE ", "court_code_none"],
+      [null, "court_code_absent"],
+      [undefined, "court_code_absent"],
+      ["", "court_code_absent"],
+    ] as const) {
+      expect(
+        assembleCzRegionalDecision({
+          item,
+          document: await ministryDocument(courtCode),
+          chain: null,
+        }),
+      ).toEqual({ type: "excluded", reason: "non_court_listing", evidence });
+    }
+  });
+
+  test("a row whose document names a court is that court's decision", async () => {
+    const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    const built = assembleCzRegionalDecision({
+      item,
+      document: await ministryDocument("KSHK"),
+      chain: null,
+    });
+    expect(built.type).toBe("built");
+    expect(built.type === "built" && String(built.decision.court)).toBe(
+      "Krajský soud v Hradci Králové",
+    );
+    expect(
+      built.type === "built" ? built.decision.metadata : undefined,
+    ).toMatchObject({ court: "Krajský soud v Hradci Králové" });
+  });
+
+  test("a court code the list does not know is reported and stored as stated", async () => {
+    const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    const logs = installRecordingLogger();
+    try {
+      const built = assembleCzRegionalDecision({
+        item,
+        document: await ministryDocument("ZZZZ"),
+        chain: null,
+      });
+      expect(built.type === "built" && String(built.decision.court)).toBe(
+        "ZZZZ",
+      );
+      expect(
+        logs
+          .at("ERROR")
+          .filter(
+            (record) =>
+              record.message ===
+              "case_law.ingestion.cz_ecli_court_code_unknown",
+          )
+          .map((record) => record.attributes?.["code"]),
+      ).toEqual(["ZZZZ"]);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("a court code that is not text is refused, never excluded", async () => {
+    const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    const document = await ministryDocument(7);
+    expect(() =>
+      assembleCzRegionalDecision({ item, document, chain: null }),
+    ).toThrow(UnpersistableDecisionFieldError);
   });
 
   test("a row with an ECLI but no court is a court decision, never excluded", async () => {
@@ -779,7 +850,8 @@ describe("records no court decided are excluded at the boundary", () => {
     ).toEqual({ type: "unidentifiable" });
   });
 
-  test("the crawl excludes it with its reason, unread and never a failure", async () => {
+  /** A day listing the ministry row beside a court's, and what its document answers. */
+  const crawlMinistryDay = async (answer: () => Response) => {
     const ministry = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
     const court = await itemByDocket(LISTING, APPELLATE_DOCKET);
     const requested: string[] = [];
@@ -787,6 +859,9 @@ describe("records no court decided are excluded at the boundary", () => {
     testFetchState.set(
       asFetchMock(async (input: string) => {
         requested.push(input);
+        if (input === ministry.odkaz) {
+          return answer();
+        }
         return new Response(
           input === court.odkaz
             ? document
@@ -798,30 +873,137 @@ describe("records no court decided are excluded at the boundary", () => {
       const page = (
         await czRegionalAdapter.fetchPage("2025-06-11:0", {})
       ).unwrap();
-
-      expect(
-        page.excludedItems?.map(({ identityKey, slice, payload, reason }) => ({
-          identityKey,
-          slice,
-          payload,
-          reason,
-        })),
-      ).toEqual([
-        {
-          identityKey: "document:71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
-          slice: "2025-06-11",
-          payload: ministry,
-          reason: "non_court_listing",
-        },
-      ]);
-      expect(page.itemBuildFailures).toEqual([]);
-      expect(
-        page.decisions.map(({ caseNumber }) => String(caseNumber)),
-      ).toEqual(["26 Co 43/2025"]);
-      expect(requested).not.toContain(ministry.odkaz);
+      return { page, ministry, requested };
     } finally {
       testFetchState.restore();
     }
+  };
+
+  test("the crawl excludes it after one document read, with what it stated", async () => {
+    const none = await documentWithMetadata(APPELLATE_DOCUMENT, {
+      courtCode: "NONE",
+    });
+    const { page, ministry, requested } = await crawlMinistryDay(
+      () => new Response(none),
+    );
+
+    expect(page.excludedItems).toEqual([
+      {
+        identityKey: "document:71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+        slice: "2025-06-11",
+        payload: ministry,
+        reason: "non_court_listing",
+        evidence: "court_code_none",
+      },
+    ]);
+    expect(page.itemBuildFailures).toEqual([]);
+    expect(page.decisions.map(({ caseNumber }) => String(caseNumber))).toEqual([
+      "26 Co 43/2025",
+    ]);
+    expect(requested.filter((input) => input === ministry.odkaz)).toHaveLength(
+      1,
+    );
+  });
+
+  test("the crawl stores it as the court's decision its document names", async () => {
+    // Its own document: the stored row is keyed on the document's id.
+    const named = JSON.stringify({
+      ...JSON.parse(
+        await documentWithMetadata(APPELLATE_DOCUMENT, { courtCode: "KSHK" }),
+      ),
+      uuid: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+    });
+    const { page } = await crawlMinistryDay(() => new Response(named));
+
+    expect(page.excludedItems).toBeUndefined();
+    expect(page.itemBuildFailures).toEqual([]);
+    expect(
+      page.decisions.map(({ court, sourceDocumentId }) => [
+        String(court),
+        sourceDocumentId,
+      ]),
+    ).toContainEqual([
+      "Krajský soud v Hradci Králové",
+      "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+    ]);
+  });
+
+  test("a document read that fails holds the row, and never excludes it", async () => {
+    const { page } = await crawlMinistryDay(
+      () => new Response("unavailable", { status: 503 }),
+    );
+
+    expect(page.excludedItems).toBeUndefined();
+    expect(page.unreadItems).toBeUndefined();
+    // No row is stored with a court nothing named: the page holds for it,
+    // then its day is owed to the walk.
+    expect(page.itemBuildFailures).toEqual([
+      {
+        kind: "read_failed",
+        reference: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+        httpStatus: 503,
+        rewalk: { fromSlice: "2025-06-11", toSlice: "2025-06-11" },
+      },
+    ]);
+    expect(page.decisions.map(({ caseNumber }) => String(caseNumber))).toEqual([
+      "26 Co 43/2025",
+    ]);
+  });
+
+  test("a walk keys it by what its document states, and owes it when unread", async () => {
+    const ministry = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    const sourceDocumentId = "71b92d91-2b8f-4011-aeb3-2757f9cad2a4";
+    const walkIdentity = async (answer: () => Response) => {
+      testFetchState.set(
+        asFetchMock(async (input: string) =>
+          input === ministry.odkaz
+            ? answer()
+            : new Response(
+                JSON.stringify({ items: [ministry], totalPages: 1 }),
+              ),
+        ),
+      );
+      try {
+        const page = await czRegionalAdapter.reconciliation.listSlicePage({
+          slice: "2025-06-11",
+          page: 0,
+        });
+        return page.items.map(({ identity }) => identity);
+      } finally {
+        testFetchState.restore();
+      }
+    };
+    const answering = async (courtCode: unknown) => {
+      const body = await documentWithMetadata(APPELLATE_DOCUMENT, {
+        courtCode,
+      });
+      return () => new Response(body);
+    };
+
+    expect(await walkIdentity(await answering("NONE"))).toEqual([
+      {
+        type: "excluded",
+        sourceDocumentId,
+        reason: "non_court_listing",
+        evidence: "court_code_none",
+      },
+    ]);
+    expect(await walkIdentity(await answering(null))).toEqual([
+      {
+        type: "excluded",
+        sourceDocumentId,
+        reason: "non_court_listing",
+        evidence: "court_code_absent",
+      },
+    ]);
+    // A court's decision, or a read that did not answer, stays an owed
+    // document for the build to decide.
+    expect(await walkIdentity(await answering("KSHK"))).toEqual([
+      { type: "document", sourceDocumentId },
+    ]);
+    expect(
+      await walkIdentity(() => new Response("unavailable", { status: 503 })),
+    ).toEqual([{ type: "document", sourceDocumentId }]);
   });
 
   test("a row with no decision identity is no upstream outage", async () => {
@@ -1213,7 +1395,7 @@ describe("the crawl keeps a refused row as its listing", () => {
       expect(listed.items).toEqual([raw]);
       const repaired = await buildCzRegionalDecision(raw);
       expect(repaired.type).toBe(hasValidLink ? "built" : "detail-unavailable");
-      if (repaired.type !== "unkeyable") {
+      if (repaired.type === "built" || repaired.type === "detail-unavailable") {
         expect(repaired.decision.isListingOnly).toBe(
           hasValidLink ? undefined : true,
         );
@@ -1232,10 +1414,10 @@ describe("the crawl keeps a refused row as its listing", () => {
             ] ?? "null",
           ),
         ).toEqual(raw);
+        expect(
+          await czRegionalAdapter.reconciliation.buildDecision(raw),
+        ).toEqual(repaired);
       }
-      expect(await czRegionalAdapter.reconciliation.buildDecision(raw)).toEqual(
-        repaired,
-      );
       const slice = await czRegionalAdapter.reconciliation.listSlicePage({
         slice: "2025-06-11",
         page: 0,
@@ -1719,10 +1901,17 @@ describe("the crawl keeps a refused row as its listing", () => {
 
   test("a day of excluded rows is not an empty day to gap-skip past", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    const none = await documentWithMetadata(APPELLATE_DOCUMENT, {
+      courtCode: "NONE",
+    });
     testFetchState.set(
       asFetchMock(
-        async () =>
-          new Response(JSON.stringify({ items: [item], totalPages: 1 })),
+        async (input: string) =>
+          new Response(
+            input === item.odkaz
+              ? none
+              : JSON.stringify({ items: [item], totalPages: 1 }),
+          ),
       ),
     );
 
