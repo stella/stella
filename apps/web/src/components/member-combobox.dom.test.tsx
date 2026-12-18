@@ -50,6 +50,7 @@ afterAll(async () => {
 });
 
 type RenderPickerOptions = {
+  disabled?: boolean;
   choice?: MemberChoice;
   initial?: string | null;
   members?: readonly MemberOption[];
@@ -59,6 +60,7 @@ type RenderPickerOptions = {
 
 const renderPicker = ({
   choice = { type: MEMBER_CHOICE.member },
+  disabled = false,
   initial = null,
   members = MEMBERS,
   onCommit = () => {},
@@ -71,6 +73,7 @@ const renderPicker = ({
     return (
       <MemberCombobox
         choice={choice}
+        disabled={disabled}
         label="Member"
         // A copy on every render, as a caller mapping query data hands it.
         members={[...members]}
@@ -185,6 +188,16 @@ describe("member combobox choice", () => {
     await press(input, "Enter");
     expect(submits()).toBe(1);
     expect(changes).toEqual([DVORAK.userId]);
+  });
+
+  test("a disabled picker does not submit its selection on Enter", async () => {
+    const { input, submits } = renderPicker({
+      disabled: true,
+      initial: DVORAK.userId,
+    });
+    expect(input.disabled).toBe(true);
+    await press(input, "Enter");
+    expect(submits()).toBe(0);
   });
 
   test("Enter submits nothing before a member is chosen", async () => {
