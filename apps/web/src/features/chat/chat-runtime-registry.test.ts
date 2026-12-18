@@ -389,10 +389,12 @@ describe("the runtime a surface shows now", () => {
       ...file,
       fileFieldId: "11111111-1111-4111-8111-111111111113",
       docxEditSnapshot: {
-        blocks: [{ id: "FA12BE34", kind: "paragraph", text: "Revised terms" }],
+        blocks: [
+          { id: "FA12BE34", kind: "paragraph" as const, text: "Revised terms" },
+        ],
         canApplyEdits: true,
       },
-    } as const;
+    };
     const overlay = {
       ...context,
       getDocxSuggestionSurface: () => DOCX_SUGGESTION_SURFACE.fileOverlay,

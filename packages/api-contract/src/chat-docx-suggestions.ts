@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 /**
  * Per-surface shape of the folio-agents `suggest_changes` tool. The API
  * registers the tool and builds the prompt from these options; the web
@@ -91,3 +93,33 @@ export const DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS = {
   reviewMeta: "optional",
   maxOperations: 200,
 } as const;
+
+export const createDocxEditSnapshotSchema = ({
+  chatDocxSnapshotBlockTextMaxChars,
+  chatDocxSnapshotBlocksMax,
+}: {
+  chatDocxSnapshotBlockTextMaxChars: number;
+  chatDocxSnapshotBlocksMax: number;
+}) => {
+  const boundedText = (limit: number) => v.pipe(v.string(), v.maxLength(limit));
+  return v.object({
+    canApplyEdits: v.exactOptional(v.boolean()),
+    blocks: v.pipe(
+      v.array(
+        v.object({
+          id: boundedText(128),
+          kind: v.picklist(["heading", "listItem", "paragraph"]),
+          text: boundedText(chatDocxSnapshotBlockTextMaxChars),
+          displayLabel: v.exactOptional(boundedText(256)),
+          styleId: v.exactOptional(boundedText(256)),
+          blockTextHash: v.exactOptional(boundedText(128)),
+        }),
+      ),
+      v.maxLength(chatDocxSnapshotBlocksMax),
+    ),
+  });
+};
+
+export type DocxEditSnapshot = v.InferOutput<
+  ReturnType<typeof createDocxEditSnapshotSchema>
+>;
