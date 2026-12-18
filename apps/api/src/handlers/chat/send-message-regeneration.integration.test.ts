@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
@@ -7,8 +8,12 @@ import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
-import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  chatMessageFromPersisted,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
+import { urlsOfMessage } from "@/api/handlers/chat/latest-user-urls";
 import { createSendMessage } from "@/api/handlers/chat/send-message";
 import { compactMessagesForContext } from "@/api/handlers/chat/send-message-compaction";
 import {
@@ -269,5 +274,55 @@ describe("explicit chat regeneration", () => {
         .from(chatMessages)
         .where(eq(chatMessages.threadId, threadId)),
     ).toHaveLength(3);
+  });
+
+  test("answers the stored message, whatever text the client sends with it", async () => {
+    const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    const storedText = "Shrň https://zadana-adresa.invalid/clanky/plne-moci";
+    const threadId = await seedThread({
+      messages: [
+        { id: userMessageId, role: "user", text: storedText },
+        {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          role: "assistant",
+          text: "Old summary",
+        },
+      ],
+    });
+
+    streamChatMock.mockClear();
+    const result = await sendMessage.handler(
+      createContext({
+        message: {
+          id: userMessageId,
+          parts: [
+            {
+              content: "Shrň https://vlozena-adresa.invalid/sber",
+              type: "text",
+            },
+          ],
+          role: "user",
+        },
+        threadId,
+      }),
+    );
+    expect(result).toBeInstanceOf(Response);
+
+    const stored = await testDb
+      .select({
+        content: chatMessages.content,
+        id: chatMessages.id,
+        role: chatMessages.role,
+      })
+      .from(chatMessages)
+      .where(eq(chatMessages.id, userMessageId));
+    const message = chatMessageFromPersisted(
+      stored.at(0) ?? panic("The regenerated message stays stored"),
+    );
+    expect(message.parts).toEqual([{ content: storedText, type: "text" }]);
+    // The links a later turn may read are still the ones the author wrote.
+    expect(urlsOfMessage(message)).toEqual([
+      "https://zadana-adresa.invalid/clanky/plne-moci",
+    ]);
   });
 });

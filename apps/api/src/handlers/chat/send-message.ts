@@ -38,6 +38,7 @@ import {
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
@@ -204,7 +205,6 @@ import {
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
-import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
@@ -1610,6 +1610,70 @@ const chatTurnAuditSource = (
   }
 };
 
+type LatestMessagePlan = ReturnType<typeof planMessagePersistence>;
+
+type UserMessageRewrite =
+  { type: "planned"; plan: LatestMessagePlan } | { type: "missing_target" };
+
+/**
+ * The plan of a send that rewrites a stored user message. An edit writes the
+ * edited message and the run answers it, never the stored copy it replaces.
+ * A regeneration answers the stored message again and writes it back as
+ * stored: the client's copy only names it, and a changed text is an edit,
+ * kept and attributed as one. Any other send keeps its own plan.
+ */
+const planUserMessageRewrite = ({
+  base,
+  message,
+  turnIntent,
+}: {
+  base: LatestMessagePlan;
+  message: PersistableChatMessage;
+  turnIntent: ChatTurnIntent | undefined;
+}): UserMessageRewrite => {
+  if (turnIntent === undefined) {
+    return { type: "planned", plan: base };
+  }
+  if (base.persistencePlan.type !== "none") {
+    return { type: "missing_target" };
+  }
+  switch (turnIntent) {
+    case CHAT_TURN_INTENT.edit:
+      return {
+        type: "planned",
+        plan: {
+          existingIds: base.existingIds,
+          messages: base.messages.map((stored) =>
+            stored.id === message.id ? message : stored,
+          ),
+          persistencePlan: { message, messageId: message.id, type: "update" },
+        },
+      };
+    case CHAT_TURN_INTENT.regenerate: {
+      const stored = base.messages.find(
+        ({ id, role }) => id === message.id && role === "user",
+      );
+      return stored === undefined
+        ? { type: "missing_target" }
+        : {
+            type: "planned",
+            plan: {
+              existingIds: base.existingIds,
+              messages: base.messages,
+              persistencePlan: {
+                message: stored,
+                messageId: stored.id,
+                type: "update",
+              },
+            },
+          };
+    }
+    default:
+      turnIntent satisfies never;
+      return panic("unhandled chat turn intent");
+  }
+};
+
 type AcceptIncomingTurnOptions = {
   /** Who asked for the turn: the member, or their queue sending for them. */
   source: ChatTurnSource;
@@ -1741,10 +1805,12 @@ const acceptIncomingTurn = async ({
       storedMessages: messagesForPersistence,
       incomingMessageExists,
     });
-    if (
-      (isExplicitRegeneration || isEdit) &&
-      baseLatestMessagePlan.persistencePlan.type !== "none"
-    ) {
+    const rewrite = planUserMessageRewrite({
+      base: baseLatestMessagePlan,
+      message: parsedMessage.message,
+      turnIntent: body.turnIntent,
+    });
+    if (rewrite.type === "missing_target") {
       return Result.err(
         isEdit
           ? refuseChatUserMessageEditTarget()
@@ -1754,30 +1820,7 @@ const acceptIncomingTurn = async ({
             }),
       );
     }
-    const rewritePlan = {
-      message: parsedMessage.message,
-      messageId: parsedMessage.message.id,
-      type: "update",
-    } satisfies MessagePersistencePlan;
-    let latestMessagePlan = baseLatestMessagePlan;
-    if (isExplicitRegeneration) {
-      latestMessagePlan = {
-        existingIds: baseLatestMessagePlan.existingIds,
-        messages: baseLatestMessagePlan.messages,
-        persistencePlan: rewritePlan,
-      };
-    } else if (isEdit) {
-      // The run answers the edited message, never the stored copy it replaces.
-      latestMessagePlan = {
-        existingIds: baseLatestMessagePlan.existingIds,
-        messages: baseLatestMessagePlan.messages.map((message) =>
-          message.id === parsedMessage.message.id
-            ? parsedMessage.message
-            : message,
-        ),
-        persistencePlan: rewritePlan,
-      };
-    }
+    const latestMessagePlan = rewrite.plan;
     if (
       replayTargetMessageId !== undefined &&
       latestMessagePlan.persistencePlan.type !== "update"
