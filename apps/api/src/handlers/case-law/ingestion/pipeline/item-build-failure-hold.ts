@@ -8,6 +8,7 @@ import type {
 import {
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
+  WALK_WINDOW_REWALK,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -16,6 +17,7 @@ import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-
 import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@/api/lib/errors/read-outcome";
 import { logger } from "@/api/lib/observability/logger";
 
+import { tipWindowSlices } from "../reconciliation-plan";
 import {
   captureFailureEvidence,
   ingestionFailureRecordIdentity,
@@ -158,20 +160,28 @@ export const planItemBuildFailureHold = ({
 const MAX_REWALK_SLICES = 400;
 
 /**
- * The slices to mark owed for the unread items a page passes, in walk order
- * and each once. Their walk lists the items again, and only a walk that reads
- * a slice whole clears its mark.
+ * The slices to mark owed for the unread items a page passes, each once: an
+ * item's own slices in walk order, and for an item that names none, the
+ * source's next walk window as of `now`. Their walk lists the items again,
+ * and only a walk that reads a slice whole clears its mark.
  */
 export const rewalkSlicesOf = (
   failures: readonly ItemBuildFailure[],
-  walk: Pick<SourceSliceWalk, "nextSlice">,
+  walk: Pick<
+    SourceSliceWalk,
+    "nextSlice" | "previousSlice" | "sliceOf" | "tipWindowDays"
+  >,
+  now: Date,
 ): string[] => {
   const slices = new Set<string>();
   for (const failure of failures) {
-    if (
-      failure.kind !== ITEM_BUILD_FAILURE_KIND.READ_FAILED ||
-      failure.rewalk === null
-    ) {
+    if (failure.kind !== ITEM_BUILD_FAILURE_KIND.READ_FAILED) {
+      continue;
+    }
+    if (failure.rewalk === WALK_WINDOW_REWALK) {
+      for (const slice of tipWindowSlices(walk, now).toReversed()) {
+        slices.add(slice);
+      }
       continue;
     }
     const { fromSlice, toSlice } = failure.rewalk;
@@ -205,8 +215,8 @@ const failureDetail = (failure: ItemBuildFailure): string => {
         failure.httpStatus === null
           ? "no publisher answer"
           : `publisher status ${failure.httpStatus}`;
-      return failure.rewalk === null
-        ? `${answer}; no slice named for a re-walk`
+      return failure.rewalk === WALK_WINDOW_REWALK
+        ? `${answer}; no slice named, the next walk window owed a re-walk`
         : `${answer}; slices ${failure.rewalk.fromSlice}..${failure.rewalk.toSlice} owed a re-walk`;
     }
     case ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED:

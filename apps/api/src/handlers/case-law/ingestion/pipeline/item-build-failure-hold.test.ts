@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
+import {
+  type ItemBuildFailure,
+  WALK_WINDOW_REWALK,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { assertProperty } from "@stll/property-testing";
 
 import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@/api/lib/errors/read-outcome";
@@ -25,9 +28,9 @@ const failureArbitrary: fc.Arbitrary<ItemBuildFailure> = fc.oneof(
     kind: fc.constant("read_failed" as const),
     reference: fc.option(fc.string(), { nil: null }),
     httpStatus: fc.option(fc.integer({ min: 100, max: 599 }), { nil: null }),
-    rewalk: fc.option(
+    rewalk: fc.oneof(
+      fc.constant(WALK_WINDOW_REWALK),
       fc.record({ fromSlice: fc.string(), toSlice: fc.string() }),
-      { nil: null },
     ),
   }),
   fc.record({
@@ -235,7 +238,7 @@ describe("a ledger row per advanced item", () => {
 });
 
 describe("the slices a passed page marks owed", () => {
-  /** Months up to a present of 2026-03, as a monthly source walks them. */
+  /** Months from 2025-01 to a present of 2026-03, as a monthly source walks them. */
   const months = {
     nextSlice: (slice: string) => {
       const [year = 0, month = 0] = slice.split("-").map(Number);
@@ -245,7 +248,18 @@ describe("the slices a passed page marks owed", () => {
           : `${String(year)}-${String(month + 1).padStart(2, "0")}`;
       return next > "2026-03" ? null : next;
     },
+    previousSlice: (slice: string) => {
+      const [year = 0, month = 0] = slice.split("-").map(Number);
+      const previous =
+        month === 1
+          ? `${String(year - 1)}-12`
+          : `${String(year)}-${String(month - 1).padStart(2, "0")}`;
+      return previous < "2025-01" ? null : previous;
+    },
+    sliceOf: (now: Date) => now.toISOString().slice(0, 7),
+    tipWindowDays: 3,
   };
+  const NOW = new Date("2026-03-18T10:00:00Z");
   const unread = (fromSlice: string, toSlice: string): ItemBuildFailure => ({
     kind: "read_failed",
     reference: null,
@@ -258,40 +272,50 @@ describe("the slices a passed page marks owed", () => {
       rewalkSlicesOf(
         [unread("2025-11", "2026-01"), unread("2025-12", "2025-12")],
         months,
+        NOW,
       ),
     ).toEqual(["2025-11", "2025-12", "2026-01"]);
   });
 
   test("stop at the walk's present, which a year's bound can pass", () => {
-    expect(rewalkSlicesOf([unread("2026-01", "2026-12")], months)).toEqual([
+    expect(rewalkSlicesOf([unread("2026-01", "2026-12")], months, NOW)).toEqual(
+      ["2026-01", "2026-02", "2026-03"],
+    );
+  });
+
+  test("are the next walk window for an unread read that names no slice", () => {
+    const undated: ItemBuildFailure = {
+      kind: "read_failed",
+      reference: null,
+      httpStatus: 503,
+      rewalk: WALK_WINDOW_REWALK,
+    };
+    expect(rewalkSlicesOf([undated, UNKEYABLE], months, NOW)).toEqual([
       "2026-01",
       "2026-02",
       "2026-03",
     ]);
-  });
-
-  test("are none for a failure that names no slice or is no unread read", () => {
+    // Each once, beside an item's own slices.
     expect(
       rewalkSlicesOf(
-        [
-          {
-            kind: "read_failed",
-            reference: null,
-            httpStatus: 503,
-            rewalk: null,
-          },
-          UNKEYABLE,
-        ],
+        [unread("2025-11", "2026-02"), undated, undated],
         months,
+        NOW,
       ),
-    ).toEqual([]);
+    ).toEqual(["2025-11", "2025-12", "2026-01", "2026-02", "2026-03"]);
+  });
+
+  test("are none for a failure that is no unread read", () => {
+    expect(rewalkSlicesOf([UNKEYABLE], months, NOW)).toEqual([]);
   });
 
   test("refuse bounds that never meet", () => {
     expect(() =>
-      rewalkSlicesOf([unread("2026-01", "2025-01")], {
-        nextSlice: (slice) => `${slice}+`,
-      }),
+      rewalkSlicesOf(
+        [unread("2026-01", "2025-01")],
+        { ...months, nextSlice: (slice) => `${slice}+` },
+        NOW,
+      ),
     ).toThrow("span more than");
   });
 });

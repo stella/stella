@@ -37,6 +37,16 @@ export type ReconciliationSliceBounds = {
 };
 
 /**
+ * The source's next walk window: the slices near the tip its next walk lists.
+ * What an unread item that names no slice of its own marks owed, so a page
+ * never passes an item nothing recovers.
+ */
+export const WALK_WINDOW_REWALK = "walk_window";
+
+/** What recovers an unread item once its page passes it. */
+export type ItemRewalk = ReconciliationSliceBounds | typeof WALK_WINDOW_REWALK;
+
+/**
  * One listed item a page did not produce, and why.
  *
  * `reference` is the publisher's own name for the item (a document id or a
@@ -54,10 +64,10 @@ export type ItemBuildFailure =
       /** The publisher's answer, or null when none arrived. */
       httpStatus: number | null;
       /**
-       * What recovers the item once its page passes it; null only where
-       * nothing the item states names a slice.
+       * What recovers the item once its page passes it: its own slices, or
+       * the source's next walk window where nothing the item states names one.
        */
-      rewalk: ReconciliationSliceBounds | null;
+      rewalk: ItemRewalk;
     }
   | {
       kind: typeof ITEM_BUILD_FAILURE_KIND.LISTING_INVALID;
@@ -98,7 +108,7 @@ export class ListingItemError extends TaggedError("ListingItemError")<{
 export const itemBuildFailureOf = (
   error: unknown,
   reference: string | null,
-  rewalk: ReconciliationSliceBounds | null,
+  rewalk: ItemRewalk,
 ): ItemBuildFailure => {
   if (error instanceof ListingItemError) {
     return { kind: error.kind, reference };

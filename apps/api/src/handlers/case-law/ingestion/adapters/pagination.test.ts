@@ -15,6 +15,7 @@ import {
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { IngestionItem } from "@stll/case-law-ingestion-core/ingestion-types";
+import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
@@ -95,7 +96,7 @@ const createTestPageFetcher = (opts?: {
       }
       return itemToDecision(item);
     },
-    rewalkOf: () => null,
+    rewalkOf: () => WALK_WINDOW_REWALK,
   });
 };
 
@@ -257,7 +258,7 @@ describe("createPagePaginatedFetch", () => {
       isResponse: (_value): _value is TestResponse => false,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     const result = await fetchPage("offset:3", {});
@@ -452,7 +453,7 @@ describe("createPagePaginatedFetch", () => {
         }
         return item.id === 3 ? null : itemToDecision(item);
       },
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
     const page = (await fetchPage(null, {})).unwrap();
     expect(
@@ -532,7 +533,7 @@ describe("createPagePaginatedFetch", () => {
         total: data.total,
       }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     let cursor: string | null = null;
@@ -558,7 +559,7 @@ describe("createPagePaginatedFetch", () => {
         total: data.total,
       }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     const result = await fetchAtPageSize100(cursor, {});
@@ -602,7 +603,7 @@ describe("createPagePaginatedFetch", () => {
         }
         return itemToDecision(asTestRaw<TestItem>(raw));
       },
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     const result = await fetchPage(null, {}, controller.signal);
@@ -1071,7 +1072,7 @@ test("a walk whose name carries the cursor separator is refused", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   expect(() => withName("m:2014-03")).toThrow(
@@ -1114,7 +1115,7 @@ describe("a walk that names itself as its successor", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   test("returns to its own head once a page comes up short", async () => {
@@ -1172,7 +1173,7 @@ describe("walks configured by the source", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   const windowWalk = (name: string, bucket: string) => ({
@@ -1394,7 +1395,7 @@ describe("the plain walk recovers from what a configured one left behind", () =>
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   test("a cursor from a walk nobody configures any more starts it over", async () => {
@@ -1459,7 +1460,7 @@ test("a walk may not take the name a plain cursor carries", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
-      rewalkOf: () => null,
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   expect(() => withName("offset")).toThrow(
