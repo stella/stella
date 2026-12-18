@@ -28,6 +28,14 @@ import {
 
 const PUBLIC_READ_LEASE_MS = 30_000;
 /**
+ * The most a refused read is told to wait: how long a held slot is expected to
+ * stay held. Public reads free their slots within seconds, while the lease's
+ * expiry is a renewal horizon about a lease ahead, not when the read ends. It
+ * stays above a request's own slot wait, so a read that has just waited for a
+ * slot is not told to come back sooner than it waited.
+ */
+export const PUBLIC_READ_RETRY_CAP_MS = 5000;
+/**
  * How often a waiting read asks the store again. Slots free on any API task, so
  * a waiter learns of one by asking; a freed slot stays idle at most the longer
  * of these. The spread keeps reads sent together from asking together.
@@ -410,6 +418,7 @@ export const withMcpPublicReadAdmission = async <T>({
           leaseId,
           String(placeMs),
           String(lineLength),
+          String(PUBLIC_READ_RETRY_CAP_MS),
         ],
         redis,
         redisReady,
