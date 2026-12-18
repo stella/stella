@@ -47,9 +47,14 @@ import {
   SUBAGENT_FAILED_MESSAGE,
   SUBAGENT_MODEL_UNAVAILABLE_MESSAGE,
   SUBAGENT_READS_UNREADABLE_MESSAGE,
+  SUBAGENT_RUN_TAKEN_OVER_MESSAGE,
+  SUBAGENT_STEP_NOT_SAVED_MESSAGE,
   subagentResultOf,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
-import type { SubagentTurnModel } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import type {
+  SubagentRunStore,
+  SubagentTurnModel,
+} from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import {
   ASK_PARENT_TOOL_NAME,
   frameSubagentQuestion,
@@ -71,6 +76,7 @@ import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import {
+  DatabaseError,
   HandlerError,
   UsageLimitExceededError,
 } from "@/api/lib/errors/tagged-errors";
@@ -810,7 +816,7 @@ const OTHER_DOCUMENT = {
 };
 
 type ScopedToolOptions = {
-  runStore: ReturnType<typeof createRunStoreDouble>;
+  runStore: { store: SubagentRunStore };
   refRegistry?: ReturnType<typeof createChatRefRegistry>;
   userId?: SafeId<"user">;
   threadId?: SafeId<"chatThread">;
@@ -1635,6 +1641,68 @@ describe("a run left running by a turn that died", () => {
     expect(onlyResult(await execute(continuation(runId))).status).toBe(
       "completed",
     );
+  });
+});
+
+describe("a step its turn could not save", () => {
+  test("withholds the result when another turn took the run over", async () => {
+    const runStore = createRunStoreDouble();
+    runSubagentImpl = async (options) => {
+      // Another turn claims the run while this one is still running it.
+      for (const [runId, row] of runStore.rows) {
+        runStore.rows.set(runId, {
+          ...row,
+          leaseToken: toSafeId<"chatSubagentRunLease">(Bun.randomUUIDv7()),
+        });
+      }
+      return await Promise.resolve(answered(options, "The answer"));
+    };
+
+    const result = onlyResult(
+      await buildScopedTool({ runStore })({
+        subagents: [{ title: "Lease", task: "Read" }],
+      }),
+    );
+
+    expect(result).toEqual({
+      index: 0,
+      status: "failed",
+      runId: expect.any(String),
+      error: SUBAGENT_RUN_TAKEN_OVER_MESSAGE,
+    });
+    // The other turn's hold stands.
+    expect(
+      runStore.rows.get(
+        toSafeId<"chatSubagentRun">(result.runId ?? panic("No run id")),
+      )?.status,
+    ).toBe("running");
+  });
+
+  test("withholds the result when the store fails", async () => {
+    const runStore = createRunStoreDouble();
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "The answer"));
+
+    const result = onlyResult(
+      await buildScopedTool({
+        runStore: {
+          store: {
+            ...runStore.store,
+            settle: async () =>
+              await Promise.resolve(
+                Result.err(new DatabaseError({ message: "connection lost" })),
+              ),
+          },
+        },
+      })({ subagents: [{ title: "Lease", task: "Read" }] }),
+    );
+
+    expect(result).toEqual({
+      index: 0,
+      status: "failed",
+      runId: expect.any(String),
+      error: SUBAGENT_STEP_NOT_SAVED_MESSAGE,
+    });
   });
 });
 

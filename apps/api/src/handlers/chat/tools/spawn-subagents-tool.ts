@@ -1056,6 +1056,18 @@ const releaseUnran = async ({
   }
 };
 
+/** The parent's answer when a run's step could not be stored. */
+export const SUBAGENT_STEP_NOT_SAVED_MESSAGE =
+  "The subagent's latest step could not be saved, so its result is withheld; continue the run once its lease lapses, or start a new subagent.";
+
+/** The parent's answer when another turn took the run over meanwhile. */
+export const SUBAGENT_RUN_TAKEN_OVER_MESSAGE =
+  "Another turn took this subagent run over before its latest step was saved, so its result is withheld; continue the run after that turn's result arrives.";
+
+/** Whether a step's settlement stored it, and else what the parent reads. */
+type SubagentSettlement =
+  { type: "saved" } | { type: "unsaved"; message: string };
+
 const settleAndReport = async ({
   props,
   runs,
@@ -1072,7 +1084,7 @@ const settleAndReport = async ({
   documentScope: StoredSubagentDocumentScope;
   reads: SubagentRunReads;
   transcript: readonly ChatMessage[];
-}) => {
+}): Promise<SubagentSettlement> => {
   const settled = await runs.settle({
     safeDb: props.safeDb,
     owner: ownerOf(props),
@@ -1083,14 +1095,19 @@ const settleAndReport = async ({
     transcript,
     refRegistry: props.refRegistry,
   });
-  // The result still reaches the parent: a run left `running` is claimable
-  // again once its lease lapses, so nothing is stuck for good.
+  // A run left `running` is claimable again once its lease lapses, so
+  // nothing is stuck for good; the lease fence keeps this write off a run
+  // another turn holds.
   if (Result.isError(settled)) {
     observeFailure(settled.error, {
       sink: SUBAGENT_RUN_SETTLE_FAILURE,
       ctx: { runId: run.id },
     });
+    return { type: "unsaved", message: SUBAGENT_STEP_NOT_SAVED_MESSAGE };
   }
+  return settled.value
+    ? { type: "saved" }
+    : { type: "unsaved", message: SUBAGENT_RUN_TAKEN_OVER_MESSAGE };
 };
 
 type SubagentResultOfArgs = {
@@ -1328,7 +1345,7 @@ export const runCheckedSubagentBatch = async <N>({
         proposals: proposalBuffer.list(),
         droppedDocuments,
       });
-      await settleAndReport({
+      const settlement = await settleAndReport({
         props,
         runs: dependencies.runs,
         run,
@@ -1337,7 +1354,22 @@ export const runCheckedSubagentBatch = async <N>({
         reads: readLedger.reads(),
         transcript: outcome.transcript,
       });
-      return result;
+      // A result is published only with the transcript a continuation of it
+      // resumes from.
+      switch (settlement.type) {
+        case "saved":
+          return result;
+        case "unsaved":
+          return {
+            index,
+            status: SUBAGENT_RESULT_STATUS.failed,
+            runId: run.id,
+            error: settlement.message,
+          };
+        default:
+          settlement satisfies never;
+          return panic(`Unhandled settlement: ${String(settlement)}`);
+      }
     } catch (error) {
       // A run that threw (or was stopped) keeps the transcript it started
       // from, so it can still be continued.
