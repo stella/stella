@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { produce } from "immer";
 import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -114,10 +113,10 @@ export const PdfViewerControls = ({
     detached(
       navigate({
         replace: true,
-        search: (prev) =>
-          produce(prev, (s) => {
-            s.pdfPage = pageNumber;
-          }),
+        search: (prev) => ({
+          ...prev,
+          pdfPage: pageNumber,
+        }),
       }),
       "pdf-viewer-controls.navigate",
     );
@@ -127,11 +126,10 @@ export const PdfViewerControls = ({
     detached(
       navigate({
         replace: true,
-        search: (previous) =>
-          produce(previous, (search) => {
-            search.pdfColorMode =
-              colorMode === "system" ? undefined : colorMode;
-          }),
+        search: (previous) => ({
+          ...previous,
+          pdfColorMode: colorMode === "system" ? undefined : colorMode,
+        }),
       }),
       "pdf-viewer-controls.navigate",
     );

@@ -1,6 +1,4 @@
-import { enableMapSet } from "immer";
 import { create } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import {
   createInspectorAnonymizationSlice,
@@ -11,11 +9,9 @@ import type {
   InspectorAnonymizationStore,
 } from "@/components/inspector/inspector-store-types";
 
-enableMapSet();
-
 export const useInspectorAnonymizationStore =
-  create<InspectorAnonymizationStore>()(
-    immer((set) => createInspectorAnonymizationSlice(set)),
+  create<InspectorAnonymizationStore>()((set) =>
+    createInspectorAnonymizationSlice(set),
   );
 
 export const useIsAnonymizationActive = (): boolean =>

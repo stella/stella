@@ -1,7 +1,6 @@
 import { parsePartialJSON } from "@tanstack/ai-client";
 import type { ChatClientState } from "@tanstack/ai-client";
 import { panic } from "better-result";
-import { v5 as uuidv5 } from "uuid";
 
 import type {
   ChatMessage,
@@ -10,6 +9,7 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import { isChatClientRequestActive } from "@/components/chat/chat-ui-tools";
 import { type ChatThreadId, toChatThreadId } from "@/lib/chat-thread-ref";
+import { createUuidV5 } from "@/lib/uuid";
 
 type CreateDocumentInput = ChatUITools["create-document"]["input"];
 type CreateDocumentOutput = ChatUITools["create-document"]["output"];
@@ -326,7 +326,7 @@ export const buildCreateDocumentDraftPayload = ({
   const chatThreadId = hasExistingIdentity
     ? existingPayload.chatThreadId
     : toChatThreadId(
-        uuidv5(
+        createUuidV5(
           `${originChatThreadId}:${draft.toolCallId}`,
           CREATE_DOCUMENT_DRAFT_THREAD_NAMESPACE,
         ),

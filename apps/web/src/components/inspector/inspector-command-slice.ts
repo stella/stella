@@ -17,137 +17,151 @@ export const createInspectorCommandSlice = (
   pendingFileChatDraft: null,
 
   requestFileChatDraft: ({ fileFieldId, handoff }) =>
-    set((state) => {
-      state.pendingFileChatDraft = {
+    set((state) => ({
+      pendingFileChatDraft: {
         fileFieldId,
         handoff,
         sequence: (state.pendingFileChatDraft?.sequence ?? 0) + 1,
-      };
-    }),
+      },
+    })),
 
   clearFileChatDraft: (sequence) =>
-    set((state) => {
-      if (state.pendingFileChatDraft?.sequence === sequence) {
-        state.pendingFileChatDraft = null;
-      }
-    }),
+    set((state) =>
+      state.pendingFileChatDraft?.sequence === sequence
+        ? { pendingFileChatDraft: null }
+        : state,
+    ),
 
   requestDesktopOpenAttention: (fieldId) =>
-    set((state) => {
-      state.desktopOpenAttention = {
+    set((state) => ({
+      desktopOpenAttention: {
         fieldId,
         sequence: (state.desktopOpenAttention?.sequence ?? 0) + 1,
-      };
-    }),
+      },
+    })),
 
   clearDesktopOpenAttention: (sequence) =>
-    set((state) => {
-      if (state.desktopOpenAttention?.sequence === sequence) {
-        state.desktopOpenAttention = null;
-      }
-    }),
+    set((state) =>
+      state.desktopOpenAttention?.sequence === sequence
+        ? { desktopOpenAttention: null }
+        : state,
+    ),
 
   requestRename: (id) =>
-    set((state) => {
-      state.pendingRenameTabId = id;
-    }),
+    set((state) =>
+      state.pendingRenameTabId === id ? state : { pendingRenameTabId: id },
+    ),
 
   clearRenameRequest: () =>
-    set((state) => {
-      state.pendingRenameTabId = null;
-    }),
+    set((state) =>
+      state.pendingRenameTabId === null ? state : { pendingRenameTabId: null },
+    ),
 
   requestDocxEdit: (tabId) =>
-    set((state) => {
-      state.pendingDocxEditTabId = tabId;
-    }),
+    set((state) =>
+      state.pendingDocxEditTabId === tabId
+        ? state
+        : { pendingDocxEditTabId: tabId },
+    ),
 
   clearDocxEditRequest: () =>
-    set((state) => {
-      state.pendingDocxEditTabId = null;
-    }),
+    set((state) =>
+      state.pendingDocxEditTabId === null
+        ? state
+        : { pendingDocxEditTabId: null },
+    ),
 
   requestBlockScroll: ({ tabId, blockId, text }) =>
     set((state) => {
-      state.blockScrollSeq += 1;
-      state.pendingBlockScroll = {
-        tabId,
-        blockId,
-        text,
-        seq: state.blockScrollSeq,
+      const nextSeq = state.blockScrollSeq + 1;
+      return {
+        blockScrollSeq: nextSeq,
+        pendingBlockScroll: {
+          tabId,
+          blockId,
+          text,
+          seq: nextSeq,
+        },
       };
     }),
 
   clearPendingBlockScroll: (seq) =>
-    set((state) => {
-      if (state.pendingBlockScroll?.seq === seq) {
-        state.pendingBlockScroll = null;
-      }
-    }),
+    set((state) =>
+      state.pendingBlockScroll?.seq === seq
+        ? { pendingBlockScroll: null }
+        : state,
+    ),
 
   requestPdfPageScroll: ({ tabId, pageNumber }) =>
-    set((state) => {
-      state.pendingPdfPageScroll = { tabId, pageNumber };
+    set((state) => ({
+      pendingPdfPageScroll: { tabId, pageNumber },
       // A page citation replaces the passage highlighted in the same file.
-      if (state.pdfPassage?.tabId === tabId) {
-        state.pdfPassage = null;
-      }
-    }),
+      ...(state.pdfPassage?.tabId === tabId ? { pdfPassage: null } : {}),
+    })),
 
-  clearPendingPdfPageScroll: () =>
-    set((state) => {
-      state.pendingPdfPageScroll = null;
-    }),
+  clearPendingPdfPageScroll: () => set({ pendingPdfPageScroll: null }),
 
   requestPdfPassage: ({ tabId, text }) =>
-    set((state) => {
-      state.pdfPassage = {
+    set((state) => ({
+      pdfPassage: {
         tabId,
         text,
         seq: (state.pdfPassage?.seq ?? 0) + 1,
-      };
-    }),
+      },
+    })),
 
   clearCommandsForMissingTabs: (tabIds) =>
     set((state) => {
+      let changed = false;
+      const patch: Partial<InspectorCommandStore> = {};
+
       if (
         state.pendingDocxEditTabId !== null &&
         !tabIds.has(state.pendingDocxEditTabId)
       ) {
-        state.pendingDocxEditTabId = null;
+        patch.pendingDocxEditTabId = null;
+        changed = true;
       }
       if (
         state.pendingRenameTabId !== null &&
         !tabIds.has(state.pendingRenameTabId)
       ) {
-        state.pendingRenameTabId = null;
+        patch.pendingRenameTabId = null;
+        changed = true;
       }
       if (
         state.pendingBlockScroll !== null &&
         !tabIds.has(state.pendingBlockScroll.tabId)
       ) {
-        state.pendingBlockScroll = null;
+        patch.pendingBlockScroll = null;
+        changed = true;
       }
       if (
         state.pendingPdfPageScroll !== null &&
         !tabIds.has(state.pendingPdfPageScroll.tabId)
       ) {
-        state.pendingPdfPageScroll = null;
+        patch.pendingPdfPageScroll = null;
+        changed = true;
       }
       if (state.pdfPassage !== null && !tabIds.has(state.pdfPassage.tabId)) {
-        state.pdfPassage = null;
+        patch.pdfPassage = null;
+        changed = true;
       }
       if (
         state.desktopOpenAttention !== null &&
         !tabIds.has(state.desktopOpenAttention.fieldId)
       ) {
-        state.desktopOpenAttention = null;
+        patch.desktopOpenAttention = null;
+        changed = true;
       }
       if (
         state.pendingFileChatDraft !== null &&
         !tabIds.has(state.pendingFileChatDraft.fileFieldId)
       ) {
-        state.pendingFileChatDraft = null;
+        patch.pendingFileChatDraft = null;
+        changed = true;
       }
+
+      return changed ? patch : state;
     }),
 });
