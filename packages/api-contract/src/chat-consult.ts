@@ -22,6 +22,7 @@ export const CHAT_CONSULT_CLOUD_PROVIDERS = [
   "bedrock",
   "mistral",
   "azure_foundry",
+  "openai_compatible",
 ] as const;
 export type ChatConsultCloudProvider =
   (typeof CHAT_CONSULT_CLOUD_PROVIDERS)[number];

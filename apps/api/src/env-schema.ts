@@ -180,7 +180,36 @@ export const envApiServerSchema = {
       "huggingface",
     ]),
   ),
-  AI_PROVIDER_BASE_URL: v.optional(v.pipe(v.string(), v.url())),
+  /**
+   * Self-hosted deployments only. Comma-separated origins
+   * (`http://ollama:11434`, `https://llm.example.internal:8443`) of model
+   * servers on the deployment's own network that organizations may configure
+   * as their OpenAI-compatible provider. Requests to a listed origin may use
+   * HTTP and reach a private or loopback address; link-local and reserved
+   * addresses stay refused, and every other origin is held to public HTTPS.
+   * Unset (the default) admits no private destination.
+   */
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((value) =>
+        value
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter((entry) => entry.length > 0),
+      ),
+      v.array(
+        v.pipe(
+          v.string(),
+          v.check(
+            (entry) => URL.parse(entry)?.origin === entry,
+            "Each OPENAI_COMPATIBLE_PRIVATE_ORIGINS entry must be an origin: scheme, host and optional port, no path or trailing slash",
+          ),
+          v.regex(/^https?:\/\//u, "Origins must use HTTP or HTTPS"),
+        ),
+      ),
+    ),
+  ),
   HUGGINGFACE_API_KEY: v.optional(v.string()),
   HUGGINGFACE_BASE_URL: v.optional(v.pipe(v.string(), v.url())),
   AI_MODEL_FAST: v.optional(v.string()),
@@ -1125,6 +1154,10 @@ type EnvApiInvariantInput = InboundMailReceivingInput &
     >;
     SMOKE_SESSION_SECRET?: string | undefined;
     AI_PROVIDER?: v.InferOutput<typeof envApiServerSchema.AI_PROVIDER>;
+    HOSTED_USAGE_PROVIDER?:
+      | v.InferOutput<typeof envApiServerSchema.HOSTED_USAGE_PROVIDER>
+      | undefined;
+    OPENAI_COMPATIBLE_PRIVATE_ORIGINS?: readonly string[] | undefined;
     FEATURE_MANAGED_PROVIDER_CHECKS?: boolean | undefined;
     MANAGED_PROVIDER_CHECK_INTERVAL_MS?: number | undefined;
     MANAGED_PROVIDER_CHECK_TIMEOUT_MS?: number | undefined;
@@ -1336,9 +1369,30 @@ const smokeSessionInvariantViolation = ({
     ? "SMOKE_SESSION_SECRET is for non-production deployments; unset it when DEPLOY_ENVIRONMENT=production."
     : null;
 
+type PrivateModelOriginsInvariantInput = Pick<
+  EnvApiInvariantInput,
+  "HOSTED_USAGE_PROVIDER" | "OPENAI_COMPATIBLE_PRIVATE_ORIGINS"
+>;
+
+/**
+ * A deployment that bills hosted usage serves many organizations on
+ * infrastructure they do not run, so none may reach its private network.
+ */
+const privateModelOriginsInvariantViolation = ({
+  HOSTED_USAGE_PROVIDER,
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
+}: PrivateModelOriginsInvariantInput): string | null =>
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS !== undefined &&
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS.length > 0 &&
+  HOSTED_USAGE_PROVIDER !== undefined &&
+  HOSTED_USAGE_PROVIDER !== "neutral"
+    ? "OPENAI_COMPATIBLE_PRIVATE_ORIGINS is for self-hosted deployments; unset it where HOSTED_USAGE_PROVIDER bills hosted usage."
+    : null;
+
 // Feature-owned invariants, kept out of the top-level check's branch budget.
 const delegatedInvariantViolation = (
-  input: ManagedProviderCheckInvariantInput &
+  input: PrivateModelOriginsInvariantInput &
+    ManagedProviderCheckInvariantInput &
     InboundMailReceivingInput &
     EmailEventsInput &
     FreeTierInvariantInput &
@@ -1348,6 +1402,10 @@ const delegatedInvariantViolation = (
     SmokeSessionInvariantInput &
     Pick<EnvApiInvariantInput, "runtimeMode">,
 ): string | null => {
+  const privateOriginsViolation = privateModelOriginsInvariantViolation(input);
+  if (privateOriginsViolation !== null) {
+    return privateOriginsViolation;
+  }
   const smokeSessionViolation = smokeSessionInvariantViolation(input);
   if (smokeSessionViolation !== null) {
     return smokeSessionViolation;
@@ -1438,6 +1496,8 @@ export const envApiInvariantViolation = ({
   APPLE_AUTH_TEAM_ID,
   APPLE_AUTH_KEY_ID,
   APPLE_AUTH_PRIVATE_KEY,
+  HOSTED_USAGE_PROVIDER,
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
 }: EnvApiInvariantInput): string | null => {
   if (
     FEATURE_CONFIGURED_ACCESS &&
@@ -1451,6 +1511,8 @@ export const envApiInvariantViolation = ({
     return "FEATURE_CONFIGURED_ACCESS requires FEATURE_ORG_ACCESS_STATE, FEATURE_ORG_SERVICE_BUDGETS, FEATURE_USAGE and PAYMENT_RETRY_WINDOW_MS.";
   }
   const delegatedViolation = delegatedInvariantViolation({
+    HOSTED_USAGE_PROVIDER,
+    OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
     DEPLOY_ENVIRONMENT,
     SMOKE_SESSION_SECRET,
     APP_REVIEW_ACCOUNT_EMAIL,

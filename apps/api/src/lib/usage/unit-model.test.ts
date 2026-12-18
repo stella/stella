@@ -7,12 +7,17 @@ import {
   test,
 } from "bun:test";
 
-import { MODEL_RATES } from "@stll/ai-catalog";
+import {
+  MODEL_RATES,
+  TANSTACK_AI_PROVIDERS,
+  TANSTACK_DEPLOYMENT_AI_PROVIDERS,
+} from "@stll/ai-catalog";
 
 import {
   computeRawUsageMicroUnits,
   MICRO_UNITS_PER_USAGE_UNIT,
   normalizeProviderPromptTokens,
+  providerUsageFromTokens,
   usageUnitsFromTokens,
 } from "@/api/lib/usage/unit-model";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -575,4 +580,40 @@ describe("catalog-miss telemetry", () => {
 
     expect(analytics.exceptions()).toEqual([]);
   });
+});
+
+describe("providerUsageFromTokens", () => {
+  const usage = {
+    actionType: "chat",
+    isByok: true,
+    outputTokens: 1000,
+    serviceTier: "standard",
+    uncachedInputTokens: 10_000,
+  } as const;
+
+  test.each(TANSTACK_DEPLOYMENT_AI_PROVIDERS)(
+    "%s deployment models are unpriced and report nothing",
+    (provider) => {
+      // A custom id per call: a priced lookup would miss the catalog and
+      // report each one.
+      for (const modelId of ["org-llama-70b", "qwen3:32b", "gpt-5.4"]) {
+        expect(
+          providerUsageFromTokens({ ...usage, modelId, provider }),
+        ).toEqual({ type: "unpriced" });
+      }
+      expect(analytics.exceptions()).toEqual([]);
+    },
+  );
+
+  test.each(TANSTACK_AI_PROVIDERS)(
+    "%s models are priced from the rate table",
+    (provider) => {
+      expect(
+        providerUsageFromTokens({ ...usage, modelId: "gpt-5.4", provider }),
+      ).toEqual({
+        type: "priced",
+        ...usageUnitsFromTokens({ ...usage, modelId: "gpt-5.4" }),
+      });
+    },
+  );
 });

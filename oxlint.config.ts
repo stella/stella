@@ -7779,6 +7779,35 @@ const config = defineConfig({
       },
     },
     {
+      // The OpenAI-compatible transport builds that one client, bound to safe
+      // outbound fetch, for the model factory: only its adapter package is
+      // open to it.
+      files: ["apps/api/src/lib/openai-compatible/transport.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              noZodImport,
+              noFastXmlParserImport,
+              noCheerioImport,
+              noClassicTypeScriptImport,
+              ...noRetiredHttpFrameworkImports,
+              ...noRetiredZipImports,
+              ...noReactEmailImports,
+              apiValibotJsonSchemaImport,
+              apiSafeIdBrandingImport,
+              apiPortableSafeIdBrandingImport,
+              apiDetachedFactoryImport,
+              ...apiProviderAdapterImports.filter(
+                ({ name }) => name !== "@tanstack/ai-openai/compatible",
+              ),
+            ],
+          },
+        ],
+      },
+    },
+    {
       // YARA's compile/scan returns loosely-typed RuleMatch; the local
       // Scanner/Match types are strict but oxlint still infers `any`
       // through the yara-x FFI boundary.

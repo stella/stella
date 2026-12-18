@@ -108,7 +108,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "AI_MODEL_PDF",
   "AI_MODEL_REASONING",
   "TYPESAFE_MODEL",
-  "AI_PROVIDER_BASE_URL",
+  "OPENAI_COMPATIBLE_PRIVATE_ORIGINS",
   "APPLE_AUTH_CLIENT_ID",
   "APPLE_AUTH_KEY_ID",
   "APPLE_AUTH_TEAM_ID",
@@ -435,6 +435,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "UK Companies House API key. Unset disables the adapter.",
   AI_CONFIG_ENCRYPTION_KEY:
     "Independent random 64-character hex key for organization provider settings. Install on all readers before changing AI_CONFIG_WRITE_KEY. Retain for reads and restores. After a provider write, roll back only to versions that read both formats.",
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS:
+    "Self-hosted deployments only. Comma-separated origins of model servers on the deployment's own network that organizations may configure as their OpenAI-compatible provider (http://ollama:11434). A listed origin may use HTTP and a private or loopback address; link-local addresses stay refused. Unset admits no private destination. Refused where HOSTED_USAGE_PROVIDER bills hosted usage.",
   AI_CONFIG_WRITE_KEY:
     "Key for new organization provider settings. Use content during reader rollout, then provider with AI_CONFIG_ENCRYPTION_KEY set. Existing settings migrate on save.",
   CONTENT_ENCRYPTION_KEY:
@@ -889,7 +891,6 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   AI_MODEL_PDF: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_REASONING: ENV_CREDENTIAL_KIND.notCredential,
   AI_PROVIDER: ENV_CREDENTIAL_KIND.notCredential,
-  AI_PROVIDER_BASE_URL: ENV_CREDENTIAL_KIND.notCredential,
   ANTHROPIC_API_KEY: ENV_CREDENTIAL_KIND.credential,
   APP_REVIEW_ACCOUNT_EMAIL: ENV_CREDENTIAL_KIND.notCredential,
   APP_REVIEW_ORGANIZATION_ID: ENV_CREDENTIAL_KIND.notCredential,
@@ -1062,6 +1063,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   ONLINE_INDEX_POLL_MS: ENV_CREDENTIAL_KIND.notCredential,
   ONLINE_INDEX_RETRY_MS: ENV_CREDENTIAL_KIND.notCredential,
   OPENAI_API_KEY: ENV_CREDENTIAL_KIND.credential,
+  OPENAI_COMPATIBLE_PRIVATE_ORIGINS: ENV_CREDENTIAL_KIND.notCredential,
   OPENAI_APPS_CHALLENGE_TOKEN: ENV_CREDENTIAL_KIND.credential,
   OPENROUTER_API_KEY: ENV_CREDENTIAL_KIND.credential,
   OPENROUTER_FAST_TIER_API_KEY: ENV_CREDENTIAL_KIND.credential,

@@ -129,6 +129,8 @@ const TRANSPORT_OWNER_MODULES: ReadonlySet<string> = new Set([
   "apps/api/src/db/sql-client.ts",
   "apps/api/src/lib/email/sns-queue-drain.ts",
   "apps/api/src/lib/push/apns-client.ts",
+  // Builds the OpenAI-compatible SDK client, bound to safe outbound fetch.
+  "apps/api/src/lib/openai-compatible/transport.ts",
 ]);
 
 // Shared source globs + exclusions for the app-source metrics.

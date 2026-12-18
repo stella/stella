@@ -90,6 +90,10 @@ const COMPUTED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     "response.value.status":
       "re-wraps a connector's upstream answer the caller reads, never served",
   },
+  "src/lib/openai-compatible/transport.ts": {
+    "response.value.status":
+      "hands an organization's model server answer to the OpenAI client, which reads it; never served",
+  },
   "src/lib/rate-limit/action-size-limits.ts": {
     "refused.status": "copies the refusal actionSizeErrorResponse built",
     "response.status": "re-frames the inner answer after metering it",

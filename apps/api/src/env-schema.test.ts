@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import * as v from "valibot";
 
@@ -729,4 +729,54 @@ test("deployment environment is optional and accepts only declared deployment ki
     expect(v.safeParse(schema, invalid).success).toBe(false);
   }
   expect(schema).toBe(envBaseServerSchema.DEPLOY_ENVIRONMENT);
+});
+
+describe("OPENAI_COMPATIBLE_PRIVATE_ORIGINS", () => {
+  const schema = envApiServerSchema.OPENAI_COMPATIBLE_PRIVATE_ORIGINS;
+
+  test("parses comma-separated origins and admits nothing by default", () => {
+    expect(v.parse(schema, undefined)).toBeUndefined();
+    expect(v.parse(schema, "")).toEqual([]);
+    expect(
+      v.parse(schema, " http://model-server:8000 ,https://llm.internal:8443"),
+    ).toEqual(["http://model-server:8000", "https://llm.internal:8443"]);
+  });
+
+  test("refuses anything but a bare HTTP or HTTPS origin", () => {
+    for (const invalid of [
+      "http://model-server:8000/",
+      "http://model-server:8000/v1",
+      "http://user:secret@model-server:8000",
+      "ftp://model-server",
+      "model-server:8000",
+      "http://model-server:8000?x=1",
+    ]) {
+      expect(v.safeParse(schema, invalid).success).toBe(false);
+    }
+  });
+
+  test("is refused where hosted usage is billed", () => {
+    const origins = ["http://model-server:8000"];
+    expect(
+      envApiInvariantViolation({
+        ...environment,
+        HOSTED_USAGE_PROVIDER: "polar",
+        OPENAI_COMPATIBLE_PRIVATE_ORIGINS: origins,
+      }),
+    ).toContain("OPENAI_COMPATIBLE_PRIVATE_ORIGINS");
+    expect(
+      envApiInvariantViolation({
+        ...environment,
+        HOSTED_USAGE_PROVIDER: "neutral",
+        OPENAI_COMPATIBLE_PRIVATE_ORIGINS: origins,
+      }),
+    ).toBeNull();
+    expect(
+      envApiInvariantViolation({
+        ...environment,
+        HOSTED_USAGE_PROVIDER: "polar",
+        OPENAI_COMPATIBLE_PRIVATE_ORIGINS: [],
+      }),
+    ).toBeNull();
+  });
 });
