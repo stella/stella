@@ -21,10 +21,12 @@
  * same court, may instead show its case by a docket number both copies print.
  * Companion and consolidated cases publish one opinion or order under
  * several dockets, so where both copies print a docket number they merge
- * only when the numbers share one, long or short. Containment alone never
- * merges: a merge also needs positive evidence that both copies are the one
- * case, either each text naming a party of its caption or the two dockets
- * sharing a number. A same-day long copy without a docket number on one side
+ * only when one copy's numbers are all among the other's, long or short. A
+ * shared number beside different ones is no match: a year printed before the
+ * number ("1997, No. 45") reads as a number, and one term's cases share it.
+ * Containment alone never merges: a merge also needs positive evidence that
+ * both copies are the one case, either each text naming a party of its
+ * caption or the two dockets agreeing as above. A same-day long copy without a docket number on one side
  * and without a party named therefore stays apart.
  * Every refusal is typed so an audit can count each class.
  *
@@ -47,7 +49,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 6;
+export const TWIN_DETECTOR_VERSION = 7;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -966,20 +968,41 @@ const prepare = (input: TwinClusterInput): Prepared => {
   };
 };
 
+const isSubsetOf = (
+  part: ReadonlySet<string>,
+  whole: ReadonlySet<string>,
+): boolean => sharedCount(part, whole) === part.size;
+
+/** One copy's numbers are all among the other's. */
+const oneHoldsTheOther = (
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): boolean => isSubsetOf(left, right) || isSubsetOf(right, left);
+
 /**
- * Both copies print a docket number and not even a run that could be one is
- * shared: two dockets.
+ * Both copies print a docket number and neither copy's numbers, unsure runs
+ * included, are all among the other's: two dockets. Sharing one number is
+ * not enough: a term or year printed before the number ("1997, No. 45",
+ * "Jan. T., 1921, No. 123") reads as a number of its own, and every case of
+ * that term shares it.
  */
 const docketsDiffer = (left: Prepared, right: Prepared): boolean =>
   left.dockets !== null &&
   right.dockets !== null &&
-  sharedCount(left.dockets.possible, right.dockets.possible) === 0;
+  !oneHoldsTheOther(left.dockets.possible, right.dockets.possible);
 
-/** Both copies print a certain docket number they share: positive evidence. */
+/**
+ * Positive evidence: both copies print a certain docket number, one copy's
+ * certain numbers are all among the other's, and so are its unsure runs. A
+ * shared year beside two different numbers is none.
+ */
 const docketsMatch = (left: Prepared, right: Prepared): boolean =>
   left.dockets !== null &&
   right.dockets !== null &&
-  sharedCount(left.dockets.certain, right.dockets.certain) > 0;
+  left.dockets.certain.size > 0 &&
+  right.dockets.certain.size > 0 &&
+  oneHoldsTheOther(left.dockets.certain, right.dockets.certain) &&
+  !docketsDiffer(left, right);
 
 const comparePrepared = (
   left: Prepared,
