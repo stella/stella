@@ -614,7 +614,12 @@
       "privateCredentialOnly": "Iba súkromné prihlasovacie údaje",
       "searchPlaceholder": "Hľadať pripojenia",
       "title": "Pripojenia",
-      "turnedOff": "Vypnuté"
+      "turnedOff": "Vypnuté",
+      "writePolicyAllowWrites": "Povoliť zápis",
+      "writePolicyAskBeforeWriting": "Spýtať sa pred zápisom",
+      "writePolicyLabel": "Oprávnenie na zápis pre {name}",
+      "writePolicyReadOnly": "Iba na čítanie",
+      "writePolicyUpdateError": "Nepodarilo sa aktualizovať oprávnenie na zápis"
     },
     "organization": {
       "activeMembers": "Aktívni členovia",

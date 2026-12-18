@@ -614,7 +614,12 @@
       "privateCredentialOnly": "بيانات اعتماد خاصة فقط",
       "searchPlaceholder": "ابحث في الاتصالات",
       "title": "الاتصالات",
-      "turnedOff": "متوقف"
+      "turnedOff": "متوقف",
+      "writePolicyAllowWrites": "السماح بالكتابة",
+      "writePolicyAskBeforeWriting": "السؤال قبل الكتابة",
+      "writePolicyLabel": "صلاحية الكتابة لـ {name}",
+      "writePolicyReadOnly": "للقراءة فقط",
+      "writePolicyUpdateError": "تعذر تحديث صلاحية الكتابة"
     },
     "organization": {
       "activeMembers": "الأعضاء النشطون",

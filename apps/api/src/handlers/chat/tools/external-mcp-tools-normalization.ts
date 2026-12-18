@@ -1,5 +1,9 @@
 import type { SchemaInput } from "@tanstack/ai";
 
+import {
+  MCP_CONNECTION_WRITE_POLICY,
+  type McpConnectionWritePolicy,
+} from "@/api/db/schema";
 import { fenceExternalMcpToolExecute } from "@/api/handlers/chat/tools/external-mcp-tool-result-fence";
 import {
   applyChatToolPolicies,
@@ -94,14 +98,37 @@ const projectExternalMcpTool = ({
   };
 };
 
+/**
+ * Whether an external MCP tool explicitly declares `readOnlyHint: true` in its
+ * MCP annotations. Fails closed: missing or non-true annotations are treated as
+ * potentially mutating.
+ */
+export const isExternalMcpToolReadOnly = (tool: ExternalMcpTool): boolean => {
+  const metadata = tool.metadata;
+  if (!isPlainJsonSchema(metadata)) {
+    return false;
+  }
+  const mcp = metadata["mcp"];
+  if (!isPlainJsonSchema(mcp)) {
+    return false;
+  }
+  const annotations = mcp["annotations"];
+  if (!isPlainJsonSchema(annotations)) {
+    return false;
+  }
+  return annotations["readOnlyHint"] === true;
+};
+
 type NormalizeExternalMcpToolsForChatInput = {
   allowedTools: readonly string[] | null;
   connectorSlug: string;
   nullUnionStrategy: NullUnionStrategy;
   tools: readonly ExternalMcpTool[];
+  writePolicy?: McpConnectionWritePolicy | undefined;
 };
 
 type NormalizedExternalMcpToolsForChat = {
+  readOnlyExposedToolNames: string[];
   toolNames: string[];
   tools: ChatToolMap;
 };
@@ -111,14 +138,21 @@ export const normalizeExternalMcpToolsForChat = ({
   connectorSlug,
   nullUnionStrategy,
   tools,
+  writePolicy = MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
 }: NormalizeExternalMcpToolsForChatInput): NormalizedExternalMcpToolsForChat => {
   const allowedToolNames = allowedTools ? new Set(allowedTools) : null;
   const loadedToolEntries = new Map<string, ChatToolMap[string]>();
+  const readOnlyByExposedName = new Map<string, boolean>();
   const toolNames: string[] = [];
 
   for (const toolDefinition of tools) {
     const rawToolName = toolDefinition.name;
     if (allowedToolNames && !allowedToolNames.has(rawToolName)) {
+      continue;
+    }
+
+    const readOnly = isExternalMcpToolReadOnly(toolDefinition);
+    if (writePolicy === MCP_CONNECTION_WRITE_POLICY.readOnly && !readOnly) {
       continue;
     }
 
@@ -137,7 +171,15 @@ export const normalizeExternalMcpToolsForChat = ({
     }
     toolNames.push(rawToolName);
     loadedToolEntries.set(exposedToolName, chatTool);
+    // Keep read-only status bound to the surviving entry on name collisions:
+    // if a write tool overwrites a read-only tool with the same exposed name,
+    // the exposed name must NOT remain classified as read-only.
+    readOnlyByExposedName.set(exposedToolName, readOnly);
   }
+
+  const readOnlyExposedToolNames = Array.from(readOnlyByExposedName.entries())
+    .filter(([, isReadOnly]) => isReadOnly)
+    .map(([exposedToolName]) => exposedToolName);
 
   // External MCP tools must always require approval here, regardless of the
   // upstream server's own (possibly absent) `needsApproval` flag. These
@@ -145,6 +187,7 @@ export const normalizeExternalMcpToolsForChat = ({
   // handed to `chat()`, so the policy is stamped on the exact objects the
   // model can invoke, rather than relying on a `getChatTools` caller.
   return {
+    readOnlyExposedToolNames,
     toolNames,
     tools: applyChatToolPolicies({
       defaultPolicyKind: CHAT_TOOL_POLICY_KIND.external,

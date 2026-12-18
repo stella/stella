@@ -5,17 +5,69 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { parseSuggestChangesInput } from "@stll/folio-agents";
 import { FOLIO_DOCUMENT_OPERATION_TYPES } from "@stll/folio-core";
+import { slugify } from "@stll/text-normalize";
 
 import { describeSuggestionChange } from "@/components/ai-suggestions/review-operation-labels";
 import { summarizeOperation } from "@/components/ai-suggestions/review-suggestion-builder";
 import {
   isApprovalOnceChatToolName,
+  isExternalMcpToolName,
   isToolApprovedByGrant,
 } from "@/components/chat/chat-ui-tools";
 import type {
   ApprovalToolName,
   ToolApprovalGrant,
 } from "@/components/chat/chat-ui-tools";
+import type { McpConnectionsResponse } from "@/lib/knowledge/queries";
+
+const sanitizeExternalMcpSlug = (slug: string): string =>
+  slugify(slug, { charset: "ascii", fallback: "tool", separator: "_" });
+
+type ExternalMcpGrantConnection = Pick<
+  McpConnectionsResponse["connections"][number],
+  "connectorSlug" | "enabled" | "readOnlyExposedToolNames" | "writePolicy"
+>;
+
+/**
+ * Whether a standing grant (`conversation` or `always`) can cover an external
+ * MCP tool. Mirrors the server's `writePolicy` rules:
+ * - `allow_writes`: standing grants cover every tool on the connector.
+ * - `ask_before_writing` / `read_only`: standing grants cover only tools that
+ *   explicitly declared `readOnlyHint: true`.
+ * Fails closed when connections are not loaded yet or match ambiguously.
+ */
+export const canGrantExternalMcpTool = ({
+  connections,
+  toolName,
+}: {
+  connections: readonly ExternalMcpGrantConnection[] | undefined;
+  toolName: ApprovalToolName;
+}): boolean => {
+  if (!isExternalMcpToolName(toolName)) {
+    return true;
+  }
+  if (connections === undefined) {
+    return false;
+  }
+  const matches = connections.filter(
+    (connection) =>
+      connection.enabled &&
+      toolName.startsWith(
+        `mcp__${sanitizeExternalMcpSlug(connection.connectorSlug)}__`,
+      ),
+  );
+  if (matches.length !== 1) {
+    return false;
+  }
+  const matched = matches[0];
+  if (matched === undefined) {
+    return false;
+  }
+  if (matched.writePolicy === "allow_writes") {
+    return true;
+  }
+  return matched.readOnlyExposedToolNames.includes(toolName);
+};
 
 type HasAutomaticApprovalOptions = {
   alwaysApprovedTools: ReadonlySet<ToolApprovalGrant>;
@@ -32,8 +84,9 @@ export const hasAutomaticApproval = ({
 }: HasAutomaticApprovalOptions) =>
   !requiresPerCallChatApproval(name) &&
   !isApprovalOnceChatToolName(name) &&
+  canAlwaysAllow &&
   (isToolApprovedByGrant(conversationApprovedTools, name) ||
-    (canAlwaysAllow && isToolApprovedByGrant(alwaysApprovedTools, name)));
+    isToolApprovedByGrant(alwaysApprovedTools, name));
 
 /**
  * Stable discriminator for the server-executed `suggest_changes` variant's

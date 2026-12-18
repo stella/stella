@@ -614,7 +614,12 @@
       "privateCredentialOnly": "Tylko prywatne dane dostępowe",
       "searchPlaceholder": "Szukaj połączeń",
       "title": "Połączenia",
-      "turnedOff": "Wyłączone"
+      "turnedOff": "Wyłączone",
+      "writePolicyAllowWrites": "Zezwól na zapis",
+      "writePolicyAskBeforeWriting": "Pytaj przed zapisem",
+      "writePolicyLabel": "Dostęp do zapisu dla {name}",
+      "writePolicyReadOnly": "Tylko do odczytu",
+      "writePolicyUpdateError": "Nie udało się zaktualizować dostępu do zapisu"
     },
     "organization": {
       "activeMembers": "Aktywni członkowie",
