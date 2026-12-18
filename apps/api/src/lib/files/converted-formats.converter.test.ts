@@ -212,7 +212,7 @@ describe.skipIf(!enabled)("DOCX print comparison", () => {
       const bytes = await Bun.file(
         new URL(`${file}.docx`, import.meta.url),
       ).arrayBuffer();
-      const id = file.split("/").at(-1);
+      const id = file.slice(file.lastIndexOf("/") + 1);
       const output = `/tmp/stella-docx-comparison/${id}`;
       const form = new FormData();
       form.set(
