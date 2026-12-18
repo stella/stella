@@ -712,7 +712,7 @@ export type ClaudeHostControlRequest =
  * `set_permission_mode` answers with `{ mode }`, the mode actually in effect
  * after the request. Older releases answer `{}` without `mode`.
  */
-export const SetPermissionModeResponseSchema = v.object({
+const SetPermissionModeResponseSchema = v.object({
   mode: v.optional(v.string()),
 });
 

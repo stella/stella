@@ -1225,8 +1225,7 @@ export const FAKE_SCENARIOS = {
     ...proposePlan("call-plan"),
     toolResult("call-plan", "User has approved your plan."),
     { expect: "set_permission_mode", response: { mode: "plan" } },
-    assistant("msg-2", [{ type: "text", text: "Drafting the notice." }]),
-    result(),
+    { untilClosed: true },
   ],
   /**
    * A subagent that plans: its plan is asked about like any other, and
