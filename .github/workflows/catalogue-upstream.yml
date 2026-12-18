@@ -73,7 +73,8 @@ jobs:
             latest=$(echo "$update" | jq -r '.latestRev')
             # The 40-hex SHA is unique in the manifest, so a targeted
             # replace keeps the diff to just the rev line.
-            sed -i "s/${current}/${latest}/" "$path"
+            sed "s/${current}/${latest}/" "$path" > "$RUNNER_TEMP/catalogue-manifest.json"
+            cat "$RUNNER_TEMP/catalogue-manifest.json" > "$path"
           done
           bun run --filter @stll/catalogue validate
           bun run --filter @stll/catalogue generate
