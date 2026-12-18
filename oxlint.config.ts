@@ -7730,11 +7730,14 @@ const config = defineConfig({
       },
     },
     {
-      // The model factory and the adapter subclass it builds are the provider
-      // adapters' owners. Only that restriction is lifted.
+      // The model factory, the adapter subclass it builds and the
+      // OpenAI-compatible transport (whose client it binds to safe outbound
+      // fetch) are the provider adapters' owners. Only that restriction is
+      // lifted.
       files: [
         "apps/api/src/lib/tanstack-ai-models.ts",
         "apps/api/src/lib/stella-openrouter-text-adapter.ts",
+        "apps/api/src/lib/openai-compatible/transport.ts",
       ],
       rules: {
         "no-restricted-imports": [

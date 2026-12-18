@@ -80,6 +80,9 @@ export default {
   owner: [
     "apps/api/src/lib/tanstack-ai-models.ts",
     "apps/api/src/lib/stella-openrouter-text-adapter.ts",
+    // Builds the OpenAI-compatible client bound to safe outbound fetch, for
+    // the model factory alone.
+    "apps/api/src/lib/openai-compatible/transport.ts",
   ],
   summary:
     "A model request is sent once by its provider client and retried only " +

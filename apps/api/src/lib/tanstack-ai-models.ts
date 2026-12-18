@@ -41,7 +41,6 @@ import type {
   OpenAITextConfig,
   OpenAITextProviderOptions,
 } from "@tanstack/ai-openai";
-import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 import type { OpenRouterTextModelOptions } from "@tanstack/ai-openrouter";
 import { resolveReasoning } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
@@ -170,11 +169,7 @@ import type { ProviderSendRecord } from "@/api/lib/errors/provider-retry-evidenc
 import { registerProviderDiagnosticCredentials } from "@/api/lib/errors/redacted-provider-diagnostic";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import {
-  OPENAI_COMPATIBLE_CLIENT_ISOLATION,
-  OPENAI_COMPATIBLE_KEYLESS,
-  withOpenAICompatibleTextRecovery,
-} from "@/api/lib/openai-compatible/adapter";
+import { withOpenAICompatibleTextRecovery } from "@/api/lib/openai-compatible/adapter";
 import {
   findOpenAICompatibleModel,
   openAICompatibleConfigState,
@@ -185,7 +180,7 @@ import type {
   OpenAICompatibleModel,
 } from "@/api/lib/openai-compatible/config";
 import {
-  createOpenAICompatibleFetch,
+  createOpenAICompatibleTextAdapters,
   openAICompatibleNetworkPolicy,
 } from "@/api/lib/openai-compatible/transport";
 import type { OutboundNetworkPolicy } from "@/api/lib/safe-outbound-fetch";
@@ -2310,22 +2305,10 @@ const createProviderTextAdapterFactory = (
       const config =
         options.openAICompatible ??
         panic("An OpenAI-compatible factory needs its validated config");
-      const fetch = createOpenAICompatibleFetch({
-        apiKey: config.apiKey,
-        network: config.network,
-      });
+      const adapterFor = createOpenAICompatibleTextAdapters(config);
       return (modelId) =>
         withOpenAICompatibleTextRecovery(
-          openaiCompatibleText(modelId, {
-            baseURL: config.baseURL,
-            // The client requires a key, and without one reads OpenAI's from
-            // the process environment. The transport drops the header a
-            // keyless server would receive.
-            apiKey: config.apiKey ?? OPENAI_COMPATIBLE_KEYLESS,
-            fetch,
-            ...OPENAI_COMPATIBLE_CLIENT_ISOLATION,
-            ...SDK_RETRIES_OFF,
-          }),
+          adapterFor(modelId),
           openAICompatibleModelFor(config, modelId),
         );
     }

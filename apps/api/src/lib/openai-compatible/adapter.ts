@@ -1,7 +1,6 @@
 import { EventType, validateJsonSchema } from "@tanstack/ai";
 import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic } from "better-result";
-import type { ClientOptions } from "openai";
 
 import { PROVIDER_STOP_REASON_KEY } from "@/api/lib/chat/provider-stop-reasons";
 import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
@@ -11,29 +10,6 @@ import type {
   TextRecoveryMode,
 } from "@/api/lib/openai-compatible/text-recovery";
 import { isRecord } from "@/api/lib/type-guards";
-
-/**
- * The key the OpenAI client is built with for a server that takes none. The
- * client refuses to start without one, and would otherwise read OpenAI's
- * key from the process environment; the transport removes the header it
- * produces, so it never leaves the process.
- */
-export const OPENAI_COMPATIBLE_KEYLESS = "keyless";
-
-/**
- * Client options that leave nothing to the process environment: without
- * them the client reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and
- * `OPENAI_LOG`, and would send or log on their account. The key and base
- * URL are always passed, which stops `OPENAI_API_KEY` and `OPENAI_BASE_URL`.
- */
-export const OPENAI_COMPATIBLE_CLIENT_ISOLATION = {
-  organization: null,
-  project: null,
-  logLevel: "off",
-} as const satisfies Pick<
-  ClientOptions,
-  "organization" | "project" | "logLevel"
->;
 
 /** Accepts any object: a tool declared without an input schema. */
 const ANY_OBJECT_SCHEMA = { type: "object" } as const;

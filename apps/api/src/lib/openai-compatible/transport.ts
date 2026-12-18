@@ -1,3 +1,5 @@
+import type { AnyTextAdapter } from "@tanstack/ai";
+import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
 import { panic, Result } from "better-result";
 import type { ClientOptions } from "openai";
 
@@ -94,6 +96,56 @@ export const createOpenAICompatibleFetch = ({
       status: response.value.status,
     });
   };
+};
+
+/**
+ * The key the OpenAI client is built with for a server that takes none. The
+ * client refuses to start without one, and would otherwise read OpenAI's
+ * key from the process environment; `createOpenAICompatibleFetch` removes
+ * the header it produces, so it never leaves the process.
+ */
+const OPENAI_COMPATIBLE_KEYLESS = "keyless";
+
+/**
+ * Client options that leave nothing to the process environment: without
+ * them the client reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and
+ * `OPENAI_LOG`, and would send or log on their account. The key and base
+ * URL are always passed, which stops `OPENAI_API_KEY` and `OPENAI_BASE_URL`.
+ * Retries are off: one attempt per request, as for every other provider.
+ */
+const OPENAI_COMPATIBLE_CLIENT_ISOLATION = {
+  organization: null,
+  project: null,
+  logLevel: "off",
+  maxRetries: 0,
+} as const satisfies Pick<
+  ClientOptions,
+  "organization" | "project" | "logLevel" | "maxRetries"
+>;
+
+type OpenAICompatibleServer = OpenAICompatibleFetchOptions & {
+  /** The server's `/v1` root. */
+  baseURL: string;
+};
+
+/**
+ * The text adapters of one organization's server, by model id: the SDK
+ * client bound to `createOpenAICompatibleFetch`, so its every request goes
+ * through the safe outbound transport.
+ */
+export const createOpenAICompatibleTextAdapters = ({
+  apiKey,
+  baseURL,
+  network,
+}: OpenAICompatibleServer): ((modelId: string) => AnyTextAdapter) => {
+  const fetch = createOpenAICompatibleFetch({ apiKey, network });
+  return (modelId) =>
+    openaiCompatibleText(modelId, {
+      baseURL,
+      apiKey: apiKey ?? OPENAI_COMPATIBLE_KEYLESS,
+      fetch,
+      ...OPENAI_COMPATIBLE_CLIENT_ISOLATION,
+    });
 };
 
 /** The headers the server receives: see `FORWARDED_HEADERS`, plus the key. */

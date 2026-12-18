@@ -38,6 +38,7 @@ const SERVED_MODELS = [
   "plain-model",
   "local-reasoner",
   "filtered-model",
+  "failing-model",
 ] as const;
 
 const SERVER_KEY = "org-server-key-0123456789";
@@ -102,6 +103,11 @@ const chatReply = (model: string): Response => {
         ...REASONER_CONTENT.map((content) => delta(model, content)),
         finish(model),
       ]);
+    case "failing-model":
+      return Response.json(
+        { error: { message: "The model is overloaded." } },
+        { status: 503 },
+      );
     case "filtered-model":
       return sse([
         delta(model, "The first part "),
@@ -197,6 +203,12 @@ const MODELS = [
     toolCalling: "supported",
     replyStart: "reasoning",
     contextWindowTokens: 32_768,
+  },
+  {
+    id: "failing-model",
+    toolCalling: "unsupported",
+    replyStart: "answer",
+    contextWindowTokens: 8192,
   },
   {
     id: "filtered-model",
@@ -363,6 +375,16 @@ describe("an organization's OpenAI-compatible server", () => {
       type: EventType.RUN_FINISHED,
       finishReason: "tool_calls",
     });
+  });
+
+  test("a failed request is sent once: retries belong to the generation layer", async () => {
+    testState.setConfig("OPENAI_COMPATIBLE_PRIVATE_ORIGINS", [ORIGIN]);
+    const chunks = await runChat(orgConfig({ chatModel: "failing-model" }));
+
+    expect(chunks.at(-1)).toMatchObject({ type: EventType.RUN_ERROR });
+    expect(
+      recorded.filter(({ path }) => path === "/v1/chat/completions"),
+    ).toHaveLength(1);
   });
 
   test("a server's content filter ends the run as filtered", async () => {
