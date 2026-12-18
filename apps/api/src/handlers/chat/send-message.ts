@@ -179,7 +179,10 @@ import {
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
-import { urlsOfLatestUserMessage } from "@/api/handlers/chat/latest-user-urls";
+import {
+  chatMessageAuthorReader,
+  urlsOfSendersLatestMessage,
+} from "@/api/handlers/chat/latest-user-urls";
 import type {
   LocalChatRun,
   LocalRunAppIssuer,
@@ -3948,6 +3951,22 @@ export const createSendMessage = (
         const sourceScopes = sourceScopesOfLatestUserMessage(
           latestMessagePlan.messages,
         );
+        // Addresses `fetch_url` may read without a search: only those the
+        // sender wrote, never another member's in a shared thread.
+        const latestUserMessageUrls = yield* Result.await(
+          settleInternalPreflight(
+            urlsOfSendersLatestMessage({
+              messages: latestMessagePlan.messages,
+              persistencePlan: latestMessagePlan.persistencePlan,
+              senderUserId: user.id,
+              readAuthor: chatMessageAuthorReader({
+                safeDb,
+                threadId: thread.data.id,
+              }),
+            }),
+            lifecycle,
+          ),
+        );
         const usedSkillIds = resumedSkillIds(
           authorizedHistory,
           owningAssistantMessage?.id,
@@ -3964,9 +3983,7 @@ export const createSendMessage = (
             downloadSource: callerDownloadSource(session),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
-            latestUserMessageUrls: urlsOfLatestUserMessage(
-              latestMessagePlan.messages,
-            ),
+            latestUserMessageUrls,
             externalConnectors,
             modelAdmission,
             externalTools: externalMcpTools?.tools ?? {},

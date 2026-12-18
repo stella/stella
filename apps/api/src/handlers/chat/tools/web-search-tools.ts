@@ -103,7 +103,7 @@ const fetchUrlInputSchema = v.strictObject({
     v.string(),
     v.url(),
     v.description(
-      "URL from a previous `web_search` result; do not hand-author.",
+      "A URL from this turn's `web_search` results or from the user's latest message; do not hand-author.",
     ),
   ),
   maxChars: v.optional(
