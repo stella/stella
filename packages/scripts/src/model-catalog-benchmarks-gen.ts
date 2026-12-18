@@ -318,8 +318,14 @@ export const buildBenchmarkSnapshot = (
       }),
     );
   }
+  const referenced = referencedSourceModelIds();
+  const referencedNames = new Set(referenced);
   const rowsByName = new Map<string, ArenaRow>();
   for (const row of overallRows) {
+    // Only a referenced name must be unambiguous; other rows are unused.
+    if (!referencedNames.has(row.modelName)) {
+      continue;
+    }
     if (rowsByName.has(row.modelName)) {
       return Result.err(
         new BenchmarkGenerationError({
@@ -331,7 +337,7 @@ export const buildBenchmarkSnapshot = (
   }
   const ratings = new Map<string, ModelBenchmarkRating>();
   const missing: string[] = [];
-  for (const sourceModelId of referencedSourceModelIds()) {
+  for (const sourceModelId of referenced) {
     const row = rowsByName.get(sourceModelId);
     if (row === undefined) {
       missing.push(sourceModelId);
