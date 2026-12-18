@@ -5,10 +5,7 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import type {
-  ReaderAnnotationColor,
-  ReaderAnnotationVisibility,
-} from "@stll/api-contract/legal-reader-annotations";
+import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
 import type {
   AnnotationAnchorSource,
   buildAnnotationAnchors,
@@ -64,10 +61,7 @@ import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import {
-  type CommentWrite,
-  useCommentSubmission,
-} from "@/components/selection-comment";
+import { useCommentSubmission } from "@/components/selection-comment";
 import { MarkColorSwatches } from "@/components/selection-toolbar-marks";
 import {
   LibraryReaderInspector,
@@ -146,25 +140,18 @@ const buildShardMatchRanges = (
 
 const FloatingSelectionToolbar = ({
   selection,
-  isPending,
-  onHighlight,
-  onComment,
+  annotations: { isCreating, createComment, createHighlight },
   onCompose,
   onCopyCitation,
   onAskAi,
   onDismiss,
 }: {
   selection: FloatingSelectionState;
-  isPending: boolean;
-  onHighlight: (
-    color: ReaderAnnotationColor,
-    visibility: ReaderAnnotationVisibility,
-  ) => void;
+  annotations: Pick<
+    ReturnType<typeof useLibrarySectionAnnotations>,
+    "isCreating" | "createComment" | "createHighlight"
+  >;
   onCompose: () => void;
-  onComment: (
-    body: string,
-    visibility: ReaderAnnotationVisibility,
-  ) => CommentWrite;
   onCopyCitation: () => void;
   onAskAi: () => void;
   onDismiss: () => void;
@@ -177,8 +164,9 @@ const FloatingSelectionToolbar = ({
 
   const submission = useCommentSubmission({
     body: commentBody,
-    busy: isPending,
-    save: async (body) => onComment(body, visibility),
+    busy: isCreating,
+    save: async (body) =>
+      createComment({ body, visibility, spans: selection.anchors }),
     onClose: onDismiss,
   });
   const top = Math.max(56, selection.rect.top - 48);
@@ -208,8 +196,12 @@ const FloatingSelectionToolbar = ({
             <>
               <MarkColorSwatches
                 onPick={(color) => {
-                  if (!isPending) {
-                    onHighlight(color, visibility);
+                  if (!isCreating) {
+                    createHighlight({
+                      color,
+                      visibility,
+                      spans: selection.anchors,
+                    });
                     onDismiss();
                   }
                 }}
@@ -287,7 +279,9 @@ const FloatingSelectionToolbar = ({
                     {t("common.cancel")}
                   </Button>
                   <Button
-                    disabled={isPending || commentBody.trim().length === 0}
+                    disabled={
+                      submission.pending || commentBody.trim().length === 0
+                    }
                     disabledReason={t("internalLibrary.commentPlaceholder")}
                     size="xs"
                     type="submit"
@@ -1401,7 +1395,7 @@ const MemberLibraryReaderPage = () => {
     onToggleFocus: () => setFocusMode((prev) => !prev),
     onEscape: () => {
       if (selectionState) {
-        if (!sectionAnnotations.isPending) {
+        if (!sectionAnnotations.isCreating) {
           dismissSelection();
         }
       } else if (focusMode) {
@@ -1562,25 +1556,11 @@ const MemberLibraryReaderPage = () => {
             >
               {selectionState ? (
                 <FloatingSelectionToolbar
-                  isPending={sectionAnnotations.isPending}
+                  annotations={sectionAnnotations}
                   onAskAi={askAiAboutSelection}
                   onCompose={compose}
-                  onComment={async (body, visibility) =>
-                    sectionAnnotations.createComment({
-                      body,
-                      spans: selectionState.anchors,
-                      visibility,
-                    })
-                  }
                   onCopyCitation={copySelectedCitation}
                   onDismiss={dismissSelection}
-                  onHighlight={(color, visibility) =>
-                    sectionAnnotations.createHighlight({
-                      color,
-                      spans: selectionState.anchors,
-                      visibility,
-                    })
-                  }
                   selection={selectionState}
                 />
               ) : null}

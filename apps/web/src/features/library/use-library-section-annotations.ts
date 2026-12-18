@@ -237,9 +237,6 @@ export const useLibrarySectionAnnotations = ({
       ),
     toggleVisibility: toggleVisibilityMutation.mutate,
     deleteAnnotation: deleteMutation.mutate,
-    isPending:
-      createAnnotationMutation.isPending ||
-      toggleVisibilityMutation.isPending ||
-      deleteMutation.isPending,
+    isCreating: createAnnotationMutation.isPending,
   };
 };
