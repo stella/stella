@@ -1,5 +1,7 @@
 import path from "node:path";
 
+import { isPropertyIdCheckedFile } from "@stll/property-testing/property-ids";
+
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -82,6 +84,18 @@ export const planFastPreflightSteps = (
         "--no-error-on-unmatched-pattern",
         ...tsFiles,
       ],
+    });
+  }
+
+  const propertyIdFiles = normalized.filter(
+    (file) =>
+      isPropertyIdCheckedFile(file) && !(deletedFiles?.has(file) ?? false),
+  );
+  if (propertyIdFiles.length > 0) {
+    steps.push({
+      id: "property-ids",
+      name: `property ids match test titles (${propertyIdFiles.length} ${propertyIdFiles.length === 1 ? "file" : "files"})`,
+      command: ["bun", "scripts/check-property-ids.ts", ...propertyIdFiles],
     });
   }
 

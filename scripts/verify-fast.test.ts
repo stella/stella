@@ -65,7 +65,7 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
   ).toEqual(["api-memory-batches"]);
   expect(
     ids(planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main")),
-  ).toEqual(["oxlint-type-aware", "api-memory-batches"]);
+  ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
   // Plain modification (not add/delete/rename) skips memory batches when context is provided.
   expect(
     ids(
@@ -73,14 +73,38 @@ test("planFastPreflightSteps plans api memory batches for api test topology or t
         apiTestTopologyChanged: false,
       }),
     ),
-  ).toEqual(["oxlint-type-aware"]);
+  ).toEqual(["oxlint-type-aware", "property-ids"]);
   expect(
     ids(
       planFastPreflightSteps(["apps/api/src/foo.test.ts"], "origin/main", {
         apiTestTopologyChanged: true,
       }),
     ),
-  ).toEqual(["oxlint-type-aware", "api-memory-batches"]);
+  ).toEqual(["oxlint-type-aware", "property-ids", "api-memory-batches"]);
+});
+
+test("planFastPreflightSteps checks property ids in changed workspace test files", () => {
+  const steps = planFastPreflightSteps(
+    [
+      "apps/web/src/a.test.tsx",
+      "packages/folio/src/b.test.ts",
+      "packages/folio/src/gone.test.ts",
+      "packages/folio/src/c.ts",
+      "packages/property-testing/src/d.test.ts",
+      "scripts/e.test.ts",
+    ],
+    "origin/main",
+    { deletedFiles: new Set(["packages/folio/src/gone.test.ts"]) },
+  );
+  expect(steps.find((step) => step.id === "property-ids")?.command).toEqual([
+    "bun",
+    "scripts/check-property-ids.ts",
+    "apps/web/src/a.test.tsx",
+    "packages/folio/src/b.test.ts",
+  ]);
+  expect(
+    ids(planFastPreflightSteps(["packages/folio/src/c.ts"], "origin/main")),
+  ).not.toContain("property-ids");
 });
 
 test("planFastPreflightSteps plans parser version check for case-law paths with base env", () => {
