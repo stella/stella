@@ -478,6 +478,8 @@ export const BYOK_MODEL_OPTIONS = {
     "anthropic/claude-sonnet-4.6",
     "openai/gpt-5.5",
     "openai/gpt-5.4-mini",
+    "mistralai/mistral-5-flash",
+    "mistralai/mistral-5-nano",
   ],
   bedrock: [
     "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
@@ -489,7 +491,13 @@ export const BYOK_MODEL_OPTIONS = {
     "openai.gpt-oss-120b-1:0",
     "openai.gpt-oss-20b-1:0",
   ],
-  mistral: ["mistral-large-4", "mistral-large-latest", "mistral-small-latest"],
+  mistral: [
+    "mistral-5-flash",
+    "mistral-5-nano",
+    "mistral-large-4",
+    "mistral-large-latest",
+    "mistral-small-latest",
+  ],
 } as const satisfies Record<TanStackAIProvider, readonly string[]>;
 
 export type BYOKProvider = keyof typeof BYOK_MODEL_OPTIONS;
@@ -970,6 +978,22 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "GPT OSS 20B",
     iconProvider: "openai",
   },
+  "mistralai/mistral-5-flash": {
+    displayName: "Mistral 5 Flash",
+    iconProvider: "mistral",
+  },
+  "mistralai/mistral-5-nano": {
+    displayName: "Mistral 5 Nano",
+    iconProvider: "mistral",
+  },
+  "mistral-5-flash": {
+    displayName: "Mistral 5 Flash",
+    iconProvider: "mistral",
+  },
+  "mistral-5-nano": {
+    displayName: "Mistral 5 Nano",
+    iconProvider: "mistral",
+  },
   "mistral-large-4": {
     displayName: "Mistral Large 4",
     iconProvider: "mistral",
@@ -1063,7 +1087,12 @@ export const isBYOKModelRoleSupported = ({
  */
 export const CHAT_PDF_ATTACHMENT_MODEL_OPTIONS = {
   ...BYOK_DOCUMENT_INPUT_MODEL_OPTIONS,
-  mistral: ["mistral-large-4", "mistral-small-latest"],
+  mistral: [
+    "mistral-5-flash",
+    "mistral-5-nano",
+    "mistral-large-4",
+    "mistral-small-latest",
+  ],
 } as const satisfies {
   [TProvider in BYOKProvider]: readonly BYOKModelIdByProvider[TProvider][];
 };
@@ -1387,6 +1416,10 @@ export const MODEL_STREAMING_TOOL_USE = {
   "us.amazon.nova-micro-v1:0": "supported",
   "openai.gpt-oss-120b-1:0": "supported",
   "openai.gpt-oss-20b-1:0": "supported",
+  "mistralai/mistral-5-flash": "supported",
+  "mistralai/mistral-5-nano": "supported",
+  "mistral-5-flash": "supported",
+  "mistral-5-nano": "supported",
   "mistral-large-4": "supported",
   "mistral-large-latest": "supported",
   "mistral-small-latest": "supported",
@@ -1670,6 +1703,8 @@ export const CONTEXT_WINDOW_TOKENS = {
   // Mistral: 128K across the offered text/vision models; Large 4 is 512K.
   "mistral-small-latest": 128_000,
   "mistral-large-4": 524_288,
+  "mistral-5-flash": 1_048_576,
+  "mistral-5-nano": 1_048_576,
   "mistral-large-latest": 128_000,
   "mistral-medium-3-5": 128_000,
   "magistral-small-latest": 128_000,
@@ -1681,6 +1716,8 @@ export const CONTEXT_WINDOW_TOKENS = {
   "google/gemini-3.6-flash": 1_048_576,
   "google/gemini-3.5-flash-lite": 1_048_576,
   "google/gemini-3.1-pro-preview": 1_048_576,
+  "mistralai/mistral-5-flash": 1_048_576,
+  "mistralai/mistral-5-nano": 1_048_576,
   "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,

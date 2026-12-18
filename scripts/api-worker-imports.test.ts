@@ -268,7 +268,7 @@ const packageLaunches = [
   "packages/scripts/src/generated-output-cache.test.ts:52",
   "packages/scripts/src/generation-lock.test.ts:38",
   "packages/scripts/src/junit-test-cases.test.ts:46",
-  "packages/scripts/src/model-catalog-benchmarks-gen.test.ts:201",
+  "packages/scripts/src/model-catalog-benchmarks-gen.test.ts:225",
   "packages/scripts/src/model-catalog-snapshot.test.ts:127",
   "packages/scripts/src/process-spawn.ts:138",
   "packages/scripts/src/process-spawn.ts:57",
