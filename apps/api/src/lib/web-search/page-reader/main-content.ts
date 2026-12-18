@@ -96,7 +96,7 @@ export const MAIN_CONTENT_SOURCE = {
   description: "description",
 } as const;
 
-export type MainContentSource =
+type MainContentSource =
   (typeof MAIN_CONTENT_SOURCE)[keyof typeof MAIN_CONTENT_SOURCE];
 
 export type MainContentExtraction =
