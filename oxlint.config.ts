@@ -4017,7 +4017,7 @@ const config = defineConfig({
       // Window-opening primitives are restricted to the isolated navigation
       // boundary and the validated OAuth compatibility path.
       files: [
-        ...browserSurfaceFiles,
+        ...browserBundleFiles,
         ".oxlint-plugins/__fixtures__/require-safe-window-open.fixture.ts",
       ],
       excludeFiles: [
@@ -4035,7 +4035,7 @@ const config = defineConfig({
       // cleanup and server-managed auth cookies. Navigation exceptions above
       // must not weaken these independent boundaries.
       files: [
-        ...browserSurfaceFiles,
+        ...browserBundleFiles,
         ".oxlint-plugins/__fixtures__/no-object-url-leak.fixture.ts",
         ".oxlint-plugins/__fixtures__/no-auth-token-in-web-storage.fixture.ts",
       ],
@@ -7346,7 +7346,11 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/api/src/**/*.{ts,tsx}", "apps/api/scripts/**/*.ts"],
+      files: [
+        "apps/api/src/**/*.{ts,tsx}",
+        "apps/api/scripts/**/*.ts",
+        "apps/legal-atlas-runner/src/**/*.ts",
+      ],
       rules: {
         "drizzle/enforce-delete-with-where": [
           "error",
