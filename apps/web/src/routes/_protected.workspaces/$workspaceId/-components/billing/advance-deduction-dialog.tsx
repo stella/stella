@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
 import {
+  type DefinedUseQueryResult,
   useIsMutating,
   useMutation,
   useQueryClient,
@@ -37,6 +38,7 @@ import {
   BlockingFields,
   useBlockingSubmission,
 } from "@/components/blocking-form";
+import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -84,8 +86,13 @@ const PROBLEM_LABELS = {
   more_than_deductible: "billing.invoices.deduction.amountTooHigh",
 } as const satisfies Record<DeductionAmountProblem, TranslationKey>;
 
+export type DeductionDetail<T> = Pick<
+  DefinedUseQueryResult<T>,
+  "error" | "data" | "fetchStatus" | "isRefetchError" | "refetch"
+>;
+
 type AdvanceDeductionDialogProps = {
-  invoice: DeductingInvoice;
+  detail: DeductionDetail<DeductingInvoice>;
   /** The paid advances the read lists as deductible on this draft. */
   advances: readonly ListedAdvance[];
   workspaceId: string;
@@ -106,7 +113,7 @@ export const AdvanceDeductionDialog = ({
     <DialogPopup className="max-w-lg">
       {open && (
         <AdvanceDeductionForm
-          key={JSON.stringify([props.workspaceId, props.invoice.id])}
+          key={JSON.stringify([props.workspaceId, props.detail.data.id])}
           {...props}
           onClose={() => onOpenChange(false)}
         />
@@ -116,13 +123,18 @@ export const AdvanceDeductionDialog = ({
 );
 
 const AdvanceDeductionForm = ({
-  invoice,
+  detail,
   advances,
   workspaceId,
   onClose,
 }: Omit<AdvanceDeductionDialogProps, "open" | "onOpenChange"> & {
   onClose: () => void;
 }) => {
+  const { data: invoice, fetchStatus, isRefetchError, refetch } = detail;
+  // A settled PATCH only acknowledges the invoice ID. The complete set
+  // needed for its next replacement must come from the detail read.
+  const readFailed = isRefetchError || fetchStatus === "paused";
+  const ready = !readFailed && fetchStatus === "idle";
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
@@ -150,7 +162,15 @@ const AdvanceDeductionForm = ({
     locale,
   });
   const choose = (advanceId: string, choice: AdvanceDeductionChoice) =>
-    setEdits((current) => new Map(current).set(advanceId, choice));
+    setEdits((current) => {
+      const next = new Map(current);
+      if (deductionChoicesChanged(initial, new Map([[advanceId, choice]]))) {
+        next.set(advanceId, choice);
+      } else {
+        next.delete(advanceId);
+      }
+      return next;
+    });
   const money = (amount: number) =>
     formatCurrencyAmount(amount, invoice.currency);
 
@@ -218,10 +238,36 @@ const AdvanceDeductionForm = ({
   };
   const submission = useBlockingSubmission({
     busy: pending,
-    validate: () => queryClient.isMutating({ mutationKey }) === 0,
+    validate: () => {
+      const state = queryClient.getQueryState(
+        invoicesKeys.byId(workspaceId, invoice.id),
+      );
+      return (
+        ready &&
+        state?.status === "success" &&
+        state.fetchStatus === "idle" &&
+        !state.isInvalidated &&
+        state.data === invoice &&
+        queryClient.isMutating({ mutationKey }) === 0
+      );
+    },
     onSubmit: submitDeductions,
   });
 
+  const disabledReason = (() => {
+    if (readFailed) {
+      return t("common.loadFailed");
+    }
+    if (!ready || submission.pending || result.type === "ok") {
+      return t("common.loading");
+    }
+    return t(PROBLEM_LABELS[result.problem], {
+      amount: money(
+        advances.find((advance) => advance.id === result.advanceInvoiceId)
+          ?.deductibleAmount ?? 0,
+      ),
+    });
+  })();
   return (
     <>
       <DialogHeader>
@@ -243,11 +289,23 @@ const AdvanceDeductionForm = ({
         <span className="sr-only" id={amountLabelId}>
           {t("billing.amount")} ({invoice.currency})
         </span>
-        {advances.length === 0 ? (
+        {readFailed && (
+          <div className="mx-6 mb-6">
+            <QueryViewFeedback
+              view={
+                fetchStatus !== "idle" || submission.pending
+                  ? { type: "pending" }
+                  : { type: "error", error: detail.error, retry: refetch }
+              }
+            />
+          </div>
+        )}
+        {!readFailed && advances.length === 0 && (
           <p className="text-muted-foreground mx-6 mb-6 text-sm">
             {t("billing.invoices.deduction.none")}
           </p>
-        ) : (
+        )}
+        {!readFailed && advances.length > 0 && (
           <ul className="mx-6 mb-6 flex flex-col divide-y rounded-lg border">
             {advances.map((advance) => {
               const numberId = `${labelIds}-${advance.id}`;
@@ -353,18 +411,8 @@ const AdvanceDeductionForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={result.type !== "ok" || submission.pending}
-          disabledReason={
-            submission.pending || result.type === "ok"
-              ? t("common.loading")
-              : t(PROBLEM_LABELS[result.problem], {
-                  amount: money(
-                    advances.find(
-                      (advance) => advance.id === result.advanceInvoiceId,
-                    )?.deductibleAmount ?? 0,
-                  ),
-                })
-          }
+          disabled={!ready || result.type !== "ok" || submission.pending}
+          disabledReason={disabledReason}
           loading={submission.pending}
           onClick={submission.submit}
           size="sm"

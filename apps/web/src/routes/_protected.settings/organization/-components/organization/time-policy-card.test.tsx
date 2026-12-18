@@ -58,7 +58,11 @@ const renderPolicy = async ({ role, locale }: RenderPolicyOptions) => {
       <IntlProvider locale={locale} messages={catalogs[locale]} timeZone="UTC">
         <FormattingProvider locale={locale} timeZone="UTC">
           <AuthenticatedUserProvider user={USER}>
-            <TimePolicyForm settings={SETTINGS} canEdit={canEdit} />
+            <TimePolicyForm
+              settings={SETTINGS}
+              updatedAt={1}
+              canEdit={canEdit}
+            />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>

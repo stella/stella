@@ -89,6 +89,7 @@ export const TimePolicyCard = () => {
       <TimePolicyForm
         key={JSON.stringify([user.activeOrganizationId, user.id])}
         settings={query.data}
+        updatedAt={query.dataUpdatedAt}
         canEdit={canEdit && query.error === null}
       />
     </>
@@ -105,17 +106,41 @@ const policyKey = (settings: TimePolicySettings) =>
     timeZone: settings.timeZone,
   } satisfies TimePolicySettings);
 
-export const TimePolicyForm = ({ settings, canEdit }: TimePolicyFormProps) => {
+export const TimePolicyForm = ({
+  settings,
+  canEdit,
+  updatedAt,
+}: TimePolicyFormProps & { updatedAt: number }) => {
+  // Mutation success precedes the background settings refresh. Bridge only
+  // the read that supplied this write until the next server snapshot arrives.
+  const [acknowledged, setAcknowledged] = useState<{
+    read: string;
+    updatedAt: number;
+    policy: TimePolicySettings;
+  } | null>(null);
+  const latest =
+    acknowledged?.read === policyKey(settings) &&
+    acknowledged.updatedAt === updatedAt
+      ? acknowledged.policy
+      : settings;
   // A refresh may replace a pristine form. Once edited the draft owns its
   // original policy until acknowledged or explicitly discarded.
   const [base, setBase] = useState<TimePolicySettings | null>(null);
-  const original = base ?? settings;
+  const original = base ?? latest;
   return (
     <TimePolicyEditor
       key={policyKey(original)}
       settings={original}
       canEdit={canEdit}
-      conflict={policyKey(original) !== policyKey(settings)}
+      conflict={policyKey(original) !== policyKey(latest)}
+      onSaved={(value) => {
+        setAcknowledged({
+          read: policyKey(settings),
+          updatedAt,
+          policy: { ...value, timeZone: original.timeZone },
+        });
+        setBase(null);
+      }}
       onEdit={() => setBase(original)}
       release={() => setBase(null)}
     />
@@ -125,7 +150,23 @@ export const TimePolicyForm = ({ settings, canEdit }: TimePolicyFormProps) => {
 type TimePolicyEditorProps = TimePolicyFormProps & {
   conflict: boolean;
   onEdit: () => void;
+  onSaved: (value: TimePolicy) => void;
   release: () => void;
+};
+
+const TimePolicyConflict = ({ onReload }: { onReload: () => void }) => {
+  const t = useTranslations();
+  return (
+    <div className="flex flex-col gap-2">
+      <p role="alert">
+        {t("errors.apiCodes.versionConflict")}{" "}
+        {t("common.reloadDiscardChanges")}
+      </p>
+      <Button className="self-start" type="button" onClick={onReload}>
+        {t("common.reload")}
+      </Button>
+    </div>
+  );
 };
 
 const TimePolicyEditor = ({
@@ -133,6 +174,7 @@ const TimePolicyEditor = ({
   canEdit,
   conflict,
   onEdit,
+  onSaved,
   release,
 }: TimePolicyEditorProps) => {
   const t = useTranslations();
@@ -201,11 +243,18 @@ const TimePolicyEditor = ({
           return;
         }
         await mutation.mutateAsync(value);
-        release();
+        onSaved(value);
       },
     }),
   );
-  const dirty = useSelector(form.store, (state) => state.isDirty);
+  const dirty = useSelector(form.store, (state) => !state.isDefaultValue);
+  const afterChange = () => {
+    if (form.state.isDefaultValue) {
+      release();
+    } else {
+      onEdit();
+    }
+  };
   const submission = useBlockingSubmission({
     busy: mutation.isPending,
     validate: () => canEdit && !conflict,
@@ -238,8 +287,8 @@ const TimePolicyEditor = ({
                   value={String(field.state.value)}
                   onValueChange={(value) => {
                     if (value !== null) {
-                      onEdit();
                       field.handleChange(Number(value));
+                      afterChange();
                     }
                   }}
                 >
@@ -290,8 +339,8 @@ const TimePolicyEditor = ({
                   }}
                   min={0}
                   onValueChange={(next) => {
-                    onEdit();
                     field.handleChange(next === null ? "" : String(next));
+                    afterChange();
                   }}
                   step={1}
                   value={parseDecimalToken(field.state.value).unwrapOr(null)}
@@ -332,14 +381,17 @@ const TimePolicyEditor = ({
                     id={`${id}-month`}
                     today={today}
                     value={field.state.value}
-                    onChange={field.handleChange}
+                    onChange={(month) => {
+                      field.handleChange(month);
+                      afterChange();
+                    }}
                   />
                   <Button
                     disabled={disabled || field.state.value === ""}
                     disabledReason={clearDateDisabledReason}
                     onClick={() => {
-                      onEdit();
                       field.handleChange("");
+                      afterChange();
                     }}
                     type="button"
                     variant="ghost"
@@ -381,8 +433,8 @@ const TimePolicyEditor = ({
                 id={`${id}-narrative`}
                 label={t("settings.organization.timePolicy.narrativeRequired")}
                 onCheckedChange={(checked) => {
-                  onEdit();
                   field.handleChange(checked);
+                  afterChange();
                 }}
               />
             )}
@@ -393,15 +445,7 @@ const TimePolicyEditor = ({
             </p>
           )}
           {conflict && !submission.pending && (
-            <div className="flex flex-col gap-2">
-              <p role="alert">
-                {t("errors.apiCodes.versionConflict")}{" "}
-                {t("common.reloadDiscardChanges")}
-              </p>
-              <Button className="self-start" type="button" onClick={release}>
-                {t("common.reload")}
-              </Button>
-            </div>
+            <TimePolicyConflict onReload={release} />
           )}
           {canEdit && !conflict && (
             <Button

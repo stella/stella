@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
@@ -33,8 +33,8 @@ const SETTINGS = {
 } satisfies TimePolicySettings;
 
 const originalFetch = globalThis.fetch;
-const held = Promise.withResolvers<Response>();
-let writes = 0;
+let held = Promise.withResolvers<Response>();
+const writes: unknown[] = [];
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -49,7 +49,7 @@ globalThis.fetch = Object.assign(
       });
     }
     if (path === "/v1/organization-settings" && request.method === "POST") {
-      writes += 1;
+      writes.push(await request.json());
       return await held.promise;
     }
     return Response.json(null);
@@ -67,29 +67,92 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { TimePolicyForm } = await import("./time-policy-card");
 
-afterAll(async () => {
+afterEach(() => {
   held.resolve(Response.json(null, { status: 400 }));
   cleanup();
+  held = Promise.withResolvers<Response>();
+  writes.length = 0;
+});
+
+afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
 
-test("a policy refresh during a refused save retains the draft until explicit reload", async () => {
+const mountPolicy = () => {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
-  const editor = (settings: TimePolicySettings) => (
+  const editor = (settings: TimePolicySettings, updatedAt = 1) => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={USER}>
-            <TimePolicyForm settings={settings} canEdit />
+            <TimePolicyForm settings={settings} updatedAt={updatedAt} canEdit />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
   );
   const view = render(editor(SETTINGS));
+  const days = (now: number) =>
+    view.getByRole("spinbutton", {
+      name: messages.settings.organization.timePolicy.editWindow,
+      value: { now },
+    });
+  const save = () =>
+    view.getByRole("button", { name: messages.common.saveChanges });
+  return { view, editor, days, save };
+};
+
+test("the next policy edit starts from the acknowledged value before the settings read catches up", async () => {
+  const { view, editor, days, save } = mountPolicy();
+  fireEvent.keyDown(days(7), { key: "ArrowUp" });
+  await waitFor(() => expect(days(8)).toBeDefined());
+  fireEvent.click(save());
+  await waitFor(() => expect(writes).toEqual([{ timeEditWindowDays: 8 }]));
+  held.resolve(Response.json({ timeEditWindowDays: 8 }));
+  await waitFor(() => {
+    expect(days(8).closest("fieldset")?.disabled).toBe(false);
+    expect(save().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  fireEvent.keyDown(days(8), { key: "ArrowUp" });
+  await waitFor(() => expect(days(9)).toBeDefined());
+  view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 8 }, 2));
+  expect(days(9)).toBeDefined();
+  expect(save().getAttribute("aria-disabled")).not.toBe("true");
+  expect(
+    view.queryByRole("button", { name: messages.common.reload }),
+  ).toBeNull();
+
+  // A later read of the original policy is a real remote change.
+  view.rerender(editor(SETTINGS, 3));
+  expect(days(9)).toBeDefined();
+  expect(
+    view.getByRole("button", { name: messages.common.reload }),
+  ).toBeDefined();
+});
+
+test("reverting all policy edits releases the original settings snapshot", async () => {
+  const { view, editor, days, save } = mountPolicy();
+  fireEvent.keyDown(days(7), { key: "ArrowUp" });
+  await waitFor(() => expect(days(8)).toBeDefined());
+  fireEvent.keyDown(days(8), { key: "ArrowDown" });
+  await waitFor(() => {
+    expect(days(7)).toBeDefined();
+    expect(save().getAttribute("aria-disabled")).toBe("true");
+  });
+  view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 12 }, 2));
+  expect(days(12)).toBeDefined();
+  expect(
+    view.queryByRole("button", { name: messages.common.reload }),
+  ).toBeNull();
+  expect(writes).toHaveLength(0);
+});
+
+test("a policy refresh during a refused save retains the draft until explicit reload", async () => {
+  const { view, editor } = mountPolicy();
   const days = view.getByRole("spinbutton", {
     name: messages.settings.organization.timePolicy.editWindow,
     value: { now: 7 },
@@ -106,7 +169,7 @@ test("a policy refresh during a refused save retains the draft until explicit re
   fireEvent.click(
     view.getByRole("button", { name: messages.common.saveChanges }),
   );
-  await waitFor(() => expect(writes).toBe(1));
+  await waitFor(() => expect(writes).toHaveLength(1));
   view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 12 }));
   expect(
     view.getByRole("spinbutton", {
@@ -133,5 +196,5 @@ test("a policy refresh during a refused save retains the draft until explicit re
       value: { now: 12 },
     }),
   ).toBeDefined();
-  expect(writes).toBe(1);
+  expect(writes).toHaveLength(1);
 });
