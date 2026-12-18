@@ -7,7 +7,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
-import { needsConsent } from "./api-request";
+import { createPutIntent, needsConsent } from "./api-request";
 import {
   addMatterMember,
   addMatterParty,
@@ -243,7 +243,7 @@ describe("members and parties", () => {
     await addMatterParty({
       ...request,
       contactId: "contact-9",
-      requestId: "request-1",
+      intent: createPutIntent(() => "request-1"),
       role: "opposing_party",
     });
     await removeMatterParty({ ...request, partyId: "link-1" });
@@ -334,4 +334,32 @@ describe("the matter-number convention", () => {
   test("an empty number departs from nothing", () => {
     expect(matterNumberHint("   ", NUMBERING, AT).departs).toBe(false);
   });
+});
+
+test("reselecting a party retains the failed attempt until the form is cancelled", async () => {
+  let sequence = 0;
+  const createKey = () => String(++sequence);
+  const intent = createPutIntent(createKey);
+  const { calls, request } = server(() => new Response(null, { status: 503 }));
+  const input = {
+    ...request,
+    intent,
+    contactId: "contact-9",
+    role: "opposing_party",
+  } as const;
+  await addMatterParty(input);
+  await addMatterParty({ ...input, contactId: "contact-10" });
+  await addMatterParty({ ...input, role: "witness" });
+  await addMatterParty(input);
+  intent.reset();
+  await addMatterParty(input);
+  await addMatterParty({ ...input, intent: createPutIntent(createKey) });
+  expect(calls.map((call) => call.idempotencyKey)).toEqual([
+    "1",
+    "2",
+    "3",
+    "1",
+    "4",
+    "5",
+  ]);
 });

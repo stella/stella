@@ -9,7 +9,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
-import { ApiRequestError } from "./api-request";
+import { ApiRequestError, createPutIntent } from "./api-request";
 import {
   chosenAssignees,
   chosenDueDate,
@@ -143,6 +143,7 @@ describe("task assignees", () => {
   test("a new task sends its assignees and due day, and leaves out what is unset", async () => {
     const chosen = recording({ entityId: "task-9" });
     const created = await createTask({
+      intent: createPutIntent(() => "task-request"),
       assigneeIds: ["user-2", "user-1"],
       dueDate: "2026-11-06",
       fetch: chosen.fetch,
@@ -152,13 +153,14 @@ describe("task assignees", () => {
     });
     expect(created.isOk() ? created.value : null).toBe("task-9");
     expect(chosen.sent.at(-1)?.body).toEqual({
-      assigneeIds: ["user-2", "user-1"],
+      assigneeIds: ["user-1", "user-2"],
       dueDate: "2026-11-06",
       name: "Draft the reply",
     });
 
     const nobody = recording({ entityId: "task-10" });
     await createTask({
+      intent: createPutIntent(() => "task-request"),
       assigneeIds: [],
       dueDate: null,
       fetch: nobody.fetch,
@@ -173,6 +175,7 @@ describe("task assignees", () => {
 
     const unset = recording({ entityId: "task-11" });
     await createTask({
+      intent: createPutIntent(() => "task-request"),
       dueDate: null,
       fetch: unset.fetch,
       matterId: "matter-1",
@@ -185,6 +188,7 @@ describe("task assignees", () => {
   test("a new task can be sent without a name", async () => {
     const { fetch, sent } = recording({ entityId: "task-12" });
     const created = await createTask({
+      intent: createPutIntent(() => "task-request"),
       dueDate: null,
       fetch,
       matterId: "matter-1",
@@ -242,4 +246,80 @@ describe("task assignees", () => {
     expect(chosenDueDate({ days: 0, picked: null }, today)).toBe("2026-12-31");
     expect(chosenDueDate({ days: null, picked: null }, today)).toBeNull();
   });
+});
+
+test("a lost task response replays the submitted task, then a new Add gets a fresh key", async () => {
+  let sequence = 0;
+  const intent = createPutIntent(() => String(++sequence));
+  const keys: (string | null)[] = [];
+  const committed = new Map<string, string>();
+  const fetch: Fetch = async (_url, init) => {
+    const key = new Headers(init?.headers).get("Idempotency-Key");
+    keys.push(key);
+    if (key === null) {
+      return new Response(null, { status: 400 });
+    }
+    const entityId = committed.get(key) ?? `task-${committed.size + 1}`;
+    committed.set(key, entityId);
+    if (keys.length === 1) {
+      throw new TypeError("response lost after commit");
+    }
+    return Response.json({ entityId });
+  };
+  const source = sourceFor(fetch);
+  const input = {
+    name: "Prepare filing",
+    assigneeIds: ["b", "a"],
+    matterId: "matter-1",
+    dueDate: null,
+    fetch,
+    source,
+    intent,
+  };
+  expect((await createTask(input)).isErr()).toBe(true);
+  const retry = await createTask({ ...input, assigneeIds: ["a", "b"] });
+  expect(retry.isOk() && retry.value).toBe("task-1");
+  expect(committed.size).toBe(1);
+  const next = await createTask(input);
+  expect(next.isOk() && next.value).toBe("task-2");
+  expect(keys).toEqual(["1", "1", "2"]);
+});
+
+test("task intent includes the matter and distinguishes implicit assignment from nobody", async () => {
+  let sequence = 0;
+  const intent = createPutIntent(() => String(++sequence));
+  const keys: (string | null)[] = [];
+  const fetch: Fetch = async (_url, init) => {
+    keys.push(new Headers(init?.headers).get("Idempotency-Key"));
+    return new Response(null, { status: 503 });
+  };
+  const input = {
+    name: "",
+    matterId: "one",
+    dueDate: null,
+    fetch,
+    source: sourceFor(fetch),
+    intent,
+  };
+  await createTask(input);
+  await createTask({ ...input, matterId: "two" });
+  await createTask({ ...input, assigneeIds: [] });
+  await createTask({ ...input, dueDate: "2026-10-10" });
+  await createTask(input);
+  expect(keys).toEqual(["1", "2", "3", "4", "1"]);
+});
+
+test("a late acknowledgement cannot retire an identical retry in a new form session", () => {
+  let sequence = 0;
+  const intent = createPutIntent(() => String(++sequence));
+  const path = `${SESSION.serverUrl}/v1/tasks/matter-1`;
+  const body = { name: "Review" };
+  const old = intent.prepare(SESSION, path, body);
+  intent.reset();
+  const current = intent.prepare(SESSION, path, body);
+  old.acknowledge();
+  expect(current.key).not.toBe(old.key);
+  expect(intent.prepare(SESSION, path, body).key).toBe(current.key);
+  const next = { ...SESSION, signInId: "sign-in-2" };
+  expect(intent.prepare(next, path, body).key).not.toBe(current.key);
 });

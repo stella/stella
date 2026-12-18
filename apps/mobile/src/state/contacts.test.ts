@@ -7,7 +7,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
-import { needsConsent } from "./api-request";
+import { createPutIntent, needsConsent } from "./api-request";
 import { createContact, searchContacts } from "./contacts";
 import type { ContactChoice } from "./contacts";
 
@@ -136,7 +136,7 @@ describe("adding a client to the address book", () => {
     const created = await createContact({
       displayName: " Jan Novák ",
       fetch,
-      requestId: "request-1",
+      intent: createPutIntent(() => "request-1"),
       source: sourceFor(fetch),
       type: "person",
     });
@@ -170,10 +170,35 @@ describe("adding a client to the address book", () => {
     const created = await createContact({
       displayName: "Harbor Holdings",
       fetch,
-      requestId: "request-2",
+      intent: createPutIntent(() => "request-2"),
       source: sourceFor(fetch),
       type: "organization",
     });
     expect(created.isErr() && needsConsent(created.error)).toBe(true);
   });
+});
+
+test("the same contact retries a failure but a second acknowledged Add is a new intent", async () => {
+  let sequence = 0;
+  const intent = createPutIntent(() => String(++sequence));
+  let attempts = 0;
+  const { calls, fetch } = server(() => {
+    attempts += 1;
+    return attempts === 1
+      ? new Response(null, { status: 503 })
+      : Response.json(NOVAK);
+  });
+  const input = {
+    displayName: "Jan Novák",
+    type: "person",
+    fetch,
+    source: sourceFor(fetch),
+    intent,
+  } as const;
+  expect((await createContact(input)).isErr()).toBe(true);
+  expect(
+    (await createContact({ ...input, displayName: " Jan Novák " })).isOk(),
+  ).toBe(true);
+  expect((await createContact(input)).isOk()).toBe(true);
+  expect(calls.map((call) => call.idempotencyKey)).toEqual(["1", "1", "2"]);
 });

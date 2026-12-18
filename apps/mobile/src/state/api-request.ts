@@ -1,11 +1,13 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import type { DICTATION_PREFERENCES_PATH } from "@stll/api-contract/dictation-preferences";
+
 import { SignedOutError } from "@/connection/errors";
 import type { TokenError } from "@/connection/errors";
 import { fetchWithTimeout } from "@/connection/http";
 import type { Fetch } from "@/connection/http";
-import type { AccessTokenSource } from "@/connection/session";
+import type { AccessTokenSource, StoredSession } from "@/connection/session";
 
 export class ApiRequestError extends TaggedError("ApiRequestError")<{
   message: string;
@@ -76,13 +78,54 @@ type ApiRequest<TSchema extends v.GenericSchema> = {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** For a route that is slow by design; the default suits the rest. */
   readonly timeoutMs?: number;
-  /**
-   * Names one write, so the server answers a repeat of it, sent again after
-   * a lost response or on a fresh token, with the first answer instead of
-   * making the change twice. Only routes that keep receipts accept one.
-   */
-  readonly idempotencyKey?: string;
 };
+
+// PUT also serves idempotent setters. Those endpoints reject receipt keys.
+// Keep the exceptions narrow so a new PUT cannot silently opt out.
+type SetterPath =
+  | typeof DICTATION_PREFERENCES_PATH
+  | "/v1/me/push-devices"
+  | `/v1/me/timer-activity-devices/${string}`
+  | `/v1/chat/threads/${string}`
+  | `/v1/workspaces/${string}/members`;
+
+type CreatePath =
+  | "/v1/contacts"
+  | "/v1/workspaces"
+  | `/v1/tasks/${string}`
+  | `/v1/workspaces/${string}/contacts`;
+
+/** One owner per open form. Failed attempts retain their keys even when
+ * the user edits another field and then returns to the original values. */
+export const createPutIntent = (createKey: () => string) => {
+  const keys = new Map<string, string>();
+  return {
+    reset: () => keys.clear(),
+    prepare: (
+      { signInId, userId }: StoredSession,
+      url: string,
+      body: unknown,
+    ) => {
+      // Capture the exact payload once, including omission of optional fields,
+      // so token refresh cannot replay different data under the same key.
+      const json = JSON.stringify(body);
+      const fingerprint = JSON.stringify([signInId, userId, url, json]);
+      const key = keys.get(fingerprint) ?? createKey();
+      keys.set(fingerprint, key);
+      return {
+        json,
+        key,
+        acknowledge: () => {
+          if (keys.get(fingerprint) === key) {
+            keys.delete(fingerprint);
+          }
+        },
+      };
+    },
+  };
+};
+
+export type PutIntent = ReturnType<typeof createPutIntent>;
 
 const requestJson = async <TSchema extends v.GenericSchema>(
   fetch: Fetch,
@@ -94,8 +137,10 @@ const requestJson = async <TSchema extends v.GenericSchema>(
     body,
     method = body === undefined ? "GET" : "POST",
     timeoutMs,
-    idempotencyKey,
-  }: Omit<ApiRequest<TSchema>, "path">,
+    replay,
+  }: Omit<ApiRequest<TSchema>, "path"> & {
+    replay?: ReturnType<PutIntent["prepare"]> | undefined;
+  },
 ): Promise<Result<v.InferOutput<TSchema>, ApiRequestError>> => {
   const form = body instanceof FormData ? body : undefined;
   const answered = await Result.tryPromise({
@@ -112,12 +157,12 @@ const requestJson = async <TSchema extends v.GenericSchema>(
             ...(body === undefined || form !== undefined
               ? {}
               : { "Content-Type": "application/json" }),
-            ...(idempotencyKey === undefined
-              ? {}
-              : { "Idempotency-Key": idempotencyKey }),
+            ...(replay === undefined ? {} : { "Idempotency-Key": replay.key }),
           },
           method,
-          ...(body === undefined ? {} : { body: form ?? JSON.stringify(body) }),
+          ...(body === undefined
+            ? {}
+            : { body: replay?.json ?? form ?? JSON.stringify(body) }),
         },
         timeoutMs,
       );
@@ -207,11 +252,24 @@ export const requestApi = async <TSchema extends v.GenericSchema>({
   fetch,
   source,
   path,
+  intent,
   ...request
 }: ApiRequest<TSchema> & {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
-}): Promise<Result<v.InferOutput<TSchema>, ApiError>> => {
+} & (
+    | {
+        readonly intent?: never;
+        readonly method?: Exclude<ApiRequest<TSchema>["method"], "PUT">;
+      }
+    | { readonly intent?: never; readonly path: SetterPath }
+    | {
+        readonly intent: PutIntent;
+        readonly method: "PUT";
+        readonly path: CreatePath;
+        readonly body: Record<string, unknown>;
+      }
+  )): Promise<Result<v.InferOutput<TSchema>, ApiError>> => {
   const session = source.session();
   if (session === undefined) {
     return Result.err(
@@ -220,10 +278,16 @@ export const requestApi = async <TSchema extends v.GenericSchema>({
   }
   const { serverUrl } = session;
   const url = `${serverUrl}${path}`;
-  return await withAccessToken(
+  const replay = intent?.prepare(session, url, request.body);
+  const result = await withAccessToken(
     source,
-    async (token) => await requestJson(fetch, url, token, request),
+    async (token) =>
+      await requestJson(fetch, url, token, { ...request, replay }),
   );
+  if (Result.isOk(result)) {
+    replay?.acknowledge();
+  }
+  return result;
 };
 
 /**
@@ -237,6 +301,7 @@ export const requestPublicApi = async <TSchema extends v.GenericSchema>({
   serverUrl,
   ...request
 }: ApiRequest<TSchema> & {
+  readonly method?: Exclude<ApiRequest<TSchema>["method"], "PUT">;
   readonly fetch: Fetch;
   readonly serverUrl: string;
 }): Promise<Result<v.InferOutput<TSchema>, ApiRequestError>> =>
