@@ -2314,7 +2314,11 @@ const invokeCapabilityHandler = async ({
       message,
       hint: `Call ${MCP_CAPABILITY_EXECUTORS[entry.access]} with the same capability and input.`,
       issues: [
-        { path: "id", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+        {
+          path: "capability",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
       ],
     });
   }

@@ -106,6 +106,13 @@ export const parseCzInsolvencyFileNumber = ({
 
   const prefix =
     parts[1] === undefined ? undefined : canonicalCourtCode(parts[1]);
+  if (prefix !== undefined && !COURT_CODES.some((code) => prefix === code)) {
+    return invalidFileNumber(
+      "The court code must identify a Czech insolvency court",
+      "fileNumber",
+      AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    );
+  }
   const suppliedCourt =
     courtCode === undefined ? undefined : readCourtCode(courtCode);
   if (courtCode !== undefined && suppliedCourt === undefined) {
@@ -132,13 +139,6 @@ export const parseCzInsolvencyFileNumber = ({
       "The insolvency file number needs a court code",
       "courtCode",
       AGENT_INPUT_REFUSAL_REASON.missing,
-    );
-  }
-  if (!COURT_CODES.some((code) => court === code)) {
-    return invalidFileNumber(
-      "The court code must identify a Czech insolvency court",
-      "fileNumber",
-      AGENT_INPUT_REFUSAL_REASON.unrecognized,
     );
   }
   const senate = parseIntegerToken(parts[2], FILE_NUMBER_PART_RANGE);

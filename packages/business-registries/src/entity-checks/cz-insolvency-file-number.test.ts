@@ -85,6 +85,13 @@ describe("Czech insolvency file numbers", () => {
       reason: "unrecognized",
     },
     {
+      fileNumber: "XXXX 38 INS 1234/2024",
+      courtCode: "KSPH",
+      fragment: "Czech insolvency court",
+      input: "fileNumber",
+      reason: "unrecognized",
+    },
+    {
       fileNumber: "KSPH 0 INS 1234/2024",
       fragment: "positive",
       input: "fileNumber",
