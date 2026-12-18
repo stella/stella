@@ -454,14 +454,15 @@ function RouteComponentInner({
 
     isLeavingDocxRef.current = true;
     const leaveResult = await Result.tryPromise(actions.leave);
-    isLeavingDocxRef.current = false;
     if (Result.isError(leaveResult)) {
+      isLeavingDocxRef.current = false;
       getAnalytics().captureError(leaveResult.error, {
         fingerprintKey: "RouteComponentInner:failure",
         scope: { type: "handler", handlerId: "RouteComponentInner:failure" },
       });
       return true;
     }
+    isLeavingDocxRef.current = leaveResult.value;
     return !leaveResult.value;
   });
   useUnsavedWork({
@@ -683,6 +684,10 @@ function RouteComponentInner({
 
   useExternalSyncEffect(() => {
     if (
+      // Publishing invalidates the entity before the pending navigation commits.
+      // Neither that refresh nor a peer publication may replace a live editor.
+      docxUnlocked ||
+      isLeavingDocxRef.current ||
       isPDFPageOrganizerOpen ||
       latestFileFieldForProperty === undefined ||
       latestFileFieldForProperty.id === fieldId
@@ -724,7 +729,13 @@ function RouteComponentInner({
       }),
       "document.navigate",
     );
-  }, [fieldId, isPDFPageOrganizerOpen, latestFileFieldForProperty, navigate]);
+  }, [
+    docxUnlocked,
+    fieldId,
+    isPDFPageOrganizerOpen,
+    latestFileFieldForProperty,
+    navigate,
+  ]);
 
   return (
     <DocumentPageFrame

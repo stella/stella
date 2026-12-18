@@ -374,6 +374,7 @@ export const ENUM_COLUMN_ROLES = {
   desktop_edit_sessions: {
     entity_feature_gate: ATTRIBUTE,
     file_type: ATTRIBUTE,
+    on_expiry: ATTRIBUTE,
   },
   desktop_runner_commands: {
     kind: ATTRIBUTE,

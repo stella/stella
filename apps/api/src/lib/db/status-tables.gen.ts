@@ -478,7 +478,7 @@ export const ENUM_COLUMNS = {
   correspondence_filers: ["entity_feature_gate"],
   correspondence_sources: ["entity_feature_gate"],
   desktop_edit_handoffs: ["entity_feature_gate", "failure_reason"],
-  desktop_edit_sessions: ["entity_feature_gate", "file_type"],
+  desktop_edit_sessions: ["entity_feature_gate", "file_type", "on_expiry"],
   desktop_runner_commands: ["kind"],
   desktop_runner_events: ["type"],
   desktop_runner_folder_restores: ["reason"],
