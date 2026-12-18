@@ -22,7 +22,7 @@ import { organizationResourceSetUpdates } from "@/api/lib/resource-set-realtime"
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
-  holdsBlocking,
+  heldContactIds,
   lockLegalHoldOrganization,
 } from "@/api/lib/workspaces/legal-holds/holds";
 
@@ -118,22 +118,16 @@ export const bulkDeleteContactsInTransaction = async ({
               inArray(workspaceContacts.contactId, unblockedIds),
             ),
           );
-  // A contact linked to a held matter stays, reported as blocked like a
-  // matter client; the others are deleted.
-  const holds =
-    unblockedIds.length === 0
-      ? ({ type: "clear" } as const)
-      : await holdsBlocking({
-          tx,
-          organizationId,
-          target: { type: "contactIds", ids: unblockedIds },
-        });
-  const heldWorkspaceIds = new Set<string | null>(
-    holds.type === "held" ? holds.holds.map((hold) => hold.workspaceId) : [],
-  );
-  for (const { contactId, workspaceId } of linkedWorkspaces) {
-    if (heldWorkspaceIds.has(workspaceId)) {
-      blockedIdSet.add(contactId);
+  // A contact of a held matter stays, reported as blocked like a matter
+  // client; the others are deleted.
+  const heldIds = await heldContactIds({
+    tx,
+    organizationId,
+    contactIds: unblockedIds,
+  });
+  for (const id of unblockedIds) {
+    if (heldIds.has(id)) {
+      blockedIdSet.add(id);
     }
   }
   const deletableIds = unblockedIds.filter((id) => !blockedIdSet.has(id));

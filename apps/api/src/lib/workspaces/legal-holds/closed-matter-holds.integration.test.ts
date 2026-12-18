@@ -19,14 +19,18 @@ import {
   chatSubagentRuns,
   chatThreads,
   chatThreadShares,
+  contacts,
   entities,
   legalHolds,
+  workspaceContacts,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import deleteThread from "@/api/handlers/chat/threads/delete";
+import bulkDeleteContacts from "@/api/handlers/contacts/bulk/delete";
+import deleteContactById from "@/api/handlers/contacts/delete";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -294,7 +298,155 @@ describe.each([...COLLEAGUE_RECORDS])(
   },
 );
 
-test("the chat hold read answers for the hold's organization only, and only to the request role", async () => {
+type ClosedMatterContactSeed = {
+  contactId: SafeId<"contact">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/** The ways a matter closed to the owner keeps a contact they can read. */
+const CONTACT_TIES = [
+  {
+    tie: "client",
+    seed: async ({ contactId, workspaceId }: ClosedMatterContactSeed) => {
+      await testDb
+        .update(workspaces)
+        .set({ clientId: contactId })
+        .where(eq(workspaces.id, workspaceId));
+    },
+  },
+  {
+    tie: "linked contact",
+    seed: async ({ contactId, workspaceId }: ClosedMatterContactSeed) => {
+      await testDb.insert(workspaceContacts).values({
+        id: createSafeId<"workspaceContact">(),
+        organizationId,
+        workspaceId,
+        contactId,
+        role: "other",
+      });
+    },
+  },
+] as const;
+
+const seedContact = async (displayName: string) => {
+  const id = createSafeId<"contact">();
+  await testDb
+    .insert(contacts)
+    .values({ id, organizationId, type: "person", displayName });
+  return id;
+};
+
+const contactExists = async (id: SafeId<"contact">) =>
+  (await testDb.$count(contacts, eq(contacts.id, id))) === 1;
+
+const deleteContactAsOwner = async (contactId: SafeId<"contact">) =>
+  await deleteContactById.handler(
+    createTestHandlerContext<Parameters<typeof deleteContactById.handler>[0]>({
+      audit: auditRecorderDouble(() => {}),
+      safeDb: ownerDb(),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: organizationId },
+      user: { id: ownerId },
+      memberRole: sessionMemberRole("member"),
+      params: { contactId },
+      query: {},
+    }),
+  );
+
+const bulkDeleteAsOwner = async (contactIds: SafeId<"contact">[]) =>
+  await bulkDeleteContacts.handler(
+    createTestHandlerContext<Parameters<typeof bulkDeleteContacts.handler>[0]>({
+      audit: auditRecorderDouble(() => {}),
+      safeDb: ownerDb(),
+      scopedDb: NO_DB,
+      session: { activeOrganizationId: organizationId },
+      user: { id: ownerId },
+      memberRole: sessionMemberRole("member"),
+      body: { contactIds },
+      query: {},
+    }),
+  );
+
+describe.each([...CONTACT_TIES])(
+  "a contact that is a $tie of a closed matter",
+  ({ seed }) => {
+    test.each([...HOLD_SCOPES])(
+      "is refused with the hold while a %s hold retains the matter",
+      async (scope) => {
+        const workspaceId = await seedColleagueMatter();
+        await placeHold(workspaceId, scope);
+        const contactId = await seedContact("Tomáš Horák");
+        await seed({ contactId, workspaceId });
+
+        const refusal = await deleteContactAsOwner(contactId);
+        expect(refusal).toMatchObject({
+          code: 409,
+          response: { code: LEGAL_HOLD_ACTIVE },
+        });
+        // The owner cannot open the matter, so the refusal does not name it.
+        expect(JSON.stringify(refusal)).not.toContain(workspaceId);
+        expect(await contactExists(contactId)).toBe(true);
+      },
+    );
+
+    test.each([...HOLD_SCOPES])(
+      "stays while a %s hold retains the matter, and the rest of the batch is deleted",
+      async (scope) => {
+        const workspaceId = await seedColleagueMatter();
+        await placeHold(workspaceId, scope);
+        const heldId = await seedContact("Tomáš Horák");
+        await seed({ contactId: heldId, workspaceId });
+        const freeIds = [
+          await seedContact("Eva Malá"),
+          await seedContact("Petr Beran"),
+        ] as const;
+
+        expect(
+          await bulkDeleteAsOwner([freeIds[0], heldId, freeIds[1]]),
+        ).toEqual({
+          outcomes: [
+            { contactId: freeIds[0], status: "deleted" },
+            { contactId: heldId, status: "blocked" },
+            { contactId: freeIds[1], status: "deleted" },
+          ],
+        });
+        expect(await contactExists(heldId)).toBe(true);
+        expect(await contactExists(freeIds[0])).toBe(false);
+        expect(await contactExists(freeIds[1])).toBe(false);
+      },
+    );
+  },
+);
+
+test("a closed matter's contact is deleted once its hold is released", async () => {
+  const workspaceId = await seedColleagueMatter();
+  const holdId = await placeHold(workspaceId, "matter");
+  const linkedIds = [
+    await seedContact("Tomáš Horák"),
+    await seedContact("Eva Malá"),
+  ] as const;
+  for (const contactId of linkedIds) {
+    await testDb.insert(workspaceContacts).values({
+      id: createSafeId<"workspaceContact">(),
+      organizationId,
+      workspaceId,
+      contactId,
+      role: "other",
+    });
+  }
+  expect(await bulkDeleteAsOwner([linkedIds[0]])).toEqual({
+    outcomes: [{ contactId: linkedIds[0], status: "blocked" }],
+  });
+
+  await releaseHold(holdId);
+  expect(await bulkDeleteAsOwner([linkedIds[0]])).toEqual({
+    outcomes: [{ contactId: linkedIds[0], status: "deleted" }],
+  });
+  expect(await deleteContactAsOwner(linkedIds[1])).toEqual({});
+  expect(await contactExists(linkedIds[1])).toBe(false);
+});
+
+test("the chat hold read answers for the hold's organization only", async () => {
   const heldMatterId = await seedColleagueMatter();
   const holdId = await placeHold(heldMatterId, "matter");
   const threadId = await seedSharedThread();
@@ -313,18 +465,51 @@ test("the chat hold read answers for the hold's organization only, and only to t
     .set({ organizationId: otherOrganizationId })
     .where(eq(chatThreads.id, threadId));
   expect(await retains()).toEqual([{ retained: false }]);
+});
 
+test("the contact hold read answers for the contacts it is given, and for an active hold only", async () => {
+  const workspaceId = await seedColleagueMatter();
+  const holdId = await placeHold(workspaceId, "entity");
+  const [clientId, linkedId, otherId] = [
+    await seedContact("Tomáš Horák"),
+    await seedContact("Eva Malá"),
+    await seedContact("Petr Beran"),
+  ];
+  await CONTACT_TIES[0].seed({ contactId: clientId, workspaceId });
+  await CONTACT_TIES[1].seed({ contactId: linkedId, workspaceId });
+  const retained = async (ids: SafeId<"contact">[]) =>
+    executedRows(
+      await testDb.execute(
+        sql`SELECT public.stella_hold_retained_contacts(${holdId}, ARRAY[${sql.join(
+          ids.map((id) => sql`${id}`),
+          sql`, `,
+        )}]::uuid[]) AS ids`,
+      ),
+    );
+
+  expect(await retained([clientId, otherId])).toEqual([{ ids: [clientId] }]);
+  expect(await retained([otherId, linkedId])).toEqual([{ ids: [linkedId] }]);
+  expect(await retained([otherId])).toEqual([{ ids: [] }]);
+
+  await releaseHold(holdId);
+  expect(await retained([clientId, linkedId])).toEqual([{ ids: [] }]);
+});
+
+test.each([
+  "stella_hold_retains_chat_threads",
+  "stella_hold_retained_contacts",
+])("only the request role may call %s", async (name) => {
   expect(
     executedRows(
       await testDb.execute(sql`
-        SELECT
-          has_function_privilege('stella', p.oid, 'EXECUTE') AS request_role,
-          EXISTS (
-            SELECT 1 FROM aclexplode(p.proacl) grants WHERE grants.grantee = 0
-          ) AS everyone
-        FROM pg_proc p
-        WHERE p.proname = 'stella_hold_retains_chat_threads'
-      `),
+          SELECT
+            has_function_privilege('stella', p.oid, 'EXECUTE') AS request_role,
+            EXISTS (
+              SELECT 1 FROM aclexplode(p.proacl) grants WHERE grants.grantee = 0
+            ) AS everyone
+          FROM pg_proc p
+          WHERE p.proname = ${name}
+        `),
     ),
   ).toEqual([{ request_role: true, everyone: false }]);
 });

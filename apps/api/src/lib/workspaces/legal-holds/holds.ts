@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
@@ -19,7 +19,6 @@ import {
   pdfSigningSessions,
   pendingUploads,
   userFiles,
-  workspaceContacts,
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -128,6 +127,22 @@ export const lockLegalHoldOrganization = async ({
 };
 
 /**
+ * Share the fences of every organization a sweep deletes records of. The
+ * sweep takes them before its first row lock and deletes in a later
+ * statement, which then sees every hold placed before its fence; a placement
+ * after it waits for the sweep to commit.
+ */
+export const shareLegalHoldFences = async ({
+  tx,
+  organizationIds,
+}: {
+  tx: Transaction;
+  organizationIds: readonly SafeId<"organization">[];
+}) => {
+  await fenceOrganizations({ tx, organizationIds, mode: "share" });
+};
+
+/**
  * Placement and release change the hold set under the exclusive fence, so a
  * target this transaction proved clear before must be checked again.
  */
@@ -225,6 +240,17 @@ const subagentRunTouchesHeldMatter = sql`${chatSubagentRuns.organizationId} = ${
 const retainsChatThreads = (threadIds: SQL) =>
   sql`public.stella_hold_retains_chat_threads(${legalHolds.id}, ${threadIds})`;
 
+/**
+ * Those of the contacts the hold row in scope retains, as an array: the
+ * clients and linked contacts of the held matter, which the deleting member
+ * may not read. The database function is the only statement of the rule.
+ */
+const retainedContacts = (contactIds: readonly SafeId<"contact">[]) =>
+  sql`public.stella_hold_retained_contacts(${legalHolds.id}, ARRAY[${sql.join(
+    contactIds.map((id) => sql`${id}`),
+    sql`, `,
+  )}]::uuid[])`;
+
 /** A run the hold row in scope retains: it reaches the run or its thread. */
 const subagentRunMatterPredicate = sql`(${subagentRunTouchesHeldMatter}) OR ${retainsChatThreads(sql`ARRAY[${chatSubagentRuns.threadId}]`)}`;
 
@@ -308,16 +334,7 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
     case "contactIds":
       return target.ids.length === 0
         ? sql`false`
-        : sql`EXISTS (
-      SELECT 1 FROM ${workspaces} w WHERE w.id = ${heldWorkspace} AND w.client_id IN (${sql.join(
-        target.ids.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-      UNION ALL SELECT 1 FROM ${workspaceContacts} wc WHERE wc.workspace_id = ${heldWorkspace} AND wc.contact_id IN (${sql.join(
-        target.ids.map((id) => sql`${id}`),
-        sql`, `,
-      )})
-    )`;
+        : sql`cardinality(${retainedContacts(target.ids)}) > 0`;
     case "thread":
       return retainsChatThreads(sql`ARRAY[${target.threadId}]::uuid[]`);
     case "account":
@@ -447,12 +464,44 @@ const holdsBlockingAcross = async ({
   return { type: "held", holds };
 };
 
-export const holdsBlocking = async ({
+/**
+ * Those of the contacts an active hold retains, for a deletion that keeps
+ * them and takes the rest. It names the contacts only: the member may not
+ * read the hold's matter, so nothing here tells them which one it is.
+ */
+export const heldContactIds = async ({
   tx,
   organizationId,
-  target,
-}: HoldOptions) =>
-  await holdsBlockingAcross({ tx, organizationIds: [organizationId], target });
+  contactIds,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  contactIds: readonly SafeId<"contact">[];
+}): Promise<ReadonlySet<string>> => {
+  if (
+    contactIds.length === 0 ||
+    holdStateOf(tx).clearOrganizations.has(organizationId)
+  ) {
+    return new Set();
+  }
+  await fenceOrganizations({
+    tx,
+    organizationIds: [organizationId],
+    mode: "update",
+  });
+  const rows = await tx
+    .select({
+      id: sql<string>`unnest(${retainedContacts(contactIds)})`,
+    })
+    .from(legalHolds)
+    .where(
+      and(
+        eq(legalHolds.organizationId, organizationId),
+        isNull(legalHolds.releasedAt),
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
+};
 
 export const requireNoHold = async ({
   tx,

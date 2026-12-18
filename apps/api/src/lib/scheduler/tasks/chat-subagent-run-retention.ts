@@ -1,38 +1,85 @@
-import { and, inArray, lt, not, sql } from "drizzle-orm";
+import { and, asc, inArray, lt, not, sql } from "drizzle-orm";
 
 import {
   CHAT_SUBAGENT_RUN_RETENTION_MS,
   chatSubagentRuns,
 } from "@/api/db/schema";
-import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateTransaction,
+  withSkipLockedBatch,
+} from "@/api/lib/db/aggregate-lock";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
-import { chatSubagentRunHeld } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  chatSubagentRunHeld,
+  shareLegalHoldFences,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 export const SWEEP_CHAT_SUBAGENT_RUNS_TASK = "chat.sweepSubagentRuns" as const;
 
 const CHAT_SUBAGENT_RUN_SWEEP_BATCH_SIZE = 200;
 const CHAT_SUBAGENT_RUN_SWEEP_BATCHES = 16;
 
+/** Runs untouched past their retention that no legal hold retains. */
+const expiredRuns = (cutoff: string) =>
+  and(
+    lt(chatSubagentRuns.updatedAt, sql`${cutoff}::timestamptz`),
+    not(chatSubagentRunHeld),
+  );
+
 /**
- * Delete one batch of runs untouched past their retention that no legal hold
- * retains. The batch is taken through the `updated_at` index and deleted by
- * key, so a run reads the expired rows only, however many live ones there
- * are; each is checked against its organization's active holds through
- * their partial index. The delete checks the holds again, so a hold placed
- * after the batch was taken still keeps its runs.
+ * Delete one batch of expired runs. The batch is read through the
+ * `updated_at` index and deleted by key, so a run reads the expired rows
+ * only, however many live ones there are; each is checked against its
+ * organization's active holds through their partial index. The batch is
+ * claimed and deleted under its organizations' hold fences, so a hold placed
+ * after the read still keeps its runs.
  */
-const deleteExpiredChatSubagentRuns = async (db: SchedulerDb, cutoff: string) =>
-  await withSkipLockedBatch({
+const deleteExpiredChatSubagentRuns = async (
+  db: SchedulerDb,
+  cutoff: string,
+) => {
+  const { items: batch } = await withAggregateTransaction(
+    db,
+    async (tx) =>
+      await readCursorPage(
+        tx
+          .select({
+            id: chatSubagentRuns.id,
+            organizationId: chatSubagentRuns.organizationId,
+          })
+          .from(chatSubagentRuns)
+          .where(expiredRuns(cutoff))
+          .orderBy(asc(chatSubagentRuns.updatedAt)),
+        {
+          limit: CHAT_SUBAGENT_RUN_SWEEP_BATCH_SIZE,
+          cursorForItem: (run) => run.id,
+        },
+      ),
+  );
+  if (batch.length === 0) {
+    return 0;
+  }
+  return await withSkipLockedBatch({
     database: db,
     limit: CHAT_SUBAGENT_RUN_SWEEP_BATCH_SIZE,
+    prepare: async (tx) => {
+      await shareLegalHoldFences({
+        tx,
+        organizationIds: batch.map((row) => row.organizationId),
+      });
+    },
     select: (tx) =>
       tx
         .select({ id: chatSubagentRuns.id })
         .from(chatSubagentRuns)
         .where(
           and(
-            lt(chatSubagentRuns.updatedAt, sql`${cutoff}::timestamptz`),
-            not(chatSubagentRunHeld),
+            inArray(
+              chatSubagentRuns.id,
+              batch.map(({ id }) => id),
+            ),
+            expiredRuns(cutoff),
           ),
         )
         .$dynamic(),
@@ -56,6 +103,7 @@ const deleteExpiredChatSubagentRuns = async (db: SchedulerDb, cutoff: string) =>
       return rows.length;
     },
   });
+};
 
 export const sweepChatSubagentRuns: SchedulerTask = async ({
   db,

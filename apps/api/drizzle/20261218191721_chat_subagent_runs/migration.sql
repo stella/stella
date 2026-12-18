@@ -733,4 +733,34 @@ AS $$
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION "stella_hold_retains_chat_threads"(uuid, uuid[]) FROM PUBLIC;--> statement-breakpoint
 -- The request role runs the chat hold check that calls this function.
-GRANT EXECUTE ON FUNCTION "stella_hold_retains_chat_threads"(uuid, uuid[]) TO stella;
+GRANT EXECUTE ON FUNCTION "stella_hold_retains_chat_threads"(uuid, uuid[]) TO stella;--> statement-breakpoint
+
+-- Which of the contacts a legal hold retains: the client and the linked
+-- contacts of the held matter. The deleting member may not read that matter,
+-- while a deleted contact's foreign keys reach it all the same.
+-- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers only which contact ids the caller itself passes an active hold of the same organization retains, and returns no row content. Rollback drops the function after the application stops calling it.
+CREATE FUNCTION "stella_hold_retained_contacts"(hold_id uuid, contact_ids uuid[]) RETURNS uuid[]
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT COALESCE(array_agg(DISTINCT retained.contact_id), '{}'::uuid[])
+  FROM public.legal_holds h
+  LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
+  JOIN public.workspaces matter
+    ON matter.id = COALESCE(h.workspace_id, held_entity.workspace_id)
+    AND matter.organization_id = h.organization_id
+  CROSS JOIN LATERAL (
+    SELECT matter.client_id AS contact_id
+    UNION ALL
+    SELECT link.contact_id FROM public.workspace_contacts link
+    WHERE link.workspace_id = matter.id
+  ) retained
+  WHERE h.id = hold_id
+    AND h.released_at IS NULL
+    AND retained.contact_id = ANY(contact_ids);
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "stella_hold_retained_contacts"(uuid, uuid[]) FROM PUBLIC;--> statement-breakpoint
+-- The request role runs the contact hold check that calls this function.
+GRANT EXECUTE ON FUNCTION "stella_hold_retained_contacts"(uuid, uuid[]) TO stella;

@@ -2340,8 +2340,8 @@ export const installPgliteLegalHoldReads = async (
       executableSql(statement),
     ),
   );
-  if (statements.length !== 3) {
-    panic("Expected the chat hold read, its revoke and its grant");
+  if (statements.length !== 6) {
+    panic("Expected two hold reads, each with its revoke and its grant");
   }
   for (const statement of statements) {
     await db.execute(sql.raw(statement));
