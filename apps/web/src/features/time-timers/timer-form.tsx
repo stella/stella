@@ -19,6 +19,10 @@ import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
   MatterCombobox,
@@ -203,8 +207,8 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
         ),
       }),
       submitValues: "schema-output",
-      onSubmit: ({ value }) => {
-        mutation.mutate(
+      onSubmit: async ({ value }) => {
+        await mutation.mutateAsync(
           timer === null
             ? {
                 type: "start",
@@ -237,6 +241,11 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
     (timer !== null &&
       (!policy.data || missingRate || rateLoading || rateFailed));
 
+  const submission = useBlockingSubmission({
+    busy: mutation.isPending,
+    validate: () => !submitBlocked,
+    onSubmit: async () => await form.handleSubmit(),
+  });
   const submitDisabledReason = timerSubmitDisabledReason({
     isPending: mutation.isPending,
     policyFailed: policy.isError,
@@ -263,130 +272,130 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
   return (
     <Form
       density="snug"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (submitBlocked) {
-          return;
-        }
-        detached(form.handleSubmit(), "timer-form.submit");
-      }}
+      aria-busy={submission.pending}
+      onSubmit={submission.submit}
     >
-      <form.Field name="matterId">
-        {(field) => (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-matter`}>{t("common.matter")}</Label>
-            <MatterCombobox
-              activeOrganizationId={user.activeOrganizationId}
-              userId={user.id}
-              id={`${id}-matter`}
-              value={matter}
-              onChange={(value) => {
-                setMatter(value);
-                field.handleChange(value?.id ?? "");
-              }}
-            />
-            {field.state.meta.errors.map(
-              (error) =>
-                error && (
-                  <p
-                    className="text-destructive text-sm"
-                    key={error.message}
-                    role="alert"
-                  >
-                    {error.message}
-                  </p>
-                ),
-            )}
-          </div>
-        )}
-      </form.Field>
-      <form.Field name="description">
-        {(field) => (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-description`}>
-              {t("billing.narrative")}
-            </Label>
-            <Textarea
-              id={`${id}-description`}
-              maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={(event) => field.handleChange(event.target.value)}
-              required={requiresNarrative}
-            />
-            {field.state.meta.errors.map(
-              (error) =>
-                error && (
-                  <p
-                    className="text-destructive text-sm"
-                    key={error.message}
-                    role="alert"
-                  >
-                    {error.message}
-                  </p>
-                ),
-            )}
-          </div>
-        )}
-      </form.Field>
-      {timer !== null && (
-        <TimerConfirmSummary
-          billable={billable}
-          canManageRates={canManageRates}
-          formattedElapsed={formattedElapsed}
-          id={id}
-          matterId={matter?.id ?? null}
-          missingRate={missingRate}
-          rateFeedback={
-            billable ? <QueryViewFeedback view={queryView(rateQuery)} /> : null
-          }
-          resolvedRate={resolvedRate}
-          roundedMinutes={roundedMinutes}
-          onBillableChange={setBillable}
-          onRetryRate={() =>
-            detached(rateQuery.refetch(), "timer-form.retry-rate")
-          }
-        />
-      )}
-      <TimerError error={mutation.error} />
-      {timer !== null && policy.error !== null && (
-        <div className="flex items-center gap-2">
-          <p className="text-destructive text-sm" role="alert">
-            {policy.error.message}
-          </p>
-          <Button
-            onClick={() =>
-              detached(policy.refetch(), "timer-form.retry-policy")
+      <BlockingFields pending={submission.pending}>
+        <form.Field name="matterId">
+          {(field) => (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${id}-matter`}>{t("common.matter")}</Label>
+              <MatterCombobox
+                popup={submission.picker(field.name)}
+                activeOrganizationId={user.activeOrganizationId}
+                userId={user.id}
+                id={`${id}-matter`}
+                value={matter}
+                onChange={(value) => {
+                  setMatter(value);
+                  field.handleChange(value?.id ?? "");
+                }}
+              />
+              {field.state.meta.errors.map(
+                (error) =>
+                  error && (
+                    <p
+                      className="text-destructive text-sm"
+                      key={error.message}
+                      role="alert"
+                    >
+                      {error.message}
+                    </p>
+                  ),
+              )}
+            </div>
+          )}
+        </form.Field>
+        <form.Field name="description">
+          {(field) => (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${id}-description`}>
+                {t("billing.narrative")}
+              </Label>
+              <Textarea
+                id={`${id}-description`}
+                maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(event) => field.handleChange(event.target.value)}
+                required={requiresNarrative}
+              />
+              {field.state.meta.errors.map(
+                (error) =>
+                  error && (
+                    <p
+                      className="text-destructive text-sm"
+                      key={error.message}
+                      role="alert"
+                    >
+                      {error.message}
+                    </p>
+                  ),
+              )}
+            </div>
+          )}
+        </form.Field>
+        {timer !== null && (
+          <TimerConfirmSummary
+            billable={billable}
+            canManageRates={canManageRates}
+            formattedElapsed={formattedElapsed}
+            id={id}
+            matterId={matter?.id ?? null}
+            missingRate={missingRate}
+            rateFeedback={
+              billable ? (
+                <QueryViewFeedback view={queryView(rateQuery)} />
+              ) : null
             }
+            resolvedRate={resolvedRate}
+            roundedMinutes={roundedMinutes}
+            onBillableChange={setBillable}
+            onRetryRate={() =>
+              detached(rateQuery.refetch(), "timer-form.retry-rate")
+            }
+          />
+        )}
+        <TimerError error={mutation.error} />
+        {timer !== null && policy.error !== null && (
+          <div className="flex items-center gap-2">
+            <p className="text-destructive text-sm" role="alert">
+              {policy.error.message}
+            </p>
+            <Button
+              onClick={() =>
+                detached(policy.refetch(), "timer-form.retry-policy")
+              }
+              type="button"
+              variant="ghost"
+            >
+              {t("common.retry")}
+            </Button>
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button
+            disabled={mutation.isPending}
+            disabledReason={t("common.saving")}
+            onClick={onDone}
             type="button"
             variant="ghost"
           >
-            {t("common.retry")}
+            {t("common.cancel")}
+          </Button>
+          <Button
+            disabled={submitBlocked}
+            disabledReason={submitDisabledReason}
+            type="submit"
+          >
+            {t(
+              timer === null
+                ? "billing.startTimer"
+                : "billing.globalTimer.confirm",
+            )}
           </Button>
         </div>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button
-          disabled={mutation.isPending}
-          disabledReason={t("common.saving")}
-          onClick={onDone}
-          type="button"
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={submitBlocked}
-          disabledReason={submitDisabledReason}
-          type="submit"
-        >
-          {t(
-            timer === null
-              ? "billing.startTimer"
-              : "billing.globalTimer.confirm",
-          )}
-        </Button>
-      </div>
+      </BlockingFields>
     </Form>
   );
 };

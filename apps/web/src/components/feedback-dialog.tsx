@@ -40,6 +40,10 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { CopyControl } from "@/components/copy-control";
 import { COMMUNITY_CHANNELS } from "@/components/feedback-community-items";
 import {
@@ -59,7 +63,6 @@ import type { ErrorReference } from "@/lib/analytics/error-reference";
 import { useAnalytics } from "@/lib/analytics/provider";
 import type { FeedbackReportSource } from "@/lib/analytics/types";
 import { api, apiClient } from "@/lib/api";
-import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -226,8 +229,8 @@ const FeedbackReport = ({
         whatHappened: "",
         steps: "",
       },
-      onSubmit: ({ value }) => {
-        submit.mutate(value);
+      onSubmit: async ({ value }) => {
+        await submit.mutateAsync(value);
       },
     }),
   );
@@ -236,6 +239,10 @@ const FeedbackReport = ({
     dirty: !state.isDefaultValue,
   }));
 
+  const submission = useBlockingSubmission({
+    busy: submit.isPending,
+    onSubmit: async () => await form.handleSubmit(),
+  });
   if (submit.status === "success") {
     return <FeedbackReceipt onClose={onClose} response={submit.data} />;
   }
@@ -246,156 +253,158 @@ const FeedbackReport = ({
       onDiscard={() => form.reset()}
       layout="sections"
       errors={formErrors}
-      onSubmit={(event) => {
-        event.preventDefault();
-        detached(form.handleSubmit(), "feedback-dialog.submit");
-      }}
+      aria-busy={submission.pending}
+      onSubmit={submission.submit}
     >
-      <DialogHeader>
-        <DialogTitle>{t("feedback.title")}</DialogTitle>
-        <DialogDescription>{t("feedback.description")}</DialogDescription>
-      </DialogHeader>
-      <DialogPanel className="flex flex-col gap-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <form.Field name="kind">
+      <BlockingFields pending={submission.pending}>
+        <DialogHeader>
+          <DialogTitle>{t("feedback.title")}</DialogTitle>
+          <DialogDescription>{t("feedback.description")}</DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <form.Field name="kind">
+              {(field) => (
+                <Field name={field.name}>
+                  <FieldLabel>{t("common.kind")}</FieldLabel>
+                  <Select
+                    {...submission.picker(field.name)}
+                    onValueChange={(value) => {
+                      if (value !== null) {
+                        field.handleChange(value);
+                      }
+                    }}
+                    value={field.state.value}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {FEEDBACK_KINDS.map((kind) => (
+                        <SelectItem key={kind} value={kind}>
+                          {t(FEEDBACK_KIND_LABEL_KEYS[kind])}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+
+            <form.Field name="area">
+              {(field) => (
+                <Field name={field.name}>
+                  <FieldLabel>{t("feedback.area")}</FieldLabel>
+                  <Select
+                    {...submission.picker(field.name)}
+                    onValueChange={(value) => {
+                      if (value !== null) {
+                        field.handleChange(value);
+                      }
+                    }}
+                    value={field.state.value}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {FEEDBACK_AREAS.map((area) => (
+                        <SelectItem key={area} value={area}>
+                          {t(FEEDBACK_AREA_LABEL_KEYS[area])}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                  <FieldError />
+                </Field>
+              )}
+            </form.Field>
+          </div>
+
+          <form.Field name="title">
             {(field) => (
               <Field name={field.name}>
-                <FieldLabel>{t("common.kind")}</FieldLabel>
-                <Select
-                  onValueChange={(value) => {
-                    if (value !== null) {
-                      field.handleChange(value);
-                    }
-                  }}
+                <FieldLabel>{t("feedback.subject")}</FieldLabel>
+                <Input
+                  autoFocus
+                  maxLength={FEEDBACK_LIMITS.title}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  placeholder={t("feedback.subjectPlaceholder")}
+                  required
                   value={field.state.value}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup alignItemWithTrigger={false}>
-                    {FEEDBACK_KINDS.map((kind) => (
-                      <SelectItem key={kind} value={kind}>
-                        {t(FEEDBACK_KIND_LABEL_KEYS[kind])}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
+                />
                 <FieldError />
               </Field>
             )}
           </form.Field>
 
-          <form.Field name="area">
+          <form.Field name="whatHappened">
             {(field) => (
               <Field name={field.name}>
-                <FieldLabel>{t("feedback.area")}</FieldLabel>
-                <Select
-                  onValueChange={(value) => {
-                    if (value !== null) {
-                      field.handleChange(value);
-                    }
-                  }}
+                <FieldLabel>{t("feedback.whatHappened")}</FieldLabel>
+                <Textarea
+                  maxLength={FEEDBACK_LIMITS.whatHappened}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  placeholder={t("feedback.whatHappenedPlaceholder")}
+                  required
                   value={field.state.value}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup alignItemWithTrigger={false}>
-                    {FEEDBACK_AREAS.map((area) => (
-                      <SelectItem key={area} value={area}>
-                        {t(FEEDBACK_AREA_LABEL_KEYS[area])}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
+                />
                 <FieldError />
               </Field>
             )}
           </form.Field>
-        </div>
 
-        <form.Field name="title">
-          {(field) => (
-            <Field name={field.name}>
-              <FieldLabel>{t("feedback.subject")}</FieldLabel>
-              <Input
-                autoFocus
-                maxLength={FEEDBACK_LIMITS.title}
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                placeholder={t("feedback.subjectPlaceholder")}
-                required
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
+          <form.Field name="steps">
+            {(field) => (
+              <Field name={field.name}>
+                <FieldLabel>{t("feedback.steps")}</FieldLabel>
+                <Textarea
+                  maxLength={FEEDBACK_LIMITS.steps}
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  placeholder={t("feedback.stepsPlaceholder")}
+                  value={field.state.value}
+                />
+                <FieldDescription>{t("feedback.stepsHint")}</FieldDescription>
+                <FieldError />
+              </Field>
+            )}
+          </form.Field>
 
-        <form.Field name="whatHappened">
-          {(field) => (
-            <Field name={field.name}>
-              <FieldLabel>{t("feedback.whatHappened")}</FieldLabel>
-              <Textarea
-                maxLength={FEEDBACK_LIMITS.whatHappened}
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                placeholder={t("feedback.whatHappenedPlaceholder")}
-                required
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
-
-        <form.Field name="steps">
-          {(field) => (
-            <Field name={field.name}>
-              <FieldLabel>{t("feedback.steps")}</FieldLabel>
-              <Textarea
-                maxLength={FEEDBACK_LIMITS.steps}
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                placeholder={t("feedback.stepsPlaceholder")}
-                value={field.state.value}
-              />
-              <FieldDescription>{t("feedback.stepsHint")}</FieldDescription>
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
-
-        <div className="text-muted-foreground flex flex-col gap-1 text-xs">
-          <p className="text-pretty">{t("feedback.privacyNote")}</p>
-          <p>
-            {t.rich("feedback.included", {
-              bdi: (chunks) => (
-                <bdi className="font-mono" dir="ltr">
-                  {chunks}
-                </bdi>
-              ),
-              route,
-              version: __APP_VERSION__,
-            })}
-          </p>
-        </div>
-      </DialogPanel>
-      <DialogFooter className="sm:justify-between">
-        <CommunityLinks />
-        <div className="flex flex-col-reverse gap-2 sm:flex-row">
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            className="w-full sm:w-auto"
-            loading={submit.isPending}
-            type="submit"
-          >
-            {t("feedback.send")}
-          </Button>
-        </div>
-      </DialogFooter>
+          <div className="text-muted-foreground flex flex-col gap-1 text-xs">
+            <p className="text-pretty">{t("feedback.privacyNote")}</p>
+            <p>
+              {t.rich("feedback.included", {
+                bdi: (chunks) => (
+                  <bdi className="font-mono" dir="ltr">
+                    {chunks}
+                  </bdi>
+                ),
+                route,
+                version: __APP_VERSION__,
+              })}
+            </p>
+          </div>
+        </DialogPanel>
+        <DialogFooter className="sm:justify-between">
+          <CommunityLinks />
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+            <Button
+              className="w-full sm:w-auto"
+              loading={submit.isPending}
+              type="submit"
+            >
+              {t("feedback.send")}
+            </Button>
+          </div>
+        </DialogFooter>
+      </BlockingFields>
     </Form>
   );
 };

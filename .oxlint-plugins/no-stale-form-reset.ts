@@ -14,9 +14,12 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifierReference,
+  isStringLiteral,
   isTestFile,
   jsxName,
   memberPropertyName,
+  resolveImport,
+  resolveImportedExpressionForEnforcement,
   resolveVariable,
   stableInitializer,
   unwrapExpression,
@@ -183,6 +186,52 @@ const local = (context: ScopeContext, value: unknown) => {
   return unwrapExpression(stableInitializer(variable));
 };
 
+// A Promise executor may bridge mutate's callbacks to actual settlement.
+// Only inspect calls in the submit handler's own execution scope.
+const detachedMutation = (context: ScopeContext, handler: AstNode) => {
+  const nodes = everyNode(handler.body);
+  const nested = nodes.filter((node) =>
+    [
+      "ArrowFunctionExpression",
+      "FunctionDeclaration",
+      "FunctionExpression",
+    ].includes(node.type),
+  );
+  return nodes.find((call) => {
+    if (
+      call.type !== "CallExpression" ||
+      !isAstNode(call.callee) ||
+      memberPropertyName(call.callee) !== "mutate" ||
+      nested.some(
+        (fn) => fn.range[0] <= call.range[0] && fn.range[1] >= call.range[1],
+      )
+    ) {
+      return false;
+    }
+    const hook = local(context, call.callee.object);
+    if (hook?.type !== "CallExpression") {
+      return false;
+    }
+    const factory = resolveImportedExpressionForEnforcement(
+      context,
+      hook.callee,
+    );
+    if (
+      factory &&
+      !factory.source.startsWith("@/") &&
+      !factory.source.startsWith(".") &&
+      factory.source !== "@tanstack/react-query"
+    ) {
+      return false;
+    }
+    const name =
+      factory?.imported ??
+      getPropertyName(hook.callee) ??
+      memberPropertyName(hook.callee);
+    return name !== null && /^use(?:[A-Z]\w*)?Mutation$/u.test(name);
+  });
+};
+
 // Only direct statements count. A conditional reset can be checking the
 // submitted revision or the latest value, as can a functional setter.
 const directCalls = (fn: AstNode | null) => {
@@ -342,19 +391,77 @@ export default eslintCompatPlugin({
         type: "problem",
         schema: [],
         messages: {
+          detached:
+            "schemaFormOptions must wait for the write. Use await mutation.mutateAsync(...) so refusal propagates and pending controls remain locked.",
           stale:
             "This submit can clear a newer draft. Use BlockingForm for a short write, disable the editable fields while pending, or acknowledge only the submitted revision.",
         },
       },
       createOnce(context) {
+        const touched = (site: Pick<AstNode, "range">) => {
+          const first = context.sourceCode.getLocFromIndex(site.range[0]).line;
+          const last = context.sourceCode.getLocFromIndex(site.range[1]).line;
+          for (let line = first; line <= last; line++) {
+            if (
+              guardEnforcesLine({
+                guard: RULE_NAME,
+                file: filenameForContext(context),
+                line,
+              })
+            ) {
+              return true;
+            }
+          }
+          return false;
+        };
+        let checkSchema = false;
         return {
           before() {
             const file = filenameForContext(context);
+            const source = context.sourceCode.text;
+            checkSchema =
+              source.includes("schemaFormOptions") && source.includes("mutate");
             return (
-              file.endsWith(".tsx") &&
               !isTestFile(file) &&
-              context.sourceCode.text.includes("@stll/ui/form")
+              ((file.endsWith(".tsx") && source.includes("@stll/ui/form")) ||
+                (checkSchema && /\.tsx?$/u.test(file)))
             );
+          },
+          CallExpression(node) {
+            if (!checkSchema) {
+              return;
+            }
+            const helper = resolveImport(context, node.callee);
+            if (
+              helper?.imported !== "schemaFormOptions" ||
+              !["apps/web/src/lib/schema", "@/lib/schema"].includes(
+                helper.moduleId,
+              )
+            ) {
+              return;
+            }
+            const options = local(context, node.arguments.at(0));
+            if (!Array.isArray(options?.properties)) {
+              return;
+            }
+            const entry = options.properties.findLast(
+              (property: unknown) =>
+                isAstNode(property) &&
+                property.type === "Property" &&
+                (property.computed !== true || isStringLiteral(property.key)) &&
+                getPropertyName(property.key) === "onSubmit",
+            );
+            if (!isAstNode(entry)) {
+              return;
+            }
+            const handler = local(context, entry.value);
+            if (
+              handler &&
+              detachedMutation(context, handler) &&
+              [node.callee, entry, handler].some(touched)
+            ) {
+              context.report({ node, messageId: "detached" });
+            }
           },
           JSXElement(node) {
             const opening = node.openingElement;
@@ -422,29 +529,7 @@ export default eslintCompatPlugin({
                 if (!reset) {
                   continue;
                 }
-                const touched = [opening, ...fields, handler, reset].some(
-                  (site) => {
-                    const first = context.sourceCode.getLocFromIndex(
-                      site.range[0],
-                    ).line;
-                    const last = context.sourceCode.getLocFromIndex(
-                      site.range[1],
-                    ).line;
-                    for (let line = first; line <= last; line++) {
-                      if (
-                        guardEnforcesLine({
-                          guard: RULE_NAME,
-                          file: filenameForContext(context),
-                          line,
-                        })
-                      ) {
-                        return true;
-                      }
-                    }
-                    return false;
-                  },
-                );
-                if (touched) {
+                if ([opening, ...fields, handler, reset].some(touched)) {
                   context.report({ node: opening, messageId: "stale" });
                 }
                 return;
