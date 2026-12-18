@@ -644,17 +644,30 @@ describe("compareTwinCandidates", () => {
     lower: fc.boolean(),
     initials: fc.constantFrom("", " (GK)", " (JMF)"),
     copy: fc.constantFrom("", "_1", "_2"),
+    date: fc.constantFrom(
+      "",
+      ", September Term, 1997",
+      ", Oct. 1997",
+      ", Jan. Session 1839",
+      ", 1997",
+    ),
   });
   type Printing = typeof printing extends fc.Arbitrary<infer T> ? T : never;
+  // A bare trailing year is a date only after a single "No."; after a bare
+  // number or "Nos." it may be a second number. A copy counter ends the string.
+  const SINGLE_NUMBER_LABELS = new Set(["No. ", "Docket No. ", "Case No. "]);
+  const printable = ({ label, copy, date }: Printing) =>
+    (date !== ", 1997" || SINGLE_NUMBER_LABELS.has(label)) &&
+    (copy === "" || date === "");
   const print = (
     [series, prefix, main]: readonly [string, number | null, number],
-    { label, separator, zeros, lower, initials, copy }: Printing,
+    { label, separator, zeros, lower, initials, copy, date }: Printing,
   ) => {
     const number = `${"0".repeat(zeros)}${main}`;
     const lead =
       series === "" ? "" : `${lower ? series.toLowerCase() : series} `;
     const body = prefix === null ? number : `${prefix}${separator}${number}`;
-    return `${label}${lead}${body}${initials}${copy}`;
+    return `${label}${lead}${body}${initials}${copy}${date}`;
   };
   const dockets = (left: string, right: string) =>
     compareTwinCandidates(
@@ -670,6 +683,7 @@ describe("compareTwinCandidates", () => {
     assertProperty(
       "two printings of one docket number are one docket",
       fc.property(docketNumber, printing, printing, (number, left, right) => {
+        fc.pre(printable(left) && printable(right));
         expect(dockets(print(number, left), print(number, right)).kind).toBe(
           "twin",
         );
@@ -688,7 +702,13 @@ describe("compareTwinCandidates", () => {
         printing,
         (one, other, left, right) => {
           fc.pre(one.join("|") !== other.join("|"));
-          expect(dockets(print(one, left), print(other, right))).toMatchObject({
+          fc.pre(printable(left) && printable(right));
+          // Both sides print the same date, the shape of one court's term.
+          const sameDate = { ...right, date: left.date };
+          fc.pre(printable(sameDate));
+          expect(
+            dockets(print(one, left), print(other, sameDate)),
+          ).toMatchObject({
             reason: "docket-differs",
           });
         },
@@ -725,6 +745,45 @@ describe("compareTwinCandidates", () => {
     expect(
       dockets("No. 1839, October Term 1997", "No. 1840, October Term 1997"),
     ).toMatchObject({ reason: "docket-differs" });
+    // A year is read from its own entry's context, not from a term word
+    // elsewhere in the string, and a shared year is no shared number.
+    for (const [left, right] of [
+      ["1839, September Term, 1997", "1840, September Term, 1997"],
+      ["No. 45, 1997", "No. 46, 1997"],
+      ["No. 45; 1997", "No. 46; 1997"],
+      ["No. 45, Spring 1997", "No. 46, Spring 1997"],
+      ["No. 5, Oct. 1997", "No. 6, Oct. 1997"],
+      ["MAR 1839", "MAR 1840"],
+      ["Dec. 1839", "Dec. 1840"],
+    ] as const) {
+      expect(dockets(left, right)).toMatchObject({ reason: "docket-differs" });
+    }
+    expect(dockets("Nos. 1839, 1840, January Term 1850", "No. 1840").kind).toBe(
+      "twin",
+    );
+  });
+
+  test("a run that may be a year or a number never proves one docket", () => {
+    const unnamed = opinion(5, 900).replace("metropolitan ", "");
+    const sameDay = (left: string, right: string) =>
+      compareTwinCandidates(
+        cluster("1", { docketNumber: left, text: unnamed }),
+        cluster("2", {
+          docketNumber: right,
+          publisherSource: "U",
+          text: unnamed,
+        }),
+      );
+    for (const [left, right, reason] of [
+      ["No. 45, 1997", "No. 46, 1997", "docket-differs"],
+      ["MAR 1839", "MAR 1839", "no-party-no-docket"],
+      ["1839, 1997", "1840, 1997", "no-party-no-docket"],
+      ["1839, 1997", "1839, 1998", "twin"],
+    ] as const) {
+      const verdict = sameDay(left, right);
+      expect(verdict.kind === "twin" ? "twin" : verdict.reason).toBe(reason);
+    }
+    expect(sameDay("No. 1839", "No. 1839").kind).toBe("twin");
   });
 
   test("a copy without a docket number never bridges two numbered dockets", () => {

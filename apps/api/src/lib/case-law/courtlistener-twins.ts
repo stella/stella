@@ -6,7 +6,7 @@
  * Shared citations, names and dates only propose candidates. Distinct cases
  * share all three on order-list and table pages, and one case can carry
  * several orders under one name and citation. A merge of long opinions
- * therefore rests on the text: the shorter copy's 5-word shingles must be
+ * therefore rests on the text: the shorter copy's word shingles must be
  * contained in the longer one. The MinHash estimate only screens pairs; the
  * verdict counts the shingles themselves, which the caller supplies for the
  * screened pairs as `TwinShingles` built here from each cluster's text, so
@@ -119,7 +119,7 @@ export type TwinTextFingerprint =
   | { kind: "short"; folded: string };
 
 /**
- * The exact 5-word shingles of one cluster's text, built only by
+ * The exact shingles (`TWIN_THRESHOLDS.shingleWords` words each) of one cluster's text, built only by
  * `twinShingles` with the fingerprint's own tokenization. The class is not
  * exported as a value, so a caller supplies text, never a containment.
  */
@@ -742,7 +742,7 @@ type Prepared = {
   readonly input: TwinClusterInput;
   readonly caption: Caption | null;
   readonly day: Temporal.PlainDate | null;
-  readonly dockets: ReadonlySet<string> | null;
+  readonly dockets: DocketNumbers | null;
 };
 
 /**
@@ -764,21 +764,28 @@ const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
 /** Leading zeros of a digit run: "96-cv-01234" is "96-cv-1234". */
 const DOCKET_LEADING_ZEROS_RE = /(?<!\p{N})0+(?=\p{N})/gu;
 
-/** A four-digit run: a year only where the docket string dates a term. */
+/** A four-digit run: a number unless its own context makes it a year. */
 const FOUR_DIGITS_RE = /^\p{N}{4}$/u;
 
 /**
- * Words that date a sitting ("September Term, 1997", "Jan. Session 1839").
- * Only beside one of them is an unlabelled four-digit run a year, shared by
- * the court's whole term; anywhere else it is a number ("1839", "No. 1997").
- * A value range would hide real numbers: 1600 to 2099 are live dockets.
+ * Words that name a sitting ("September Term, 1997", "Jan. Session 1839"):
+ * a four-digit run in the same entry, or in the entry right after one, is
+ * the sitting's year, shared by the court's whole term. A value range would
+ * hide real numbers: 1600 to 2099 are live dockets.
  */
-const DOCKET_TERM_WORDS = new Set([
+const DOCKET_SITTING_WORDS = new Set([
   "term",
   "terms",
   "session",
   "sessions",
   "sitting",
+]);
+
+/**
+ * Month words date a run only beside another number ("No. 5, Oct. 1997");
+ * alone they are as likely a series code ("MAR 1839", "DEC 1839").
+ */
+const DOCKET_MONTH_WORDS = new Set([
   "january",
   "jan",
   "february",
@@ -827,12 +834,36 @@ const DOCKET_LABELS = new Set([
  * "1:96-cv-01234" and "1:96-cv-01235", "CR 96-123" and "CA 96-123", or
  * "18,935" and "18,936" are not. Where the string labels an entry "Docket",
  * its other entries are calendar numbers ("No. 160, Docket 30630") and do
- * not count. An entry without a digit is no number, nor is an unlabelled
- * lone four-digit run in a string that dates a term ("No. 45, September
- * Term, 1997" holds 45 only); "No. 1839", "Misc. No. 1997" and a bare
- * "1839" are numbers. Null when the string holds none.
+ * not count. An entry without a digit is no number.
+ *
+ * An unlabelled lone four-digit run is read from its own context. It is a
+ * year, and no number, beside a sitting word in its entry or ending the
+ * entry before it ("No. 45, September Term, 1997" holds 45 only), beside a
+ * month word where the string holds another number ("No. 5, Oct. 1997"), or
+ * after an entry labelled with a single "No." ("No. 45, 1997": one number
+ * and its date). Beside a month word with no other number ("MAR 1839") it
+ * may be a series code or a date. It is a number as the string's first
+ * number ("1839", "1839, September Term, 1997") or in a list labelled
+ * "Nos.". An unsure run ("MAR 1839"; "1997" in "1839, 1997") is only
+ * `possible`: it can still tell two dockets apart, and it keeps them from
+ * being called different, but it never proves them one.
+ * Null when the string holds no number at all.
  */
-const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
+type DocketNumbers = {
+  readonly certain: ReadonlySet<string>;
+  /** `certain` and the runs that could be a number or a year. */
+  readonly possible: ReadonlySet<string>;
+};
+
+const DOCKET_ENTRY_ROLE = {
+  NUMBER: "number",
+  YEAR: "year",
+  EITHER: "either",
+} as const;
+type DocketEntryRole =
+  (typeof DOCKET_ENTRY_ROLE)[keyof typeof DOCKET_ENTRY_ROLE];
+
+const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   if (docket === null) {
     return null;
   }
@@ -848,25 +879,72 @@ const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
         ([token]) => token,
       ),
     );
+  const runsOf = (tokens: readonly string[]) =>
+    tokens.join(" ").match(/\p{N}+/gu) ?? [];
+  const numberedCount = entries.filter(
+    (tokens) => runsOf(tokens).length > 0,
+  ).length;
+  const roleOf = (tokens: readonly string[], at: number): DocketEntryRole => {
+    const runs = runsOf(tokens);
+    if (
+      runs.length !== 1 ||
+      !FOUR_DIGITS_RE.test(runs[0] ?? "") ||
+      tokens.some((token) => DOCKET_LABELS.has(token))
+    ) {
+      return DOCKET_ENTRY_ROLE.NUMBER;
+    }
+    const lastBefore = entries[at - 1]?.at(-1) ?? "";
+    const earlier = entries.slice(0, at);
+    if (
+      tokens.some((token) => DOCKET_SITTING_WORDS.has(token)) ||
+      DOCKET_SITTING_WORDS.has(lastBefore) ||
+      (numberedCount > 1 &&
+        (tokens.some((token) => DOCKET_MONTH_WORDS.has(token)) ||
+          DOCKET_MONTH_WORDS.has(lastBefore))) ||
+      earlier.some((entry) => entry.includes("no") || entry.includes("number"))
+    ) {
+      return DOCKET_ENTRY_ROLE.YEAR;
+    }
+    if (
+      tokens.some((token) => DOCKET_MONTH_WORDS.has(token)) ||
+      DOCKET_MONTH_WORDS.has(lastBefore)
+    ) {
+      return DOCKET_ENTRY_ROLE.EITHER;
+    }
+    return earlier.every((entry) => runsOf(entry).length === 0) ||
+      earlier.some(
+        (entry) => entry.includes("nos") || entry.includes("numbers"),
+      )
+      ? DOCKET_ENTRY_ROLE.NUMBER
+      : DOCKET_ENTRY_ROLE.EITHER;
+  };
   const labelled = entries.filter((tokens) => tokens.includes("docket"));
-  const datesTerm = entries.some((tokens) =>
-    tokens.some((token) => DOCKET_TERM_WORDS.has(token)),
-  );
-  const numbers = new Set(
-    (labelled.length > 0 ? labelled : entries).flatMap((tokens) => {
-      const runs = tokens.join(" ").match(/\p{N}+/gu) ?? [];
-      const termYear =
-        datesTerm &&
-        runs.length === 1 &&
-        FOUR_DIGITS_RE.test(runs[0] ?? "") &&
-        !tokens.some((token) => DOCKET_LABELS.has(token));
-      if (runs.length === 0 || termYear) {
-        return [];
-      }
-      return [tokens.filter((token) => !DOCKET_LABELS.has(token)).join("-")];
-    }),
-  );
-  return numbers.size === 0 ? null : numbers;
+  const certain = new Set<string>();
+  const possible = new Set<string>();
+  for (const tokens of labelled.length > 0 ? labelled : entries) {
+    if (runsOf(tokens).length === 0) {
+      continue;
+    }
+    const role = roleOf(tokens, entries.indexOf(tokens));
+    const number = tokens
+      .filter((token) => !DOCKET_LABELS.has(token))
+      .join("-");
+    switch (role) {
+      case DOCKET_ENTRY_ROLE.NUMBER:
+        certain.add(number);
+        possible.add(number);
+        break;
+      case DOCKET_ENTRY_ROLE.EITHER:
+        possible.add(number);
+        break;
+      case DOCKET_ENTRY_ROLE.YEAR:
+        break;
+      default:
+        role satisfies never;
+        return panic("Unknown docket entry role");
+    }
+  }
+  return possible.size === 0 ? null : { certain, possible };
 };
 
 const prepare = (input: TwinClusterInput): Prepared => {
@@ -890,17 +968,20 @@ const prepare = (input: TwinClusterInput): Prepared => {
   };
 };
 
-/** Both copies print a docket number and no number is shared: two dockets. */
+/**
+ * Both copies print a docket number and not even a run that could be one is
+ * shared: two dockets.
+ */
 const docketsDiffer = (left: Prepared, right: Prepared): boolean =>
   left.dockets !== null &&
   right.dockets !== null &&
-  sharedCount(left.dockets, right.dockets) === 0;
+  sharedCount(left.dockets.possible, right.dockets.possible) === 0;
 
-/** Both copies print a docket number and they share one: positive evidence. */
+/** Both copies print a certain docket number they share: positive evidence. */
 const docketsMatch = (left: Prepared, right: Prepared): boolean =>
   left.dockets !== null &&
   right.dockets !== null &&
-  sharedCount(left.dockets, right.dockets) > 0;
+  sharedCount(left.dockets.certain, right.dockets.certain) > 0;
 
 const comparePrepared = (
   left: Prepared,
