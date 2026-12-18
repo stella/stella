@@ -2,12 +2,18 @@ import { toolDefinition } from "@tanstack/ai";
 import * as v from "valibot";
 
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import {
   applyChatToolPolicy,
   CHAT_TOOL_POLICY_KIND,
 } from "@/api/handlers/chat/tools/tool-policy";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
-import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
+import { ChatToolError } from "@/api/lib/errors/tagged-errors";
+import {
+  neutralizePromptText,
+  sanitizeForPrompt,
+  untrustedText,
+} from "@/api/lib/prompt-safety";
 
 export const ASK_PARENT_TOOL_NAME = "ask_parent";
 
@@ -60,7 +66,18 @@ export const createSubagentParentQuestion = (): SubagentParentQuestion => {
       }),
     ),
   }).server(({ question }) => {
-    asked.question ??= question;
+    // Judged as the parent will read it: text made only of fence or role
+    // markers is nothing to answer.
+    const cleaned = neutralizePromptText(question).trim();
+    if (cleaned === "") {
+      return raiseChatToolError(
+        new ChatToolError({
+          kind: "invalid-input",
+          message: "Ask a question in plain text.",
+        }),
+      );
+    }
+    asked.question ??= cleaned;
     return ASK_PARENT_RECEIPT;
   });
   return {
