@@ -156,6 +156,7 @@ export const DOC_SOURCES = {
       "expo-file-system",
       "expo-font",
       "expo-glass-effect",
+      "expo-haptics",
       "expo-notifications",
       "expo-linking",
       "expo-router",
@@ -679,6 +680,14 @@ export const DOC_SOURCE_EXCLUSIONS = [
     explanation:
       "https://eslint.org/llms.txt and https://eslint.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-18T00:00:00.000Z",
+    dependency: "expo-quick-actions",
+    explanation:
+      "https://raw.githubusercontent.com/EvanBacon/expo-quick-actions/main/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-17T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
