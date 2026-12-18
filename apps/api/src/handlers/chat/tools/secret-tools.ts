@@ -207,7 +207,11 @@ export const createSecretTools = (context: SecretToolsContext) => {
             metadata: {
               connectorSlug: target.connectorSlug,
               operationId,
-              outcome: called.isOk() ? "success" : "error",
+              outcome: called.match({
+                ok: () => "success",
+                err: (reason) =>
+                  reason === "unconfirmed" ? "unconfirmed" : "error",
+              }),
               phase: "outcome",
               toolKind: "chat_secret",
               toolName,

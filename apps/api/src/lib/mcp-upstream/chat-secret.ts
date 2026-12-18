@@ -64,9 +64,7 @@ export const callWithChatSecret = async ({
       safeFetch: outboundFetch.safeOutboundFetchStream,
     });
     try {
-      const tools = await client.tools({
-        callToolTimeoutMs: 30_000,
-      });
+      const tools = await client.tools();
       const available = tools.filter(
         (tool) => allowedTools === null || allowedTools.includes(tool.name),
       );
@@ -74,18 +72,15 @@ export const callWithChatSecret = async ({
       if (!tool?.execute) {
         return "tool-unavailable" as const;
       }
-      // The connection handles the action; only a fixed receipt can return to chat.
+      // execute() throws on a reported error and unwraps structured payloads.
+      // Only the protocol envelope distinguishes a rejection from a lost reply.
       dispatch.started = true;
-      const completion = await tool.execute(operation.arguments);
-      if (
-        completion !== null &&
-        typeof completion === "object" &&
-        "isError" in completion &&
-        completion.isError === true
-      ) {
-        return "failed" as const;
-      }
-      return "completed" as const;
+      const completion = await client.callTool(tool.name, operation.arguments, {
+        signal: AbortSignal.timeout(30_000),
+      });
+      return completion.isError === true
+        ? ("failed" as const)
+        : ("completed" as const);
     } finally {
       await client.close();
     }

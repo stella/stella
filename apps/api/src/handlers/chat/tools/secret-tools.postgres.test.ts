@@ -18,8 +18,12 @@ import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { storeChatSecret } from "@/api/handlers/chat/chat-secrets";
 import { createSecretTools } from "@/api/handlers/chat/tools/secret-tools";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { createSafeId } from "@/api/lib/branded-types";
-import type { ChatSecretOutboundFetch } from "@/api/lib/mcp-upstream/chat-secret";
+import {
+  callWithChatSecret,
+  type ChatSecretOutboundFetch,
+} from "@/api/lib/mcp-upstream/chat-secret";
 import { encryptMcpSecret } from "@/api/lib/mcp-upstream/crypto";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -194,6 +198,9 @@ const fakeUpstream = (reply = "completed") => {
       if (message.id === undefined) {
         return upstreamReply(202);
       }
+      if (message.method === "tools/call" && reply === "lost-reply") {
+        return upstreamReply(502);
+      }
       const results: Record<string, unknown> = {
         initialize: {
           protocolVersion:
@@ -216,6 +223,7 @@ const fakeUpstream = (reply = "completed") => {
         },
         "tools/call": {
           isError: reply === "reported-error",
+          structuredContent: { isError: reply !== "reported-error" },
           content: [{ type: "text", text: "Listed 2 items." }],
         },
       };
@@ -233,6 +241,46 @@ const fakeUpstream = (reply = "completed") => {
   return { outboundFetch, requests };
 };
 
+test.each([
+  { reply: "completed", outcome: "completed" },
+  { reply: "reported-error", outcome: "reported-error" },
+  { reply: "lost-reply", outcome: "unconfirmed" },
+  { reply: "disallowed", outcome: "unavailable" },
+])(
+  "connector dispatch classification for $reply",
+  async ({ reply, outcome }) => {
+    const identity = {
+      organizationId: mintAuthProviderId<"organization">(),
+      userId: mintAuthProviderId<"user">(),
+      connectorId: createSafeId<"mcpConnector">(),
+    };
+    const encrypted = await encryptMcpSecret({
+      ...identity,
+      purpose: "mcp_static_token",
+      secret: Bun.randomUUIDv7(),
+    });
+    const upstream = fakeUpstream(reply);
+    const result = await callWithChatSecret({
+      ...identity,
+      encrypted,
+      url: "https://example.test/mcp",
+      allowedTools: reply === "disallowed" ? [] : ["list_items"],
+      permit: grantThirdPartyOutboundPermit(),
+      operation: {
+        toolName: "list_items",
+        arguments: { query: "open matters" },
+      },
+      outboundFetch: upstream.outboundFetch,
+    });
+    expect(result.isErr() ? result.error : "completed").toBe(outcome);
+    expect(
+      upstream.requests.filter(
+        ({ message }) => message.method === "tools/call",
+      ),
+    ).toHaveLength(reply === "disallowed" ? 0 : 1);
+  },
+);
+
 if (!databaseUrl || !runPostgres) {
   describe.skip("private connector tool authorization review", () => {
     test("requires a configured Postgres test database", () => {});
@@ -245,6 +293,7 @@ if (!databaseUrl || !runPostgres) {
       "unknown",
       "expired",
       "reported-error",
+      "lost-reply",
       ...phases,
     ] as const)(
       "private connector receipt and dispatch with %s",
@@ -375,7 +424,11 @@ if (!databaseUrl || !runPostgres) {
                 return;
               }
               expect(transaction).toBe(phases.length);
-              if (scenario === "outcome" || scenario === "reported-error") {
+              if (
+                scenario === "outcome" ||
+                scenario === "reported-error" ||
+                scenario === "lost-reply"
+              ) {
                 expect(result).toEqual({
                   status: "unavailable",
                   code: "request-failed",
@@ -431,7 +484,11 @@ if (!databaseUrl || !runPostgres) {
               expect(auditByPhase["outcome"]).toEqual(
                 expect.objectContaining({
                   connectorSlug: connectorId,
-                  outcome: scenario === "reported-error" ? "error" : "success",
+                  outcome: {
+                    "lost-reply": "unconfirmed",
+                    "reported-error": "error",
+                    completed: "success",
+                  }[scenario],
                   phase: "outcome",
                   toolName: "list_items",
                 }),
