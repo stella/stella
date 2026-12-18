@@ -271,6 +271,12 @@ enum RetirementPass {
   ObserveEditors,
 }
 
+struct RetiredEditorProbeTarget {
+  id: String,
+  original: PathBuf,
+  current: PathBuf,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum RemoteClose {
   Closed,
@@ -861,7 +867,7 @@ impl SessionManager {
 
   fn retired_editor_probe_targets(
     &self,
-  ) -> (Arc<dyn OpenFileProbe>, Vec<(String, PathBuf, PathBuf)>) {
+  ) -> (Arc<dyn OpenFileProbe>, Vec<RetiredEditorProbeTarget>) {
     let targets = self
       .retired_sessions
       .iter()
@@ -888,7 +894,11 @@ impl SessionManager {
           }
           _ => None,
         };
-        paths.map(|(original, current)| (record.id.clone(), original, current))
+        paths.map(|(original, current)| RetiredEditorProbeTarget {
+          id: record.id.clone(),
+          original,
+          current,
+        })
       })
       .collect();
     (Arc::clone(&self.open_file_probe), targets)
@@ -3354,9 +3364,10 @@ async fn run_retry_clock(
       }
     };
     let mut observations = HashMap::with_capacity(probe_targets.len());
-    for (id, original, current) in probe_targets {
-      let state = observe_editor(probe.as_ref(), &original, &current).await;
-      observations.insert(id, state);
+    for target in probe_targets {
+      let state =
+        observe_editor(probe.as_ref(), &target.original, &target.current).await;
+      observations.insert(target.id, state);
     }
     let session_ids = {
       let mut mgr = manager.lock().await;
