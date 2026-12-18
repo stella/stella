@@ -125,12 +125,10 @@ export const borrowDependencies = (source: string, target: string): void => {
       },
     );
     if (installed.error) {
-      return panic(
-        `bun install in ${target} failed: ${installed.error.message}`,
-      );
+      panic(`bun install in ${target} failed: ${installed.error.message}`);
     }
     if (installed.status !== 0) {
-      return panic(
+      panic(
         `bun install in ${target} exited with ${String(installed.status)}: ${installed.stderr}`,
       );
     }

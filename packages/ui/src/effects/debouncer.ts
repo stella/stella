@@ -27,7 +27,7 @@ export type Debouncer<TArgs extends readonly unknown[], TResult> = {
   readonly updateConfig: (
     wait: number,
     maxWait: number | undefined,
-    leading?: boolean | undefined,
+    leading?: boolean,
     nextInvoke?: (...args: TArgs) => TResult,
   ) => void;
 };
@@ -148,7 +148,7 @@ export const createDebouncer = <
   const updateConfig = (
     nextWait: number,
     nextMaxWait: number | undefined,
-    nextLeading?: boolean | undefined,
+    nextLeading?: boolean,
     nextInvoke?: (...args: TArgs) => TResult,
   ): void => {
     wait = normalizeWait(nextWait);
