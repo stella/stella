@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] Work-grouping SQL helpers are read-only; languageGroupWorkKey and citation extraction output are unchanged.
 /**
  * The work a decision row belongs to: one judgment, however many language
  * versions of it the corpus holds.
@@ -281,7 +282,10 @@ export type DecisionWork = {
  */
 export const ownTextScope = (
   decisionId: SafeId<"caseLawDecision">,
-): DecisionWork => ({ subjectId: decisionId, manifestationIds: [decisionId] });
+): DecisionWork => ({
+  subjectId: decisionId,
+  manifestationIds: [decisionId],
+});
 
 /** Whether the work is the subject alone, so no other version can hold its edges. */
 export const isSingleManifestationWork = (work: DecisionWork): boolean =>
