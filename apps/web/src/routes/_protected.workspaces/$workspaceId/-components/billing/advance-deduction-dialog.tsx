@@ -131,15 +131,18 @@ const AdvanceDeductionForm = ({
   const labelIds = useId();
   const choiceLabelId = `${labelIds}-choice`;
   const amountLabelId = `${labelIds}-amount`;
-  const [initial] = useState(() =>
-    initialDeductionChoices({
-      advances,
-      current: invoice.advanceDeductions,
-      currency: invoice.currency,
-      locale,
-    }),
+  // A dialog reopened during a save sees cached deductions until refresh.
+  // Only the choices edited in this dialog should survive a new invoice read.
+  const initial = initialDeductionChoices({
+    advances,
+    current: invoice.advanceDeductions,
+    currency: invoice.currency,
+    locale,
+  });
+  const [edits, setEdits] = useState(
+    () => new Map<string, AdvanceDeductionChoice>(),
   );
-  const [choices, setChoices] = useState(initial);
+  const choices = new Map([...initial, ...edits]);
   const result = advanceDeductionsOf({
     advances,
     choices,
@@ -147,7 +150,7 @@ const AdvanceDeductionForm = ({
     locale,
   });
   const choose = (advanceId: string, choice: AdvanceDeductionChoice) =>
-    setChoices((current) => new Map(current).set(advanceId, choice));
+    setEdits((current) => new Map(current).set(advanceId, choice));
   const money = (amount: number) =>
     formatCurrencyAmount(amount, invoice.currency);
 
@@ -232,7 +235,7 @@ const AdvanceDeductionForm = ({
       <BlockingFields
         pending={submission.pending}
         dirty={deductionChoicesChanged(initial, choices)}
-        onDiscard={() => setChoices(initial)}
+        onDiscard={() => setEdits(new Map())}
       >
         <span className="sr-only" id={choiceLabelId}>
           {t("billing.invoices.deduction.deductAdvance")}
