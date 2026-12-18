@@ -8,6 +8,10 @@ export const hasTypeScriptFlag = (flags: number, flag: number): boolean =>
   // oxlint-disable-next-line no-bitwise -- Read a TypeScript API bitmask.
   (flags & flag) !== 0;
 
+/** Disjoint EmitFlags (`NoComments` = 384, `NoNestedComments` = 512). */
+export const NO_COMMENTS_EMIT_FLAGS =
+  EmitFlags.NoComments + EmitFlags.NoNestedComments;
+
 const withApi = async <T>(
   client: API | undefined,
   run: (api: API) => Promise<T>,
@@ -321,11 +325,7 @@ export const normalizeCompatibilityDeclarations = async (
         panic("API declaration transformation lost its source");
       }
       const emitContext = api.printer.createEmitContext();
-      emitContext.setEmitFlags(
-        result,
-        // oxlint-disable-next-line no-bitwise -- Combine TypeScript EmitFlags bitmasks.
-        EmitFlags.NoComments | EmitFlags.NoNestedComments,
-      );
+      emitContext.setEmitFlags(result, NO_COMMENTS_EMIT_FLAGS);
       return await api.printer.printFile(result, { emitContext });
     } finally {
       await retained.dispose();

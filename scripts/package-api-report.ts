@@ -10,7 +10,6 @@ import {
   API,
   type Checker,
   type Diagnostic,
-  EmitFlags,
   formatDiagnostics as formatTsDiagnostics,
   formatDiagnosticsWithColorAndContext,
   JsxEmit,
@@ -37,6 +36,7 @@ import {
   hasTypeScriptFlag,
   isGenericTypeDeclaration,
   isGenericTypeProbeName,
+  NO_COMMENTS_EMIT_FLAGS,
   normalizeCompatibilityDeclarations,
   omittedTypeArgumentCounts,
   withGenericTypeProbes,
@@ -396,11 +396,7 @@ export const printCanonicalDeclaration = async (
         panic("Declaration canonicalisation lost its source");
       }
       const emitContext = api.printer.createEmitContext();
-      emitContext.setEmitFlags(
-        result,
-        // oxlint-disable-next-line no-bitwise -- Combine TypeScript EmitFlags bitmasks.
-        EmitFlags.NoComments | EmitFlags.NoNestedComments,
-      );
+      emitContext.setEmitFlags(result, NO_COMMENTS_EMIT_FLAGS);
       return await api.printer.printFile(result, { emitContext });
     } finally {
       await retained.dispose();
