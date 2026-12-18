@@ -839,6 +839,7 @@ test("EU ECLI resolution returns one decision with its stored language versions"
     country: "EU",
     identifier: euEcli,
     dependencies: {
+      readCoverage: async () => await Promise.resolve(null),
       lookup: async ({ country, countries, locator }) =>
         await lookupDecisionsByIdentity({
           readingLanguages: ["en"],
@@ -1009,6 +1010,7 @@ const resolveStoredReference = async (country: string, identifier: string) => {
     country,
     identifier,
     dependencies: {
+      readCoverage: async () => await Promise.resolve(null),
       lookup: async (options) =>
         await lookupDecisionsByIdentity({
           ...options,

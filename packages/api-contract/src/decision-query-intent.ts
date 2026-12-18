@@ -1237,6 +1237,20 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
   };
 };
 
+// parser-output-unchanged: [case-law-citations] only the resolver and the citation check call decisionIdentityAnswer; extraction reads neither it nor the match list.
+/**
+ * How far an identifier settles the one decision it was answered with.
+ * `exact`: it names that decision. `only_held`: it names a case, and this is
+ * the one decision of it stored here. `sheet_unchecked`: the sheet it prints
+ * is not recorded for the decision.
+ */
+export const DECISION_IDENTITY_MATCHES = [
+  "exact",
+  "only_held",
+  "sheet_unchecked",
+] as const;
+export type DecisionIdentityMatch = (typeof DECISION_IDENTITY_MATCHES)[number];
+
 /**
  * What a reader is answered from a resolution: the decision, the candidates
  * to choose between, or nothing. Every surface that answers one reference
@@ -1244,7 +1258,11 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
  * none of them guesses where another offers a choice.
  */
 export type DecisionIdentityAnswer<THit> =
-  | { readonly type: "decision"; readonly decision: THit }
+  | {
+      readonly type: "decision";
+      readonly decision: THit;
+      readonly match: DecisionIdentityMatch;
+    }
   | {
       readonly type: "candidates";
       readonly candidates: readonly THit[];
@@ -1253,7 +1271,8 @@ export type DecisionIdentityAnswer<THit> =
         { status: "ambiguous" }
       >["reason"];
     }
-  | { readonly type: "none" }
+  /** `read`: a truncated lookup stopped before it read every holder. */
+  | { readonly type: "none"; readonly read: DecisionIdentityRead }
   | { readonly type: "other_kind"; readonly held: readonly THit[] };
 
 /**
@@ -1279,37 +1298,50 @@ export const decisionIdentityAnswer = <THit>(
   resolution: DecisionIdentityResolution<THit>,
   {
     constrained,
-    printedSheet,
+    identifier,
   }: {
     /** Whether the reader named the court the number leaves open. */
     constrained: boolean;
-    /** Whether the reference printed a sheet. */
-    printedSheet: boolean;
+    identifier: DecisionIdentifierIntent;
   },
 ): DecisionIdentityAnswer<THit> => {
+  const selector =
+    identifier.kind === "docket" ? identifier.selector.kind : undefined;
+  // A docket without a sheet or part numbers a case, not one decision.
+  const match = selector === "none" ? "only_held" : "exact";
   switch (resolution.status) {
     case "none":
-      return { type: "none" };
+      return { type: "none", read: DECISION_IDENTITY_READ.COMPLETE };
     case "other_kind_held":
       return { type: "other_kind", held: resolution.held };
     case "unique":
     case "incomplete_identifier":
-      return { type: "decision", decision: resolution.decision };
+      return { type: "decision", decision: resolution.decision, match };
     case "ambiguous": {
       const [only, ...rest] = resolution.candidates;
       // A read cut before any of it matched offers nothing to choose.
       if (only === undefined) {
-        return { type: "none" };
+        return {
+          type: "none",
+          read:
+            resolution.reason === "candidate_limit"
+              ? DECISION_IDENTITY_READ.TRUNCATED
+              : DECISION_IDENTITY_READ.COMPLETE,
+        };
       }
-      const admitted =
-        rest.length === 0 &&
-        ((resolution.reason === "selector_unmatched" && printedSheet) ||
-          (resolution.reason === "court_unnamed" && constrained));
-      if (admitted) {
-        return { type: "decision", decision: only };
+      if (rest.length === 0) {
+        if (
+          resolution.reason === "selector_unmatched" &&
+          selector === "sheet"
+        ) {
+          return { type: "decision", decision: only, match: "sheet_unchecked" };
+        }
+        if (resolution.reason === "court_unnamed" && constrained) {
+          return { type: "decision", decision: only, match };
+        }
       }
       return resolution.reason === "selector_unmatched"
-        ? { type: "none" }
+        ? { type: "none", read: DECISION_IDENTITY_READ.COMPLETE }
         : {
             type: "candidates",
             candidates: resolution.candidates,

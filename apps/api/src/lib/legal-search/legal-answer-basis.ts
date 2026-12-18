@@ -116,10 +116,11 @@ export const wordingMissMessage = ({ reason, basis }: WordingMiss) => {
   }
 };
 
-export const requestBasis = (index: number) =>
+/** Nothing was looked up: the named part of the request could not be read. */
+export const requestBasis = (scope: string) =>
   ({
     read: "request",
-    scope: `items[${String(index)}]`,
+    scope,
     asOf: null,
     completeness: "unchecked",
   }) as const satisfies LegalAnswerBasis;

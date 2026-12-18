@@ -13,6 +13,7 @@
     "heldAsOtherKind": "La banca dati di giurisprudenza contiene {citation} solo come:",
     "noPassage": "Nessun singolo passaggio della decisione sostiene questa lettura.",
     "notFound": "Nessuna decisione corrispondente a {citation} nella banca dati di giurisprudenza",
+    "notFullyChecked": "Il riferimento {citation} non è stato verificato completamente nella banca dati di giurisprudenza.",
     "probability": "{probability, number, percent} di probabilità",
     "showPassage": "Mostra il passaggio",
     "supports": "Conferma",

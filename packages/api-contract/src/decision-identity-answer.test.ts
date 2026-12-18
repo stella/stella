@@ -186,9 +186,9 @@ describe("a docket narrowed to the kind its citation names", () => {
     expect(
       decisionIdentityAnswer(answered, {
         constrained: false,
-        printedSheet: false,
+        identifier: docketOf("Cpjn 23/2016", "CZE"),
       }),
-    ).toEqual({ type: "decision", decision: plenary });
+    ).toEqual({ type: "decision", decision: plenary, match: "only_held" });
   });
 
   test("a read cut short offers what it read of the kind named", () => {
@@ -208,12 +208,17 @@ describe("the answer a resolution gives a reader", () => {
   const a = { id: "a" };
   const b = { id: "b" };
   type Hit = typeof a;
+  const caseOnly = docketOf("3 Afs 41/2008", "CZE");
+  const onSheet = docketOf("3 Afs 41/2008 - 98", "CZE");
   const options = [
-    { constrained: false, printedSheet: false },
-    { constrained: true, printedSheet: false },
-    { constrained: false, printedSheet: true },
-    { constrained: true, printedSheet: true },
+    { constrained: false, identifier: caseOnly },
+    { constrained: true, identifier: caseOnly },
+    { constrained: false, identifier: onSheet },
+    { constrained: true, identifier: onSheet },
   ] as const;
+  const held = { type: "decision", decision: a, match: "only_held" } as const;
+  const exact = { type: "decision", decision: a, match: "exact" } as const;
+  const none = { type: "none", read: DECISION_IDENTITY_READ.COMPLETE } as const;
   const answers = (resolution: DecisionIdentityResolution<Hit>) =>
     options.map((option) => decisionIdentityAnswer(resolution, option));
 
@@ -222,15 +227,26 @@ describe("the answer a resolution gives a reader", () => {
       { status: "unique", decision: a, basis: "docket" },
       { status: "incomplete_identifier", decision: a, missing: ["sheet"] },
     ] as const) {
-      for (const answer of answers(resolution)) {
-        expect(answer).toEqual({ type: "decision", decision: a });
-      }
+      expect(answers(resolution)).toEqual([held, held, exact, exact]);
     }
+  });
+
+  test("an identifier of one decision names it exactly", () => {
+    const ecli = parseDecisionQuery("ECLI:CZ:NS:2020:22.CDO.1000.2020.1");
+    if (ecli.type !== "identifier") {
+      panic("Not an identifier");
+    }
+    expect(
+      decisionIdentityAnswer(
+        { status: "unique", decision: a, basis: "identifier" },
+        { constrained: false, identifier: ecli },
+      ),
+    ).toEqual(exact);
   });
 
   test("nothing and another kind are never a decision", () => {
     for (const answer of answers({ status: "none" })) {
-      expect(answer).toEqual({ type: "none" });
+      expect(answer).toEqual(none);
     }
     for (const answer of answers({ status: "other_kind_held", held: [a] })) {
       expect(answer).toEqual({ type: "other_kind", held: [a] });
@@ -241,23 +257,23 @@ describe("the answer a resolution gives a reader", () => {
     const lone = (reason: "selector_unmatched" | "court_unnamed" | "several") =>
       answers({ status: "ambiguous", candidates: [a], reason });
     // Order: neither, court, sheet, both.
+    const unchecked = {
+      type: "decision",
+      decision: a,
+      match: "sheet_unchecked",
+    } as const;
     expect(lone("selector_unmatched")).toEqual([
-      { type: "none" },
-      { type: "none" },
-      { type: "decision", decision: a },
-      { type: "decision", decision: a },
+      none,
+      none,
+      unchecked,
+      unchecked,
     ]);
     const offered = {
       type: "candidates",
       candidates: [a],
       reason: "court_unnamed",
     } as const;
-    expect(lone("court_unnamed")).toEqual([
-      offered,
-      { type: "decision", decision: a },
-      offered,
-      { type: "decision", decision: a },
-    ]);
+    expect(lone("court_unnamed")).toEqual([offered, held, offered, exact]);
     for (const answer of lone("several")) {
       expect(answer).toEqual({
         type: "candidates",
@@ -290,17 +306,20 @@ describe("the answer a resolution gives a reader", () => {
       candidates: [a, b],
       reason: "selector_unmatched",
     })) {
-      expect(answer).toEqual({ type: "none" });
+      expect(answer).toEqual(none);
     }
   });
 
-  test("an empty candidate list offers nothing", () => {
+  test("a cut read that offers nothing is not a complete absence", () => {
     for (const answer of answers({
       status: "ambiguous",
       candidates: [],
       reason: "candidate_limit",
     })) {
-      expect(answer).toEqual({ type: "none" });
+      expect(answer).toEqual({
+        type: "none",
+        read: DECISION_IDENTITY_READ.TRUNCATED,
+      });
     }
   });
 });

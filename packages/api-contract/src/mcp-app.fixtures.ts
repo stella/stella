@@ -85,6 +85,7 @@ export const APP_RESOLVE_FIXTURE = {
     decisionDate: "2024-04-15",
     language: "cs",
     languageAlternates: [],
+    identityMatch: "exact" as const,
     readerUrl: "https://stll.app/case-law/fixture-decision",
     text: {
       status: "readable",

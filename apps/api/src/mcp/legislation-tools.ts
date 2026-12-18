@@ -1455,7 +1455,7 @@ const parseProvisionEntries = (
             ],
             message: "Pass consolidation_id or as_of, not both",
             status: PROVISION_STATUS.invalid,
-            basis: requestBasis(index),
+            basis: requestBasis(`items[${String(index)}]`),
           },
         };
       }
@@ -1479,7 +1479,7 @@ const parseProvisionEntries = (
           ],
           message,
           status: PROVISION_STATUS.invalid,
-          basis: requestBasis(index),
+          basis: requestBasis(`items[${String(index)}]`),
         },
       };
     }
@@ -1492,7 +1492,7 @@ const parseProvisionEntries = (
         message:
           issues.at(0)?.message ?? "This entry does not match items[]'s shape",
         status: PROVISION_STATUS.invalid,
-        basis: requestBasis(index),
+        basis: requestBasis(`items[${String(index)}]`),
       },
     };
   });
@@ -1651,7 +1651,7 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
               ],
               message,
               status: PROVISION_STATUS.invalid,
-              basis: requestBasis(index),
+              basis: requestBasis(`items[${String(index)}]`),
             } satisfies ProvisionItemResult;
           }
           default:

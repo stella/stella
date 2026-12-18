@@ -13,6 +13,7 @@
     "heldAsOtherKind": "Teismų praktikos duomenų bazėje {citation} yra tik kaip:",
     "noPassage": "Nė viena atskira sprendimo ištrauka šios išvados neparemia.",
     "notFound": "Teismų praktikos duomenų bazėje nėra sprendimo, atitinkančio {citation}",
+    "notFullyChecked": "Nuoroda {citation} teismų praktikos duomenų bazėje patikrinta ne iki galo.",
     "probability": "{probability, number, percent} tikimybė",
     "showPassage": "Rodyti ištrauką",
     "supports": "Patvirtina",
