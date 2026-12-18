@@ -52,8 +52,12 @@ const PROVIDER = "native";
 /** A page, PDF included, larger than this (sent or decoded) is not read. */
 const NATIVE_READER_MAX_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECT_HOPS = 5;
-/** Per request; the tool's own deadline bounds the whole read. */
-const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * The wait for each hop's response headers. The body is bounded by the byte
+ * cap and by the caller's signal, which carries the tool's deadline for the
+ * whole read.
+ */
+const HEADERS_TIMEOUT_MS = 15_000;
 const PDF_TEXT_TIMEOUT_MS = 15_000;
 const PDF_WORKER_RSS_BYTES = 512 * 1024 * 1024;
 
@@ -496,7 +500,7 @@ export const createNativeUrlFetcher = ({
           url: target,
           permit,
           maxBytes: NATIVE_READER_MAX_BYTES,
-          timeoutMs: REQUEST_TIMEOUT_MS,
+          timeout: { type: "headers", ms: HEADERS_TIMEOUT_MS },
           redirect: "manual",
           signal,
           headers: {
