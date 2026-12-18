@@ -71,13 +71,13 @@ test("resolves ids and titles named by module-level string constants", () => {
     test("alpha", () => { check(ALPHA, property); });
   `),
   ).toBe(
-    'fixture.test.ts: property id must be the string constant "alpha" (its enclosing test title)',
+    'fixture.test.ts: cannot resolve the property id (expected "alpha", its enclosing test title); use a string literal or a single module-level const',
   );
 });
 
 test("never resolves a constant whose name is bound anywhere else in the file", () => {
   const expected =
-    'fixture.test.ts: property id must be the string constant "alpha" (its enclosing test title)';
+    'fixture.test.ts: cannot resolve the property id (expected "alpha", its enclosing test title); use a string literal or a single module-level const';
   for (const shadow of [
     `test("alpha", () => { const ID = "beta"; check(ID, property); });`,
     `test("alpha", () => { check(ID, property); }); const helper = (ID) => ID;`,
@@ -170,11 +170,121 @@ test("rejects duplicate, dynamic and unenclosed ids", () => {
     test("alpha", () => { check(name, property); });
   `),
   ).toBe(
-    'fixture.test.ts: property id must be the string constant "alpha" (its enclosing test title)',
+    'fixture.test.ts: cannot resolve the property id (expected "alpha", its enclosing test title); use a string literal or a single module-level const',
   );
   expect(errorOf(`check("alpha", property);`)).toBe(
-    'fixture.test.ts: property id "alpha" has no enclosing test with a constant title',
+    'fixture.test.ts: cannot resolve the enclosing test title of property id "alpha"; use a string literal or a single module-level const',
   );
+});
+
+const HINT = "use a string literal or a single module-level const";
+
+test("resolves ids and titles through type assertions and parentheses", () => {
+  expect(
+    idsOf(`
+    const ID = "alpha" as const;
+    const BETA = ("beta" satisfies string);
+    test(ID, () => { check(ID, property); });
+    test(BETA!, () => { check(<string>"beta", property); });
+  `),
+  ).toEqual(["alpha", "beta"]);
+  expect(
+    errorOf(`
+    const ID = "alpha" as const;
+    test("beta", () => { check(ID, property); });
+  `),
+  ).toBe(
+    'fixture.test.ts: property id "alpha" must equal its enclosing test title "beta"',
+  );
+});
+
+test("recognises namespace imports of the property-testing module and bun:test", () => {
+  const namespaced = (body: string): string => `
+    import * as bun from "bun:test";
+    import * as pt from "@stll/property-testing";
+    import { assertProperty } from "../../property-testing/src/index";
+    ${body}
+  `;
+  const read = (body: string) =>
+    readPropertyIds("packages/a/src/a.test.ts", namespaced(body));
+  expect([
+    ...read(`
+    bun.test("alpha", () => { pt.assertProperty("alpha", property); });
+    bun.it.skip("beta", () => { pt["assertProperty"]("beta", property); });
+    bun.test("gamma", () => { assertProperty("gamma", property); });
+  `).unwrap(),
+  ]).toEqual(["alpha", "beta", "gamma"]);
+  const mismatch = read(
+    `bun.test("alpha", () => { pt.assertProperty("beta", property); });`,
+  );
+  expect(mismatch.isErr() ? mismatch.error.message : "").toBe(
+    'packages/a/src/a.test.ts: property id "beta" must equal its enclosing test title "alpha"',
+  );
+});
+
+test("resolves titles through Bun modifiers, conditional factories and tables", () => {
+  expect(
+    idsOf(`
+    test.skip("a", () => { check("a", property); });
+    test.only("b", () => { check("b", property); });
+    test.todo("c", () => { check("c", property); });
+    test.failing("d", () => { check("d", property); });
+    test.if(enabled)("e", () => { check("e", property); });
+    test.skipIf(disabled)("f", () => { check("f", property); });
+    test.todoIf(disabled)("g", () => { check("g", property); });
+    example.skipIf(disabled)("h", () => { check("h", property); });
+    describe.skip("outer", () => { test.each(rows)("i %s", () => { check("i %s", property); }); });
+    describe.if(enabled)("outer", () => { example("j", async function () { await check("j", property); }); });
+  `),
+  ).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i %s", "j"]);
+  expect(
+    errorOf(`test.if(enabled)("e", () => { check("f", property); });`),
+  ).toBe(
+    'fixture.test.ts: property id "f" must equal its enclosing test title "e"',
+  );
+});
+
+test("reports every assertProperty use it cannot resolve instead of skipping it", () => {
+  expect(
+    errorOf(`test(\`case \${n}\`, () => { check("case 1", property); });`),
+  ).toBe(
+    `fixture.test.ts: cannot resolve the enclosing test title of property id "case 1"; ${HINT}`,
+  );
+  expect(errorOf(`test(title, () => { check(title, property); });`)).toBe(
+    `fixture.test.ts: cannot resolve the property id or its enclosing test title; ${HINT}`,
+  );
+  expect(
+    errorOf(`test("alpha", run); function run() { check("alpha", property); }`),
+  ).toBe(
+    `fixture.test.ts: cannot resolve the enclosing test title of property id "alpha"; ${HINT}`,
+  );
+  expect(
+    errorOf(
+      `const run = check; test("alpha", () => { run("alpha", property); });`,
+    ),
+  ).toBe(
+    'fixture.test.ts: cannot resolve a reference to "check"; call assertProperty directly with a string id',
+  );
+  const namespaced = readPropertyIds(
+    "fixture.test.ts",
+    `
+    import { test } from "bun:test";
+    import * as pt from "@stll/property-testing";
+    test("alpha", () => { const run = pt.assertProperty; pt[name]("alpha", property); run(); });
+  `,
+  );
+  expect(
+    namespaced.isErr() ? namespaced.error.message.split("\n") : [],
+  ).toEqual([
+    'fixture.test.ts: cannot resolve a reference to "pt.assertProperty"; call assertProperty directly with a string id',
+    'fixture.test.ts: cannot resolve a reference to "pt.[…]"; call assertProperty directly with a string id',
+  ]);
+  expect(
+    idsOf(`
+    const helpers = { check: 1 };
+    test("alpha", () => { helpers.check; check("alpha", property); });
+  `),
+  ).toEqual(["alpha"]);
 });
 
 test("checks only workspace and script test files that call assertProperty", () => {
@@ -188,7 +298,7 @@ test("checks only workspace and script test files that call assertProperty", () 
   ).toBe(false);
   expect(
     isPropertyIdCheckedFile("packages/property-testing/src/a.test.ts"),
-  ).toBe(false);
+  ).toBe(true);
 
   const root = mkdtempSync(path.join(tmpdir(), "property-ids-"));
   try {

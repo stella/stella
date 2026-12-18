@@ -7,6 +7,7 @@ import {
   type Node,
   type ParamPattern,
   parseSync,
+  type Program,
   type TSModuleDeclaration,
   type TSTypeName,
   visitorKeys,
@@ -18,13 +19,36 @@ export const PROPERTY_ID_FILE_PATTERN =
   "{apps,packages,scripts}/**/*.test.{ts,tsx}";
 const PROPERTY_ID_FILE_GLOB = new Bun.Glob(PROPERTY_ID_FILE_PATTERN);
 
-// This package deliberately exercises invalid assertions and parser fixtures.
 export const isPropertyIdCheckedFile = (file: string): boolean =>
   PROPERTY_ID_FILE_GLOB.match(file) &&
-  !file.split("/").includes("node_modules") &&
-  !file.startsWith("packages/property-testing/");
+  !file.split("/").includes("node_modules");
 
-const literalValue = (node: Node): string | undefined => {
+const PROPERTY_TESTING_MODULE = "@stll/property-testing";
+const PROPERTY_TESTING_ENTRY = "packages/property-testing/src/index";
+const ASSERT_PROPERTY = "assertProperty";
+const BUN_TEST_MODULE = "bun:test";
+const TEST_FUNCTIONS: ReadonlySet<string> = new Set(["test", "it"]);
+const UNRESOLVABLE_HINT = "use a string literal or a single module-level const";
+
+// The package's own tests import its entry by relative path.
+const isPropertyTestingSource = (file: string, source: string): boolean =>
+  source === PROPERTY_TESTING_MODULE ||
+  (source.startsWith(".") &&
+    path.posix.join(path.posix.dirname(file), source).replace(/\.ts$/u, "") ===
+      PROPERTY_TESTING_ENTRY);
+
+// Type-level wrappers and parentheses never change the string a value holds.
+const unwrapExpression = (node: Node): Node =>
+  node.type === "TSAsExpression" ||
+  node.type === "TSSatisfiesExpression" ||
+  node.type === "TSTypeAssertion" ||
+  node.type === "TSNonNullExpression" ||
+  node.type === "ParenthesizedExpression"
+    ? unwrapExpression(node.expression)
+    : node;
+
+const literalValue = (wrapped: Node): string | undefined => {
+  const node = unwrapExpression(wrapped);
   if (node.type === "Literal" && typeof node.value === "string") {
     return node.value;
   }
@@ -101,7 +125,7 @@ const moduleName = (node: TSModuleDeclaration["id"] | TSTypeName): string[] => {
 
 // Every value binding in the file, counted per name, so a name bound more
 // than once (shadowed or redeclared) is never resolved to a module constant.
-const bindingCounts = (program: Node): Map<string, number> => {
+const bindingCounts = (program: Program): Map<string, number> => {
   const counts = new Map<string, number>();
   const add = (names: readonly string[]): void => {
     for (const name of names) {
@@ -171,34 +195,41 @@ const bindingCounts = (program: Node): Map<string, number> => {
   return counts;
 };
 
-/**
- * Reads every `assertProperty(id, ...)` id in a test file. Each id must equal
- * its enclosing `test(...)` title and be unique within the file, because pinned
- * seeds are keyed `file::id` and the runner resolves them by test name.
- */
-export const readPropertyIds = (
-  file: string,
-  source: string,
-): Result<Set<string>, PropertyTestConfigError> => {
-  const parsed = parseSync(file, source);
-  const parseErrors = parsed.errors.filter((error) => {
-    const severity: string = error.severity;
-    return severity === "Error";
-  });
-  if (parseErrors.length > 0) {
-    return Result.err(
-      new PropertyTestConfigError(
-        `${file} does not parse: ${parseErrors.map(({ message }) => message).join("; ")}`,
-      ),
-    );
-  }
-  const assertions = new Set<string>();
-  const tests = new Set<string>();
-  for (const statement of parsed.program.body) {
+// Local names bound to `assertProperty`, to the property-testing module
+// namespace, to `test`/`it`, and to the `bun:test` namespace.
+type ImportBindings = {
+  assertions: Set<string>;
+  assertionNamespaces: Set<string>;
+  tests: Set<string>;
+  testNamespaces: Set<string>;
+};
+
+const readImportBindings = (file: string, program: Program): ImportBindings => {
+  const bindings: ImportBindings = {
+    assertions: new Set(),
+    assertionNamespaces: new Set(),
+    tests: new Set(),
+    testNamespaces: new Set(),
+  };
+  for (const statement of program.body) {
     if (statement.type !== "ImportDeclaration") {
       continue;
     }
+    const fromPropertyTesting = isPropertyTestingSource(
+      file,
+      statement.source.value,
+    );
+    const fromBunTest = statement.source.value === BUN_TEST_MODULE;
     for (const binding of statement.specifiers) {
+      if (binding.type === "ImportNamespaceSpecifier") {
+        if (fromPropertyTesting) {
+          bindings.assertionNamespaces.add(binding.local.name);
+        }
+        if (fromBunTest) {
+          bindings.testNamespaces.add(binding.local.name);
+        }
+        continue;
+      }
       if (binding.type !== "ImportSpecifier") {
         continue;
       }
@@ -206,25 +237,23 @@ export const readPropertyIds = (
         binding.imported.type === "Identifier"
           ? binding.imported.name
           : binding.imported.value;
-      if (
-        statement.source.value === "@stll/property-testing" &&
-        name === "assertProperty"
-      ) {
-        assertions.add(binding.local.name);
+      if (fromPropertyTesting && name === ASSERT_PROPERTY) {
+        bindings.assertions.add(binding.local.name);
       }
-      if (
-        statement.source.value === "bun:test" &&
-        (name === "test" || name === "it")
-      ) {
-        tests.add(binding.local.name);
+      if (fromBunTest && TEST_FUNCTIONS.has(name)) {
+        bindings.tests.add(binding.local.name);
       }
     }
   }
-  // A title or id may name a module-level `const` string, shared by both,
-  // when no other binding anywhere in the file reuses that name.
-  const counts = bindingCounts(parsed.program);
+  return bindings;
+};
+
+// A title or id may name a module-level `const` string, shared by both, when
+// no other binding anywhere in the file reuses that name.
+const readModuleConstants = (program: Program): Map<string, string> => {
+  const counts = bindingCounts(program);
   const constants = new Map<string, string>();
-  for (const statement of parsed.program.body) {
+  for (const statement of program.body) {
     const declaration =
       statement.type === "ExportNamedDeclaration"
         ? statement.declaration
@@ -247,8 +276,39 @@ export const readPropertyIds = (
       }
     }
   }
-  const stringValue = (node: Node): string | undefined =>
-    node.type === "Identifier" ? constants.get(node.name) : literalValue(node);
+  return constants;
+};
+
+/**
+ * Reads every `assertProperty(id, ...)` id in a test file. Each id must equal
+ * its enclosing `test(...)` title and be unique within the file, because pinned
+ * seeds are keyed `file::id` and the runner resolves them by test name.
+ */
+export const readPropertyIds = (
+  file: string,
+  source: string,
+): Result<Set<string>, PropertyTestConfigError> => {
+  const parsed = parseSync(file, source);
+  const parseErrors = parsed.errors.filter((error) => {
+    const severity: string = error.severity;
+    return severity === "Error";
+  });
+  if (parseErrors.length > 0) {
+    return Result.err(
+      new PropertyTestConfigError(
+        `${file} does not parse: ${parseErrors.map(({ message }) => message).join("; ")}`,
+      ),
+    );
+  }
+  const { assertions, assertionNamespaces, tests, testNamespaces } =
+    readImportBindings(file, parsed.program);
+  const constants = readModuleConstants(parsed.program);
+  const stringValue = (wrapped: Node): string | undefined => {
+    const node = unwrapExpression(wrapped);
+    return node.type === "Identifier"
+      ? constants.get(node.name)
+      : literalValue(node);
+  };
 
   const ids = new Set<string>();
   const violations: string[] = [];
@@ -258,14 +318,14 @@ export const readPropertyIds = (
     if (id === undefined) {
       violations.push(
         title === undefined
-          ? "property id must be a string constant inside a test with a constant title"
-          : `property id must be the string constant ${quote(title)} (its enclosing test title)`,
+          ? `cannot resolve the property id or its enclosing test title; ${UNRESOLVABLE_HINT}`
+          : `cannot resolve the property id (expected ${quote(title)}, its enclosing test title); ${UNRESOLVABLE_HINT}`,
       );
       return;
     }
     if (title === undefined) {
       violations.push(
-        `property id ${quote(id)} has no enclosing test with a constant title`,
+        `cannot resolve the enclosing test title of property id ${quote(id)}; ${UNRESOLVABLE_HINT}`,
       );
       return;
     }
@@ -282,48 +342,48 @@ export const readPropertyIds = (
     ids.add(id);
   };
 
-  const visit = (node: Node, title?: string): void => {
-    if (node.type === "CallExpression") {
-      const callee = node.callee;
-      const argument = node.arguments.at(0);
-      if (callee.type === "Identifier" && assertions.has(callee.name)) {
-        checkAssertion(argument, title);
-      }
-      // `test.each(table)(title, callback)`: the title is the table's, with
-      // its placeholders, and every case shares the property's one id.
-      let eachTable: Node | undefined =
-        callee.type === "CallExpression" &&
-        callee.callee.type === "MemberExpression" &&
-        !callee.callee.computed &&
-        callee.callee.property.type === "Identifier" &&
-        callee.callee.property.name === "each"
-          ? callee.callee.object
-          : undefined;
-      // `test.skip.each`, `test.only.each`: the modifiers sit between.
-      while (eachTable?.type === "MemberExpression" && !eachTable.computed) {
-        eachTable = eachTable.object;
-      }
-      const testCallee =
-        eachTable ??
-        (callee.type === "MemberExpression" && !callee.computed
-          ? callee.object
-          : callee);
-      if (testCallee.type === "Identifier" && tests.has(testCallee.name)) {
-        const callback = node.arguments.at(1);
-        if (
-          callback !== undefined &&
-          (callback.type === "ArrowFunctionExpression" ||
-            callback.type === "FunctionExpression") &&
-          callback.body !== null
-        ) {
-          visit(
-            callback.body,
-            argument === undefined ? undefined : stringValue(argument),
-          );
-          return;
-        }
-      }
+  const memberName = (node: Node): string | undefined => {
+    if (node.type !== "MemberExpression") {
+      return undefined;
     }
+    if (!node.computed) {
+      return node.property.type === "Identifier"
+        ? node.property.name
+        : undefined;
+    }
+    return stringValue(node.property);
+  };
+  const isAssertionCallee = (node: Node): boolean =>
+    (node.type === "Identifier" && assertions.has(node.name)) ||
+    (node.type === "MemberExpression" &&
+      node.object.type === "Identifier" &&
+      assertionNamespaces.has(node.object.name) &&
+      memberName(node) === ASSERT_PROPERTY);
+  // `test`, `it` and every Bun form built on them: modifiers
+  // (`test.skip`, `test.only.each`), conditional factories (`test.if(c)`,
+  // `test.skipIf(c)`, `test.todoIf(c)`) and tables (`test.each(rows)`),
+  // reached directly or through a `bun:test` namespace. A `test.each` title is
+  // its template, placeholders included, and every row shares the one id.
+  const isTestCallee = (node: Node): boolean => {
+    if (node.type === "Identifier") {
+      return tests.has(node.name);
+    }
+    if (node.type === "CallExpression") {
+      return isTestCallee(node.callee);
+    }
+    if (node.type === "MemberExpression" && !node.computed) {
+      if (
+        node.object.type === "Identifier" &&
+        testNamespaces.has(node.object.name)
+      ) {
+        return TEST_FUNCTIONS.has(memberName(node) ?? "");
+      }
+      return isTestCallee(node.object);
+    }
+    return false;
+  };
+
+  const visitChildren = (node: Node, title?: string): void => {
     for (const key of visitorKeys[node.type] ?? []) {
       const child: unknown = Reflect.get(node, key);
       if (Array.isArray(child)) {
@@ -336,6 +396,74 @@ export const readPropertyIds = (
         visit(child, title);
       }
     }
+  };
+
+  // Fails closed: every reference to `assertProperty` must be a direct call
+  // whose id and enclosing test title resolve to strings.
+  const visit = (node: Node, title?: string): void => {
+    if (node.type === "ImportDeclaration") {
+      return;
+    }
+    if (node.type === "CallExpression") {
+      if (isAssertionCallee(node.callee)) {
+        checkAssertion(node.arguments.at(0), title);
+        for (const argument of node.arguments.slice(1)) {
+          visit(argument, title);
+        }
+        return;
+      }
+      if (isTestCallee(node.callee)) {
+        const label = node.arguments.at(0);
+        const testTitle = label === undefined ? undefined : stringValue(label);
+        visit(node.callee, title);
+        for (const argument of node.arguments) {
+          visit(
+            argument,
+            argument.type === "ArrowFunctionExpression" ||
+              argument.type === "FunctionExpression"
+              ? testTitle
+              : title,
+          );
+        }
+        return;
+      }
+    }
+    if (node.type === "Identifier") {
+      if (assertions.has(node.name) || assertionNamespaces.has(node.name)) {
+        violations.push(
+          `cannot resolve a reference to ${quote(node.name)}; call ${ASSERT_PROPERTY} directly with a string id`,
+        );
+      }
+      return;
+    }
+    if (node.type === "MemberExpression") {
+      if (
+        node.object.type === "Identifier" &&
+        assertionNamespaces.has(node.object.name)
+      ) {
+        const name = memberName(node);
+        if (name === undefined || name === ASSERT_PROPERTY) {
+          violations.push(
+            `cannot resolve a reference to ${quote(`${node.object.name}.${name ?? "[…]"}`)}; call ${ASSERT_PROPERTY} directly with a string id`,
+          );
+        }
+      } else {
+        visit(node.object, title);
+      }
+      // A static property name is not a reference to a local binding.
+      if (node.computed) {
+        visit(node.property, title);
+      }
+      return;
+    }
+    if (node.type === "Property") {
+      if (node.computed) {
+        visit(node.key, title);
+      }
+      visit(node.value, title);
+      return;
+    }
+    visitChildren(node, title);
   };
   visit(parsed.program);
   if (violations.length > 0) {
