@@ -215,18 +215,20 @@ const CreditNoteForm = ({
         params: { workspaceId, invoiceId: created.id },
       });
     },
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
   });
 
   const submitCredit = async () => {
     if (result.type === "ok") {
-      await Result.tryPromise(
+      const submitted = await Result.tryPromise(
         async () =>
           await create.mutateAsync({
             workspaceId,
             creditLines: result.creditLines,
           }),
       );
+      if (submitted.isErr()) {
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+      }
     }
   };
   const submission = useBlockingSubmission({

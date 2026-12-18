@@ -228,12 +228,11 @@ const AdvanceInvoiceForm = ({
         params: { workspaceId, invoiceId: created.id },
       });
     },
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
   });
 
   const submitAdvance = async () => {
     if (amountMinor !== null && trimmed !== "" && currency !== null) {
-      await Result.tryPromise(
+      const submitted = await Result.tryPromise(
         async () =>
           await create.mutateAsync({
             workspaceId,
@@ -242,6 +241,9 @@ const AdvanceInvoiceForm = ({
             amountMinor,
           }),
       );
+      if (submitted.isErr()) {
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+      }
     }
   };
   const submission = useBlockingSubmission({
