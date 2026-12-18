@@ -679,8 +679,18 @@ export default defineBackground(() => {
   });
   chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
     handleTabReplaced(addedTabId, removedTabId).catch(() => undefined);
+    syncActionIcon().catch(() => undefined);
   });
-  chrome.tabs.onUpdated.addListener((_tabId, _change, tab) => {
+  chrome.tabs.onActivated.addListener(() => {
+    syncActionIcon().catch(() => undefined);
+  });
+  chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
+    if (
+      tab.active &&
+      (change.url !== undefined || change.status === "complete")
+    ) {
+      syncActionIcon().catch(() => undefined);
+    }
     judgeOpenedTab(tab).catch(() => undefined);
   });
 
