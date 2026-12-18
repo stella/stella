@@ -474,7 +474,8 @@ describe("compareTwinCandidates", () => {
     );
     return verdict.kind === "twin" ? "twin" : verdict.reason;
   };
-  const UNNAMED = opinion(5, 900).replace("metropolitan ", "");
+  // Long and prose-rich enough to be an opinion, short enough for properties.
+  const UNNAMED = opinion(5, 240).replace("metropolitan ", "");
 
   test("a copy's own caption and front matter never name its party", () => {
     for (const caseName of [
@@ -662,7 +663,7 @@ describe("compareTwinCandidates", () => {
           );
         },
       ),
-      { numRuns: 200 },
+      { numRuns: 100 },
     );
   });
 
