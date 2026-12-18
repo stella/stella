@@ -2264,7 +2264,7 @@ jobs:
     timeout-minutes: 105
     permissions:
       contents: read
-      actions: write
+      actions: read
     env:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
@@ -2580,7 +2580,24 @@ jobs:
           bun test scripts/typecheck-baseline.test.ts scripts/pre-push-policy.test.ts
           bun scripts/typecheck-baseline.ts --check-delta "$RUNNER_TEMP/typecheck-base.json"
 
-      - *merge_group_cancel
+  # Ends a failed merge group from a job that checks nothing out. It starts
+  # once every leg of the job it follows has ended.
+  ci-checks-generated-cancel:
+    needs: ci-checks-generated
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - &merge_group_cancel_after_job
+        name: Cancel merge group after failure in this job
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          JOB_STATUS: ${{ job.status }}
+        with:
+          retries: 0
+          script: *merge_group_cancel_script
 
   ci-checks-policy:
     needs: [ci-plan, generated-sources, pr-heavy-gate]
@@ -3548,7 +3565,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-      actions: write
     steps:
       - &full_checkout_input_sha
         id: checkout
@@ -3805,7 +3821,15 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      - *merge_group_cancel
+  ci-browser-cancel:
+    needs: ci-browser
+    if: failure() && github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions:
+      actions: write
+    steps:
+      - *merge_group_cancel_after_job
 
   code-quality-api:
     needs: [ci-plan, generated-sources, pr-heavy-gate]
@@ -3833,7 +3857,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-      actions: write
+      actions: read
     env:
       API_LINT_SHARD: ${{ matrix.shard }}
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
@@ -3934,21 +3958,19 @@ jobs:
             bun run check:result-consumption -- --base "origin/$BASE_REF" --leg api
           fi
 
-      - *merge_group_cancel
-
   code-quality-api-cancel:
     needs: code-quality-api
-    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
       actions: write
     steps:
-      - name: Cancel pull request run after code quality failure
+      - name: Cancel the run after code quality failure
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           retries: 0
-          script: &pr_code_quality_cancel |
+          script: &code_quality_cancel |
             let diagnostic;
             let failureSummary = "failed-step lookup unavailable";
             let evidenceTimer;
@@ -3985,9 +4007,9 @@ jobs:
                 return;
               }
               failureSummary = failures.length ? failures.join("; ") : "failed steps not yet available from the jobs API";
-              diagnostic = `${context.job}: cancelling the pull request run after a code quality failure; failed steps: ${failures.length ? failures.join("; ") : "not yet available from the jobs API"}`;
+              diagnostic = `${context.job}: cancelling the run after a code quality failure; failed steps: ${failures.length ? failures.join("; ") : "not yet available from the jobs API"}`;
             } catch {
-              diagnostic = `${context.job}: cancelling the pull request run after a code quality failure; failed-step lookup unavailable`;
+              diagnostic = `${context.job}: cancelling the run after a code quality failure; failed-step lookup unavailable`;
             } finally {
               clearTimeout(evidenceTimer);
             }
@@ -4043,7 +4065,7 @@ jobs:
         partition: [1, 2]
     permissions:
       contents: read
-      actions: write
+      actions: read
     env:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
@@ -4125,21 +4147,19 @@ jobs:
           CI_CHECK_POOL_NEEDS_JSON
           CI_CHECK_POOL_NEEDS_FILE="$needs_file" exec bun scripts/ci-check-pool.ts run code-quality-web-rest
 
-      - *merge_group_cancel
-
   code-quality-web-rest-cancel:
     needs: code-quality-web-rest
-    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     permissions:
       actions: write
     steps:
-      - name: Cancel pull request run after code quality failure
+      - name: Cancel the run after code quality failure
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           retries: 0
-          script: *pr_code_quality_cancel
+          script: *code_quality_cancel
 
   query-perf:
     needs: ci-plan
@@ -6083,13 +6103,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Cancel merge group after failure in this job
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          JOB_STATUS: ${{ job.status }}
-        with:
-          retries: 0
-          script: *merge_group_cancel_script
+      - *merge_group_cancel_after_job
 
   # One HTML report from the browser suites' blob reports, when a suite
   # failed. Diagnostic only: ci-result evaluates the suites themselves, so
@@ -7764,14 +7778,18 @@ jobs:
               | [.name, .conclusion, (.check_run_url // "missing")] | @tsv
               ' <<< "$cancelled_jobs")
             # A failed job hands its run's cancellation off and keeps its
-            # failure conclusion (its cancel step succeeded); a job the run's
-            # cancellation reached first ends cancelled. Either names the
+            # failure conclusion (its cancel step succeeded), or a separate
+            # -cancel job ends the merge group after it; a job the run's
+            # cancellation reached first ends cancelled. Each names the
             # failed step that ended the run.
-            failed_steps=$(jq -r '
-              .[].jobs[]
+            failed_steps=$(jq -r --arg event "$EVENT" '
+              ($event == "merge_group"
+                and any(.[].jobs[]; (.name | endswith("-cancel")) and .conclusion != "skipped")) as $cancelled_after_job
+              | .[].jobs[]
               | select(.conclusion == "cancelled"
                   or (.conclusion == "failure"
-                    and any((.steps // [])[]; .name == "Cancel merge group after failure in this job" and .conclusion == "success")))
+                    and ($cancelled_after_job
+                      or any((.steps // [])[]; .name == "Cancel merge group after failure in this job" and .conclusion == "success"))))
               | . as $job
               | (.steps // [])[] | select(.conclusion == "failure")
               | "\($job.name) / \(.number): \(.name) (\($job.html_url))"

@@ -36,12 +36,16 @@ export type MergeGroupJob =
   | "generated-sources"
   | "docker-checks"
   | "ci-checks-generated"
+  | "ci-checks-generated-cancel"
   | "ci-checks-policy"
   | "ci-checks-rest"
   | "ci-tests"
   | "ci-browser"
+  | "ci-browser-cancel"
   | "code-quality-api"
+  | "code-quality-api-cancel"
   | "code-quality-web-rest"
+  | "code-quality-web-rest-cancel"
   | "query-perf"
   | "postgres-service-suites"
   | "service-suites"
@@ -85,6 +89,10 @@ export const MERGE_GROUP_PR_COVERAGE = {
   "generated-sources": runs("package_checks_required"),
   "docker-checks": runs("docker_checks_required"),
   "ci-checks-generated": runs("package_checks_required"),
+  "ci-checks-generated-cancel": {
+    type: "pr-independent",
+    reason: "cancels-failed-work",
+  },
   "ci-checks-policy": runs("package_checks_required"),
   "ci-checks-rest": {
     type: "runs-on-pr",
@@ -93,8 +101,20 @@ export const MERGE_GROUP_PR_COVERAGE = {
   },
   "ci-tests": runs("ci_tests_required"),
   "ci-browser": runs("ci_browser_required"),
+  "ci-browser-cancel": {
+    type: "pr-independent",
+    reason: "cancels-failed-work",
+  },
   "code-quality-api": runs("package_checks_required"),
+  "code-quality-api-cancel": {
+    type: "pr-independent",
+    reason: "cancels-failed-work",
+  },
   "code-quality-web-rest": runs("package_checks_required"),
+  "code-quality-web-rest-cancel": {
+    type: "pr-independent",
+    reason: "cancels-failed-work",
+  },
   "query-perf": runs("query_perf_required"),
   "postgres-service-suites": runs("postgres_service_suites_required"),
   "service-suites": runs("service_suites_required"),

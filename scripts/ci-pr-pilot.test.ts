@@ -307,6 +307,8 @@ test("off and unset preserve today's job plan across every event and depth", asy
         "postgres-service-suites",
         "generated-sources",
         "ci-quick-checks",
+        "ci-browser-cancel",
+        "ci-checks-generated-cancel",
         "code-quality-api-cancel",
         "code-quality-web-rest-cancel",
         "pr-heavy-gate",

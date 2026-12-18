@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
+import { CANCEL_JOBS } from "./ci-cancellation-contract";
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { prDepthJobs, prHeavyJobs, QUICK_GATED_CLAUSE } from "./ci-pr-jobs";
 import { evaluate } from "./github-expression";
@@ -114,6 +115,7 @@ test("the hourly workflow calls the derived PR-depth set and publishes its statu
   expect(prHeavyJobs(ci)).toEqual([
     "api-test-durations",
     "ci-browser",
+    "ci-browser-cancel",
     "ci-tests",
     "e2e-landing",
     "e2e-production-shard",
@@ -175,13 +177,11 @@ const MAIN_SKIP = "inputs.pr_depth_only != true";
 // helper that acts on another job's failure. The quick checks also run on a
 // PR-depth run for the wall-clock waiver guard; each other part's step keeps
 // the main skip.
-const ORCHESTRATION_JOBS = new Set([
+const ORCHESTRATION_JOBS = new Set<string>([
   "ci-plan",
   "ci-result",
   "ci-quick-checks",
-  "marketing-screenshots-cancel",
-  "code-quality-api-cancel",
-  "code-quality-web-rest-cancel",
+  ...Object.keys(CANCEL_JOBS),
 ]);
 
 type SkipViolationsOptions = {

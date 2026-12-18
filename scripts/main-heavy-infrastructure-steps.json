@@ -178,7 +178,6 @@
     "displayName": { "prefix": "ci-checks-generated", "suffix": "" },
     "declaredStepNames": [
       "CLI sharded registry and derived runtime guard",
-      "Cancel merge group after failure in this job",
       "Capability catalog drift guard",
       "Checkout",
       "Configure flaky-test quarantine",
@@ -214,6 +213,11 @@
       "Post Setup Bun",
       "Setup Bun"
     ]
+  },
+  "ci-checks-generated-cancel": {
+    "displayName": { "prefix": "ci-checks-generated-cancel", "suffix": "" },
+    "declaredStepNames": ["Cancel merge group after failure in this job"],
+    "steps": []
   },
   "ci-checks-policy": {
     "displayName": { "prefix": "ci-checks-policy", "suffix": "" },
@@ -360,7 +364,6 @@
   "ci-browser": {
     "displayName": { "prefix": "ci-browser", "suffix": "" },
     "declaredStepNames": [
-      "Cancel merge group after failure in this job",
       "Check UI browser test scope",
       "Check desktop browser test scope",
       "Check extension browser test scope",
@@ -393,10 +396,14 @@
       "Setup Bun"
     ]
   },
+  "ci-browser-cancel": {
+    "displayName": { "prefix": "ci-browser-cancel", "suffix": "" },
+    "declaredStepNames": ["Cancel merge group after failure in this job"],
+    "steps": []
+  },
   "code-quality-api": {
     "displayName": { "prefix": "code-quality-api", "suffix": "" },
     "declaredStepNames": [
-      "Cancel merge group after failure in this job",
       "Checkout",
       "Code quality",
       "Download generated sources",
@@ -419,13 +426,12 @@
   },
   "code-quality-api-cancel": {
     "displayName": { "prefix": "code-quality-api-cancel", "suffix": "" },
-    "declaredStepNames": ["Cancel pull request run after code quality failure"],
+    "declaredStepNames": ["Cancel the run after code quality failure"],
     "steps": []
   },
   "code-quality-web-rest": {
     "displayName": { "prefix": "code-quality-web-rest", "suffix": "" },
     "declaredStepNames": [
-      "Cancel merge group after failure in this job",
       "Checkout",
       "Download generated sources",
       "Fetch comparison blobs",
@@ -449,7 +455,7 @@
   },
   "code-quality-web-rest-cancel": {
     "displayName": { "prefix": "code-quality-web-rest-cancel", "suffix": "" },
-    "declaredStepNames": ["Cancel pull request run after code quality failure"],
+    "declaredStepNames": ["Cancel the run after code quality failure"],
     "steps": []
   },
   "query-perf": {
