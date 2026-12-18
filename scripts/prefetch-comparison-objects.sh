@@ -75,9 +75,17 @@ if [[ -n "${CI_COMPARISON_BASE:-}" ]] &&
   planned="$(resolve "$CI_COMPARISON_BASE")"; then
   commits+=("$planned")
 fi
-if [[ -n "$head" && -n "${GITHUB_EVENT_PATH:-}" ]]; then
-  event_base="$(jq -r '.merge_group.base_sha // .pull_request.base.sha // empty' \
-    "$GITHUB_EVENT_PATH")"
+if [[ -n "$head" && -n "${GITHUB_EVENT_PATH:-}" && ! -f "$GITHUB_EVENT_PATH" ]]; then
+  echo "::warning::No event payload at ${GITHUB_EVENT_PATH}: the base it records is not covered." >&2
+elif [[ -n "$head" && -n "${GITHUB_EVENT_PATH:-}" ]]; then
+  # Only a string in either place is a recorded base; a payload of any other
+  # shape has none. What is left to fail is a file that is not JSON.
+  if ! event_base="$(jq -rn \
+    'input | (.merge_group.base_sha)? // (.pull_request.base.sha)? | strings' \
+    "$GITHUB_EVENT_PATH")"; then
+    echo "::error::Cannot read the event payload ${GITHUB_EVENT_PATH} as JSON" >&2
+    exit 1
+  fi
   if [[ -n "$event_base" ]] && recorded="$(resolve "$event_base")"; then
     commits+=("$recorded")
   fi

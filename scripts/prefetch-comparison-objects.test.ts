@@ -186,6 +186,48 @@ describe("prefetch-comparison-objects.sh", () => {
     }
   });
 
+  test("a missing event payload is reported and the rest is fetched", () => {
+    const { root, origin, base } = source();
+    const clone = blobless(root, origin);
+    const missing = path.join(root, "absent.json");
+    const fetched = prefetch(clone, [], { GITHUB_EVENT_PATH: missing });
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+    expect(fetched.stderr).toContain(
+      `::warning::No event payload at ${missing}`,
+    );
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const shown = spawn(clone, ["git", "show", `${base}:kept.txt`]);
+    expect(shown.exitCode, shown.stderr).toBe(0);
+  });
+
+  test.each([
+    ["no base key", {}],
+    ["a merge group that is not an object", { merge_group: "main" }],
+    ["a pull request that is not an object", { pull_request: 7 }],
+    ["a base that is not a string", { merge_group: { base_sha: 7 } }],
+    ["a base that is no commit", { merge_group: { base_sha: "f".repeat(40) } }],
+  ])("a payload with %s leaves the other commits covered", (_name, payload) => {
+    const { root, origin, base } = source();
+    const clone = blobless(root, origin);
+    const eventPath = path.join(root, "event.json");
+    writeFileSync(eventPath, JSON.stringify(payload));
+    const fetched = prefetch(clone, [], { GITHUB_EVENT_PATH: eventPath });
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const shown = spawn(clone, ["git", "show", `${base}:kept.txt`]);
+    expect(shown.exitCode, shown.stderr).toBe(0);
+  });
+
+  test.each(["", "{"])("a payload that is not JSON (%p) fails", (content) => {
+    const { root, origin } = source();
+    const clone = blobless(root, origin);
+    const eventPath = path.join(root, "event.json");
+    writeFileSync(eventPath, content);
+    const fetched = prefetch(clone, [], { GITHUB_EVENT_PATH: eventPath });
+    expect(fetched.exitCode).toBe(1);
+    expect(fetched.stderr).toContain(`${eventPath} as JSON`);
+  });
+
   // scripts/cli-runtime-pack.test.ts archives the whole base tree it resolves
   // from the event payload; two commits later, no other default covers it.
   test.each([
