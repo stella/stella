@@ -6,7 +6,7 @@ import {
   host,
   test,
 } from "@anomaly/tear/mbt";
-import { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
@@ -23,6 +23,7 @@ import {
   streamMemberWait,
   TOOL_CALL_ID,
 } from "@/features/chat/member-wait-test-fixtures";
+import { createAppQueryClient } from "@/lib/react-query";
 
 const readPoints = {
   before: "before",
@@ -95,7 +96,7 @@ const registry = host<Harness, Act, Act["op"], Snap | null>({
   open: () => {
     __resetChatRequestStateForTests();
     return {
-      client: new QueryClient(),
+      client: createAppQueryClient(),
       originalFetch: globalThis.fetch,
       page: null,
     };
