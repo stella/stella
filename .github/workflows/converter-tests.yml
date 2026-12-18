@@ -115,3 +115,12 @@ jobs:
         env:
           STELLA_RUN_CONVERTER_TESTS: "true"
           GOTENBERG_URL: "http://127.0.0.1:3000"
+
+      - name: Collect paired PDFs from the repository fixtures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docx-comparison
+          path: /tmp/stella-docx-comparison/
+          retention-days: 1
+          if-no-files-found: error

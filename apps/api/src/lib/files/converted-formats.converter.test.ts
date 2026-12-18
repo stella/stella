@@ -8,6 +8,11 @@ import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { fetchWithTimeout } from "@stll/fetch";
+
+import { envConverter } from "@/api/env-converter";
+import { gotenbergConvertTarget } from "@/api/lib/files/converter-settings";
 import { convertToPdf } from "@/api/lib/files/gotenberg";
 import {
   ebookFile,
@@ -18,7 +23,10 @@ import {
   wordPerfectFile,
 } from "@/api/tests/helpers/converted-document-fixtures";
 import { splitPng } from "@/api/tests/helpers/image-fixtures";
-import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+import {
+  testDocxFile,
+  testScannedFile,
+} from "@/api/tests/helpers/scanned-file";
 
 const enabled = process.env["STELLA_RUN_CONVERTER_TESTS"] === "true";
 // Above the converter request's 30 s budget: the first conversion can start
@@ -170,5 +178,76 @@ describe.skipIf(!enabled)("formats converted by a running converter", () => {
       );
     },
     CONVERSION_TIMEOUT_MS, // timeout: a live converter call has a 30 s budget
+  );
+});
+
+// A fixed set of repository fixtures. Never accept user-supplied paths or
+// send the comparison request to a configured remote converter.
+const court =
+  "../../handlers/case-law/ingestion/adapters/__fixtures__/coe-echr";
+const samples = [
+  "../docx/fixtures/employment-agreement-template",
+  "../docx/fixtures/spa-template",
+  "../docx/fixtures/spa-template-with-placeholders",
+  "../../handlers/lists/sample-case/whitfield-witness-statement",
+  "../../handlers/reports/assets/dd-report",
+  "../../handlers/case-law/ingestion/parsers/__fixtures__/hu-bhgy-kf-700217-2022-7",
+  ...[
+    "committee",
+    "inadmissible",
+    "chamber-opinion",
+    "french-only",
+    "old",
+    "zubac-fr",
+    "zubac-verified",
+  ].map((id) => `${court}/${id}`),
+];
+
+describe.skipIf(!enabled)("DOCX print comparison", () => {
+  test.each(samples)(
+    "measure %s",
+    async (file) => {
+      const target = gotenbergConvertTarget(envConverter);
+      expect(target.origin).toBe("http://127.0.0.1:3000");
+      const bytes = await Bun.file(
+        new URL(`${file}.docx`, import.meta.url),
+      ).arrayBuffer();
+      const id = file.split("/").at(-1);
+      const output = `/tmp/stella-docx-comparison/${id}`;
+      const form = new FormData();
+      form.set(
+        "files",
+        new Blob([bytes], { type: DOCX_MIME_TYPE }),
+        "input.docx",
+      );
+      form.set("exportNotes", "true");
+      form.set("exportNotesInMargin", "true");
+      const response = await fetchWithTimeout(target, {
+        method: "POST",
+        redirect: "error",
+        body: form,
+        timeoutMs: 30_000,
+      });
+      const baseline = response.ok ? await response.arrayBuffer() : null;
+      const candidate = await convertToPdf(testDocxFile(bytes), {
+        retry: "caller",
+      });
+      if (baseline) {
+        await Bun.write(`${output}.office.pdf`, baseline);
+      }
+      if (candidate.isOk()) {
+        await Bun.write(`${output}.folio.pdf`, candidate.value.buffer);
+      }
+      await Bun.write(
+        `${output}.json`,
+        JSON.stringify({
+          office: response.status,
+          folio: candidate.isOk() ? "ok" : candidate.error.name,
+        }),
+      );
+      expect(response.ok).toBe(true);
+      expect(candidate.isOk()).toBe(true);
+    },
+    90_000, // timeout: two renderers run sequentially under separate deadlines
   );
 });
