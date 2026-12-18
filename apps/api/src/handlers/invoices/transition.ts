@@ -593,7 +593,7 @@ const linkedRecordsRefusal = async (
     workspaceId: SafeId<"workspace">;
   },
 ): Promise<HandlerError | null> => {
-  if (await invoiceHasCreditedLines(tx, invoiceId)) {
+  if (await invoiceHasCreditedLines(tx, invoiceId, "full")) {
     return new HandlerError({
       status: 409,
       code: "credit_note_released_work",

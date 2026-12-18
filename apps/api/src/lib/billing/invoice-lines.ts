@@ -145,8 +145,7 @@ export type InvoiceLineDraft = LineVat & {
   billingPurpose: (typeof invoiceLines.$inferSelect)["billingPurpose"];
   timeEntryId: SafeId<"timeEntry"> | null;
   expenseId: SafeId<"expense"> | null;
-  /** The original line a `credited_line` credits in full; null otherwise. */
-  creditedLineId: SafeId<"invoiceLine"> | null;
+  credit: { type: LineCredit["type"]; lineId: SafeId<"invoiceLine"> } | null;
   recordedDescription?: string;
 };
 
@@ -210,7 +209,7 @@ export const timeEntryLineDraft = (
   billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
   timeEntryId: entry.id,
   expenseId: null,
-  creditedLineId: null,
+  credit: null,
 });
 
 type ExpenseForLine = {
@@ -249,7 +248,7 @@ export const expenseLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: expense.id,
-    creditedLineId: null,
+    credit: null,
   };
 };
 
@@ -310,7 +309,7 @@ export const manualLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: null,
-    creditedLineId: null,
+    credit: null,
   });
 };
 
@@ -354,7 +353,7 @@ export const creditLineDraft = (
         billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
         timeEntryId: null,
         expenseId: null,
-        creditedLineId: original.id,
+        credit: { type: credit.type, lineId: original.id },
       };
     case "amount":
       return {
@@ -368,7 +367,7 @@ export const creditLineDraft = (
         billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
         timeEntryId: null,
         expenseId: null,
-        creditedLineId: null,
+        credit: { type: credit.type, lineId: original.id },
       };
     default:
       credit satisfies never;
@@ -602,7 +601,10 @@ export const insertInvoiceLines = async (
         billingPurpose: line.billingPurpose,
         timeEntryId: line.timeEntryId,
         expenseId: line.expenseId,
-        creditedLineId: line.creditedLineId,
+        creditedLineId:
+          line.credit?.type === "full" ? line.credit.lineId : null,
+        amountCreditedLineId:
+          line.credit?.type === "amount" ? line.credit.lineId : null,
       })),
     )
     .returning({
@@ -1224,6 +1226,8 @@ const INVOICE_LINE_OMITTED_COLUMNS = [
   "invoiceId",
   // The credit link is read where it is shown: the invoice detail.
   "creditedLineId",
+  // Internal reservation for amount credits. Only full credits release work.
+  "amountCreditedLineId",
   "createdAt",
   "updatedAt",
 ] as const satisfies readonly (keyof typeof invoiceLines.$inferSelect)[];

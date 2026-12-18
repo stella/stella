@@ -71,6 +71,21 @@ type LineAmountPatch = Pick<
   v.InferOutput<typeof updateLineBodySchema>,
   "quantity" | "unitPriceMinor"
 >;
+const storedCredit = ({
+  creditedLineId,
+  amountCreditedLineId,
+}: Pick<
+  typeof invoiceLines.$inferSelect,
+  "creditedLineId" | "amountCreditedLineId"
+>): InvoiceLineDraft["credit"] => {
+  if (creditedLineId !== null) {
+    return { type: "full", lineId: creditedLineId };
+  }
+  return amountCreditedLineId === null
+    ? null
+    : { type: "amount", lineId: amountCreditedLineId };
+};
+
 type StoredLineAmount = Pick<InvoiceLineDraft, "quantity" | "unitPrice">;
 
 const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
@@ -262,7 +277,7 @@ const updateInvoiceLine = createSafeHandler(
             billingPurpose: line.billingPurpose,
             timeEntryId: line.timeEntryId,
             expenseId: line.expenseId,
-            creditedLineId: line.creditedLineId,
+            credit: storedCredit(line),
           };
           if (changesAmount || body.resetToRecorded) {
             const manual = manualLineDraft({
@@ -283,7 +298,7 @@ const updateInvoiceLine = createSafeHandler(
               source: line.source,
               timeEntryId: line.timeEntryId,
               expenseId: line.expenseId,
-              creditedLineId: line.creditedLineId,
+              credit: draft.credit,
               billingPurpose: line.billingPurpose,
               ...(body.resetToRecorded
                 ? { netAmount: cents(Math.abs(recorded.recordedNetAmount)) }

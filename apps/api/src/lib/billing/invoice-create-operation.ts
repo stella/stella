@@ -23,6 +23,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { INVOICE_ENTRIES_MODIFIED_MESSAGE } from "@/api/lib/billing/invoice-concurrent-modification";
 import type { createInvoiceBodySchema } from "@/api/lib/billing/invoice-create-contract";
 import {
+  notCreditable,
   type tInvoiceDocumentType,
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
@@ -96,14 +97,6 @@ type CreditLineGroup = {
   drafts: InvoiceLineDraft[];
 };
 
-const notCreditable = (message: string, hint: string) =>
-  new HandlerError({
-    status: 409,
-    code: "invoice_line_not_creditable",
-    message,
-    hint,
-  });
-
 type ResolveCreditLinesOptions = {
   organizationId: SafeId<"organization">;
   /** The invoice a credit note corrects; any other document has none. */
@@ -113,8 +106,8 @@ type ResolveCreditLinesOptions = {
 /**
  * The credit-note lines for the requested lines of the original. The caller
  * holds the original's row lock (`validateInvoiceDocument`), which serializes
- * every credit of it, so the already-credited read cannot race; the unique
- * index on `credited_line_id` backs it.
+ * every credit of it. The full-credit index backs the precheck. Recalculating
+ * the draft totals also checks cumulative amounts, including later edits.
  */
 const resolveCreditLines = async (
   tx: Transaction,
