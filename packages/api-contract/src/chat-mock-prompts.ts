@@ -27,3 +27,8 @@ export const MOCK_AI_STREAM_KIND_MARKERS = {
 } as const;
 
 export type MockAiStreamKind = keyof typeof MOCK_AI_STREAM_KIND_MARKERS;
+
+export const MOCK_CHAT_REPLY =
+  "Based on the documents in this workspace, the notice periods, governing " +
+  "law, and liability caps are the provisions that differ most. Ask a " +
+  "follow-up to open any of them at the cited passage.";
