@@ -28,7 +28,7 @@ DROP FUNCTION "stella_delete_source_matter_memories"();--> statement-breakpoint
 -- its document is in another one. The document's foreign key cascades the
 -- suggestion whatever the deleting member can read, so the hold check must
 -- read it the same way.
--- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers one boolean for an active hold and documents the caller already names, and returns no row content. Rollback drops the function after the application stops calling it.
+-- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers one boolean for an active hold and documents of its organization the caller already names, and returns no row content. Rollback drops the function after the application stops calling it.
 CREATE FUNCTION "stella_hold_retains_document_suggestion"(hold_id uuid, document_ids uuid[]) RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -40,6 +40,9 @@ AS $$
     FROM public.legal_holds h
     LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
     JOIN public.entities document ON document.id = ANY(document_ids)
+    JOIN public.workspaces document_matter
+      ON document_matter.id = document.workspace_id
+      AND document_matter.organization_id = h.organization_id
     JOIN public.docx_suggestions s
       ON s.workspace_id = document.workspace_id AND s.entity_id = document.id
     WHERE h.id = hold_id
@@ -72,7 +75,7 @@ AS $$
   );
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION "stella_hold_is_on_matter"(uuid, uuid[]) FROM PUBLIC;--> statement-breakpoint
--- The request role runs the matter, memory and contact hold checks that call this function.
+-- The request role runs the matter and memory hold checks that call this function.
 GRANT EXECUTE ON FUNCTION "stella_hold_is_on_matter"(uuid, uuid[]) TO stella;--> statement-breakpoint
 
 -- A chat is held with every compaction in it that draws on the held matter:

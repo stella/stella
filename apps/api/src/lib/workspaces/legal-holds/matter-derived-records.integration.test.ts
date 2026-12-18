@@ -5,10 +5,12 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  spyOn,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import * as v from "valibot";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { sha256Hex } from "@stll/sha256/node";
@@ -60,6 +62,8 @@ import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import {
   heldMatterIdsForAccount,
+  MATTER_DERIVED_RECORDS,
+  matterDerivedRecordHeld,
   requireNoHold,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import type {
@@ -543,19 +547,45 @@ test("a matter deleted with records two holds retain is finished by the last rel
   expect(await isRemainder(deletedMatterId)).toBe(false);
 });
 
+const REFUSED_SINCE = new Date("2020-01-01T00:00:00.000Z");
+
+/** Run while the matters deleted at {@link REFUSED_SINCE} refuse the writes. */
+const whileOldRemaindersRefuse = async (
+  writes: "DELETE" | "UPDATE OR DELETE",
+  run: () => Promise<void>,
+) => {
+  await testDb.execute(sql`
+    CREATE FUNCTION refuse_remainder_write() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'remainder cannot be written'; END $$
+  `);
+  await testDb.execute(sql`
+    CREATE TRIGGER refuse_remainder_write
+    BEFORE ${sql.raw(writes)} ON matter_deletion_remainders
+    FOR EACH ROW WHEN (OLD.deleted_at = '2020-01-01T00:00:00Z')
+    EXECUTE FUNCTION refuse_remainder_write()
+  `);
+  try {
+    await run();
+  } finally {
+    await testDb.execute(
+      sql`DROP TRIGGER refuse_remainder_write ON matter_deletion_remainders`,
+    );
+    await testDb.execute(sql`DROP FUNCTION refuse_remainder_write()`);
+  }
+};
+
 test("matters that fail to finish are reported and do not keep the others waiting", async () => {
   // More failing matters than one run takes, all due before the good one.
   const failingMatterIds = Array.from({ length: 60 }, () =>
     createSafeId<"workspace">(),
   );
   const matterId = createSafeId<"workspace">();
-  const failingSince = new Date("2020-01-01T00:00:00.000Z");
   await testDb.insert(matterDeletionRemainders).values([
     ...failingMatterIds.map((workspaceId) => ({
       workspaceId,
       organizationId,
-      deletedAt: failingSince,
-      checkedAt: failingSince,
+      deletedAt: REFUSED_SINCE,
+      checkedAt: REFUSED_SINCE,
     })),
     {
       workspaceId: matterId,
@@ -563,16 +593,6 @@ test("matters that fail to finish are reported and do not keep the others waitin
       checkedAt: new Date("2021-01-01T00:00:00.000Z"),
     },
   ]);
-  await testDb.execute(sql`
-    CREATE FUNCTION refuse_remainder_delete() RETURNS trigger LANGUAGE plpgsql
-    AS $$ BEGIN RAISE EXCEPTION 'remainder cannot be deleted'; END $$
-  `);
-  await testDb.execute(sql`
-    CREATE TRIGGER refuse_remainder_delete
-    BEFORE DELETE ON matter_deletion_remainders
-    FOR EACH ROW WHEN (OLD.deleted_at = '2020-01-01T00:00:00Z')
-    EXECUTE FUNCTION refuse_remainder_delete()
-  `);
   const remaining = async () =>
     await testDb.$count(
       matterDeletionRemainders,
@@ -586,7 +606,7 @@ test("matters that fail to finish are reported and do not keep the others waitin
         runs.push(fields);
       },
     });
-  try {
+  await whileOldRemaindersRefuse("DELETE", async () => {
     await run();
     expect(await isRemainder(matterId)).toBe(true);
     await run();
@@ -604,15 +624,45 @@ test("matters that fail to finish are reported and do not keep the others waitin
         "matterDeletions.failed": 49,
       },
     ]);
-  } finally {
-    await testDb.execute(
-      sql`DROP TRIGGER refuse_remainder_delete ON matter_deletion_remainders`,
-    );
-    await testDb.execute(sql`DROP FUNCTION refuse_remainder_delete()`);
-  }
+  });
   await run();
   await run();
   expect(await remaining()).toBe(0);
+});
+
+test("a matter that can neither finish nor give up its place is reported, and the next one is finished", async () => {
+  const stuckMatterId = createSafeId<"workspace">();
+  const matterId = createSafeId<"workspace">();
+  await testDb.insert(matterDeletionRemainders).values([
+    {
+      workspaceId: stuckMatterId,
+      organizationId,
+      deletedAt: REFUSED_SINCE,
+      checkedAt: REFUSED_SINCE,
+    },
+    {
+      workspaceId: matterId,
+      organizationId,
+      checkedAt: new Date("2021-01-01T00:00:00.000Z"),
+    },
+  ]);
+  const reported = spyOn(logger, "error").mockImplementation(() => {});
+  try {
+    await whileOldRemaindersRefuse("UPDATE OR DELETE", async () => {
+      await runTask(finishMatterDeletions);
+    });
+    expect(reported.mock.calls.map(([event]) => event)).toEqual([
+      "legal_holds.matter_deletion_finish_failed",
+      "legal_holds.matter_deletion_mark_failed",
+    ]);
+  } finally {
+    reported.mockRestore();
+  }
+  expect(await isRemainder(stuckMatterId)).toBe(true);
+  expect(await isRemainder(matterId)).toBe(false);
+
+  await runTask(finishMatterDeletions);
+  expect(await isRemainder(stuckMatterId)).toBe(false);
 });
 
 test("a retained compaction stops being the chat's working summary", async () => {
@@ -678,6 +728,154 @@ test("a chat is held with a compaction that draws on a held matter", async () =>
   expect(await exists(RECORD_KINDS.chatThreadCompactions, compactionId)).toBe(
     false,
   );
+});
+
+describe("holds of another organization", () => {
+  const OTHER_HOLDS = 40;
+  let otherOrganizationId: SafeId<"organization">;
+
+  state.beforeAll(async () => {
+    otherOrganizationId = mintAuthProviderId<"organization">();
+    await testDb.insert(organization).values({
+      id: otherOrganizationId,
+      name: "Retained records abroad",
+      slug: `retained-records-${otherOrganizationId}`,
+      createdAt: new Date(clock.now()),
+    });
+    const workspaceId = createSafeId<"workspace">();
+    await testDb.insert(workspaces).values({
+      id: workspaceId,
+      organizationId: otherOrganizationId,
+      name: "Lease dispute",
+      reference: workspaceId,
+      status: "active",
+    });
+    await testDb.insert(legalHolds).values(
+      Array.from({ length: OTHER_HOLDS }, () => ({
+        id: createSafeId<"legalHold">(),
+        organizationId: otherOrganizationId,
+        scopeType: "matter" as const,
+        workspaceId,
+        placedBy: userId,
+        reason: "Preserve the lease record",
+      })),
+    );
+  });
+
+  afterAll(async () => {
+    await testDb
+      .delete(legalHolds)
+      .where(eq(legalHolds.organizationId, otherOrganizationId));
+  });
+
+  const planNodeSchema = v.object({
+    "Relation Name": v.optional(v.string()),
+    "Actual Rows": v.number(),
+    "Actual Loops": v.number(),
+    "Rows Removed by Filter": v.optional(v.number(), 0),
+    Plans: v.optional(v.array(v.unknown()), []),
+  });
+
+  /** The `legal_holds` rows a plan read, the ones it filtered out included. */
+  const holdRowsIn = (plan: unknown): number => {
+    const node = v.parse(planNodeSchema, plan);
+    const own =
+      node["Relation Name"] === "legal_holds"
+        ? (node["Actual Rows"] + node["Rows Removed by Filter"]) *
+          node["Actual Loops"]
+        : 0;
+    return node.Plans.reduce<number>(
+      (total, child) => total + holdRowsIn(child),
+      own,
+    );
+  };
+
+  const explainedSchema = v.tuple([
+    v.object({
+      "QUERY PLAN": v.tuple([v.object({ Plan: v.unknown() })]),
+    }),
+  ]);
+
+  test.each(Object.entries(RECORD_KINDS))(
+    "are not read for %s",
+    async (_name, kind: RecordKind) => {
+      const record =
+        Object.values(MATTER_DERIVED_RECORDS).find(
+          ({ table }) => table === kind.table,
+        ) ?? panic("Every record kind has a hold rule");
+      const own = await testDb.$count(
+        legalHolds,
+        and(
+          eq(legalHolds.organizationId, organizationId),
+          isNull(legalHolds.releasedAt),
+        ),
+      );
+      const inMatter = await seedMatter();
+      const recordId = await kind.seed({
+        inMatter,
+        drawsOn: await seedMatter(),
+      });
+      const explained = await testDb.transaction(async (tx) => {
+        // A table this small is otherwise read whole, whatever the condition.
+        for (const setting of ["seqscan", "hashjoin", "mergejoin"]) {
+          await tx.execute(sql.raw(`SET LOCAL enable_${setting} = off`));
+        }
+        return executedRows(
+          await tx.execute(
+            sql`EXPLAIN (ANALYZE, FORMAT JSON) SELECT ${matterDerivedRecordHeld(record)} FROM ${record.table} WHERE ${kind.id} = ${recordId}`,
+          ),
+        );
+      });
+      const [{ "QUERY PLAN": plans }] = v.parse(explainedSchema, explained);
+      expect(holdRowsIn(plans[0].Plan)).toBeLessThanOrEqual(own);
+    },
+  );
+
+  test("do not retain a suggestion", async () => {
+    const heldMatterId = await seedMatter();
+    const inMatter = await seedMatter();
+    const entityId = await seedDocument(inMatter);
+    const suggestionId = await seedSuggestion({
+      entityId,
+      inMatter,
+      drawsOn: heldMatterId,
+    });
+    const holdId = createSafeId<"legalHold">();
+    await testDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId: otherOrganizationId,
+      scopeType: "entity",
+      entityId: await seedDocument(heldMatterId),
+      placedBy: userId,
+      reason: "Preserve the lease record",
+    });
+    const retained = async () => ({
+      document: executedRows(
+        await testDb.execute(
+          sql`SELECT public.stella_hold_retains_document_suggestion(${holdId}, ARRAY[${entityId}]::uuid[]) AS held`,
+        ),
+      ),
+      record: executedRows(
+        await testDb.execute(
+          sql`SELECT ${matterDerivedRecordHeld(MATTER_DERIVED_RECORDS.docxSuggestions)} AS held FROM ${docxSuggestions} WHERE ${docxSuggestions.id} = ${suggestionId}`,
+        ),
+      ),
+    });
+    expect(await retained()).toEqual({
+      document: [{ held: false }],
+      record: [{ held: false }],
+    });
+
+    await testDb
+      .update(legalHolds)
+      .set({ organizationId })
+      .where(eq(legalHolds.id, holdId));
+    expect(await retained()).toEqual({
+      document: [{ held: true }],
+      record: [{ held: true }],
+    });
+    await releaseHold(holdId);
+  });
 });
 
 describe("a document whose suggestion draws on another matter", () => {

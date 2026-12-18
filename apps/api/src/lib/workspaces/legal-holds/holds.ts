@@ -281,11 +281,10 @@ const chatThreadRetained = sql`${legalHolds.organizationId} = ${chatThreads.orga
 /**
  * Whether the hold row in scope retains the `chat_thread_compactions` row in
  * scope: it retains the compaction's thread, which is held with every
- * compaction in it that the hold reaches.
+ * compaction in it that the hold reaches. The thread names the organization;
+ * row policies show a compaction only with its thread.
  */
-const chatThreadCompactionRetained = retainsChatThreads(
-  sql`ARRAY[${chatThreadCompactions.threadId}]`,
-);
+const chatThreadCompactionRetained = sql`${legalHolds.organizationId} = (SELECT ct.organization_id FROM ${chatThreads} ct WHERE ct.id = ${chatThreadCompactions.threadId}) AND ${retainsChatThreads(sql`ARRAY[${chatThreadCompactions.threadId}]`)}`;
 
 /**
  * Whether the hold row in scope retains the `ai_memories` row in scope: the
@@ -295,13 +294,10 @@ const aiMemoryRetained = sql`${legalHolds.organizationId} = ${aiMemories.organiz
 
 /**
  * Whether the hold row in scope retains the `docx_suggestions` row in scope:
- * its document is in the held matter, or the suggestion draws on it. The held
- * matter names the organization; the table has no column of its own for it.
+ * its document is in the held matter, or the suggestion draws on it. Its own
+ * matter names the organization; row policies show a suggestion only with it.
  */
-const docxSuggestionRetained = holdIsOnRecordMatter({
-  workspaceId: docxSuggestions.workspaceId,
-  sources: docxSuggestions.sourceDataWorkspaceIds,
-});
+const docxSuggestionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${docxSuggestions.workspaceId}) AND ${holdIsOnRecordMatter({ workspaceId: docxSuggestions.workspaceId, sources: docxSuggestions.sourceDataWorkspaceIds })}`;
 
 /** An active hold retains the row in scope, by the given `...Retained` rule. */
 const retainedByActiveHold = (retained: SQL): SQL<boolean> =>
