@@ -3245,11 +3245,6 @@
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
   {
-    "id": "no-unreasoned-timeout::scripts/code-check-affected.test.ts::<module>::test timeout",
-    "count": 6,
-    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
-  },
-  {
     "id": "no-unreasoned-timeout::scripts/code-quality-task-budget.test.ts::<module>::test timeout",
     "count": 4,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
