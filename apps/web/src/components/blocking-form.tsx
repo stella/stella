@@ -64,13 +64,13 @@ export const BlockingForm = ({
         if (!pending) {
           const form = event.currentTarget;
           detached(
-            flight.run(() => {
+            flight.run(async () => {
               const active = form.ownerDocument.activeElement;
               restoreFocus.current =
                 active instanceof HTMLElement && form.contains(active)
                   ? active
                   : null;
-              return onSubmit();
+              return await onSubmit();
             }),
             "blocking-form.submit",
           );

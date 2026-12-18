@@ -174,7 +174,9 @@ export const DocumentTypesCard = () => {
     if (label.length === 0) {
       return;
     }
-    return await Result.tryPromise(() => createMutation.mutateAsync(label));
+    await Result.tryPromise(
+      async () => await createMutation.mutateAsync(label),
+    );
   };
 
   if (settingsView.type === "pending") {

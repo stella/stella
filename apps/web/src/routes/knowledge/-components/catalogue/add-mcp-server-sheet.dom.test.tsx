@@ -30,6 +30,8 @@ globalThis.fetch = Object.assign(
           return await connect.promise;
         case connections:
           return await save.promise;
+        default:
+          return Response.json(null, { status: 404 });
       }
     }
     return Response.json(null);

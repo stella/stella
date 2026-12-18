@@ -283,7 +283,7 @@ const useRawResourceDraft = (
     });
   };
 
-  return { rawDraft, setRawDraft, saving, save: () => run(save) };
+  return { rawDraft, setRawDraft, saving, save: async () => await run(save) };
 };
 
 const InstalledSkillResourcePanel = ({

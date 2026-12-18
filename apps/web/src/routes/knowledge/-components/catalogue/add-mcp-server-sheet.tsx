@@ -226,8 +226,8 @@ export const AddMcpServerSheet = ({
     if (!trimmedUrl || busy) {
       return;
     }
-    return await Result.tryPromise(() =>
-      addServerMutation.mutateAsync({ url: trimmedUrl }),
+    await Result.tryPromise(
+      async () => await addServerMutation.mutateAsync({ url: trimmedUrl }),
     );
   };
 
@@ -250,11 +250,12 @@ export const AddMcpServerSheet = ({
     if (!trimmedToken || busy) {
       return;
     }
-    return await Result.tryPromise(() =>
-      saveTokenMutation.mutateAsync({
-        connectorSlug: wizard.createdConnector.slug,
-        token: trimmedToken,
-      }),
+    await Result.tryPromise(
+      async () =>
+        await saveTokenMutation.mutateAsync({
+          connectorSlug: wizard.createdConnector.slug,
+          token: trimmedToken,
+        }),
     );
   };
 

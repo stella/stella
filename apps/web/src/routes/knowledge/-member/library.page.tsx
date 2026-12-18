@@ -258,13 +258,14 @@ const CreateWorkDialog = ({
       .split(",")
       .map((author) => author.trim())
       .filter((author) => author.length > 0);
-    return await Result.tryPromise(() =>
-      createWorkMutation.mutateAsync({
-        trimmedTitle,
-        authors,
-        trimmedJurisdiction: jurisdiction.trim(),
-        trimmedEli: primaryActEli.trim(),
-      }),
+    await Result.tryPromise(
+      async () =>
+        await createWorkMutation.mutateAsync({
+          trimmedTitle,
+          authors,
+          trimmedJurisdiction: jurisdiction.trim(),
+          trimmedEli: primaryActEli.trim(),
+        }),
     );
   };
 

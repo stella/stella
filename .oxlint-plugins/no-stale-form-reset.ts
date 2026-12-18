@@ -358,7 +358,7 @@ export default eslintCompatPlugin({
           },
           JSXElement(node) {
             const opening = node.openingElement;
-            if (!isForm(context, opening.name)) {
+            if (!isAstNode(opening) || !isForm(context, opening.name)) {
               return;
             }
             const fields = everyNode(node.children).filter(

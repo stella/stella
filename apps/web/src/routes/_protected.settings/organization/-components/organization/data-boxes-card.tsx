@@ -155,7 +155,7 @@ export const OrganizationDataBoxesCard = () => {
             if (!valid) {
               return;
             }
-            return await Result.tryPromise(() => add.mutateAsync(boxId));
+            await Result.tryPromise(async () => await add.mutateAsync(boxId));
           }}
         >
           <Input

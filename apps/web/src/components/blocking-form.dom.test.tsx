@@ -12,6 +12,8 @@ const { Dialog, DialogPopup, DialogTitle, DialogClose } =
 const { Input } = await import("@stll/ui/input");
 const { BlockingForm } = await import("@/components/blocking-form");
 
+const title = "Add item";
+
 afterEach(cleanup);
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -66,7 +68,7 @@ test("settlement leaves focus on a different control", async () => {
       <BlockingForm
         aria-label={title}
         layout="stack"
-        onSubmit={() => write.promise}
+        onSubmit={async () => await write.promise}
       >
         <Input aria-label="Name" />
       </BlockingForm>
@@ -86,18 +88,22 @@ test("settlement leaves focus on a different control", async () => {
 
 test("a dialog keeps its dirty guard after submission settles", async () => {
   const changes: boolean[] = [];
-  const title = "Add item";
   const cancelLabel = "Cancel";
   const write = Promise.withResolvers<undefined>();
   render(
-    <Dialog open onOpenChange={(open) => changes.push(open)}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        changes.push(open);
+      }}
+    >
       <DialogPopup showCloseButton={false}>
         <DialogTitle>{title}</DialogTitle>
         <BlockingForm
           aria-label={title}
           layout="stack"
           dirty
-          onSubmit={() => write.promise}
+          onSubmit={async () => await write.promise}
         >
           <Input defaultValue="Draft" />
         </BlockingForm>

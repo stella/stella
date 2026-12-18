@@ -297,12 +297,13 @@ const CollectionNameDialog = ({
     if (!state || trimmedName.length === 0 || mutation.isPending) {
       return;
     }
-    return await Result.tryPromise(() =>
-      mutation.mutateAsync({
-        dialogState: state,
-        trimmedName,
-        selectedColor: color,
-      }),
+    await Result.tryPromise(
+      async () =>
+        await mutation.mutateAsync({
+          dialogState: state,
+          trimmedName,
+          selectedColor: color,
+        }),
     );
   };
 
