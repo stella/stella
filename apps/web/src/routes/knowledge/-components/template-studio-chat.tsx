@@ -1303,7 +1303,12 @@ const TemplateStudioChatInner = ({
   > | null>(null);
   suggestChangesOutputCacheRef.current ??= new Map();
   const resolveStudioToolOutput = useLatestCallback(
-    async (part: UnresolvedFolioAgentDocToolCallPart) => {
+    async (
+      part: Extract<
+        UnresolvedFolioAgentDocToolCallPart,
+        { name: typeof SUGGEST_CHANGES_TOOL_NAME }
+      >,
+    ) => {
       const outputCache = suggestChangesOutputCacheRef.current;
       const cached = outputCache?.get(part.id);
       if (cached !== undefined) {
@@ -1314,7 +1319,7 @@ const TemplateStudioChatInner = ({
       waitingForView.add(part.id);
       const view = await awaitView();
       if (!waitingForView.delete(part.id)) {
-        return;
+        return undefined;
       }
       const output =
         docxReviewScopeError(part.input) ??

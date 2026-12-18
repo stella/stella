@@ -526,15 +526,14 @@ test("a late batch refusal removes only its previews and never exposes them for 
     id: "1",
     outcome: "discarded",
   });
-  expect(declined).toEqual([pending[0], pending[2]]);
+  expect(declined).toEqual(pending.filter((_, index) => index !== 1));
   const finalized = settleStudioPreviews(declined, {
     id: "2",
     outcome: "validated",
   });
-  expect(reviewableStudioSuggestions(finalized)).toEqual([
-    suggestions[0],
-    suggestions[2],
-  ]);
+  expect(reviewableStudioSuggestions(finalized)).toEqual(
+    suggestions.filter((_, index) => index !== 1),
+  );
   expect(
     settleStudioPreviews(finalized, { id: "1", outcome: "validated" }),
   ).toBe(finalized);
