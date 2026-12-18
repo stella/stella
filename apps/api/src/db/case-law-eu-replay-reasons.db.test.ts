@@ -258,6 +258,27 @@ test("only the named EU decisions that are neither redacted nor retired are answ
   expect(await readAs("stella_ingestion", [])).toEqual([]);
 });
 
+test("listing-only EU decisions are excluded even with a failure batch", async () => {
+  const reservedFailure = {
+    status: "reserved",
+    failureCode: "adapter-exception",
+    outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
+    retryAt: new Date("2026-12-16T00:00:00Z"),
+  } as const satisfies Batch;
+  const published = await addDecision({ batches: [reservedFailure] });
+  const listingOnly = await addDecision({
+    row: { metadata: { _stellaPartialObservation: { isListingOnly: true } } },
+    batches: [reservedFailure],
+  });
+  expect(await readAs("stella_ingestion", [published, listingOnly])).toEqual([
+    {
+      decision_id: published,
+      parser_version: VERSION,
+      reason: "adapter-exception",
+    },
+  ]);
+});
+
 const refusedList = {
   cause: {
     code: "P0001",

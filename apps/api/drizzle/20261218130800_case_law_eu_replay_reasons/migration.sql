@@ -13,8 +13,8 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 --   stands over a failed attempt, also where the receipt says it was written.
 -- - A batch that ends held writes no receipt; its outcome is the reason,
 --   returned as a literal because the column itself is not constrained.
--- - A redacted decision is not answered for, nor one retired into a canonical
---   copy: the copy answers.
+-- - A redacted or listing-only decision is not answered for, nor one retired
+--   into a canonical copy: the copy answers.
 -- Every named id is an index lookup in both tables, and their number is
 -- capped.
 -- stella-migration-safety: reviewed security-definer - fixed search path, at most 1000 named EU decisions, and only the decision id, parser version and enumerated reason exposed
@@ -67,6 +67,7 @@ BEGIN
     AND decision.country = 'EU'
     AND decision.redacted_at IS NULL
     AND decision.retired_at IS NULL
+    AND jsonb_extract_path_text(decision.metadata, '_stellaPartialObservation', 'isListingOnly') IS DISTINCT FROM 'true'
     AND latest.reason IS NOT NULL;
 END
 $function$;--> statement-breakpoint
