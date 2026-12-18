@@ -18,6 +18,7 @@ export const CORE_WORKFLOW = {
   resume: "@core-docx-resume",
   checkpoints: "@core-docx-checkpoints",
   unchanged: "@core-docx-unchanged",
+  restore: "@core-docx-restore",
   upload: "@core-file-drop",
   rename: "@core-file-rename",
   visibility: "@core-matter-visibility",
@@ -65,6 +66,15 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.simpleMarkup]: display,
   [CORE_WORKFLOW.noMarkup]: display,
   [CORE_WORKFLOW.originalMarkup]: display,
+  [CORE_WORKFLOW.restore]: [
+    "restore",
+    "navigation",
+    "versions",
+    "entity",
+    "download",
+    "download",
+    "download",
+  ],
   [CORE_WORKFLOW.upload]: ["upload", "tree", "navigation"],
   [CORE_WORKFLOW.rename]: ["rename-file", "navigation", "entity"],
   [CORE_WORKFLOW.visibility]: [

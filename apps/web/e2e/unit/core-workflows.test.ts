@@ -126,6 +126,20 @@ test("only real post-write reads and completed downloads count", async () => {
       "download",
       "navigation",
     ]);
+    const restore = (method: string) =>
+      workflow.response({
+        request: () => ({
+          method: () => method,
+          url: () =>
+            "http://localhost/v1/entities/m/entity/e/versions/v/restore",
+        }),
+        serverAddr,
+        ok,
+      });
+    restore("GET");
+    expect(annotations.at(-1)?.description).toBe("navigation");
+    restore("POST");
+    expect(annotations.at(-1)?.description).toBe("restore");
     workflow.navigation({ ok, url: () => "http://localhost/workspaces" });
     expect(annotations.at(-1)?.description).toBe("matter-list");
     observeRead("POST", {

@@ -15,6 +15,10 @@ const writes = [
   ["send", /^POST \/v1\/chat$/u],
   ["rename-chat", /^PATCH \/v1\/chat\/threads\/[^/]+\/title$/u],
   ["upload", /^POST \/v1\/uploads\/[^/]+\/[^/]+\/finalize$/u],
+  [
+    "restore",
+    /^POST \/v1\/entities\/[^/]+\/entity\/[^/]+\/versions\/[^/]+\/restore$/u,
+  ],
   ["rename-file", /^PATCH \/v1\/entities\/[^/]+\/rename$/u],
   ["update-matter", /^POST \/v1\/workspaces\/[^/]+$/u],
   ["save-template", /^POST \/v1\/templates\/[^/]+\/document$/u],
