@@ -85,16 +85,6 @@ const isUniqueViolationSafeDbError = (
 ): boolean =>
   "cause" in error && isPgError(error.cause, PG_ERROR.UNIQUE_VIOLATION);
 
-type ExistingOpenDesktopEditSession = {
-  onExpiry: typeof desktopEditSessions.$inferSelect.onExpiry;
-  baseVersionId: SafeId<"entityVersion">;
-  checkpointFileId: SafeId<"userFile">;
-  checkpointUpdatedAt: Date | null;
-  fileName: string;
-  fileType: DesktopEditFileType;
-  id: SafeId<"desktopEditSession">;
-};
-
 const readExistingOpenDesktopEditSession = async ({
   entityId,
   now,
@@ -229,6 +219,10 @@ const hasActiveFolioCollabRoom = async ({
   return rooms.at(0) !== undefined;
 };
 
+type ExistingOpenDesktopEditSession = NonNullable<
+  Awaited<ReturnType<typeof readExistingOpenDesktopEditSession>>
+>;
+
 const buildExistingOpenDesktopEditSessionResponse = async ({
   existingSession,
   onExpiry,
@@ -243,7 +237,7 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
   workspaceId,
 }: {
   existingSession: ExistingOpenDesktopEditSession;
-  onExpiry: "expire" | "finalize";
+  onExpiry: ExistingOpenDesktopEditSession["onExpiry"];
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   propertyId: SafeId<"property">;
