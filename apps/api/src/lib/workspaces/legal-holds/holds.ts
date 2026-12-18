@@ -37,6 +37,7 @@ import type { HoldSummary } from "./errors";
 
 export type HoldTarget =
   | { type: "matter"; workspaceId: SafeId<"workspace"> }
+  | { type: "matterDeletion"; workspaceId: SafeId<"workspace"> }
   | { type: "entity"; entityId: SafeId<"entity"> }
   | { type: "entities"; entityIds: readonly SafeId<"entity">[] }
   | { type: "entityVersion"; entityVersionId: SafeId<"entityVersion"> }
@@ -228,19 +229,47 @@ const threadMatterPredicate = sql`c.id IN (
 // sql-perf-allow: bounded by the active holds of the run's organization (legal_holds_active_org_idx); the thread probe reads one thread by key.
 const subagentRunMatterPredicate = sql`(${subagentRunTouchesHeldMatter}) OR EXISTS (SELECT 1 FROM ${chatThreads} c WHERE c.id = ${chatSubagentRuns.threadId} AND ${threadMatterPredicate})`;
 
+/** {@link subagentRunMatterPredicate} for a hold of the run's organization. */
+const subagentRunRetained = sql`${legalHolds.organizationId} = ${chatSubagentRuns.organizationId} AND (${subagentRunMatterPredicate})`;
+
+/** {@link threadMatterPredicate} for a hold of the thread's organization. */
+const chatThreadRetained = sql`${legalHolds.organizationId} = ${chatThreads.organizationId} AND EXISTS (SELECT 1 FROM ${chatThreads} c WHERE c.id = ${chatThreads.id} AND ${threadMatterPredicate})`;
+
+/**
+ * The chats a matter's deletion takes with it: those of the matter and those
+ * that read it. The teardown deletes exactly these, and the matter-deletion
+ * hold check refuses while a hold retains one of them.
+ */
+export const matterOwnedChatThread = (workspaceId: SafeId<"workspace">) =>
+  sql`(${chatThreads.workspaceId} = ${workspaceId} OR ${chatThreads.dataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[])`;
+
+/**
+ * Whether the hold row in scope retains something a matter's deletion would
+ * take with it: the matter, one of its chats (with the subagent runs and
+ * attachments in it), or a subagent run that ran in the matter (the matter's
+ * foreign key cascades it).
+ */
+// sql-perf-allow: bounded by the active holds of the matter's organization (legal_holds_active_org_idx); the matter's chats and runs are read through their workspace indexes.
+const matterDeletionPredicate = (
+  workspaceId: SafeId<"workspace">,
+) => sql`(${heldWorkspace} = ${workspaceId} OR EXISTS (
+  SELECT 1 FROM ${chatThreads} WHERE ${matterOwnedChatThread(workspaceId)} AND ${chatThreadRetained}
+  UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.workspaceId} = ${workspaceId} AND ${subagentRunRetained}
+))`;
+
 /**
  * Whether an active legal hold retains the `chat_subagent_runs` row in
  * scope, as a column of a statement over that table. Every path that deletes
- * runs by age or by member keeps these. It reads the holds in the statement
- * that deletes, through the active-hold index.
+ * runs by age, by member or by a matter they read keeps these. It reads the
+ * holds in the statement that deletes, through the active-hold index.
  */
-export const chatSubagentRunHeld: SQL<boolean> = sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND (${subagentRunMatterPredicate}))`;
+export const chatSubagentRunHeld: SQL<boolean> = sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${subagentRunRetained})`;
 
 /**
  * Whether an active legal hold retains the `chat_threads` row in scope, as
  * a column of a statement over that table.
  */
-export const chatThreadHeld: SQL<boolean> = sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${legalHolds.organizationId} = ${chatThreads.organizationId} AND EXISTS (SELECT 1 FROM ${chatThreads} c WHERE c.id = ${chatThreads.id} AND ${threadMatterPredicate}))`;
+export const chatThreadHeld: SQL<boolean> = sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${chatThreadRetained})`;
 
 const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   SELECT 1 FROM ${chatThreads} c WHERE c.user_id = ${userId} AND ${threadMatterPredicate}
@@ -264,6 +293,8 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
       return sql`true`;
     case "matter":
       return sql`${heldWorkspace} = ${target.workspaceId}`;
+    case "matterDeletion":
+      return matterDeletionPredicate(target.workspaceId);
     case "entity":
       return sql`EXISTS (SELECT 1 FROM ${entities} e WHERE e.id = ${target.entityId} AND (${legalHolds.entityId} = e.id OR ${legalHolds.workspaceId} = e.workspace_id))`;
     case "entities":

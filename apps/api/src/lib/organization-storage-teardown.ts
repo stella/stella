@@ -1,5 +1,15 @@
 import { TaggedError } from "better-result";
-import { and, asc, eq, gt, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  ne,
+  not,
+  sql,
+} from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { PgTable } from "drizzle-orm/pg-core";
 
@@ -67,7 +77,11 @@ import {
 } from "@/api/lib/pending-upload-keys";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  chatSubagentRunHeld,
+  matterOwnedChatThread,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
 import {
   lockMattersForSealing,
   sealMattersForDeletion,
@@ -665,12 +679,6 @@ type ChatAttachmentTeardownScope =
   | { type: "organization" }
   | { type: "workspace"; workspaceId: SafeId<"workspace"> };
 
-const workspaceOwnedChatThread = (workspaceId: SafeId<"workspace">) =>
-  or(
-    eq(chatThreads.workspaceId, workspaceId),
-    sql`${chatThreads.dataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
-  );
-
 /**
  * Chat attachments and their thumbnails. The key is minted from the user id, so
  * it names no matter and the page is recorded against the organization itself.
@@ -696,7 +704,7 @@ const recordChatAttachmentPage = async (
       and(
         eq(chatThreads.organizationId, scope.organizationId),
         teardownScope.type === "workspace"
-          ? workspaceOwnedChatThread(teardownScope.workspaceId)
+          ? matterOwnedChatThread(teardownScope.workspaceId)
           : undefined,
         cursor === null ? undefined : gt(userFiles.id, cursor),
       ),
@@ -1089,7 +1097,7 @@ export const completeWorkspaceDeletion = async ({
   const hold = await requireNoHold({
     tx,
     organizationId,
-    target: { type: "matter", workspaceId },
+    target: { type: "matterDeletion", workspaceId },
   });
   if (hold.isErr()) {
     abortTransaction(hold.error);
@@ -1107,7 +1115,7 @@ export const completeWorkspaceDeletion = async ({
     .where(
       and(
         eq(chatThreads.organizationId, organizationId),
-        workspaceOwnedChatThread(workspaceId),
+        matterOwnedChatThread(workspaceId),
       ),
     );
 
@@ -1120,7 +1128,7 @@ export const completeWorkspaceDeletion = async ({
     .where(
       and(
         eq(chatThreads.organizationId, organizationId),
-        workspaceOwnedChatThread(workspaceId),
+        matterOwnedChatThread(workspaceId),
       ),
     );
   await tx
@@ -1156,14 +1164,15 @@ export const completeWorkspaceDeletion = async ({
         sql`${chatThreadCompactions.memoryExtractionDataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
       ),
     );
-  await tx
-    .delete(chatSubagentRuns)
-    .where(
-      and(
-        eq(chatSubagentRuns.organizationId, organizationId),
-        sql`${chatSubagentRuns.readWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
-      ),
-    );
+  await tx.delete(chatSubagentRuns).where(
+    and(
+      eq(chatSubagentRuns.organizationId, organizationId),
+      sql`${chatSubagentRuns.readWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
+      // A run of another matter that read this one stays while a hold
+      // retains it.
+      not(chatSubagentRunHeld),
+    ),
+  );
   await tx
     .delete(docxSuggestions)
     .where(

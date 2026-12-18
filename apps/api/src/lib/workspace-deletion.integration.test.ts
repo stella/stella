@@ -10,6 +10,7 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { createTestClock } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -36,6 +37,7 @@ import {
   INVOICE_STATUS,
   invoiceLines,
   invoices,
+  legalHolds,
   properties,
   timeEntries,
   userFiles,
@@ -63,6 +65,7 @@ import {
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
 import type { WorkspaceDeletionDatabase } from "@/api/lib/workspace-deletion";
+import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   deleteAccountExports,
@@ -1266,5 +1269,182 @@ describe("workspace deletion", () => {
         amount: cents(100),
       },
     ]);
+  });
+
+  test("refuses a matter whose chats or subagent runs a hold on another matter retains", async () => {
+    const database: WorkspaceDeletionDatabase = {
+      transaction: async (callback) =>
+        await testDb.transaction(
+          async (tx) => await callback(testTransaction(tx)),
+        ),
+    };
+    const { actorUserId, organizationId } = fixture;
+    const seedMatter = async (reference: string) => {
+      const workspaceId = createSafeId<"workspace">();
+      await testDb.insert(workspaces).values({
+        id: workspaceId,
+        organizationId,
+        name: reference,
+        reference,
+        status: "active",
+      });
+      await testDb.insert(workspaceMembers).values({
+        id: createSafeId<"workspaceMember">(),
+        workspaceId,
+        userId: actorUserId,
+      });
+      return workspaceId;
+    };
+    const seedThread = async (workspaceId: SafeId<"workspace"> | null) => {
+      const threadId = createSafeId<"chatThread">();
+      await testDb.insert(chatThreads).values({
+        id: threadId,
+        organizationId,
+        title: "Thread",
+        userId: actorUserId,
+        workspaceId,
+      });
+      return threadId;
+    };
+    const seedRun = async ({
+      readWorkspaceIds,
+      threadId,
+      workspaceId,
+    }: {
+      readWorkspaceIds: SafeId<"workspace">[];
+      threadId: SafeId<"chatThread">;
+      workspaceId: SafeId<"workspace"> | null;
+    }) => {
+      const id = createSafeId<"chatSubagentRun">();
+      await testDb.insert(chatSubagentRuns).values({
+        documentScope: "all",
+        effort: "standard",
+        id,
+        leaseToken: createSafeId<"chatSubagentRunLease">(),
+        organizationId,
+        readWorkspaceIds,
+        status: "completed",
+        threadId,
+        transcript: [],
+        userId: actorUserId,
+        workspaceId,
+      });
+      return id;
+    };
+    const deleteMatter = async (workspaceId: SafeId<"workspace">) =>
+      await executeAuthorizedWorkspaceDeletion(
+        {
+          actorUserId,
+          organizationId,
+          recordAuditEvent: async () => {},
+          workspaceId,
+        },
+        {
+          database,
+          enqueueCleanup: async () => {},
+          flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+        },
+      );
+
+    const heldMatterId = await seedMatter("HELD-1");
+    const holdId = createSafeId<"legalHold">();
+    await testDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId,
+      scopeType: "matter",
+      workspaceId: heldMatterId,
+      placedBy: actorUserId,
+      reason: "Preserve matter evidence",
+    });
+
+    // A run in the matter's own chat read the held matter.
+    const chatRunMatterId = await seedMatter("CHAT-RUN-1");
+    const chatRunThreadId = await seedThread(chatRunMatterId);
+    const chatRunId = await seedRun({
+      readWorkspaceIds: [chatRunMatterId, heldMatterId],
+      threadId: chatRunThreadId,
+      workspaceId: chatRunMatterId,
+    });
+    // A run that ran in the matter, from a chat of no matter, read the held
+    // one; the matter's foreign key would cascade it.
+    const matterRunMatterId = await seedMatter("MATTER-RUN-1");
+    const globalThreadId = await seedThread(null);
+    const matterRunId = await seedRun({
+      readWorkspaceIds: [heldMatterId],
+      threadId: globalThreadId,
+      workspaceId: matterRunMatterId,
+    });
+    const refusedMatterIds = [chatRunMatterId, matterRunMatterId];
+    for (const workspaceId of refusedMatterIds) {
+      const result = await deleteMatter(workspaceId);
+      const error = Result.isError(result) ? result.error : null;
+      expect(error).toBeInstanceOf(LegalHoldActiveError);
+      expect(
+        error instanceof LegalHoldActiveError
+          ? error.holds.map((hold) => hold.id)
+          : null,
+      ).toEqual([holdId]);
+    }
+    expect(
+      await testDb
+        .select({ id: workspaces.id, status: workspaces.status })
+        .from(workspaces)
+        .where(inArray(workspaces.id, refusedMatterIds)),
+    ).toEqual(
+      expect.arrayContaining(
+        refusedMatterIds.map((id) => ({ id, status: "active" })),
+      ),
+    );
+    expect(
+      await testDb.$count(
+        chatSubagentRuns,
+        inArray(chatSubagentRuns.id, [chatRunId, matterRunId]),
+      ),
+    ).toBe(2);
+    expect(
+      await testDb.$count(chatThreads, eq(chatThreads.id, chatRunThreadId)),
+    ).toBe(1);
+
+    // Nothing of this matter is held: it goes, and a held matter's run that
+    // read it stays.
+    const readMatterId = await seedMatter("READ-1");
+    const readThreadId = await seedThread(readMatterId);
+    const readMatterRunId = await seedRun({
+      readWorkspaceIds: [readMatterId],
+      threadId: readThreadId,
+      workspaceId: readMatterId,
+    });
+    const heldThreadId = await seedThread(heldMatterId);
+    const heldRunId = await seedRun({
+      readWorkspaceIds: [heldMatterId, readMatterId],
+      threadId: heldThreadId,
+      workspaceId: heldMatterId,
+    });
+    const deleted = await deleteMatter(readMatterId);
+    expect(Result.isError(deleted)).toBe(false);
+    expect(
+      await testDb.$count(workspaces, eq(workspaces.id, readMatterId)),
+    ).toBe(0);
+    expect(
+      await testDb
+        .select({ id: chatSubagentRuns.id })
+        .from(chatSubagentRuns)
+        .where(inArray(chatSubagentRuns.id, [readMatterRunId, heldRunId])),
+    ).toEqual([{ id: heldRunId }]);
+    expect(
+      await testDb.$count(chatThreads, eq(chatThreads.id, readThreadId)),
+    ).toBe(0);
+
+    await testDb
+      .update(legalHolds)
+      .set({
+        releasedAt: new Date(createTestClock().now()),
+        releasedBy: actorUserId,
+        releaseReason: "Matter closed",
+      })
+      .where(eq(legalHolds.id, holdId));
+    for (const workspaceId of refusedMatterIds) {
+      expect(Result.isError(await deleteMatter(workspaceId))).toBe(false);
+    }
   });
 });
