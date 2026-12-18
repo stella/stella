@@ -4623,7 +4623,8 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "status_unknown"
               ],
               "type": "string"
             },
@@ -5109,7 +5110,8 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "status_unknown"
               ],
               "type": "string"
             },

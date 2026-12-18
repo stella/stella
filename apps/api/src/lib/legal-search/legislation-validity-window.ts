@@ -9,7 +9,10 @@ import {
   type LegislationExpressionEligibility,
   type LegislationExpressionKind,
 } from "@stll/api-contract/legislation-expression";
-import { LEGISLATION_WINDOW_STATUSES } from "@stll/api-contract/legislation-status";
+import {
+  isLegislationWindowStatus,
+  LEGISLATION_WINDOW_STATUSES,
+} from "@stll/api-contract/legislation-status";
 import { PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE } from "@stll/api-contract/public-country-legal-day";
 
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
@@ -25,10 +28,12 @@ export const versionSortKey = (validFrom: SQLWrapper): SQL =>
   sql`coalesce(${validFrom}, DATE '${sql.raw(UNVERSIONED_SORT_DATE)}')`;
 
 /**
- * A stored version as an applicability read sees it: its window and the two
- * fields that decide whether that window may answer at all. Every read that
- * asks "which text applied then" takes the whole reference, so a window can
- * never be matched against a date without its disposition and kind.
+ * A stored version as an applicability read sees it: its window, the two
+ * fields that decide whether that window may answer at all, and the stored
+ * status that decides whether it may be called in force. Every read that asks
+ * "which text applied then" takes the whole reference, so a window can never
+ * be matched against a date without its disposition and kind, nor claimed in
+ * force without its status.
  */
 export type LegislationVersionRef = {
   country: SQLWrapper;
@@ -36,6 +41,7 @@ export type LegislationVersionRef = {
   validTo: SQLWrapper;
   disposition: SQLWrapper;
   kind: SQLWrapper;
+  status: SQLWrapper;
 };
 
 type LegislationVersionColumns = {
@@ -44,6 +50,7 @@ type LegislationVersionColumns = {
   versionValidTo: SQLWrapper;
   windowDisposition: SQLWrapper;
   expressionKind: SQLWrapper;
+  status: SQLWrapper;
 };
 
 /** The reference for `legislation_documents` or a Drizzle alias of it. */
@@ -55,6 +62,7 @@ export const legislationVersionRef = (
   validTo: table.versionValidTo,
   disposition: table.windowDisposition,
   kind: table.expressionKind,
+  status: table.status,
 });
 
 const SQL_ALIAS = /^[a-z_][a-z0-9_]*$/u;
@@ -75,6 +83,7 @@ export const legislationVersionRefAt = (
     validTo: sql.raw(`${tableAlias}.version_valid_to`),
     disposition: sql.raw(`${tableAlias}.window_disposition`),
     kind: sql.raw(`${tableAlias}.expression_kind`),
+    status: sql.raw(`${tableAlias}.status`),
   };
 };
 
@@ -168,7 +177,7 @@ export type StoredWindow = {
 
 /**
  * Whether a row's stated window covers `day`, over values already read.
- * Unlike `inForceOn`, a window with no stated opening covers no day: such a
+ * Unlike `windowAppliesOn`, a window with no stated opening covers no day: such a
  * version can be served, but its date was never tested.
  */
 export const statedWindowCovers = (
@@ -203,8 +212,15 @@ export const stillOpenOn = (
  *
  * A null date (a country without a legal day) is a date no window covers, an
  * unstated one included: the answer is false, never true and never null.
+ *
+ * It selects a wording; it never says the wording is in force. A version whose
+ * publisher states no window status still answers its dates, served with that
+ * statement. A read that claims "in force" uses `inForceOn`.
  */
-export const inForceOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
+export const windowAppliesOn = (
+  ref: LegislationVersionRef,
+  asOf: SQLWrapper,
+): SQL =>
   sql`(${asOf} IS NOT NULL AND ${eligibleExpression(ref)} AND ${openedBy(ref, asOf)} AND ${stillOpenOn(ref, asOf)})`;
 
 // The ELI need not encode a country. Use the selected row's jurisdiction,
@@ -225,8 +241,9 @@ export const legalDayAt = (
     fallback: sql`NULL::text`,
   })}))::date`;
 
-export const inForceToday = (ref: LegislationVersionRef): SQL =>
-  inForceOn(ref, legalDayAt(ref.country));
+/** `windowAppliesOn` at the version's own legal day. */
+export const windowAppliesToday = (ref: LegislationVersionRef): SQL =>
+  windowAppliesOn(ref, legalDayAt(ref.country));
 
 const WINDOW_STATUSES_SQL = sql.raw(
   LEGISLATION_WINDOW_STATUSES.map((status) => `'${status}'`).join(", "),
@@ -239,8 +256,50 @@ const WINDOW_STATUSES_SQL = sql.raw(
  * claimed in force from its dates. It is still the wording on record for its
  * window, served with the statement (`legislationStatusToday`).
  */
-export const statusReadsFromWindow = (storedStatus: SQLWrapper): SQL =>
-  sql`(${storedStatus} IN (${WINDOW_STATUSES_SQL}))`;
+export const statusReadsFromWindow = (ref: LegislationVersionRef): SQL =>
+  sql`(${ref.status} IN (${WINDOW_STATUSES_SQL}))`;
+
+/**
+ * Whether a version is in force on `asOf`: its window applies on that date
+ * (`windowAppliesOn`) and its stored status is one the window answers
+ * (`statusReadsFromWindow`). Every read that tells a reader a version is in
+ * force, current or applicable on a date goes through this or
+ * `inForceToday`; `window-claims.test.ts` holds the date-only predicates to
+ * the reads that only select a wording.
+ */
+export const inForceOn = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
+  sql`(${windowAppliesOn(ref, asOf)} AND ${statusReadsFromWindow(ref)})`;
+
+/** `inForceOn` at the version's own legal day. */
+export const inForceToday = (ref: LegislationVersionRef): SQL =>
+  inForceOn(ref, legalDayAt(ref.country));
+
+/**
+ * Where a version read with its stored status stands on `day`, over values
+ * already read: the `inForceOn` rule for one row. Its half-open window
+ * `[from, to)` decides only when the stored status is one the window answers;
+ * a publisher statement (`unknown`, `repealed`, `draft`) leaves its standing
+ * `status_unknown`. A consolidation published ahead of its start date is not
+ * yet in force, never outdated.
+ */
+export const versionStandingOn = (
+  {
+    status,
+    versionValidFrom,
+    versionValidTo,
+  }: StoredWindow & { status: string },
+  day: string,
+): "current" | "not_yet_in_force" | "outdated" | "status_unknown" => {
+  if (!isLegislationWindowStatus(status)) {
+    return "status_unknown";
+  }
+  if (versionValidFrom !== null && versionValidFrom > day) {
+    return "not_yet_in_force";
+  }
+  return versionValidTo === null || versionValidTo > day
+    ? "current"
+    : "outdated";
+};
 
 /**
  * A version's status as of today. `current` and `historical` only say whether
@@ -257,16 +316,15 @@ export const statusReadsFromWindow = (storedStatus: SQLWrapper): SQL =>
  */
 export const legislationStatusToday = (
   ref: LegislationVersionRef,
-  storedStatus: SQLWrapper,
 ): SQL<string> => sql<string>`(CASE
-  WHEN ${storedStatus} NOT IN (${WINDOW_STATUSES_SQL}) THEN ${storedStatus}
+  WHEN NOT ${statusReadsFromWindow(ref)} THEN ${ref.status}
   WHEN ${legalDayAt(ref.country)} IS NULL THEN 'unknown'
   WHEN ${ref.validFrom} IS NOT NULL
     THEN CASE
       WHEN ${inForceToday(ref)} THEN 'current'
       ELSE 'historical'
     END
-  ELSE ${storedStatus}
+  ELSE ${ref.status}
 END)`;
 
 /** A version reference plus the Work key and id it is ordered by. */
@@ -311,7 +369,7 @@ export const isVersionOfWorkAt = (
       AND newer.eli = ${row.eli}
       AND newer.language = ${row.language}
       AND newer.id <> ${row.id}
-      AND ${inForceOn(newerRef, asOf)}
+      AND ${windowAppliesOn(newerRef, asOf)}
       AND (
         ${versionSortKey(newerRef.validFrom)},
         newer.id

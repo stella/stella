@@ -156,6 +156,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
       "not_yet_in_force",
       "outdated",
       "date_unchecked",
+      "status_unknown",
     ]),
     blocks: v.array(v.unknown()),
   }),

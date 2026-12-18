@@ -11,10 +11,10 @@ import {
 } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceToday,
   legislationVersionRef,
   notWithdrawn,
   versionSortKey,
+  windowAppliesToday,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
 
@@ -101,7 +101,7 @@ export const selectDefaultVersionId = async (
     .from(legislationDocuments)
     .where(and(...workKeyConditions(work, surface), notWithdrawn(documentRef)))
     .orderBy(
-      desc(inForceToday(documentRef)),
+      desc(windowAppliesToday(documentRef)),
       desc(eligibleExpression(documentRef)),
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       desc(legislationDocuments.id),
