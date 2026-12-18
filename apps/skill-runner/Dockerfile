@@ -8,7 +8,10 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 RUN bun build apps/skill-runner/src/handler.ts --target=node --format=esm \
     --outfile /app/handler.mjs
 
-FROM public.ecr.aws/lambda/nodejs:26.2026.12.16.13@sha256:a6ef9d790f4251cb77ae45e4edfd3ae290cc5772482abc90c18819efc55a64b9
+FROM public.ecr.aws/lambda/nodejs:26.2026.12.17.23@sha256:30e333f66b1187d917402c75946443d434c4a644cfcdeaae3971e9bdc9c9d2c1
+RUN --mount=type=bind,source=.node-version,target=/tmp/node-version \
+    --mount=type=bind,source=scripts/node-runtime.ts,target=/tmp/node-runtime.ts \
+    /var/lang/bin/node /tmp/node-runtime.ts
 # The languages skills' scripts are written in: Bun (TypeScript) and Python.
 RUN dnf install -y python3 && dnf clean all && rm -rf /var/cache/dnf
 COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun

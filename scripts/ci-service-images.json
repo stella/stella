@@ -36,7 +36,7 @@
     "name": "bun"
   },
   {
-    "source": "docker.io/library/node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818",
+    "source": "docker.io/library/node:26.15.1-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b",
     "name": "node"
   },
   {
@@ -44,7 +44,7 @@
     "name": "playwright"
   },
   {
-    "source": "docker.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f",
+    "source": "docker.io/library/node:26.15.1-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e",
     "name": "node-26-bookworm"
   },
   {
