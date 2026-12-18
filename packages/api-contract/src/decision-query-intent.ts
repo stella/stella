@@ -796,6 +796,7 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
  * decisions of one file can be issued on one day, so nothing here ever
  * prefers a candidate by its date or its court.
  */
+// parser-output-unchanged: [case-law-citations] Citation extraction reads only this module's sheet constants; identity resolution and family-read basis changes are never called by extraction.
 export const DECISION_IDENTITY_READ = {
   COMPLETE: "complete",
   TRUNCATED: "truncated",
