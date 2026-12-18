@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Nur private Zugangsdaten",
       "searchPlaceholder": "Verbindungen durchsuchen",
       "title": "Verbindungen",
-      "turnedOff": "Ausgeschaltet"
+      "turnedOff": "Ausgeschaltet",
+      "writePolicyAllowWrites": "Schreibzugriff erlauben",
+      "writePolicyAskBeforeWriting": "Vor dem Schreiben fragen",
+      "writePolicyLabel": "Schreibzugriff für {name}",
+      "writePolicyReadOnly": "Nur Lesen",
+      "writePolicyUpdateError": "Schreibzugriff konnte nicht aktualisiert werden"
     },
     "organization": {
       "activeMembers": "Aktive Mitglieder",

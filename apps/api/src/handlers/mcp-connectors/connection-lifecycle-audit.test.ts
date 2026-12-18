@@ -146,6 +146,7 @@ describe("per-user MCP connection audit trail", () => {
                     connectorId,
                     enabled: false,
                     status: "connected",
+                    writePolicy: "ask_before_writing",
                   },
                 ],
               }),
@@ -165,6 +166,7 @@ describe("per-user MCP connection audit trail", () => {
       id: connectionId,
       enabled: false,
       status: "connected",
+      writePolicy: "ask_before_writing",
     });
     expect(audits).toEqual([
       {
@@ -173,6 +175,59 @@ describe("per-user MCP connection audit trail", () => {
         resourceId: connectionId,
         workspaceId: null,
         metadata: { connectorId, enabled: false, operation: "set_enabled" },
+      },
+    ]);
+  });
+
+  test("updating writePolicy records the new policy in the audit trail", async () => {
+    const audits: unknown[] = [];
+    type Context = Parameters<typeof updateMcpConnection.handler>[0];
+    const context = asTestRaw<Context>({
+      ...baseContext({
+        audits,
+        safeDb: async (operation) =>
+          Result.ok(
+            await operation(
+              chainResolving({
+                returning: [
+                  {
+                    id: connectionId,
+                    connectorId,
+                    enabled: true,
+                    status: "connected",
+                    writePolicy: "read_only",
+                  },
+                ],
+              }),
+            ),
+          ),
+      }),
+      params: { connectionId },
+      body: { writePolicy: "read_only" },
+      request: new Request(
+        `https://api.example.test/v1/mcp/connections/${connectionId}`,
+        { method: "PATCH" },
+      ),
+      route: "/v1/mcp/connections/:connectionId" satisfies ApiRoutePath,
+    });
+
+    expect(await updateMcpConnection.handler(context)).toEqual({
+      id: connectionId,
+      enabled: true,
+      status: "connected",
+      writePolicy: "read_only",
+    });
+    expect(audits).toEqual([
+      {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.MCP_CONNECTION,
+        resourceId: connectionId,
+        workspaceId: null,
+        metadata: {
+          connectorId,
+          writePolicy: "read_only",
+          operation: "set_write_policy",
+        },
       },
     ]);
   });

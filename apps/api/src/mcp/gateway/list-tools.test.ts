@@ -136,6 +136,7 @@ const externalCachedTool = {
 } satisfies CachedMcpToolDefinition;
 const externalConnection = {
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId: toSafeId<"mcpConnector">("connector_1"),
   description: "Registry connector",

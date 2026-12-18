@@ -59,6 +59,21 @@ import {
   type McpConnectorsResponse,
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
+import { toSafeId } from "@/lib/safe-id";
+
+type McpWritePolicy = IntegrationConnection["writePolicy"];
+
+const MCP_WRITE_POLICY_ORDER: readonly McpWritePolicy[] = [
+  "read_only",
+  "ask_before_writing",
+  "allow_writes",
+];
+
+const MCP_WRITE_POLICY_LABEL_KEYS = {
+  read_only: "settings.connections.writePolicyReadOnly",
+  ask_before_writing: "settings.connections.writePolicyAskBeforeWriting",
+  allow_writes: "settings.connections.writePolicyAllowWrites",
+} as const;
 
 const useToolsLink = (search: { kind: "mcp" } | { slug: string }) => {
   const { href, onClick } = useLinkProps({ to: "/knowledge/tools", search });
@@ -211,6 +226,23 @@ type AuthorizationApproval = NonNullable<
   McpConnectorsResponse["connectors"][number]["authorizationReview"]
 > & { issuer: string };
 
+const buildIntegrationRowActions = (
+  primaryAction: RowAction | undefined,
+  approveAction: RowAction,
+  hasApproval: boolean,
+): readonly [RowAction] | readonly [RowAction, RowAction] | undefined => {
+  if (primaryAction !== undefined && hasApproval) {
+    return [primaryAction, approveAction];
+  }
+  if (primaryAction !== undefined) {
+    return [primaryAction];
+  }
+  if (hasApproval) {
+    return [approveAction];
+  }
+  return undefined;
+};
+
 type IntegrationRowProps = {
   entry: CatalogueMcp;
   connectorSlug: string;
@@ -227,12 +259,35 @@ const IntegrationRow = ({
   approval,
 }: IntegrationRowProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
+  const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const link = useToolsLink({ slug: entry.slug });
   const reconnectLink = useToolsLink({ slug: connectorSlug });
   const [open, setOpen] = useState(false);
   const proxied = useProxiedIconSrc(entry.iconUrl);
   const src = getCatalogueIconImageSrc(entry.icon) ?? proxied;
   const reconnect = useMcpReconnect(connectorSlug);
+  const updateWritePolicy = useMutation({
+    mutationFn: async (nextPolicy: McpWritePolicy) => {
+      if (connection === undefined) {
+        return;
+      }
+      const response = await api.mcp
+        .connections({
+          connectionId: toSafeId<"mcpUserConnection">(connection.id),
+        })
+        .patch({ writePolicy: nextPolicy });
+      return unwrapApiResponse(response);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: mcpConnectionsOptions(activeOrganizationId, userId).queryKey,
+      });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("settings.connections.writePolicyUpdateError"));
+    },
+  });
   const status = integrationStatus({
     authType: entry.authType,
     authorizationStatus,
@@ -242,6 +297,11 @@ const IntegrationRow = ({
   const canReconnect =
     entry.authType !== "none" &&
     (connection?.status === "needs_reauth" || connection?.status === "revoked");
+  const canConfigureWritePolicy =
+    !canReconnect &&
+    connection !== undefined &&
+    connection.status === "connected" &&
+    connection.responseDisposition === "normal";
   const reconnectAction =
     entry.authType === "oauth"
       ? ({
@@ -260,13 +320,32 @@ const IntegrationRow = ({
     label: t("common.approve"),
     onPress: () => setOpen(true),
   } as const satisfies RowAction;
+  const writePolicyAction: RowAction | undefined =
+    canConfigureWritePolicy && connection !== undefined
+      ? {
+          kind: "menu",
+          id: "write-policy",
+          ariaLabel: t("settings.connections.writePolicyLabel", {
+            name: displayName,
+          }),
+          label: t(MCP_WRITE_POLICY_LABEL_KEYS[connection.writePolicy]),
+          items: MCP_WRITE_POLICY_ORDER.map((policy) => ({
+            label: t(MCP_WRITE_POLICY_LABEL_KEYS[policy]),
+            onSelect: () => {
+              if (policy !== connection.writePolicy) {
+                updateWritePolicy.mutate(policy);
+              }
+            },
+          })),
+        }
+      : undefined;
 
-  const approvalActions =
-    approval === undefined ? undefined : ([approveAction] as const);
-  const reconnectActions =
-    approval === undefined
-      ? ([reconnectAction] as const)
-      : ([reconnectAction, approveAction] as const);
+  const primaryAction = canReconnect ? reconnectAction : writePolicyAction;
+  const actions = buildIntegrationRowActions(
+    primaryAction,
+    approveAction,
+    approval !== undefined,
+  );
   return (
     <>
       <ItemRow
@@ -283,7 +362,7 @@ const IntegrationRow = ({
             ? undefined
             : { tone: STATUS_TONES[status.tone], label: t(status.labelKey) }
         }
-        actions={canReconnect ? reconnectActions : approvalActions}
+        actions={actions}
       />
       {approval !== undefined && (
         <ApproveAuthorizationDialog
