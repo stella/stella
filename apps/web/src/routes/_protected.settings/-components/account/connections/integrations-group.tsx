@@ -303,10 +303,12 @@ const IntegrationRow = ({
   const canReconnect =
     entry.authType !== "none" &&
     (connection?.status === "needs_reauth" || connection?.status === "revoked");
-  const canConfigureWritePolicy =
+  const configurableConnection =
     !canReconnect &&
     connection?.status === "connected" &&
-    connection.responseDisposition === "normal";
+    connection.responseDisposition === "normal"
+      ? connection
+      : undefined;
   const reconnectAction =
     entry.authType === "oauth"
       ? ({
@@ -326,18 +328,20 @@ const IntegrationRow = ({
     onPress: () => setOpen(true),
   } as const satisfies RowAction;
   const writePolicyAction: RowAction | undefined =
-    canConfigureWritePolicy && connection !== undefined
+    configurableConnection !== undefined
       ? {
           kind: "menu",
           id: "write-policy",
           ariaLabel: t("settings.connections.writePolicyLabel", {
             name: displayName,
           }),
-          label: t(MCP_WRITE_POLICY_LABEL_KEYS[connection.writePolicy]),
+          label: t(
+            MCP_WRITE_POLICY_LABEL_KEYS[configurableConnection.writePolicy],
+          ),
           items: MCP_WRITE_POLICY_ORDER.map((policy) => ({
             label: t(MCP_WRITE_POLICY_LABEL_KEYS[policy]),
             onSelect: () => {
-              if (policy !== connection.writePolicy) {
+              if (policy !== configurableConnection.writePolicy) {
                 updateWritePolicy.mutate(policy);
               }
             },
