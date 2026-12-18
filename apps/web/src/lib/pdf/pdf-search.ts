@@ -2,12 +2,14 @@ import type { PDF, PDFPage } from "@libpdf/core";
 
 import {
   mergePdfTextBoxes,
+  readPdfPageAnchorText,
   readPdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
+  PdfPageAnchorText,
   PdfPageGlyphText,
-  PdfTextBox,
 } from "@stll/api-contract/pdf-mark-placement";
+import type { PdfTextBox } from "@stll/api-contract/pdf-page-lines";
 import { locateDocumentPassage } from "@stll/legal-ast/passage-locate";
 import { findSearchMatchRanges } from "@stll/text-normalize";
 
@@ -56,7 +58,7 @@ type ViewerSearchPage = {
 };
 
 /**
- * A page's text as LibPDF extracts it, with the glyph box behind each UTF-16
+ * A page's text in reading order, with the glyph box behind each UTF-16
  * unit; see `readPdfPageGlyphText`.
  */
 export type PageSearchText = PdfPageGlyphText;
@@ -375,8 +377,9 @@ export const toPDFSearchViewportBox = (
   };
 };
 
-/** One page's search text, by its 1-based number in the document. */
-export type NumberedPageSearchText = PageSearchText & { pageNumber: number };
+/** One page's text for resolving stored anchors (`readPdfPageAnchorText`),
+ *  by its 1-based number in the document. */
+export type NumberedPageSearchText = PdfPageAnchorText & { pageNumber: number };
 
 type ExtractPDFPageSearchTextsOptions = {
   bytes: Uint8Array;
@@ -386,10 +389,10 @@ type ExtractPDFPageSearchTextsOptions = {
 };
 
 /**
- * The search text of the document's own pages, read the way the server reads
+ * The anchor text of the document's own pages, read the way the server reads
  * a PDF for verification (`PDF.load(bytes)`, then each page's
- * `extractText()`), so a server offset into page N's text indexes the same
- * unit here. Embedded portfolio PDFs are not opened.
+ * `extractText()` in reading order), so a server offset into page N's text
+ * indexes the same unit here. Embedded portfolio PDFs are not opened.
  */
 export const extractPDFPageSearchTexts = async ({
   bytes,
@@ -408,7 +411,7 @@ export const extractPDFPageSearchTexts = async ({
     if (pageNumber < 1 || page === undefined) {
       continue;
     }
-    texts.push({ pageNumber, ...readPdfPageGlyphText(page.extractText()) });
+    texts.push({ pageNumber, ...readPdfPageAnchorText(page.extractText()) });
   }
   return texts;
 };

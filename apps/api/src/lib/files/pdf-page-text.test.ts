@@ -1,0 +1,147 @@
+import { PDF } from "@libpdf/core";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+
+import { readPdfPageTexts } from "@/api/lib/files/pdf-page-text";
+import type { PdfLineBox } from "@/api/lib/files/pdf-page-text";
+
+const SIZE = 10;
+const MARGIN = 50;
+const COLUMN_WIDTH = 230;
+const WORDS = [
+  "the",
+  "court",
+  "shall",
+  "notify",
+  "parties",
+  "within",
+  "thirty",
+  "days",
+  "of",
+  "receipt",
+  "member",
+  "state",
+  "authority",
+  "contract",
+  "provision",
+] as const;
+
+/** Words up to `maxChars` and at least `minChars` long (Helvetica at 10 pt
+ *  sets about 5 pt a character). */
+const lineArb = (minChars: number, maxChars: number) =>
+  fc
+    .array(fc.constantFrom(...WORDS), { minLength: 12, maxLength: 16 })
+    .map((words) => {
+      let text = "";
+      for (const word of words) {
+        const next = text === "" ? word : `${text} ${word}`;
+        if (next.length > maxChars) {
+          break;
+        }
+        text = next;
+      }
+      return text.padEnd(minChars, ".");
+    });
+
+type Draw = { text: string; x: number; y: number };
+
+/**
+ * A title across two columns whose lines are spaced differently, so their
+ * baselines drift apart, and what a reader reads: the title, then each
+ * column.
+ */
+const columnPageArb = fc
+  .record({
+    left: fc.array(lineArb(40, 44), { minLength: 4, maxLength: 12 }),
+    right: fc.array(lineArb(40, 44), { minLength: 4, maxLength: 12 }),
+    leftPitch: fc.double({ min: 11, max: 14, noNaN: true }),
+    rightPitch: fc.double({ min: 11, max: 14, noNaN: true }),
+    rightOffset: fc.double({ min: -4, max: 4, noNaN: true }),
+  })
+  .map(({ left, right, leftPitch, rightPitch, rightOffset }) => {
+    const title = "REGULATION ON CROSS BORDER SERVICE OF DOCUMENTS";
+    const draws: Draw[] = [
+      { text: title, x: 180, y: 740 },
+      ...left.map((text, row) => ({
+        text,
+        x: MARGIN,
+        y: 700 - row * leftPitch,
+      })),
+      ...right.map((text, row) => ({
+        text,
+        x: MARGIN + COLUMN_WIDTH + 20,
+        y: 700 + rightOffset - row * rightPitch,
+      })),
+    ];
+    return { draws, expected: [title, ...left, ...right].join("\n") };
+  });
+
+/** A one-page PDF drawing each text in the order given. */
+const pdfOf = async (draws: readonly Draw[]) => {
+  const pdf = PDF.create();
+  const page = pdf.addPage({ width: 600, height: 800 });
+  for (const { text, x, y } of draws) {
+    page.drawText(text, { x, y, size: SIZE });
+  }
+  return await pdf.save();
+};
+
+const pageOne = async (bytes: Uint8Array) => {
+  const [page] = await readPdfPageTexts({ bytes });
+  if (page === undefined) {
+    throw new Error("the fixture has no first page");
+  }
+  return page;
+};
+
+describe("a PDF page's text as the server reads it", () => {
+  test("columns read in order whatever order the PDF draws its text in", async () => {
+    await assertProperty(
+      "pdf-page-text: columns read in order under any drawing order",
+      fc.asyncProperty(
+        columnPageArb.chain(({ draws, expected }) =>
+          fc.record({
+            draws: fc.shuffledSubarray(draws, {
+              minLength: draws.length,
+              maxLength: draws.length,
+            }),
+            expected: fc.constant(expected),
+          }),
+        ),
+        async ({ draws, expected }) => {
+          const page = await pageOne(await pdfOf(draws));
+          expect(page.text).toBe(expected);
+          expect(page.lineBoxes).toHaveLength(page.text.split("\n").length);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  test("a page in one column reads as LibPDF reads it", async () => {
+    const draws = [
+      { text: "Article 4", x: MARGIN, y: 700 },
+      {
+        text: "1. The authority shall notify the parties within",
+        x: MARGIN,
+        y: 680,
+      },
+      { text: "thirty days of receipt of the request.", x: MARGIN, y: 668 },
+      { text: "Prague", x: MARGIN, y: 640 },
+      { text: "4 May 2023", x: 480, y: 640 },
+    ];
+    const bytes = await pdfOf(draws);
+    const extracted = (await PDF.load(bytes)).getPages().at(0)?.extractText();
+    const page = await pageOne(bytes);
+    expect(page.text).toBe(extracted?.text ?? "");
+    const rounded = (boxes: readonly PdfLineBox[]) =>
+      boxes.map(({ x, y, width, height }) =>
+        [x, y, width, height].map((value) => value.toFixed(6)),
+      );
+    expect(rounded(page.lineBoxes ?? [])).toEqual(
+      rounded((extracted?.lines ?? []).map(({ bbox }) => bbox)),
+    );
+  });
+});

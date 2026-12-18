@@ -13,6 +13,7 @@ import { MARKED_PDF_EXPORT_MODES } from "@stll/api-contract/marked-pdf-export";
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
   mergePdfTextBoxes,
+  readPdfPageAnchorText,
   readPdfPageGlyphText,
 } from "@stll/api-contract/pdf-mark-placement";
 
@@ -305,6 +306,73 @@ describe("a downloaded PDF with the reader's marks", () => {
         (annotation) => annotation.rect.x,
       ),
     ).toHaveLength(1);
+  });
+
+  test("writes a mark made on a page in columns before it was read in reading order", async () => {
+    const pdf = PDF.create();
+    const page = pdf.addPage({ width: 600, height: 800 });
+    const left = [
+      "The seller shall deliver the goods",
+      "within thirty days of the order and",
+      "at the place named in the contract.",
+    ];
+    const right = [
+      "The buyer shall pay the price in",
+      "full upon delivery of the goods at",
+      "the place named in the contract.",
+    ];
+    for (const [row, text] of left.entries()) {
+      page.drawText(text, { x: 50, y: 700 - row * 12, size: 10 });
+    }
+    for (const [row, text] of right.entries()) {
+      page.drawText(text, { x: 310, y: 700 - row * 12, size: 10 });
+    }
+    const source = await pdf.save();
+    const extracted = (await PDF.load(source)).getPages().at(0)?.extractText();
+    const read = await readPageOne(source);
+    const anchorText = readPdfPageAnchorText(extracted ?? { lines: [] });
+    // LibPDF's own text, which marks made before reading order index, joins
+    // the columns line by line; the quote runs from one column into the
+    // other and is nowhere in the page as it now reads.
+    const legacy = extracted?.text ?? "";
+    expect(anchorText.lineOrder?.text).toBe(legacy);
+    const quote = "goods The buyer";
+    expect(legacy).toContain(quote);
+    expect(read.text).not.toContain(quote);
+    const startOffset = legacy.indexOf(quote);
+    const legacyMark = (fieldId: string): PdfMark => ({
+      authorName: "Alex Author",
+      body: null,
+      color: "yellow",
+      endOffset: startOffset + quote.length,
+      fieldId,
+      kind: "highlight",
+      pageNumber: 1,
+      pageTextSha256: pdfPageTextSha256(legacy),
+      quote,
+      startOffset,
+      style: "highlight",
+    });
+
+    // On this file and on another version that reads the same.
+    for (const fieldId of [FIELD, OTHER_FIELD]) {
+      const marked = await markedBytes(source, [legacyMark(fieldId)]);
+      const [highlight] =
+        (await PDF.load(marked.bytes))
+          .getPages()
+          .at(0)
+          ?.getHighlightAnnotations() ?? [];
+      expectSameQuads(
+        highlight?.quadPoints ?? [],
+        rectsToQuadPoints(
+          mergePdfTextBoxes(
+            (anchorText.lineOrder?.boxesByOffset ?? [])
+              .slice(startOffset, startOffset + quote.length)
+              .filter((box) => box !== null),
+          ),
+        ),
+      );
+    }
   });
 
   test("hands over the stored bytes when there is nothing to write or it cannot be read", async () => {

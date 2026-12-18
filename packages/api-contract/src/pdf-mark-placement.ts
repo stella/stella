@@ -3,11 +3,11 @@
  * viewer that draws it and the API that writes it into a downloaded copy, so
  * the two cannot place the same mark differently.
  *
- * A mark's anchor is a page and UTF-16 offsets into that page's text as LibPDF
- * extracts it, the quoted words, and the digest of the page text it was
- * placed on. Both sides read the same bytes with the same extractor and keep
- * the glyph box behind every unit, so placing a mark is a slice of those
- * boxes, in PDF user space.
+ * A mark's anchor is a page and UTF-16 offsets into that page's text as
+ * `readPdfPageLines` orders LibPDF's extraction, the quoted words, and the
+ * digest of the page text it was placed on. Both sides read the same bytes
+ * with the same extractor and keep the glyph box behind every unit, so
+ * placing a mark is a slice of those boxes, in PDF user space.
  */
 
 import { panic } from "better-result";
@@ -18,6 +18,17 @@ import type {
   ReaderAnnotationColor,
   ReaderAnnotationStyle,
 } from "./legal-reader-annotations";
+import {
+  PDF_PAGE_LINE_ORDER,
+  pdfPageLinesText,
+  readPdfPageLines,
+} from "./pdf-page-lines";
+import type {
+  ExtractedPdfChar,
+  ExtractedPdfPageText,
+  PdfPageLine,
+  PdfTextBox,
+} from "./pdf-page-lines";
 
 /**
  * How a comment's passage is marked, in the viewer and in a downloaded copy:
@@ -30,35 +41,6 @@ export const PDF_COMMENT_MARK = {
 } as const satisfies {
   style: ReaderAnnotationStyle;
   color: ReaderAnnotationColor;
-};
-
-/** A glyph's box in PDF user space: origin bottom left, in points. */
-export type PdfTextBox = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
-
-/** One character as LibPDF extracts it: its box, baseline and size, in user
- *  space. */
-type ExtractedPdfChar = {
-  char: string;
-  bbox: PdfTextBox;
-  baseline: number;
-  fontSize: number;
-};
-
-/**
- * The shape of LibPDF's `PDFPage.extractText()` this module reads. Written
- * out structurally so the contract does not depend on the PDF library.
- */
-export type ExtractedPdfPageText = {
-  lines: readonly {
-    spans: readonly {
-      chars: readonly ExtractedPdfChar[];
-    }[];
-  }[];
 };
 
 /**
@@ -95,39 +77,60 @@ const toGlyphBox = ({ bbox, baseline, fontSize }: ExtractedPdfChar) => {
 };
 
 /**
- * A page's text as LibPDF extracts it, with the glyph box behind each UTF-16
- * unit (null for the newline between lines). The text is LibPDF's own page
- * text: lines of span characters joined by "\n".
+ * A page's text in reading order (`readPdfPageLines`), with the glyph box
+ * behind each UTF-16 unit (null for the newline between lines).
  */
 export type PdfPageGlyphText = {
   boxesByOffset: (PdfTextBox | null)[];
   text: string;
 };
 
-export const readPdfPageGlyphText = (
-  pageText: ExtractedPdfPageText,
-): PdfPageGlyphText => {
+const glyphTextOf = (lines: readonly PdfPageLine[]): PdfPageGlyphText => {
   const boxesByOffset: (PdfTextBox | null)[] = [];
-  const textParts: string[] = [];
-
-  for (const [lineIndex, line] of pageText.lines.entries()) {
+  for (const [lineIndex, line] of lines.entries()) {
     if (lineIndex > 0) {
-      textParts.push("\n");
       boxesByOffset.push(null);
     }
-
-    for (const span of line.spans) {
-      for (const character of span.chars) {
-        textParts.push(character.char);
-        const box = toGlyphBox(character);
-        for (const _codeUnit of character.char.split("")) {
-          boxesByOffset.push(box);
-        }
+    for (const character of line) {
+      const box = toGlyphBox(character);
+      for (const _codeUnit of character.char.split("")) {
+        boxesByOffset.push(box);
       }
     }
   }
+  return { boxesByOffset, text: pdfPageLinesText(lines) };
+};
 
-  return { boxesByOffset, text: textParts.join("") };
+export const readPdfPageGlyphText = (
+  pageText: ExtractedPdfPageText,
+): PdfPageGlyphText => glyphTextOf(readPdfPageLines(pageText).lines);
+
+/**
+ * A page's glyph text for resolving stored anchors: in reading order, and in
+ * LibPDF's own line order where the page has columns and the two differ.
+ * Anchors stored before pages were read in reading order (a mark's offsets
+ * and digest, a verification's page text) index the line order. That copy
+ * can go once no stored anchor on a page with columns still names it.
+ */
+export type PdfPageAnchorText = PdfPageGlyphText & {
+  lineOrder: PdfPageGlyphText | null;
+};
+
+export const readPdfPageAnchorText = (
+  pageText: ExtractedPdfPageText,
+): PdfPageAnchorText => {
+  const { order, lines } = readPdfPageLines(pageText);
+  return {
+    ...glyphTextOf(lines),
+    lineOrder:
+      order === PDF_PAGE_LINE_ORDER.extracted
+        ? null
+        : glyphTextOf(
+            pageText.lines.map((line) =>
+              line.spans.flatMap((span) => span.chars),
+            ),
+          ),
+  };
 };
 
 const MIN_SAME_LINE_OVERLAP_RATIO = 0.5;
@@ -198,7 +201,13 @@ export type MarkAnchor = {
   pageTextSha256: string;
 };
 
-export type MarkPageText = PdfPageGlyphText & { sha256: string };
+/** A page's glyph text with its digest, in reading order and, where the page
+ *  has columns, in the line order marks made before it was read in reading
+ *  order name (`PdfPageAnchorText`). */
+type DigestedGlyphText = PdfPageGlyphText & { sha256: string };
+export type MarkPageText = DigestedGlyphText & {
+  lineOrder: DigestedGlyphText | null;
+};
 
 /** Why a mark is listed beside the pages instead of drawn on one. */
 export const DETACHED_REASON = {
@@ -213,6 +222,8 @@ export type DetachedReason =
 export type MarkPlacement =
   /** The page's text is still being read. */
   | { type: "reading" }
+  /** `range` indexes the page text the mark was placed by: the reading
+   *  order, or the line order of a mark made before it. */
   | { type: "placed"; boxes: PdfTextBox[]; range: TextRange }
   | { type: "detached"; reason: DetachedReason };
 
@@ -351,11 +362,12 @@ type PlaceMarkOptions = {
 /**
  * Where a mark sits on the file shown. A page that reads exactly as it did
  * when the mark was made (the same digest, on this file or another
- * version's) takes the stored offsets as they are. This file's page read
- * differently (a newer extractor) still shows the quoted words where they
- * are found nearest their old place. Another version's page that reads
- * differently is not this mark's text: the mark is detached, never drawn
- * over other words.
+ * version's) takes the stored offsets as they are, into the reading order or
+ * into the line order a mark made before reading order names. This file's
+ * page read differently (a newer extractor) still shows the quoted words
+ * where they are found nearest their old place. Another version's page that
+ * reads differently is not this mark's text: the mark is detached, never
+ * drawn over other words.
  */
 export const placeMark = ({
   anchor,
@@ -374,12 +386,15 @@ export const placeMark = ({
         }
       : { type: "reading" };
   }
-  if (
-    page.sha256 === anchor.pageTextSha256 &&
-    page.text.slice(anchor.startOffset, anchor.endOffset) === anchor.quote
-  ) {
+  const orders = page.lineOrder === null ? [page] : [page, page.lineOrder];
+  const sameText = orders.find(
+    (glyphs) =>
+      glyphs.sha256 === anchor.pageTextSha256 &&
+      glyphs.text.slice(anchor.startOffset, anchor.endOffset) === anchor.quote,
+  );
+  if (sameText !== undefined) {
     return placed(
-      page,
+      sameText,
       { start: anchor.startOffset, end: anchor.endOffset },
       DETACHED_REASON.textChanged,
     );
@@ -387,13 +402,15 @@ export const placeMark = ({
   if (anchor.fieldId !== viewedFieldId) {
     return { type: "detached", reason: DETACHED_REASON.otherVersion };
   }
-  return placed(
-    page,
-    findWordsOnPage({
+  for (const glyphs of orders) {
+    const range = findWordsOnPage({
       near: anchor.startOffset,
-      pageText: page.text,
+      pageText: glyphs.text,
       words: anchor.quote,
-    }),
-    DETACHED_REASON.textChanged,
-  );
+    });
+    if (range !== null) {
+      return placed(glyphs, range, DETACHED_REASON.textChanged);
+    }
+  }
+  return { type: "detached", reason: DETACHED_REASON.textChanged };
 };

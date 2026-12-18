@@ -1,0 +1,517 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
+
+import {
+  PDF_PAGE_LINE_ORDER,
+  pdfPageLinesText,
+  pdfPageLineText,
+  readPdfPageLines,
+} from "./pdf-page-lines";
+import type { ExtractedPdfPageText } from "./pdf-page-lines";
+import {
+  extractedText,
+  LETTER_EM,
+  libpdfPage,
+  MARGIN,
+  rightToLeft,
+  SIZE,
+  widthOf,
+} from "./pdf-page-lines.fixtures";
+import type { Fragment } from "./pdf-page-lines.fixtures";
+
+const readText = (page: ExtractedPdfPageText) =>
+  pdfPageLinesText(readPdfPageLines(page).lines);
+
+const WORDS = [
+  "the",
+  "court",
+  "shall",
+  "notify",
+  "parties",
+  "within",
+  "thirty",
+  "days",
+  "of",
+  "receipt",
+  "regulation",
+  "member",
+  "state",
+  "authority",
+  "contract",
+  "provision",
+  "annex",
+  "and",
+  "measures",
+  "referred",
+  "to",
+  "in",
+  "paragraph",
+] as const;
+
+const wordsArb = (minChars: number, maxChars: number) =>
+  fc
+    .array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 40 })
+    .map((words) => {
+      let text = "";
+      for (const word of words) {
+        const next = text === "" ? word : `${text} ${word}`;
+        if (next.length > maxChars) {
+          break;
+        }
+        text = next;
+      }
+      return text.length >= minChars ? text : text.padEnd(minChars, ".");
+    });
+
+// ---------------------------------------------------------------------------
+// Two columns, with a header, a title across them, footnotes and a page
+// number; each part optional.
+
+type ColumnPage = {
+  fragments: Fragment[];
+  /** The text in reading order. */
+  expected: string;
+};
+
+const columnLines = ({
+  texts,
+  x,
+  top,
+  pitch,
+}: {
+  texts: readonly string[];
+  x: number;
+  top: number;
+  pitch: number;
+}): Fragment[] =>
+  texts.map((text, index) => ({ text, x, baseline: top - index * pitch }));
+
+/** Paragraphs of full lines, each ending on a shorter line. */
+const columnTextsArb = (columnChars: number) =>
+  fc
+    .array(
+      fc.tuple(
+        fc.array(wordsArb(Math.ceil(columnChars * 0.88), columnChars), {
+          minLength: 3,
+          maxLength: 6,
+        }),
+        wordsArb(4, Math.floor(columnChars * 0.6)),
+      ),
+      { minLength: 1, maxLength: 4 },
+    )
+    .map((paragraphs) =>
+      paragraphs.flatMap(([lines, last]) => [...lines, last]),
+    );
+
+const columnPageArb: fc.Arbitrary<ColumnPage> = fc
+  .record({
+    columnChars: fc.integer({ min: 30, max: 48 }),
+    gutterEm: fc.double({ min: 1.2, max: 3, noNaN: true }),
+    leftPitchEm: fc.double({ min: 1.1, max: 1.5, noNaN: true }),
+    // Columns set on one grid, or each with its own line spacing.
+    rightPitchDeltaEm: fc.oneof(
+      fc.constant(0),
+      fc.double({ min: -0.3, max: 0.3, noNaN: true }),
+    ),
+    rightOffsetEm: fc.oneof(
+      fc.constant(0),
+      fc.double({ min: -0.6, max: 0.6, noNaN: true }),
+    ),
+    seeds: fc.record({
+      header: fc.boolean(),
+      title: fc.boolean(),
+      footnotes: fc.integer({ min: 0, max: 3 }),
+      pageNumber: fc.boolean(),
+    }),
+  })
+  .chain((layout) =>
+    fc.record({
+      layout: fc.constant(layout),
+      left: columnTextsArb(layout.columnChars),
+      right: columnTextsArb(layout.columnChars),
+      footnotes: fc.array(
+        wordsArb(layout.columnChars * 2 + 6, layout.columnChars * 2 + 8),
+        {
+          minLength: layout.seeds.footnotes,
+          maxLength: layout.seeds.footnotes,
+        },
+      ),
+    }),
+  )
+  .map(({ layout, left, right, footnotes }): ColumnPage => {
+    const columnWidth = layout.columnChars * LETTER_EM * SIZE;
+    const gutter = layout.gutterEm * SIZE;
+    const rightX = MARGIN + columnWidth + gutter;
+    const pageRight = rightX + columnWidth;
+    const middle = (MARGIN + pageRight) / 2;
+    const top = 700;
+    const leftPitch = layout.leftPitchEm * SIZE;
+    const rightPitch = (layout.leftPitchEm + layout.rightPitchDeltaEm) * SIZE;
+    const leftFragments = columnLines({
+      texts: left,
+      x: MARGIN,
+      top,
+      pitch: leftPitch,
+    });
+    const rightFragments = columnLines({
+      texts: right,
+      x: rightX,
+      top: top + layout.rightOffsetEm * SIZE,
+      pitch: rightPitch,
+    });
+    const bottom = Math.min(
+      ...[...leftFragments, ...rightFragments].map(({ baseline }) => baseline),
+    );
+    const fragments: Fragment[] = [...leftFragments, ...rightFragments];
+    const expected: string[] = [];
+    if (layout.seeds.header) {
+      const journal = "Official Journal of the Union";
+      const header = [
+        { text: "L 123/45", x: MARGIN, baseline: top + 5 * SIZE },
+        {
+          text: journal,
+          x: middle - widthOf(journal) / 2,
+          baseline: top + 5 * SIZE,
+        },
+        {
+          text: "4.5.2023",
+          x: pageRight - widthOf("4.5.2023"),
+          baseline: top + 5 * SIZE,
+        },
+      ];
+      fragments.push(...header);
+      expected.push(header.map(({ text }) => text).join(" "));
+    }
+    if (layout.seeds.title) {
+      const title = "REGULATION ON CROSS BORDER SERVICE OF DOCUMENTS";
+      fragments.push({
+        text: title,
+        x: middle - widthOf(title) / 2,
+        baseline: top + 2.5 * SIZE,
+      });
+      expected.push(title);
+    }
+    expected.push(...left, ...right);
+    for (const [index, text] of footnotes.entries()) {
+      fragments.push({
+        text,
+        x: MARGIN,
+        baseline: bottom - (2.5 + index * 1.2) * SIZE,
+      });
+      expected.push(text);
+    }
+    if (layout.seeds.pageNumber) {
+      fragments.push({
+        text: "7",
+        x: middle - widthOf("7") / 2,
+        baseline: bottom - (6 + footnotes.length * 1.2) * SIZE,
+      });
+      expected.push("7");
+    }
+    return { fragments, expected: expected.join("\n") };
+  });
+
+// ---------------------------------------------------------------------------
+// One column: prose, headings, numbered paragraphs, tables of short cells, a
+// contents list, a place and date line, text set right to left.
+
+const singleColumnRowArb = fc.oneof(
+  wordsArb(30, 90).map((text) => [{ text, x: MARGIN }]),
+  wordsArb(10, 80).map((text) => [{ text, x: MARGIN + 1.5 * SIZE }]),
+  wordsArb(8, 30).map((text) => [{ text, x: 300 - widthOf(text) / 2 }]),
+  fc
+    .tuple(fc.integer({ min: 1, max: 40 }), wordsArb(10, 80))
+    .map(([number, text]) => [
+      { text: `${String(number)}.`, x: MARGIN },
+      { text, x: MARGIN + 3 * SIZE },
+    ]),
+  fc
+    .array(wordsArb(2, 9), { minLength: 2, maxLength: 5 })
+    .map((cells) =>
+      cells.map((text, column) => ({ text, x: MARGIN + column * 7 * SIZE })),
+    ),
+  fc
+    .tuple(wordsArb(8, 40), fc.integer({ min: 1, max: 300 }))
+    .map(([text, page]) => [
+      { text, x: MARGIN },
+      { text: String(page), x: 500 - widthOf(String(page)) },
+    ]),
+  fc.constant([
+    { text: "Prague", x: MARGIN },
+    { text: "4 May 2023", x: 500 - widthOf("4 May 2023") },
+  ]),
+  fc
+    .constantFrom("שלום עולם ומלואו", "בית המשפט העליון")
+    .map((text) => [rightToLeft({ text, x: 500, baseline: 0 })]),
+);
+
+const singleColumnPageArb = fc
+  .array(
+    fc.tuple(singleColumnRowArb, fc.double({ min: 1.1, max: 3, noNaN: true })),
+    { minLength: 1, maxLength: 40 },
+  )
+  .map((rows) => {
+    let baseline = 760;
+    return rows.flatMap(([fragments, pitchEm]) => {
+      baseline -= pitchEm * SIZE;
+      return fragments.map((fragment): Fragment => ({ ...fragment, baseline }));
+    });
+  });
+
+describe("PDF page lines in reading order", () => {
+  test("a page in one column reads exactly as LibPDF reads it", () => {
+    assertProperty(
+      "pdf-page-lines: one column reads as extracted",
+      fc.property(singleColumnPageArb, (fragments) => {
+        const page = libpdfPage(fragments);
+        const read = readPdfPageLines(page);
+        expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
+        expect(pdfPageLinesText(read.lines)).toBe(extractedText(page));
+        // The same glyphs, not copies.
+        const input = page.lines.flatMap(({ spans }) =>
+          spans.flatMap(({ chars }) => chars),
+        );
+        const glyphs = read.lines.flat();
+        expect(glyphs.length).toBe(input.length);
+        expect(glyphs.every((glyph, at) => glyph === input[at])).toBe(true);
+      }),
+    );
+  });
+
+  test("two columns read one after the other, between what spans them", () => {
+    assertProperty(
+      "pdf-page-lines: two columns read in order",
+      fc.property(columnPageArb, ({ fragments, expected }) => {
+        expect(readText(libpdfPage(fragments))).toBe(expected);
+      }),
+    );
+  });
+
+  test("every glyph is read exactly once; only gutter spaces are dropped", () => {
+    assertProperty(
+      "pdf-page-lines: every glyph once",
+      fc.property(
+        fc.oneof(
+          columnPageArb.map(({ fragments }) => fragments),
+          singleColumnPageArb,
+        ),
+        (fragments) => {
+          const page = libpdfPage(fragments);
+          const input = page.lines.flatMap(({ spans }) =>
+            spans.flatMap(({ chars }) => chars),
+          );
+          const read = readPdfPageLines(page).lines.flat();
+          expect(new Set(read).size).toBe(read.length);
+          const inputSet = new Set(input);
+          expect(read.every((glyph) => inputSet.has(glyph))).toBe(true);
+          const readSet = new Set(read);
+          expect(
+            input.filter(
+              (glyph) => !readSet.has(glyph) && glyph.char.trim() !== "",
+            ),
+          ).toEqual([]);
+        },
+      ),
+    );
+  });
+
+  const twoColumns = {
+    left: [
+      "The authority shall notify the parties",
+      "within thirty days of receipt of the",
+      "request and state the measures taken",
+      "under the provision in this annex.",
+    ],
+    right: [
+      "A member state may refer the matter",
+      "to the court where the authority does",
+      "not act within the period referred to",
+      "in the first paragraph of the annex.",
+    ],
+  };
+  const RIGHT_X = 290;
+  const FIRST_ROW_JOINED =
+    "The authority shall notify the parties A member state may refer the matter";
+
+  test("columns set on one grid no longer interleave", () => {
+    const page = libpdfPage([
+      ...columnLines({
+        texts: twoColumns.left,
+        x: MARGIN,
+        top: 700,
+        pitch: 12,
+      }),
+      ...columnLines({
+        texts: twoColumns.right,
+        x: RIGHT_X,
+        top: 700,
+        pitch: 12,
+      }),
+    ]);
+    // LibPDF joins the columns line by line.
+    expect(extractedText(page).split("\n").at(0)).toBe(FIRST_ROW_JOINED);
+    expect(readText(page)).toBe(
+      [...twoColumns.left, ...twoColumns.right].join("\n"),
+    );
+  });
+
+  test("columns whose baselines drift apart read one after the other", () => {
+    // The right column's lines are spaced wider: some sit within LibPDF's
+    // tolerance of a left line and join it, others fall between two.
+    const page = libpdfPage([
+      ...columnLines({
+        texts: twoColumns.left,
+        x: MARGIN,
+        top: 700,
+        pitch: 12,
+      }),
+      ...columnLines({
+        texts: twoColumns.right,
+        x: RIGHT_X,
+        top: 699,
+        pitch: 15.5,
+      }),
+    ]);
+    const extracted = extractedText(page).split("\n");
+    expect(extracted).toContain(FIRST_ROW_JOINED);
+    expect(extracted).toContain("to the court where the authority does");
+    expect(extracted.length).toBeGreaterThan(4);
+    expect(readText(page)).toBe(
+      [...twoColumns.left, ...twoColumns.right].join("\n"),
+    );
+  });
+
+  test("a header, a title across the columns and a page number keep their place", () => {
+    const title = "REGULATION ON CROSS BORDER SERVICE";
+    const middle = (MARGIN + RIGHT_X + 190) / 2;
+    const page = libpdfPage([
+      { text: "L 123/45", x: MARGIN, baseline: 760 },
+      { text: "Official Journal of the Union", x: middle - 72, baseline: 760 },
+      { text: "4.5.2023", x: 440, baseline: 760 },
+      { text: title, x: middle - widthOf(title) / 2, baseline: 730 },
+      ...columnLines({
+        texts: twoColumns.left,
+        x: MARGIN,
+        top: 700,
+        pitch: 12,
+      }),
+      ...columnLines({
+        texts: twoColumns.right,
+        x: RIGHT_X,
+        top: 700,
+        pitch: 12,
+      }),
+      { text: "7", x: middle, baseline: 600 },
+    ]);
+    expect(readText(page)).toBe(
+      [
+        "L 123/45 Official Journal of the Union 4.5.2023",
+        title,
+        ...twoColumns.left,
+        ...twoColumns.right,
+        "7",
+      ].join("\n"),
+    );
+  });
+
+  test("a table keeps each row on one line", () => {
+    const rows = [
+      ["Article", "Authority", "Period", "Fee"],
+      ["3", "court", "30 days", "120"],
+      ["4", "registry", "15 days", "80"],
+      ["5", "notary", "10 days", "60"],
+      ["6", "court", "60 days", "200"],
+    ];
+    const tables = [
+      // Short cells.
+      rows.map((cells, row) =>
+        cells.map((text, column) => ({
+          text,
+          x: MARGIN + column * 90,
+          baseline: 700 - row * 14,
+        })),
+      ),
+      // A long text column beside figures: both sides of a gutter are wide
+      // enough to be columns, but a row's cells share one baseline and do
+      // not fill their width.
+      rows.map((cells, row) => [
+        {
+          text: `${cells[1] ?? ""} of the member state concerned`,
+          x: MARGIN,
+          baseline: 700 - row * 14,
+        },
+        { text: cells[2] ?? "", x: 300, baseline: 700 - row * 14 },
+        { text: cells[3] ?? "", x: 420, baseline: 700 - row * 14 },
+      ]),
+    ];
+    for (const table of tables) {
+      const page = libpdfPage(table.flat());
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
+      expect(read.lines.map(pdfPageLineText)).toEqual(
+        extractedText(page).split("\n"),
+      );
+    }
+  });
+
+  test("a contents page keeps each entry on one line with its page number", () => {
+    const entries = [
+      ["Article 1 Subject matter", "3"],
+      ["Article 2 Definitions", "4"],
+      ["Article 3 Service of documents", "7"],
+      ["Article 4 Transmission", "9"],
+      ["Article 5 Translation of documents", "12"],
+    ];
+    const leaders = [
+      // Dots set close together: one stretch up to the page number.
+      (text: string) => text.padEnd(70, "."),
+      // Dots set apart, each its own stretch.
+      (text: string) =>
+        `${text} ${".  ".repeat(20 - Math.ceil(text.length / 3))}`,
+    ];
+    for (const leader of leaders) {
+      const page = libpdfPage(
+        entries.flatMap(([title = "", number = ""], row) => [
+          { text: leader(title), x: MARGIN, baseline: 700 - row * 16 },
+          { text: number, x: 500 - widthOf(number), baseline: 700 - row * 16 },
+        ]),
+      );
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
+      expect(pdfPageLinesText(read.lines)).toBe(extractedText(page));
+    }
+  });
+
+  test("a line set right to left keeps LibPDF's order", () => {
+    const page = libpdfPage([
+      { text: "The court ruled as follows", x: MARGIN, baseline: 700 },
+      rightToLeft({ text: "בית המשפט העליון", x: 500, baseline: 686 }),
+    ]);
+    expect(readText(page)).toBe(extractedText(page));
+    expect(readText(page).split("\n").at(1)).toBe("בית המשפט העליון");
+  });
+
+  test("columns set right to left read from the right column", () => {
+    const right = [
+      "בית המשפט העליון דן בערעור על פסק הדין",
+      "של בית המשפט המחוזי בעניין החוזה בין",
+      "הצדדים ובשאלת המועד למסירת ההודעה",
+    ];
+    const left = [
+      "ההחלטה ניתנה לאחר שמיעת טענות הצדדים",
+      "ועיון בכל המסמכים שהוגשו לבית המשפט",
+      "ובית המשפט קבע כי הערעור מתקבל",
+    ];
+    const page = libpdfPage([
+      ...right.map((text, row) =>
+        rightToLeft({ text, x: 540, baseline: 700 - row * 12 }),
+      ),
+      ...left.map((text, row) =>
+        rightToLeft({ text, x: 280, baseline: 700 - row * 12 }),
+      ),
+    ]);
+    expect(readText(page)).toBe([...right, ...left].join("\n"));
+  });
+});

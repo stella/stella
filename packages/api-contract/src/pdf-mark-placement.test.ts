@@ -3,7 +3,19 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { readPdfPageGlyphText } from "./pdf-mark-placement";
+import {
+  DETACHED_REASON,
+  mergePdfTextBoxes,
+  placeMark,
+  readPdfPageAnchorText,
+  readPdfPageGlyphText,
+} from "./pdf-mark-placement";
+import type {
+  MarkAnchor,
+  MarkPageText,
+  PdfPageAnchorText,
+} from "./pdf-mark-placement";
+import { extractedText, libpdfPage, MARGIN } from "./pdf-page-lines.fixtures";
 
 const coordinate = fc.double({ min: -2000, max: 2000, noNaN: true });
 
@@ -75,5 +87,96 @@ describe("readPdfPageGlyphText", () => {
         expect(again?.height).toBeCloseTo(box.height, 6);
       }),
     );
+  });
+});
+
+/** Stands in for the page text's sha256: any injective digest will do. */
+const digest = (text: string) => `digest:${text}`;
+
+const markPageOf = ({
+  lineOrder,
+  ...page
+}: PdfPageAnchorText): MarkPageText => ({
+  ...page,
+  sha256: digest(page.text),
+  lineOrder:
+    lineOrder === null
+      ? null
+      : { ...lineOrder, sha256: digest(lineOrder.text) },
+});
+
+describe("a mark made on a page in columns before it was read in reading order", () => {
+  const left = [
+    "The authority shall notify the parties",
+    "within thirty days of receipt of the",
+    "request and state the measures taken.",
+  ];
+  const right = [
+    "A member state may refer the matter",
+    "to the court where the authority does",
+    "not act within the period referred to.",
+  ];
+  const page = libpdfPage(
+    [left, right].flatMap((texts, column) =>
+      texts.map((text, row) => ({
+        text,
+        x: MARGIN + column * 240,
+        baseline: 700 - row * 12,
+      })),
+    ),
+  );
+  // Offsets into LibPDF's own text, which joins the columns line by line: a
+  // quote from the end of one column's line into the other column's.
+  const legacy = extractedText(page);
+  const quote = "the parties A member state";
+  const startOffset = legacy.indexOf(quote);
+  const anchorOn = (fieldId: string): MarkAnchor => ({
+    fieldId,
+    pageNumber: 1,
+    startOffset,
+    endOffset: startOffset + quote.length,
+    quote,
+    pageTextSha256: digest(legacy),
+  });
+  const read = readPdfPageAnchorText(page);
+
+  test("the page now reads otherwise and the quote is not in it", () => {
+    expect(startOffset).toBeGreaterThan(0);
+    expect(read.text).not.toBe(legacy);
+    expect(read.text).not.toContain(quote);
+    expect(read.lineOrder?.text).toBe(legacy);
+  });
+
+  test.each([
+    ["this file", "field-of-this-version"],
+    ["another version that reads the same", "field-of-another-version"],
+  ])("is placed on its words as before, on %s", (_label, fieldId) => {
+    const placement = placeMark({
+      anchor: anchorOn(fieldId),
+      page: markPageOf(read),
+      pagesRead: true,
+      viewedFieldId: "field-of-this-version",
+    });
+    const legacyGlyphs = readPdfPageAnchorText(page).lineOrder;
+    expect(placement).toEqual({
+      type: "placed",
+      boxes: mergePdfTextBoxes(
+        (legacyGlyphs?.boxesByOffset ?? [])
+          .slice(startOffset, startOffset + quote.length)
+          .filter((box) => box !== null),
+      ),
+      range: { start: startOffset, end: startOffset + quote.length },
+    });
+  });
+
+  test("without the line order, the mark on another version is detached", () => {
+    expect(
+      placeMark({
+        anchor: anchorOn("field-of-another-version"),
+        page: markPageOf({ ...read, lineOrder: null }),
+        pagesRead: true,
+        viewedFieldId: "field-of-this-version",
+      }),
+    ).toEqual({ type: "detached", reason: DETACHED_REASON.otherVersion });
   });
 });

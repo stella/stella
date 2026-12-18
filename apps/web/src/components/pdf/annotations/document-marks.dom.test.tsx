@@ -177,6 +177,7 @@ const libpdfPage = (text: string) => ({
   ),
   sha256: "page-digest",
   text,
+  lineOrder: null,
 });
 
 test("a selection in the text layer becomes offsets into the page's extracted text", async () => {
