@@ -190,17 +190,22 @@ export const verifyDocumentSave = async ({
     ).toBeVisible(ready);
   }
   if (checkpoint) {
-    expect((await checkpoint).ok()).toBe(true);
+    const acknowledged = await checkpoint;
+    expect(acknowledged.ok()).toBe(true);
     expect(await readDocumentVersionIds(request, entityPath)).toEqual(
       previousVersions,
     );
-    // Simulate a lost connection at shutdown. A successful pagehide finalize
-    // would only prove reopening a version, not resuming a checkpoint.
-    await page.context().setOffline(true);
+    // Lose only the departing session's keepalive. The next open must
+    // retrieve the draft even though no version has been published.
+    const finalizeUrl = new URL("finalize", acknowledged.url()).href;
+    await page.route(
+      finalizeUrl,
+      async (route) => await route.abort("connectionreset"),
+    );
     try {
       await page.goto("about:blank");
     } finally {
-      await page.context().setOffline(false);
+      await page.unroute(finalizeUrl);
     }
     const reopening = page.waitForResponse(
       (response) =>
