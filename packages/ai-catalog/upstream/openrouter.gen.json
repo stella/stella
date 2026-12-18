@@ -271,6 +271,12 @@
       }
     },
     {
+      "id": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "deepseek/deepseek-v4.1-flash:batch",
       "reasoning": {
         "default_effort": "high"
@@ -505,7 +511,7 @@
       }
     },
     {
-      "id": "meta/muse-ember-1.1:free",
+      "id": "meta/muse-ember-1.1",
       "reasoning": {
         "default_effort": "max"
       }
@@ -535,19 +541,7 @@
       }
     },
     {
-      "id": "meta/muse-spark-1.2-contributor",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
       "id": "meta/muse-spark-1.3",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
-      "id": "meta/muse-spark-1.3-contributor",
       "reasoning": {
         "default_effort": "medium"
       }
@@ -574,6 +568,18 @@
       "id": "minimax/minimax-m4",
       "reasoning": {
         "default_effort": "max"
+      }
+    },
+    {
+      "id": "mistralai/mistral-5-flash",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "mistralai/mistral-5-nano",
+      "reasoning": {
+        "default_effort": "high"
       }
     },
     {
