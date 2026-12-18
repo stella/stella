@@ -5,6 +5,33 @@ import { member, user as userTable } from "@/api/db/auth-schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { roleForDisplay } from "@/api/lib/permission-authorization";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
+
+type UserProfileRow = Pick<
+  typeof userTable.$inferSelect,
+  "email" | "image" | "name"
+>;
+
+const toUserProfile = (row: UserProfileRow) => ({
+  email: row.email,
+  image: row.image ?? null,
+  name: row.name ?? null,
+});
+
+type UserProfileProjection = ReturnType<typeof toUserProfile>;
+type MissingUserProfileColumn = UnprojectedColumns<
+  UserProfileRow,
+  UserProfileProjection
+>;
+type UnexpectedUserProfileColumn = UnbackedProjectionKeys<
+  UserProfileRow,
+  UserProfileProjection
+>;
+true satisfies MissingUserProfileColumn extends never ? true : never;
+true satisfies UnexpectedUserProfileColumn extends never ? true : never;
 
 const config = {
   effect: "unverified",
@@ -43,11 +70,11 @@ const readMemberRole = createSafeRootHandler(
     );
     return Result.ok({
       role: roleForDisplay(memberRole),
-      user: {
+      user: toUserProfile({
         email: user.email,
         image: profile?.image ?? null,
         name: profile?.name ?? null,
-      },
+      }),
     });
   },
 );
