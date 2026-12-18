@@ -238,7 +238,10 @@ import {
 } from "@/api/handlers/chat/third-party-boundary";
 import { sortToolJsonKeys } from "@/api/handlers/chat/tool-json-key-order";
 import { retainToolResultsForModel } from "@/api/handlers/chat/tool-result-retention";
-import type { StellaMcpToolSource } from "@/api/handlers/chat/tools/external-mcp-tools";
+import {
+  partitionConnectorTools,
+  type StellaMcpToolSource,
+} from "@/api/handlers/chat/tools/external-mcp-tools";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type { ChatTurnModel } from "@/api/handlers/chat/turn-model";
 import type {
@@ -1097,19 +1100,7 @@ export const streamChat = async ({
     run,
   });
 
-  // Tool schemas are mostly server-built but may include org-configured
-  // external MCP tool descriptions, so a hit here is telemetry, not a
-  // turn-killing panic (the guard only panics for the system prompt).
-  const modelTools = guardModelToolSchemas({
-    tools: chatToolMapToArray(
-      prepareToolsForThirdParty({
-        boundary: thirdPartyBoundary,
-        tools: turnTools,
-      }),
-    ),
-    workspaceIds: tenantWorkspaceIds,
-  });
-
+  const turnToolCount = chatToolMapToArray(turnTools).length;
   // Provider adapters accept different document formats: the Mistral adapter
   // takes a PDF `document` part (via `document_url`) but throws on a textual
   // one, and no adapter accepts a raw docx. A document attachment reaches the
@@ -1132,7 +1123,7 @@ export const streamChat = async ({
   const modelRejectsStreamingTools = (
     model: ResolvedTanStackTextModel,
   ): boolean =>
-    chatTurnRejectsStreamingTools({ model, toolCount: modelTools.length });
+    chatTurnRejectsStreamingTools({ model, toolCount: turnToolCount });
 
   // The cloud model's input limits do not bind a harness on the computer.
   const inputRefusal =
@@ -1166,12 +1157,29 @@ export const streamChat = async ({
   }
   const consultPlan = consultPlanOutcome.plan;
 
+  const partition = await partitionConnectorTools(
+    turnTools,
+    externalMcpToolSource,
+  );
+  // Tool schemas are mostly server-built but may include org-configured
+  // external MCP tool descriptions, so a hit here is telemetry, not a
+  // turn-killing panic (the guard only panics for the system prompt).
+  const modelTools = guardModelToolSchemas({
+    tools: chatToolMapToArray(
+      prepareToolsForThirdParty({
+        boundary: thirdPartyBoundary,
+        tools: partition.direct,
+      }),
+    ),
+    workspaceIds: tenantWorkspaceIds,
+  });
+
   const connectorToolSource = await prepareConnectorToolSource({
     boundary: thirdPartyBoundary,
     consultPlan,
     localRun,
     sandboxRun,
-    source: externalMcpToolSource,
+    source: partition.source,
   });
   if (Result.isError(connectorToolSource)) {
     return {

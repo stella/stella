@@ -9,6 +9,7 @@ import {
   buildConnectableMcpConnectorsSystemHint,
   createLazyExternalMcpToolsLoader,
   createStellaMcpToolSource,
+  partitionConnectorTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { LoadedExternalMcpTools } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
@@ -124,6 +125,45 @@ describe("external MCP chat tools", () => {
 });
 
 describe("Stella MCP tool source", () => {
+  test("every scoped tool reaches the SDK exactly once across both channels", async () => {
+    const tools = [
+      serverTool("mcp__office__read"),
+      serverTool("mcp__office__write"),
+      serverTool("native"),
+    ];
+    const source = createStellaMcpToolSource({
+      closeClients: async () => {},
+      sourceTools: Object.fromEntries(
+        tools.map((item) => [
+          item.name,
+          { ...item, description: "before turn policy" },
+        ]),
+      ),
+    });
+    for (let mask = 0; mask < 2 ** tools.length; mask += 1) {
+      const admitted = tools.filter(
+        (_, index) => Math.floor(mask / 2 ** index) % 2 === 1,
+      );
+      const turn = Object.fromEntries(
+        admitted.map((item) => [item.name, item]),
+      );
+      const partition = await partitionConnectorTools(turn, source);
+      for (const lazy of [true, false]) {
+        const discovered = await partition.source?.tools({ lazy });
+        expect(partition.direct["native"]).toBe(turn["native"]);
+        for (const item of discovered ?? []) {
+          expect(item.description).toBe(`Tool ${item.name}`);
+        }
+        expect(
+          [
+            ...Object.keys(partition.direct),
+            ...(discovered ?? []).map((item) => item.name),
+          ].toSorted(),
+        ).toEqual(Object.keys(turn).toSorted());
+      }
+    }
+  });
+
   test("satisfies TanStack MCP lifecycle and preserves lazy discovery by default", async () => {
     const source = createStellaMcpToolSource({
       closeClients: async () => {},
