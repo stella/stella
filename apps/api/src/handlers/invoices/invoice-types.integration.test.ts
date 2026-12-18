@@ -934,7 +934,7 @@ describe("credit notes that credit original lines", () => {
       }
       // Identical lines must have independent balances. The separate expense
       // keeps every request below the invoice-wide limit, even on overrun.
-      expect(first.netAmount).toBe(100);
+      expect(first.netAmount).toBe(cents(100));
       expect(second).toMatchObject({
         description: first.description,
         netAmount: first.netAmount,
@@ -1076,7 +1076,10 @@ describe("credit notes that credit original lines", () => {
       columns: { invoiceId: true, netAmount: true },
       orderBy: { netAmount: "asc" },
     });
-    expect(balances.map((row) => row.netAmount)).toEqual([-60, -30]);
+    expect(balances.map((row) => row.netAmount)).toEqual([
+      cents(-60),
+      cents(-30),
+    ]);
     const smaller = balances.at(1) ?? panic("Missing unchanged credit");
     await deleteInvoice.handler(
       contextFor(deleteInvoice.handler, {
