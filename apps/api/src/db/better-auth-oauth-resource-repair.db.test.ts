@@ -30,7 +30,10 @@ import type {
 } from "@/api/tests/security/test-utils";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 
-import { BETTER_AUTH_OAUTH_RESOURCE_REPAIR } from "./better-auth-oauth-resource-repair";
+import {
+  BETTER_AUTH_OAUTH_RESOURCE_REPAIR,
+  moveBetterAuthOAuthOrigin,
+} from "./better-auth-oauth-resource-repair";
 import { ONLINE_MIGRATION_REPAIRS } from "./online-migrations";
 
 /**
@@ -290,6 +293,68 @@ test("the deploy repair adds a new audience to an existing database", async () =
         resourceId: apiResourceIdentifier(),
       });
 
+      transaction.rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof TransactionRollbackError)) {
+      throw error;
+    }
+  }
+});
+
+test("an explicit origin move preserves registrations, policies and client grants on retry", async () => {
+  try {
+    await database.transaction(async (transaction) => {
+      await givenPreUpgradeDeployment(transaction);
+      const connection = onlineConnection(transaction);
+      await BETTER_AUTH_OAUTH_RESOURCE_REPAIR.repair(connection);
+      const from = new URL(lawResourceIdentifier()).origin;
+      const to = "https://moved.example.invalid:8443";
+      const consents = await transaction
+        .insert(oauthConsent)
+        .values({
+          clientId: CLIENT_ID,
+          id: "consent-before-move",
+          resources: [lawResourceIdentifier()],
+          scopes: ["openid", "offline_access"],
+        })
+        .returning();
+      const before = await transaction.select().from(oauthResource);
+      const grants = await transaction.select().from(oauthClientResource);
+      for (const invalid of [
+        { from: to, to: "https://other.invalid" },
+        { from, to: `${to}/path` },
+        { from, to: from },
+      ]) {
+        expect(
+          await rejectionOf(moveBetterAuthOAuthOrigin(connection, invalid)),
+        ).toBeInstanceOf(Error);
+      }
+      expect(await transaction.select().from(oauthResource)).toEqual(before);
+      await moveBetterAuthOAuthOrigin(connection, { from, to });
+      const after = await transaction.select().from(oauthResource);
+      expect(after).toHaveLength(before.length);
+      for (const resource of before) {
+        expect(after).toContainEqual({
+          ...resource,
+          identifier: resource.identifier.replace(from, () => to),
+          updatedAt: expect.anything(),
+        });
+      }
+      const links = await transaction.select().from(oauthClientResource);
+      expect(links).toHaveLength(grants.length);
+      for (const grant of grants) {
+        expect(links).toContainEqual({
+          ...grant,
+          resourceId: grant.resourceId.replace(from, () => to),
+        });
+      }
+      await moveBetterAuthOAuthOrigin(connection, { from, to });
+      expect(await transaction.select().from(oauthResource)).toEqual(after);
+      expect(await transaction.select().from(oauthConsent)).toEqual(consents);
+      expect(await transaction.select().from(oauthClientResource)).toEqual(
+        links,
+      );
       transaction.rollback();
     });
   } catch (error) {
