@@ -1618,11 +1618,6 @@ const CREATE_MUTATION_DISPOSITIONS = {
     reason:
       "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction.",
   },
-  "src/handlers/invoices/payments/create.ts": {
-    type: "non-replay",
-    reason:
-      "Money movement keeps its current payment transaction and is never replayed.",
-  },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",
     reason:

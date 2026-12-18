@@ -11,6 +11,10 @@ import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import {
+  IDEMPOTENCY_IN_PROGRESS_CODE,
+  IDEMPOTENCY_KEY_REUSED_CODE,
+} from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
 
@@ -27,6 +31,7 @@ import {
 import type { InvoiceStatus } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { createResponseSet } from "@/api/http/context";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { exportPaidDate } from "@/api/lib/billing/invoice-export-records";
 import {
@@ -181,6 +186,7 @@ const run = async (
     body = {},
     route,
     auditEvents = [],
+    request,
     workspaceId = ids.wsA1,
     userId = ids.userA1,
   }: {
@@ -188,6 +194,7 @@ const run = async (
     body?: unknown;
     route: ApiRoutePath;
     auditEvents?: AuditEvent[];
+    request?: Request;
     workspaceId?: SafeId<"workspace">;
     userId?: SafeId<"user">;
   },
@@ -212,7 +219,10 @@ const run = async (
       getOrgAISettings: createTestOrgAISettingsGetter(),
       params: { workspaceId, ...params },
       recordAuditEvent,
-      request: new Request(`https://example.test/workspaces/${workspaceId}`),
+      request:
+        request ??
+        new Request(`https://example.test/workspaces/${workspaceId}`),
+      set: createResponseSet(),
       route,
       safeDb: createSafeDb(testDb, [workspaceId], ids.orgA, userId),
       scopedDb: createScopedDb(testDb, [workspaceId], ids.orgA, userId),
@@ -226,9 +236,25 @@ const run = async (
 const record = async (
   invoiceId: SafeId<"invoice">,
   body: Record<string, unknown>,
-  auditEvents: AuditEvent[] = [],
+  {
+    auditEvents = [],
+    idempotencyKey,
+  }: {
+    auditEvents?: AuditEvent[];
+    idempotencyKey?: string;
+  } = {},
 ) =>
   await run(recordInvoicePayment, {
+    request: new Request(
+      `https://example.test/v1/invoices/${ids.wsA1}/${invoiceId}/payments`,
+      {
+        method: "POST",
+        headers:
+          idempotencyKey === undefined
+            ? {}
+            : { "Idempotency-Key": idempotencyKey },
+      },
+    ),
     params: { invoiceId },
     // As the route parses it: text trimmed, blank text stored as none.
     body: v.parse(recordInvoicePayment.config.body, {
@@ -344,6 +370,110 @@ describe("invoice payments", () => {
     },
   );
 
+  test("retrying a partial payment replays its receipt while a new intent can record the same amount", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const auditEvents: AuditEvent[] = [];
+    const intent = { auditEvents, idempotencyKey: `deposit-${invoiceId}` };
+    const payment = { amount: 3000 };
+    const first = await record(invoiceId, payment, intent);
+    const firstId = paymentIdOf(first);
+
+    const retry = await record(invoiceId, payment, intent);
+    if (!(retry instanceof Response)) {
+      return panic("Expected the stored payment response", { retry });
+    }
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("Idempotency-Replayed")).toBe("true");
+    expect(await retry.json()).toEqual(first);
+    expect(await record(invoiceId, { amount: 3100 }, intent)).toMatchObject({
+      code: 422,
+      response: { code: IDEMPOTENCY_KEY_REUSED_CODE },
+    });
+    expect(await storedPaymentIds(invoiceId)).toEqual([firstId]);
+    expect(auditEvents).toHaveLength(1);
+
+    const second = await record(invoiceId, payment, {
+      auditEvents,
+      idempotencyKey: `instalment-${invoiceId}`,
+    });
+    const secondId = paymentIdOf(second);
+    expect(secondId).not.toBe(firstId);
+    expect((await storedPaymentIds(invoiceId)).toSorted()).toEqual(
+      [firstId, secondId].toSorted(),
+    );
+    expect(auditEvents).toHaveLength(2);
+    expect(await readDetail(invoiceId)).toMatchObject({
+      status: INVOICE_STATUS.SENT,
+      paidAmount: 6000,
+      outstandingAmount: 4000,
+    });
+  });
+
+  test("a final payment survives an overlapping retry and a retry after settlement", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const payment = { amount: 10_000 };
+    const intent = { idempotencyKey: `final-${invoiceId}` };
+    const submit = async () => await record(invoiceId, payment, intent);
+    const results = await Promise.all([submit(), submit()]);
+    const original = results.find(
+      (result) => isRecord(result) && "id" in result,
+    );
+    const paymentId = paymentIdOf(original);
+    const overlapping = results.find((result) => result !== original);
+    // Depending on scheduling the second claim sees a pending or a completed receipt.
+    if (overlapping instanceof Response) {
+      expect(overlapping.headers.get("Idempotency-Replayed")).toBe("true");
+      expect(await overlapping.json()).toEqual(original);
+    } else {
+      expect(overlapping).toMatchObject({
+        code: 409,
+        response: { code: IDEMPOTENCY_IN_PROGRESS_CODE },
+      });
+    }
+    const replay = await submit();
+    if (!(replay instanceof Response)) {
+      return panic("Expected a replay after settlement", { replay });
+    }
+    expect(replay.headers.get("Idempotency-Replayed")).toBe("true");
+    expect(await replay.json()).toEqual(original);
+    expect(await storedPaymentIds(invoiceId)).toEqual([paymentId]);
+    expect(await readDetail(invoiceId)).toMatchObject({
+      status: INVOICE_STATUS.PAID,
+      outstandingAmount: 0,
+    });
+  });
+
+  test("a failed receipt completion rolls back settlement and frees the same intent for retry", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const submit = async () =>
+      await record(
+        invoiceId,
+        { amount: 10_000 },
+        {
+          idempotencyKey: `rollback-${invoiceId}`,
+        },
+      );
+    // Allow the claim, then fail only when the handler stores its final response.
+    await testDb.$client.query(`ALTER TABLE request_idempotency_receipts
+      ADD CONSTRAINT payment_receipt_fixture CHECK (
+        idempotency_key NOT LIKE 'rollback-%' OR completed_at IS NULL
+      ) NOT VALID`);
+    try {
+      expect(await submit()).toMatchObject({ code: 500 });
+      expect(await storedPaymentIds(invoiceId)).toEqual([]);
+      expect(await readDetail(invoiceId)).toMatchObject({
+        status: INVOICE_STATUS.SENT,
+        outstandingAmount: 10_000,
+      });
+    } finally {
+      await testDb.$client.query(
+        "ALTER TABLE request_idempotency_receipts DROP CONSTRAINT payment_receipt_fixture",
+      );
+    }
+    const paymentId = paymentIdOf(await submit());
+    expect(await storedPaymentIds(invoiceId)).toEqual([paymentId]);
+  });
+
   test("a partial payment keeps the invoice sent; the remainder marks it paid", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     const auditEvents: AuditEvent[] = [];
@@ -351,7 +481,7 @@ describe("invoice payments", () => {
     const first = await record(
       invoiceId,
       { amount: 4000, reference: "  VS 2026001 ", note: "" },
-      auditEvents,
+      { auditEvents },
     );
     expect(first).toMatchObject({
       invoiceId,
