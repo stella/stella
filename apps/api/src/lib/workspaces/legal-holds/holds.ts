@@ -8,6 +8,7 @@ import { organization } from "@/api/db/auth-schema";
 import {
   aiMemories,
   chatMessages,
+  chatSubagentRuns,
   chatThreads,
   desktopEditSessions,
   documentProcessingRuns,
@@ -202,14 +203,48 @@ export const settleOrganizationHoldRead = async ({
 
 const heldWorkspace = sql`coalesce(${legalHolds.workspaceId}, (SELECT e.workspace_id FROM ${entities} e WHERE e.id = ${legalHolds.entityId}))`;
 
+/**
+ * Whether the hold row in scope reaches the `chat_subagent_runs` row in
+ * scope by itself: the hold is in the run's organization and the run ran in
+ * the held matter or read it. A run whose reads were not recorded may have
+ * read any matter of its organization, so every hold there reaches it.
+ */
+const subagentRunTouchesHeldMatter = sql`${chatSubagentRuns.organizationId} = ${legalHolds.organizationId} AND (
+  ${chatSubagentRuns.readAttribution} = 'unattributable'
+  OR ${chatSubagentRuns.workspaceId} = ${heldWorkspace}
+  OR ${chatSubagentRuns.readWorkspaceIds} @> ARRAY[${heldWorkspace}]::uuid[]
+)`;
+
+// A thread is held with every subagent run in it that a hold reaches, so
+// deleting the thread can never cascade a held run away.
 const threadMatterPredicate = sql`c.id IN (
   SELECT id FROM ${chatThreads} WHERE workspace_id = ${heldWorkspace} OR data_workspace_ids @> ARRAY[${heldWorkspace}]::uuid[]
   UNION SELECT thread_id FROM ${chatMessages} WHERE workspace_id = ${heldWorkspace}
   UNION SELECT chat_thread_id FROM ${fileChatThreads} WHERE workspace_id = ${heldWorkspace}
+  UNION SELECT ${chatSubagentRuns.threadId} FROM ${chatSubagentRuns} WHERE ${subagentRunTouchesHeldMatter}
 )`;
+
+/** A run the hold row in scope retains: it reaches the run or its thread. */
+// sql-perf-allow: bounded by the active holds of the run's organization (legal_holds_active_org_idx); the thread probe reads one thread by key.
+const subagentRunMatterPredicate = sql`(${subagentRunTouchesHeldMatter}) OR EXISTS (SELECT 1 FROM ${chatThreads} c WHERE c.id = ${chatSubagentRuns.threadId} AND ${threadMatterPredicate})`;
+
+/**
+ * Whether an active legal hold retains the `chat_subagent_runs` row in
+ * scope, as a column of a statement over that table. Every path that deletes
+ * runs by age or by member keeps these. It reads the holds in the statement
+ * that deletes, through the active-hold index.
+ */
+export const chatSubagentRunHeld: SQL<boolean> = sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND (${subagentRunMatterPredicate}))`;
+
+/**
+ * Whether an active legal hold retains the `chat_threads` row in scope, as
+ * a column of a statement over that table.
+ */
+export const chatThreadHeld: SQL<boolean> = sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${legalHolds.organizationId} = ${chatThreads.organizationId} AND EXISTS (SELECT 1 FROM ${chatThreads} c WHERE c.id = ${chatThreads.id} AND ${threadMatterPredicate}))`;
 
 const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   SELECT 1 FROM ${chatThreads} c WHERE c.user_id = ${userId} AND ${threadMatterPredicate}
+  UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
   UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND r.workspace_id = ${heldWorkspace}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND d.workspace_id = ${heldWorkspace}
   UNION ALL SELECT 1 FROM ${pdfSigningSessions} p WHERE p.created_by = ${userId} AND p.workspace_id = ${heldWorkspace}
@@ -431,6 +466,7 @@ export const heldMatterIdsForAccount = async ({
 }) => {
   // Account erasure is system-scoped: former memberships must not hide retained evidence.
   const accountOrganizations = sql`SELECT organization_id FROM ${chatThreads} WHERE user_id = ${userId}
+    UNION SELECT organization_id FROM ${chatSubagentRuns} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${aiMemories} WHERE user_id = ${userId} OR created_by = ${userId}
     UNION SELECT organization_id FROM ${pendingUploads} WHERE user_id = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId}

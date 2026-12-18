@@ -1,12 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray, TransactionRollbackError } from "drizzle-orm";
 
-import { chatSubagentRuns, chatThreads } from "@/api/db/schema";
+import {
+  chatSubagentRuns,
+  chatThreads,
+  legalHolds,
+  workspaces,
+} from "@/api/db/schema";
 import {
   deleteChatThreadsAndFileLinks,
   deleteUserFiles,
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { heldMatterIdsForAccount } from "@/api/lib/workspaces/legal-holds/holds";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
@@ -62,22 +68,62 @@ const seedRuns = async (
   return rows.map(({ id }) => id);
 };
 
-/** Runs the step in a transaction it rolls back, returning what is left. */
-const remainingAfterDeletion = async ({
-  retainedWorkspaceIds,
+/** A matter only subagent runs touch: nothing else of the member reads it. */
+const heldMatterId = createSafeId<"workspace">();
+
+const placeHold = async (tx: TestDatabaseTransaction) => {
+  await tx.insert(workspaces).values({
+    id: heldMatterId,
+    organizationId: ids.orgA,
+    name: "Held matter",
+    reference: "HELD-1",
+  });
+  await tx.insert(legalHolds).values({
+    id: createSafeId<"legalHold">(),
+    organizationId: ids.orgA,
+    scopeType: "matter",
+    workspaceId: heldMatterId,
+    placedBy: ids.userAdmin,
+    reason: "Preserve matter evidence",
+  });
+};
+
+type DeletionOutcome = {
+  seeded: SafeId<"chatSubagentRun">[];
+  remaining: SafeId<"chatSubagentRun">[];
+  retainedWorkspaceIds: SafeId<"workspace">[];
+  keptThreads: SafeId<"chatThread">[];
+};
+
+/**
+ * Deletes the member's chat content as account deletion does, the retained
+ * matters read by the hold owner, in a transaction it rolls back.
+ */
+const deleteMemberChats = async ({
+  hold,
   runs,
 }: {
-  retainedWorkspaceIds: SafeId<"workspace">[];
-  runs: readonly SeededRun[];
-}) => {
-  const outcome: {
-    seeded: SafeId<"chatSubagentRun">[];
-    remaining: SafeId<"chatSubagentRun">[];
-    sharedThreadKept: boolean;
-  } = { seeded: [], remaining: [], sharedThreadKept: false };
+  hold: "none" | "placed";
+  runs: (fixture: TestIds) => readonly SeededRun[];
+}): Promise<DeletionOutcome> => {
+  const outcome: DeletionOutcome = {
+    seeded: [],
+    remaining: [],
+    retainedWorkspaceIds: [],
+    keptThreads: [],
+  };
+  const threads = [
+    ids.chatThreadWorkspaceA1,
+    ids.chatThreadGlobalA1,
+    ids.chatThreadWorkspaceA1UserA2,
+  ];
   try {
     await testDb.transaction(async (tx) => {
-      outcome.seeded = await seedRuns(tx, runs);
+      if (hold === "placed") {
+        await placeHold(tx);
+      }
+      const seeded = runs(ids);
+      outcome.seeded = await seedRuns(tx, seeded);
       const selectRemaining = async () =>
         (
           await tx
@@ -86,8 +132,13 @@ const remainingAfterDeletion = async ({
             .where(inArray(chatSubagentRuns.id, outcome.seeded))
         ).map(({ id }) => id);
       // The fixture must reach the fault: every seeded run exists first.
-      expect(await selectRemaining()).toHaveLength(runs.length);
+      expect(await selectRemaining()).toHaveLength(seeded.length);
 
+      const retainedWorkspaceIds = await heldMatterIdsForAccount({
+        tx: testTransaction(tx),
+        organizationIds: [ids.orgA],
+        userId: ids.userA1,
+      });
       // Account deletion removes the files a thread holds before the thread.
       await deleteUserFiles({
         tx: testTransaction(tx),
@@ -101,14 +152,16 @@ const remainingAfterDeletion = async ({
         retainedWorkspaceIds,
       });
 
-      outcome.remaining = await selectRemaining();
-      outcome.sharedThreadKept =
-        (
-          await tx
-            .select({ id: chatThreads.id })
-            .from(chatThreads)
-            .where(inArray(chatThreads.id, [ids.chatThreadWorkspaceA1UserA2]))
-        ).length === 1;
+      outcome.retainedWorkspaceIds = retainedWorkspaceIds;
+      outcome.remaining = (await selectRemaining()).toSorted();
+      outcome.keptThreads = (
+        await tx
+          .select({ id: chatThreads.id })
+          .from(chatThreads)
+          .where(inArray(chatThreads.id, threads))
+      )
+        .map(({ id }) => id)
+        .toSorted();
       tx.rollback();
     });
   } catch (error) {
@@ -121,70 +174,88 @@ const remainingAfterDeletion = async ({
 
 describe("account deletion subagent runs", () => {
   test("removes the member's runs, in a thread another member owns too, and keeps the others'", async () => {
-    const { seeded, remaining, sharedThreadKept } =
-      await remainingAfterDeletion({
-        retainedWorkspaceIds: [],
-        runs: [
+    const { seeded, remaining, keptThreads, retainedWorkspaceIds } =
+      await deleteMemberChats({
+        hold: "none",
+        runs: (fixture) => [
           {
-            userId: ids.userA1,
-            threadId: ids.chatThreadWorkspaceA1,
-            workspaceId: ids.wsA1,
-            reads: { type: "attributed", workspaceIds: [ids.wsA1] },
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadWorkspaceA1,
+            workspaceId: fixture.wsA1,
+            reads: { type: "attributed", workspaceIds: [fixture.wsA1] },
           },
           {
-            userId: ids.userA1,
-            threadId: ids.chatThreadWorkspaceA1UserA2,
-            workspaceId: ids.wsA1,
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadWorkspaceA1UserA2,
+            workspaceId: fixture.wsA1,
             reads: { type: "unattributable" },
           },
           {
-            userId: ids.userA2,
-            threadId: ids.chatThreadWorkspaceA1UserA2,
-            workspaceId: ids.wsA1,
-            reads: { type: "attributed", workspaceIds: [ids.wsA1] },
+            userId: fixture.userA2,
+            threadId: fixture.chatThreadWorkspaceA1UserA2,
+            workspaceId: fixture.wsA1,
+            reads: { type: "attributed", workspaceIds: [fixture.wsA1] },
           },
         ],
       });
 
-    expect(sharedThreadKept).toBe(true);
+    expect(retainedWorkspaceIds).toEqual([]);
     expect(remaining).toEqual(seeded.slice(2));
+    expect(keptThreads).toEqual([ids.chatThreadWorkspaceA1UserA2]);
   });
 
-  test("keeps a run that holds anything of a held matter", async () => {
-    const { seeded, remaining } = await remainingAfterDeletion({
-      retainedWorkspaceIds: [ids.wsA2],
-      runs: [
-        // Erasable: an unheld thread and matter, every read recorded.
-        {
-          userId: ids.userA1,
-          threadId: ids.chatThreadWorkspaceA1UserA2,
-          workspaceId: ids.wsA1,
-          reads: { type: "attributed", workspaceIds: [ids.wsA1] },
-        },
-        // Read the held matter.
-        {
-          userId: ids.userA1,
-          threadId: ids.chatThreadWorkspaceA1UserA2,
-          workspaceId: ids.wsA1,
-          reads: { type: "attributed", workspaceIds: [ids.wsA1, ids.wsA2] },
-        },
-        // May have read it: its reads were not recorded.
-        {
-          userId: ids.userA1,
-          threadId: ids.chatThreadWorkspaceA1UserA2,
-          workspaceId: ids.wsA1,
-          reads: { type: "unattributable" },
-        },
-        // Ran in the held matter's thread.
-        {
-          userId: ids.userA1,
-          threadId: ids.chatThreadWorkspaceA2,
-          workspaceId: ids.wsA2,
-          reads: { type: "attributed", workspaceIds: [] },
-        },
-      ],
-    });
+  test("keeps every run a hold reaches, and the member's own thread holding one", async () => {
+    const { seeded, remaining, keptThreads, retainedWorkspaceIds } =
+      await deleteMemberChats({
+        hold: "placed",
+        runs: (fixture) => [
+          // Unheld, in a thread nothing held is in: deleted with it.
+          {
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadGlobalA1,
+            workspaceId: fixture.wsA1,
+            reads: { type: "attributed", workspaceIds: [fixture.wsA1] },
+          },
+          // Held, in another member's thread: read the held matter.
+          {
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadWorkspaceA1UserA2,
+            workspaceId: fixture.wsA1,
+            reads: {
+              type: "attributed",
+              workspaceIds: [fixture.wsA1, heldMatterId],
+            },
+          },
+          // Held there too: ran in the held matter.
+          {
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadWorkspaceA1UserA2,
+            workspaceId: heldMatterId,
+            reads: { type: "attributed", workspaceIds: [] },
+          },
+          // Held in the member's own otherwise unheld thread: reads not
+          // recorded, so it may have read the held matter.
+          {
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadWorkspaceA1,
+            workspaceId: fixture.wsA1,
+            reads: { type: "unattributable" },
+          },
+          // Held by its thread: the member's own thread holds a held run.
+          {
+            userId: fixture.userA1,
+            threadId: fixture.chatThreadWorkspaceA1,
+            workspaceId: fixture.wsA1,
+            reads: { type: "attributed", workspaceIds: [fixture.wsA1] },
+          },
+        ],
+      });
 
-    expect(remaining.toSorted()).toEqual(seeded.slice(1).toSorted());
+    expect(remaining).toEqual(seeded.slice(1).toSorted());
+    expect(keptThreads).toEqual(
+      [ids.chatThreadWorkspaceA1, ids.chatThreadWorkspaceA1UserA2].toSorted(),
+    );
+    // Only subagent runs touch the held matter; the erasure report names it.
+    expect(retainedWorkspaceIds).toEqual([heldMatterId]);
   });
 });

@@ -1,4 +1,4 @@
-import { inArray, lt, sql } from "drizzle-orm";
+import { and, inArray, lt, not, sql } from "drizzle-orm";
 
 import {
   CHAT_SUBAGENT_RUN_RETENTION_MS,
@@ -6,6 +6,7 @@ import {
 } from "@/api/db/schema";
 import { withSkipLockedBatch } from "@/api/lib/db/aggregate-lock";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
+import { chatSubagentRunHeld } from "@/api/lib/workspaces/legal-holds/holds";
 
 export const SWEEP_CHAT_SUBAGENT_RUNS_TASK = "chat.sweepSubagentRuns" as const;
 
@@ -13,9 +14,12 @@ const CHAT_SUBAGENT_RUN_SWEEP_BATCH_SIZE = 200;
 const CHAT_SUBAGENT_RUN_SWEEP_BATCHES = 16;
 
 /**
- * Delete one batch of runs untouched past their retention. The batch is
- * taken through the `updated_at` index and deleted by key, so a run reads
- * the expired rows only, however many live ones there are.
+ * Delete one batch of runs untouched past their retention that no legal hold
+ * retains. The batch is taken through the `updated_at` index and deleted by
+ * key, so a run reads the expired rows only, however many live ones there
+ * are; each is checked against its organization's active holds through
+ * their partial index. The delete checks the holds again, so a hold placed
+ * after the batch was taken still keeps its runs.
  */
 const deleteExpiredChatSubagentRuns = async (db: SchedulerDb, cutoff: string) =>
   await withSkipLockedBatch({
@@ -25,7 +29,12 @@ const deleteExpiredChatSubagentRuns = async (db: SchedulerDb, cutoff: string) =>
       tx
         .select({ id: chatSubagentRuns.id })
         .from(chatSubagentRuns)
-        .where(lt(chatSubagentRuns.updatedAt, sql`${cutoff}::timestamptz`))
+        .where(
+          and(
+            lt(chatSubagentRuns.updatedAt, sql`${cutoff}::timestamptz`),
+            not(chatSubagentRunHeld),
+          ),
+        )
         .$dynamic(),
     run: async (tx, expired) => {
       if (expired.length === 0) {
@@ -35,9 +44,12 @@ const deleteExpiredChatSubagentRuns = async (db: SchedulerDb, cutoff: string) =>
       const rows = await tx
         .delete(chatSubagentRuns)
         .where(
-          inArray(
-            chatSubagentRuns.id,
-            expired.map(({ id }) => id),
+          and(
+            inArray(
+              chatSubagentRuns.id,
+              expired.map(({ id }) => id),
+            ),
+            not(chatSubagentRunHeld),
           ),
         )
         .returning({ id: chatSubagentRuns.id });
