@@ -701,7 +701,56 @@ describe("catalog versions a published package ships", () => {
   });
 });
 
-// timeout: a git clone and two bun starts, slow on a loaded runner.
+describe("the base the guard compares with", () => {
+  const guard = (root: string, args: readonly string[]) => {
+    const result = Bun.spawnSync(
+      ["bun", "scripts/changeset-guard.ts", ...args],
+      { cwd: root, stderr: "pipe" },
+    );
+    return { exitCode: result.exitCode, stderr: result.stderr.toString() };
+  };
+
+  test("a named base that cannot be compared fails and says what to fetch", () => {
+    const root = createGuardFixture("stella-changeset-base-");
+    try {
+      commitAll(root, "base");
+      const unrelated = git(root, [
+        "-c",
+        "commit.gpgsign=false",
+        "commit-tree",
+        "HEAD^{tree}",
+        "-m",
+        "unrelated",
+      ]).trim();
+      for (const base of ["", "1".repeat(40), unrelated]) {
+        const { exitCode, stderr } = guard(root, [
+          "--base",
+          base,
+          "--packages-only",
+        ]);
+        expect(exitCode, base).toBe(1);
+        expect(stderr).toContain(`Cannot compare with --base "${base}"`);
+        expect(stderr).toContain("git fetch origin");
+      }
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("a clone without the default base skips, and says so", () => {
+    const root = createGuardFixture("stella-changeset-base-");
+    try {
+      commitAll(root, "base");
+      const { exitCode, stderr } = guard(root, []);
+      expect(exitCode).toBe(0);
+      expect(stderr).toContain("skipped, cannot compare with origin/main");
+      expect(stderr).toContain("git fetch origin main");
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+});
+
 test("an unreadable version history is not a package that was never published", () => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-changeset-history-"));
   const origin = createGuardFixture("stella-changeset-origin-");
@@ -738,7 +787,7 @@ test("an unreadable version history is not a package that was never published", 
     rmSync(origin, { force: true, recursive: true });
     rmSync(root, { force: true, recursive: true });
   }
-}, 60_000);
+});
 
 describe("capability catalog sources", () => {
   const CLI = "@stll/cli";

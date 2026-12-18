@@ -11,7 +11,7 @@ const UNREACHABLE_REMOTE = "https://127.0.0.1:9/unreachable.git";
  * Hooks export GIT_DIR, CI its event, and a developer's Git configuration may
  * sign or prompt; none of them may reach a fixture.
  */
-export const fixtureEnvironment = (
+const fixtureEnvironment = (
   extra: Readonly<Record<string, string>> = {},
 ): Record<string, string | undefined> => ({
   ...Object.fromEntries(
@@ -25,10 +25,14 @@ export const fixtureEnvironment = (
   ...extra,
 });
 
-export const runIn = (cwd: string, command: readonly string[]) => {
+export const runIn = (
+  cwd: string,
+  command: readonly string[],
+  extra: Readonly<Record<string, string>> = {},
+) => {
   const result = Bun.spawnSync([...command], {
     cwd,
-    env: fixtureEnvironment(),
+    env: fixtureEnvironment(extra),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -39,25 +43,34 @@ export const runIn = (cwd: string, command: readonly string[]) => {
   };
 };
 
-export const fixtureGit = (cwd: string, args: readonly string[]): string => {
-  const result = runIn(cwd, [
+export const fixtureGit = (
+  cwd: string,
+  args: readonly string[],
+  extra: Readonly<Record<string, string>> = {},
+): string => {
+  const command = [
     "git",
     "-c",
     "user.name=Fixture",
     "-c",
     "user.email=fixture@example.invalid",
     ...args,
-  ]);
+  ];
+  const result = runIn(cwd, command, extra);
   if (result.exitCode !== 0) {
     panic(`git ${args.join(" ")}: ${result.stderr}`);
   }
   return result.stdout.trim();
 };
 
-/** Writes `files`, or deletes the null ones, and commits the whole tree. */
+/**
+ * Writes `files`, or deletes the null ones, and commits the whole tree, dated
+ * `seconds` when given.
+ */
 export const commitFiles = (
   root: string,
   files: Readonly<Record<string, string | null>>,
+  seconds?: number,
 ): string => {
   for (const [file, text] of Object.entries(files)) {
     if (text === null) {
@@ -68,7 +81,14 @@ export const commitFiles = (
     writeFileSync(path.join(root, file), text);
   }
   fixtureGit(root, ["add", "--all"]);
-  fixtureGit(root, ["commit", "--quiet", "--allow-empty", "-m", "fixture"]);
+  const date = seconds === undefined ? undefined : `@${String(seconds)} +0000`;
+  fixtureGit(
+    root,
+    ["commit", "--quiet", "--allow-empty", "-m", "fixture"],
+    date === undefined
+      ? {}
+      : { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  );
   return fixtureGit(root, ["rev-parse", "HEAD"]);
 };
 

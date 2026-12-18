@@ -865,7 +865,6 @@ test("guard rollout discovery preserves an enumerable offline import closure", (
   ).toEqual([]);
 });
 
-// timeout: a git clone, slow on a loaded runner.
 test("a baseline that cannot be read does not pass as one without exceptions", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "offline-baseline-"));
   try {
@@ -887,4 +886,4 @@ test("a baseline that cannot be read does not pass as one without exceptions", (
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 60_000);
+});

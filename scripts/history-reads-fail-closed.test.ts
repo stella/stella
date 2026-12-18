@@ -52,7 +52,7 @@ describe("published versions", () => {
     (args) =>
       runIn(cwd, ["git", ...args]);
   const headTime = (cwd: string) =>
-    Number(fixtureGit(cwd, ["log", "-1", "--format=%ct"]));
+    Number(fixtureGit(cwd, ["show", "-s", "--format=%ct", "HEAD"]));
 
   const check = async (
     cwd: string,
@@ -106,7 +106,6 @@ describe("published versions", () => {
     return { root, origin };
   };
 
-  // timeout: several git clones and a bun start, slow on a loaded runner.
   test("an unreadable history names the revision and the fetch; a fetched one is read", async () => {
     const { root, origin } = fixture();
     const { clone, whileReachable } = unreachableBloblessClone(root, origin);
@@ -143,9 +142,8 @@ describe("published versions", () => {
     expect((await check(clone, "cli", now)).lines.at(-1)).toBe(
       "journey registry-@stll/cli failed publish_lagging",
     );
-  }, 60_000);
+  });
 
-  // timeout: a git clone, slow on a loaded runner.
   test("an unreadable earlier release does not renew the publication grace", async () => {
     const { root, origin } = fixture();
     const { clone } = unreachableBloblessClone(root, origin);
@@ -155,9 +153,8 @@ describe("published versions", () => {
     expect(lines.at(0)).toContain(
       "cannot read v1.0.0:packages/cli/package.json",
     );
-  }, 60_000);
+  });
 
-  // timeout: a git clone, slow on a loaded runner.
   test("a shallow history is cut off, not empty", async () => {
     const { root, origin } = fixture();
     const shallow = path.join(root, "shallow");
@@ -171,10 +168,9 @@ describe("published versions", () => {
     const { failed, lines } = await check(shallow, "fetch", headTime(shallow));
     expect(failed).toBe(true);
     expect(lines.at(0)).toContain("git fetch --unshallow");
-  }, 60_000);
+  });
 });
 
-// timeout: a git clone and two bun starts, slow on a loaded runner.
 test("an entry the promoted release cannot be read for is not one it lacks", () => {
   const root = temporaryRoot();
   const origin = createOrigin(root);
@@ -199,9 +195,8 @@ test("an entry the promoted release cannot be read for is not one it lacks", () 
   expect(unread.exitCode).not.toBe(0);
   expect(unread.stderr).toContain(`Cannot read ${entry} at refs/tags/v1.0.0`);
   expect(unread.stderr).toContain("scripts/prefetch-comparison-objects.sh");
-}, 60_000);
+});
 
-// timeout: a git clone and two bun starts, slow on a loaded runner.
 test("a lockfile that cannot be read is not one without pins", () => {
   const root = temporaryRoot();
   const origin = createOrigin(root);
@@ -232,9 +227,8 @@ test("a lockfile that cannot be read is not one without pins", () => {
   const unread = runIn(clone, command);
   expect(unread.exitCode).toBe(2);
   expect(unread.stderr).toContain(`Cannot read bun.lock at ${head}`);
-}, 60_000);
+});
 
-// timeout: a git clone and two bun starts, slow on a loaded runner.
 test("a build configuration that cannot be read deploys", () => {
   const root = temporaryRoot();
   const origin = createOrigin(root);
@@ -269,9 +263,8 @@ test("a build configuration that cannot be read deploys", () => {
   const unread = runIn(clone, command);
   expect(unread.stdout.trim()).toBe("true");
   expect(unread.stderr).toContain(`cannot read ${head}:turbo.json`);
-}, 60_000);
+});
 
-// timeout: a git clone and a bun start, slow on a loaded runner.
 test("a diff that fails is not one without changed files", () => {
   const root = temporaryRoot();
   const origin = createOrigin(root);
@@ -298,9 +291,8 @@ test("a diff that fails is not one without changed files", () => {
   expect(unread.exitCode).toBe(1);
   expect(unread.stderr).toContain("cannot list the files changed since");
   expect(unread.stderr).toContain("git fetch origin main");
-}, 60_000);
+});
 
-// timeout: a git clone, slow on a loaded runner.
 test("a push whose commits cannot be listed is refused", () => {
   const root = temporaryRoot();
   const origin = createOrigin(root);
@@ -317,4 +309,62 @@ test("a push whose commits cannot be listed is refused", () => {
   expect(pushed.exitCode).toBe(1);
   expect(pushed.stderr).toContain(missing);
   expect(pushed.stderr).toContain("git fetch origin");
-}, 60_000);
+});
+
+describe("prefetch-comparison-objects.sh --history", () => {
+  const prefetch = (cwd: string, args: readonly string[]) =>
+    runIn(cwd, ["bash", script("prefetch-comparison-objects.sh"), ...args]);
+
+  test("makes every version of a path local, or those since a date", () => {
+    const DAY = 86_400;
+    const now = 4_000_000_000;
+    const root = temporaryRoot();
+    const origin = createOrigin(root);
+    for (const [text, age] of [
+      ["a retired version\n", 10 * DAY],
+      ["the version before the window\n", 5 * DAY],
+      ["the last version\n", 60],
+      [null, 30],
+    ] as const) {
+      commitFiles(origin, { "kept.txt": text }, now - age);
+    }
+    const changes = (cwd: string, options: readonly string[]) =>
+      runIn(cwd, [
+        "git",
+        "log",
+        "-p",
+        "--format=",
+        ...options,
+        "--",
+        "kept.txt",
+      ]);
+    const { clone, whileReachable } = unreachableBloblessClone(root, origin);
+    const window = `@${String(now - DAY)}`;
+    expect(changes(clone, [`--since=${window}`]).exitCode).not.toBe(0);
+
+    const recent = whileReachable(() =>
+      prefetch(clone, [`--history=${window}`, "--", "kept.txt"]),
+    );
+    expect(recent.exitCode, recent.stderr).toBe(0);
+    expect(changes(clone, [`--since=${window}`]).stdout).toContain(
+      "-the version before the window",
+    );
+    expect(changes(clone, []).exitCode).not.toBe(0);
+
+    const all = whileReachable(() =>
+      prefetch(clone, ["--history", "--", "kept.txt"]),
+    );
+    expect(all.exitCode, all.stderr).toBe(0);
+    expect(changes(clone, [])).toEqual(changes(origin, []));
+  });
+
+  test("is refused without paths", () => {
+    const root = temporaryRoot();
+    const origin = createOrigin(root);
+    commitFiles(origin, { "kept.txt": "kept\n" });
+    const { clone } = unreachableBloblessClone(root, origin);
+    const refused = prefetch(clone, ["--history"]);
+    expect(refused.exitCode).toBe(2);
+    expect(refused.stderr).toContain("--history requires paths");
+  });
+});

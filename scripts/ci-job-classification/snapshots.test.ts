@@ -545,7 +545,6 @@ test("nested composite actions retain the reusable workflow checkout mount", () 
   }
 });
 
-// timeout: a git clone, slow on a loaded runner.
 test("a retired supplier key is not reused, and an unreadable history is an error", () => {
   const fixture = createFixture();
   const sourcesFile = ".github/ci-job-classification-sources.json";
@@ -584,4 +583,4 @@ test("a retired supplier key is not reused, and an unreadable history is an erro
   expect(Object.keys(readClassificationInputs(clone).snapshots)).toEqual([
     "supplier10",
   ]);
-}, 60_000);
+});

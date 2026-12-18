@@ -59,6 +59,11 @@ export const ALLOWED_HISTORY_WALKS: Readonly<
     reason:
       "the walk runs in a stub hook inside a fixture repository the test creates",
   },
+  "scripts/history-reads-fail-closed.test.ts": {
+    walks: 1,
+    reason:
+      "compares the history of a fixture repository with that of its blobless clone",
+  },
   "scripts/staging-source-provenance.test.ts": {
     walks: 2,
     reason: "the walks run in a fixture repository the test creates",
