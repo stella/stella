@@ -380,7 +380,7 @@ describe("invoice payments", () => {
 
     const retry = await record(invoiceId, payment, intent);
     if (!(retry instanceof Response)) {
-      return panic("Expected the stored payment response", { retry });
+      panic("Expected the stored payment response", { retry });
     }
     expect(retry.status).toBe(200);
     expect(retry.headers.get("Idempotency-Replayed")).toBe("true");
@@ -389,7 +389,7 @@ describe("invoice payments", () => {
       code: 422,
       response: { code: IDEMPOTENCY_KEY_REUSED_CODE },
     });
-    expect(await storedPaymentIds(invoiceId)).toEqual([firstId]);
+    expect([firstId]).toEqual(await storedPaymentIds(invoiceId));
     expect(auditEvents).toHaveLength(1);
 
     const second = await record(invoiceId, payment, {
@@ -398,8 +398,8 @@ describe("invoice payments", () => {
     });
     const secondId = paymentIdOf(second);
     expect(secondId).not.toBe(firstId);
-    expect((await storedPaymentIds(invoiceId)).toSorted()).toEqual(
-      [firstId, secondId].toSorted(),
+    expect([firstId, secondId].toSorted()).toEqual(
+      (await storedPaymentIds(invoiceId)).toSorted(),
     );
     expect(auditEvents).toHaveLength(2);
     expect(await readDetail(invoiceId)).toMatchObject({
@@ -432,11 +432,11 @@ describe("invoice payments", () => {
     }
     const replay = await submit();
     if (!(replay instanceof Response)) {
-      return panic("Expected a replay after settlement", { replay });
+      panic("Expected a replay after settlement", { replay });
     }
     expect(replay.headers.get("Idempotency-Replayed")).toBe("true");
     expect(await replay.json()).toEqual(original);
-    expect(await storedPaymentIds(invoiceId)).toEqual([paymentId]);
+    expect([paymentId]).toEqual(await storedPaymentIds(invoiceId));
     expect(await readDetail(invoiceId)).toMatchObject({
       status: INVOICE_STATUS.PAID,
       outstandingAmount: 0,
@@ -471,7 +471,7 @@ describe("invoice payments", () => {
       );
     }
     const paymentId = paymentIdOf(await submit());
-    expect(await storedPaymentIds(invoiceId)).toEqual([paymentId]);
+    expect([paymentId]).toEqual(await storedPaymentIds(invoiceId));
   });
 
   test("a partial payment keeps the invoice sent; the remainder marks it paid", async () => {
