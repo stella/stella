@@ -13,6 +13,7 @@ import {
 import { localeInputText, parseLocaleMinorUnits } from "@stll/money";
 import { Button } from "@stll/ui/button";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, XCircleIcon } from "@stll/ui/icons";
@@ -44,10 +45,12 @@ import { DatePickerPopover } from "@/components/date-picker-popover";
 import { ConfirmAction } from "@/features/billing/confirm-action";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { localISODate } from "@/lib/local-iso-date";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -239,29 +242,44 @@ export const RecordPaymentDialog = ({
   open,
   onOpenChange,
   ...form
-}: RecordPaymentDialogProps) => (
-  <Dialog onOpenChange={onOpenChange} open={open}>
-    <DialogPopup className="max-w-md">
-      {open && (
-        <RecordPaymentForm {...form} onClose={() => onOpenChange(false)} />
-      )}
-    </DialogPopup>
-  </Dialog>
-);
+}: RecordPaymentDialogProps) => {
+  const { id, activeOrganizationId } = useAuthenticatedUser();
+  const submit = useIdempotentSubmit();
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-md">
+        {open && (
+          <RecordPaymentForm
+            key={JSON.stringify([
+              id,
+              activeOrganizationId,
+              form.workspaceId,
+              form.invoiceId,
+            ])}
+            invoice={form}
+            submit={submit}
+            onClose={() => onOpenChange(false)}
+          />
+        )}
+      </DialogPopup>
+    </Dialog>
+  );
+};
 
 const RecordPaymentForm = ({
-  workspaceId,
-  invoiceId,
-  currency,
-  outstandingAmount,
+  invoice: { workspaceId, invoiceId, currency, outstandingAmount },
+  submit,
   onClose,
-}: Omit<RecordPaymentDialogProps, "open" | "onOpenChange"> & {
+}: {
+  invoice: Omit<RecordPaymentDialogProps, "open" | "onOpenChange">;
+  submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
   const t = useTranslations();
   const locale = useFormattingLocale();
   const invalidate = useInvalidateInvoices();
   const paidOnLabelId = useId();
+  const isMounted = useIsMounted();
 
   const schema = v.pipe(
     v.strictObject({
@@ -322,23 +340,29 @@ const RecordPaymentForm = ({
         reference: "",
       },
       onSubmit: async ({ value }) => {
-        const response = await invokeCapability(
-          "invoices.payments.create",
-          async (request) =>
-            api
-              .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
-                invoiceId: toSafeId<"invoice">(invoiceId),
-              })
-              .payments.post(
-                {
-                  amount: value.amount,
-                  paidOn: value.paidOn,
-                  method: value.method,
-                  reference: value.reference === "" ? null : value.reference,
-                },
-                request,
-              ),
-        );
+        const response = await submit.run({
+          operation: `invoices.${workspaceId}.${invoiceId}.payments.create`,
+          body: {
+            amount: value.amount,
+            paidOn: value.paidOn,
+            method: value.method,
+            reference: value.reference === "" ? null : value.reference,
+          },
+          send: async (body, replay) =>
+            await invokeCapability(
+              "invoices.payments.create",
+              async (request) =>
+                api
+                  .invoices({
+                    workspaceId: toSafeId<"workspace">(workspaceId),
+                  })({ invoiceId: toSafeId<"invoice">(invoiceId) })
+                  .payments.post(body, {
+                    ...request,
+                    fetch: { headers: replay.headers },
+                  }),
+            ),
+        });
+        invalidate();
         if (response.error) {
           notifyUserError(
             toAPIError(response.error),
@@ -346,8 +370,9 @@ const RecordPaymentForm = ({
           );
           return;
         }
-        invalidate();
-        onClose();
+        if (isMounted()) {
+          onClose();
+        }
       },
     }),
   );
