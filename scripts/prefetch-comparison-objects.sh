@@ -11,10 +11,11 @@ set -euo pipefail
 # or fetch that brought the commits in.
 #
 # Usage: prefetch-comparison-objects.sh [<commit>...] [-- <path>...]
-# Covers HEAD's first parent, the base branch tip (origin/$GITHUB_BASE_REF,
-# else origin/main), its merge base with HEAD, $CI_COMPARISON_BASE when set, the
-# base the event payload records (a pull request's can trail all of the above),
-# and every named commit, which must resolve. Paths limit the fetch to the
+# Covers HEAD's first parent, the tips of origin/main and of the pull request's
+# base branch (origin/$GITHUB_BASE_REF), which differ for a stacked pull
+# request, their merge bases with HEAD, $CI_COMPARISON_BASE when set, the base
+# the event payload records (a pull request's can trail all of the above), and
+# every named commit, which must resolve. Paths limit the fetch to the
 # files a sparse checkout's reads stay within, and cover HEAD as well. Before
 # a first checkout there is no HEAD, and the named commits alone count.
 
@@ -58,12 +59,18 @@ parents="$([[ -z "$head" ]] || git log -1 --format=%P HEAD)"
 if [[ -n "$parents" ]]; then
   commits+=("${parents%% *}")
 fi
-if [[ -n "$head" ]] && base_tip="$(resolve "origin/${GITHUB_BASE_REF:-main}")"; then
-  commits+=("$base_tip")
-  if fork_point="$(git merge-base HEAD "$base_tip")"; then
-    commits+=("$fork_point")
-  fi
+base_branches=(main)
+if [[ -n "${GITHUB_BASE_REF:-}" && "$GITHUB_BASE_REF" != main ]]; then
+  base_branches+=("$GITHUB_BASE_REF")
 fi
+for branch in "${base_branches[@]}"; do
+  if [[ -n "$head" ]] && base_tip="$(resolve "origin/$branch")"; then
+    commits+=("$base_tip")
+    if fork_point="$(git merge-base HEAD "$base_tip")"; then
+      commits+=("$fork_point")
+    fi
+  fi
+done
 if [[ -n "${CI_COMPARISON_BASE:-}" ]] &&
   planned="$(resolve "$CI_COMPARISON_BASE")"; then
   commits+=("$planned")

@@ -156,6 +156,36 @@ describe("prefetch-comparison-objects.sh", () => {
     expect(again.stdout).toContain("is local");
   });
 
+  // scripts/check-ci-job-classification.ts compares with the merge base of
+  // origin/main, also when the pull request targets another branch.
+  test("a stacked pull request's merge base with main is local too", () => {
+    const { root, origin } = source();
+    const main = git(origin, ["rev-parse", "HEAD"]);
+    git(origin, ["checkout", "--quiet", "-b", "stack"]);
+    writeFileSync(path.join(origin, "kept.txt"), "stack\n");
+    git(origin, ["commit", "--quiet", "-am", "stack"]);
+    const stack = git(origin, ["rev-parse", "HEAD"]);
+    git(origin, ["checkout", "--quiet", "-b", "feature"]);
+    writeFileSync(path.join(origin, "kept.txt"), "feature\n");
+    git(origin, ["commit", "--quiet", "-am", "feature"]);
+    const clone = blobless(root, origin);
+    expect(git(clone, ["merge-base", "origin/main", "HEAD"])).toBe(main);
+
+    const fetched = prefetch(clone, [], { GITHUB_BASE_REF: "stack" });
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    for (const [commit, content] of [
+      [main, "kept and edited\n"],
+      [stack, "stack\n"],
+    ] as const) {
+      const shown = spawn(clone, ["git", "show", `${commit}:kept.txt`], {
+        GIT_NO_LAZY_FETCH: "1",
+      });
+      expect(shown.stdout, shown.stderr).toBe(content);
+    }
+  });
+
   // scripts/cli-runtime-pack.test.ts archives the whole base tree it resolves
   // from the event payload; two commits later, no other default covers it.
   test.each([
