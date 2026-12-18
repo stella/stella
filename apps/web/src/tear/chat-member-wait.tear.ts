@@ -9,6 +9,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import {
   __resetChatRequestStateForTests,
@@ -38,11 +39,16 @@ type Act =
 
 const inspector = { allowMissingThread: true, getContextMatterIds: () => [] };
 
-const startPage = async (kind: string, client: QueryClient) => {
+type Trial = {
+  client: QueryClient;
+  transport: ReturnType<typeof installMemberWaitStream>;
+};
+
+const startPage = async (kind: string, { client, transport }: Trial) => {
   const wait =
     MEMBER_WAITS.find((candidate) => candidate.kind === kind) ??
     panic("Unknown member wait");
-  const page = await streamMemberWait(wait, client);
+  const page = await streamMemberWait(wait, client, transport);
   const live = page.runtime.getSnapshot();
 
   // Freeze each response at the point its read set out. Tear schedules
@@ -75,9 +81,7 @@ const startPage = async (kind: string, client: QueryClient) => {
 };
 
 type Page = Awaited<ReturnType<typeof startPage>>;
-type Harness = {
-  client: QueryClient;
-  originalFetch: typeof globalThis.fetch;
+type Harness = Trial & {
   page: Page | null;
 };
 
@@ -97,14 +101,15 @@ const registry = host<Harness, Act, Act["op"], Snap | null>({
     __resetChatRequestStateForTests();
     return {
       client: createAppQueryClient(),
-      originalFetch: globalThis.fetch,
+      // Own cleanup before the first async action can fail to return a page.
+      transport: installMemberWaitStream(),
       page: null,
     };
   },
   act: async (h, action) => {
     switch (action.op) {
       case "pause":
-        h.page = await startPage(action.kind, h.client);
+        h.page = await startPage(action.kind, h);
         break;
       case "deliver": {
         const page = h.page ?? panic("Read before the member wait");
@@ -150,7 +155,7 @@ const registry = host<Harness, Act, Act["op"], Snap | null>({
     };
   },
   close: (h) => {
-    globalThis.fetch = h.originalFetch;
+    h.transport.restore();
     h.client.clear();
     __resetChatRequestStateForTests();
   },

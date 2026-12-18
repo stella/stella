@@ -13,6 +13,7 @@ import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
 import type { UserInputChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
 
+import type { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
@@ -274,27 +275,16 @@ export const storedPausedMessages = (
       : message,
   );
 
-/** A page whose turn paused on `wait`, and the requests it has made. */
 const userMessageId = toSafeId<"chatMessage">(
   "22222222-2222-4222-8222-2222222222d1",
 );
 
+/** A page whose turn paused on `wait`, and the requests it has made. */
 export const streamMemberWait = async (
   wait: MemberWait,
   queryClient: QueryClient,
+  { requests, writable }: ReturnType<typeof installMemberWaitStream>,
 ) => {
-  const requests: string[] = [];
-  const stream = new TransformStream<Uint8Array, Uint8Array>();
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      requests.push(await request.text());
-      return new Response(stream.readable, {
-        headers: { "Content-Type": "text/event-stream" },
-      });
-    },
-    { preconnect: globalThis.fetch.preconnect },
-  );
   const runtime = acquireChatRuntime({
     activeOrganizationId,
     context,
@@ -309,7 +299,7 @@ export const streamMemberWait = async (
       id: userMessageId,
     })
   ).unwrap("The fixture starts the handoff on an idle chat runtime");
-  const writer = stream.writable.getWriter();
+  const writer = writable.getWriter();
   const events = pausedRun(wait).map(
     (chunk) => `data: ${JSON.stringify(chunk)}\n\n`,
   );

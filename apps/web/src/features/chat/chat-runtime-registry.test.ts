@@ -12,6 +12,7 @@ import {
   type ChatLocalRunTarget,
 } from "@stll/api-contract/chat-run-target";
 
+import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
@@ -58,7 +59,11 @@ afterEach(() => {
 });
 
 const pauseOn = async (wait: MemberWait) => {
-  const page = await streamMemberWait(wait, new QueryClient());
+  const page = await streamMemberWait(
+    wait,
+    new QueryClient(),
+    installMemberWaitStream(),
+  );
   const { runtime } = page;
   const { localRunQuestion, messages } = runtime.getSnapshot();
   // The fixture reaches the boundary: the turn is over and waits on the
