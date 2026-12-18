@@ -1,4 +1,3 @@
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { load } from "@stll/html";
 import { isTag, isText } from "@stll/html/nodes";
 import type { AnyNode, Element } from "@stll/html/nodes";
@@ -208,13 +207,17 @@ const renderListItem = (li: Element): string => renderMixed(li.children).trim();
 
 // CommonMark caps an ordered list's start number at nine digits.
 const MAX_ORDERED_LIST_START = 999_999_999;
+const UNSIGNED_DIGITS = /^[0-9]+$/u;
 
 /** Where an `<ol>` starts counting: its `start` attribute, else 1. */
-const orderedListStart = (el: Element): number =>
-  parseIntegerToken(el.attribs["start"]?.trim(), {
-    sign: "unsigned",
-    max: MAX_ORDERED_LIST_START,
-  }).unwrapOr(1);
+const orderedListStart = (el: Element): number => {
+  const start = el.attribs["start"]?.trim();
+  if (start === undefined || !UNSIGNED_DIGITS.test(start)) {
+    return 1;
+  }
+  const value = Number(start);
+  return value <= MAX_ORDERED_LIST_START ? value : 1;
+};
 
 /** `<ol type>` numbering styles other than decimal. */
 const LETTER_TYPES: Readonly<Record<string, { case: "lower" | "upper" }>> = {
