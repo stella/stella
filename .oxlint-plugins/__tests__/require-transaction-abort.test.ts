@@ -72,4 +72,16 @@ describe("require-transaction-abort", () => {
       ),
     ).toEqual([1]);
   });
+  test("reports conditional failures and raw SQL writes before failure returns", async () => {
+    expect(
+      await lintSingleRule(
+        "require-transaction-abort",
+        [
+          "safeDb(async tx => { await tx.insert(rows); return bad ? Result.err(e) : Result.ok(1); });",
+          "safeDb(async tx => { await tx.execute(sql`DELETE FROM rows WHERE id = 1`); return { ok: false }; });",
+          "safeDb(async tx => { await tx.execute(sql`SELECT 1`); return { ok: false }; });",
+        ].join("\n"),
+      ),
+    ).toEqual([1, 2]);
+  });
 });

@@ -7350,11 +7350,29 @@ const config = defineConfig({
       rules: {
         "drizzle/enforce-delete-with-where": [
           "error",
-          { drizzleObjectName: ["db", "tx"] },
+          {
+            drizzleObjectName: [
+              "db",
+              "tx",
+              "rootDb",
+              "scopedDb",
+              "innerTx",
+              "trx",
+            ],
+          },
         ],
         "drizzle/enforce-update-with-where": [
           "error",
-          { drizzleObjectName: ["db", "tx"] },
+          {
+            drizzleObjectName: [
+              "db",
+              "tx",
+              "rootDb",
+              "scopedDb",
+              "innerTx",
+              "trx",
+            ],
+          },
         ],
         "security-guards/no-raw-filename-write": "error",
         "no-direct-pdf-save/no-direct-pdf-save": "error",

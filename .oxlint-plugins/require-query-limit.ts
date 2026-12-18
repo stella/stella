@@ -150,12 +150,16 @@ const isComputed = (node: unknown): boolean =>
 // Name of the method invoked by a `CallExpression` whose callee is a
 // non-computed `MemberExpression` (e.g. `foo.bar()` -> "bar"). Null otherwise.
 const calleeMethodName = (callExpression: unknown): string | null => {
-  if (getType(callExpression) !== "CallExpression") {
+  const call = unwrapExpression(callExpression);
+  if (getType(call) !== "CallExpression") {
     return null;
   }
-  const callee = getField(callExpression, "callee");
-  if (getType(callee) !== "MemberExpression" || isComputed(callee)) {
+  const callee = unwrapExpression(getField(call, "callee"));
+  if (getType(callee) !== "MemberExpression") {
     return null;
+  }
+  if (isComputed(callee)) {
+    return getPropertyName(getField(callee, "property"));
   }
   return getPropertyName(getField(callee, "property"));
 };
@@ -167,25 +171,30 @@ const calleeMethodName = (callExpression: unknown): string | null => {
 const collectChainMethodNames = (node: unknown): Set<string> => {
   const names = new Set<string>();
 
-  let current: unknown = node;
+  let current: unknown = unwrapExpression(node);
   while (
     getType(current) === "CallExpression" &&
-    getType(getField(current, "callee")) === "MemberExpression"
+    getType(unwrapExpression(getField(current, "callee"))) ===
+      "MemberExpression"
   ) {
-    const callee = getField(current, "callee");
+    const callee = unwrapExpression(getField(current, "callee"));
     const name = getPropertyName(getField(callee, "property"));
     if (name !== null) {
       names.add(name);
     }
-    current = getField(callee, "object");
+    current = unwrapExpression(getField(callee, "object"));
   }
 
   let child: unknown = node;
   let parent: unknown = getField(node, "parent");
   while (parent !== null) {
+    if (isAstNode(parent) && unwrapExpression(parent) === child) {
+      child = parent;
+      parent = getField(parent, "parent");
+      continue;
+    }
     if (
       getType(parent) !== "MemberExpression" ||
-      isComputed(parent) ||
       getField(parent, "object") !== child
     ) {
       break;
@@ -299,7 +308,7 @@ const findManyLimitState = (callExpression: unknown): FindManyState => {
   if (!Array.isArray(args) || args.length === 0) {
     return "missing";
   }
-  const options = args[0];
+  const options = unwrapExpression(args[0]);
   if (getType(options) !== "ObjectExpression") {
     return "opaque";
   }
@@ -331,10 +340,11 @@ const scanWithObject = (
   reportUnboundedRelation: (node: AstNode) => void,
   withObject: unknown,
 ): void => {
-  if (getType(withObject) !== "ObjectExpression") {
+  const unwrappedWith = unwrapExpression(withObject);
+  if (getType(unwrappedWith) !== "ObjectExpression") {
     return;
   }
-  const relations = getField(withObject, "properties");
+  const relations = getField(unwrappedWith, "properties");
   if (!Array.isArray(relations)) {
     return;
   }
@@ -342,7 +352,7 @@ const scanWithObject = (
     if (getType(relation) !== "Property") {
       continue;
     }
-    const config = getField(relation, "value");
+    const config = unwrapExpression(getField(relation, "value"));
     if (getType(config) !== "ObjectExpression") {
       continue;
     }
@@ -389,7 +399,7 @@ const scanRelationalWith = (
   if (!Array.isArray(args) || args.length === 0) {
     return;
   }
-  const options = args[0];
+  const options = unwrapExpression(args[0]);
   if (getType(options) !== "ObjectExpression") {
     return;
   }
