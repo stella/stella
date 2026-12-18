@@ -33,6 +33,7 @@ import {
   mcpConnectorsOptions,
 } from "@/lib/knowledge/queries";
 import { ensureRouteQueryData } from "@/lib/react-query";
+import { toSafeId } from "@/lib/safe-id";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
 
 // The thread page's chat, mounted in a test DOM: the page's own wiring
@@ -248,8 +249,12 @@ export const openChatThreadDomPage = async ({
     {
       connections: [
         {
-          id: "00000000-0000-7000-8000-00000000fffc",
-          connectorId: "00000000-0000-7000-8000-00000000fffd",
+          id: toSafeId<"mcpUserConnection">(
+            "00000000-0000-7000-8000-00000000fffc",
+          ),
+          connectorId: toSafeId<"mcpConnector">(
+            "00000000-0000-7000-8000-00000000fffd",
+          ),
           connectorSlug: "external",
           responseDisposition: "normal",
           writePolicy: "allow_writes",
