@@ -2,9 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { keepPreviousData } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
-import { useDebounce } from "use-debounce";
 
 import type { ChatAnonPair } from "@stll/anonymize-chat";
+import { useDebouncedValue } from "@stll/ui/effects";
 
 import { anonymizeChatTextInWorker } from "@/lib/anonymize/anonymize-chat-worker-client";
 import { readChatDraftText } from "@/lib/anonymize/use-chat-anonymize.logic";
@@ -77,7 +77,7 @@ export const useChatAnonymizePreview = ({
   text: string;
   workspaceId: string;
 }): readonly ChatAnonPair[] | null => {
-  const [debouncedText] = useDebounce(text, ANON_PREVIEW_DEBOUNCE_MS);
+  const debouncedText = useDebouncedValue(text, ANON_PREVIEW_DEBOUNCE_MS);
   const shouldRun = enabled && debouncedText.trim().length > 0;
   const result = useResourceQuery({
     queryKey: ["chat-anon-preview", workspaceId, debouncedText],

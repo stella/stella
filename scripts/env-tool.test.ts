@@ -1312,7 +1312,7 @@ describe("catalog keys without a reader", () => {
   test("counts a read of its own createEnv result in a module that never spells env", () => {
     const file = "apps/api/src/settings.ts";
     const text =
-      'import { HIDDEN as key } from "@/api/lib/keys";\nconst cfg = createEnv({});\ncfg[key];';
+      'import { HIDDEN as key } from "@/api/lib/keys";\nconst cfg = createServerEnv({});\ncfg[key];';
     expect(text).not.toContain("env");
     expect([
       ...findEnvNameReads({
@@ -1468,13 +1468,13 @@ describe("catalog keys without a reader", () => {
     expect(
       readsIn(
         "apps/web/src/env.ts",
-        "export const env = createEnv({ runtimeEnv: { READ_KEY: import.meta.env.READ_KEY } });",
+        "export const env = createClientEnv({ runtimeEnv: { READ_KEY: import.meta.env.READ_KEY } });",
       ),
     ).toEqual([]);
     expect(
       readsIn(
         "apps/web/src/env.ts",
-        'export const env = createEnv({ runtimeEnv: { READ_KEY: process.env["READ_KEY"] } });',
+        'export const env = createClientEnv({ runtimeEnv: { READ_KEY: process.env["READ_KEY"] } });',
       ),
     ).toEqual([]);
     expect(
@@ -1488,15 +1488,15 @@ describe("catalog keys without a reader", () => {
   test.each([
     [
       "a member of the module's createEnv result",
-      "export const envBase = createEnv({ runtimeEnv: process.env });\nexport const mode = () => envBase.READ_KEY;",
+      "export const envBase = createServerEnv({ runtimeEnv: process.env });\nexport const mode = () => envBase.READ_KEY;",
     ],
     [
       "a process.env member outside the createEnv call",
-      "export const env = createEnv({ runtimeEnv: process.env });\nconst raw = process.env.READ_KEY;",
+      "export const env = createServerEnv({ runtimeEnv: process.env });\nconst raw = process.env.READ_KEY;",
     ],
     [
       "a member of a copy spreading the createEnv result",
-      "const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, OTHER: 1 };\nvalidated.READ_KEY;",
+      "const envApi = createServerEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, OTHER: 1 };\nvalidated.READ_KEY;",
     ],
   ])("counts in a createEnv module %s", (_label, text) => {
     expect(readsIn("apps/api/src/env.ts", text)).toEqual(["READ_KEY"]);
@@ -1510,7 +1510,7 @@ describe("catalog keys without a reader", () => {
     expect(
       readsIn(
         "apps/api/src/env.ts",
-        `const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, ${entry} };\nvalidated.READ_KEY;`,
+        `const envApi = createServerEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, ${entry} };\nvalidated.READ_KEY;`,
       ),
     ).toEqual([]);
   });

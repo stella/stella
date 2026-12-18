@@ -6,7 +6,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -17,6 +16,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { DownloadIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";

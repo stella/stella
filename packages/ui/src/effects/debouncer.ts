@@ -1,0 +1,141 @@
+import { Temporal } from "temporal-polyfill/full";
+
+export type DebounceOptions = {
+  readonly maxWait?: number | undefined;
+};
+
+export type DebouncerOptions<
+  TArgs extends readonly unknown[],
+  TResult,
+  TTimer = ReturnType<typeof setTimeout>,
+> = {
+  readonly invoke: (...args: TArgs) => TResult;
+  readonly wait: number;
+  readonly maxWait?: number | undefined;
+  readonly now?: () => number;
+  readonly setTimer?: (callback: () => void, delayMs: number) => TTimer;
+  readonly clearTimer?: (handle: TTimer) => void;
+};
+
+export type Debouncer<TArgs extends readonly unknown[], TResult> = {
+  readonly call: (...args: TArgs) => TResult | undefined;
+  readonly cancel: () => void;
+  readonly flush: () => TResult | undefined;
+  readonly isPending: () => boolean;
+  readonly updateConfig: (wait: number, maxWait: number | undefined) => void;
+};
+
+const normalizeWait = (wait: number): number =>
+  Number.isFinite(wait) && wait > 0 ? wait : 0;
+
+const normalizeMaxWait = (
+  wait: number,
+  maxWait: number | undefined,
+): number | undefined => {
+  if (maxWait === undefined) {
+    return undefined;
+  }
+  const normalized = Number.isFinite(maxWait) && maxWait > 0 ? maxWait : 0;
+  return Math.max(wait, normalized);
+};
+
+export const createDebouncer = <
+  TArgs extends readonly unknown[],
+  TResult,
+  TTimer = ReturnType<typeof setTimeout>,
+>({
+  invoke,
+  wait: initialWait,
+  maxWait: initialMaxWait,
+  now = () => Temporal.Now.instant().epochMilliseconds,
+  setTimer,
+  clearTimer,
+}: DebouncerOptions<TArgs, TResult, TTimer>): Debouncer<TArgs, TResult> => {
+  let wait = normalizeWait(initialWait);
+  let maxWait = normalizeMaxWait(wait, initialMaxWait);
+  let cancelTimer: (() => void) | null = null;
+  let pendingArgs: TArgs | null = null;
+  let burstStart: number | null = null;
+  let lastResult: TResult | undefined;
+
+  const stopTimer = (): void => {
+    if (cancelTimer !== null) {
+      const stop = cancelTimer;
+      cancelTimer = null;
+      stop();
+    }
+  };
+
+  const fire = (): TResult | undefined => {
+    stopTimer();
+    const args = pendingArgs;
+    if (args === null) {
+      return lastResult;
+    }
+    pendingArgs = null;
+    burstStart = null;
+    lastResult = invoke(...args);
+    return lastResult;
+  };
+
+  const schedule = (delayMs: number): void => {
+    stopTimer();
+    const delay = Math.max(0, delayMs);
+    const onTimeout = () => {
+      cancelTimer = null;
+      fire();
+    };
+    if (setTimer && clearTimer) {
+      const handle = setTimer(onTimeout, delay);
+      cancelTimer = () => {
+        clearTimer(handle);
+      };
+    } else {
+      const handle = setTimeout(onTimeout, delay);
+      cancelTimer = () => {
+        clearTimeout(handle);
+      };
+    }
+  };
+
+  const call = (...args: TArgs): TResult | undefined => {
+    const currentTime = now();
+    pendingArgs = args;
+    burstStart ??= currentTime;
+    if (maxWait !== undefined) {
+      const elapsed = currentTime - burstStart;
+      if (elapsed >= maxWait) {
+        return fire();
+      }
+      schedule(Math.min(wait, maxWait - elapsed));
+      return lastResult;
+    }
+    schedule(wait);
+    return lastResult;
+  };
+
+  const cancel = (): void => {
+    stopTimer();
+    pendingArgs = null;
+    burstStart = null;
+  };
+
+  const flush = (): TResult | undefined => {
+    if (pendingArgs === null) {
+      return lastResult;
+    }
+    return fire();
+  };
+
+  const isPending = (): boolean => pendingArgs !== null;
+
+  const updateConfig = (
+    nextWait: number,
+    nextMaxWait: number | undefined,
+  ): void => {
+    wait = normalizeWait(nextWait);
+    maxWait = normalizeMaxWait(wait, nextMaxWait);
+  };
+
+  return { call, cancel, flush, isPending, updateConfig };
+};

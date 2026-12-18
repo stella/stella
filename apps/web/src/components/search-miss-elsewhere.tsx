@@ -9,7 +9,6 @@ import {
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -18,7 +17,7 @@ import {
 } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 import {
   List,
   ListGroup,
@@ -91,7 +90,7 @@ export const SearchMissElsewhere = ({
   const user = useAuthenticatedUser();
   const openSearch = useSearchDialogStore((store) => store.openWithQuery);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const [settledQuery] = useDebounce(query, SEARCH_DEBOUNCE_MS);
+  const settledQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
   const specs = elsewhereGroups(own);
   const search = useInfiniteQuery(
     searchInfiniteOptions({

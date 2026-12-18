@@ -3,13 +3,16 @@ import { useCallback, useRef, useState } from "react";
 
 import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { getFolioSelectionViewportRect } from "@stll/folio-react";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import {
+  useDebouncedCallback,
+  useExternalSyncEffect,
+  useMountEffect,
+} from "@stll/ui/effects";
 import type { LucideIcon } from "@stll/ui/icons";
 import {
   AiActionIcon,

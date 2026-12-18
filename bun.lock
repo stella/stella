@@ -15,6 +15,7 @@
         "@shadcn/lint": "catalog:",
         "@stll/collation": "workspace:*",
         "@stll/concurrency": "workspace:*",
+        "@stll/env": "workspace:*",
         "@stll/html": "workspace:*",
         "@stll/oxlint-config": "5.1.0",
         "@stll/portable-path": "workspace:*",
@@ -111,6 +112,7 @@
         "@stll/docx-engine": "workspace:*",
         "@stll/docx-legal-ast": "workspace:*",
         "@stll/docx-utils": "workspace:*",
+        "@stll/env": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/folio-agents": "catalog:",
@@ -154,7 +156,6 @@
         "@stll/transcript": "workspace:*",
         "@stll/user-agent": "workspace:*",
         "@stll/uuid-codec": "workspace:*",
-        "@t3-oss/env-core": "catalog:",
         "@tanstack/ai": "catalog:",
         "@tanstack/ai-anthropic": "catalog:",
         "@tanstack/ai-bedrock": "catalog:",
@@ -246,12 +247,12 @@
         "@hocuspocus/extension-redis": "4.10.0",
         "@hocuspocus/server": "^4.10.0",
         "@stll/api-contract": "workspace:*",
+        "@stll/env": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/folio-core": "catalog:",
         "@stll/redis-config": "workspace:*",
         "@stll/runtime-mode": "workspace:*",
         "@stll/time": "0.5.1",
-        "@t3-oss/env-core": "catalog:",
         "better-result": "catalog:",
         "crossws": "^0.4.16",
         "ioredis": "~6.1.1",
@@ -379,7 +380,6 @@
         "react": "catalog:react19",
         "react-dom": "catalog:react19",
         "tailwindcss": "catalog:",
-        "use-debounce": "^10.1.1",
         "use-intl": "catalog:",
         "y-protocols": "catalog:",
         "yjs": "catalog:",
@@ -639,6 +639,7 @@
         "@stll/decision-reader": "workspace:*",
         "@stll/docx-core": "catalog:",
         "@stll/docx-utils": "workspace:*",
+        "@stll/env": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/folio-agents": "catalog:",
@@ -670,7 +671,6 @@
         "@stll/workspace-ui": "workspace:*",
         "@streamdown/cjk": "^1.0.6",
         "@streamdown/math": "^1.1.0",
-        "@t3-oss/env-core": "catalog:",
         "@tanstack/ai": "catalog:",
         "@tanstack/ai-client": "catalog:",
         "@tanstack/react-devtools": "^0.10.15",
@@ -730,7 +730,6 @@
         "tailwindcss": "catalog:",
         "tw-animate-css": "1.4.0",
         "uqr": "^0.1.3",
-        "use-debounce": "^10.1.1",
         "use-intl": "catalog:",
         "uuid": "^14.0.3",
         "valibot": "catalog:",
@@ -1364,6 +1363,20 @@
         "tsrs": "catalog:",
       },
     },
+    "packages/env": {
+      "name": "@stll/env",
+      "version": "0.0.0",
+      "dependencies": {
+        "better-result": "catalog:",
+        "valibot": "catalog:",
+      },
+      "devDependencies": {
+        "@stll/property-testing": "workspace:*",
+        "@stll/typescript-config": "workspace:*",
+        "bun-types": "catalog:",
+        "fast-check": "catalog:",
+      },
+    },
     "packages/errors": {
       "name": "@stll/errors",
       "version": "0.0.0",
@@ -1547,7 +1560,6 @@
         "@vscode/observables": "0.1.1-0",
         "better-result": "catalog:",
         "katex": "^0.19.1",
-        "use-debounce": "^10.1.1",
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",
@@ -2059,8 +2071,6 @@
       "version": "0.121.0",
       "dependencies": {
         "better-result": "catalog:",
-        "class-variance-authority": "^0.7.1",
-        "clsx": "^2.1.1",
         "input-otp": "^1.5.0",
         "lucide-react": "catalog:",
         "tailwind-merge": "^3.7.3",
@@ -2343,7 +2353,6 @@
     "@stll/regex-set": "1.1.0",
     "@stll/regex-set-wasm": "1.1.0",
     "@stll/text-search": "2.0.1",
-    "@t3-oss/env-core": "0.13.11",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/ai": "1.13.1",
@@ -3873,6 +3882,8 @@
 
     "@stll/docx-utils": ["@stll/docx-utils@workspace:packages/docx-utils"],
 
+    "@stll/env": ["@stll/env@workspace:packages/env"],
+
     "@stll/errors": ["@stll/errors@workspace:packages/errors"],
 
     "@stll/extension": ["@stll/extension@workspace:apps/extension"],
@@ -4062,8 +4073,6 @@
     "@stricli/core": ["@stricli/core@1.3.0", "", {}, "sha512-LnBe2HntygaLDU5trtjiC3J4C/YkmIZuM0XB52IF4qaLqJH09kgD1fnZiS2gaYUnt0nAN2a+1b4PSOBcfPrN4Q=="],
 
     "@swc/helpers": ["@swc/helpers@0.5.23", "", { "dependencies": { "tslib": "^2.8.0" } }, "sha512-5lSsMOTXURePglDfvuAQUqkGek9Hg2kksOYay2m0+XR++b2NWYL/4sWyuvVBIs8oKnJaxkdi9whaL/sqN13afw=="],
-
-    "@t3-oss/env-core": ["@t3-oss/env-core@0.13.11", "", { "peerDependencies": { "arktype": "^2.1.0", "typescript": ">=5.0.0", "valibot": "^1.0.0-beta.7 || ^1.0.0", "zod": "^3.24.0 || ^4.0.0" }, "optionalPeers": ["arktype", "typescript", "valibot", "zod"] }, "sha512-sM7GYY+KL7H/Hl0BE0inWfk3nRHZOLhmVn7sHGxaZt9FAR6KqREXAE+6TqKfiavfXmpRxO/OZ2QgKRd+oiBYRQ=="],
 
     "@tailwindcss/cli": ["@tailwindcss/cli@4.3.5", "", { "dependencies": { "@parcel/watcher": "2.6.0", "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "enhanced-resolve": "^5.24.5", "mri": "^1.2.0", "picocolors": "^1.1.1", "tailwindcss": "4.3.5" }, "bin": { "tailwindcss": "./dist/index.mjs" } }, "sha512-+evrrLZEgNPDXgdIxD6Zfc23WhSYZQeGwniO5u9M4zC92kbEtIjKd8l2QWeO7du8kl4gF8z7YArnUGHG4y2Jzg=="],
 
@@ -4670,8 +4679,6 @@
     "ci-info": ["ci-info@4.5.0", "", {}, "sha512-d1uM8k5UZEyPza1n/MG3ko8nKupKN0KJpFsipgPcgaCCvV+IqIfJ+NzTjetlLM+UcXZx3+cLrNr76+eAO7G1Mw=="],
 
     "citty": ["citty@0.2.2", "", {}, "sha512-+6vJA3L98yv+IdfKGZHBNiGW5KHn22e/JwID0Strsz8h4S/csAu/OuICwxrg44k5MRiZHWIo8XXuJgQTriRP4w=="],
-
-    "class-variance-authority": ["class-variance-authority@0.7.1", "", { "dependencies": { "clsx": "^2.1.1" } }, "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg=="],
 
     "cldr-core": ["cldr-core@49.0.0", "", {}, "sha512-2Z2dYeDO95AbKIG9dIUdZy6DD4f0hhHjTYnaHZj/9JTQ82pX5EsJlCs2BXPWi4vd1d98MwotOivh4Uthxwri4A=="],
 
@@ -6438,8 +6445,6 @@
     "uri-js": ["uri-js@4.4.1", "", { "dependencies": { "punycode": "^2.1.0" } }, "sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg=="],
 
     "url-extras": ["url-extras@0.1.0", "", {}, "sha512-8tzwTeXFPuX/5PHuCDQE5Dd9Ts4rwoq2t9aIT+HS4iAVpmj5l4Ao7Q+BuuFjvWRqrLswBhQDk8O96ZicgCqQqw=="],
-
-    "use-debounce": ["use-debounce@10.1.1", "", { "peerDependencies": { "react": "*" } }, "sha512-kvds8BHR2k28cFsxW8k3nc/tRga2rs1RHYCqmmGqb90MEeE++oALwzh2COiuBLO1/QXiOuShXoSN2ZpWnMmvuQ=="],
 
     "use-intl": ["use-intl@4.16.2", "", { "dependencies": { "@eloqnt/icu-minify": "^4.16.1", "@formatjs/fast-memoize": "^3.1.0", "@schummar/icu-type-parser": "1.21.5", "intl-messageformat": "^11.1.0 || ^12.0.0" }, "peerDependencies": { "@types/react": "^17.0.0 || ^18.0.0 || ^19.0.0", "react": "^17.0.0 || ^18.0.0 || >=19.0.0-rc <19.0.0 || ^19.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-PJ+qmpBkQvmDTzRVtZucwURQmezIAAkECKlU/2T14iKMFb5biPE91lRh1ArerM1WWubyyu42cFjA5AuUdWYWJQ=="],
 

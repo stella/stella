@@ -26,8 +26,7 @@
     "@vscode/markdown-editor": "0.0.2-199",
     "@vscode/observables": "0.1.1-0",
     "better-result": "catalog:",
-    "katex": "^0.19.1",
-    "use-debounce": "^10.1.1"
+    "katex": "^0.19.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",

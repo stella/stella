@@ -61,7 +61,6 @@
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
     "tailwindcss": "catalog:",
-    "use-debounce": "^10.1.1",
     "use-intl": "catalog:",
     "y-protocols": "catalog:",
     "yjs": "catalog:"

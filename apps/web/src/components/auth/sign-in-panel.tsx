@@ -5,7 +5,6 @@ import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Result } from "better-result";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -18,7 +17,7 @@ import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { fetchWithTimeout } from "@stll/fetch";
 import { AppleIcon, GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
-import { useMountEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useMountEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -581,7 +580,7 @@ const EmailCodeSignInForm = ({
     dirty: !s.isDefaultValue,
     email: s.values.email,
   }));
-  const [debouncedEmail] = useDebounce(
+  const debouncedEmail = useDebouncedValue(
     singleSignOn === "offered" ? email : "",
     SSO_DETECTION_DEBOUNCE_MS,
   );

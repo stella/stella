@@ -13,6 +13,7 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import * as v from "valibot";
 
+import { ENV_BUILDER_NAMES, ENV_BUILDER_PACKAGE } from "@stll/env";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { resolveDatabaseUrl } from "../apps/api/src/db-url";
@@ -859,21 +860,19 @@ export const findEnvUsages = (file: string, text: string): EnvUsage[] => {
   return usages;
 };
 
-const T3_ENV_PACKAGE = "@t3-oss/env-core";
-
-/** Whether a module builds its environment with `createEnv`. */
+/** Whether a module builds its environment with `@stll/env`. */
 const isCreateEnvModule = (file: string, text: string) =>
   SCRIPT_FILE_PATTERN.test(file) &&
-  text.includes(T3_ENV_PACKAGE) &&
+  text.includes(ENV_BUILDER_PACKAGE) &&
   parseSource(file, text).program.body.some(
     (statement) =>
       statement.type === "ImportDeclaration" &&
-      statement.source.value === T3_ENV_PACKAGE &&
+      statement.source.value === ENV_BUILDER_PACKAGE &&
       statement.specifiers.some(
         (specifier) =>
           specifier.type === "ImportSpecifier" &&
           specifier.imported.type === "Identifier" &&
-          specifier.imported.name === "createEnv",
+          ENV_BUILDER_NAMES.has(specifier.imported.name),
       ),
   );
 

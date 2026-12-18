@@ -1,11 +1,11 @@
 import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { Checkbox } from "@stll/ui/checkbox";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { MenuSection } from "@stll/ui/menu-section";

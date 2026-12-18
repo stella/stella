@@ -83,6 +83,7 @@
 @source "../../../ui/src/components/truncated-text-face.tsx";
 @source "../../../ui/src/components/truncated-text-popover.tsx";
 @source "../../../ui/src/components/truncated-text.tsx";
+@source "../../../ui/src/effects/debouncer.ts";
 @source "../../../ui/src/effects/effects.ts";
 @source "../../../ui/src/hooks/use-contained-handler.ts";
 @source "../../../ui/src/hooks/use-content-dir.ts";
@@ -100,6 +101,7 @@
 @source "../../../ui/src/lib/tooltip-content.ts";
 @source "../../../ui/src/lib/touch-target.ts";
 @source "../../../ui/src/lib/utils.ts";
+@source "../../../ui/src/lib/variants.ts";
 @source "../../../ui/src/lib/week.ts";
 @source "../../../ui/src/review/review-diff-text.tsx";
 @source "../../../ui/src/review/review-word-diff.ts";

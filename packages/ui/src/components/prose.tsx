@@ -1,9 +1,8 @@
 import type * as React from "react";
 
-import { cva } from "class-variance-authority";
-import type { VariantProps } from "class-variance-authority";
-
 import { cn } from "../lib/utils";
+import { cva } from "../lib/variants";
+import type { VariantProps } from "../lib/variants";
 
 /** Preserve source word breaks while allowing oversized tokens to fit narrow panes. */
 export const LEGAL_TEXT_CLASS_NAME = "hyphens-manual wrap-anywhere";

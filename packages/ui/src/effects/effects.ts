@@ -28,6 +28,14 @@ import type {
 
 import { Temporal } from "temporal-polyfill/full";
 
+import {
+  createDebouncer,
+  type DebounceOptions,
+  type Debouncer,
+} from "./debouncer";
+
+export type { DebounceOptions };
+
 /**
  * Setup/teardown synchronization with an external system, once per mount.
  * Use for DOM imperatives (focus, scroll), third-party widget lifecycles,
@@ -284,3 +292,93 @@ export const useNow = (intervalMs: number, serverNow?: number): number =>
     () => readClock(intervalMs),
     () => serverNow ?? readClock(intervalMs),
   );
+
+export type DebouncedCallback<TArgs extends readonly unknown[], TResult> = ((
+  ...args: TArgs
+) => TResult | undefined) & {
+  readonly cancel: () => void;
+  readonly flush: () => TResult | undefined;
+  readonly isPending: () => boolean;
+};
+
+const createDebouncedCallable = <TArgs extends readonly unknown[], TResult>(
+  debouncer: Debouncer<TArgs, TResult>,
+): DebouncedCallback<TArgs, TResult> => {
+  const callable = (...args: TArgs): TResult | undefined =>
+    debouncer.call(...args);
+  callable.cancel = () => debouncer.cancel();
+  callable.flush = () => debouncer.flush();
+  callable.isPending = () => debouncer.isPending();
+  return callable;
+};
+
+/**
+ * Trailing-edge debounced callback with optional `maxWait`, `cancel`, `flush`,
+ * and `isPending`. The returned function identity stays stable across renders
+ * while invoking the latest committed callback, and pending timers are
+ * cancelled on unmount without an implicit flush.
+ */
+export const useDebouncedCallback = <
+  TArgs extends readonly unknown[],
+  TResult = void,
+>(
+  callback: (...args: TArgs) => TResult,
+  wait: number,
+  options?: DebounceOptions,
+): DebouncedCallback<TArgs, TResult> => {
+  const callbackRef = useRef(callback);
+  const maxWait = options?.maxWait;
+
+  const stateRef = useRef<{
+    debouncer: Debouncer<TArgs, TResult>;
+    callable: DebouncedCallback<TArgs, TResult>;
+  } | null>(null);
+
+  if (stateRef.current === null) {
+    const debouncer = createDebouncer<TArgs, TResult>({
+      invoke: (...args) => callbackRef.current(...args),
+      wait,
+      maxWait,
+    });
+    stateRef.current = {
+      debouncer,
+      callable: createDebouncedCallable(debouncer),
+    };
+  }
+
+  useLayoutEffect(() => {
+    callbackRef.current = callback;
+    stateRef.current?.debouncer.updateConfig(wait, maxWait);
+  });
+
+  useEffect(
+    () => () => {
+      stateRef.current?.debouncer.cancel();
+    },
+    [],
+  );
+
+  return stateRef.current.callable;
+};
+
+/**
+ * Returns a debounced mirror of `value` that settles after `wait` ms of quiet.
+ * Returns `value` synchronously on the first render and cancels any pending
+ * update if `value` reverts to the current debounced value (`Object.is`).
+ */
+export const useDebouncedValue = <T>(value: T, wait: number): T => {
+  const [debounced, setDebounced] = useState<T>(value);
+  const schedule = useDebouncedCallback((next: T) => {
+    setDebounced(next);
+  }, wait);
+
+  useEffect(() => {
+    if (Object.is(value, debounced)) {
+      schedule.cancel();
+      return;
+    }
+    schedule(value);
+  }, [value, debounced, schedule]);
+
+  return debounced;
+};

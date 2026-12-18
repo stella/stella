@@ -2,10 +2,9 @@ import { useRef, useState } from "react";
 import type { RefObject } from "react";
 import { flushSync } from "react-dom";
 
-import { useDebouncedCallback } from "use-debounce";
-
 import type { DocxEditorRef } from "@stll/folio-react";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
