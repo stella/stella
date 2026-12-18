@@ -412,13 +412,12 @@ describe("skill proposal review", () => {
 
     const refused = await review(proposed, "scheduled", owner());
 
-    expect(handlerFailure(refused)).toMatchObject({
+    const failure = handlerFailure(refused);
+    expect(failure).toMatchObject({
       code: 409,
       refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
     });
-    expect("error" in refused ? refused.error.message : "").not.toContain(
-      "Update the proposal",
-    );
+    expect(failure?.message).not.toContain("Update the proposal");
     expect(await readState(proposed)).toEqual(before);
   });
 });
