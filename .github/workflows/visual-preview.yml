@@ -25,7 +25,8 @@ on:
       - scripts/ci-service-images.json
       - scripts/retry.sh
       - scripts/visual-preview-scope.ts
-      - docker/lambda/**
+      - scripts/lambda/**
+      - packages/sha256/**
       - apps/skill-runner/**
       - packages/api-contract/src/skill-runner.ts
   merge_group:
@@ -106,12 +107,14 @@ jobs:
       - name: Build Lambda image
         if: steps.scope.outputs.required == 'true'
         run: bun scripts/ci-service-images.ts --build apps/visual-preview/Dockerfile -- --platform linux/arm64 -f apps/visual-preview/Dockerfile -t visual-preview:test .
+      - name: Pull skill runner base images
+        if: steps.scope.outputs.required == 'true'
+        timeout-minutes: 10
+        run: bun scripts/ci-service-images.ts --pull apps/skill-runner/Dockerfile
       - name: Build skill runner Lambda image
         if: steps.scope.outputs.required == 'true'
-        timeout-minutes: 5
-        run: |
-          bun scripts/ci-service-images.ts --pull apps/skill-runner/Dockerfile
-          bun scripts/ci-service-images.ts --build apps/skill-runner/Dockerfile -- --platform linux/arm64 -f apps/skill-runner/Dockerfile -t skill-runner:test .
+        timeout-minutes: 10
+        run: bun scripts/ci-service-images.ts --build apps/skill-runner/Dockerfile -- --platform linux/arm64 -f apps/skill-runner/Dockerfile -t skill-runner:test .
       - name: Pull the pinned browser image
         timeout-minutes: 10
         if: steps.scope.outputs.required == 'true'
@@ -130,7 +133,7 @@ jobs:
           fixtures=$(mktemp -d)
           trap 'rm -rf "$fixtures"' EXIT
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 -keyout "$fixtures/key.pem" -out "$fixtures/cert.pem"
-          cp docker/lambda/smoke.mjs "$fixtures/"
+          bun build scripts/lambda/smoke.ts --target=bun --outfile "$fixtures/smoke.mjs"
           for app in skill-runner visual-preview; do
             entrypoint=$(docker image inspect --format '{{json .Config.Entrypoint}}' "$app:test")
             timeout 75s docker run --rm --network none --read-only --tmpfs /tmp:exec \

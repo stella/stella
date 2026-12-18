@@ -2248,6 +2248,11 @@ export const AMBIENT_ENV_KEYS = new Set([
   "AWS_ACCESS_KEY_ID",
   "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
   "AWS_EXECUTION_ENV",
+  // Provided by the Lambda host and its per-invocation trace header.
+  "AWS_LAMBDA_RUNTIME_API",
+  "_X_AMZN_TRACE_ID",
+  // The Amazon Linux image supplies the loader path for Chromium.
+  "LD_LIBRARY_PATH",
   "AWS_REGION",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",

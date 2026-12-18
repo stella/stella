@@ -204,6 +204,16 @@ export const compareSiteCounts = (
 // therefore requires an explicit decision about how the packaged output boots.
 export const BUNDLED_CONSUMERS = [
   {
+    file: ".github/workflows/visual-preview.yml",
+    command:
+      'bun build scripts/lambda/smoke.ts --target=bun --outfile "$fixtures/smoke.mjs"',
+    bootCheck: {
+      type: "ci-job",
+      workflow: ".github/workflows/visual-preview.yml",
+      jobId: "preview",
+    },
+  },
+  {
     file: ".github/workflows/publish-npm.yml",
     command:
       'bun build src/cli.ts --compile --target="$CLI_TARGET" --outfile="../../native-cli/$CLI_ASSET" --asset src/generated/registry-snapshot.json --no-compile-autoload-dotenv --no-compile-autoload-bunfig',

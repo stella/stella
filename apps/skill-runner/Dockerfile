@@ -10,7 +10,7 @@ RUN bun build apps/skill-runner/src/handler.ts --target=bun --format=esm \
 
 FROM public.ecr.aws/lambda/provided:al2023-arm64@sha256:6b2f181695b24b652090f025f3706f3bc2f10c4fd08399e7b994d9c28e9f9cc4
 COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
-COPY docker/lambda/bootstrap.mjs /var/task/bootstrap.mjs
+COPY scripts/lambda/bootstrap.ts /var/task/bootstrap.ts
 # The languages skills' scripts are written in: Bun (TypeScript) and Python.
 RUN dnf install -y python3 && dnf clean all && rm -rf /var/cache/dnf
 COPY --from=builder /app/handler.mjs /var/task/handler.mjs

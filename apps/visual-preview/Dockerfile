@@ -14,14 +14,14 @@ RUN mkdir -p /chromium && tar -xf /chromium.tar -C /chromium
 
 # The Chromium helper detects Amazon Linux through managed Node runtime names.
 # Provision its AL2023 libraries explicitly for the custom runtime.
-RUN mkdir /al2023 && bun -e 'await Bun.write("/al2023.tar", require("node:zlib").brotliDecompressSync(await Bun.file("/chromium/al2023.tar.br").bytes()))' && tar -xf /al2023.tar -C /al2023 && rm /chromium/al2023.tar.br
+RUN mkdir /al2023 && bun apps/visual-preview/unpack-libraries.ts && tar -xf /al2023.tar -C /al2023 && rm /chromium/al2023.tar.br
 
 FROM public.ecr.aws/lambda/provided:al2023-arm64@sha256:6b2f181695b24b652090f025f3706f3bc2f10c4fd08399e7b994d9c28e9f9cc4
 COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
-COPY docker/lambda/bootstrap.mjs /var/task/bootstrap.mjs
+COPY scripts/lambda/bootstrap.ts /var/task/bootstrap.ts
 COPY --from=builder /al2023 /opt/al2023
 ENV LD_LIBRARY_PATH="/opt/al2023/lib:${LD_LIBRARY_PATH}" FONTCONFIG_PATH=/tmp/fonts HOME=/tmp
 COPY --from=builder /chromium /opt/chromium
 COPY --from=builder /app/handler.mjs /var/task/handler.mjs
 COPY --from=builder /runtime/node_modules /var/task/node_modules
-ENTRYPOINT ["/usr/local/bin/bun", "/var/task/bootstrap.mjs"]
+ENTRYPOINT ["/usr/local/bin/bun", "/var/task/bootstrap.ts"]

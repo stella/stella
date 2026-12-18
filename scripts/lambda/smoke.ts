@@ -1,41 +1,54 @@
 import assert from "node:assert/strict";
+
+import { sha256Hex } from "../../packages/sha256/src/node";
+
 const readyScript = '<script>parent.postMessage({kind: "ready"}, "*")</script>';
 
-const previews = [
+type Smoke = {
+  name: string;
+  event: unknown;
+  verify: (result: Record<string, unknown>) => void;
+};
+type Preview = Pick<Smoke, "name" | "verify"> & { document: string };
+const previews: Preview[] = [
   {
     name: "ready",
-    document: "<body><h1>Example</h1>" + readyScript,
+    document: `<body><h1>Example</h1>${readyScript}`,
     verify: (result) => {
-      assert.equal(result.readyFired, true);
-      assert.equal(result.blockedRequests, 0);
+      assert.equal(result["readyFired"], true);
+      assert.equal(result["blockedRequests"], 0);
     },
   },
   {
     name: "missing-ready",
     document: "<body><h1>Example without readiness</h1>",
-    verify: (result) => assert.equal(result.readyFired, false),
+    verify: (result) => assert.equal(result["readyFired"], false),
   },
   {
     name: "script-error",
-    document:
-      '<body><script>throw new Error("Preview example error")</script>' +
-      readyScript,
+    document: `<body><script>throw new Error("Preview example error")</script>${readyScript}`,
     verify: (result) =>
       assert.ok(
-        result.consoleErrors.some((error) =>
-          error.includes("Preview example error"),
-        ),
+        Array.isArray(result["consoleErrors"]) &&
+          result["consoleErrors"].some(
+            (error: unknown) =>
+              typeof error === "string" &&
+              error.includes("Preview example error"),
+          ),
       ),
   },
   {
     name: "blocked-request",
-    document:
-      '<body><img src="https://preview.invalid/example.png">' + readyScript,
-    verify: (result) => assert.ok(result.blockedRequests > 0),
+    document: `<body><img src="https://preview.invalid/example.png">${readyScript}`,
+    verify: (result) =>
+      assert.ok(
+        typeof result["blockedRequests"] === "number" &&
+          result["blockedRequests"] > 0,
+      ),
   },
 ];
 
-const skill = () => {
+const skill = (): Smoke => {
   const zip = Bun.spawnSync([
     "python3",
     "-c",
@@ -55,7 +68,9 @@ with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
       cert: Bun.file("/fixtures/cert.pem"),
     },
     async fetch(request) {
-      if (request.method === "GET") return new Response(zip.stdout);
+      if (request.method === "GET") {
+        return new Response(zip.stdout);
+      }
       assert.equal(request.method, "PUT");
       const data = await request.bytes();
       uploaded = data[0] === 80 && data[1] === 75;
@@ -77,32 +92,49 @@ with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
       skill: {
         name: "example",
         getUrl: url,
-        sha256: new Bun.CryptoHasher("sha256").update(zip.stdout).digest("hex"),
+        sha256: sha256Hex(zip.stdout),
       },
       egressProxyUrl: null,
     },
     verify(result) {
-      assert.equal(result.outcome, "exited");
-      assert.equal(result.exitCode, 0);
+      assert.equal(result["outcome"], "exited");
+      assert.equal(result["exitCode"], 0);
       assert.equal(uploaded, true);
       assert.deepEqual(
-        result.changedFiles.map((file) => file.path),
+        Array.isArray(result["changedFiles"]) &&
+          result["changedFiles"].map(
+            (file: unknown) =>
+              typeof file === "object" &&
+              file !== null &&
+              "path" in file &&
+              file.path,
+          ),
         ["example.txt"],
       );
     },
   };
 };
 
-const [, , app, command] = process.argv;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isCommand = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((part: unknown) => typeof part === "string");
+const [app, command] = process.argv.slice(2);
+assert.ok(app);
 assert.equal(Bun.which("node"), null);
-const cases =
+const cases: Smoke[] =
   app === "skill-runner"
     ? [skill()]
-    : previews.map((preview) => ({
+    : previews.map((preview): Smoke => ({
         name: preview.name,
         event: { document: preview.document, viewport: { width: 1200 } },
         verify(result) {
-          assert.ok(result.png.startsWith("iVBOR"));
+          assert.ok(
+            typeof result["png"] === "string" &&
+              result["png"].startsWith("iVBOR"),
+          );
           preview.verify(result);
         },
       }));
@@ -118,9 +150,9 @@ cases.unshift({
 });
 
 const base = "/2018-06-01/runtime/invocation";
-const timeoutMs = 15000;
-let active;
-let timer;
+const timeoutMs = 15_000;
+let active: Smoke | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
 const arm = () => {
   clearTimeout(timer);
   timer = setTimeout(
@@ -134,42 +166,47 @@ const api = Bun.serve({
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (request.method === "GET") {
-      assert.equal(path, base + "/next");
+      assert.equal(path, `${base}/next`);
       assert.equal(active, undefined);
       active = cases.shift();
-      if (!active) process.exit(0);
+      if (!active) {
+        process.exit(0);
+      }
       return Response.json(active.event, {
         headers: { "Lambda-Runtime-Aws-Request-Id": active.name },
       });
     }
+    assert.ok(active);
     assert.equal(request.method, "POST");
     assert.equal(
       path,
-      base +
-        "/" +
-        active.name +
-        (active.name === "invalid" ? "/error" : "/response"),
+      `${base}/${active.name}/${active.name === "invalid" ? "error" : "response"}`,
     );
-    active.verify(await request.json());
-    process.stdout.write(app + " passed " + active.name + "\n");
+    const result: unknown = await request.json();
+    assert.ok(isRecord(result));
+    active.verify(result);
+    process.stdout.write(`${app} passed ${active.name}\n`);
     active = undefined;
     arm();
     return new Response(null, { status: 202 });
   },
   error(error) {
-    process.stderr.write(error.stack + "\n");
+    process.stderr.write(`${error.stack ?? error.message}\n`);
     process.exit(1);
   },
 });
 arm();
-const runtime = Bun.spawn(JSON.parse(command), {
+assert.ok(command);
+const entrypoint: unknown = JSON.parse(command);
+assert.ok(isCommand(entrypoint));
+const runtime = Bun.spawn(entrypoint, {
   env: {
     ...process.env,
-    AWS_LAMBDA_RUNTIME_API: "127.0.0.1:" + api.port,
+    AWS_LAMBDA_RUNTIME_API: api.url.host,
     NODE_EXTRA_CA_CERTS: "/fixtures/cert.pem",
     ...(app === "skill-runner" ? { AWS_ACCESS_KEY_ID: "fixture" } : {}),
   },
   stdout: "inherit",
   stderr: "inherit",
 });
-assert.fail("Lambda runtime stopped with code " + (await runtime.exited));
+assert.fail(`Lambda runtime stopped with code ${await runtime.exited}`);
