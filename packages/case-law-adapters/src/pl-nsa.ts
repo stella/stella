@@ -1,3 +1,4 @@
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: the docket range bound keeps its value 32 under its own name.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: [pl-nsa] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -74,6 +75,10 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -1625,7 +1630,7 @@ export const createPlNsaCrawler = ({
       return panic(`${target.path} holds no row ${at.row}`);
     }
     const decisions: IngestionResult[] = [];
-    let itemBuildFailures = 0;
+    const itemBuildFailures: ItemBuildFailure[] = [];
     for (const [offset, rowSource] of taken.entries()) {
       const captured = await buildPlainTextItem({
         adapterKey: ADAPTER_KEYS.PL_NSA,
@@ -1642,7 +1647,10 @@ export const createPlNsaCrawler = ({
           decisions.push(captured.value);
           break;
         case "item_build_failed":
-          itemBuildFailures += 1;
+          itemBuildFailures.push({
+            kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+            reference: captured.decision.sourceDocumentId ?? null,
+          });
           decisions.push(captured.decision);
           break;
         default:
@@ -1657,12 +1665,7 @@ export const createPlNsaCrawler = ({
     return Result.ok({
       decisions,
       itemBuildFailures:
-        itemBuildFailures === 0
-          ? undefined
-          : {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
+        itemBuildFailures.length === 0 ? undefined : itemBuildFailures,
       sourceUrl: plNsaShardUrl(snapshot, target),
       publisherRequest: window.value.publisherRequest,
       nextCursor: encodePlNsaCursor(next, snapshot),

@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-us] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
 // parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
@@ -73,6 +74,10 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -2766,7 +2771,7 @@ const fetchListedDecisions = async (
   signal: AbortSignal | undefined,
 ): Promise<CzUsPageItems> => {
   const decisions: IngestionResult[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   for (const [batchIndex, batch] of chunkItems(
     listed,
     DOCUMENT_CONCURRENCY,
@@ -2786,9 +2791,12 @@ const fetchListedDecisions = async (
           }),
       ),
     );
-    for (const item of built) {
+    for (const [itemIndex, item] of built.entries()) {
       if (item.type === "item_build_failed") {
-        failed++;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference: batch.at(itemIndex)?.sourceDocumentId ?? null,
+        });
         decisions.push(item.decision);
         continue;
       }
@@ -2800,7 +2808,7 @@ const fetchListedDecisions = async (
   }
   return {
     decisions,
-    itemBuildFailures: { type: "item_build_failed", count: failed },
+    itemBuildFailures: failed,
   };
 };
 

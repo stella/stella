@@ -441,7 +441,11 @@ describe("createPagePaginatedFetch", () => {
       parseItem: async (raw) => {
         const item = asTestRaw<TestItem>(raw);
         if (item.id === 2) {
-          return { type: "item_build_failed", decision: null };
+          return {
+            type: "item_build_failed",
+            decision: null,
+            failure: { kind: "unkeyable", reference: "2" },
+          };
         }
         return item.id === 3 ? null : itemToDecision(item);
       },
@@ -453,10 +457,10 @@ describe("createPagePaginatedFetch", () => {
         ["CASE-1"],
       ),
     ).toBe(true);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    // The adapter's own record passes through as it was made.
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "unkeyable", reference: "2" },
+    ]);
     expect(page.nextCursor).toBe("offset:3");
   });
 

@@ -1,4 +1,5 @@
 // parser-output-unchanged: [sk-courts] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: [sk-courts] the tip window revisit cadence is a listing setting; parsed output is unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: [sk-courts] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
@@ -91,6 +92,11 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+  itemBuildFailureOf,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
@@ -1241,7 +1247,11 @@ export const buildSkCourtsDecision = async (
 type SkCourtsParsedItem =
   | { type: "decision"; decision: IngestionResult }
   | { type: "unread"; item: UnreadListedItem }
-  | { type: "item_build_failed"; decision: IngestionResult | null };
+  | {
+      type: "item_build_failed";
+      decision: IngestionResult | null;
+      failure: ItemBuildFailure;
+    };
 
 const parseItemWithDetail = async (
   raw: unknown,
@@ -1253,8 +1263,16 @@ const parseItemWithDetail = async (
       identity: JSON.stringify(skCourtsListingIdentity(raw)),
       reason: "Invalid listing member",
     });
-    return { type: "item_build_failed", decision: null };
+    return {
+      type: "item_build_failed",
+      decision: null,
+      failure: {
+        kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+        reference: null,
+      },
+    };
   }
+  const reference = skCourtsSourceDocumentId(raw.guid) ?? null;
   const attempted = await buildPlainTextItem({
     decisionOf: (value) => {
       switch (value.type) {
@@ -1277,16 +1295,32 @@ const parseItemWithDetail = async (
     build: async () => await buildSkCourtsDecision(raw, options),
   });
   if (attempted.type === "item_build_failed") {
-    return attempted;
+    return {
+      type: "item_build_failed",
+      decision: attempted.decision,
+      failure: { kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED, reference },
+    };
   }
   const built = attempted.value;
   switch (built.type) {
     case "unkeyable":
-      return { type: "item_build_failed", decision: null };
+      return {
+        type: "item_build_failed",
+        decision: null,
+        failure: { kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE, reference },
+      };
     // The page has to keep moving, and the listing observation is still worth
     // storing; the reconciliation refuses the same row, see `buildDecision`.
     case "detail-unavailable":
-      return { type: "item_build_failed", decision: built.decision };
+      return {
+        type: "item_build_failed",
+        decision: built.decision,
+        failure: {
+          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+          reference,
+          httpStatus: null,
+        },
+      };
     case "built":
       return { type: "decision", decision: built.decision };
     // The pipeline decides what an unread record costs the page.
@@ -1296,7 +1330,11 @@ const parseItemWithDetail = async (
     // on one it could not read, so this is an unread record whose item has
     // no publisher id to count it under. Counted, never stored.
     case "read-failed":
-      return { type: "item_build_failed", decision: null };
+      return {
+        type: "item_build_failed",
+        decision: null,
+        failure: itemBuildFailureOf(built.error, reference),
+      };
     default: {
       built satisfies never;
       return panic(
@@ -1847,7 +1885,7 @@ const collectFrontierPage = async (
   });
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   for (const item of built) {
     switch (item.type) {
       case "decision":
@@ -1857,7 +1895,7 @@ const collectFrontierPage = async (
         unreadItems.push(item.item);
         break;
       case "item_build_failed":
-        failed++;
+        failed.push(item.failure);
         if (item.decision !== null) {
           decisions.push(item.decision);
         }
@@ -1871,7 +1909,7 @@ const collectFrontierPage = async (
   const nextPage = frontier.page + 1;
   return Result.ok({
     decisions,
-    itemBuildFailures: { type: "item_build_failed", count: failed },
+    itemBuildFailures: failed,
     ...(unreadItems.length === 0 ? {} : { unreadItems }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor:

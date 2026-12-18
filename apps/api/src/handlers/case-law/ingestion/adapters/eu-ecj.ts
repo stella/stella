@@ -1,4 +1,5 @@
 // parser-output-unchanged: [eu-ecj] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: [eu-ecj] notice fields already kept in the stored notice are declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [eu-ecj] Buffer.byteLength preserves exact UTF-8 byte length calculation; parser output is unchanged.
@@ -110,6 +111,11 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  itemBuildFailureOf,
+} from "@stll/case-law-ingestion-core/item-build-failure";
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
   META_URL_DIAGNOSTICS,
@@ -4615,7 +4621,7 @@ type EcjCrawledVariants =
         hold: NonNullable<SyncPage["orderedDocumentHold"]>;
         variantKey: string;
       };
-      itemBuildFailures: number;
+      itemBuildFailures: readonly ItemBuildFailure[];
       /** The last variant settled, in key order; `undefined` when none was. */
       settledThrough: string | undefined;
       /** Whether every variant handed in was settled. */
@@ -4698,6 +4704,10 @@ const ecjCrawlPending = (pending: PendingReconciliationPart | undefined) =>
     ? pending
     : undefined;
 
+/** The CELEX number a failure record names a variant by, when it lists one. */
+const ecjVariantReference = ({ bindings }: EcjPendingVariant) =>
+  bindings.at(0)?.celex.value ?? null;
+
 const beforeExistingEcjPartHold = (
   prior: OrderedDocumentHoldState | undefined,
   held: OrderedDocumentHoldState | undefined,
@@ -4729,7 +4739,7 @@ const crawlEcjVariants = async ({
   const rememberPartResolution = (resolved: SyncPage["resolvedPartHold"]) => {
     resolvedPartHold ??= resolved;
   };
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   let settledThrough: string | undefined;
   const crawled = (
     complete: boolean,
@@ -4745,6 +4755,7 @@ const crawlEcjVariants = async ({
     complete,
   });
   for (const variant of variants) {
+    const reference = ecjVariantReference(variant);
     if (signal.aborted) {
       return crawled(false);
     }
@@ -4845,7 +4856,7 @@ const crawlEcjVariants = async ({
             outcome: { type: "deferred-part", cause: outcome.cause },
           });
         } else {
-          itemBuildFailures++;
+          itemBuildFailures.push(itemBuildFailureOf(error, reference));
         }
       }
       settledThrough = variant.key;
@@ -4876,7 +4887,10 @@ const crawlEcjVariants = async ({
         return crawled(false);
       }
       if (built.type === "item_build_failed") {
-        itemBuildFailures++;
+        itemBuildFailures.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference,
+        });
         decisions.push(built.decision);
       } else if (built.value !== undefined) {
         decisions.push(built.value);
@@ -4967,10 +4981,7 @@ const crawlEcjPage = async ({
       ? {}
       : { resolvedPartHold: crawled.resolvedPartHold }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-    itemBuildFailures: {
-      type: "item_build_failed",
-      count: crawled.itemBuildFailures,
-    },
+    itemBuildFailures: crawled.itemBuildFailures,
     ...(crawled.unreadItems.length === 0
       ? {}
       : { unreadItems: crawled.unreadItems }),

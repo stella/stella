@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-ns] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Domino readers preserve the accepted listing and document parsers while holding rows on unread pages.
 // parser-output-unchanged: [cz-ns] Empty-view refusal preserves accepted listing rows.
 // parser-output-unchanged: [cz-ns] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -86,6 +87,11 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+  itemBuildFailureOf,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   isHeldRefusalDueForCanary,
   orderedDocumentFailure,
@@ -1886,12 +1892,15 @@ const collectCzNsPage = async ({
   signal,
 }: CollectCzNsPageOptions): Promise<SyncPage> => {
   const decisions: IngestionResult[] = [];
-  let refused = 0;
+  const refused: ItemBuildFailure[] = [];
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries.at(i);
     if (!isDominoViewEntry(entry)) {
-      refused += 1;
+      refused.push({
+        kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+        reference: null,
+      });
       getIngestionDiagnosticsSink().observeFailure(
         classifyFailure(
           new AdapterFetchError({
@@ -1913,6 +1922,7 @@ const collectCzNsPage = async ({
     }
     const unid = entry["@unid"] ?? "";
     const caseNumber = entryField(entry, "znacka") ?? "";
+    const reference = unid === "" ? null : unid;
 
     const row = { caseNumber, unid };
     const listing = () => {
@@ -1923,13 +1933,10 @@ const collectCzNsPage = async ({
       });
       return listed === null ? null : { ...listed, isListingOnly: true };
     };
-    const refusedAtRow = refused;
+    const refusedAtRow = [...refused];
     const heldPage = (hold: OrderedDocumentHold) => ({
       decisions,
-      itemBuildFailures: {
-        type: "item_build_failed" as const,
-        count: refusedAtRow,
-      },
+      itemBuildFailures: refusedAtRow,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       unreadItemsHoldCursor: String(start + i),
       nextCursor: String(start + i),
@@ -1972,7 +1979,10 @@ const collectCzNsPage = async ({
         build: async () => await buildCzNsDecision(row, signal),
       });
       if (attempted.type === "item_build_failed") {
-        refused++;
+        refused.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference,
+        });
         decisions.push(attempted.decision);
         continue;
       }
@@ -2002,13 +2012,13 @@ const collectCzNsPage = async ({
           }
           // Nothing is stored, so the identity is not held and the
           // reconciliation's walk of its day builds the entry.
-          refused += 1;
           const error = unreadPublisherError({
             outcome: built.read,
             message: `CZ Supreme Court ${built.page} page unread`,
             adapterKey: ADAPTER_KEYS.CZ_NS,
             cursor,
           });
+          refused.push(itemBuildFailureOf(error, reference));
           getIngestionDiagnosticsSink().observeFailure(
             classifyFailure(error, "upstream_unavailable"),
             {
@@ -2019,7 +2029,10 @@ const collectCzNsPage = async ({
           break;
         }
         case "unkeyable": {
-          refused += 1;
+          refused.push({
+            kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
+            reference,
+          });
           getIngestionDiagnosticsSink().observeFailure(
             classifyFailure(
               new AdapterFetchError({
@@ -2054,7 +2067,7 @@ const collectCzNsPage = async ({
       ) {
         return {
           decisions,
-          itemBuildFailures: { type: "item_build_failed", count: refused },
+          itemBuildFailures: refused,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: String(start + i),
           sourceUrl,
@@ -2080,7 +2093,7 @@ const collectCzNsPage = async ({
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor,
     sourceUrl,
-    itemBuildFailures: { type: "item_build_failed", count: refused },
+    itemBuildFailures: refused,
   };
 };
 
