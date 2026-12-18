@@ -10,6 +10,7 @@ import {
   inheritedOverrideGroup,
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
+  isOptionalModelOverrideGroup,
   isTanStackDeploymentAIProvider,
   MODEL_OVERRIDE_GROUPS,
   OPENAI_COMPATIBLE_CONTEXT_WINDOW_TOKENS,
@@ -994,8 +995,8 @@ export const roleOverridesFromStoredModels = ({
  * Roles the admin must pick a model for: no configured provider has a
  * catalog default for them, yet one serves them. That is an organization
  * whose only providers are Azure deployments, for every role that owns its
- * task (browse follows fast). PDF may stay unassigned, as the API allows:
- * PDF flows then report that no model reads documents.
+ * task (browse follows fast). An optional role (PDF) may stay unassigned,
+ * as the API allows: its flows then report that no model serves them.
  */
 export const rolesRequiringPick = (
   providers: readonly ProviderModelSource[],
@@ -1003,7 +1004,7 @@ export const rolesRequiringPick = (
   ROLE_KEYS.filter(
     (role) =>
       inheritedOverrideGroup(role) === null &&
-      role !== "pdf" &&
+      !isOptionalModelOverrideGroup(role) &&
       providers.some(({ provider }) =>
         isProviderRoleSupported(provider, role),
       ) &&
