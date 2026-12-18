@@ -40,6 +40,7 @@ type DocumentSaveOptions = Pick<DriveScriptContext, "page"> &
       | "handoff"
       | "switchFile"
       | "checkpoints"
+      | "pageExit"
       | "resume"
       | "unchanged";
   };
@@ -170,7 +171,7 @@ export const verifyDocumentSave = async ({
       ready,
     );
   const checkpoint =
-    surface === "resume" || surface === "checkpoints"
+    surface === "resume" || surface === "checkpoints" || surface === "pageExit"
       ? waitForCheckpoint()
       : undefined;
   await snap?.("before-edit");
@@ -209,19 +210,20 @@ export const verifyDocumentSave = async ({
       await expect(
         page.locator(".layout-run-text", { hasText: "LASTKEYS" }),
       ).toBeVisible(ready);
-    } else {
-      // Lose only the departing session's keepalive. The next open must
-      // retrieve the draft even though no version has been published.
-      const finalizeUrl = new URL("finalize", acknowledged.url()).href;
-      await page.route(
-        finalizeUrl,
-        async (route) => await route.abort("connectionreset"),
+    } else if (surface === "resume") {
+      // A keepalive may outlive Playwright routing. Simulate interruption
+      // before the document gets its chance to send the exit request.
+      await page.evaluate(() => {
+        window.addEventListener(
+          "pagehide",
+          (event) => event.stopImmediatePropagation(),
+          { capture: true, once: true },
+        );
+      });
+      await page.goto("about:blank");
+      expect(await readDocumentVersionIds(request, entityPath)).toEqual(
+        previousVersions,
       );
-      try {
-        await page.goto("about:blank");
-      } finally {
-        await page.unroute(finalizeUrl);
-      }
       const reopening = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -237,6 +239,7 @@ export const verifyDocumentSave = async ({
       expect(reopened.ok()).toBe(true);
       expect(await reopened.json()).toMatchObject({
         resumedFromCheckpoint: true,
+        sessionId: new URL(acknowledged.url()).pathname.split("/").at(-2),
       });
       expect(await readDocumentVersionIds(request, entityPath)).toEqual(
         previousVersions,
@@ -267,7 +270,9 @@ export const verifyDocumentSave = async ({
     await expect(drawnSavedViewTabs(page).first()).toBeVisible(ready);
   };
   const save = async () => {
-    if (surface === "document" || surface === "handoff") {
+    if (surface === "pageExit") {
+      await page.goto("about:blank");
+    } else if (surface === "document" || surface === "handoff") {
       await leaveDocument();
     } else {
       if (surface === "switchFile") {
@@ -311,6 +316,9 @@ export const verifyDocumentSave = async ({
   }
   await openInInspector();
   await expect(edited).toBeVisible(ready);
+  if (surface === "pageExit" || surface === "resume") {
+    expect(await readDocumentVersionIds(request, entityPath)).toEqual(versions);
+  }
   if (surface === "checkpoints") {
     for (const token of ["SECONDPASS", "LASTKEYS"]) {
       expect(text).toContain(token);

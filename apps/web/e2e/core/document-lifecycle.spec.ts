@@ -10,6 +10,7 @@ const journeys = [
     "checkpoints",
     "multiple autosaves and a final edit create one complete version",
   ],
+  ["pageExit", "leaving the page publishes the acknowledged draft once"],
   ["resume", "reopening after interruption resumes the autosaved draft"],
   ["unchanged", "leaving an unchanged document creates no version"],
 ] as const;
