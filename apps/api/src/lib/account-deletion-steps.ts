@@ -52,6 +52,7 @@ import {
   bufferObjectCleanupIntents,
   chatBrowserSiteNotes,
   chatMessages,
+  chatSubagentRuns,
   chatThreads,
   contacts,
   correspondence,
@@ -1447,12 +1448,46 @@ export const deleteUserFiles = async ({
 const DELETE_CHAT_THREADS_TABLES = [
   fileChatThreads,
   outboundActions,
+  chatSubagentRuns,
   chatThreads,
 ] as const satisfies readonly PgTable[];
 
 /**
+ * The account's subagent runs that hold nothing of a held matter: run in a
+ * thread that is not retained, and outside every retained matter by what
+ * they ran in and read. A run whose reads were not recorded may have read a
+ * held matter, so it stays while any matter is held.
+ */
+const erasableSubagentRuns = (
+  tx: Transaction,
+  retainedWorkspaceIds: readonly SafeId<"workspace">[],
+) =>
+  retainedWorkspaceIds.length === 0
+    ? sql`true`
+    : and(
+        outsideRetainedMatters(
+          chatSubagentRuns.workspaceId,
+          retainedWorkspaceIds,
+        ),
+        not(
+          arrayOverlaps(chatSubagentRuns.readWorkspaceIds, [
+            ...retainedWorkspaceIds,
+          ]),
+        ),
+        eq(chatSubagentRuns.readAttribution, "attributed"),
+        inArray(
+          chatSubagentRuns.threadId,
+          tx
+            .select({ id: chatThreads.id })
+            .from(chatThreads)
+            .where(erasableChatThreads(retainedWorkspaceIds)),
+        ),
+      );
+
+/**
  * 10. AI chat threads — messages and fileChatThreads cascade on thread
- * deletion.
+ * deletion. Subagent runs go by their member first: a run in a thread
+ * shared with the account outlives that thread's owner.
  */
 export const deleteChatThreadsAndFileLinks = async ({
   tx,
@@ -1512,6 +1547,14 @@ export const deleteChatThreadsAndFileLinks = async ({
       ],
     })),
   });
+  await tx
+    .delete(chatSubagentRuns)
+    .where(
+      and(
+        eq(chatSubagentRuns.userId, currentUserId),
+        erasableSubagentRuns(tx, retainedWorkspaceIds),
+      ),
+    );
   await tx
     .delete(chatThreads)
     .where(
