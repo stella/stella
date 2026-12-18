@@ -149,6 +149,35 @@ export type InvoiceLineDraft = LineVat & {
   recordedDescription?: string;
 };
 
+type CreditColumns = Pick<
+  typeof invoiceLines.$inferSelect,
+  "creditedLineId" | "amountCreditedLineId"
+>;
+
+export const storedLineCredit = ({
+  creditedLineId,
+  amountCreditedLineId,
+}: CreditColumns): InvoiceLineDraft["credit"] => {
+  if (creditedLineId !== null) {
+    return { type: "full", lineId: creditedLineId };
+  }
+  return amountCreditedLineId === null
+    ? null
+    : { type: "amount", lineId: amountCreditedLineId };
+};
+
+const creditColumns = (credit: InvoiceLineDraft["credit"]): CreditColumns => {
+  if (credit === null) {
+    return { creditedLineId: null, amountCreditedLineId: null };
+  }
+  switch (credit.type) {
+    case "full":
+      return { creditedLineId: credit.lineId, amountCreditedLineId: null };
+    case "amount":
+      return { creditedLineId: null, amountCreditedLineId: credit.lineId };
+  }
+};
+
 type PricedLine = InvoiceLineDraft & {
   vatAmount: CentsAmount;
   grossAmount: CentsAmount;
@@ -601,10 +630,7 @@ export const insertInvoiceLines = async (
         billingPurpose: line.billingPurpose,
         timeEntryId: line.timeEntryId,
         expenseId: line.expenseId,
-        creditedLineId:
-          line.credit?.type === "full" ? line.credit.lineId : null,
-        amountCreditedLineId:
-          line.credit?.type === "amount" ? line.credit.lineId : null,
+        ...creditColumns(line.credit),
       })),
     )
     .returning({

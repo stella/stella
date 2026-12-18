@@ -21,6 +21,7 @@ import {
   manualLineDraft,
   priceLines,
   recalculateInvoiceTotals,
+  storedLineCredit,
   tExemptionReason,
   tInvoiceLineQuantity,
   tLineDescription,
@@ -71,20 +72,6 @@ type LineAmountPatch = Pick<
   v.InferOutput<typeof updateLineBodySchema>,
   "quantity" | "unitPriceMinor"
 >;
-const storedCredit = ({
-  creditedLineId,
-  amountCreditedLineId,
-}: Pick<
-  typeof invoiceLines.$inferSelect,
-  "creditedLineId" | "amountCreditedLineId"
->): InvoiceLineDraft["credit"] => {
-  if (creditedLineId !== null) {
-    return { type: "full", lineId: creditedLineId };
-  }
-  return amountCreditedLineId === null
-    ? null
-    : { type: "amount", lineId: amountCreditedLineId };
-};
 
 type StoredLineAmount = Pick<InvoiceLineDraft, "quantity" | "unitPrice">;
 
@@ -277,7 +264,7 @@ const updateInvoiceLine = createSafeHandler(
             billingPurpose: line.billingPurpose,
             timeEntryId: line.timeEntryId,
             expenseId: line.expenseId,
-            credit: storedCredit(line),
+            credit: storedLineCredit(line),
           };
           if (changesAmount || body.resetToRecorded) {
             const manual = manualLineDraft({
