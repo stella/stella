@@ -431,13 +431,9 @@ export const SPAWN_SUBAGENTS_TOOL_DEFINITION = toolDefinition({
     "task splits into pieces that do not depend on each other's results — " +
     "each subagent runs its own read/write tool loop concurrently and " +
     "reports back. Prefer this over doing independent work serially " +
-    "yourself. Pick each subagent's effort (quick, standard, deep) and, to " +
-    "keep it to certain matter documents, their refs. Every result has a " +
-    "status: completed, needs_input (the subagent asks you a question), " +
-    "budget_exhausted or failed, and a runId: answer a question or ask a " +
-    "follow-up by continuing that run (action continue, runId, " +
-    "instruction); it keeps its transcript. Do not use it for a single " +
-    "sequential task.",
+    "yourself. A result's runId continues that run with its transcript; " +
+    "needs_input means the subagent asks you a question. Do not use it for " +
+    "a single sequential task.",
   inputSchema: toTanStackToolSchema(spawnSubagentsInputSchema),
   outputSchema: toTanStackToolSchema(spawnSubagentsOutputSchema),
 });

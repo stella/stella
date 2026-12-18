@@ -100,9 +100,8 @@ const startSubagentSchema = v.strictObject({
     v.pipe(
       v.picklist(SUBAGENT_EFFORTS),
       v.description(
-        '"quick": a lookup or a short read on the fast model with few steps. ' +
-          '"standard" (the default): ordinary research on the fast model. ' +
-          '"deep": careful multi-document analysis on your own model with more steps; costs more.',
+        '"quick": a lookup. "standard" (default): ordinary research. ' +
+          '"deep": close reading of several long documents on your own model; costs more.',
       ),
     ),
   ),
@@ -112,9 +111,8 @@ const startSubagentSchema = v.strictObject({
       v.minLength(1),
       v.maxLength(MAX_SUBAGENT_DOCUMENTS),
       v.description(
-        `Optional refs (ent_N) of up to ${MAX_SUBAGENT_DOCUMENTS} matter documents, from read tools. ` +
-          "When set, the subagent reads only these documents (public law stays readable); " +
-          "omit to let it read what you can.",
+        `Refs (ent_N) of up to ${MAX_SUBAGENT_DOCUMENTS} matter documents the subagent may read ` +
+          "(public law stays readable); omit to let it read what you can.",
       ),
     ),
   ),
