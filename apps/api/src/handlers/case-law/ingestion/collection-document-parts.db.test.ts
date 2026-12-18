@@ -558,7 +558,7 @@ test("approved aliases route repeated parts but changed identity preserves the h
   await db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: original.id,
     canonicalDecisionId: canonicalId,
-    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await f.ingest(input);
   // Identical replay retains the original immutable snapshot owner; the approved alias resolves it.

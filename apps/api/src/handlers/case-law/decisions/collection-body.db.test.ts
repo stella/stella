@@ -546,7 +546,7 @@ test("retained Polish publication parts compose through public readers and yield
   await fixture.db.insert(caseLawDecisionAliases).values({
     retiredDecisionId: ownId,
     canonicalDecisionId: canonicalId,
-    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   });
   await fixture.db
     .delete(caseLawDecisions)

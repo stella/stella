@@ -827,7 +827,7 @@ test("a batch read gives a retired copy no subject", async () => {
 });
 
 test(
-  "alias writes flatten chains, preserve retries, and refuse cycles, conflicts and stale targets",
+  "alias writes preserve retries and refuse cycles, chains, identity changes and stale targets",
   async () => {
     const db = drizzle({ client });
     const first = createSafeId<"caseLawDecision">();
@@ -869,8 +869,10 @@ test(
         .where(eq(caseLawDecisionAliases.retiredDecisionId, first)),
     ).toEqual(initial);
     for (const patch of [
+      { canonicalDecisionId: final },
       { retiredDecisionId: later },
       { createdAt: new Date("2000-01-01T00:00:00Z") },
+      { pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart },
     ]) {
       expect(
         await rejectionOf(
@@ -891,29 +893,32 @@ test(
     expect(
       await rejectionOf(
         db
-          .update(caseLawDecisionAliases)
-          .set({ canonicalDecisionId: final })
-          .where(eq(caseLawDecisionAliases.retiredDecisionId, first))
-          .execute(),
-      ),
-    ).toMatchObject({
-      cause: {
-        message: expect.stringContaining("Conflicting decision alias target"),
-      },
-    });
-    expect(
-      await rejectionOf(
-        db
           .insert(caseLawDecisionAliases)
           .values({
-            retiredDecisionId: middle,
-            canonicalDecisionId: first,
+            retiredDecisionId: later,
+            canonicalDecisionId: later,
             pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
           })
           .execute(),
       ),
     ).toMatchObject({
       cause: { message: expect.stringContaining("Decision alias cycle") },
+    });
+    expect(
+      await rejectionOf(
+        db
+          .insert(caseLawDecisionAliases)
+          .values({
+            retiredDecisionId: later,
+            canonicalDecisionId: first,
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          })
+          .execute(),
+      ),
+    ).toMatchObject({
+      cause: {
+        message: expect.stringContaining("Decision alias target is retired"),
+      },
     });
     expect(
       await rejectionOf(
@@ -946,14 +951,28 @@ test(
         ),
       },
     });
-    await db.insert(caseLawDecisionAliases).values({
-      retiredDecisionId: middle,
-      canonicalDecisionId: final,
-      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+    // Retiring a survivor would move the aliases that point at it, so it is
+    // refused rather than chained.
+    expect(
+      await rejectionOf(
+        db
+          .insert(caseLawDecisionAliases)
+          .values({
+            retiredDecisionId: middle,
+            canonicalDecisionId: final,
+            pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
+          })
+          .execute(),
+      ),
+    ).toMatchObject({
+      cause: {
+        message: expect.stringContaining(
+          "Decision alias identity is immutable",
+        ),
+      },
     });
-    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, middle));
     await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
-    // A retry still naming the former survivor resolves to the same terminal target.
+    // A retry after retirement keeps the alias as it was.
     await db
       .insert(caseLawDecisionAliases)
       .values(alias)
@@ -961,39 +980,12 @@ test(
         target: caseLawDecisionAliases.retiredDecisionId,
         set: { canonicalDecisionId: middle },
       });
-    // A new alias naming a retired target also stores the terminal UUID.
-    await db.insert(caseLawDecisionAliases).values({
-      retiredDecisionId: later,
-      canonicalDecisionId: first,
-      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
-    });
-    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, later));
     expect(
       await db
-        .select({ target: caseLawDecisionAliases.canonicalDecisionId })
+        .select()
         .from(caseLawDecisionAliases)
-        .where(eq(caseLawDecisionAliases.retiredDecisionId, later)),
-    ).toEqual([{ target: final }]);
-    expect(
-      await rejectionOf(
-        db
-          .delete(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, final))
-          .execute(),
-      ),
-    ).toMatchObject({
-      cause: {
-        code: "23001",
-        message: expect.stringContaining(
-          "case_law_decision_aliases_canonical_fk",
-        ),
-      },
-    });
-    const rows = await db
-      .select({ target: caseLawDecisionAliases.canonicalDecisionId })
-      .from(caseLawDecisionAliases)
-      .where(eq(caseLawDecisionAliases.retiredDecisionId, first));
-    expect(rows).toEqual([{ target: final }]);
+        .where(eq(caseLawDecisionAliases.retiredDecisionId, first)),
+    ).toEqual(initial);
   },
   DB_TEST_TIMEOUT_MS,
 );

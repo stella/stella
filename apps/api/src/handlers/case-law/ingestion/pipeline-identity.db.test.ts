@@ -2797,6 +2797,7 @@ if (!databaseUrl || !runPostgresTests) {
         { canonicalDecisionId: terminal },
         { retiredDecisionId: later },
         { createdAt: new Date("2000-01-01T00:00:00Z") },
+        { pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart },
       ]) {
         expect(
           await rejectionOf(
