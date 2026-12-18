@@ -1,10 +1,11 @@
-const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+const isEditableTag = (tagName: string): boolean =>
+  tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT";
 
 const isEditableOrDialogTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) {
     return false;
   }
-  if (EDITABLE_TAGS.has(target.tagName)) {
+  if (isEditableTag(target.tagName)) {
     return true;
   }
   if (target instanceof HTMLElement && target.isContentEditable) {
