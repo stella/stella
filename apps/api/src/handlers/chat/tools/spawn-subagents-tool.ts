@@ -751,6 +751,12 @@ const preflightSubagentBatchUsage = ({
   }
 };
 
+type SubagentStepLedger = {
+  admit: (price: SubagentStepPrice) => SubagentStepAllowance;
+  /** Hands back a step admitted for a subtask refused before it ran. */
+  release: (price: SubagentStepPrice) => void;
+};
+
 /**
  * Admits the batch's model steps from the balance it read at the start.
  * Metering debits a step only after it has ended, so reading the balance
@@ -760,21 +766,30 @@ const preflightSubagentBatchUsage = ({
  * admitted, synchronously, so parallel runs never both take the last units.
  * A subtask on the organization's own key costs nothing and is not counted.
  */
-const createSubagentStepLedger = (usage: SubagentBatchUsage) => {
+const createSubagentStepLedger = (
+  usage: SubagentBatchUsage,
+): SubagentStepLedger => {
   let admittedUnits = 0;
-  return (price: SubagentStepPrice): SubagentStepAllowance => {
-    if (
-      usage.type === "unmetered" ||
-      price.type !== "priced" ||
-      price.stepUnits === 0
-    ) {
+  return {
+    admit: (price) => {
+      if (
+        usage.type === "unmetered" ||
+        price.type !== "priced" ||
+        price.stepUnits === 0
+      ) {
+        return SUBAGENT_STEP_ALLOWANCE.allowed;
+      }
+      if (usage.balanceAtStart - admittedUnits < price.stepUnits) {
+        return SUBAGENT_STEP_ALLOWANCE.usageExhausted;
+      }
+      admittedUnits += price.stepUnits;
       return SUBAGENT_STEP_ALLOWANCE.allowed;
-    }
-    if (usage.balanceAtStart - admittedUnits < price.stepUnits) {
-      return SUBAGENT_STEP_ALLOWANCE.usageExhausted;
-    }
-    admittedUnits += price.stepUnits;
-    return SUBAGENT_STEP_ALLOWANCE.allowed;
+    },
+    release: (price) => {
+      if (usage.type === "metered" && price.type === "priced") {
+        admittedUnits -= price.stepUnits;
+      }
+    },
   };
 };
 
@@ -1191,11 +1206,11 @@ export const runCheckedSubagentBatch = async <N>({
 >) => {
   const { props, dependencies, subagents, roleModels, usage, abortSignal } =
     proof.input.value;
-  const admitStep = createSubagentStepLedger(usage);
+  const ledger = createSubagentStepLedger(usage);
   // Every subtask's first step is admitted before any runs, so a sibling's
   // later steps never take it; the pre-flight checked they all fit.
   for (const { price } of subagents) {
-    if (admitStep(price) !== SUBAGENT_STEP_ALLOWANCE.allowed) {
+    if (ledger.admit(price) !== SUBAGENT_STEP_ALLOWANCE.allowed) {
       panic("The checked batch admits every subtask's first step");
     }
   }
@@ -1232,6 +1247,8 @@ export const runCheckedSubagentBatch = async <N>({
       }
     })();
     if (prepared.type === "refused") {
+      // Its first step never runs: the batch's other subtasks may take it.
+      ledger.release(price);
       return {
         index,
         status: SUBAGENT_RESULT_STATUS.failed,
@@ -1289,7 +1306,7 @@ export const runCheckedSubagentBatch = async <N>({
           usage.type === "metered" &&
           price.type === "priced" &&
           price.stepUnits > 0
-            ? () => admitStep(price)
+            ? () => ledger.admit(price)
             : undefined,
         delegationDepth: props.delegationDepth + 1,
         metering: {

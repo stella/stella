@@ -1489,6 +1489,46 @@ describe("pricing a batch by its first steps", () => {
     );
   });
 
+  test("a subtask refused before it runs hands its first step to the others", async () => {
+    const runStore = createRunStoreDouble();
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+    const busyRunId = toSafeId<"chatSubagentRun">(
+      onlyResult(
+        await buildScopedTool({ runStore })({
+          subagents: [{ title: "Held", task: "Read" }],
+        }),
+      ).runId ?? panic("A started run has an id"),
+    );
+    const held = runStore.rows.get(busyRunId) ?? panic("The run is stored");
+    // Another turn holds it: priced from the stored run, refused at its claim.
+    runStore.rows.set(busyRunId, { ...held, status: "running" });
+    const balance = { current: 3 * STEP_UNITS };
+    const metered = meteredSubagentRuns(balance);
+    runSubagentImpl = metered.run;
+
+    const output = await buildScopedTool({
+      runStore,
+      turnModel,
+      usageBalance: balance,
+    })({
+      subagents: [
+        ...continuation(busyRunId).subagents,
+        // Pauses long enough for the busy refusal to land first.
+        { title: "Lease", task: meteredTask({ steps: 6, pause: 12 }) },
+      ],
+    });
+    await metered.settled();
+
+    expect(output.results.map(({ status }) => status)).toEqual([
+      "failed",
+      "budget_exhausted",
+    ]);
+    // The busy run's first step went back: the other run took all three.
+    expect(metered.steps()).toBe(3);
+    expect(balance.current).toBe(0);
+  });
+
   test("a run on the organization's own key is not priced", async () => {
     runSubagentCalls.length = 0;
     assertUsageAvailableCalls.length = 0;
