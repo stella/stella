@@ -135,7 +135,13 @@ const mount = ({ isDirty, saved }: MountOptions) => {
               events.push("save");
               return await Promise.resolve(saved);
             }}
-            sign={{ flow: readyFlow(events, pending), target: openVersion }}
+            sign={{
+              flow: readyFlow(events, pending),
+              target: openVersion,
+              openSavedField: (fieldId) => {
+                events.push(`open ${fieldId}`);
+              },
+            }}
           />
         </ActionCapabilitiesProvider>
       </IntlProvider>
@@ -153,7 +159,7 @@ test("with unsaved page edits, signing saves a version first and signs that vers
   expect(events).toEqual([
     "save",
     `sign ${savedVersion.fieldId}`,
-    "close editor",
+    `open ${savedVersion.fieldId}`,
   ]);
 });
 
