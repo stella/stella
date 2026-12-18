@@ -319,6 +319,7 @@
     "metadata": "Metaadatok",
     "minZoomReached": "Már elérte a legkisebb nagyítást.",
     "moveDown": "Mozgatás le",
+    "moveTo": "Áthelyezés ide…",
     "moveUp": "Mozgatás fel",
     "name": "Név",
     "networkError": "Hálózati hiba. Ellenőrizze az internetkapcsolatát, és próbálja újra.",

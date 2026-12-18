@@ -33,6 +33,7 @@ import {
   type ActiveEditableSkillContext,
   createSkillTools,
 } from "@/api/lib/agent-skills/skill-tools";
+import type { AuditEvent } from "@/api/lib/audit-log";
 import type { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -708,4 +709,165 @@ test("a chat turn advances its own snapshot and refuses edits after an external 
     .from(agentSkills)
     .where(eq(agentSkills.id, skillId));
   expect(skill?.body).toBe("External edit.");
+});
+
+test("resource batches move linked files under one base and refuse partial moves and deletes", async () => {
+  const skillId = await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    scope: "team",
+    body: "Read `src/a.md` and [terms](src/b.md).\n",
+  });
+  const params = { skillId };
+  const rows = await testDb
+    .insert(agentSkillResources)
+    .values(
+      [
+        { path: "src/a.md", content: "[terms](b.md) [index](../index.md)" },
+        { path: "src/b.md", content: "Terms." },
+        { path: "index.md", content: "[check](src/a.md)" },
+      ].map((file) => ({
+        ...file,
+        skillId,
+        organizationId: ids.orgA,
+        sizeBytes: file.content.length,
+      })),
+    )
+    .returning({ id: agentSkillResources.id, path: agentSkillResources.path });
+  const snapshot = () =>
+    testDb
+      .select({
+        id: agentSkillResources.id,
+        path: agentSkillResources.path,
+        content: agentSkillResources.content,
+      })
+      .from(agentSkillResources)
+      .where(eq(agentSkillResources.skillId, skillId))
+      .orderBy(agentSkillResources.path);
+  const original = await snapshot();
+  const expectedUpdatedAt = await skillBase(testDb, skillId);
+  const moves = [
+    { oldPath: "src/a.md", newPath: "nested/docs/a.md" },
+    { oldPath: "src/b.md", newPath: "terms.md" },
+  ];
+  const auditEvents: AuditEvent[] = [];
+  const move = async (
+    batch: typeof moves,
+    role: "owner" | "member" = "owner",
+  ) =>
+    renameSkillResource.handler(
+      skillHandlerContext<Parameters<typeof renameSkillResource.handler>[0]>({
+        testDb,
+        auditEvents,
+        organizationId: ids.orgA,
+        userId: role === "owner" ? ids.userAdmin : ids.userA2,
+        role,
+        params,
+        body: { expectedUpdatedAt, moves: batch },
+      }),
+    );
+  expect(handlerFailure(await move(moves, "member"))).toMatchObject({
+    code: 403,
+  });
+  expect(
+    handlerFailure(
+      await move([
+        ...moves.slice(0, 1),
+        { oldPath: "src/b.md", newPath: "index.md" },
+      ]),
+    ),
+  ).toMatchObject({ code: 409 });
+  expect(
+    handlerFailure(
+      await move([
+        ...moves.slice(0, 1),
+        { oldPath: "missing.md", newPath: "terms.md" },
+      ]),
+    ),
+  ).toMatchObject({ code: 404 });
+  expect(await snapshot()).toEqual(original);
+  expect(auditEvents).toHaveLength(0);
+
+  const result = await move(moves);
+  expectOk(result);
+  const nextBody = "Read `nested/docs/a.md` and [terms](terms.md).\n";
+  expect(result).toMatchObject({ rewrites: { body: nextBody } });
+  expect(
+    await testDb
+      .select({ body: agentSkills.body })
+      .from(agentSkills)
+      .where(eq(agentSkills.id, skillId)),
+  ).toEqual([{ body: nextBody }]);
+  const after = await snapshot();
+  const originalId = (name: string) =>
+    rows.find(({ path }) => path === name)?.id ??
+    panic("Missing original file");
+  expect(after).toEqual([
+    {
+      id: originalId("index.md"),
+      path: "index.md",
+      content: "[check](nested/docs/a.md)",
+    },
+    {
+      id: originalId("src/a.md"),
+      path: "nested/docs/a.md",
+      content: "[terms](../../terms.md) [index](../../index.md)",
+    },
+    {
+      id: originalId("src/b.md"),
+      path: "terms.md",
+      content: "Terms.",
+    },
+  ]);
+  expect(auditEvents).toHaveLength(1);
+  expect(auditEvents[0]).toMatchObject({
+    resourceId: skillId,
+    changes: { package: { new: { moved: moves } } },
+  });
+  await expectFreshHash(skillId);
+  expect(handlerFailure(await move(moves))).toMatchObject({
+    code: 409,
+    refusal: "version_conflict",
+  });
+  expect(auditEvents).toHaveLength(1);
+
+  const current = await skillBase(testDb, skillId);
+  const remove = async (
+    paths: string[],
+    role: "owner" | "member" = "owner",
+    base = current,
+  ) =>
+    deleteSkillResource.handler(
+      skillHandlerContext<Parameters<typeof deleteSkillResource.handler>[0]>({
+        organizationId: ids.orgA,
+        testDb,
+        auditEvents,
+        role,
+        userId: role === "owner" ? ids.userAdmin : ids.userA2,
+        params,
+        body: { expectedUpdatedAt: base, paths },
+      }),
+    );
+  const deleting = ["nested/docs/a.md", "terms.md"];
+  expect(handlerFailure(await remove(["terms.md", "terms.md"]))).toMatchObject({
+    code: 400,
+  });
+  expect(handlerFailure(await remove(deleting, "member"))).toMatchObject({
+    code: 403,
+  });
+  expect(
+    handlerFailure(await remove(deleting, "owner", expectedUpdatedAt)),
+  ).toMatchObject({
+    code: 409,
+    refusal: "version_conflict",
+  });
+  expect(
+    handlerFailure(await remove(["nested/docs/a.md", "missing.md"])),
+  ).toMatchObject({ code: 404 });
+  expect(await snapshot()).toEqual(after);
+  expect(auditEvents).toHaveLength(1);
+  expectOk(await remove(deleting));
+  expect(auditEvents).toHaveLength(2);
+  expect(await snapshot()).toEqual(after.slice(0, 1));
+  await expectFreshHash(skillId);
 });

@@ -319,6 +319,7 @@
     "metadata": "Métadonnées",
     "minZoomReached": "Le zoom minimal est atteint.",
     "moveDown": "Descendre",
+    "moveTo": "Déplacer vers…",
     "moveUp": "Monter",
     "name": "Nom",
     "networkError": "Erreur réseau. Vérifiez votre connexion Internet et réessayez.",

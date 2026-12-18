@@ -2921,6 +2921,7 @@
   "common.metadata": "Metadata",
   "common.minZoomReached": "Already at minimum zoom.",
   "common.moveDown": "Move down",
+  "common.moveTo": "Move to…",
   "common.moveUp": "Move up",
   "common.name": "Name",
   "common.networkError": "Network error. Please check your internet connection and try again.",
