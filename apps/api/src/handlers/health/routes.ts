@@ -18,6 +18,10 @@ import {
   createStartupGate,
   STARTUP_STATE,
 } from "@/api/lib/health/startup-gate";
+import {
+  type ExpansionWarmupState,
+  expansionWarmupState,
+} from "@/api/lib/legal-search/expansion";
 import { APP_COMMIT_SHA, APP_VERSION } from "@/api/lib/version";
 
 const BUILD_METADATA = {
@@ -31,6 +35,7 @@ const PROBE_CACHE_TTL_MS = 5000;
 type HealthRouteOptions = {
   readDeployEnvironment?: () => typeof envBase.DEPLOY_ENVIRONMENT;
   probeReadiness?: () => Promise<ReadinessOutcome>;
+  readExpansionWarmup?: () => ExpansionWarmupState;
 };
 
 const readinessOutcome = async (
@@ -62,6 +67,7 @@ const readinessOutcome = async (
 export const createHealthRoute = ({
   readDeployEnvironment = () => envBase.DEPLOY_ENVIRONMENT,
   probeReadiness = probeApiReadiness,
+  readExpansionWarmup = expansionWarmupState,
 }: HealthRouteOptions = {}) => {
   const readinessFields = Object.fromEntries(
     DEPLOY_ENV_CONTRACT.flatMap(({ readinessField }) =>
@@ -97,6 +103,12 @@ export const createHealthRoute = ({
   const startedHandler = async ({ set }: { readonly set: ResponseSet }) => {
     if (startupGate.startup() === STARTUP_STATE.started) {
       return { status: STARTUP_STATE.started, ...BUILD_METADATA };
+    }
+    // Searches never load a dictionary, so traffic waits here instead, for
+    // at most the warm-up's own read bound.
+    if (readExpansionWarmup() === "warming") {
+      set.status = 503;
+      return { status: STARTUP_STATE.starting, ...BUILD_METADATA };
     }
     const outcome = await readinessResponse();
     if (!outcome.ok) {

@@ -30,7 +30,6 @@ import {
   DOCUMENT_ID,
   MATTER_ID,
   type RecordedReadName,
-  runningCaseLawSearch,
   STEP_ANSWER_SHAPES,
   type StepAnswerShape,
 } from "./chat-step-answers.test-helper";
@@ -166,14 +165,10 @@ describe("every answer a recorded read can give", () => {
       ({ args }) => "query" in args,
     );
     expect(new Set(searchedInside)).toEqual(new Set([true, false]));
-    // A first page read to the end, one cut short, a later page and one
-    // collected by a continuation token, which may be either.
+    // A first page read to the end, one cut short, and a later page.
     const pageKind = (shape: StepAnswerShape<RecordedReadName>) => {
       if ("cursor" in shape.args) {
         return "later";
-      }
-      if ("continuation_token" in shape.args) {
-        return "collected";
       }
       return answerOf(shape)["paginationOutcome"] === undefined
         ? "whole"
@@ -183,7 +178,7 @@ describe("every answer a recorded read can give", () => {
       .filter((shape) => !("status" in answerOf(shape)))
       .map(pageKind);
     expect(new Set(pages)).toEqual(
-      new Set<(typeof pages)[number]>(["whole", "cut", "later", "collected"]),
+      new Set<(typeof pages)[number]>(["whole", "cut", "later"]),
     );
   });
 
@@ -357,28 +352,6 @@ describe("the step ledger", () => {
           decisionId: DECISION_ID,
           caseNumber: "III.ÚS 2429/24",
           hitCount: 3,
-        },
-      ],
-    });
-  });
-
-  test("a search still running says so, with what had finished, never that nothing matched", async () => {
-    const recorder = createChatStepLedgerRecorder();
-    await recordAnswer(recorder, "search_case_law", {
-      args: { queries: ["dovolání podané neoprávněnou osobou"] },
-      data: runningCaseLawSearch,
-      inputMatterIds: {},
-    });
-
-    expect(recorder.ledger().calls[0]).toMatchObject({
-      outcome: "running",
-      found: [
-        {
-          type: "decision",
-          decisionId: DECISION_ID,
-          caseNumber: "III.ÚS 2429/24",
-          decisionDate: "2024-11-12",
-          court: null,
         },
       ],
     });

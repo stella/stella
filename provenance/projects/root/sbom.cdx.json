@@ -159,6 +159,9 @@
             "location": "packages/concurrency/src/hedged-attempts.tear.ts#8"
           },
           {
+            "location": "packages/concurrency/src/ttl-cache.tear.ts#8"
+          },
+          {
             "location": "packages/concurrency/src/ttl-flight-cache.tear.ts#8"
           }
         ]

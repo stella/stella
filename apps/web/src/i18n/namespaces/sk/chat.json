@@ -968,7 +968,6 @@
       "notRecorded": "Tento krok prebehol skôr, ako stella začala zaznamenávať, čo ktorý krok hľadá.",
       "nothingFound": "Nič nezodpovedá.",
       "passagesMatched": "{count, plural, one {# zodpovedajúca pasáž} few {# zodpovedajúce pasáže} many {# zodpovedajúcej pasáže} other {# zodpovedajúcich pasáží}}",
-      "stillRunning": "Ešte beží. Výsledky načíta ďalší dotaz.",
       "technicalDetails": "Technické detaily",
       "usedInAnswer": "Použité v odpovedi",
       "versionFrom": "Znenie od {date}"

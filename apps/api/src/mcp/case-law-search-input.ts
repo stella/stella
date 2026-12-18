@@ -13,7 +13,6 @@ import { CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH } from "@/api/lib/legal-sea
 import { LIMITS } from "@/api/lib/limits";
 import type { SearchCaseLawTexts } from "@/api/mcp/case-law-search-guidance";
 import {
-  continuationTokenInput,
   countryInputSchema,
   countryNormalization,
   cursorInput,
@@ -116,7 +115,6 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId.",
         maxLength: CASE_LAW_SEARCH_CURSOR_MAX_LENGTH,
       }),
-      continuation_token: continuationTokenInput,
       court: v.optional(
         v.pipe(
           v.string(),

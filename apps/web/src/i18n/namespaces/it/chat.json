@@ -968,7 +968,6 @@
       "notRecorded": "Questo passaggio è stato eseguito prima che stella registrasse cosa cerca ogni passaggio.",
       "nothingFound": "Nessuna corrispondenza.",
       "passagesMatched": "{count, plural, one {# passaggio corrispondente} many {# passaggi corrispondenti} other {# passaggi corrispondenti}}",
-      "stillRunning": "Ancora in corso. Una ricerca successiva ne raccoglie i risultati.",
       "technicalDetails": "Dettagli tecnici",
       "usedInAnswer": "Usato nella risposta",
       "versionFrom": "Versione del {date}"

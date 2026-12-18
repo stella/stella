@@ -290,8 +290,8 @@ test("the shadow event carries no query text", () => {
 // dictionary.
 test.each(["off", "on", "shadow"] as const)(
   "%p reports no dictionary when nothing was expanded",
-  async (mode) => {
-    const resolved = await resolveExpandedCorpusQuery({
+  (mode) => {
+    const resolved = resolveExpandedCorpusQuery({
       build: (expand) => corpusFreeTextClause("nájemné", { expand }),
       // An unscoped search spans every index and expands against nothing, so
       // no mode reaches object storage from here.
@@ -302,6 +302,7 @@ test.each(["off", "on", "shadow"] as const)(
 
     expect(resolved).toEqual({
       dictionary: NO_EXPANSION_DICTIONARY_IDENTITY,
+      expansion: { status: "as_configured" },
       query: '("nájemné")',
       type: "query",
     });
@@ -338,6 +339,7 @@ test("a dictionary that changed nothing is not the dictionary a page reports", (
   expect(clauseOf("smlouva")).toContain("text_stem:");
   expect(rewriteOf("smlouva")).toEqual({
     dictionary: NO_EXPANSION_DICTIONARY_IDENTITY,
+    expansion: { status: "as_configured" },
     query: clauseOf("smlouva"),
     type: "query",
   });
@@ -349,13 +351,14 @@ test("a dictionary that changed nothing is not the dictionary a page reports", (
   expect(expanded).not.toBe(clauseOf("nájemné"));
   expect(rewriteOf("nájemné")).toEqual({
     dictionary: { contentHash, type: "dictionary" },
+    expansion: { status: "as_configured" },
     query: expanded,
     type: "query",
   });
 });
 
-test("free text with no searchable token resolves to an empty page", async () => {
-  const resolved = await resolveExpandedCorpusQuery({
+test("free text with no searchable token resolves to an empty page", () => {
+  const resolved = resolveExpandedCorpusQuery({
     build: (expand) => corpusFreeTextClause("§ ,,,", { expand }),
     jurisdiction: undefined,
     mode: "off",

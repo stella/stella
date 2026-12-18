@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -82,7 +83,10 @@ test("the yielding parse agrees with the synchronous one", async () => {
   const text = lines.join("\n");
 
   const sync = parseExpansionDictionary(text);
-  const offLoop = await parseExpansionDictionaryOffLoop(text);
+  const offLoop = await parseExpansionDictionaryOffLoop(
+    text,
+    new AbortController().signal,
+  );
 
   expect(offLoop.skippedLines).toBe(sync.skippedLines);
   expect(offLoop.collidedKeys).toBe(sync.collidedKeys);
@@ -95,6 +99,18 @@ test("the yielding parse agrees with the synchronous one", async () => {
   expect(sync.skippedLines).toBeGreaterThan(0);
   expect(sync.collidedKeys).toBeGreaterThan(0);
   expect(sync.entries.size).toBeGreaterThan(0);
+});
+
+test("the yielding parse stops at its signal between batches", async () => {
+  const text = Array.from(
+    { length: 5000 },
+    (_, index) => `s${index}\tform${index}a,form${index}b\t9`,
+  ).join("\n");
+  const controller = new AbortController();
+  const parsing = parseExpansionDictionaryOffLoop(text, controller.signal);
+  // The first batch has run; the next one finds the signal aborted.
+  controller.abort(new DOMException("deadline", "TimeoutError"));
+  expect(await rejectionOf(parsing)).toMatchObject({ message: "deadline" });
 });
 
 test("a bad line costs only itself", () => {

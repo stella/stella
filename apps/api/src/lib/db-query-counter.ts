@@ -18,6 +18,7 @@ import type { Logger } from "drizzle-orm";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getCallSites } from "node:util";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import {
   currentRequestWork,
   emptyReadWork,
@@ -32,8 +33,8 @@ export type { QueryCounter } from "@/api/lib/observability/request-work";
 export const DB_QUERY_COUNT_HEADER = "x-db-queries";
 export const DB_TRANSACTION_COUNT_HEADER = "x-db-transactions";
 
-const queryCounterStore = new AsyncLocalStorage<QueryCounter>();
-const queryOriginStore = new AsyncLocalStorage<string | undefined>();
+const queryCounterStore = contextStore<QueryCounter>("db.query-counter");
+const queryOriginStore = contextStore<string | undefined>("db.query-origin");
 
 /**
  * Run `fn` inside a fresh counter store. Every query logged through

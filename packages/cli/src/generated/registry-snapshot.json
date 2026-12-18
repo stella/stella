@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26987,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -418,7 +418,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_case_law",
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token; \"partial\" is never the full answer. Reader: `url`; publisher: `source_url`.",
+    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`.",
     "inputSchema": {
       "type": "object",
       "required": ["country"],
@@ -467,12 +467,6 @@
           "minLength": 1,
           "maxLength": 12450,
           "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \"running\" answer; collects that work."
         },
         "court": {
           "type": "string",
@@ -622,7 +616,7 @@
           "type": "string"
         },
         "status": {
-          "examples": ["unavailable", "running"],
+          "examples": ["unavailable"],
           "type": "string"
         },
         "domain": {
@@ -949,41 +943,6 @@
         },
         "nextStep": {
           "type": "string"
-        },
-        "continuationToken": {
-          "type": "string"
-        },
-        "retryAfterMs": {
-          "type": "number"
-        },
-        "phase": {
-          "examples": ["queued", "running", "not_started"],
-          "type": "string"
-        },
-        "partial": {
-          "type": ["object", "null"],
-          "properties": {
-            "finishedQueries": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "pendingQueries": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "decisions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": ["finishedQueries", "pendingQueries", "decisions"]
         }
       }
     },
@@ -3062,7 +3021,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_legislation",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "inputSchema": {
       "type": "object",
       "required": ["query", "country"],
@@ -3160,12 +3119,6 @@
           "minLength": 1,
           "maxLength": 5364,
           "description": "Opaque cursor from a previous search_legislation call"
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \"running\" answer; collects that work."
         }
       }
     },
@@ -3177,7 +3130,7 @@
           "type": "string"
         },
         "status": {
-          "examples": ["unavailable", "running"],
+          "examples": ["unavailable"],
           "type": "string"
         },
         "domain": {
@@ -3336,19 +3289,6 @@
             }
           },
           "required": ["type"]
-        },
-        "continuationToken": {
-          "type": "string"
-        },
-        "retryAfterMs": {
-          "type": "number"
-        },
-        "phase": {
-          "examples": ["queued", "running", "not_started"],
-          "type": "string"
-        },
-        "partial": {
-          "type": "null"
         }
       }
     },
@@ -11752,6 +11692,7 @@
                       "access-denied",
                       "stale",
                       "load-failed",
+                      "warming",
                       "company-not-found",
                       "registry-unavailable",
                       "registry-not-configured"

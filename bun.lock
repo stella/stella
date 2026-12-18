@@ -1570,7 +1570,6 @@
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
         "@stll/collation": "workspace:*",
-        "@stll/concurrency": "workspace:*",
         "@stll/decision-reader": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",

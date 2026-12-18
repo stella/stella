@@ -9,10 +9,8 @@ import { projectForChat } from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { containsRawUuid } from "@/api/lib/chat/uuid-mask";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
 import { CAPABILITY_TOOL_HANDLERS } from "@/api/mcp/capability-tools";
@@ -45,7 +43,10 @@ import {
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
 import { TEMPLATE_TOOL_HANDLERS } from "@/api/mcp/template-tools";
 import type { RequiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
-import { isMcpEgressPlan } from "@/api/mcp/tool-types";
+import {
+  chatToolCallEnvelope,
+  runToolHandlerCall,
+} from "@/api/mcp/tool-handler-call";
 import type {
   InternalToolResult,
   McpToolHandler,
@@ -261,46 +262,6 @@ const runInjectedHandler = async ({
   return await handler({ args: parsed.output, context });
 };
 
-/**
- * Chat waits for a continued read instead of handing the model a token: the
- * turn is already open, so holding it costs nothing the model could use. Past
- * this the model gets the honest running answer and may call again.
- */
-const CHAT_CONTINUATION_WAIT_MS = 45_000;
-
-const runningContinuation = (response: McpToolResponse) =>
-  !isMcpEgressPlan(response) &&
-  response.status === "success" &&
-  isRecord(response.data) &&
-  response.data["status"] === "running" &&
-  typeof response.data["continuationToken"] === "string" &&
-  typeof response.data["retryAfterMs"] === "number"
-    ? {
-        token: response.data["continuationToken"],
-        retryAfterMs: response.data["retryAfterMs"],
-      }
-    : null;
-
-const waitOutContinuation = async (
-  first: McpToolResponse,
-  args: Record<string, unknown>,
-  run: (runArgs: Record<string, unknown>) => Promise<McpToolResponse>,
-): Promise<McpToolResponse> => {
-  const deadlineAt = performance.now() + CHAT_CONTINUATION_WAIT_MS;
-  let response = first;
-  for (
-    let running = runningContinuation(response);
-    running !== null && performance.now() < deadlineAt;
-    running = runningContinuation(response)
-  ) {
-    await Bun.sleep(
-      Math.min(running.retryAfterMs, deadlineAt - performance.now()),
-    );
-    response = await run({ ...args, continuation_token: running.token });
-  }
-  return response;
-};
-
 /** The key the boundary's input notes ride under beside a read's payload. */
 const CHAT_INPUT_NOTES_KEY = "inputRead";
 
@@ -482,27 +443,21 @@ export const executeRegistryRead = async ({
   }
   const authorizedContext = authorization.context;
 
-  const invoke = async (invokeArgs: Record<string, unknown>) =>
-    await runAsCorpusSearchCaller(
-      mcpPublicReadCallerKey(authorizedContext),
-      async () =>
-        handler === undefined
-          ? await REGISTRY_READ_TOOL_HANDLERS[toolName]({
-              args: invokeArgs,
-              context: authorizedContext,
-            })
-          : await runInjectedHandler({
-              args: invokeArgs,
-              context: authorizedContext,
-              toolName,
-              handler,
-            }),
-    );
-  const response = await waitOutContinuation(
-    await invoke(scoped.value),
-    scoped.value,
-    invoke,
-  );
+  const response = await runToolHandlerCall({
+    ...chatToolCallEnvelope(authorizedContext, toolName),
+    run: async () =>
+      handler === undefined
+        ? await REGISTRY_READ_TOOL_HANDLERS[toolName]({
+            args: scoped.value,
+            context: authorizedContext,
+          })
+        : await runInjectedHandler({
+            args: scoped.value,
+            context: authorizedContext,
+            toolName,
+            handler,
+          }),
+  });
   const finished = await finalizeToolEgress({
     outputSchema:
       getStaticMcpToolOutputContract(toolName)?.outputSchemaSource ??

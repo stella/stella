@@ -48,7 +48,7 @@ import {
   UsageLimitExceededError,
 } from "@/api/lib/errors/tagged-errors";
 import { runWithContentDeliveryScope } from "@/api/lib/files/content-delivery";
-import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import { WorkRefusal } from "@/api/lib/load/work-admission";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import {
@@ -1423,10 +1423,10 @@ describe("a request its caller cancelled", () => {
     }
   };
 
-  // A coalesced search answers a caller that leaves with its own signal's
-  // reason, which the route's Result.tryPromise wraps as UnhandledException.
-  test("a caller that leaves a shared search is answered as a client outcome, not a 500", async () => {
-    const coalescer = createPublicSearchCoalescer<{ hits: number }>({
+  // A search answers a caller that leaves with its own signal's reason, which
+  // the route's Result.tryPromise wraps as UnhandledException.
+  test("a caller that leaves its search is answered as a client outcome, not a 500", async () => {
+    const answers = createPublicSearchAnswers<{ hits: number }>({
       limits: { maxEntries: 4, maxBytes: 4096, ttlMs: 1000 },
       now: () => 0,
     });
@@ -1435,11 +1435,12 @@ describe("a request its caller cancelled", () => {
       signal: caller.signal,
     });
     const response = await runEndpoint(request, async function* () {
-      const answer = coalescer.search({
+      const { signal } = request;
+      const answer = answers.search({
         key: "cancelled-search",
-        signal: request.signal,
+        signal,
         cacheable: () => false,
-        run: async (signal) =>
+        run: async () =>
           await new Promise<{ hits: number }>((_resolve, reject) => {
             signal.addEventListener(
               "abort",

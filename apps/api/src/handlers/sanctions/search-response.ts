@@ -9,9 +9,9 @@ import {
   SANCTIONS_FIELD_COMPARISONS,
   SANCTIONS_IDENTITY_FIELDS,
   SANCTIONS_PENDING_UPDATE_CODES,
-  SANCTIONS_PUBLIC_UNAVAILABLE_REASONS,
   SANCTIONS_SCREENING_STATUSES,
   SANCTIONS_SOURCE_IDS,
+  SANCTIONS_UNAVAILABLE_REASONS,
 } from "@/api/lib/lists/sanctions/screening-vocabulary";
 import {
   boundedString,
@@ -63,10 +63,7 @@ const successSchema = v.object({
         issuer: boundedString(2),
         classification: v.picklist(SANCTIONS_CLASSIFICATIONS),
         status: v.picklist(SANCTIONS_SCREENING_STATUSES),
-        reason: v.union([
-          v.picklist(SANCTIONS_PUBLIC_UNAVAILABLE_REASONS),
-          v.null(),
-        ]),
+        reason: v.union([v.picklist(SANCTIONS_UNAVAILABLE_REASONS), v.null()]),
         editionId: nullableBoundedString(TEXT_BYTES.id),
         publishedAt: nullableBoundedString(TEXT_BYTES.date),
         verifiedAt: nullableBoundedString(TEXT_BYTES.date),

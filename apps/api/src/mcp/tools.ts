@@ -13,7 +13,6 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
 import type { McpDeprecatedSingleRead } from "@stll/api-contract/mcp-deprecated-aliases";
 
-import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { captureError } from "@/api/lib/analytics/capture";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { resourcesAreVisible } from "@/api/lib/entities/resource-access";
@@ -21,9 +20,7 @@ import {
   ActionAdmissionError,
   actionAdmissionRefusal,
 } from "@/api/lib/errors/action-admission-error";
-import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
-import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
 import {
   isSearchIndexUnavailable,
   isSearchIndexUnavailableBody,
@@ -35,11 +32,7 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import {
-  mcpPublicReadCallerKey,
-  reportPublicReadSlotWait,
-  withMcpPublicReadAdmission,
-} from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import {
@@ -79,21 +72,18 @@ import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
 import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
 import {
-  CONTINUABLE_PUBLIC_READ_TOOLS,
-  requestSlotWait,
-  runAfterSlotWait,
-} from "@/api/mcp/public-read-continuation";
-import {
   getStaticMcpToolDefinition,
   getStaticMcpToolHandler,
-  MCP_PUBLIC_CORPUS_CLASS,
   type RegisteredMcpToolInput,
   type RegisteredMcpToolName,
   type UncheckedMcpToolName,
 } from "@/api/mcp/static-tool-definitions";
 import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
+import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
+import { runToolHandlerCall } from "@/api/mcp/tool-handler-call";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type {
+  InternalToolErrorResult,
   InternalToolResult,
   McpToolAccess,
   McpToolDefinition,
@@ -116,7 +106,6 @@ import {
   structuredErrorResult,
 } from "@/api/mcp/tool-utils";
 import {
-  type AuthorizedMcpRequestContext,
   authorizeMcpToolContext,
   mcpToolAuthorityRefusal,
 } from "@/api/mcp/write-tool-authority";
@@ -223,6 +212,50 @@ const transportConfirmation = (
       behavior satisfies never;
       return panic("Unhandled MCP confirmation behavior");
   }
+};
+
+/**
+ * Whether a call may run, and with what approval: refused when it needs a
+ * confirmation the transport cannot ask for or the caller did not give.
+ * Capability-catalog and upstream tools defer the final decision to their
+ * owning dispatch boundary, because the selected target determines risk.
+ */
+type ConfirmationGate =
+  | { type: "refused"; refusal: InternalToolErrorResult }
+  | { type: "open"; approval: "not_required" | "confirmed" };
+
+const confirmationGate = ({
+  definition,
+  args,
+  toolConfirmation,
+  toolName,
+}: {
+  definition: McpToolDefinition;
+  args: Record<string, unknown>;
+  toolConfirmation: ToolConfirmation | undefined;
+  toolName: string;
+}): ConfirmationGate => {
+  const confirmation = transportConfirmation(definition, args);
+  if (!confirmation.required) {
+    return { type: "open", approval: "not_required" };
+  }
+  const unconfirmable = confirmationUnavailableResult({
+    toolConfirmation,
+    subject: toolName,
+  });
+  if (unconfirmable !== null) {
+    return { type: "refused", refusal: unconfirmable };
+  }
+  return args["confirm"] === true
+    ? { type: "open", approval: "confirmed" }
+    : {
+        type: "refused",
+        refusal: structuredErrorResult({
+          code: "confirmation_required",
+          message: confirmation.message,
+          hint: confirmation.hint,
+        }),
+      };
 };
 
 const undeclaredArgumentMessage = ({ key, suggestion }: UndeclaredArgument) =>
@@ -734,11 +767,14 @@ const dispatchCurrentMcpToolCall = async ({
     return serializeForSurface(unknownToolResult(toolName));
   }
 
-  return await runAuthorizedMcpToolCall({
-    context: authorizedContext,
-    mode,
+  return await runToolHandlerCall({
     toolName,
-    ...(dependencies === undefined ? {} : { dependencies }),
+    caller: authorizedContext,
+    signal: authorizedContext.request?.signal,
+    admit:
+      dependencies?.admitPublicRead ??
+      authorizedContext.testDependencies?.admitPublicRead ??
+      withMcpPublicReadAdmission,
     run: async () => {
       const gatewayResult = await callGatewayTool(gatewayCall);
       if (gatewayResult !== undefined) {
@@ -758,36 +794,19 @@ const dispatchCurrentMcpToolCall = async ({
             return serializeForSurface(referenceRefusal);
           }
 
-          // Resolve confirmation from the registry's canonical behavior.
-          // Capability-catalog and upstream tools defer the final decision to their
-          // owning dispatch boundary because the selected target determines risk.
-          const confirmation = transportConfirmation(
-            staticTool,
-            normalizedArgs,
-          );
-          const requiresConfirmation = confirmation.required;
-          const unconfirmable = confirmation.required
-            ? confirmationUnavailableResult({
-                toolConfirmation: context.toolConfirmation,
-                subject: toolName,
-              })
-            : null;
-          if (unconfirmable !== null) {
-            return serializeForSurface(unconfirmable);
+          const gate = confirmationGate({
+            definition: staticTool,
+            args: normalizedArgs,
+            toolConfirmation: context.toolConfirmation,
+            toolName,
+          });
+          if (gate.type === "refused") {
+            return serializeForSurface(gate.refusal);
           }
-          if (confirmation.required && normalizedArgs["confirm"] !== true) {
-            return serializeForSurface(
-              structuredErrorResult({
-                code: "confirmation_required",
-                message: confirmation.message,
-                hint: confirmation.hint,
-              }),
-            );
-          }
-
-          const executionContext = requiresConfirmation
-            ? bindApprovedMcpAuditContext(authorizedContext)
-            : authorizedContext;
+          const executionContext =
+            gate.approval === "confirmed"
+              ? bindApprovedMcpAuditContext(authorizedContext)
+              : authorizedContext;
           const response = await runToolWithRealtime({
             args: normalizedArgs,
             context: executionContext,
@@ -833,6 +852,13 @@ const dispatchCurrentMcpToolCall = async ({
       }
       return finished.value;
     },
+    failed: (error) =>
+      internalErrorResult({
+        mode,
+        context: authorizedContext,
+        toolName,
+        error,
+      }),
   });
 };
 
@@ -922,13 +948,6 @@ const internalErrorResult = ({
     ),
   );
 };
-
-const corpusBudgetByTool: ReadonlyMap<string, number> = new Map(
-  Object.entries(MCP_PUBLIC_CORPUS_CLASS).map(([name, corpusClass]) => [
-    name,
-    PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
-  ]),
-);
 
 const handleAnyMcpToolCall = async ({
   args,
@@ -1043,88 +1062,3 @@ export async function handleMcpToolCall(
 ): Promise<CallToolResult> {
   return await handleAnyMcpToolCall(call);
 }
-
-type AuthorizedMcpToolCallOptions = Pick<
-  McpToolCallArgs,
-  "toolName" | "dependencies"
-> & {
-  context: AuthorizedMcpRequestContext;
-  mode: McpMode;
-  run: () => Promise<CallToolResult>;
-};
-
-const runAuthorizedMcpToolCall = async ({
-  context,
-  mode,
-  toolName,
-  dependencies,
-  run,
-}: AuthorizedMcpToolCallOptions): Promise<CallToolResult> => {
-  const budgetMs = corpusBudgetByTool.get(toolName);
-  if (budgetMs === undefined) {
-    return await run();
-  }
-  // Continued reads lease for detached work. Compatibility search leases its
-  // matter and corpus reads separately.
-  if (toolName === "search" || CONTINUABLE_PUBLIC_READ_TOOLS.has(toolName)) {
-    const finished = await runWithPublicReadScope(
-      { budgetMs, signal: context.request?.signal },
-      run,
-    );
-    return Result.isOk(finished)
-      ? finished.value
-      : internalErrorResult({
-          mode,
-          context,
-          toolName,
-          error: finished.error,
-        });
-  }
-  let waitedMs = 0;
-  const admitted = await (
-    dependencies?.admitPublicRead ??
-    context.testDependencies?.admitPublicRead ??
-    withMcpPublicReadAdmission
-  )({
-    caller: context,
-    signal: context.request?.signal,
-    wait: requestSlotWait(),
-    onWaited: (ms) => {
-      waitedMs = ms;
-      reportPublicReadSlotWait(ms);
-    },
-    run: async (signal) =>
-      await runAsCorpusSearchCaller(
-        mcpPublicReadCallerKey(context),
-        async () =>
-          await runAfterSlotWait(
-            { label: toolName, waitedMs },
-            async () => await runWithPublicReadScope({ budgetMs, signal }, run),
-          ),
-      ),
-  });
-  if (Result.isOk(admitted)) {
-    const outcome = admitted.value;
-    switch (outcome.status) {
-      case "leased":
-      case "degraded":
-        return Result.isOk(outcome.value)
-          ? outcome.value.value
-          : internalErrorResult({
-              mode,
-              context,
-              toolName,
-              error: outcome.value.error,
-            });
-      default:
-        outcome satisfies never;
-        return panic("Unhandled public-read admission outcome");
-    }
-  }
-  return internalErrorResult({
-    mode,
-    context,
-    toolName,
-    error: admitted.error,
-  });
-};

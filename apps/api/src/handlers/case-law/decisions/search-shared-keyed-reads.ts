@@ -72,6 +72,7 @@ type OwnRead<Value extends KeyedValue> =
 export const createSharedKeyedReads = <
   Value extends KeyedValue,
 >(): ReadSharedKeys<Value> => {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per search call: its phrasings share reads under its deadline
   const scopes = new Map<string, Map<string, Promise<SettledKey<Value>>>>();
 
   /** Registers one read's keys, recording each entry in `registered` too. */
@@ -94,6 +95,7 @@ export const createSharedKeyedReads = <
 
   return async ({ scope, keys, read }) => {
     const entries =
+      // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per search call: its phrasings share reads under its deadline
       scopes.get(scope) ?? new Map<string, Promise<SettledKey<Value>>>();
     scopes.set(scope, entries);
     const unique = [...new Set(keys)];
@@ -105,6 +107,7 @@ export const createSharedKeyedReads = <
     const values = new Map<string, Value>();
     if (missing.length > 0) {
       const ownRead = read(missing);
+      // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per search call: its phrasings share reads under its deadline
       const registered = new Map<string, Promise<SettledKey<Value>>>();
       register(
         entries,

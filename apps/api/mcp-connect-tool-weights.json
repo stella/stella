@@ -632,10 +632,10 @@
     {
       "name": "search_case_law",
       "nameChars": 15,
-      "descriptionChars": 740,
-      "inputSchemaChars": 6242,
-      "totalChars": 6997,
-      "estimatedTokens": 2853
+      "descriptionChars": 585,
+      "inputSchemaChars": 6104,
+      "totalChars": 6704,
+      "estimatedTokens": 2744
     },
     {
       "name": "search_guidance",
@@ -648,10 +648,10 @@
     {
       "name": "search_legislation",
       "nameChars": 18,
-      "descriptionChars": 715,
-      "inputSchemaChars": 2472,
-      "totalChars": 3205,
-      "estimatedTokens": 1275
+      "descriptionChars": 596,
+      "inputSchemaChars": 2334,
+      "totalChars": 2948,
+      "estimatedTokens": 1178
     },
     {
       "name": "set_field_value",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157003,
-    "estimatedTokens": 62505
+    "characters": 156453,
+    "estimatedTokens": 62299
   }
 }

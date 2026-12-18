@@ -38,7 +38,6 @@ import type {
   SanctionsClassification,
   SanctionsPendingUpdateCode,
   SanctionsScreeningStatus,
-  SanctionsSignedInUnavailableReason,
   SanctionsUnavailableReason,
 } from "@/api/lib/lists/sanctions/screening-vocabulary";
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
@@ -185,39 +184,6 @@ export type SanctionsScreening = {
   cutoff: number;
   lists: SanctionsListOutcome[];
 };
-
-type SignedInListOutcome =
-  | Exclude<SanctionsListOutcome, { status: "unavailable" }>
-  | (Omit<
-      Extract<SanctionsListOutcome, { status: "unavailable" }>,
-      "reason"
-    > & {
-      reason: SanctionsSignedInUnavailableReason;
-    });
-
-/** A screening as signed-in surfaces receive it: no list is ever "warming". */
-export type SignedInSanctionsScreening = Omit<SanctionsScreening, "lists"> & {
-  lists: SignedInListOutcome[];
-};
-
-const isSignedInOutcome = (
-  list: SanctionsListOutcome,
-): list is SignedInListOutcome => list.reason !== "warming";
-
-/**
- * Only the public matcher loads editions in the background; a signed-in
- * screening reads its index directly, so a warming list here is a defect.
- */
-export const signedInScreening = (
-  screening: SanctionsScreening,
-): SignedInSanctionsScreening => ({
-  ...screening,
-  lists: screening.lists.map((list) =>
-    isSignedInOutcome(list)
-      ? list
-      : panic("A signed-in sanctions screening reported a warming list"),
-  ),
-});
 
 const SanctionsSubjectErrorBase: TaggedErrorClass<"SanctionsSubjectError"> =
   TaggedError("SanctionsSubjectError");
@@ -371,11 +337,11 @@ type SanctionsListMatchFailure =
       stage: "public-warmup";
       reason: null;
     }
-  // The index cache reports its own load failure once, with its cause, and
-  // remembers it: every screening that waits on that load or meets it in the
-  // memo window answers without a report of its own.
+  // The index cache reports its own load failure, with its cause, and
+  // remembers it, so screenings that meet it answer without a report of their
+  // own; a source with no index built yet is warming.
   | {
-      code: "load-failed";
+      code: "warming" | "load-failed";
       stage: "index-cache";
       reason: null;
     };
@@ -397,10 +363,18 @@ type ScreenListProps = {
   query: ScreeningQuery;
   base: ListOutcomeBase;
   indexCache: SanctionsIndexCache;
+  indexEdition: SanctionsIndexEdition;
   matcher: SanctionsListMatcher | undefined;
   resultMode: "bounded" | "complete";
   reportFailure: typeof reportSanctionsScreeningFailure;
 };
+
+/**
+ * Which index a screening uses: a request takes the last one the process
+ * built and never waits for a build; process work that must screen the
+ * active edition itself waits for the process's build of it.
+ */
+type SanctionsIndexEdition = "last-built" | "active";
 
 const screenList = async ({
   db,
@@ -408,6 +382,7 @@ const screenList = async ({
   query,
   base,
   indexCache,
+  indexEdition,
   matcher,
   resultMode,
   reportFailure,
@@ -428,9 +403,14 @@ const screenList = async ({
   const onWork = (usage: ScreeningWorkUsage) => {
     reportSanctionsScreeningWork({ source: freshness.source, ...usage });
   };
+  const activeEdition: ScreenedEdition = {
+    editionId: edition.id,
+    publishedAt: edition.publishedAt,
+    verifiedAt: lastSuccessfulVerifiedAt.toISOString(),
+  };
   const matched = await Result.tryPromise(async () => {
     if (matcher !== undefined) {
-      return await matcher({
+      const answered = await matcher({
         db,
         source: freshness.source,
         edition,
@@ -438,12 +418,32 @@ const screenList = async ({
         limit,
         onWork,
       });
+      return answered
+        .map((screened) => ({ screened, edition: activeEdition }))
+        .mapError((failure) =>
+          failure.code === "work-limit"
+            ? { code: "work-limit" as const, edition: activeEdition }
+            : failure,
+        );
     }
-    const index = await indexCache.get({
+    const cacheProps = {
       db,
       source: freshness.source,
       edition,
-    });
+      verifiedAt: activeEdition.verifiedAt,
+    };
+    let index;
+    switch (indexEdition) {
+      case "last-built":
+        index = indexCache.get(cacheProps);
+        break;
+      case "active":
+        index = await indexCache.getEdition(cacheProps);
+        break;
+      default:
+        indexEdition satisfies never;
+        return panic("Unknown sanctions index edition");
+    }
     if (index.isErr()) {
       return Result.err({
         code: index.error.code,
@@ -451,18 +451,24 @@ const screenList = async ({
         reason: null,
       });
     }
-    const screened = screen(index.value, query, {
+    const screened = screen(index.value.index, query, {
       cutoff: DEFAULT_CUTOFF,
       limit,
       onWork,
     });
     if (screened.isErr()) {
       if (screened.error.code === "work-limit") {
-        return Result.err({ code: "work-limit" as const });
+        return Result.err({
+          code: "work-limit" as const,
+          edition: index.value.edition,
+        });
       }
       return panic("A validated sanctions query was rejected");
     }
-    return Result.ok(screened.value);
+    return Result.ok({
+      screened: screened.value,
+      edition: index.value.edition,
+    });
   });
   if (matched.isErr()) {
     reportFailure({
@@ -473,11 +479,6 @@ const screenList = async ({
     });
     return unavailableList(base, "load-failed", freshness);
   }
-  const screenedEdition: ScreenedEdition = {
-    editionId: edition.id,
-    publishedAt: edition.publishedAt,
-    verifiedAt: lastSuccessfulVerifiedAt.toISOString(),
-  };
   if (matched.value.isErr()) {
     const failure = matched.value.error;
     if (failure.code === "work-limit") {
@@ -486,7 +487,7 @@ const screenList = async ({
         reason: "work-limit",
         source: freshness.source,
       });
-      return incompleteList(base, screenedEdition);
+      return incompleteList(base, failure.edition);
     }
     if (failure.reason !== null) {
       reportFailure({
@@ -498,9 +499,9 @@ const screenList = async ({
     }
     return unavailableList(base, failure.code, freshness);
   }
-  const screened = matched.value.value;
+  const { screened, edition: screenedEdition } = matched.value.value;
   const [first, ...rest] = screened.possibleMatches.map((match) =>
-    toPossibleMatch(match, edition.id),
+    toPossibleMatch(match, screenedEdition.editionId),
   );
   if (first === undefined) {
     if (screened.truncated) {
@@ -536,6 +537,7 @@ type ScreenSanctionsSubjectProps = {
   practiceJurisdictions: readonly CountryCode[];
   /** Internal monitoring must diff the complete hit set. */
   resultMode?: "bounded" | "complete";
+  indexEdition?: SanctionsIndexEdition;
   now?: Date | undefined;
   indexCache?: SanctionsIndexCache | undefined;
   matcher?: SanctionsListMatcher;
@@ -569,6 +571,7 @@ export const screenSanctionsSubjects = async ({
   now = new Date(),
   resultMode = "bounded",
   indexCache = sharedSanctionsIndexCache,
+  indexEdition = "last-built",
   matcher,
   reportFailure = reportSanctionsScreeningFailure,
 }: ScreenSanctionsSubjectsOptions): Promise<
@@ -660,6 +663,7 @@ export const screenSanctionsSubjects = async ({
           heldUpdate: sourceFreshness.heldUpdate,
         }),
         indexCache,
+        indexEdition,
         matcher,
         resultMode,
         reportFailure,

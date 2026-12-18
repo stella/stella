@@ -35,6 +35,10 @@ import {
 } from "@/api/mcp/static-tool-definitions";
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
 import { TEMPLATE_TOOL_HANDLERS } from "@/api/mcp/template-tools";
+import {
+  chatToolCallEnvelope,
+  runToolHandlerCall,
+} from "@/api/mcp/tool-handler-call";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import {
@@ -363,14 +367,18 @@ export const runRegistryWriteTool = async (
     return Result.err(toRegistryChatToolError(needsMatter.error));
   }
 
-  const response = await runToolWithRealtime({
-    args: applyChatApprovalConfirmation({
-      args: normalized.value,
-      toolName,
-    }),
-    context: authorizedContext,
-    handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
-    toolName,
+  const response = await runToolHandlerCall({
+    ...chatToolCallEnvelope(authorizedContext, toolName),
+    run: async () =>
+      await runToolWithRealtime({
+        args: applyChatApprovalConfirmation({
+          args: normalized.value,
+          toolName,
+        }),
+        context: authorizedContext,
+        handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
+        toolName,
+      }),
   });
   const finished = await finalizeToolEgress({
     outputSchema:

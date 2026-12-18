@@ -208,6 +208,12 @@ export const withTightenedSharedStatementTimeout = async <T>(
 };
 
 type SharedReadGuards = {
+  /**
+   * The role the transaction runs as from this statement: transaction-local,
+   * as `SET LOCAL ROLE`. A role that does not exist or that the login is not
+   * a member of fails the statement, so nothing runs under the login instead.
+   */
+  role?: string;
   statementTimeoutMs: number;
   lockTimeoutMs?: number;
   idleInTransactionTimeoutMs?: number;
@@ -224,12 +230,15 @@ type SharedReadGuards = {
 export const setSharedReadTransactionGuards = async (
   tx: TimeoutTransaction,
   {
+    role,
     statementTimeoutMs,
     lockTimeoutMs,
     idleInTransactionTimeoutMs,
     transactionTimeoutMs,
   }: SharedReadGuards,
 ): Promise<void> => {
+  const asRole =
+    role === undefined ? sql`` : sql`set_config('role', ${role}, true),`;
   const transaction =
     transactionTimeoutMs === undefined
       ? sql``
@@ -244,6 +253,7 @@ export const setSharedReadTransactionGuards = async (
       : sql`, set_config('idle_in_transaction_session_timeout', ${`${effectiveTimeout(idleInTransactionTimeoutMs)}ms`}, true)`;
   await tx.execute(sql`
     SELECT
+      ${asRole}
       set_config('transaction_read_only', 'on', true),
       set_config('statement_timeout', ${`${effectiveTimeout(statementTimeoutMs)}ms`}, true)
       ${lock}

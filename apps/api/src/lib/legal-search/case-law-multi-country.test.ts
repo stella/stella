@@ -205,12 +205,13 @@ describe("one page across countries", () => {
   });
 
   test("the merged outcome does not depend on which country stopped last", async () => {
-    // Most to say first: partial matches another call reads, then a stop only
-    // a narrower search passes, then the end of a cursor chain.
+    // Stops of the moment first, most to say first: partial matches another
+    // call reads, then a stop only a narrower search passes; then the end of
+    // a cursor chain, which repeats.
     const ends = [
       SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-      SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
       SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
       SEARCH_PAGINATION_COMPLETE,
     ];
     for (const [i, first] of ends.entries()) {

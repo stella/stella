@@ -16,6 +16,8 @@ import {
 } from "@stll/redis-config/store-policy";
 
 import { envBase } from "@/api/env-base";
+import { detached } from "@/api/lib/analytics/capture";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import { RedisClientClosedError } from "@/api/lib/errors/tagged-errors";
 import { connectionErrorFields } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
@@ -279,10 +281,18 @@ const createClassifiedRedisClient = (
   const raw = new ConfiguredRedisClient(url, overrides);
   const policy = createStorePolicy({
     storeClass,
-    connect: async () => {
-      if (!raw.connected) {
-        await raw.connect();
-      }
+    connection: {
+      open: async () => {
+        if (!raw.connected) {
+          await raw.connect();
+        }
+      },
+      isOpen: () => raw.connected,
+      reopenInBackground: (reopen) => {
+        runInProcessScope(() => {
+          detached(reopen, "redis.coordination-store-reopen");
+        });
+      },
     },
     inspect: async () => {
       const reply: unknown = await raw.send("INFO", ["memory"]);

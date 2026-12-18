@@ -1,5 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -128,8 +127,10 @@ export const emptyCorpusEngineTally = (): CorpusEngineTally => ({
   other: emptyKindTally(),
 });
 
-const requestKind = new AsyncLocalStorage<CorpusEngineRequestKind>();
-const engineTally = new AsyncLocalStorage<CorpusEngineTally>();
+const requestKind = contextStore<CorpusEngineRequestKind>(
+  "corpus.engine-request-kind",
+);
+const engineTally = contextStore<CorpusEngineTally>("corpus.engine-tally");
 
 /** Run `fn` with the engine requests it makes counted as `kind`. */
 export const runAsCorpusEngineRequest = <T>(

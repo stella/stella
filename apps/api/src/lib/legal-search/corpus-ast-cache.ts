@@ -63,8 +63,7 @@ export type CorpusAstCacheReadOptions<Context> = {
  * payload is one zstd object, so every read decodes, parses and validates the
  * whole statute. A reader hovering citations or paging a provision's history
  * asks for the same consolidations again and again; this answers the repeats
- * from the parsed value and lets concurrent readers of one key share a single
- * read.
+ * from the parsed value.
  *
  * Keys name immutable payloads. Erasing a standalone object deletes it and
  * the row that points at it; every caller gates the live row before reading.
@@ -80,13 +79,19 @@ export const createCorpusAstCache = <Context = never>({
   read,
 }: CorpusAstCacheOptions<Context>): CorpusAstCache<Context> => {
   const entries = new Map<string, { ast: CachedAst; heapBytes: number }>();
-  const inFlight = new Map<string, Promise<CachedAst>>();
   let heldBytes = 0;
 
   const admit = (
     cacheKey: string,
     { ast, decodedLength }: CacheableCorpusAst,
   ) => {
+    // Two callers that missed together each store what they read: the later
+    // one replaces the earlier, whose bytes it no longer holds.
+    const prior = entries.get(cacheKey);
+    if (prior !== undefined) {
+      entries.delete(cacheKey);
+      heldBytes -= prior.heapBytes;
+    }
     const heapBytes = decodedLength * HEAP_BYTES_PER_DECODED_CHAR;
     // One payload past the whole budget would evict everything and still not
     // fit, so it is served without being kept.
@@ -117,22 +122,13 @@ export const createCorpusAstCache = <Context = never>({
       entries.set(cacheKey, hit);
       return hit.ast;
     }
-    const pending = inFlight.get(cacheKey);
-    if (pending !== undefined) {
-      recordReadWork("cacheHits");
-      return await pending;
-    }
-    // A failed read is not kept, so the next request retries it.
-    const loading = (async () => {
-      const { ast, decodedLength } = await read(storedKey, options);
-      const frozen = deepFreeze(ast);
-      admit(cacheKey, { ast: frozen, decodedLength });
-      return frozen;
-    })().finally(() => {
-      inFlight.delete(cacheKey);
-    });
-    inFlight.set(cacheKey, loading);
-    return await loading;
+    // Only a settled read is kept, never one in flight: a miss reads within
+    // its own caller's deadline and cancellation. A failed read is not kept,
+    // so the next request retries it.
+    const { ast, decodedLength } = await read(storedKey, options);
+    const frozen = deepFreeze(ast);
+    admit(cacheKey, { ast: frozen, decodedLength });
+    return frozen;
   };
 
   return {

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import * as v from "valibot";
+import type * as v from "valibot";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -61,10 +61,7 @@ import {
   provisionScopeUnreadWarning,
 } from "@/api/lib/case-law/search-warnings";
 import { projectCaseLawCourt } from "@/api/lib/chat/case-law-court-projection";
-import {
-  DECISION_REFERENCE,
-  projectDecisionReference,
-} from "@/api/lib/chat/case-law-result-projections";
+import { projectDecisionReference } from "@/api/lib/chat/case-law-result-projections";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
@@ -103,7 +100,6 @@ import {
   type SearchCaseLawAnswer,
   type SearchCaseLawSuccess,
 } from "@/api/mcp/public-law-handlers";
-import { createToolContinuation } from "@/api/mcp/public-read-continuation";
 import { serializeAuthorizedCorpusMcpResourceName } from "@/api/mcp/resource-serialization";
 import type {
   InternalToolErrorResult,
@@ -916,8 +912,8 @@ export const mergedCaseLawPageEnd = ({
       : single.nextCursor;
   return {
     nextCursor,
-    // Over the merged hits: a phrasing with nothing to show yet does not make
-    // the page empty while another one filled it.
+    // Over the merged hits: a phrasing that read empty keeps its stop beside
+    // another one's hits, so the page is never kept as the whole answer.
     paginationOutcome: toolSearchOutcome(
       searchPageOutcome({
         hitCount,
@@ -1046,7 +1042,7 @@ type ListSearchCaseLawProvisionOptions = {
 /** A provision list is the one phrasing of its call. */
 export const listSearchCaseLawProvision = async (
   options: ListSearchCaseLawProvisionOptions,
-): Promise<InternalToolResult<FinishedSearchCaseLawData>> =>
+): Promise<InternalToolResult<SearchCaseLawData>> =>
   await timeCaseLawSearchPhrasing({
     index: 0,
     run: async () => await listCaseLawProvisionPage(options),
@@ -1059,7 +1055,7 @@ const listCaseLawProvisionPage = async ({
   country,
   provision,
 }: ListSearchCaseLawProvisionOptions): Promise<
-  InternalToolResult<FinishedSearchCaseLawData>
+  InternalToolResult<SearchCaseLawData>
 > => {
   if (provision === undefined) {
     const message = "Pass queries, a provision, or both";
@@ -1152,6 +1148,7 @@ type CaseLawSearchCallOutcome =
        */
       type: "rejected";
       subCursor: string | undefined;
+      // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one call's own search outcome
       run: Promise<Parameters<typeof readCaseLawSearchAnswer>[0]>;
       error: unknown;
     };
@@ -1395,14 +1392,13 @@ export type SearchCaseLawArgs = v.InferOutput<typeof searchCaseLawArgs>;
 
 /**
  * Every `search_case_law` parameter's part in a call's shape. The country is
- * reported beside the shape; a continuation token resumes the same call.
+ * reported beside the shape.
  */
 const SEARCH_CASE_LAW_INPUT_ROLES = {
   facets: SEARCH_INPUT_ROLE.unshaped,
   queries: SEARCH_INPUT_ROLE.query,
   limit: SEARCH_INPUT_ROLE.unshaped,
   cursor: SEARCH_INPUT_ROLE.page,
-  continuation_token: SEARCH_INPUT_ROLE.unshaped,
   court: SEARCH_INPUT_ROLE.court,
   courts: SEARCH_INPUT_ROLE.courts,
   category: SEARCH_INPUT_ROLE.filter,
@@ -1436,7 +1432,7 @@ export const searchCaseLawCallProfile = (
 
 /** How a `search_case_law` call ended, from the result its caller is given. */
 export const searchCaseLawCallOutcome = (
-  settled: SearchCallSettlement<InternalToolResult<FinishedSearchCaseLawData>>,
+  settled: SearchCallSettlement<InternalToolResult<SearchCaseLawData>>,
 ): SearchCallOutcome =>
   searchToolCallOutcome(settled, (data) => {
     // The answer for a country whose search is not available.
@@ -1451,103 +1447,6 @@ export const searchCaseLawCallOutcome = (
       : SEARCH_CALL_OUTCOME.hit;
   });
 export type SearchCaseLawData = v.InferInput<typeof SEARCH_CASE_LAW_PROJECTION>;
-export type SearchCaseLawPartial = NonNullable<
-  Extract<SearchCaseLawData, { status: "running" }>["partial"]
->;
-
-const searchCaseLawProgress = v.strictObject({
-  finishedQueries: v.array(v.string()),
-  pendingQueries: v.array(v.string()),
-  decisions: v.array(
-    v.strictObject({
-      decisionId: v.string(),
-      ...DECISION_REFERENCE.entries,
-      decisionDate: v.nullable(v.string()),
-    }),
-  ),
-});
-
-const isSearchCaseLawPartial = (
-  value: unknown,
-): value is SearchCaseLawPartial =>
-  v.safeParse(searchCaseLawProgress, value).success;
-
-export type FinishedSearchCaseLawData = Exclude<
-  SearchCaseLawData,
-  { status: "running" }
->;
-
-export const createCaseLawContinuation = (
-  options: Pick<
-    Parameters<typeof createToolContinuation>[1],
-    "store" | "ownerId" | "limits" | "clock"
-  > = {},
-) =>
-  createToolContinuation<
-    typeof searchCaseLawArgs,
-    FinishedSearchCaseLawData,
-    SearchCaseLawPartial
-  >(searchCaseLawArgs, {
-    ...options,
-    progress: (value) => (isSearchCaseLawPartial(value) ? value : null),
-  });
-
-export type CaseLawContinuation = ReturnType<typeof createCaseLawContinuation>;
-
-let caseLawContinuation: CaseLawContinuation | undefined;
-
-/** One per process, so concurrent calls on this task can find each other. */
-const getCaseLawContinuation = (): CaseLawContinuation => {
-  caseLawContinuation ??= createCaseLawContinuation();
-  return caseLawContinuation;
-};
-
-export const caseLawContinuationFor = (context: AuthorizedMcpRequestContext) =>
-  context.testDependencies?.caseLawSearchContinuation ??
-  getCaseLawContinuation();
-
-/**
- * Reports what the phrasings that finished found, while others still run. A
- * call that has every phrasing has its answer, so there is nothing to report.
- */
-export const phrasingProgressReporter = (
-  queries: readonly string[],
-  reportProgress: (progress: SearchCaseLawPartial) => void,
-) => {
-  const settledPages = new Map<number, SearchCaseLawSuccess>();
-  return (index: number, outcome: CaseLawSearchCallOutcome) => {
-    if (outcome.type === "answered" && isSearchCaseLawSuccess(outcome.result)) {
-      settledPages.set(index, outcome.result);
-      if (settledPages.size < queries.length) {
-        const finishedQueries: string[] = [];
-        const pendingQueries: string[] = [];
-        for (const [position, query] of queries.entries()) {
-          (settledPages.has(position) ? finishedQueries : pendingQueries).push(
-            query,
-          );
-        }
-        reportProgress({
-          finishedQueries,
-          pendingQueries,
-          decisions: mergeCaseLawSearchHits(
-            [...settledPages.values()].map(({ hits }) => hits),
-            mergedCaseLawHitOrder(
-              [...settledPages.values()].map((page) => ({
-                type: "page" as const,
-                page,
-              })),
-            ),
-          ).map(({ hit }) => ({
-            decisionId: hit.decisionId,
-            ...projectDecisionReference(hit),
-            decisionDate: hit.decisionDate,
-          })),
-        });
-      }
-    }
-  };
-};
-
 export const stoppedOnTimeBudget = (
   outcome: { type: string; reason?: string } | undefined,
 ): boolean =>

@@ -27,7 +27,6 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
 import { MCP_MODES } from "@/api/mcp/constants";
-import { continuationTokenInput } from "@/api/mcp/input-schemas";
 import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
 import {
   ALL_MCP_TOOL_DEFINITIONS,
@@ -213,18 +212,6 @@ describe("MCP cursor inputs refuse a made-up cursor", () => {
       accepted,
       `These cursor properties do not refuse an invented value as malformed_cursor, so a paging caller is handed page one as if it were the next: ${accepted.join(", ")}. Declare each with cursorInput.`,
     ).toEqual([]);
-  });
-
-  test("a continuation token no answer carried is refused as malformed", () => {
-    const schema = v.strictObject({ token: continuationTokenInput });
-    for (const madeUp of ["none", "start", " ", "A".repeat(32)]) {
-      expect(cursorRefusal(schema, "token", madeUp)).toBe(
-        AGENT_INPUT_REFUSAL_REASON.malformedCursor,
-      );
-    }
-    expect(cursorReading(schema, "token", "0f".repeat(16))).toBe(
-      `value:${JSON.stringify("0f".repeat(16))}`,
-    );
   });
 
   test("null and the empty string stay absent too", () => {

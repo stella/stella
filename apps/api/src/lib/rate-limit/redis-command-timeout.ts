@@ -21,6 +21,7 @@ export const defaultScheduleTimeout: ScheduleTimeout = (callback, delayMs) => {
 };
 
 type WithCommandTimeoutOptions<T> = {
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one call's argument: raced once against its timer, never kept
   command: Promise<T>;
   commandTimeoutMs: number;
   /** `label` on the emitted `TimeoutError`, identifying the calling context. */

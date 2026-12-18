@@ -1,5 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { currentQueryCount } from "@/api/lib/db-query-counter";
 import { emitMcpRequestMetric } from "@/api/lib/observability/request-metrics";
 import type { McpMode, McpTransport } from "@/api/mcp/constants";
@@ -45,7 +44,7 @@ type McpRequestMetricState = {
 
 export type { McpTransport };
 
-const phaseStore = new AsyncLocalStorage<McpRequestMetricState>();
+const phaseStore = contextStore<McpRequestMetricState>("mcp.request-metrics");
 
 const emptyPhases = (): Record<McpMetricPhase, number> => ({
   auth: 0,

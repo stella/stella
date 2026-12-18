@@ -1,8 +1,8 @@
 import { panic } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { NODE_ENV, readRuntimeMode } from "@stll/runtime-mode";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import {
   currentQueryCounter,
   runWithQueryCounter,
@@ -19,10 +19,10 @@ export type StatementCeilingLedger = Record<
   Record<string, StatementAllowance>
 >;
 
-const scope = new AsyncLocalStorage<{
+const scope = contextStore<{
   kind: StatementCeilingKind;
   key: string;
-}>();
+}>("db.statement-ceiling");
 export const activeStatementCeiling = () => scope.getStore();
 
 const diagnostics = (counter: Readonly<QueryCounter>) =>

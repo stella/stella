@@ -25,7 +25,6 @@ import { CASE_LAW_COURT_PROJECTION } from "./case-law-court-projection";
 import {
   passthroughId,
   projectionBranch,
-  publicReadRunningFields,
   publicUrl,
 } from "./projection-fields";
 
@@ -258,26 +257,6 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
       // Only on an empty result while the organization has no practice
       // jurisdictions: how to set them.
       nextStep: v.optional(v.string()),
-    }),
-  ),
-  projectionBranch(
-    v.strictObject({
-      ...publicReadRunningFields,
-      // What the phrasings that finished found so far. Never a complete
-      // answer: `status` stays `running`, and `pendingQueries` names the rest.
-      partial: v.nullable(
-        v.strictObject({
-          finishedQueries: v.array(v.string()),
-          pendingQueries: v.array(v.string()),
-          decisions: v.array(
-            v.strictObject({
-              decisionId: passthroughId(),
-              ...DECISION_REFERENCE.entries,
-              decisionDate: v.nullable(v.string()),
-            }),
-          ),
-        }),
-      ),
     }),
   ),
 ]);

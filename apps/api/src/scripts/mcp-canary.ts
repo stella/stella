@@ -882,7 +882,6 @@ export const filteredSearchArguments = (nowMs: number) => {
 };
 
 const filteredSearchPayloadSchema = v.object({
-  status: v.optional(v.string()),
   searches: v.optional(
     v.array(
       v.object({
@@ -924,13 +923,7 @@ export const evaluateFilteredSearch = (
   if (!parsed.success) {
     return failed(name, "tool content is not a search result");
   }
-  const { status: answerStatus, searches } = parsed.output;
-  if (answerStatus === "running") {
-    return failed(
-      name,
-      `court ${court}: still running when the response deadline passed`,
-    );
-  }
+  const { searches } = parsed.output;
   if (searches?.length !== queries.length) {
     return failed(
       name,

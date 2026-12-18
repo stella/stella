@@ -55,10 +55,12 @@ import {
   versionAstColumns,
   versionTextColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { runPublicRead } from "@/api/lib/legal-search/public-read-timeout";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
 } from "@/api/lib/legislation-public-read-db";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 
 /**
  * Read one legislation document for display. Prefers canonical text/AST
@@ -250,21 +252,25 @@ const config = {
   params: v.object({ documentId: resourceIdSchema("legislationDocument") }),
 } satisfies HandlerConfig;
 
-const readLegislation = createSafeRootHandler(
-  config,
-  async function* ({ params: { documentId } }) {
+/** The member statute read; `read` is injectable for tests. */
+export const createCorpusStatuteRead = (read = readPublicLegislationHandler) =>
+  createSafeRootHandler(config, async function* ({ params: { documentId } }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await readPublicLegislationHandler(
-            documentId,
-            legislationPublicReadDb,
-            "pages",
+          // The public statute read's work, under its budget.
+          await runPublicRead(
+            {
+              label: "GET /legislation/corpus/:documentId",
+              corpusClass:
+                PUBLIC_CORPUS_ROUTE_POLICY["GET /law/statutes/:documentId"],
+            },
+            async () =>
+              await read(documentId, legislationPublicReadDb, "pages"),
           ),
       ),
     );
     return Result.ok(response);
-  },
-);
+  });
 
-export default readLegislation;
+export default createCorpusStatuteRead();

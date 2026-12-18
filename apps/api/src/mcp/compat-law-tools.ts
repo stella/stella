@@ -1,9 +1,6 @@
 import * as v from "valibot";
 
-import {
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-  searchPageOutcome,
-} from "@stll/api-contract/search";
+import { searchPageOutcome } from "@stll/api-contract/search";
 
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -32,7 +29,6 @@ import {
   LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH,
 } from "@/api/mcp/compat-shared";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
-import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
 import type { McpToolDefinition, McpToolHandler } from "@/api/mcp/tool-types";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import { validationErrorResult } from "@/api/mcp/tool-utils";
@@ -155,24 +151,9 @@ const handleLawCompatSearchTool: McpToolHandler<
     ...(await resolveCompatCorpusScope(context)),
     cursors: position.corpus,
     query,
-    retryNonce: position.retryNonce,
   });
   if (corpus.type === "failed") {
     return corpus.result;
-  }
-  if (corpus.type === "deadline") {
-    // No hits yet and a cursor that retries the same page: an answer to ask
-    // again, logged as still running rather than as a result.
-    return markMcpToolCallStillRunning({
-      egress: "compatSearch",
-      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-      nextCursor: encodeCompatSearchCursor({
-        matter: null,
-        corpus: position.corpus,
-        retryNonce: corpus.retryNonce,
-      }),
-      results: [],
-    });
   }
 
   // The corpus results are public law, so the egress pipeline passes them

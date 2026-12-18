@@ -37,7 +37,6 @@
       "mcp-read-fence:*",
       "ocr-readiness:*",
       "ocr-repair-cursor:*",
-      "public-read-continuation:*",
       "security-canary:*",
       "sign-in-code-delivery:*",
       "workflow-run:*",

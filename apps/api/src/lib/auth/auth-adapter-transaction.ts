@@ -1,6 +1,5 @@
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { panic } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { authenticationDatabaseUrl } from "@/api/db-url";
 import { databaseRelations } from "@/api/db/database-relations";
@@ -8,11 +7,14 @@ import { sharedPoolConnectionSettings } from "@/api/db/shared-pool-connection-se
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 
-const adapterTransaction = new AsyncLocalStorage<Transaction>();
+const adapterTransaction = contextStore<Transaction>(
+  "auth.adapter-transaction",
+);
 
 /**
  * The Drizzle transaction behind the Better Auth adapter transaction in

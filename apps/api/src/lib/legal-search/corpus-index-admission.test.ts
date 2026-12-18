@@ -30,6 +30,15 @@ afterEach(() => {
   testFetchState.restore();
 });
 
+/** After every reaction queued now, timers due at once included. */
+const nextTurn = async (): Promise<void> => {
+  const turned = Promise.withResolvers<undefined>();
+  setImmediate(() => {
+    turned.resolve(undefined);
+  });
+  await turned.promise;
+};
+
 /** A wait limit no test reaches. */
 const unbounded = (): AbortSignal => new AbortController().signal;
 
@@ -612,6 +621,37 @@ test("a patient read waits out a full queue where another is refused", async () 
   expect(admittedPatient.type).toBe("admitted");
   if (admittedPatient.type === "admitted") {
     admittedPatient.release();
+  }
+});
+
+test("a patient read cancelled while it waits out a full queue leaves at once", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 1, maxWaiters: 1 });
+  const held = await admitted(admission);
+  const queued = admission.acquire({ waitLimit: unbounded() });
+  const cancel = new AbortController();
+  let settled = false;
+  const patient = runWithPatientCorpusReads(
+    async () =>
+      await admission.acquire({
+        waitLimit: unbounded(),
+        signal: cancel.signal,
+      }),
+  ).then((result) => {
+    settled = true;
+    return result;
+  });
+  // Refused as busy, it now waits to look at the queue again.
+  await nextTurn();
+  expect(settled).toBe(false);
+
+  cancel.abort();
+  await nextTurn();
+  expect(settled).toBe(true);
+  expect(await patient).toMatchObject({ type: "refused" });
+  held();
+  const first = await queued;
+  if (first.type === "admitted") {
+    first.release();
   }
 });
 

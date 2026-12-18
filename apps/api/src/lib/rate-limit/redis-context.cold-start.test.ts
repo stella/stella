@@ -2,15 +2,18 @@
  * Rate limiter cold start against a reachable Valkey.
  *
  * The limiter's client runs with the offline queue disabled, so a command
- * issued before the socket is up rejects at once. This suite pins that the
- * first increment starts and awaits the connection, then is answered by the
- * peer rather than the fallback, and that a peer whose handshake stalled is
- * used again once it answers. `redis-outage.test.ts` covers the unreachable
- * side.
+ * issued before the socket is up rejects at once. The process connects at
+ * startup and no request waits for it: this suite pins that a command after
+ * the startup connect is answered by the peer rather than the fallback, that
+ * one during it falls back at once, and that a peer whose handshake stalled
+ * is used again once it answers. `redis-outage.test.ts` covers the
+ * unreachable side.
  */
 
 import { RedisClient } from "bun";
 import { afterAll, describe, expect, test } from "bun:test";
+
+import { waitFor } from "@stll/test-kit";
 
 import type { RateLimitOptions } from "@/api/lib/rate-limit/contracts";
 
@@ -55,7 +58,7 @@ afterAll(() => {
 });
 
 describe("rate limiter cold start against a reachable Valkey", () => {
-  test("the first increment awaits the lazy connection and is counted by the peer", async () => {
+  test("an increment after the startup connect is counted by the peer", async () => {
     const redisErrors: string[] = [];
 
     const context = new RedisRateLimitContext({
@@ -80,6 +83,11 @@ describe("rate limiter cold start against a reachable Valkey", () => {
       },
     });
     context.init(RATE_LIMIT_OPTIONS);
+    context.connect();
+    await waitFor(
+      () => (context.storeStatus() === "ready" ? true : undefined),
+      { description: "the startup connect completes" },
+    );
 
     const first = await context.increment("cold-start", RATE_LIMIT_WINDOW_MS);
 
@@ -121,6 +129,15 @@ describe("rate limiter cold start against a reachable Valkey", () => {
 
     await Promise.all(closures);
     peerState = "answering";
+    // The process replaces the closed client; a request never waits for it.
+    context.connect();
+    expect(
+      (await context.increment("stalled", RATE_LIMIT_WINDOW_MS)).count,
+    ).toBe(2);
+    await waitFor(
+      () => (context.storeStatus() === "ready" ? true : undefined),
+      { description: "the replacement client connects" },
+    );
     const recovered = await context.increment("stalled", RATE_LIMIT_WINDOW_MS);
     expect(recovered.count).toBe(PEER_COUNT);
     expect(closures).toHaveLength(2);

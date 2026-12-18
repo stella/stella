@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import * as v from "valibot";
 
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
@@ -61,7 +60,6 @@ import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
-import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   ACTION_COST_CALL_KIND,
@@ -82,10 +80,7 @@ import {
   isSearchCaseLawSuccess,
   isStatuteDocument,
 } from "@/api/mcp/public-law-handlers";
-import {
-  createToolContinuation,
-  runContinuablePublicRead,
-} from "@/api/mcp/public-read-continuation";
+import { runPublicSearch } from "@/api/mcp/public-read-request";
 import {
   MCP_TOOL_CALL_PHASE,
   timeMcpToolCallPhase,
@@ -553,27 +548,6 @@ const searchCompatCorpus = async ({
   };
 };
 
-/** Leave time to write the compatibility page before the request deadline. */
-const COMPAT_CORPUS_WAIT_MS = 25_000;
-
-type CompatCorpusDeadline = { type: "deadline"; retryNonce: string };
-
-const compatSubCursors = v.record(v.string(), v.nullable(v.string()));
-const compatCorpusWorkArgs = v.strictObject({
-  countries: v.strictObject({
-    caseLaw: v.array(v.picklist(PUBLIC_CASE_LAW_COUNTRIES)),
-    legislation: v.array(v.picklist(PUBLIC_LEGISLATION_COUNTRIES)),
-  }),
-  cursors: v.strictObject({
-    decisions: compatSubCursors,
-    statutes: compatSubCursors,
-  }),
-  query: v.string(),
-  readingLanguages: v.array(v.string()),
-  nonce: v.pipe(v.string(), v.uuid()),
-  callerKey: v.string(),
-});
-
 type CompatCorpusPage = Extract<CompatCorpusSearchOutcome, { type: "page" }>;
 
 /** Every parameter of a compatibility search, as the call's shape reads it. */
@@ -619,36 +593,15 @@ const compatSearchCallOutcome = (
       : SEARCH_CALL_OUTCOME.hit;
   });
 
-export const createCompatCorpusContinuation = (
-  options: Pick<
-    Parameters<typeof createToolContinuation>[1],
-    "store" | "ownerId" | "limits" | "clock"
-  > = {},
-) =>
-  createToolContinuation<typeof compatCorpusWorkArgs, CompatCorpusPage, null>(
-    compatCorpusWorkArgs,
-    { ...options, progress: () => null },
-  );
-
-export type CompatCorpusContinuation = ReturnType<
-  typeof createCompatCorpusContinuation
->;
-
-let compatCorpusContinuation: CompatCorpusContinuation | undefined;
-
-const getCompatCorpusContinuation = (): CompatCorpusContinuation => {
-  compatCorpusContinuation ??= createCompatCorpusContinuation();
-  return compatCorpusContinuation;
-};
-
-/** Only a deadline cursor can reattach to this request's corpus work. */
-export const readCompatCorpus = async ({
-  retryNonce,
-  ...options
-}: Omit<Parameters<typeof searchCompatCorpus>[0], "context"> & {
-  context: McpRequestResources;
-  retryNonce?: string | undefined;
-}): Promise<CompatCorpusSearchOutcome | CompatCorpusDeadline> => {
+/**
+ * Both public corpora for one compatibility search, inside the call. The
+ * shared runner answers a call that ran out of time, or spent it queued.
+ */
+export const readCompatCorpus = async (
+  options: Omit<Parameters<typeof searchCompatCorpus>[0], "context"> & {
+    context: McpRequestResources;
+  },
+): Promise<CompatCorpusSearchOutcome> => {
   const { context, countries, cursors, query, readingLanguages } = options;
   const { caseLawVisibilityRevision, organizationId, testDependencies } =
     context;
@@ -657,44 +610,22 @@ export const readCompatCorpus = async ({
     organizationId,
     ...(testDependencies === undefined ? {} : { testDependencies }),
   };
-
-  const nonce = retryNonce ?? Bun.randomUUIDv7();
-  const result = await runContinuablePublicRead({
+  const result = await runPublicSearch({
     toolName: "search",
-    continuation:
-      context.testDependencies?.compatCorpusContinuation ??
-      getCompatCorpusContinuation(),
-    args: {
-      countries: {
-        caseLaw: [...countries.caseLaw],
-        legislation: [...countries.legislation],
-      },
-      cursors,
-      query,
-      readingLanguages: [...readingLanguages],
-      nonce,
-      callerKey: mcpPublicReadCallerKey(context),
-    },
-    continuationToken: undefined,
-    resumeMatchingArgs: retryNonce !== undefined,
-    responseWaitMs: COMPAT_CORPUS_WAIT_MS,
-    // V2 admits separate-database callers against the public visibility revision.
-    ...(caseLawVisibilityRevision === undefined
-      ? {}
-      : { visibilityRevision: caseLawVisibilityRevision }),
     context,
-    // One record per run of the work, which a retry reattaches to rather
-    // than repeats.
-    execute: async (args) =>
+    execute: async () =>
       await recordCaseLawSearchCall({
         surface: SEARCH_CALL_SURFACE.mcp,
         kind: SEARCH_CALL_KIND.countries,
-        profile: compatSearchCallProfile(args),
+        profile: compatSearchCallProfile({ query, cursors }),
         country: undefined,
         outcomeOf: compatSearchCallOutcome,
-        run: async () => {
+        run: async (): Promise<InternalToolResult<CompatCorpusPage>> => {
           const outcome = await searchCompatCorpus({
-            ...args,
+            countries,
+            cursors,
+            query,
+            readingLanguages,
             context: searchContext,
           });
           return outcome.type === "page"
@@ -702,17 +633,11 @@ export const readCompatCorpus = async ({
             : outcome.result;
         },
       }),
-    finish: async (answer) => await Promise.resolve(answer),
   });
   if (isMcpEgressPlan(result)) {
     return panic("Compatibility corpus search emitted an egress plan");
   }
-  if (result.status === "error") {
-    return { type: "failed", result };
-  }
-  return "status" in result.data
-    ? { type: "deadline", retryNonce: nonce }
-    : result.data;
+  return result.status === "error" ? { type: "failed", result } : result.data;
 };
 
 /** Whether any corpus source can still answer a further page. */

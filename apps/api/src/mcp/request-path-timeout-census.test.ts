@@ -458,9 +458,14 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Opens the request latency scope itself, with the tool's own budget.",
   },
   {
-    site: "apps/api/src/mcp/tools.ts#budgetMs",
+    site: "apps/api/src/mcp/tool-handler-call.ts#statementBudgetMs",
     path: "off-request",
     why: "Opens the public-read scope itself; transport waits inside it are declared at their own sites.",
+  },
+  {
+    site: "apps/api/src/mcp/tool-handler-call.ts#mcpToolLatencyBudgetMs(toolName)",
+    path: "off-request",
+    why: "Opens the request latency scope itself, with the tool's own budget, for an entry point that opened none.",
   },
   {
     site: "apps/api/src/mcp/static-cli-metadata.ts#DOCUMENT_COMPARE_REQUEST_TIMEOUT_MS",
@@ -481,16 +486,6 @@ const CENSUS: readonly CensusEntry[] = [
     site: "apps/api/src/mcp/capability-tools.ts#entry.requestTimeoutMs",
     path: "off-request",
     why: "The caller's capability catalog carries the CLI's client transport deadline; the server does not wait on it.",
-  },
-  {
-    site: "apps/api/src/mcp/public-read-continuation.ts#PUBLIC_READ_RUN_BUDGET_MS",
-    why: "Bounds a continued read, which runs detached from the call that started it; that call answers at its response deadline.",
-    path: "off-request",
-  },
-  {
-    site: "apps/api/src/mcp/public-read-continuation.ts#statementBudgetMs",
-    why: "The statement budget of a continued read, inside its detached run.",
-    path: "off-request",
   },
   {
     site: "apps/api/src/mcp/tool-freshness.ts#this.#reprojectionDeadlineMs",
@@ -848,14 +843,14 @@ describe("request-path timeout census", () => {
         {
           site: "apps/api/src/mcp/example.ts#10_000",
           path: "request",
-          tools: ["search_legislation", "read_statute"],
+          tools: ["read_case_law_citations", "read_statute"],
           bound: "own",
           onExpiry: "fails-fast",
           why: "A synthetic wait longer than both tools' budgets.",
         },
       ]),
     ).toEqual([
-      "apps/api/src/mcp/example.ts#10_000 waits 10000 ms; search_legislation has 8000 ms",
+      "apps/api/src/mcp/example.ts#10_000 waits 10000 ms; read_case_law_citations has 8000 ms",
       "apps/api/src/mcp/example.ts#10_000 waits 10000 ms; read_statute has 2000 ms",
     ]);
   });

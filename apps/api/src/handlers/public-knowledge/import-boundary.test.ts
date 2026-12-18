@@ -39,6 +39,8 @@ const allowedModules = new Set([
   "lib/docx-archive.ts",
   // Request-local byte/work telemetry has no database or document-access dependency.
   "lib/observability/request-work.ts",
+  // The request and process stores that telemetry lives in; no data access.
+  "lib/async-context/context-stores.ts",
   "lib/docx/discover-clause-slots.ts",
   "lib/docx/discover-template.ts",
   "lib/docx/extract-text.ts",
@@ -94,6 +96,8 @@ const allowedExternal = new Set([
   "@stll/docx-utils",
   // Pure error classifications do not expose storage or data access.
   "@stll/errors/fingerprint-fields",
+  // The request's exception scopes, which the context stores leave behind.
+  "@stll/errors/exception-scope-context",
   "@stll/folio-core",
   "@stll/folio-core/server",
   "@stll/template-conditions",

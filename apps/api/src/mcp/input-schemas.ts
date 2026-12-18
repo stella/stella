@@ -339,27 +339,6 @@ type CursorInputOptions = {
   issuedBy?: (value: string) => boolean;
 };
 
-const CONTINUATION_TOKEN_LENGTH = 32;
-
-/** The token of a read still running: lowercase hex, as the server issues it. */
-const isIssuedContinuationToken = (value: string): boolean =>
-  value.length === CONTINUATION_TOKEN_LENGTH && /^[0-9a-f]+$/u.test(value);
-
-/** The token a `status: "running"` answer carries. */
-export const continuationTokenInput = v.optional(
-  v.pipe(
-    v.string(),
-    v.minLength(LIMITS.mcpNonEmptyMin),
-    v.maxLength(CONTINUATION_TOKEN_LENGTH),
-    v.description('From a status "running" answer; collects that work.'),
-    issuedCursorCheck(
-      isIssuedContinuationToken,
-      "This is no token a running answer carried. Omit it to start the " +
-        "search, or pass the token exactly as it was returned.",
-    ),
-  ),
-);
-
 /**
  * A pagination cursor property.
  *

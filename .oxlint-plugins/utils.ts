@@ -525,6 +525,16 @@ const TEST_DIRECTORY_PATTERN = /(?:^|\/)(?:tests?|__tests__)\//u;
 export const isTestFile = (filename: string): boolean =>
   TEST_FILE_PATTERN.test(filename) || TEST_DIRECTORY_PATTERN.test(filename);
 
+// A module that names a test source under the same patterns, by its canonical
+// id or by the specifier as written. canonicalModuleId drops a trailing
+// `/index`, so `./tests/index.ts` reaches the id as `./tests`, which a
+// `tests.ts` file could equally be; only the specifier still says which.
+export const isTestModuleId = (
+  moduleId: string,
+  source: string | null,
+): boolean =>
+  isTestFile(`${moduleId}.ts`) || (source !== null && isTestFile(source));
+
 // --- Identifiers and scope ---------------------------------------------------
 
 // An Identifier the parser emitted as a value reference (it carries a range,
@@ -941,14 +951,19 @@ export const reexportsModuleMember = (
 
 // A module an import may come from: a bare package specifier or a repository
 // path without extension (`apps/api/src/lib/escape-like`), or a predicate over
-// the canonical id.
-export type ModuleMatcher = string | ((moduleId: string) => boolean);
+// the canonical id and the specifier as written (null for an import reached
+// through a binding, whose specifier is gone).
+export type ModuleMatcher =
+  string | ((moduleId: string, source: string | null) => boolean);
 
 export const moduleMatches = (
   matcher: ModuleMatcher,
   moduleId: string,
+  source: string | null,
 ): boolean =>
-  typeof matcher === "function" ? matcher(moduleId) : matcher === moduleId;
+  typeof matcher === "function"
+    ? matcher(moduleId, source)
+    : matcher === moduleId;
 
 // The resolved import behind `node` with its module in canonical form.
 export type ResolvedImport = { moduleId: string; imported: string };
@@ -986,7 +1001,7 @@ export const isImportedFrom = ({
   return (
     resolved !== null &&
     names.has(resolved.imported) &&
-    modules.some((matcher) => moduleMatches(matcher, resolved.moduleId))
+    modules.some((matcher) => moduleMatches(matcher, resolved.moduleId, null))
   );
 };
 

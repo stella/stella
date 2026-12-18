@@ -288,8 +288,6 @@ export const TAGGED_FAILURE_REASON = {
   EmailParseError: "tagged_failure",
   EmptiedDocumentBatchError: "tagged_failure",
   EmptiedDocumentRepairArgumentsError: "tagged_failure",
-  // A detached read that never got an engine slot: capacity, never a defect.
-  EngineQueueStarvedError: "work_capacity_unavailable",
   EntityCheckCancelledError: "tagged_failure",
   EntityCheckInputError: "tagged_failure",
   EntityCheckUnavailableError: "tagged_failure",
@@ -380,6 +378,8 @@ export const TAGGED_FAILURE_REASON = {
   IsirLookupBudgetError: "upstream_unavailable",
   JustificationDataError: "tagged_failure",
   JustificationTextError: "tagged_failure",
+  // The caller's own deadline passed before a kept answer was copied.
+  KeptAnswerDeadlineError: "work_deadline_exceeded",
   KsefError: "tagged_failure",
   LatestDecisionsError: "tagged_failure",
   LegacyChatContentError: "tagged_failure",
@@ -504,6 +504,8 @@ export const TAGGED_FAILURE_REASON = {
   PushDeliveryRejectedError: "tagged_failure",
   PushDeliveryRetryError: "upstream_unavailable",
   QueueJobFailedError: "tagged_failure",
+  // A command met the limiter store while it connects; the outage policy answers.
+  RateLimitStoreConnectingError: "limiter_store_unavailable",
   RawDocumentErasureIncompleteError: "tagged_failure",
   RawSourceObjectCopyError: "tagged_failure",
   RawSourceObjectUnhomeableError: "tagged_failure",
