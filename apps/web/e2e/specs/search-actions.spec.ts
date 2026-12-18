@@ -321,7 +321,11 @@ test.describe("global create actions", () => {
           exact: true,
         }),
       });
-      await upcoming.getByRole("button", { name, exact: true }).click(ready);
+      // The row's accessible name can also include the assignee.
+      await upcoming
+        .getByRole("button")
+        .filter({ has: page.getByText(name, { exact: true }) })
+        .click(ready);
       await expect(title).toHaveText(name, ready);
       await close.click();
       await expect(title).toBeHidden(ready);
