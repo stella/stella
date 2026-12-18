@@ -16,6 +16,44 @@ validation, serialization, uploads/downloads, or other side
 effects. **Skip:** shallow CRUD handlers with no meaningful
 branching, library wrappers, layout components, constants.
 
+## Core workflows
+
+Apply these checks when a change can affect saved work, access, money,
+external effects or a core user journey. The exemption for shallow handlers
+applies to isolated unit tests. The workflow still needs coverage. [review]
+
+1. **Name the owner.** Trace every entry point to the code that owns the
+   operation, its target and its completion. Define when the user can safely
+   leave, what survives failure and which session may acknowledge the write.
+   A late response must never clear a newer draft or update a different target.
+2. **Verify the outcome independently.** Drive the real entry point. For
+   persistence, reopen through a fresh read that bypasses the optimistic
+   cache and compare the actual content, identity and expected number of
+   effects. For example, edit a document, close it, reopen it and inspect the
+   downloaded version. A toast, request count or version label alone proves
+   too little. State which external boundaries were simulated.
+3. **Exercise transitions.** Choose the relevant failure windows. Hold a
+   write open, switch context, refuse it, retry and complete responses out
+   of order. Distinguish a rejected write from a lost reply after commit.
+   Assert what the user can recover, what persisted and what stayed unchanged.
+   Include the next action after recovery. Control timing with deferred
+   responses or an injected clock.
+4. **Enforce the invariant.** Search sibling surfaces for the same assumption.
+   Put the rule in the shared owner and express valid transitions in types.
+   Where callers could bypass it, enforce the boundary with the existing
+   lint or CI mechanism. Test the invariant across relevant entry points.
+5. **Prove detection.** Follow the mutation check below. Observe failure at
+   the intended assertion and success after restoring the behavior. Verify
+   the runner selects the test. A skip, zero matches or a retry that hides
+   the first failure gives no evidence of reliability.
+
+Keep deterministic checks in PR CI. Put expensive end-to-end journeys in
+the nightly tier. For the web core suite, register the journey and required
+evidence in `apps/web/e2e/core/workflows.ts` and check the browser result on
+the candidate containing the change. The evidence inventory checks execution.
+The journey itself must assert the business outcome.
+[test: apps/web/e2e/unit/core-workflows.test.ts]
+
 ## Prefer invariants over examples
 
 When the input space is large (parsers, document transforms,
