@@ -91,7 +91,9 @@ export const ProvisionHistory = ({
   // the server compared it on the full text.
   const groups = groupWordingRuns(data.pages.flatMap((page) => page.items));
 
-  if (groups.length === 0) {
+  // A page drops the consolidations that lack the provision, so an empty one
+  // with a page after it still has older wordings to offer.
+  if (groups.length === 0 && !hasNextPage) {
     return (
       <p className="text-muted-foreground text-xs">
         {t("statutes.provisionHistoryEmpty")}

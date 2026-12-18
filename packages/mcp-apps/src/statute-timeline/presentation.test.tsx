@@ -7,7 +7,7 @@ import { LEGISLATION_WINDOW_DISPOSITIONS } from "@stll/api-contract/legislation-
 import MCP_APP_MESSAGES from "@stll/api-contract/mcp-app-messages";
 
 import type { ProvisionVersion, StatuteTimelineHistory } from "./parse";
-import { TimelineChart, VersionLabel } from "./presentation";
+import { TimelineChart, TimelineEmpty, VersionLabel } from "./presentation";
 
 const historical = {
   url: null,
@@ -82,4 +82,30 @@ describe("version disposition presentation", () => {
       expect(markup).toContain("border-dashed");
     }
   });
+});
+
+describe("an empty history", () => {
+  // A page leaves out the consolidations without the provision, so a
+  // provision gone from the newest ones reads an empty first page.
+  test.each([
+    { nextCursor: "older", empty: false },
+    { nextCursor: null, empty: true },
+  ])(
+    "with cursor $nextCursor says no versions: $empty",
+    ({ nextCursor, empty }) => {
+      const markup = renderToStaticMarkup(
+        <IntlProvider locale="en" timeZone="UTC" messages={MCP_APP_MESSAGES.en}>
+          <TimelineEmpty
+            history={{
+              eli: "eli:example",
+              anchor: "article-1",
+              items: [],
+              nextCursor,
+            }}
+          />
+        </IntlProvider>,
+      );
+      expect(markup.includes(MCP_APP_MESSAGES.en.timelineEmpty)).toBe(empty);
+    },
+  );
 });

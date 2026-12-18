@@ -53,6 +53,20 @@ export const VersionLabel = ({ version }: { version: ProvisionVersion }) => {
   );
 };
 
+/**
+ * A history with no version read. A page leaves out the consolidations that
+ * lack the provision, so an empty one with a page after it still has older
+ * wordings to read, and says nothing of its own.
+ */
+export const TimelineEmpty = ({
+  history,
+}: {
+  history: StatuteTimelineHistory;
+}) => {
+  const t = useTranslations();
+  return history.nextCursor === null ? <p>{t("timelineEmpty")}</p> : null;
+};
+
 export const TimelineChart = ({
   history,
   today,
