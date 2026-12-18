@@ -7,6 +7,7 @@ import {
 import {
   SHAREPOINT_FILE_NAME_PROBLEM,
   type SharepointFileNameProblem,
+  splitSharepointFileName,
 } from "@stll/api-contract/sharepoint-file-name";
 
 import { sharepointWriteAllowed } from "@/features/sharepoint/sharepoint-access.logic";
@@ -83,8 +84,6 @@ export const sharepointSaveOffer = ({
  * name, not an extension.
  */
 export const sharepointCopyName = (fileName: string): string => {
-  const dot = fileName.lastIndexOf(".");
-  return dot <= 0
-    ? `${fileName} (2)`
-    : `${fileName.slice(0, dot)} (2)${fileName.slice(dot)}`;
+  const { stem, extension } = splitSharepointFileName(fileName);
+  return `${stem} (2)${extension}`;
 };

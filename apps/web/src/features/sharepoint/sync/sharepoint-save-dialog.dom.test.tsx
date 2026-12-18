@@ -284,9 +284,10 @@ test("saves the document as a new file in the chosen folder and links it", async
     ),
   ).toBeDefined();
   const name = screen.getByRole("textbox", { name: save.fileName });
-  expect(name).toHaveProperty("value", FILE_NAME);
+  expect(name).toHaveProperty("value", "Engagement letter");
+  expect(screen.getByText(".docx")).toBeDefined();
   fireEvent.change(name, {
-    target: { value: "Engagement letter (signed).docx" },
+    target: { value: "Engagement letter (signed)" },
   });
   fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
 
@@ -328,7 +329,7 @@ test("a name the folder already holds stays on the field and keeps the dialog op
   // A new name clears the refusal.
   await act(async () => {
     fireEvent.change(screen.getByRole("textbox", { name: save.fileName }), {
-      target: { value: "Engagement letter (2).docx" },
+      target: { value: "Engagement letter (2)" },
     });
   });
   expect(screen.queryByRole("alert")).toBeNull();
@@ -384,7 +385,7 @@ test("going back from the question saves nothing and keeps the chosen name", asy
   await choosePleadings();
   fireEvent.change(
     await screen.findByRole("textbox", { name: save.fileName }),
-    { target: { value: "Engagement letter (signed).docx" } },
+    { target: { value: "Engagement letter (signed)" } },
   );
   fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
   await screen.findByRole("region", {
@@ -394,7 +395,7 @@ test("going back from the question saves nothing and keeps the chosen name", asy
 
   expect(
     await screen.findByRole("textbox", { name: save.fileName }),
-  ).toHaveProperty("value", "Engagement letter (signed).docx");
+  ).toHaveProperty("value", "Engagement letter (signed)");
   expect(server.creates).toHaveLength(1);
   expect(server.openChanges).toEqual([]);
 });

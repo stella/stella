@@ -6,10 +6,7 @@ import {
 import { Result } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import {
-  SHAREPOINT_REFUSAL_CODE,
-  SHAREPOINT_ROOT_ITEM_ID,
-} from "@stll/api-contract/sharepoint";
+import { SHAREPOINT_ROOT_ITEM_ID } from "@stll/api-contract/sharepoint";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -242,8 +239,8 @@ export const sharepointChildrenOptions = (
 type ReadLinkFn = ReturnType<ReturnType<typeof api.sharepoint.links>>["get"];
 
 export type SharepointLink = NonNullable<
-  Awaited<ReturnType<ReadLinkFn>>["data"]
->["link"];
+  NonNullable<Awaited<ReturnType<ReadLinkFn>>["data"]>["link"]
+>;
 
 export const SHAREPOINT_LINK_READ = {
   linked: "linked",
@@ -271,15 +268,10 @@ export const sharepointLinkOptions = ({
         const response = await api.sharepoint
           .links({ workspaceId })({ entityId })
           .get({ fetch: { signal } });
-        if (response.error) {
-          const failure = toAPIError(response.error);
-          // Most documents were not imported from SharePoint: that is an
-          // answer, not a failed read.
-          return failure.code === SHAREPOINT_REFUSAL_CODE.notLinked
-            ? { type: SHAREPOINT_LINK_READ.notLinked }
-            : readQueryResult(Result.err(failure));
-        }
-        return { type: SHAREPOINT_LINK_READ.linked, link: response.data.link };
+        const { link } = unwrapApiResponse(response);
+        return link === null
+          ? { type: SHAREPOINT_LINK_READ.notLinked }
+          : { type: SHAREPOINT_LINK_READ.linked, link };
       },
     }),
     {
