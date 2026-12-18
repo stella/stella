@@ -88,13 +88,13 @@ export const retainUntilCellRead = (
     const { query, prior } = entry;
     // Pagination preserves old pages. Only a fresh full read or retirement
     // of this observer can release its copy of the pre-write snapshot.
+    const paginating = query.state.fetchMeta?.fetchMore !== undefined;
     const refreshed =
       event.type === "updated" &&
       event.action.type === "success" &&
       !event.action.manual &&
       query.promise !== prior &&
-      (query.state.fetchMeta === null ||
-        query.state.fetchMeta.fetchMore === undefined);
+      !paginating;
     if (
       !refreshed &&
       event.type !== "removed" &&

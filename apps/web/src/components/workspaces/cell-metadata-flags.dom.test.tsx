@@ -200,7 +200,7 @@ const observeCell = (
     filters: [],
     sorts: [],
     fieldIds: [target.propertyId],
-    search,
+    ...(search !== undefined && { search }),
   });
   return renderHook(
     () => {
