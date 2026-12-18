@@ -60,7 +60,10 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { splitCaseReference } from "@stll/case-law-ingestion-core/case-number";
-import { czCourtOfCode } from "@stll/case-law-ingestion-core/cz-ecli-courts";
+import {
+  czCourtFromEcli,
+  czCourtOfCode,
+} from "@stll/case-law-ingestion-core/cz-ecli-courts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
@@ -102,6 +105,7 @@ import type {
   StoredRawReparseOutcome,
   UnkeyableEvidence,
   UnreadListedItem,
+  UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   ITEM_BUILD_FAILURE_KIND,
@@ -1197,12 +1201,22 @@ const czRegionalRowCourt = (
   if (document.parsed === null) {
     return { type: "unkeyable" };
   }
-  const code = document.parsed.metadata?.courtCode;
+  const { metadata } = document.parsed;
+  const code = metadata?.courtCode;
   if (code !== undefined && code !== null && typeof code !== "string") {
     return refuseMetadata("courtCode");
   }
   const stated = code?.trim() ?? "";
   if (stated === "" || stated === COURT_CODE_NONE) {
+    // An ECLI identifies a court's decision, whatever the code says: such a
+    // row is decided by the court its ECLI names, never excluded.
+    const ecli = typeof metadata?.ecli === "string" ? metadata.ecli.trim() : "";
+    if (ecli.startsWith("ECLI:")) {
+      const fromEcli = czCourtFromEcli(ecli);
+      return fromEcli.type === "unstated"
+        ? { type: "unkeyable" }
+        : czRegionalCourtOfCode(item, fromEcli.code);
+    }
     return {
       type: "excluded",
       reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
@@ -1216,13 +1230,23 @@ const czRegionalRowCourt = (
   if (!COURT_CODE_TOKEN.test(stated)) {
     return refuseMetadata("courtCode");
   }
+  return czRegionalCourtOfCode(item, stated);
+};
+
+/**
+ * The court a row naming none is decided by, from the code its document
+ * states. Nothing else names this row's court, so a code the court list does
+ * not know names none: the row is quarantined with the code it stated.
+ */
+const czRegionalCourtOfCode = (
+  item: CzRegionalApiItem,
+  code: string,
+): CzRegionalRowCourt => {
   const court = czCourtOfCode({
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-    code: stated,
+    code,
     sourceDocumentId: documentIdFromLink(item.odkaz ?? undefined),
   });
-  // Nothing else names this row's court, so a code the court list does not
-  // know names none: the row is quarantined with the code it stated.
   return court.type === "named"
     ? { type: "court", court: court.court }
     : {
@@ -1369,7 +1393,30 @@ export type CzRegionalBuildResult =
    * reconciliation loop parks it instead, since a detail-less row there would
    * read as held and take the document out of every later pass.
    */
-  | { type: "detail-unavailable"; decision: IngestionResult };
+  | { type: "detail-unavailable"; decision: IngestionResult }
+  | CzRegionalDetailUnread;
+
+/**
+ * Built as `detail-unavailable` because the linked document's read failed or
+ * was refused, with that read's outcome. A crawl hands the row to the
+ * pipeline unread, which holds the page for a failed read a bounded number of
+ * cycles before storing it, as for a read that threw; a refusal is stored at
+ * once.
+ */
+type CzRegionalDetailUnread = {
+  type: "detail-unread";
+  decision: IngestionResult;
+  read: UnreadOutcome;
+};
+
+/**
+ * What assembling a row from what is already in hand yields: never a read's
+ * outcome, which only the document read itself states.
+ */
+type CzRegionalAssembled = Exclude<
+  CzRegionalBuildResult,
+  CzRegionalDetailUnread
+>;
 
 type AssembleCzRegionalOptions = {
   /** The listing row, which is the only surface stating several fields. */
@@ -1441,7 +1488,7 @@ export const assembleCzRegionalDecision = ({
   rawListing = item,
   document,
   chain,
-}: AssembleCzRegionalOptions): CzRegionalBuildResult => {
+}: AssembleCzRegionalOptions): CzRegionalAssembled => {
   // A record no court decided needs no docket to be excluded.
   if (!item.jednaciCislo && !isMinistryListing(item)) {
     return { type: "unkeyable" };
@@ -1599,7 +1646,7 @@ export const assembleCzRegionalDecision = ({
 const buildCzRegionalListingFallback = (
   item: CzRegionalApiItem,
   raw: unknown,
-): CzRegionalBuildResult => {
+): CzRegionalAssembled => {
   const built = assembleCzRegionalDecision({
     item,
     document: null,
@@ -1632,6 +1679,8 @@ type CzRegionalFinaldocOutcome =
   | {
       type: "unread";
       readOutcome: StoredReadOutcome;
+      /** The read as it answered, for a crawl to hand to the pipeline. */
+      read: UnreadOutcome;
       /** The publisher's answer, or null when none arrived. */
       httpStatus: number | null;
     };
@@ -1708,6 +1757,7 @@ const finaldocOf = ({
       return {
         type: "unread",
         readOutcome: read,
+        read,
         httpStatus: error.httpStatus ?? null,
       };
     }
@@ -1734,6 +1784,7 @@ const finaldocOf = ({
           scope: "document",
           consecutiveCycles: 1,
         }),
+        read,
         httpStatus: error.httpStatus ?? null,
       };
     }
@@ -1826,7 +1877,7 @@ export const buildCzRegionalDecision = async (
       return { type: "detail-unavailable", decision: built.decision };
     case "unread":
       return {
-        type: "detail-unavailable",
+        type: "detail-unread",
         decision: plainTextIngestionResult({
           ...built.decision,
           metadata: {
@@ -1834,6 +1885,7 @@ export const buildCzRegionalDecision = async (
             [READ_OUTCOME_METADATA_KEY]: finaldoc.readOutcome,
           },
         }),
+        read: finaldoc.read,
       };
     default:
       finaldoc satisfies never;
@@ -2148,8 +2200,21 @@ const buildCzRegionalFromPayload = async (
   signal?: AbortSignal,
 ): Promise<ReconciliationBuildOutcome> => {
   const built = await buildCzRegionalDecision(payload, signal);
-  // Parked: the retry schedule reads the document that names its court.
-  return built.type === "court-unread" ? { type: "detail-unavailable" } : built;
+  switch (built.type) {
+    // Parked: the retry schedule reads the document that names its court,
+    // or the document whose read failed, and counts the failures itself.
+    case "court-unread":
+    case "detail-unread":
+      return { type: "detail-unavailable" };
+    case "built":
+    case "detail-unavailable":
+    case "unkeyable":
+    case "excluded":
+      return built;
+    default:
+      built satisfies never;
+      return panic("Unhandled regional build outcome");
+  }
 };
 
 // ── Source-field inventory ───────────────────────────────
@@ -3118,6 +3183,9 @@ const buildCzRegionalPageItems = async ({
         case "detail-unavailable":
           decisions.push(outcome.decision);
           break;
+        case "detail-unread":
+          keepUnreadCzRegionalRow(outcome, { decisions, unreadItems });
+          break;
         case "unkeyable":
           recordUnkeyableRow(item);
           break;
@@ -3142,6 +3210,27 @@ const buildCzRegionalPageItems = async ({
   return { decisions, failures, unreadItems, excluded, deferred };
 };
 
+/**
+ * Keep a row whose document read failed or was refused unread under its
+ * document id: the pipeline holds the page for a failed read as for a thrown
+ * one, counting the cycles, then stores the row listing-only. A row keyed on
+ * no document id cannot be held unread and is stored listing-only at once.
+ */
+const keepUnreadCzRegionalRow = (
+  { decision, read }: CzRegionalDetailUnread,
+  page: { decisions: IngestionResult[]; unreadItems: UnreadListedItem[] },
+): void => {
+  const { sourceDocumentId } = decision;
+  if (sourceDocumentId === undefined) {
+    page.decisions.push(decision);
+    return;
+  }
+  page.unreadItems.push({
+    listing: { ...decision, sourceDocumentId, isListingOnly: true },
+    outcome: read,
+  });
+};
+
 /** A listed row its document shows no court decided, keyed on that document. */
 const excludedCzRegionalRow = ({
   raw,
@@ -3164,6 +3253,7 @@ const czRegionalBuiltDecision = (
   switch (value.type) {
     case "built":
     case "detail-unavailable":
+    case "detail-unread":
       return value.decision;
     case "unkeyable":
     case "excluded":
