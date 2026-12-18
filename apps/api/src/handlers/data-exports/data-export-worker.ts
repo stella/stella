@@ -16,7 +16,7 @@
  * It never deletes what it wrote: objects under `exports/` are removed by
  * the bucket lifecycle (see `lib/data-export/queue.ts`).
  */
-import { TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
@@ -36,6 +36,7 @@ import {
   planDataExport,
 } from "@/api/handlers/data-exports/build-export";
 import type {
+  CompletedPart,
   ExportProgress,
   ExportSink,
   ExportSource,
@@ -202,32 +203,37 @@ const readAuthorized = async (
   );
 };
 
-/** Audits a status change of the run's export, in the change's transaction. */
+/** Audits a change to the run's export, in the change's transaction. */
+const recordExportAudit = async (
+  tx: RunTransaction,
+  ids: RunIds,
+  metadata: Record<string, string | number>,
+) => {
+  const record = createBackgroundAuditRecorder({
+    execution: {
+      performer: { id: "data-export", name: "Data export", type: "service" },
+      trigger: {
+        source: "action",
+        type: "user_dispatch",
+        userId: ids.userId,
+      },
+    },
+    organizationId: ids.organizationId,
+    workspaceId: null,
+    userId: ids.userId,
+  });
+  await record(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.DATA_EXPORT,
+    resourceId: ids.exportId,
+    metadata,
+  });
+};
+
 const recordStatusChange =
   (ids: RunIds, metadata: Record<string, string | number>) =>
-  async (
-    tx: RunTransaction,
-    row: { id: SafeId<"dataExport">; status: string },
-  ) => {
-    const record = createBackgroundAuditRecorder({
-      execution: {
-        performer: { id: "data-export", name: "Data export", type: "service" },
-        trigger: {
-          source: "action",
-          type: "user_dispatch",
-          userId: ids.userId,
-        },
-      },
-      organizationId: ids.organizationId,
-      workspaceId: null,
-      userId: ids.userId,
-    });
-    await record(tx, {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.DATA_EXPORT,
-      resourceId: row.id,
-      metadata: { status: row.status, ...metadata },
-    });
+  async (tx: RunTransaction, row: { status: string }) => {
+    await recordExportAudit(tx, ids, { status: row.status, ...metadata });
   };
 
 const markFailed = async (
@@ -419,10 +425,18 @@ const claimRun = async (
     return { run, authorized, organizationName };
   });
 
+/** A part written with its SHA256SUMS file. */
+type CurrentPart = DataExportPartRecord & { checksumsSha256: string };
+
+/** A finished part appended, or the stored parts replaced. */
+type PartsWrite =
+  | { type: "append"; part: CurrentPart }
+  | { type: "replace"; parts: DataExportPartRecord[] };
+
 type HeartbeatValues = {
   progress?: ExportProgress;
   plan?: DataExportPlanRecord;
-  checkpoint?: DataExportPartRecord;
+  parts?: PartsWrite;
 };
 
 /**
@@ -442,12 +456,12 @@ const writeHeartbeat = async ({
   attempt,
   progress,
   plan,
-  checkpoint,
+  parts,
   now,
 }: WriteHeartbeatArgs) => {
-  const updated = await db(
-    async (tx) =>
-      // audit: skip - progress counters and checkpoints on an export whose status changes are audited
+  const updated = await db(async (tx) => {
+    const rows =
+      // audit: skip - progress counters and checkpoints; a finished part is audited below
       await tx
         .update(organizationDataExports)
         .set({
@@ -459,19 +473,59 @@ const writeHeartbeat = async ({
           mattersTotal: plan?.mattersTotal,
           bytesTotal: plan?.bytesTotal,
           partCount: plan?.parts.length,
-          parts:
-            checkpoint === undefined
-              ? undefined
-              : sql`${organizationDataExports.parts} || ${JSON.stringify([checkpoint])}::text::jsonb`,
+          parts: partsUpdate(parts),
         })
         .where(ownRun(ids, attempt))
-        .returning({ id: organizationDataExports.id }),
-  );
+        .returning({ id: organizationDataExports.id });
+    // The digest a user compares with their SHA256SUMS file.
+    if (rows.length > 0 && parts?.type === "append") {
+      await recordExportAudit(tx, ids, {
+        part: parts.part.index,
+        checksumsSha256: parts.part.checksumsSha256,
+      });
+    }
+    return rows;
+  });
   if (updated.length === 0) {
     throw new DataExportSupersededError({
       message: "A newer attempt owns this export",
     });
   }
+};
+
+const partsUpdate = (parts: PartsWrite | undefined) => {
+  if (parts === undefined) {
+    return undefined;
+  }
+  switch (parts.type) {
+    case "append":
+      return sql`${organizationDataExports.parts} || ${JSON.stringify([parts.part])}::text::jsonb`;
+    case "replace":
+      return parts.parts;
+    default:
+      parts satisfies never;
+      return panic("Unhandled export parts write");
+  }
+};
+
+const isCurrentPart = (part: DataExportPartRecord): part is CurrentPart =>
+  part.checksumsSha256 !== undefined;
+
+/**
+ * The finished parts a run may keep. A part stored without a checksums
+ * digest was written without SHA256SUMS; it is dropped from the checkpoint
+ * and built again, so every part of the export carries one.
+ */
+const resumableParts = async (
+  parts: readonly DataExportPartRecord[],
+  heartbeat: (values: HeartbeatValues) => Promise<void>,
+): Promise<CompletedPart[]> => {
+  const current = parts.filter(isCurrentPart);
+  if (current.length !== parts.length) {
+    await heartbeat({ parts: { type: "replace", parts: current } });
+  }
+  // The manifest lists parts without the attempt that stored them.
+  return current.map(({ attempt: _attempt, ...part }) => part);
 };
 
 /**
@@ -580,6 +634,7 @@ export const runDataExport = async (
     if (run.plan === null) {
       await heartbeat({ plan });
     }
+    const completedParts = await resumableParts(run.parts, heartbeat);
     const built = await buildDataExport({
       exportId,
       organization: { id: organizationId, name: claimed.organizationName },
@@ -587,8 +642,7 @@ export const runDataExport = async (
       createdAt: run.createdAt,
       scope,
       plan,
-      // The manifest lists parts without the attempt that stored them.
-      completedParts: run.parts.map(({ attempt: _attempt, ...part }) => part),
+      completedParts,
       source: deps.source,
       sink: storage.sink,
       pace: deps.pace,
@@ -609,7 +663,9 @@ export const runDataExport = async (
         await heartbeat({ progress });
       },
       onPartComplete: async (part) => {
-        await heartbeat({ checkpoint: { ...part, attempt: run.attempt } });
+        await heartbeat({
+          parts: { type: "append", part: { ...part, attempt: run.attempt } },
+        });
       },
       now: deps.now,
     });

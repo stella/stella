@@ -26,8 +26,9 @@ const config = {
   contract: "patch",
   description:
     "Read one data export: status (queued, running, ready, failed or " +
-    "expired), progress in matters and bytes, the finished parts with size " +
-    "and SHA-256, how many files could not be included, and when the files " +
+    "expired), progress in matters and bytes, the finished parts with size, " +
+    "SHA-256 and the SHA-256 of each part's SHA256SUMS file (also in the " +
+    "audit log), how many files could not be included, and when the files " +
     "expire. Organization owners and admins only, and only while they can " +
     "see every matter in the export.",
   permissions: { dataExport: ["read"] },
