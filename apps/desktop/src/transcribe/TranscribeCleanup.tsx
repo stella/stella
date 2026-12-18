@@ -67,7 +67,7 @@ export type CleanupForm = {
   translateTo: DesktopDictationTranslationLanguage | null;
 };
 
-export const DEFAULT_CLEANUP_FORM: CleanupForm = {
+const DEFAULT_CLEANUP_FORM: CleanupForm = {
   style: DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
   translateTo: null,
 };
@@ -1136,7 +1136,7 @@ export const CleanupStyleMenu = ({
           <MenuGroupLabel>{tStyle("title")}</MenuGroupLabel>
           <MenuRadioGroup
             onValueChange={(value) => {
-              if (isCleanupStyle(value)) {
+              if (typeof value === "string" && isCleanupStyle(value)) {
                 onChange({ ...form, style: value });
               }
             }}
@@ -1157,7 +1157,10 @@ export const CleanupStyleMenu = ({
               onValueChange={(value) => {
                 onChange({
                   ...form,
-                  translateTo: isTranslationLanguage(value) ? value : null,
+                  translateTo:
+                    typeof value === "string" && isTranslationLanguage(value)
+                      ? value
+                      : null,
                 });
               }}
               value={form.translateTo ?? NO_TRANSLATION}

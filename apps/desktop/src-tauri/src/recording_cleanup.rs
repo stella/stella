@@ -234,6 +234,7 @@ pub async fn clean_up(
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::dictation_cleanup::CleanupStyle;
 
   #[test]
   fn the_contract_names_the_route_and_its_limits_when_it_has_one() {
@@ -265,11 +266,7 @@ mod tests {
     assert!(plain.get("customInstructions").is_none());
     assert!(plain.get("style").is_none());
     assert!(plain.get("translateTo").is_none());
-    let customised = body(
-      Some("Piš spisovně."),
-      Some(CleanupStyle::Notes),
-      Some("en"),
-    );
+    let customised = body(Some("Piš spisovně."), Some(CleanupStyle::Notes), Some("en"));
     assert_eq!(customised["customInstructions"], "Piš spisovně.");
     assert_eq!(customised["style"], "notes");
     assert_eq!(customised["translateTo"], "en");
