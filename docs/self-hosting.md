@@ -218,7 +218,8 @@ OPENAI_COMPATIBLE_PRIVATE_ORIGINS="http://model-server:8000,https://llm.internal
 
 A listed origin may use plain HTTP and resolve to a private (RFC 1918,
 carrier-grade NAT, IPv6 unique local) or loopback address. Link-local
-addresses, including cloud metadata endpoints, stay refused, every other
+addresses and cloud metadata and credential endpoints in any range stay
+refused, every other
 origin is still held to public HTTPS, and no request follows a redirect. The
 API refuses to start with this setting when `HOSTED_USAGE_PROVIDER` bills
 hosted usage. Removing an origin later stops organizations that use it until

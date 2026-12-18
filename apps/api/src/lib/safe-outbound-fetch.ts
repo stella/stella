@@ -1459,8 +1459,70 @@ const isOperatorPrivateIPv6 = (address: string): boolean => {
   );
 };
 
-/** An address an operator-listed origin may reach: public or private. */
+/**
+ * The runtime credential endpoints this process may ask over plain HTTP: the
+ * EC2 instance metadata service, the ECS task credential endpoint and the
+ * EKS pod identity agent.
+ */
+const RUNTIME_CREDENTIAL_ADDRESSES = [
+  "169.254.169.254",
+  "169.254.170.2",
+  "169.254.170.23",
+  "fd00:ec2::23",
+] as const;
+
+/**
+ * Addresses that hand out cloud credentials or instance metadata. A request
+ * never reaches them, whatever an operator listed: the runtime's own
+ * endpoints, the instance metadata service's IPv6 address, and the metadata
+ * address of clouds that place it in carrier-grade NAT space.
+ */
+const CLOUD_METADATA_ADDRESSES = [
+  ...RUNTIME_CREDENTIAL_ADDRESSES,
+  "fd00:ec2::254",
+  "100.100.100.200",
+] as const;
+
+/**
+ * One spelling per address: dotted IPv4 (an IPv4-mapped IPv6 address reads as
+ * its IPv4 address) or eight IPv6 hextets.
+ */
+const canonicalAddress = (address: string): string | undefined => {
+  if (isIP(address) !== 6) {
+    return parseIPv4(address)?.join(".");
+  }
+  const expanded = expandIPv6(address);
+  if (expanded === undefined) {
+    return undefined;
+  }
+  return expanded.slice(0, 5).every((part) => part === 0) &&
+    expanded[5] === IPV4_MAPPED_MARKER
+    ? ipv4FromHextets(expanded[6], expanded[7]).join(".")
+    : expanded.map((part) => part.toString(16)).join(":");
+};
+
+const CLOUD_METADATA_ADDRESS_KEYS: ReadonlySet<string> = new Set(
+  CLOUD_METADATA_ADDRESSES.map(
+    (address) =>
+      canonicalAddress(address) ??
+      panic(`Cloud metadata address is not an IP address: ${address}`),
+  ),
+);
+
+/** Whether `address`, in any spelling, is a cloud metadata address. */
+const isCloudMetadataAddress = (address: string): boolean => {
+  const key = canonicalAddress(address);
+  return key === undefined || CLOUD_METADATA_ADDRESS_KEYS.has(key);
+};
+
+/**
+ * An address an operator-listed origin may reach: public or private, never
+ * a cloud metadata or credential address.
+ */
 const isOperatorReachableAddress = (address: string): boolean => {
+  if (isCloudMetadataAddress(address)) {
+    return false;
+  }
   if (!isPrivateResolvedAddress(address)) {
     return true;
   }
@@ -1515,10 +1577,9 @@ export const fetchPublicReadRequest = async ({
  * prints them, because that is what they are compared with.
  */
 const PLAINTEXT_CREDENTIAL_HOSTS: ReadonlySet<string> = new Set([
-  "169.254.169.254",
-  "169.254.170.2",
-  "169.254.170.23",
-  "[fd00:ec2::23]",
+  ...RUNTIME_CREDENTIAL_ADDRESSES.map((address) =>
+    isIP(address) === 6 ? `[${address}]` : address,
+  ),
   "127.0.0.1",
   "[::1]",
   "localhost",

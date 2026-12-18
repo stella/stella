@@ -1383,6 +1383,59 @@ describe("operator private origins", () => {
     );
   });
 
+  // Cloud metadata and credential endpoints, in every spelling a resolver
+  // can return: dotted IPv4, IPv4-mapped IPv6 (dotted and hex), and IPv6
+  // with and without zero compression or upper case.
+  const CLOUD_METADATA = [
+    ["169.254.169.254", 4],
+    ["169.254.170.2", 4],
+    ["169.254.170.23", 4],
+    ["100.100.100.200", 4],
+    ["::ffff:169.254.169.254", 6],
+    ["::ffff:a9fe:a9fe", 6],
+    ["::ffff:100.100.100.200", 6],
+    ["fd00:ec2::254", 6],
+    ["fd00:ec2:0:0:0:0:0:254", 6],
+    ["FD00:EC2::23", 6],
+    ["fd00:ec2::23", 6],
+  ] as const;
+
+  test("a listed hostname never reaches a cloud metadata or credential address", async () => {
+    for (const [address, family] of CLOUD_METADATA) {
+      const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+        network,
+        resolveAddresses: resolvingTo(address, family),
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
+  test("one metadata address among private ones refuses the whole host", async () => {
+    const result = await validateOutboundFetchTarget(`${LISTED}/v1/models`, {
+      network,
+      resolveAddresses: async () =>
+        Result.ok([
+          { address: "10.0.0.5", family: 4 },
+          { address: "fd00:ec2::254", family: 6 },
+        ]),
+    });
+    expect(Result.isError(result)).toBe(true);
+  });
+
+  test("a listed IP-literal origin at a metadata address is refused", async () => {
+    for (const origin of [
+      "http://169.254.169.254",
+      "http://[fd00:ec2::254]",
+      "http://[fd00:ec2::23]",
+      "http://100.100.100.200",
+    ]) {
+      const result = await validateOutboundFetchTarget(`${origin}/latest`, {
+        network: { type: "operator-private-origins", origins: [origin] },
+      });
+      expect(Result.isError(result)).toBe(true);
+    }
+  });
+
   test("a listed origin with credentials or a fragment is refused", async () => {
     for (const url of [
       "http://user:secret@model-server:8000/v1",
