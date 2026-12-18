@@ -7,7 +7,6 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 
 const RETRY = path.join(import.meta.dir, "retry.sh");
 const COMMIT = "1".repeat(40);
-const TEST_TIMEOUT_MS = 60_000;
 
 const scratch = () => mkdtempSync(path.join(tmpdir(), "retry-deadline-"));
 
@@ -64,96 +63,81 @@ const readPid = async (file: string) => {
   return read();
 };
 
+// Real processes run until retry.sh's own deadline and grace end, longer than
+// Bun's default limit: run with the script runner's --timeout 35000.
 describe("retry.sh attempt deadline", () => {
-  // timeout: real processes run until retry.sh's own deadline and grace end.
-  test(
-    "cuts off a git fetch the server never answers and retries it",
-    async () => {
-      let requests = 0;
-      let first: string[] = [];
-      const server = Bun.serve({
-        port: 0,
-        hostname: "127.0.0.1",
-        idleTimeout: 0,
-        fetch: async (request) => {
-          requests += 1;
-          const { pathname, port } = new URL(request.url);
-          if (requests === 1) {
-            first = running(`127.0.0.1:${port}/`);
-            return await new Promise<Response>(() => {});
-          }
-          return pathname.endsWith("/info/refs")
-            ? new Response(`${COMMIT}\trefs/heads/main\n`)
-            : new Response("", { status: 404 });
-        },
-      });
-      const url = `http://127.0.0.1:${String(server.port)}/`;
-      try {
-        // Long enough for the second attempt to finish on a loaded runner; the
-        // first one never ends without a deadline.
-        const result = await finish(
-          retry(["git", "ls-remote", url], {
-            RETRY_ATTEMPT_TIMEOUT_SECONDS: "5",
-          }),
-        );
-        expect(result.exitCode, result.stderr).toBe(0);
-        expect(result.stdout).toBe(`${COMMIT}\trefs/heads/main\n`);
-        expect(result.stderr).toContain(
-          "attempt 1/3 failed (timed out after 5s)",
-        );
-        expect(result.stderr).toContain("succeeded on attempt 2/3");
-        // The transport is git's child, so stopping git alone would leave it.
-        expect(first.some((line) => line.includes("git-remote-http"))).toBe(
-          true,
-        );
-        expect(running(url)).toEqual([]);
-      } finally {
-        await server.stop(true);
-      }
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  // timeout: real processes run until retry.sh's own deadline and grace end.
-  test(
-    "kills an attempt whose processes ignore termination",
-    async () => {
-      const file = path.join(scratch(), "pid");
+  test("cuts off a git fetch the server never answers and retries it", async () => {
+    let requests = 0;
+    let first: string[] = [];
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      idleTimeout: 0,
+      fetch: async (request) => {
+        requests += 1;
+        const { pathname, port } = new URL(request.url);
+        if (requests === 1) {
+          first = running(`127.0.0.1:${port}/`);
+          return await new Promise<Response>(() => {});
+        }
+        return pathname.endsWith("/info/refs")
+          ? new Response(`${COMMIT}\trefs/heads/main\n`)
+          : new Response("", { status: 404 });
+      },
+    });
+    const url = `http://127.0.0.1:${String(server.port)}/`;
+    try {
+      // Long enough for the second attempt to finish on a loaded runner; the
+      // first one never ends without a deadline.
       const result = await finish(
-        retry(
-          [
-            "bash",
-            "-c",
-            `trap '' TERM; (while :; do sleep 0.2; done) & echo $! > "$0"; wait`,
-            file,
-          ],
-          { RETRY_ATTEMPTS: "1", RETRY_ATTEMPT_TIMEOUT_SECONDS: "3" },
-        ),
+        retry(["git", "ls-remote", url], {
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "5",
+        }),
       );
-      expect(result.exitCode).toBe(124);
-      expect(isRunning(await readPid(file))).toBe(false);
-    },
-    TEST_TIMEOUT_MS,
-  );
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toBe(`${COMMIT}\trefs/heads/main\n`);
+      expect(result.stderr).toContain(
+        "attempt 1/3 failed (timed out after 5s)",
+      );
+      expect(result.stderr).toContain("succeeded on attempt 2/3");
+      // The transport is git's child, so stopping git alone would leave it.
+      expect(first.some((line) => line.includes("git-remote-http"))).toBe(true);
+      expect(running(url)).toEqual([]);
+    } finally {
+      await server.stop(true);
+    }
+  });
 
-  // timeout: real processes run until retry.sh's own deadline and grace end.
+  test("kills an attempt whose processes ignore termination", async () => {
+    const file = path.join(scratch(), "pid");
+    const result = await finish(
+      retry(
+        [
+          "bash",
+          "-c",
+          `trap '' TERM; (while :; do sleep 0.2; done) & echo $! > "$0"; wait`,
+          file,
+        ],
+        { RETRY_ATTEMPTS: "1", RETRY_ATTEMPT_TIMEOUT_SECONDS: "3" },
+      ),
+    );
+    expect(result.exitCode).toBe(124);
+    expect(isRunning(await readPid(file))).toBe(false);
+  });
+
   test.each([
     {
       name: "an answer code",
       env: { RETRY_PASSTHROUGH_EXIT_CODES: "124 143" },
     },
     { name: "an unlisted code", env: { RETRY_ONLY_EXIT_CODES: "134" } },
-  ])(
-    "a deadline is never mistaken for $name",
-    async ({ env }) => {
-      const result = await finish(
-        retry(["sleep", "30"], { ...env, RETRY_ATTEMPTS: "2" }),
-      );
-      expect(result.exitCode).toBe(124);
-      expect(result.stderr).toContain("failed after 2 attempts (timed out");
-    },
-    TEST_TIMEOUT_MS,
-  );
+  ])("a deadline is never mistaken for $name", async ({ env }) => {
+    const result = await finish(
+      retry(["sleep", "30"], { ...env, RETRY_ATTEMPTS: "2" }),
+    );
+    expect(result.exitCode).toBe(124);
+    expect(result.stderr).toContain("failed after 2 attempts (timed out");
+  });
 
   test("an attempt within its deadline keeps its streams and exit code", async () => {
     const file = path.join(scratch(), "input");
@@ -185,7 +169,6 @@ describe("retry.sh attempt deadline", () => {
     expect(result).toEqual({ stdout: "input\n", stderr: "", exitCode: 7 });
   });
 
-  // timeout: real processes run until retry.sh's own deadline and grace end.
   test.each([
     { name: "", nested: [], body: "exec sleep 30" },
     {
@@ -216,7 +199,6 @@ describe("retry.sh attempt deadline", () => {
       expect((await finish(child)).exitCode).toBe(143);
       expect(isRunning(pid)).toBe(false);
     },
-    TEST_TIMEOUT_MS,
   );
 
   test.each(["3", "10", "x"])(
