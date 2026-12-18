@@ -18,41 +18,47 @@ branching, library wrappers, layout components, constants.
 
 ## Core workflows
 
-Apply these checks when a change can affect saved work, access, money,
-external effects or a core user journey. The exemption for shallow handlers
-applies to isolated unit tests. The workflow still needs coverage. [review]
+Apply these principles to regression tests generally. For changes affecting
+saved work, access, money, external effects or a core journey, follow the
+whole workflow even when one handler needs no isolated unit test.
 
-1. **Name the owner.** Trace every entry point to the code that owns the
-   operation, its target and its completion. Define when the user can safely
-   leave, what survives failure and which session may acknowledge the write.
-   A late response must never clear a newer draft or update a different target.
-2. **Verify the outcome independently.** Drive the real entry point. For
-   persistence, reopen through a fresh read that bypasses the optimistic
-   cache and compare the actual content, identity and expected number of
-   effects. For example, edit a document, close it, reopen it and inspect the
-   downloaded version. A toast, request count or version label alone proves
-   too little. State which external boundaries were simulated.
+1. **Name the owner.** Trace entry points to the code that owns the operation,
+   its target and its completion. Test tenant isolation and ownership at the
+   highest meaningful layer. Define when leaving is safe and which session
+   may acknowledge a write. A late reply must never clear a newer draft or
+   update another target. [review]
+2. **Verify the outcome independently.** Drive the real entry point. Assert
+   observable behavior without copying the implementation. A toast, a
+   request count or the absence of an exception alone proves too little.
+   For persistence, read past the optimistic cache and compare content,
+   identity and the expected number of effects. For example, edit a document,
+   close it, reopen it and inspect the downloaded version. State which
+   external boundaries were simulated. [review]
 3. **Exercise transitions.** Choose the relevant failure windows. Hold a
-   write open, switch context, refuse it, retry and complete responses out
-   of order. Distinguish a rejected write from a lost reply after commit.
-   Assert what the user can recover, what persisted and what stayed unchanged.
-   Include the next action after recovery. Control timing with deferred
-   responses or an injected clock.
-4. **Enforce the invariant.** Search sibling surfaces for the same assumption.
-   Put the rule in the shared owner and express valid transitions in types.
-   Where callers could bypass it, enforce the boundary with the existing
-   lint or CI mechanism. Test the invariant across relevant entry points.
+   write open, switch context, refuse it, retry or complete responses out
+   of order. Distinguish rejection from a lost reply after commit. Verify
+   what survived, what stayed unchanged and the next action after recovery.
+   Control timing with deferred responses or an injected clock. [review]
+4. **Enforce the invariant.** Every fix needs a durable guard. Search sibling
+   surfaces for the same assumption. Prefer a shared owner, types, derivation
+   or schemas that exclude the invalid state. Enforce bypassable boundaries
+   with lint or CI. Test remaining behavior across relevant entry points.
+   Skip dedicated examples for typos or stale literals when structural
+   coupling already excludes them. [review]
 5. **Prove detection.** Follow the mutation check below. Observe failure at
-   the intended assertion and success after restoring the behavior. Verify
-   the runner selects the test. A skip, zero matches or a retry that hides
-   the first failure gives no evidence of reliability.
+   the intended assertion against the known-bad behavior and success after
+   restoring the fix. Verify the runner selects the test. A skip, zero
+   matches or a retry that hides the first failure gives no evidence of
+   reliability. [review]
 
-Keep deterministic checks in PR CI. Put expensive end-to-end journeys in
-the nightly tier. For the web core suite, register the journey and required
-evidence in `apps/web/e2e/core/workflows.ts` and check the browser result on
-the candidate containing the change. The evidence inventory checks execution.
-The journey itself must assert the business outcome.
-[test: apps/web/e2e/unit/core-workflows.test.ts]
+Keep deterministic checks in PR CI and expensive journeys in the nightly
+tier. For the web core suite, register the journey and required evidence in
+`apps/web/e2e/core/workflows.ts`. Check the browser result on the candidate
+containing the change.
+
+- The core suite requires a single first-attempt pass with ordered evidence
+  for each registered workflow. Each journey supplies its own assertions
+  about the business outcome. [test: apps/web/e2e/unit/core-workflows.test.ts]
 
 ## Prefer invariants over examples
 
@@ -92,23 +98,9 @@ through the owning package script so preloads and setup survive:
 - Avoid hidden shared mutable state. Prefer per-test setup; use
   `beforeEach` only for deterministic reset, and use expensive
   shared fixtures only when explicit and isolated [review]
-- Assert observable behavior or an invariant, not the implementation sequence.
-  A test that only proves "does not throw" or re-encodes the production algorithm
-  needs a stronger assertion. [review]
 - Use snapshots only when the serialized output is itself a stable, reviewable
   contract. Do not use snapshots as a substitute for behavioral assertions.
   [review]
-- Test tenant isolation and ownership-source rules at the
-  highest meaningful layer, not only as pure helper tests [review]
-- Every bug fix needs a durable guard, but not necessarily an example test:
-  prefer types, derivation, schemas, lint rules, or broader invariants when they
-  eliminate the bug class [review]
-- Guard the invariant, not the accident. Do not memorialize a one-off typo,
-  stale literal, or incidental implementation detail in a dedicated test when
-  structural coupling makes that failure impossible [review]
-- Verify a new regression test fails against the known-bad behavior before
-  trusting it. A test that never reaches the fault, or matches zero tests, is
-  not a guard. [review]
 - Detector and backstop tests use production-shaped inputs the detector can
   actually match. Assert the fixture reaches or differs on the fault boundary
   before asserting the protected outcome. [review]
