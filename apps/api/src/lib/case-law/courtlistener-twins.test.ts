@@ -15,6 +15,7 @@ import {
   TWIN_THRESHOLDS,
   twinBodyOfAst,
   twinBodyText,
+  twinCandidateSets,
   type TwinClusterInput,
   type TwinDetection,
   twinShingles,
@@ -1055,6 +1056,42 @@ describe("compareTwinCandidates", () => {
     );
   });
 
+  test("a pair whose dockets do not differ always shares a candidate set", () => {
+    const printed = fc.option(fc.tuple(docketNumber, printing), { nil: null });
+    assertProperty(
+      "a pair whose dockets do not differ always shares a candidate set",
+      fc.property(printed, printed, fc.boolean(), (left, right, oneNumber) => {
+        fc.pre(left === null || printable(left[1]));
+        fc.pre(right === null || printable(right[1]));
+        // Half the pairs print one number twice, which random draws rarely do.
+        const rightNumber =
+          oneNumber && left !== null && right !== null ? left[0] : right?.[0];
+        const pair = [
+          cluster("1", {
+            docketNumber: left === null ? null : print(...left),
+            text: LONG,
+          }),
+          cluster("2", {
+            docketNumber:
+              right === null || rightNumber === undefined
+                ? null
+                : print(rightNumber, right[1]),
+            publisherSource: "U",
+            text: republished(LONG),
+          }),
+        ] as const;
+        const verdict = compareTwinCandidates(...pair);
+        // Only a refusal for differing dockets may leave a pair out. A pair
+        // printing two numbers shares two sets.
+        expect(
+          twinCandidateSets(pair).length > 0 ||
+            (verdict.kind === "refused" && verdict.reason === "docket-differs"),
+        ).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
   test("a four-digit docket number is a number, and a year only beside a term", () => {
     for (const [left, right] of [
       ["No. 1839", "No. 1840"],
@@ -1188,10 +1225,13 @@ describe("compareTwinCandidates", () => {
       }),
     ]);
     expect(detection.groups).toEqual([]);
-    expect(detection.refusedPairs).toContainEqual({
-      left: "2",
-      right: "3",
-      reason: "docket-differs",
+    // 2 and 3 are no candidate pair; as members of one group they are
+    // compared, and their dockets refuse the group.
+    expect(detection.refusedPairs).toEqual([]);
+    expect(plain(detection)).toMatchObject({
+      refusedGroups: [
+        { clusterIds: ["1", "2", "3"], reason: "not-every-pair-matches" },
+      ],
     });
   });
 
@@ -1601,6 +1641,110 @@ const plain = (detection: TwinDetection) => ({
   groups: detection.groups.map((group) => group.toJSON()),
 });
 
+describe("twinCandidateSets", () => {
+  const input = (
+    clusterId: string,
+    docketNumber: string | null,
+    citationKeys: readonly string[] = ["540us960"],
+    courtFamily = "scotus",
+  ) => ({ citationKeys, clusterId, courtFamily, docketNumber });
+
+  test("a block's clusters are grouped by the docket numbers they print", () => {
+    expect(
+      twinCandidateSets([
+        input("1", "No. 03-1001"),
+        input("2", "03-1001"),
+        input("3", "Nos. 03-1001, 03-1002"),
+        input("4", "No. 03-1002"),
+        input("5", "No. 03-1003"),
+        // Another court's page of the same citation.
+        input("6", "No. 03-1003", ["540us960"], "ca5"),
+      ]),
+    ).toEqual([
+      {
+        citationKey: "540us960",
+        clusterIds: ["1", "2", "3"],
+        courtFamily: "scotus",
+        docketNumber: "3-1001",
+      },
+      {
+        citationKey: "540us960",
+        clusterIds: ["3", "4"],
+        courtFamily: "scotus",
+        docketNumber: "3-1002",
+      },
+    ]);
+  });
+
+  test("a cluster printing no docket number keeps its block whole", () => {
+    expect(
+      twinCandidateSets([
+        input("1", "No. 03-1001"),
+        input("2", "No. 03-1002"),
+        input("3", null),
+        input("4", "October Term, 2003"),
+      ]),
+    ).toEqual([
+      {
+        citationKey: "540us960",
+        clusterIds: ["1", "2", "3", "4"],
+        courtFamily: "scotus",
+        docketNumber: null,
+      },
+    ]);
+  });
+
+  test("a component's candidate sets are the edition's sets inside it", () => {
+    const row = fc.record({
+      citationKeys: fc.subarray(["k1", "k2", "k3", "k4"], { minLength: 1 }),
+      courtFamily: fc.constantFrom("scotus", "ca5"),
+      docketNumber: fc.constantFrom(
+        null,
+        "No. 1",
+        "No. 2",
+        "Nos. 1, 2",
+        "No. 3",
+        "1997",
+        "October Term, 1997",
+      ),
+    });
+    assertProperty(
+      "a component's candidate sets are the edition's sets inside it",
+      fc.property(fc.array(row, { minLength: 2, maxLength: 14 }), (rows) => {
+        const inputs = rows.map((fields, index) => ({
+          ...fields,
+          clusterId: String(index + 1),
+        }));
+        const sets = twinCandidateSets(inputs);
+        // Components: the clusters linked through the sets.
+        const component = new Map(
+          inputs.map(({ clusterId }) => [clusterId, clusterId]),
+        );
+        const root = (id: string): string => {
+          const up = component.get(id) ?? id;
+          return up === id ? id : root(up);
+        };
+        for (const { clusterIds } of sets) {
+          for (const id of clusterIds) {
+            component.set(root(id), root(clusterIds[0] ?? id));
+          }
+        }
+        const roots = new Set(inputs.map(({ clusterId }) => root(clusterId)));
+        for (const at of roots) {
+          expect(
+            twinCandidateSets(
+              inputs.filter(({ clusterId }) => root(clusterId) === at),
+            ),
+          ).toEqual(
+            sets.filter(({ clusterIds }) => root(clusterIds[0] ?? "") === at),
+          );
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
 describe("detectCourtListenerTwins", () => {
   test("a Harvard copy within the size tolerance is canonical", () => {
     const detection = detectCourtListenerTwins([
@@ -1708,13 +1852,18 @@ describe("detectCourtListenerTwins", () => {
     });
   });
 
-  test("an order-list page is not compared pair by pair", () => {
+  test("an order-list page without docket numbers is not compared pair by pair", () => {
+    const ids = Array.from(
+      { length: TWIN_THRESHOLDS.maxBlockSize + 1 },
+      (_, index) => String(index + 1),
+    );
     const detection = detectCourtListenerTwins(
-      Array.from({ length: TWIN_THRESHOLDS.maxBlockSize + 1 }, (_, index) =>
-        cluster(String(index + 1), {
-          caseName: `Petitioner ${String(index)} v. United States`,
+      ids.map((id) =>
+        cluster(id, {
+          caseName: `Petitioner ${id} v. United States`,
           citationKeys: ["429us908"],
           courtFamily: "scotus",
+          docketNumber: null,
           text: "Certiorari denied.",
         }),
       ),
@@ -1722,12 +1871,82 @@ describe("detectCourtListenerTwins", () => {
     expect(detection.refusedBlocks).toEqual([
       {
         citationKey: "429us908",
+        clusterIds: ids,
         courtFamily: "scotus",
+        docketNumber: null,
         size: TWIN_THRESHOLDS.maxBlockSize + 1,
       },
     ]);
     expect(detection.refusedPairs).toEqual([]);
     expect(detection.groups).toEqual([]);
+  });
+
+  test("an order-list page is split by docket number, not refused", () => {
+    // More orders than a set may hold, each under its own number, and a
+    // second publisher's copy of one of them.
+    const name = (index: number) =>
+      `Greater Peoria Aviation Company ${String(index)} v. Civil Aeronautics Board`;
+    const order = (index: number) =>
+      `Greater Peoria Aviation Company ${String(index)}. Petition for writ of certiorari denied.`;
+    const orders = Array.from(
+      { length: TWIN_THRESHOLDS.maxBlockSize + 1 },
+      (_, index) =>
+        cluster(String(index + 1), {
+          caseName: name(index + 1),
+          citationKeys: ["540us960"],
+          courtFamily: "scotus",
+          docketNumber: `No. 03-${String(1000 + index)}`,
+          text: order(index + 1),
+        }),
+    );
+    const copy = cluster("9001", {
+      caseName: name(7),
+      citationKeys: ["540us960"],
+      courtFamily: "scotus",
+      docketNumber: "03-1006",
+      publisherSource: "U",
+      text: order(7),
+    });
+    const detection = detectCourtListenerTwins([...orders, copy]);
+    expect(detection.refusedBlocks).toEqual([]);
+    expect(detection.refusedPairs).toEqual([]);
+    expect(plain(detection)).toMatchObject({
+      groups: [{ canonicalClusterId: "9001", retiredClusterIds: ["7"] }],
+    });
+  });
+
+  test("orders under different docket numbers are never compared", () => {
+    // The U.S. and S. Ct. pages of one list hold different orders; only the
+    // docket number tells them apart.
+    const name = "Greater Peoria Aviation Company v. Civil Aeronautics Board";
+    const detection = detectCourtListenerTwins([
+      cluster("1", {
+        caseName: name,
+        citationKeys: ["540us960", "124sct1001"],
+        courtFamily: "scotus",
+        docketNumber: "No. 03-1001",
+        publisherSource: "U",
+        text: DENIED,
+      }),
+      cluster("2", {
+        caseName: name,
+        citationKeys: ["124sct1001"],
+        courtFamily: "scotus",
+        docketNumber: "03-1001",
+        text: DENIED,
+      }),
+      cluster("3", {
+        caseName: name,
+        citationKeys: ["540us960", "124sct1001"],
+        courtFamily: "scotus",
+        docketNumber: "No. 03-1002",
+        text: DENIED,
+      }),
+    ]);
+    expect(detection.refusedPairs).toEqual([]);
+    expect(plain(detection)).toMatchObject({
+      groups: [{ canonicalClusterId: "1", retiredClusterIds: ["2"] }],
+    });
   });
 
   test("a cluster passed twice stops the run", () => {

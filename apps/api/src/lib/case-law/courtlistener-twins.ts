@@ -3,7 +3,8 @@
  * two or three clusters (typically a Harvard copy beside a resource.org or
  * court copy).
  *
- * Shared citations, names and dates only propose candidates. Distinct cases
+ * Shared citations, names and dates only propose candidates, and copies
+ * printing different docket numbers are never candidates. Distinct cases
  * share all three on order-list and table pages, and one case can carry
  * several orders under one name and citation. A merge of long opinions
  * therefore rests on the text: the shorter copy's word shingles must be
@@ -58,7 +59,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 7;
+export const TWIN_DETECTOR_VERSION = 8;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -87,7 +88,10 @@ export const TWIN_THRESHOLDS = {
   nameOverlap: 0.6,
   /** Filing dates drift between publishers (rehearing, amendment, entry). */
   maxDateGapDays: 180,
-  /** A page holding more clusters than this is an order list, not twins. */
+  /**
+   * A candidate set (`twinCandidateSets`) holding more clusters than this is
+   * an order list, not twins.
+   */
   maxBlockSize: 400,
   /** CourtListener has at most a few copies of one decision. */
   maxGroupSize: 3,
@@ -505,10 +509,14 @@ export type TwinDetection = {
     clusterIds: readonly string[];
     reason: TwinGroupRefusal;
   }[];
+  /** Candidate sets over `maxBlockSize`: none of their pairs was compared. */
   readonly refusedBlocks: readonly {
     courtFamily: string;
     citationKey: string;
+    /** See `TwinCandidateSet`. */
+    docketNumber: string | null;
     size: number;
+    clusterIds: readonly string[];
   }[];
 };
 
@@ -1722,6 +1730,110 @@ const orderedPair = (left: string, right: string): [string, string] =>
 const pairKey = (left: string, right: string): string =>
   orderedPair(left, right).join("\u0000");
 
+/** What a cluster's candidate sets are read from. */
+export type TwinBlockingInput = Pick<
+  TwinClusterInput,
+  "clusterId" | "courtFamily" | "citationKeys" | "docketNumber"
+>;
+
+/**
+ * Clusters of one court and one citation key that may be copies of one
+ * decision: those printing one docket number, or, where a cluster of the
+ * block prints none, every cluster of the block (`docketNumber` null).
+ */
+export type TwinCandidateSet = {
+  readonly courtFamily: string;
+  readonly citationKey: string;
+  /** The number every member prints; null for a whole block. */
+  readonly docketNumber: string | null;
+  /** At least two, sorted. */
+  readonly clusterIds: readonly string[];
+};
+
+/**
+ * The candidate sets of a set of clusters. Two clusters are candidates when
+ * they share a court and a citation key and their dockets do not differ
+ * (`docketsDiffer`): every twin verdict refuses a pair whose dockets differ,
+ * so leaving it out loses no twin. A pair whose dockets do not differ shares
+ * a number or has a copy printing none, so it lies in one set.
+ *
+ * The number is what tells the orders of an order list apart: the U.S.,
+ * S. Ct. and L. Ed. pages of one list each hold dozens of orders, never the
+ * same dozens, so by citation alone every order of a term is linked to every
+ * other. A cluster printing no number could be a copy of any order on its
+ * page, so it keeps the whole block one set.
+ *
+ * Each set is read from its own block's clusters only, and a set's clusters
+ * are linked: over the clusters of any union of whole sets (a component)
+ * this gives the same sets as over the edition.
+ */
+export const twinCandidateSets = (
+  clusters: Iterable<TwinBlockingInput>,
+): TwinCandidateSet[] => {
+  const blocks = new Map<
+    string,
+    {
+      courtFamily: string;
+      citationKey: string;
+      members: { clusterId: string; numbers: ReadonlySet<string> | null }[];
+    }
+  >();
+  for (const cluster of clusters) {
+    const numbers = docketNumbersOf(cluster.docketNumber)?.possible ?? null;
+    for (const citationKey of new Set(cluster.citationKeys)) {
+      const key = `${cluster.courtFamily}\u0000${citationKey}`;
+      const block = blocks.get(key) ?? {
+        citationKey,
+        courtFamily: cluster.courtFamily,
+        members: [],
+      };
+      block.members.push({ clusterId: cluster.clusterId, numbers });
+      blocks.set(key, block);
+    }
+  }
+  const sets: TwinCandidateSet[] = [];
+  for (const { courtFamily, citationKey, members } of blocks.values()) {
+    if (members.length < 2) {
+      continue;
+    }
+    if (members.some(({ numbers }) => numbers === null)) {
+      sets.push({
+        citationKey,
+        clusterIds: members
+          .map(({ clusterId }) => clusterId)
+          .toSorted(compareClusterIds),
+        courtFamily,
+        docketNumber: null,
+      });
+      continue;
+    }
+    const byNumber = new Map<string, string[]>();
+    for (const { clusterId, numbers } of members) {
+      for (const number of numbers ?? []) {
+        const ids = byNumber.get(number) ?? [];
+        ids.push(clusterId);
+        byNumber.set(number, ids);
+      }
+    }
+    for (const [docketNumber, clusterIds] of byNumber) {
+      if (clusterIds.length > 1) {
+        sets.push({
+          citationKey,
+          clusterIds: clusterIds.toSorted(compareClusterIds),
+          courtFamily,
+          docketNumber,
+        });
+      }
+    }
+  }
+  return sets.toSorted(
+    (left, right) =>
+      compareCodeUnit(left.courtFamily, right.courtFamily) ||
+      compareCodeUnit(left.citationKey, right.citationKey) ||
+      compareCodeUnit(left.docketNumber ?? "", right.docketNumber ?? ""),
+  );
+};
+
 /**
  * Shingle sets kept for one block (at most `maxBlockSize` clusters) or one
  * group: each cluster's text is shingled once per scope, and the memory goes
@@ -1741,7 +1853,8 @@ const scopedShingles = (source: TwinShinglesOf): TwinShinglesOf => {
 
 /**
  * Twin groups of one edition. Candidates are clusters of one court family
- * sharing a citation; a group is accepted only when every pair in it is a
+ * sharing a citation whose dockets do not differ (`twinCandidateSets`); a
+ * group is accepted only when every pair in it is a
  * twin, so A~B and B~C never merge an unrelated A and C. The result depends
  * only on the set of clusters, never on their order.
  */
@@ -1760,22 +1873,6 @@ export const detectCourtListenerTwins = (
   }
   const preparedOf = (id: string): Prepared =>
     byId.get(id) ?? panic(`Cluster ${id} is not in the edition`);
-  const blocks = new Map<
-    string,
-    { courtFamily: string; citationKey: string; members: string[] }
-  >();
-  for (const cluster of clusters) {
-    for (const citationKey of new Set(cluster.citationKeys)) {
-      const key = `${cluster.courtFamily}\u0000${citationKey}`;
-      const block = blocks.get(key) ?? {
-        citationKey,
-        courtFamily: cluster.courtFamily,
-        members: [],
-      };
-      block.members.push(cluster.clusterId);
-      blocks.set(key, block);
-    }
-  }
   const refusedBlocks: TwinDetection["refusedBlocks"][number][] = [];
   const refusedPairs: TwinDetection["refusedPairs"][number][] = [];
   const verdicts = new Map<string, TwinPairVerdict>();
@@ -1785,12 +1882,10 @@ export const detectCourtListenerTwins = (
     set.add(to);
     neighbours.set(from, set);
   };
-  for (const { citationKey, courtFamily, members } of blocks.values()) {
-    if (members.length < 2) {
-      continue;
-    }
+  for (const set of twinCandidateSets(clusters)) {
+    const members = set.clusterIds;
     if (members.length > TWIN_THRESHOLDS.maxBlockSize) {
-      refusedBlocks.push({ citationKey, courtFamily, size: members.length });
+      refusedBlocks.push({ ...set, size: members.length });
       continue;
     }
     const shinglesOf = scopedShingles(source);
@@ -1805,14 +1900,14 @@ export const detectCourtListenerTwins = (
           members[rightIndex] ?? panic("Block index out of range"),
         );
         const key = pairKey(leftId, rightId);
-        if (verdicts.has(key)) {
+        const left = preparedOf(leftId);
+        const right = preparedOf(rightId);
+        // Two numbers shared by a set can still name two dockets
+        // ("Nos. 1, 2" and "Nos. 1, 3"): not a candidate pair.
+        if (verdicts.has(key) || docketsDiffer(left, right)) {
           continue;
         }
-        const verdict = comparePrepared(
-          preparedOf(leftId),
-          preparedOf(rightId),
-          shinglesOf,
-        );
+        const verdict = comparePrepared(left, right, shinglesOf);
         verdicts.set(key, verdict);
         if (verdict.kind === "refused") {
           refusedPairs.push({
@@ -1891,11 +1986,8 @@ export const detectCourtListenerTwins = (
   }
   return {
     groups,
-    refusedBlocks: refusedBlocks.toSorted(
-      (left, right) =>
-        compareCodeUnit(left.courtFamily, right.courtFamily) ||
-        compareCodeUnit(left.citationKey, right.citationKey),
-    ),
+    // `twinCandidateSets` already gives them in order.
+    refusedBlocks,
     refusedGroups,
     refusedPairs: refusedPairs.toSorted(
       (left, right) =>
