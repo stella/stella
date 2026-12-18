@@ -449,7 +449,7 @@ const singleColumnDecoratedArb = fc
 describe("PDF page lines in reading order", () => {
   test("a page in one column reads exactly as LibPDF reads it", () => {
     assertProperty(
-      "pdf-page-lines: one column reads as extracted",
+      "a page in one column reads exactly as LibPDF reads it",
       fc.property(singleColumnDecoratedArb, (fragments) => {
         const page = libpdfPage(fragments);
         const read = readPdfPageLines(page);
@@ -468,7 +468,7 @@ describe("PDF page lines in reading order", () => {
 
   test("two columns read one after the other, between what spans them", () => {
     assertProperty(
-      "pdf-page-lines: two columns read in order",
+      "two columns read one after the other, between what spans them",
       fc.property(columnPageArb, ({ fragments, expected }) => {
         expect(readText(libpdfPage(fragments))).toBe(expected);
       }),
@@ -477,7 +477,7 @@ describe("PDF page lines in reading order", () => {
 
   test("text set at an angle follows the columns, which read as without it", () => {
     assertProperty(
-      "pdf-page-lines: turned text follows the columns",
+      "text set at an angle follows the columns, which read as without it",
       fc.property(
         columnPageArb,
         decorationsArb.filter((decorations) => decorations.length > 0),
@@ -500,7 +500,7 @@ describe("PDF page lines in reading order", () => {
 
   test("busy level text in columns has no glyph set aside as turned", () => {
     assertProperty(
-      "pdf-page-lines: level text is never turned",
+      "busy level text in columns has no glyph set aside as turned",
       fc.property(busyColumnPageArb, (fragments) => {
         const page = libpdfPage(fragments);
         expect(readText(page)).toBe(readText(withoutDrawingOrder(page)));
@@ -510,7 +510,7 @@ describe("PDF page lines in reading order", () => {
 
   test("every glyph is read exactly once; only gutter spaces are dropped", () => {
     assertProperty(
-      "pdf-page-lines: every glyph once",
+      "every glyph is read exactly once; only gutter spaces are dropped",
       fc.property(
         fc.oneof(
           fc

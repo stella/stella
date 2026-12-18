@@ -109,7 +109,7 @@ const pageOne = async (bytes: Uint8Array) => {
 describe("a PDF page's text as the server reads it", () => {
   test("columns read in order whatever order the PDF draws its text in", async () => {
     await assertProperty(
-      "pdf-page-text: columns read in order under any drawing order",
+      "columns read in order whatever order the PDF draws its text in",
       fc.asyncProperty(
         columnPageArb.chain(({ draws, expected }) =>
           fc.record({
