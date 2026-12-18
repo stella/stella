@@ -71,6 +71,10 @@
       "types": "./src/ingestion-user-agent-hook.ts",
       "import": "./src/ingestion-user-agent-hook.ts"
     },
+    "./item-build-failure": {
+      "types": "./src/item-build-failure.ts",
+      "import": "./src/item-build-failure.ts"
+    },
     "./judges-consts": {
       "types": "./src/judges-consts.ts",
       "import": "./src/judges-consts.ts"

@@ -179,6 +179,23 @@ describe("czRegionalListingIdentity", () => {
       });
     }
   });
+
+  test("a record no court decided is excluded, keyed on its document", () => {
+    const ministry = listingItem({
+      soud: "(nezadán)",
+      jednaciCislo: "0 OSZT 1/2024",
+      ecli: "MSP-1/2024-OSZT-SRZT/2",
+    });
+    expect(czRegionalListingIdentity(ministry)).toEqual({
+      type: "excluded",
+      sourceDocumentId: "2f0a1d6c-9c7f-4a58-bd4a-6c1e0f7a1b23",
+      reason: "non_court_listing",
+    });
+    // Without a document id there is nothing to key the exclusion on.
+    expect(czRegionalListingIdentity({ ...ministry, odkaz: null })).toEqual({
+      type: "unidentifiable",
+    });
+  });
 });
 
 describe("czRegionalListingKeys", () => {
@@ -266,7 +283,7 @@ describe("diffCzRegionalListing", () => {
     expect(diff.duplicate).toEqual([repeat]);
   });
 
-  test("the four buckets partition the page", () => {
+  test("the five buckets partition the page", () => {
     const items = [
       listingItem(),
       listingItem(),
@@ -277,16 +294,25 @@ describe("diffCzRegionalListing", () => {
       listingItem({ jednaciCislo: "31 Cm 8/2024-102", odkaz: null }),
       listingItem({ jednaciCislo: "44 Co 91/2023-7", odkaz: null }),
       listingItem({ soud: null }),
+      listingItem({
+        soud: "(nezadán)",
+        jednaciCislo: "0 OSZT 1/2024",
+        ecli: "MSP-1/2024-OSZT-SRZT/2",
+        odkaz:
+          "https://rozhodnuti.justice.cz/api/finaldoc/5d2e7a10-3b4c-4e8f-9a1b-2c3d4e5f6a7b",
+      }),
     ];
     const diff = diffCzRegionalListing({ items, held });
     expect(
       diff.missing.length +
         diff.held.length +
+        diff.excluded.length +
         diff.duplicate.length +
         diff.unidentifiable.length,
     ).toBe(items.length);
     expect(diff.missing.length).toBe(2);
     expect(diff.held.length).toBe(2);
+    expect(diff.excluded.length).toBe(1);
     expect(diff.duplicate.length).toBe(1);
     expect(diff.unidentifiable.length).toBe(1);
   });
@@ -295,6 +321,7 @@ describe("diffCzRegionalListing", () => {
     expect(diffCzRegionalListing({ items: [], held })).toEqual({
       missing: [],
       held: [],
+      excluded: [],
       unidentifiable: [],
       duplicate: [],
     });

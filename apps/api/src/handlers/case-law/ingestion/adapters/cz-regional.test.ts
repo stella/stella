@@ -750,8 +750,8 @@ describe("Word's non-breaking hyphen in the document text", () => {
   });
 });
 
-describe("records no court decided are refused at the boundary", () => {
-  test("the listing row is neither keyed nor built", async () => {
+describe("records no court decided are excluded at the boundary", () => {
+  test("the listing row is keyed as excluded and never built", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
 
     // The publisher states the court as "not entered" and the identifier as
@@ -760,11 +760,111 @@ describe("records no court decided are refused at the boundary", () => {
     expect(item.ecli).not.toMatch(/^ECLI:/u);
 
     expect(czRegionalListingIdentity(item)).toEqual({
-      type: "unidentifiable",
+      type: "excluded",
+      sourceDocumentId: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+      reason: "non_court_listing",
     });
     expect(
       assembleCzRegionalDecision({ item, document: null, chain: null }).type,
     ).toBe("unkeyable");
+  });
+
+  test("a row with an ECLI but no court is a court decision, never excluded", async () => {
+    const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    expect(
+      czRegionalListingIdentity({
+        ...item,
+        ecli: "ECLI:CZ:KSPH:2025:31.CM.8.2024.1",
+      }),
+    ).toEqual({ type: "unidentifiable" });
+  });
+
+  test("the crawl excludes it with its reason, unread and never a failure", async () => {
+    const ministry = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+    const court = await itemByDocket(LISTING, APPELLATE_DOCKET);
+    const requested: string[] = [];
+    const document = await readFixture(APPELLATE_DOCUMENT);
+    testFetchState.set(
+      asFetchMock(async (input: string) => {
+        requested.push(input);
+        return new Response(
+          input === court.odkaz
+            ? document
+            : JSON.stringify({ items: [ministry, court], totalPages: 1 }),
+        );
+      }),
+    );
+    try {
+      const page = (
+        await czRegionalAdapter.fetchPage("2025-06-11:0", {})
+      ).unwrap();
+
+      expect(
+        page.excludedItems?.map(({ identityKey, slice, payload, reason }) => ({
+          identityKey,
+          slice,
+          payload,
+          reason,
+        })),
+      ).toEqual([
+        {
+          identityKey: "document:71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+          slice: "2025-06-11",
+          payload: ministry,
+          reason: "non_court_listing",
+        },
+      ]);
+      expect(page.itemBuildFailures).toEqual([]);
+      expect(
+        page.decisions.map(({ caseNumber }) => String(caseNumber)),
+      ).toEqual(["26 Co 43/2025"]);
+      expect(requested).not.toContain(ministry.odkaz);
+    } finally {
+      testFetchState.restore();
+    }
+  });
+
+  test("a row with no decision identity is no upstream outage", async () => {
+    const court = await itemByDocket(LISTING, APPELLATE_DOCKET);
+    const unkeyable = { ...court, soud: "" };
+    testFetchState.set(
+      asFetchMock(
+        async () =>
+          new Response(JSON.stringify({ items: [unkeyable], totalPages: 1 })),
+      ),
+    );
+    const logs = installRecordingLogger();
+    try {
+      const page = (
+        await czRegionalAdapter.fetchPage("2025-06-11:0", {})
+      ).unwrap();
+
+      expect(page.itemBuildFailures).toEqual([
+        { kind: "unkeyable", reference: court.jednaciCislo ?? null },
+      ]);
+      expect(
+        logs
+          .at("WARN")
+          .filter(
+            (record) =>
+              record.message === "case_law.ingestion.item_build_failed",
+          )
+          .map((record) => ({
+            errorType: record.attributes?.["error.type"],
+            reason: record.attributes?.["failure.reason"],
+            grade: record.attributes?.["failure.grade"],
+          })),
+      ).toEqual([
+        {
+          errorType: "ListingItemError",
+          reason: "publisher_record_unusable",
+          grade: "anticipated",
+        },
+      ]);
+    } finally {
+      logs.restore();
+      testFetchState.restore();
+    }
   });
 
   test("a document stating no court code is refused too", async () => {
@@ -1018,10 +1118,13 @@ describe("the crawl keeps a refused row as its listing", () => {
       const page = (
         await czRegionalAdapter.fetchPage("2025-06-11:0", {})
       ).unwrap();
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      expect(page.itemBuildFailures).toEqual([
+        {
+          kind: "read_failed",
+          reference: "18 C 130/2024-27",
+          httpStatus: null,
+        },
+      ]);
       expect(
         Bun.deepEquals(
           page.decisions.map(({ caseNumber, isListingOnly }) => ({
@@ -1199,10 +1302,9 @@ describe("the crawl keeps a refused row as its listing", () => {
           ] ?? "null",
         ),
       ).toEqual(raw);
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      // The row is held, so its drifted shape is reported, not a failure
+      // that holds the page.
+      expect(page.itemBuildFailures).toEqual([]);
     },
   );
   test("a malformed listing member does not reject its valid sibling", async () => {
@@ -1222,10 +1324,9 @@ describe("the crawl keeps a refused row as its listing", () => {
       await czRegionalAdapter.fetchPage("2025-06-11:0", {})
     ).unwrap();
     expect(page.decisions).toHaveLength(1);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "listing_invalid", reference: null },
+    ]);
     expect(page.nextCursor).toBe("2025-06-11:1");
   });
   test("accepts a small valid document with its publisher identifier", async () => {
@@ -1297,10 +1398,9 @@ describe("the crawl keeps a refused row as its listing", () => {
     });
 
     const decisions = page.unwrap().decisions;
-    expect(page.unwrap().itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.unwrap().itemBuildFailures).toEqual([
+      { kind: "build_failed", reference: "18 C 130/2024-27" },
+    ]);
     expect(
       Bun.deepEquals(
         decisions.map(({ caseNumber, isListingOnly }) => ({
@@ -1383,10 +1483,13 @@ describe("the crawl keeps a refused row as its listing", () => {
           grade: "transient",
         },
       ]);
-      expect(page.unwrap().itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      expect(page.unwrap().itemBuildFailures).toEqual([
+        {
+          kind: "read_failed",
+          reference: "26 Co 43/2025-49",
+          httpStatus: null,
+        },
+      ]);
       expect(
         logs
           .at("WARN")
@@ -1609,11 +1712,8 @@ describe("the crawl keeps a refused row as its listing", () => {
     expect(page.unwrap().nextCursor).toBe("2025-06-12:0");
   });
 
-  test("a day of unkeyable rows counts failures without empty-day gap skipping", async () => {
+  test("a day of excluded rows is not an empty day to gap-skip past", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
-    expect(
-      assembleCzRegionalDecision({ item, document: null, chain: null }).type,
-    ).toBe("unkeyable");
     testFetchState.set(
       asFetchMock(
         async () =>
@@ -1625,10 +1725,8 @@ describe("the crawl keeps a refused row as its listing", () => {
       await czRegionalAdapter.fetchPage("2025-06-11:0:30", {})
     ).unwrap();
     expect(page.decisions).toHaveLength(0);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([]);
+    expect(page.excludedItems).toHaveLength(1);
     expect(page.nextCursor).toBe("2025-06-12:0");
   });
 
@@ -1641,10 +1739,9 @@ describe("the crawl keeps a refused row as its listing", () => {
       })
     ).unwrap();
     expect(page.decisions).toHaveLength(0);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "unkeyable", reference: "18 C 130/2024-27" },
+    ]);
     expect(page.nextCursor).toBe("2025-06-12:0");
   });
 
@@ -1743,10 +1840,9 @@ describe("a failed publisher read is never built", () => {
       await czRegionalAdapter.fetchPage("2025-06-11:0", {})
     ).unwrap();
 
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "read_failed", reference: "18 C 130/2024-27", httpStatus: null },
+    ]);
     expect(page.decisions).toHaveLength(1);
     const decision = page.decisions.at(0);
     expect(decision).toMatchObject({ isListingOnly: true });
@@ -1757,13 +1853,13 @@ describe("a failed publisher read is never built", () => {
   });
 
   /**
-   * What a failed document read does to its row. An error status fails the
-   * page so the cursor holds; a request that did not answer or an empty 204
-   * holds the row listing-only and reports the read; an empty 200 body is a
-   * typed page error. None of them builds the decision.
+   * What a failed document read does to its row. An error status, a request
+   * that did not answer or an empty 204 holds the row listing-only with the
+   * typed cause and reports the read; one document never fails the page. An
+   * empty 200 body is a typed page error. None of them builds the decision.
    */
   const DOCUMENT_FAULT_DISPOSITION = {
-    "status-500": "page-fails",
+    "status-500": "held-unread",
     timeout: "held-unread",
     "no-content-204": "held-unread",
     "empty-body-200": "page-error",
@@ -1785,16 +1881,6 @@ describe("a failed publisher read is never built", () => {
         );
         const disposition = DOCUMENT_FAULT_DISPOSITION[fault];
         switch (disposition) {
-          case "page-fails":
-            expect(Result.isError(outcome)).toBe(true);
-            if (Result.isError(outcome)) {
-              expect(outcome.error.cause).toBeInstanceOf(AdapterFetchError);
-              expect(outcome.error.cause).not.toBeInstanceOf(
-                PublisherPageError,
-              );
-              expect(outcome.error.cause).toMatchObject({ httpStatus: 500 });
-            }
-            break;
           case "page-error":
             expect(Result.isError(outcome)).toBe(true);
             if (Result.isError(outcome)) {
@@ -1811,6 +1897,13 @@ describe("a failed publisher read is never built", () => {
                   held.decision.metadata[READ_OUTCOME_METADATA_KEY],
                 ),
               ).toBe(true);
+              if (fault === "status-500") {
+                // The publisher's answer is kept, so a gone document and an
+                // outage stay distinguishable.
+                expect(
+                  held.decision.metadata[READ_OUTCOME_METADATA_KEY],
+                ).toMatchObject({ cause: { kind: "status", status: 500 } });
+              }
               expect(held.decision.fulltext).toBeUndefined();
               expect(
                 Object.keys(

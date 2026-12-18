@@ -1,0 +1,208 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
+import { assertProperty } from "@stll/property-testing";
+
+import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@/api/lib/errors/read-outcome";
+import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+
+import {
+  advancedItemFailureRows,
+  type ItemBuildFailureHold,
+  loadItemBuildFailureHold,
+  planItemBuildFailureHold,
+  unsettledItemBuildFailures,
+} from "./item-build-failure-hold";
+
+const failureArbitrary: fc.Arbitrary<ItemBuildFailure> = fc.oneof(
+  fc.record({
+    kind: fc.constant("refused_typed" as const),
+    reference: fc.option(fc.string(), { nil: null }),
+  }),
+  fc.record({
+    kind: fc.constant("read_failed" as const),
+    reference: fc.option(fc.string(), { nil: null }),
+    httpStatus: fc.option(fc.integer({ min: 100, max: 599 }), { nil: null }),
+  }),
+  fc.record({
+    kind: fc.constantFrom(
+      "listing_invalid" as const,
+      "unkeyable" as const,
+      "build_failed" as const,
+    ),
+    reference: fc.option(fc.string(), { nil: null }),
+  }),
+);
+
+const UNKEYABLE: ItemBuildFailure = { kind: "unkeyable", reference: "row-1" };
+
+const SOURCE = caseLawSourceRow({ name: "Held page source" });
+
+describe("the hold on a page with unbuilt items is bounded", () => {
+  test("the same page advances within the bound, whatever hold it starts from", () => {
+    assertProperty(
+      "item build failure hold advances the same page within the bound",
+      fc.property(
+        fc.option(
+          fc.record({
+            sourceCursor: fc.option(fc.constantFrom("a", "b"), { nil: null }),
+            cycles: fc.integer({ min: 1, max: 50 }),
+          }),
+          { nil: null },
+        ),
+        fc.option(fc.constantFrom("a", "b"), { nil: null }),
+        fc.array(failureArbitrary, { minLength: 1, maxLength: 5 }),
+        (start, cursor, failures) => {
+          let prior: ItemBuildFailureHold | null = start;
+          for (
+            let cycle = 1;
+            cycle <= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+            cycle++
+          ) {
+            const plan = planItemBuildFailureHold({
+              unsettled: failures,
+              prior,
+              cursor,
+            });
+            if (plan.type === "advance") {
+              expect(plan.failures).toEqual(failures);
+              expect(plan.cycles).toBeGreaterThanOrEqual(cycle);
+              return;
+            }
+            expect(plan.type).toBe("hold");
+            if (plan.type === "hold") {
+              expect(plan.hold.sourceCursor).toBe(cursor);
+              prior = plan.hold;
+            }
+          }
+          throw new Error("held past the bound");
+        },
+      ),
+    );
+  });
+
+  test("a fresh page holds for each cycle below the bound, then advances", () => {
+    const plans = [];
+    let prior: ItemBuildFailureHold | null = null;
+    for (let cycle = 1; cycle <= UNAVAILABLE_CYCLES_BEFORE_MARKING; cycle++) {
+      const plan = planItemBuildFailureHold({
+        unsettled: [UNKEYABLE],
+        prior,
+        cursor: "c",
+      });
+      plans.push(plan);
+      prior = plan.type === "hold" ? plan.hold : null;
+    }
+    expect(plans).toEqual([
+      { type: "hold", hold: { sourceCursor: "c", cycles: 1 } },
+      { type: "hold", hold: { sourceCursor: "c", cycles: 2 } },
+      { type: "advance", cycles: 3, failures: [UNKEYABLE] },
+    ]);
+  });
+
+  test("a page held again after it passed its items passes them at once", () => {
+    // Another hold kept the page after it recorded its items; the stored
+    // hold stays at the bound, so they are not counted from one again.
+    expect(
+      planItemBuildFailureHold({
+        unsettled: [UNKEYABLE],
+        prior: {
+          sourceCursor: "c",
+          cycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
+        },
+        cursor: "c",
+      }),
+    ).toEqual({
+      type: "advance",
+      cycles: UNAVAILABLE_CYCLES_BEFORE_MARKING + 1,
+      failures: [UNKEYABLE],
+    });
+  });
+
+  test("a page with nothing unsettled is settled, whatever was held", () => {
+    expect(
+      planItemBuildFailureHold({
+        unsettled: [],
+        prior: { sourceCursor: "c", cycles: 2 },
+        cursor: "c",
+      }),
+    ).toEqual({ type: "settled" });
+  });
+});
+
+describe("which failures a page leaves unsettled", () => {
+  test("a typed refusal is settled by the row it returns, nothing else is", () => {
+    assertProperty(
+      "item build failures are settled only by returned typed rows",
+      fc.property(
+        fc.array(failureArbitrary, { maxLength: 8 }),
+        fc.nat({ max: 8 }),
+        (failures, typedRows) => {
+          const claimed = failures.filter(
+            ({ kind }) => kind === "refused_typed",
+          ).length;
+          const unsettled = unsettledItemBuildFailures({
+            decisions: Array.from({ length: typedRows }, () => ({
+              plainTextOutcome: { type: "item_build_failed" },
+            })),
+            itemBuildFailures: failures,
+          });
+          expect(unsettled.length).toBe(
+            failures.length - Math.min(claimed, typedRows),
+          );
+        },
+      ),
+    );
+  });
+});
+
+describe("a ledger row per advanced item", () => {
+  const rows = (failures: readonly ItemBuildFailure[]) =>
+    advancedItemFailureRows({
+      sourceId: SOURCE.id,
+      adapterKey: "cz-regional",
+      cursor: "2026-12-17:0",
+      cycles: 3,
+      failures,
+      observation: { order: 1n, observedAt: new Date(0) },
+    });
+
+  test("names the kind, the cycles held and a replayable identity", () => {
+    const [row] = rows([UNKEYABLE]);
+    expect(row).toMatchObject({
+      caseNumber: "row-1",
+      errorType: "item_build_failed:unkeyable",
+      errorMessage:
+        "unkeyable; its page held the cursor 3 consecutive cycles, then passed it",
+      cursor: "2026-12-17:0",
+      evidenceRetryClass: "permanent",
+    });
+    expect(row?.replayEvidence).toBeDefined();
+  });
+
+  test("the same item advanced again keeps its identity", () => {
+    expect(rows([UNKEYABLE]).at(0)?.recordIdentity).toBe(
+      rows([UNKEYABLE]).at(0)?.recordIdentity,
+    );
+    expect(
+      rows([{ kind: "build_failed", reference: "row-1" }]).at(0)
+        ?.recordIdentity,
+    ).not.toBe(rows([UNKEYABLE]).at(0)?.recordIdentity);
+  });
+});
+
+test("a malformed stored hold counts again from zero", () => {
+  expect(
+    loadItemBuildFailureHold({
+      adapterKey: "cz-regional",
+      config: { itemBuildFailureHold: { sourceCursor: "c", cycles: 0 } },
+    }),
+  ).toBeNull();
+  expect(
+    loadItemBuildFailureHold({
+      adapterKey: "cz-regional",
+      config: { itemBuildFailureHold: { sourceCursor: "c", cycles: 2 } },
+    }),
+  ).toEqual({ sourceCursor: "c", cycles: 2 });
+});

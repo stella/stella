@@ -90,6 +90,8 @@ export const czRegionalListingKeys = (
       case "case-number":
         caseNumbers.add(identity.caseNumber);
         break;
+      // An excluded record is never held, so it is never looked up.
+      case "excluded":
       case "unidentifiable":
         break;
       default: {
@@ -109,12 +111,14 @@ export type CzRegionalHeldIdentities = {
 };
 
 /**
- * Where every item on a listing page stands. The four buckets partition the
+ * Where every item on a listing page stands. The five buckets partition the
  * page: an item lands in exactly one, and their sizes sum to the page's.
  */
 export type CzRegionalListingDiff = {
   missing: unknown[];
   held: unknown[];
+  /** A record the source rule keeps out of the corpus; never repaired. */
+  excluded: unknown[];
   unidentifiable: unknown[];
   /** A repeat of an identity already classified on this page. */
   duplicate: unknown[];
@@ -140,6 +144,7 @@ export const diffCzRegionalListing = ({
   const diff: CzRegionalListingDiff = {
     missing: [],
     held: [],
+    excluded: [],
     unidentifiable: [],
     duplicate: [],
   };
@@ -147,6 +152,10 @@ export const diffCzRegionalListing = ({
   for (const item of items) {
     const identity = czRegionalListingIdentity(item);
     const key = listingIdentityKey(identity);
+    if (identity.type === "excluded") {
+      diff.excluded.push(item);
+      continue;
+    }
     if (identity.type === "unidentifiable" || key === null) {
       diff.unidentifiable.push(item);
       continue;
