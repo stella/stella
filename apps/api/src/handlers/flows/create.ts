@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { flowDefinitions } from "@/api/db/schema";
 import { flowDefinitionBodySchema } from "@/api/handlers/flows/schema";
 import {
+  collectTriggerWorkspaceIds,
   parseAndValidateFlowDefinition,
   validateFlowTriggerAccess,
 } from "@/api/handlers/flows/validate-definition";
@@ -124,41 +125,31 @@ const createFlowDefinition = createSafeRootHandler(
   {
     authorize: async (context) =>
       await authorizeOrganizationPermissionReplay(context, config.permissions),
-    authorizeReplay: async ({ scopedDb, safeDb, session, body }, stored) => {
+    authorizeReplay: async ({ scopedDb, session, body }, stored) => {
       const { id } = readStoredFlow(stored);
       const organizationId = session.activeOrganizationId;
-      const current = await scopedDb((tx) =>
-        tx.query.flowDefinitions.findFirst({
+      return await scopedDb(async (tx) => {
+        const current = await tx.query.flowDefinitions.findFirst({
           where: { id: { eq: id }, organizationId: { eq: organizationId } },
           columns: { trigger: true },
-        }),
-      );
-      if (!current) {
-        return Result.err(
-          new HandlerError({
-            status: 404,
-            code: "not_found",
-            message: "Flow not found",
-          }),
-        );
-      }
-      const access = await validateFlowTriggerAccess({
-        safeDb,
-        organizationId,
-        triggers: [body.trigger, current.trigger],
-      });
-      if (access.isOk()) {
-        return Result.ok(undefined);
-      }
-      return Result.err(
-        HandlerError.is(access.error)
-          ? access.error
-          : new HandlerError({
-              status: 500,
-              message: "Failed to verify workflow access",
-              cause: access.error,
+        });
+        if (!current) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "not_found",
+              message: "Flow not found",
             }),
-      );
+          );
+        }
+        return await validateFlowTriggerAccess({
+          tx,
+          organizationId,
+          workspaceIds: [body.trigger, current.trigger].flatMap(
+            collectTriggerWorkspaceIds,
+          ),
+        });
+      });
     },
     reconcileWrite: async ({ session }, stored) => {
       const { id } = readStoredFlow(stored);

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,59 +46,62 @@ export const parseAndValidateFlowDefinition = async ({
     }
     const input = parsed.output;
 
-    yield* Result.await(
-      validateFlowTriggerAccess({
-        safeDb,
-        organizationId,
-        triggers: [input.trigger],
-      }),
-    );
+    const workspaceIds = collectTriggerWorkspaceIds(input.trigger);
+    if (workspaceIds.length > 0) {
+      const access = yield* Result.await(
+        safeDb(
+          async (tx) =>
+            await validateFlowTriggerAccess({
+              tx,
+              organizationId,
+              workspaceIds,
+            }),
+        ),
+      );
+      if (access.isErr()) {
+        return Result.err(access.error);
+      }
+    }
     return Result.ok(input);
   });
 
 export const validateFlowTriggerAccess = async ({
-  safeDb,
+  tx,
   organizationId,
-  triggers,
+  workspaceIds,
 }: {
-  safeDb: SafeDb;
+  tx: Transaction;
   organizationId: SafeId<"organization">;
-  triggers: readonly FlowTrigger[];
-}): Promise<Result<void, HandlerError | SafeDbError>> =>
-  await Result.gen(async function* () {
-    const triggerWorkspaceIds = triggers.flatMap(collectTriggerWorkspaceIds);
-    if (triggerWorkspaceIds.length > 0) {
-      const owned = yield* Result.await(
-        safeDb((tx) =>
-          tx
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .where(
-              and(
-                eq(workspaces.organizationId, organizationId),
-                inArray(workspaces.id, triggerWorkspaceIds),
-              ),
-            ),
+  workspaceIds: SafeId<"workspace">[];
+}): Promise<Result<void, HandlerError>> => {
+  if (workspaceIds.length > 0) {
+    const owned = await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(
+        and(
+          eq(workspaces.organizationId, organizationId),
+          inArray(workspaces.id, workspaceIds),
         ),
       );
-      const ownedIds = new Set(owned.map((row) => row.id));
-      const missing = triggerWorkspaceIds.filter((id) => !ownedIds.has(id));
-      if (missing.length > 0) {
-        return Result.err(
-          new HandlerError({
-            status: 400,
-            code: "access_denied",
-            message:
-              "The trigger references a workspace outside this organization or one you cannot access.",
-          }),
-        );
-      }
+    const ownedIds = new Set(owned.map((row) => row.id));
+    const missing = workspaceIds.filter((id) => !ownedIds.has(id));
+    if (missing.length > 0) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "access_denied",
+          message:
+            "The trigger references a workspace outside this organization or one you cannot access.",
+        }),
+      );
     }
+  }
 
-    return Result.ok(undefined);
-  });
+  return Result.ok(undefined);
+};
 
-const collectTriggerWorkspaceIds = (
+export const collectTriggerWorkspaceIds = (
   trigger: FlowTrigger,
 ): SafeId<"workspace">[] => {
   if (trigger.type === "schedule") {
