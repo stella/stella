@@ -1,7 +1,6 @@
 import { createElement, useState } from "react";
 import type { ComponentProps } from "react";
 
-import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -13,6 +12,7 @@ import {
   Dialog,
   DialogBackdrop,
   DialogClose,
+  DialogPopupSurface,
   DialogPortal,
   DialogTitle,
 } from "@stll/ui/dialog";
@@ -71,11 +71,6 @@ const LocalizedColorPicker = ({
       });
 };
 
-/**
- * Folio owns the dialog portal and backdrop around this part. The app's
- * composite DialogPopup cannot be injected here because it creates another
- * portal, backdrop, and z-index stacking context around the popup.
- */
 type FolioInputProps = ComponentProps<FolioUIComponents["Input"]>;
 
 // Folio's contract admits every native input type; the design system routes
@@ -127,9 +122,6 @@ const FolioButton = (props: FolioButtonProps) =>
         pressableWhenDisabled: true,
       });
 
-const FolioDialogPopup = (props: DialogPrimitive.Popup.Props) =>
-  createElement(DialogPrimitive.Popup, props);
-
 // Folio opens its alignment popover from the toolbar's "More" menu, so the
 // popover takes the menu's `popup` layer; on the default layer it painted
 // behind its opener. Folio's `className` lays out the options, which the
@@ -157,7 +149,7 @@ const FolioPopoverPopup = ({
  * named components, so each compound entry is a small adapter mapping the flat
  * exports onto the part shape.
  */
-export const folioUIComponents: Partial<FolioUIComponents> = {
+export const folioUIComponents: FolioUIComponents = {
   Button: FolioButton,
   Checkbox,
   Input: FolioInput,
@@ -168,7 +160,7 @@ export const folioUIComponents: Partial<FolioUIComponents> = {
     Root: Dialog,
     Portal: DialogPortal,
     Backdrop: DialogBackdrop,
-    Popup: FolioDialogPopup,
+    Popup: DialogPopupSurface,
     Title: DialogTitle,
     Close: DialogClose,
   },
