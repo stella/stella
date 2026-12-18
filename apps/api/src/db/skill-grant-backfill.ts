@@ -5,10 +5,12 @@ import { ORGANIZATION_MANAGEMENT_ROLES } from "@stll/permissions";
 import { pendingRowPickSql } from "@/api/lib/db/aggregate-lock/pending-row-locks";
 import { isRecord } from "@/api/lib/type-guards";
 
+import { organizationKeyRepair } from "./online-ddl";
+import type { TenantKey } from "./online-ddl";
 import {
-  LIBRARY_USAGE_ORGANIZATION_KEYS,
-  organizationKeyRepair,
-} from "./library-usage-org-keys";
+  LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES,
+  ONLINE_UNIQUE_INDEX_NAMES,
+} from "./online-unique-indexes";
 import {
   createPendingRowBackfill,
   type PendingRowBackfillOptions,
@@ -16,18 +18,29 @@ import {
 
 const MIGRATION = "20261217215456_agent_skill_grants";
 
+const AGENT_SKILLS_ORGANIZATION_INDEX =
+  LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES.find(
+    (index) =>
+      index.name === ONLINE_UNIQUE_INDEX_NAMES.AGENT_SKILLS_ID_ORG_UIDX,
+  ) ??
+  panic(
+    `${ONLINE_UNIQUE_INDEX_NAMES.AGENT_SKILLS_ID_ORG_UIDX} is not a declared library item organization key`,
+  );
+
 // A fresh database only has the skill's composite key after the online
 // index phase. The grant trigger checks both columns from the first insert.
 export const SKILL_GRANT_TENANT_KEY = {
-  ...LIBRARY_USAGE_ORGANIZATION_KEYS[0],
   tableName: "agent_skill_grants",
+  index: AGENT_SKILLS_ORGANIZATION_INDEX,
+  attachUnique: false,
   foreignKey: {
     name: "agent_skill_grants_skill_fk",
     column: "skill_id",
     onDelete: "cascade",
   },
   replaces: "agent_skill_grants_skill_id_fk",
-} as const;
+  whenBlocked: "report",
+} as const satisfies TenantKey;
 
 export const skillGrantKeyRepair = organizationKeyRepair(
   SKILL_GRANT_TENANT_KEY,

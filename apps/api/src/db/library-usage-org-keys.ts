@@ -11,13 +11,8 @@
 
 import { panic } from "better-result";
 
-import {
-  ensureTenantKey,
-  readTenantKeyState,
-  validateOnlineConstraints,
-} from "./online-ddl";
+import { organizationKeyRepair } from "./online-ddl";
 import type { OnlineConstraintValidation, TenantKey } from "./online-ddl";
-import type { OnlineRepair } from "./online-migration-connection";
 import {
   LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES,
   ONLINE_UNIQUE_INDEX_NAMES,
@@ -68,54 +63,6 @@ export const LIBRARY_USAGE_ORGANIZATION_KEY_CONSTRAINTS =
         constraintName: foreignKey.name,
       }) satisfies OnlineConstraintValidation,
   );
-
-export const organizationKeyRepair = (
-  key: TenantKey,
-  introducedBy: string,
-): OnlineRepair => ({
-  name: key.foreignKey.name,
-  introducedBy,
-  readCompletion: async (connection) => {
-    const state = await readTenantKeyState(connection, key);
-    switch (state.type) {
-      case "blocked":
-        return { type: "incomplete", reason: state.reason };
-      case "missing":
-        return {
-          type: "incomplete",
-          reason: `${key.foreignKey.name} has not replaced ${key.replaces ?? "its single-column reference"}`,
-        };
-      case "installed":
-        return state.validated
-          ? { type: "complete" }
-          : {
-              type: "incomplete",
-              reason: `${key.foreignKey.name} is not validated`,
-            };
-      default:
-        state satisfies never;
-        return panic(`${key.foreignKey.name}: unexpected key state`);
-    }
-  },
-  repair: async (connection, tables) => {
-    const installed = await ensureTenantKey({
-      connection,
-      tables,
-      key,
-      step: key.foreignKey.name,
-    });
-    if (installed.type === "deferred") {
-      return installed;
-    }
-    return await validateOnlineConstraints({
-      connection,
-      tables,
-      constraints: [
-        { tableName: key.tableName, constraintName: key.foreignKey.name },
-      ],
-    });
-  },
-});
 
 export const LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS =
   LIBRARY_USAGE_ORGANIZATION_KEYS.map((key) =>
