@@ -1,6 +1,11 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { brotliCompressSync, gzipSync } from "node:zlib";
+import {
+  brotliCompressSync,
+  deflateSync,
+  gzipSync,
+  zstdCompressSync,
+} from "node:zlib";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -8,6 +13,7 @@ import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import type { SafeOutboundFetchResponse } from "@/api/lib/safe-outbound-fetch";
 import { createNativeUrlFetcher } from "@/api/lib/web-search/native-reader";
 import type { PdfTextOutcome } from "@/api/lib/web-search/native-reader";
+import { HtmlReadFailed } from "@/api/lib/web-search/page-reader/main-content";
 
 type FetchBytes = typeof safeOutboundFetchBytes;
 type FetchBytesOptions = Parameters<FetchBytes>[0];
@@ -60,15 +66,20 @@ const read = async ({
   url = PAGE,
   maxChars = 5000,
   pdfText = async () => ({ type: "unreadable" }),
+  ...pageReading
 }: {
   exchange: Exchange;
   url?: string;
   maxChars?: number;
   pdfText?: (bytes: Uint8Array) => Promise<PdfTextOutcome>;
-}) =>
+} & Pick<
+  NonNullable<Parameters<typeof createNativeUrlFetcher>[0]>,
+  "extractPage" | "captureReadFailure"
+>) =>
   await createNativeUrlFetcher({
     fetchBytes: exchange.respond,
     readPdfText: pdfText,
+    ...pageReading,
   }).fetch({
     url,
     maxChars,
@@ -256,34 +267,84 @@ describe("native page reader", () => {
 
   test("a page the server compressed anyway is decoded, within the byte cap", async () => {
     const text = "Text článku o výkladu smluv.";
-    for (const [coding, bytes] of [
-      ["gzip", gzipSync(new TextEncoder().encode(text))],
-      ["br", brotliCompressSync(new TextEncoder().encode(text))],
-    ] as const) {
-      expect(
-        await read({
-          exchange: serve({
-            [PAGE]: response(
-              200,
-              { "content-type": "text/plain", "content-encoding": coding },
-              bytes,
-            ),
-          }),
-        }),
-      ).toMatchObject({ status: "ok", content: text });
-    }
-    const bomb = gzipSync(new Uint8Array(9 * 1024 * 1024));
-    expect(
+    const encoded = new TextEncoder().encode(text);
+    const bomb = new Uint8Array(9 * 1024 * 1024);
+    const codings = [
+      ["gzip", gzipSync],
+      ["x-gzip", gzipSync],
+      ["deflate", deflateSync],
+      ["br", brotliCompressSync],
+      ["zstd", zstdCompressSync],
+    ] as const;
+    const readEncoded = async (coding: string, body: Uint8Array) =>
       await read({
         exchange: serve({
           [PAGE]: response(
             200,
-            { "content-type": "text/plain", "content-encoding": "gzip" },
-            bomb,
+            { "content-type": "text/plain", "content-encoding": coding },
+            body,
           ),
         }),
+      });
+    for (const [coding, compress] of codings) {
+      expect(await readEncoded(coding, compress(encoded))).toMatchObject({
+        status: "ok",
+        content: text,
+      });
+      expect(await readEncoded(coding, compress(bomb))).toMatchObject({
+        status: "too_large",
+      });
+    }
+    // Codings are listed in the order applied, so the last is undone first.
+    expect(
+      await readEncoded("gzip, br", brotliCompressSync(gzipSync(encoded))),
+    ).toMatchObject({ status: "ok", content: text });
+    expect(
+      await readEncoded(
+        "gzip, gzip",
+        gzipSync(gzipSync(new Uint8Array(6 * 1024 * 1024))),
+      ),
+    ).toMatchObject({ status: "ok" });
+    const chainedBomb = gzipSync(gzipSync(bomb));
+    expect(await readEncoded("gzip, gzip", chainedBomb)).toMatchObject({
+      status: "too_large",
+    });
+  });
+
+  test("a body compressed more times than a server ever needs is not undone", async () => {
+    const result = await read({
+      exchange: serve({
+        [PAGE]: response(
+          200,
+          {
+            "content-type": "text/plain",
+            "content-encoding": "gzip, gzip, gzip",
+          },
+          gzipSync(gzipSync(gzipSync(new TextEncoder().encode("Text")))),
+        ),
       }),
-    ).toMatchObject({ status: "too_large" });
+    });
+    expect(result).toMatchObject({ status: "unreadable" });
+  });
+
+  test("a page the HTML tooling fails on is unreadable and reported, not thrown", async () => {
+    const failure = new HtmlReadFailed({
+      message: "The HTML parser failed on a page",
+      cause: new RangeError("unexpected"),
+    });
+    const captured: HtmlReadFailed[] = [];
+    const result = await read({
+      exchange: serve({
+        [PAGE]: response(200, { "content-type": "text/html" }, ARTICLE_HTML),
+      }),
+      extractPage: () => ({ type: "unparseable", error: failure }),
+      captureReadFailure: (error) => {
+        captured.push(error);
+      },
+    });
+    expect(result).toMatchObject({ status: "unreadable" });
+    expect(result.status === "ok" ? "" : result.hint).not.toBe("");
+    expect(captured).toEqual([failure]);
   });
 
   test("a coding the reader cannot undo is unreadable, never passed on as text", async () => {

@@ -290,4 +290,46 @@ describe("main-content extraction", () => {
     expect(contentOf(extraction).length).toBeLessThan(2000);
     expect(contentOf(extract(html)).length).toBeGreaterThan(20_000);
   });
+
+  test("script text is dropped exactly where the parser ends it", () => {
+    const secret = "window.leaked = true;";
+    const lead =
+      "<p>Smluvní strany se dohodly, že nájemce zaplatí nájemné vždy do pátého dne měsíce, a to bezhotovostně na účet pronajímatele.</p>";
+    const after =
+      "<p>Pronajímatel může nájem vypovědět, je-li nájemce v prodlení s placením nájemného alespoň tři měsíce.</p>";
+    const pages = [
+      // Lowercasing İ changes its length: positions must come from the
+      // original text, not a lowercased copy.
+      `<p>${"İ".repeat(40)}</p>${lead}<script>${secret}</script>${after}`,
+      // `</scripted` does not end a script.
+      `${lead}<script>var tag = "</scripted>"; ${secret}</script>${after}`,
+      // A `<script` in a comment or an attribute starts no script.
+      `${lead}<!-- <script> -->${after}<script>${secret}</script>`,
+      `<div data-note="<script>">${lead}${after}</div><script>${secret}</script>`,
+    ];
+    for (const page of pages) {
+      const markdown = contentOf(extract(`<html><body>${page}</body></html>`));
+      expect(markdown).toContain("Smluvní strany se dohodly");
+      expect(markdown).toContain("Pronajímatel může nájem vypovědět");
+      expect(markdown).not.toContain("leaked");
+    }
+  });
+
+  test("a page cut at its length limit never ends in half a character", () => {
+    const emoji = "\u{1F4DC}".repeat(400_000);
+    for (const opening of ["<html><body><p>", "<html><body><p>x"]) {
+      const extraction = extractMainContent({
+        html: `${opening}${emoji}</p></body></html>`,
+        pageUrl: PAGE_URL,
+        maxChars: 1_000_000,
+      });
+      expect(extraction).toMatchObject({ type: "content", truncated: true });
+      expect(contentOf(extraction).isWellFormed()).toBe(true);
+    }
+  });
+
+  test("a page of thousands of scripts is refused, not rewritten", () => {
+    const html = `<html><body>${"<script></script>".repeat(50_000)}<p>x</p></body></html>`;
+    expect(extract(html)).toEqual({ type: "too_complex" });
+  });
 });

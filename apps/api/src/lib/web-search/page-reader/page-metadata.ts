@@ -46,6 +46,12 @@ const bounded = (text: string, max: number): string | undefined => {
   return value === "" ? undefined : value.slice(0, max);
 };
 
+const JSON_LD_TYPE = "application/ld+json";
+
+/** Whether a `<script>` `type` attribute marks the script as JSON-LD data. */
+export const isJsonLdType = (type: string | null | undefined): boolean =>
+  (type ?? "").trim().toLowerCase() === JSON_LD_TYPE;
+
 const textOf = (node: AnyNode): string => {
   if (isText(node)) {
     return node.data;
@@ -190,10 +196,7 @@ const scanElement = (
       return SCAN.skipChildren;
     }
     case "script":
-      if (
-        (node.attribs["type"] ?? "").trim().toLowerCase() ===
-        "application/ld+json"
-      ) {
+      if (isJsonLdType(node.attribs["type"])) {
         const parsed = Result.try(() => parseJson(textOf(node)));
         if (Result.isOk(parsed)) {
           readJsonLd(parsed.value, jsonLd);

@@ -15,14 +15,17 @@
  * Every walk is linear in the document: what an element holds is measured
  * once, bottom-up, and reused.
  */
-import { panic, Result, TaggedError } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 import { loadWithAllocationBudget } from "@stll/html/bounded";
 import { isTag, isText } from "@stll/html/nodes";
 import type { AnyNode, Element } from "@stll/html/nodes";
 
-import { readPageMetadata } from "@/api/lib/web-search/page-reader/page-metadata";
+import {
+  isJsonLdType,
+  readPageMetadata,
+} from "@/api/lib/web-search/page-reader/page-metadata";
 import type { PageMetadata } from "@/api/lib/web-search/page-reader/page-metadata";
 
 /** Bounds the DOM one page may build; a page past it is refused as too large. */
@@ -35,13 +38,19 @@ const MAX_DOM_ALLOCATIONS = 3_000_000;
  */
 const MAX_DOM_DEPTH = 512;
 /**
- * HTML read per page once script and style text is set aside. Parsing and
+ * HTML parsed per page once script and style text is set aside. Parsing and
  * measuring take about 100 ms of CPU per MiB of text-dense HTML, all of it on
  * the request's thread, so this keeps a page near 50 ms; it still holds far
  * more text than a read returns. Past it the rest of the document is left
  * unread and the result is marked truncated.
  */
 const MAX_HTML_CHARS = 512 * 1024;
+/**
+ * Script and style elements emptied per page. Each costs a callback from the
+ * native rewriter, which tokenizes a whole fetched page in about 20 ms; a page
+ * past this holds thousands of them and is refused as too complex.
+ */
+const MAX_RAW_TEXT_ELEMENTS = 5000;
 
 /** Below this much extracted text the fallbacks are tried. */
 const MIN_CONTENT_CHARS = 250;
@@ -88,7 +97,8 @@ export type MainContentExtraction =
       metadata: PageMetadata;
     }
   | { type: "requires_browser"; metadata: PageMetadata }
-  | { type: "too_complex" };
+  | { type: "too_complex" }
+  | { type: "unparseable"; error: HtmlReadFailed };
 
 /** Elements whose content is never page text. */
 const DROPPED_TAGS: ReadonlySet<string> = new Set([
@@ -161,7 +171,7 @@ const NEGATIVE_TOKEN =
   /^(?:comments?|commentlist|cookies?|consent|gdpr|banners?|sidebars?|footers?|navs?|navbar|navigation|menus?|breadcrumbs?|related|share|sharing|social|promo|promos|promotion|subscribe|subscription|newsletter|paywall|ads?|advert|adverts|advertisement|sponsored|sponsor|popup|modal|overlay|outbrain|taboola|masthead|toolbar|pagination|pager|tags?|byline|author|skip|gallery|carousel|slideshow|slider|lightbox|credits?|captions?|photos?)$/u;
 /**
  * Furniture words a content word next to them does not redeem:
- * `related-posts`, `share-content` and `sidebar-content` are still furniture.
+ * `related-posts` and `share-content` are still furniture.
  */
 const FURNITURE_TOKEN =
   /^(?:related|share|sharing|social|cookies?|consent|gdpr|breadcrumbs?|newsletter|popup|modal|outbrain|taboola)$/u;
@@ -1278,68 +1288,72 @@ const toMarkdown = (
 
 // --- Document ---------------------------------------------------------------
 
-const RAW_TEXT_TAGS = ["script", "style"] as const;
-type RawTextTag = (typeof RAW_TEXT_TAGS)[number];
+/** A page past one of the budgets above. */
+class PageBudgetExceeded extends TaggedError("PageBudgetExceeded")<{
+  message: string;
+}> {}
 
-/** Where the next `<script` or `<style` start tag begins, from `from` on. */
-const nextRawTextStart = (
-  lower: string,
-  tag: RawTextTag,
-  from: number,
-): number => {
-  for (
-    let at = lower.indexOf(`<${tag}`, from);
-    at !== -1;
-    at = lower.indexOf(`<${tag}`, at + 1)
-  ) {
-    const after = lower.charAt(at + tag.length + 1);
-    if (after === ">" || after === "/" || /\s/u.test(after)) {
-      return at;
-    }
-  }
-  return -1;
+/** The HTML tooling failed on a page in a way no budget accounts for. */
+export class HtmlReadFailed extends TaggedError("HtmlReadFailed")<{
+  message: string;
+  cause: unknown;
+}> {}
+
+type ReadFailure = PageBudgetExceeded | HtmlReadFailed;
+
+const rejectPage = (message: string): never => {
+  throw new PageBudgetExceeded({ message });
 };
 
+const readFailure = (cause: unknown, step: string): ReadFailure =>
+  PageBudgetExceeded.is(cause)
+    ? cause
+    : new HtmlReadFailed({
+        message: `The HTML ${step} failed on a page`,
+        cause,
+      });
+
 /**
- * The document without the text of its scripts and style sheets, which hold
- * most of a large page's characters and none of its content. JSON-LD stays
- * for the metadata. As in the HTML parser, raw text ends at the first
- * matching end tag. Linear: each search resumes where the last one ended.
+ * The document with its scripts and style sheets emptied: they hold most of a
+ * large page's characters and none of its content. JSON-LD stays for the
+ * metadata. The native rewriter tokenizes as a browser does, so a `<script`
+ * in a comment, an attribute or a `<textarea>`, and a `</script` that does
+ * not end the script, are read as the parser reads them.
  */
-const withoutScriptText = (html: string): string => {
-  const lower = html.toLowerCase();
-  const kept: string[] = [];
-  const next = new Map(
-    RAW_TEXT_TAGS.map((tag) => [tag, nextRawTextStart(lower, tag, 0)]),
-  );
-  const startOf = (tag: RawTextTag) => next.get(tag) ?? -1;
-  let from = 0;
-  for (;;) {
-    for (const tag of RAW_TEXT_TAGS) {
-      if (startOf(tag) !== -1 && startOf(tag) < from) {
-        next.set(tag, nextRawTextStart(lower, tag, from));
-      }
+const withoutScriptText = (html: string): Result<string, ReadFailure> => {
+  let elements = 0;
+  const admit = () => {
+    elements += 1;
+    if (elements > MAX_RAW_TEXT_ELEMENTS) {
+      rejectPage("page holds more script and style elements than are read");
     }
-    const candidates = RAW_TEXT_TAGS.filter((tag) => startOf(tag) !== -1);
-    const tag = candidates.toSorted((a, b) => startOf(a) - startOf(b)).at(0);
-    if (tag === undefined) {
-      break;
-    }
-    const start = startOf(tag);
-    const openEnd = lower.indexOf(">", start);
-    if (openEnd === -1) {
-      break;
-    }
-    const close = lower.indexOf(`</${tag}`, openEnd);
-    const end = close === -1 ? html.length : close;
-    kept.push(html.slice(from, openEnd + 1));
-    if (tag === "script" && lower.slice(start, openEnd).includes("ld+json")) {
-      kept.push(html.slice(openEnd + 1, end));
-    }
-    from = end;
-  }
-  kept.push(html.slice(from));
-  return kept.join("");
+  };
+  const rewriter = new HTMLRewriter()
+    .on("script", {
+      element: (script) => {
+        admit();
+        if (!isJsonLdType(script.getAttribute("type"))) {
+          script.setInnerContent("");
+        }
+      },
+    })
+    .on("style", {
+      element: (style) => {
+        admit();
+        style.setInnerContent("");
+      },
+    });
+  return Result.try({
+    try: () => rewriter.transform(html),
+    catch: (cause) => readFailure(cause, "rewriter"),
+  });
+};
+
+/** The first `limit` UTF-16 units of `text`, never half a surrogate pair. */
+const prefixOf = (text: string, limit: number): string => {
+  // A code point past U+FFFF at the last kept unit starts a pair the cut splits.
+  const splitsPair = (text.codePointAt(limit - 1) ?? 0) > 0xff_ff;
+  return text.slice(0, splitsPair ? limit - 1 : limit);
 };
 
 /** Whether any element sits deeper than `limit`, without recursing. */
@@ -1376,26 +1390,20 @@ const findBody = (roots: readonly AnyNode[]): Element | undefined => {
   return undefined;
 };
 
-class DomBudgetExceeded extends TaggedError("DomBudgetExceeded")<{
-  message: string;
-}> {}
-
 const parseBounded = (html: string) =>
   Result.try({
     try: () =>
       loadWithAllocationBudget(html, {
         maxDomAllocations: MAX_DOM_ALLOCATIONS,
-        reject: () => {
-          throw new DomBudgetExceeded({
-            message: "page DOM exceeds the allocation budget",
-          });
-        },
+        reject: () => rejectPage("page DOM exceeds the allocation budget"),
       }),
-    catch: (cause) =>
-      DomBudgetExceeded.is(cause)
-        ? cause
-        : panic("The HTML parser failed on a page", cause),
+    catch: (cause) => readFailure(cause, "parser"),
   });
+
+const failedRead = (error: ReadFailure): MainContentExtraction =>
+  PageBudgetExceeded.is(error)
+    ? { type: "too_complex" }
+    : { type: "unparseable", error };
 
 type ExtractMainContentOptions = {
   html: string;
@@ -1411,12 +1419,15 @@ export const extractMainContent = ({
   maxChars,
 }: ExtractMainContentOptions): MainContentExtraction => {
   const document = withoutScriptText(html);
-  const htmlCut = document.length > MAX_HTML_CHARS;
+  if (Result.isError(document)) {
+    return failedRead(document.error);
+  }
+  const htmlCut = document.value.length > MAX_HTML_CHARS;
   const parsed = parseBounded(
-    htmlCut ? document.slice(0, MAX_HTML_CHARS) : document,
+    htmlCut ? prefixOf(document.value, MAX_HTML_CHARS) : document.value,
   );
   if (Result.isError(parsed)) {
-    return { type: "too_complex" };
+    return failedRead(parsed.error);
   }
   const roots = parsed.value.root().contents().toArray();
   if (deeperThan(roots, MAX_DOM_DEPTH)) {
