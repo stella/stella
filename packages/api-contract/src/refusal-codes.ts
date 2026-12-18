@@ -302,6 +302,7 @@ export type StructuralApiRefusalCode =
   | "ai_config_decision_validation_failed"
   | "ai_config_model_invalid"
   | "ai_config_provider_invalid"
+  | "ai_config_provider_unavailable"
   | "ai_config_provider_validation_failed"
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"

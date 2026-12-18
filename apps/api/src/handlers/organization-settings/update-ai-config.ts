@@ -33,7 +33,10 @@ import {
   providerResponseRegion,
   storedAIConfigUnreadableError,
 } from "@/api/lib/ai-config-response";
-import { probeProvider } from "@/api/lib/ai-provider-probe";
+import {
+  probeProvider,
+  PROVIDER_PROBE_UNAVAILABLE,
+} from "@/api/lib/ai-provider-probe";
 import type { ProviderProbeResult } from "@/api/lib/ai-provider-probe";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -252,6 +255,15 @@ const updateAIConfig = createSafeRootHandler(
           ),
       ),
     );
+
+    if (
+      validationResults.some(
+        (result) =>
+          !result.valid && result.code === PROVIDER_PROBE_UNAVAILABLE.code,
+      )
+    ) {
+      return Result.err(new HandlerError(PROVIDER_PROBE_UNAVAILABLE));
+    }
 
     const failures = validationResults.flatMap((result, index) => {
       if (result.valid) {
@@ -847,33 +859,22 @@ const SETTINGS_PROBE_TIMEOUT_MS = 20_000;
 const validateProviderKey = async (
   providerConfig: TanStackBYOKProviderConfig,
   permit: ThirdPartyOutboundPermit,
-): Promise<ValidationResult> => {
-  const result = await Result.tryPromise({
-    try: async () =>
-      await probeProvider({
-        apiKey: providerConfig.apiKey,
-        anthropicWorkspaceId:
-          providerConfig.provider === "anthropic"
-            ? providerConfig.anthropicWorkspaceId
-            : undefined,
-        ...(providerConfig.provider === "azure_foundry"
-          ? {
-              endpoint: providerConfig.baseURL,
-              azureDeployments: providerConfig.deployments,
-            }
-          : {}),
-        permit,
-        provider: providerConfig.provider,
-        timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,
-      }),
-    catch: (error: unknown) =>
-      `API key validation failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+): Promise<ValidationResult> =>
+  await probeProvider({
+    apiKey: providerConfig.apiKey,
+    anthropicWorkspaceId:
+      providerConfig.provider === "anthropic"
+        ? providerConfig.anthropicWorkspaceId
+        : undefined,
+    ...(providerConfig.provider === "azure_foundry"
+      ? {
+          endpoint: providerConfig.baseURL,
+          azureDeployments: providerConfig.deployments,
+        }
+      : {}),
+    permit,
+    provider: providerConfig.provider,
+    timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,
   });
-
-  if (result.isErr()) {
-    return { valid: false, error: result.error };
-  }
-  return result.value;
-};
 
 export default updateAIConfig;

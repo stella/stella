@@ -57,6 +57,7 @@ import {
   templateDocxBufferOptions,
 } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
+import { useTemplateFieldSuggestions } from "@/routes/knowledge/-components/use-template-field-suggestions";
 import "@/routes/knowledge/-components/template-studio-inspector";
 import { forceReflow } from "@/lib/utils";
 import { inputTypeValueKind } from "@/lib/value-types";
@@ -300,6 +301,7 @@ export const TemplateStudioPage = ({
   metaLabel: string;
 }) => {
   const t = useTranslations();
+  const suggestFields = useTemplateFieldSuggestions();
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const editorRef = useRef<DocxEditorRef>(null);
@@ -566,8 +568,11 @@ export const TemplateStudioPage = ({
     sourceText: string;
     sibling: SiblingCell;
   }) => {
+    if (!suggestFields) {
+      return;
+    }
     const phrase = sourceText.slice(0, MIRROR_SOURCE_MAX_CHARS);
-    const response = await api.templates["suggest-fields"].post({
+    const response = await suggestFields({
       text: sibling.text,
       instructions:
         `This text is the parallel-language twin of a clause in which the ` +

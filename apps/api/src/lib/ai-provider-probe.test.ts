@@ -1,26 +1,19 @@
-import { Result, TaggedError } from "better-result";
+import { Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
-
-import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   probeProvider as probeProviderImpl,
   type ProbeProviderOptions,
 } from "@/api/lib/ai-provider-probe";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
 import type {
   BoundedMetadataTransferPolicy,
   SafeOutboundFetchBody,
-  SafeOutboundFetchError,
   SafeOutboundFetchResponse,
   SafeOutboundHeaders,
 } from "@/api/lib/safe-outbound-fetch";
 import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
-
-class MockSafeOutboundFetchError extends TaggedError("SafeOutboundFetchError")<{
-  cause?: unknown;
-  message: string;
-}> {}
 
 type SafeOutboundFetchCall = {
   url: URL;
@@ -86,7 +79,7 @@ const mockSafeOutboundFetchBytes = async (
   const response = respondTo?.(url) ?? nextResponse;
   if (response.kind === "error") {
     return Result.err(
-      new MockSafeOutboundFetchError({ message: response.message }),
+      new SafeOutboundFetchError({ message: response.message }),
     );
   }
 
@@ -97,7 +90,7 @@ const mockSafeOutboundFetchBytes = async (
   );
   if (bodyBytes.byteLength > maxBytes) {
     return Result.err(
-      new MockSafeOutboundFetchError({
+      new SafeOutboundFetchError({
         message: "Response exceeds transport limit",
       }),
     );
@@ -508,24 +501,53 @@ describe("probeProvider", () => {
     expect(cut).toEqual({ valid: true, azureDeployments: [OPENAI_CHAT] });
   });
 
-  test("Azure probe propagates outbound fetch errors", async () => {
+  test("Azure endpoint policy refusals do not suggest retrying", async () => {
     nextResponse = { kind: "error", message: "URL host is not allowed" };
-
-    let caught: unknown;
-    try {
+    expect(
       await probeProvider({
         provider: "azure_foundry",
         apiKey: "azure-key",
         endpoint: "https://example.openai.azure.com/openai/v1",
         azureDeployments: [OPENAI_CHAT],
+      }),
+    ).toEqual({
+      valid: false,
+      error: "The provider endpoint or response failed validation.",
+    });
+  });
+
+  test.each([408, 425, 429, 500, 503])(
+    "temporary HTTP %i omits the provider response",
+    async (status) => {
+      nextResponse = {
+        kind: "ok",
+        status,
+        body: { error: { message: "private diagnostic" } },
+      };
+      const result = await probeProvider({
+        provider: "openai",
+        apiKey: "fixture-key",
       });
-    } catch (error) {
-      caught = error;
-    }
-    expect(caught instanceof Error).toBe(true);
-    if (caught instanceof Error) {
-      expect(caught.message).toBe("URL host is not allowed");
-    }
+      expect(result).toMatchObject({
+        valid: false,
+        code: "ai_config_provider_unavailable",
+      });
+      expect(JSON.stringify(result)).not.toContain("private diagnostic");
+    },
+  );
+
+  test("an exhausted account retains its setup code on HTTP 429", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 429,
+      body: { error: { code: "insufficient_quota", message: "No quota" } },
+    };
+    expect(
+      await probeProvider({ provider: "openai", apiKey: "fixture-key" }),
+    ).toMatchObject({
+      valid: false,
+      code: "ai_config_openai_insufficient_quota",
+    });
   });
 
   test("Hugging Face probe calls the endpoint models route with bearer auth", async () => {
@@ -814,8 +836,9 @@ test("bounds an Azure deployment probe whole, as metadata", async () => {
     status: 200,
     body: { status: "completed", padding: "x".repeat(70 * 1024) },
   };
-  expect(await rejectionOf(probeProvider(options))).toMatchObject({
-    message: "Response exceeds transport limit",
+  expect(await probeProvider(options)).toEqual({
+    valid: false,
+    error: "The provider endpoint or response failed validation.",
   });
 });
 

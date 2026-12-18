@@ -583,6 +583,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.aiConfigDecisionValidationFailed",
   ai_config_model_invalid: "errors.apiCodes.aiConfigModelInvalid",
   ai_config_provider_invalid: "errors.apiCodes.aiConfigProviderInvalid",
+  ai_config_provider_unavailable: "errors.apiCodes.aiConfigProviderUnavailable",
   ai_config_provider_validation_failed:
     "errors.apiCodes.aiConfigProviderValidationFailed",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
