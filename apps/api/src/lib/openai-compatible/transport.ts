@@ -37,11 +37,12 @@ export const OPENAI_COMPATIBLE_HEADERS_TIMEOUT_MS = 120_000;
 const OPENAI_COMPATIBLE_RESPONSE_MAX_BYTES = 32_000_000;
 
 /**
- * Headers the OpenAI client adds from the process environment or for
- * OpenAI's own platform. None of them is the organization's to send to its
- * server.
+ * The request headers an organization's server receives. The OpenAI client
+ * also adds headers of its own, of OpenAI's platform, and from the process
+ * environment (`OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`); none of those is
+ * the organization's, so only these pass.
  */
-const PLATFORM_HEADERS = ["openai-organization", "openai-project"] as const;
+const FORWARDED_HEADERS = ["accept", "content-type"] as const;
 
 const AUTHORIZATION_HEADER = "authorization";
 
@@ -55,8 +56,8 @@ type OpenAICompatibleFetchOptions = {
  * The fetch every request to an organization's OpenAI-compatible server goes
  * through: the safe outbound transport, which resolves and pins the
  * destination, refuses redirects, bounds the response and holds the
- * address to `network`. The client always sets a bearer header, so one is
- * removed when the organization configured no key.
+ * address to `network`. Only `FORWARDED_HEADERS` and the organization's
+ * own key (when it configured one) reach the server.
  *
  * A model request is made for the organization that configured the server,
  * from its own chat, agent and workflow runs; no chat script reaches it.
@@ -72,13 +73,7 @@ export const createOpenAICompatibleFetch = ({
     if (signal?.aborted === true) {
       throw signal.reason;
     }
-    const headers = requestHeaders(input, init);
-    for (const name of PLATFORM_HEADERS) {
-      headers.delete(name);
-    }
-    if (apiKey === undefined) {
-      headers.delete(AUTHORIZATION_HEADER);
-    }
+    const headers = forwardedHeaders(requestHeaders(input, init), apiKey);
     const response = await safeOutboundFetchStream({
       body: await requestBody(input, init),
       headers,
@@ -99,6 +94,24 @@ export const createOpenAICompatibleFetch = ({
       status: response.value.status,
     });
   };
+};
+
+/** The headers the server receives: see `FORWARDED_HEADERS`, plus the key. */
+const forwardedHeaders = (
+  headers: Headers,
+  apiKey: string | undefined,
+): Headers => {
+  const forwarded = new Headers();
+  for (const name of FORWARDED_HEADERS) {
+    const value = headers.get(name);
+    if (value !== null) {
+      forwarded.set(name, value);
+    }
+  }
+  if (apiKey !== undefined) {
+    forwarded.set(AUTHORIZATION_HEADER, `Bearer ${apiKey}`);
+  }
+  return forwarded;
 };
 
 const requestUrl = (input: ClientFetchInput): URL =>

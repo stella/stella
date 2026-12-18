@@ -170,6 +170,7 @@ import { registerProviderDiagnosticCredentials } from "@/api/lib/errors/redacted
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import {
+  OPENAI_COMPATIBLE_CLIENT_ISOLATION,
   OPENAI_COMPATIBLE_KEYLESS,
   withOpenAICompatibleTextRecovery,
 } from "@/api/lib/openai-compatible/adapter";
@@ -2318,6 +2319,7 @@ const createProviderTextAdapterFactory = (
             // keyless server would receive.
             apiKey: config.apiKey ?? OPENAI_COMPATIBLE_KEYLESS,
             fetch,
+            ...OPENAI_COMPATIBLE_CLIENT_ISOLATION,
             ...SDK_RETRIES_OFF,
           }),
           openAICompatibleModelFor(config, modelId),

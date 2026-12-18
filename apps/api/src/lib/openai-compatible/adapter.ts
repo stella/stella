@@ -1,6 +1,7 @@
 import { validateJsonSchema } from "@tanstack/ai";
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { panic } from "better-result";
+import type { ClientOptions } from "openai";
 
 import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
 import { withTextRecovery } from "@/api/lib/openai-compatible/stream-text-recovery";
@@ -17,6 +18,21 @@ import { isRecord } from "@/api/lib/type-guards";
  * produces, so it never leaves the process.
  */
 export const OPENAI_COMPATIBLE_KEYLESS = "keyless";
+
+/**
+ * Client options that leave nothing to the process environment: without
+ * them the client reads `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` and
+ * `OPENAI_LOG`, and would send or log on their account. The key and base
+ * URL are always passed, which stops `OPENAI_API_KEY` and `OPENAI_BASE_URL`.
+ */
+export const OPENAI_COMPATIBLE_CLIENT_ISOLATION = {
+  organization: null,
+  project: null,
+  logLevel: "off",
+} as const satisfies Pick<
+  ClientOptions,
+  "organization" | "project" | "logLevel"
+>;
 
 /** Accepts any object: a tool declared without an input schema. */
 const ANY_OBJECT_SCHEMA = { type: "object" } as const;

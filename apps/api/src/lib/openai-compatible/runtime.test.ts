@@ -2,7 +2,7 @@ import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { panic } from "better-result";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
@@ -28,6 +28,7 @@ type RecordedRequest = {
   method: string;
   path: string;
   authorization: string | null;
+  headerNames: string[];
   body: unknown;
 };
 
@@ -124,6 +125,7 @@ const server = Bun.serve({
       method: request.method,
       path: url.pathname,
       authorization: request.headers.get("authorization"),
+      headerNames: [...request.headers.keys()],
       body,
     });
     switch (url.pathname) {
@@ -276,6 +278,45 @@ describe("an organization's OpenAI-compatible server", () => {
     });
   });
 
+  test("the process environment's OpenAI settings change nothing", async () => {
+    testState.setConfig("OPENAI_COMPATIBLE_PRIVATE_ORIGINS", [ORIGIN]);
+    testState.setEnv("OPENAI_API_KEY", "deployment-openai-key");
+    testState.setEnv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1");
+    testState.setEnv("OPENAI_ORG_ID", "org-deployment");
+    testState.setEnv("OPENAI_PROJECT_ID", "proj-deployment");
+    testState.setEnv("OPENAI_CUSTOM_HEADERS", "x-deployment-secret: value");
+    testState.setEnv("OPENAI_LOG", "debug");
+    const logged = spyOn(console, "info");
+    try {
+      for (const apiKey of [undefined, "org-server-key"]) {
+        recorded.length = 0;
+        clearByokAdapterCache();
+        const chunks = await runChat(
+          orgConfig({
+            ...(apiKey === undefined ? {} : { apiKey }),
+            chatModel: "plain-model",
+          }),
+        );
+        expect(textOf(chunks)).toBe("Hello world.");
+        const request = recorded.at(0) ?? panic("Expected a model request");
+        expect(request.path).toBe("/v1/chat/completions");
+        expect(request.authorization).toBe(
+          apiKey === undefined ? null : `Bearer ${apiKey}`,
+        );
+        for (const name of [
+          "openai-organization",
+          "openai-project",
+          "x-deployment-secret",
+        ]) {
+          expect(request.headerNames).not.toContain(name);
+        }
+      }
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   test("the organization's key goes to its server as a bearer token", async () => {
     testState.setConfig("OPENAI_COMPATIBLE_PRIVATE_ORIGINS", [ORIGIN]);
     await runChat(
@@ -378,7 +419,7 @@ describe("validating an OpenAI-compatible server on save", () => {
         models: ["plain-model", "local-reasoner"],
       }),
     ).toEqual({ valid: true });
-    expect(recorded).toEqual([
+    expect(recorded).toMatchObject([
       {
         method: "GET",
         path: "/v1/models",
