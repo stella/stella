@@ -1453,6 +1453,41 @@ export const listingExclusionErrorTag = ({
   evidence,
 }: ListingExclusion): ListingExclusionErrorTag => `${reason}:${evidence}`;
 
+const LISTING_EXCLUSION_ERROR_TAGS: ReadonlySet<string> = new Set(
+  Object.values(LISTING_EXCLUSION_REASON).flatMap((reason) =>
+    Object.values(LISTING_EXCLUSION_EVIDENCE).map((evidence) =>
+      listingExclusionErrorTag({ reason, evidence }),
+    ),
+  ),
+);
+
+/** Whether a stored error tag is one a retired excluded record carries. */
+export const isListingExclusionErrorTag = (
+  tag: string | null,
+): tag is ListingExclusionErrorTag =>
+  tag !== null && LISTING_EXCLUSION_ERROR_TAGS.has(tag);
+
+/**
+ * What a record's own read stated that leaves it without a key, recorded on
+ * its quarantined row so such records can be counted. A court code is a short
+ * publisher token; anything else is refused as a field, never recorded.
+ */
+export type UnkeyableEvidence = {
+  kind: "court_code_unknown";
+  courtCode: string;
+};
+
+export type UnkeyableErrorTag =
+  "unkeyable" | `unkeyable:${UnkeyableEvidence["kind"]}:${string}`;
+
+/** The error tag a quarantined unkeyable record carries. */
+export const unkeyableErrorTag = (
+  evidence: UnkeyableEvidence | undefined,
+): UnkeyableErrorTag =>
+  evidence === undefined
+    ? "unkeyable"
+    : `unkeyable:${evidence.kind}:${evidence.courtCode}`;
+
 /**
  * Mirrors `case_law_reconciliation_items.identity_key`. A key longer than the
  * column cannot be parked, so it cannot be tracked to a fixed point either.
@@ -1605,7 +1640,7 @@ export type ReconciliationBuildOutcome =
       companions?: readonly IngestionResult[] | undefined;
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
-  | { type: "unkeyable" }
+  | { type: "unkeyable"; evidence?: UnkeyableEvidence }
   /** The read showed a listed record the source rule keeps out of the corpus. */
   | ({ type: "excluded" } & ListingExclusion)
   | {

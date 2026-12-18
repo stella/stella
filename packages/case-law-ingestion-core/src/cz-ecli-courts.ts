@@ -74,25 +74,23 @@ type CzCourtOfCodeOptions = {
 };
 
 /**
- * The court a Czech decision is stored under when its court code is the one
- * thing naming its court. A code the list does not know is reported and
- * stored as the abbreviation itself, as {@link czDecisionCourt} does with one
- * an ECLI carries.
+ * The court a court code stated on its own names. A code the list does not
+ * know is reported, so such records can be counted; with nothing else naming
+ * the court, the caller keys no record on it.
  */
 export const czCourtOfCode = ({
   adapterKey,
   code,
   sourceDocumentId,
-}: CzCourtOfCodeOptions): string => {
+}: CzCourtOfCodeOptions): Exclude<CzEcliCourt, { type: "unstated" }> => {
   const court = czCourtFromCode(code);
-  if (court.type === "named") {
-    return court.court;
+  if (court.type === "unknown-code") {
+    getIngestionDiagnosticsSink().error(
+      "case_law.ingestion.cz_ecli_court_code_unknown",
+      { adapterKey, code, sourceDocumentId: sourceDocumentId ?? "" },
+    );
   }
-  getIngestionDiagnosticsSink().error(
-    "case_law.ingestion.cz_ecli_court_code_unknown",
-    { adapterKey, code, sourceDocumentId: sourceDocumentId ?? "" },
-  );
-  return code;
+  return court;
 };
 
 type CzDecisionCourtOptions = {

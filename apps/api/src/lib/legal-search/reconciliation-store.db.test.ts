@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -796,6 +797,99 @@ test("a page's items retire in one call: new, already retired, newer revision, r
   });
   expect(await readRow(sourceId, DOCKET_KEY)).toEqual(alreadyRetired);
   expect(await readRow(sourceId, newerKey)).toEqual(newer);
+});
+
+/**
+ * A transaction in which another writer's row for `identityKey` appears
+ * after the retire locked its rows and before its write: the insert lands
+ * just ahead of the first statement that writes reconciliation items.
+ */
+const scopedDbWithRowInsertedAfterLock =
+  (row: typeof caseLawReconciliationItems.$inferInsert): ScopedDb =>
+  async (callback) =>
+    await db.transaction(async (tx) => {
+      const scoped = testTransaction(tx);
+      let inserted = false;
+      return await callback(
+        new Proxy(scoped, {
+          get: (target, property, receiver) => {
+            if (property !== "execute" || inserted) {
+              const value: unknown = Reflect.get(target, property, receiver);
+              return value;
+            }
+            return async (query: SQL) => {
+              if (
+                new PgDialect()
+                  .sqlToQuery(query)
+                  .sql.includes('INSERT INTO "case_law_reconciliation_items"')
+              ) {
+                inserted = true;
+                await target.insert(caseLawReconciliationItems).values(row);
+              }
+              return await target.execute(query);
+            };
+          },
+        }),
+      );
+    });
+
+test("a retire never overwrites a row another writer inserted after its lock", async () => {
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  const retire = async (
+    single: boolean,
+  ): Promise<{
+    outcome: unknown;
+    row: Awaited<ReturnType<typeof readRow>>;
+    competing: { id: SafeId<"caseLawReconciliationItem"> };
+  }> => {
+    const sourceId = await seedSource();
+    const competing = {
+      id: createSafeId<"caseLawReconciliationItem">(),
+      sourceId,
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: PAYLOAD,
+      status: RECONCILIATION_ITEM_STATUS.OWED,
+      attempts: 0,
+      nextAttemptAt: now,
+    };
+    const racing = scopedDbWithRowInsertedAfterLock(competing);
+    const page = {
+      revisionOf: (payload: unknown) => payload,
+      leaseToken: LEASE_TOKEN,
+      sourceId,
+      now,
+    };
+    const item = {
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: PAYLOAD,
+      errorTag: NON_COURT_TAG,
+    };
+    const outcome = single
+      ? await retireReconciliationItem(racing, { ...page, ...item })
+      : await retireReconciliationItems(racing, { ...page, items: [item] });
+    return { outcome, row: await readRow(sourceId, DOCUMENT_KEY), competing };
+  };
+
+  const single = await retire(true);
+  expect(single.outcome).toEqual({ outcome: "superseded" });
+  expect(single.row).toMatchObject({
+    id: single.competing.id,
+    status: RECONCILIATION_ITEM_STATUS.OWED,
+    lastError: null,
+  });
+
+  const paged = await retire(false);
+  expect(paged.outcome).toEqual({
+    outcome: "recorded",
+    superseded: [DOCUMENT_KEY],
+  });
+  expect(paged.row).toMatchObject({
+    id: paged.competing.id,
+    status: RECONCILIATION_ITEM_STATUS.OWED,
+    lastError: null,
+  });
 });
 
 test("a page retired after its lease moved on writes nothing", async () => {
