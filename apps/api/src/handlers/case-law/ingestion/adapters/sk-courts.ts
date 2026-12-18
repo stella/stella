@@ -96,7 +96,8 @@ import {
   ITEM_BUILD_FAILURE_KIND,
   type ItemBuildFailure,
   itemBuildFailureOf,
-  type ReconciliationSliceBounds,
+  type ItemRewalk,
+  WALK_WINDOW_REWALK,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -1246,16 +1247,14 @@ export const buildSkCourtsDecision = async (
 };
 
 /**
- * The decision-date day whose walk lists the item again, or null when the
- * listing states no date that names a day.
+ * The walk that lists an item again: its decision-date day, or the source's
+ * next walk window for an item that states no day this adapter can read.
  */
-const skCourtsItemRewalk = (
-  item: SkApiItem,
-): ReconciliationSliceBounds | null => {
-  const date = parseSkDate(item.datumVydania);
-  const day = date === undefined ? null : parsePlainDate(date)?.toString();
-  return day === null || day === undefined
-    ? null
+const skCourtsItemRewalk = (item: unknown): ItemRewalk => {
+  const date = isSkApiItem(item) ? parseSkDate(item.datumVydania) : undefined;
+  const day = date === undefined ? undefined : parsePlainDate(date)?.toString();
+  return day === undefined
+    ? WALK_WINDOW_REWALK
     : { fromSlice: day, toSlice: day };
 };
 
@@ -2708,5 +2707,5 @@ const createBackfillPage = (
 
     parseItem: async (item, signal) =>
       await parseItemWithDetail(item, { signal, readCourt, readDetail }),
-    rewalkOf: (item) => (isSkApiItem(item) ? skCourtsItemRewalk(item) : null),
+    rewalkOf: skCourtsItemRewalk,
   });

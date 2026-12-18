@@ -36,6 +36,7 @@ import type {
   IngestionResult,
   RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
@@ -1498,7 +1499,7 @@ describe("runIngestionPipeline — failure records", () => {
             kind: "read_failed",
             reference: "18 C 130/2024",
             httpStatus: 410,
-            rewalk: null,
+            rewalk: WALK_WINDOW_REWALK,
           },
           { kind: "listing_invalid", reference: null },
         ],
@@ -1535,7 +1536,7 @@ describe("runIngestionPipeline — failure records", () => {
         caseNumber: "18 C 130/2024",
         errorType: "item_build_failed:read_failed",
         errorMessage:
-          "publisher status 410; no slice named for a re-walk; its page held the cursor 3 consecutive cycles, then passed it",
+          "publisher status 410; no slice named, the next walk window owed a re-walk; its page held the cursor 3 consecutive cycles, then passed it",
       },
       {
         caseNumber: "cursor-1#2",

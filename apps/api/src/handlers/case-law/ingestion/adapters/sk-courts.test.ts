@@ -26,10 +26,12 @@ import {
   decodeSourceRawEnvelopeObjects,
   encodeSourceRawEnvelope,
   type IngestionResult,
+  SOURCE_DOCUMENT_ID_MAX_LENGTH,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   type StoredRawReparseOutcome,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { rehydrateMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { settledWithin } from "@stll/test-kit";
@@ -857,6 +859,55 @@ describe("declared metadata URLs remain scalar across projection and reload", ()
       }
     });
   }
+});
+
+describe("an unread item no id keys names the walk that recovers it", () => {
+  afterEach(() => {
+    testFetchState.restore();
+  });
+
+  test.each([
+    [
+      "its decision day",
+      "14.05.2020",
+      { fromSlice: "2020-05-14", toSlice: "2020-05-14" },
+    ],
+    ["the next walk window without a readable day", "", WALK_WINDOW_REWALK],
+    [
+      "the next walk window for a day that is none",
+      "31.02.2020",
+      WALK_WINDOW_REWALK,
+    ],
+  ] as const)("%s", async (_label, datumVydania, rewalk) => {
+    // A publisher id no row can store: its unread record cannot be held
+    // under it.
+    const item = {
+      guid: "g".repeat(SOURCE_DOCUMENT_ID_MAX_LENGTH + 1),
+      spisovaZnacka: "1C/1/2020",
+      sud: { nazov: "Okresný súd Bratislava I" },
+      datumVydania,
+    };
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        return url.searchParams.has("page")
+          ? Response.json({ rozhodnutieList: [item], numFound: 1 })
+          : new Response("unavailable", { status: 500 });
+      }),
+    );
+
+    const page = (await skCourtsAdapter.fetchPage(null, {})).unwrap();
+    expect(page.itemBuildFailures).toEqual([
+      {
+        kind: "read_failed",
+        reference: null,
+        httpStatus: 500,
+        rewalk,
+      },
+    ]);
+  });
 });
 
 describe("Slovak detail refusals preserve listing-only decisions", () => {

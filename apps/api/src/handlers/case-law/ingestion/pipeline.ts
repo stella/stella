@@ -1575,6 +1575,7 @@ const runScopedIngestionPipeline = async ({
         const [firstSlice, ...moreSlices] = rewalkSlicesOf(
           plan.failures,
           adapter.reconciliation,
+          observation.observedAt,
         );
         if (firstSlice !== undefined) {
           await sourceLease.beforeDatabaseMark();

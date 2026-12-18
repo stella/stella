@@ -38,7 +38,7 @@ import type {
 import {
   type ItemBuildFailure,
   itemBuildFailureOf,
-  type ReconciliationSliceBounds,
+  type ItemRewalk,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -230,11 +230,12 @@ type PagePaginationOptions<TResponse> = PageWalkDeclaration & {
     | null
   >;
   /**
-   * The reconciliation slices whose walk lists a raw item again, or null when
-   * the item states nothing that names one. A `parseItem` that rejects names
-   * no identity, so this is what recovers the item once its page moves on.
+   * The reconciliation slices whose walk lists a raw item again, or the
+   * source's next walk window when the item states nothing that names one. A
+   * `parseItem` that rejects names no identity, so this is what recovers the
+   * item once its page moves on.
    */
-  rewalkOf: (item: unknown) => ReconciliationSliceBounds | null;
+  rewalkOf: (item: unknown) => ItemRewalk;
   /**
    * Max parallel parseItem calls within a single page.
    * Defaults to 1 (serial). Raise for adapters whose
