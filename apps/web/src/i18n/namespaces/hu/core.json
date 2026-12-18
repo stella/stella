@@ -607,6 +607,7 @@
       "matterStewardHandoverRequired": "Ha egy ügyet csak a hozzárendelt személyek látnak, legalább egy csapattagnak hozzárendelve kell maradnia. Előbb rendeljen hozzá valakit.",
       "matterVisibilityWideningUnconfirmed": "Ez a módosítás több személy számára teszi láthatóvá az ügyet. Erősítse meg, majd próbálja újra.",
       "mcpAuthorizationApprovalRequired": "A csatlakozás előtt egy rendszergazdának jóvá kell hagynia ezt a csatlakozót.",
+      "mcpOAuthBindingInvalid": "A csatlakozó mögötti szolgáltatás olyan bejelentkezési adatokat közölt, amelyek nem egyeznek a címével. Kérje meg a rendszergazdát, hogy ellenőrizze a csatlakozó URL-címét és a szolgáltató beállításait.",
       "mcpOAuthClientAuthUnsupported": "A csatlakozó mögötti szolgáltatás csak olyan alkalmazásokat fogad el, amelyek a stella által nem támogatott módon azonosítják magukat. Kérje meg a rendszergazdát, hogy ellenőrizze ezt a csatlakozót a szolgáltatóval.",
       "mcpOAuthClientMetadataRejected": "A csatlakozó mögötti szolgáltatás nem fogadta el a stella regisztrációs kérelmét. Az újbóli csatlakozás nem segít. Lépjen kapcsolatba az ügyfélszolgálattal.",
       "mcpOAuthCodeGrantUnsupported": "A csatlakozó mögötti szolgáltatás nem kínálja azt a bejelentkezési módot, amelyet a stella használ. Kérje meg a rendszergazdát, hogy ellenőrizze ezt a csatlakozót a szolgáltatóval.",

@@ -95,7 +95,7 @@ test.each([
   {
     status: 502,
     code: "mcp_oauth_binding_invalid",
-    message: en.errors.apiCodes.mcpAuthorizationApprovalRequired,
+    message: en.errors.apiCodes.mcpOAuthBindingInvalid,
   },
   // An outage keeps the caller's wording, which says to try again.
   { status: 502, code: "upstream_unavailable", message: FALLBACK },

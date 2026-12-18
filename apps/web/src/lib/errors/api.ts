@@ -602,7 +602,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
-  mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_binding_invalid: "errors.apiCodes.mcpOAuthBindingInvalid",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_oauth_client_auth_unsupported:

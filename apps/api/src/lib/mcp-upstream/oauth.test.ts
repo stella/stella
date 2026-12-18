@@ -48,6 +48,7 @@ import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { SENSITIVE_LOG_ATTRIBUTE_KEY_PATTERN } from "@/api/lib/observability/log-attribute-policy";
 import { logger } from "@/api/lib/observability/logger";
 import { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
+import { isTlsOrLoopbackUrl } from "@/api/lib/secure-service-url";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const OAUTH_SINK = failureSink({ event: "test.mcp_oauth", expected: [] });
@@ -1167,7 +1168,10 @@ describe("buildOAuthClientRegistrationRequest", () => {
     expect(redirect.hash).toBe("");
     expect(redirect.username).toBe("");
     expect(
-      redirect.protocol === "https:" || redirect.hostname === "localhost",
+      isTlsOrLoopbackUrl(redirect.href, {
+        plaintextProtocol: "http:",
+        tlsProtocol: "https:",
+      }),
     ).toBe(true);
   });
 

@@ -607,6 +607,7 @@
       "matterStewardHandoverRequired": "Quando só as pessoas atribuídas veem um caso, pelo menos um membro da equipe precisa continuar atribuído a ele. Atribua alguém primeiro.",
       "matterVisibilityWideningUnconfirmed": "Esta alteração mostra o caso para mais pessoas. Confirme-a e tente novamente.",
       "mcpAuthorizationApprovalRequired": "Um administrador precisa aprovar este conector antes que você possa se conectar.",
+      "mcpOAuthBindingInvalid": "O serviço deste conector informou dados de login que não correspondem ao seu endereço. Peça a um administrador que verifique a URL do conector e as configurações do provedor.",
       "mcpOAuthClientAuthUnsupported": "O serviço deste conector só aceita aplicativos que se identificam de uma forma que o stella não suporta. Peça a um administrador que verifique este conector com o provedor do serviço.",
       "mcpOAuthClientMetadataRejected": "O serviço deste conector não aceitou a solicitação de registro do stella. Conectar novamente não vai resolver. Entre em contato com o suporte.",
       "mcpOAuthCodeGrantUnsupported": "O serviço deste conector não oferece o método de login que o stella usa. Peça a um administrador que verifique este conector com o provedor do serviço.",

@@ -607,6 +607,7 @@
       "matterStewardHandoverRequired": "Gdy sprawę widzą tylko osoby przypisane, musi pozostać do niej przypisany co najmniej jeden członek zespołu. Najpierw przypisz kogoś.",
       "matterVisibilityWideningUnconfirmed": "Ta zmiana udostępnia sprawę większej liczbie osób. Potwierdź ją i spróbuj ponownie.",
       "mcpAuthorizationApprovalRequired": "Administrator musi zatwierdzić ten konektor, zanim będzie można się połączyć.",
+      "mcpOAuthBindingInvalid": "Usługa obsługująca ten konektor podała dane logowania niezgodne ze swoim adresem. Poproś administratora o sprawdzenie adresu URL konektora i ustawień dostawcy.",
       "mcpOAuthClientAuthUnsupported": "Usługa obsługująca ten konektor przyjmuje tylko aplikacje, które identyfikują się w sposób nieobsługiwany przez aplikację stella. Poproś administratora o sprawdzenie tego konektora z dostawcą usługi.",
       "mcpOAuthClientMetadataRejected": "Usługa obsługująca ten konektor nie przyjęła żądania rejestracji aplikacji stella. Ponowne łączenie nie pomoże. Skontaktuj się z pomocą techniczną.",
       "mcpOAuthCodeGrantUnsupported": "Usługa obsługująca ten konektor nie oferuje sposobu logowania, którego używa aplikacja stella. Poproś administratora o sprawdzenie tego konektora z dostawcą usługi.",

@@ -607,6 +607,7 @@
       "matterStewardHandoverRequired": "Cuando solo las personas asignadas ven un asunto, al menos un miembro del equipo debe seguir asignado. Asigne a alguien primero.",
       "matterVisibilityWideningUnconfirmed": "Este cambio muestra el asunto a más personas. Confírmelo e inténtelo de nuevo.",
       "mcpAuthorizationApprovalRequired": "Un administrador debe aprobar este conector antes de que puedas conectarte.",
+      "mcpOAuthBindingInvalid": "El servicio de este conector informó datos de inicio de sesión que no coinciden con su dirección. Pide a un administrador que revise la URL del conector y la configuración del proveedor.",
       "mcpOAuthClientAuthUnsupported": "El servicio de este conector solo acepta aplicaciones que se identifican de una forma que stella no admite. Pide a un administrador que revise este conector con su proveedor.",
       "mcpOAuthClientMetadataRejected": "El servicio de este conector no aceptó la solicitud de registro de stella. Volver a conectarte no servirá de nada. Contacta con soporte.",
       "mcpOAuthCodeGrantUnsupported": "El servicio de este conector no ofrece el método de inicio de sesión que usa stella. Pide a un administrador que revise este conector con su proveedor.",

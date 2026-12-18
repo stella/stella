@@ -607,6 +607,7 @@
       "matterStewardHandoverRequired": "Quando una pratica è visibile solo alle persone assegnate, almeno un membro del team deve restare assegnato. Assegna prima qualcuno.",
       "matterVisibilityWideningUnconfirmed": "Questa modifica rende la pratica visibile a più persone. Conferma e riprova.",
       "mcpAuthorizationApprovalRequired": "Un amministratore deve approvare questo connettore prima che tu possa connetterti.",
+      "mcpOAuthBindingInvalid": "Il servizio dietro questo connettore ha comunicato dettagli di accesso che non corrispondono al suo indirizzo. Chiedi a un amministratore di verificare l’URL del connettore e le impostazioni del fornitore.",
       "mcpOAuthClientAuthUnsupported": "Il servizio dietro questo connettore accetta solo applicazioni che si identificano in un modo che stella non supporta. Chiedi a un amministratore di verificare questo connettore con il suo fornitore.",
       "mcpOAuthClientMetadataRejected": "Il servizio dietro questo connettore non ha accettato la richiesta di registrazione di stella. Riprovare a connetterti non servirà. Contatta l’assistenza.",
       "mcpOAuthCodeGrantUnsupported": "Il servizio dietro questo connettore non offre il metodo di accesso che usa stella. Chiedi a un amministratore di verificare questo connettore con il suo fornitore.",

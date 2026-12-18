@@ -607,6 +607,7 @@
       "matterStewardHandoverRequired": "When only assigned people can see a matter, at least one team member must stay assigned to it. Assign someone first.",
       "matterVisibilityWideningUnconfirmed": "This change shows the matter to more people. Confirm it and try again.",
       "mcpAuthorizationApprovalRequired": "An administrator must approve this connector before you can connect.",
+      "mcpOAuthBindingInvalid": "The service behind this connector reported sign-in details that do not match its address. Ask an administrator to check the connector URL and provider settings.",
       "mcpOAuthClientAuthUnsupported": "The service behind this connector only accepts apps that identify themselves in a way stella does not support. Ask an administrator to check this connector with its provider.",
       "mcpOAuthClientMetadataRejected": "The service behind this connector did not accept stella's registration request. Connecting again will not help. Contact support.",
       "mcpOAuthCodeGrantUnsupported": "The service behind this connector does not offer the sign-in method stella uses. Ask an administrator to check this connector with its provider.",
