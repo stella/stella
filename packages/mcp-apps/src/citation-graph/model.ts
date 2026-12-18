@@ -20,6 +20,7 @@ export type GraphModel = {
   direction: CitationPage["direction"];
   doctrine: CitationPage["doctrine"];
   polarity: CitationPage["polarity"];
+  passageQuery: CitationPage["passageQuery"];
   pages: readonly CitationPage[];
   expanded: readonly string[];
 };
@@ -29,6 +30,7 @@ export const createGraph = (page: CitationPage): GraphModel => ({
   direction: page.direction,
   doctrine: page.doctrine,
   polarity: page.polarity,
+  passageQuery: page.passageQuery,
   pages: [page],
   expanded: [],
 });
@@ -69,6 +71,7 @@ export const mergePage = (model: GraphModel, page: CitationPage) => {
     direction: model.direction,
     doctrine: model.doctrine,
     polarity: model.polarity,
+    passageQuery: model.passageQuery,
     pages,
     expanded:
       previous === undefined
