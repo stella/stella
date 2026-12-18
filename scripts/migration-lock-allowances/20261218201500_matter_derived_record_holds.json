@@ -1,0 +1,4 @@
+{
+  "add-foreign-key": "The table is new and empty, so its foreign key validates no existing rows. It takes a SHARE ROW EXCLUSIVE lock on organization; the 1s lock_timeout bounds the wait and the lock is held only until this short, catalog-only migration commits.",
+  "row-level-security": "Row security is enabled on the new empty table before application code can write it."
+}

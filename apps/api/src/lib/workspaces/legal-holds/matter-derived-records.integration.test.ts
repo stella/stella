@@ -1,0 +1,797 @@
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { eq } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+
+import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
+import { sha256Hex } from "@stll/sha256/node";
+import { createTestClock } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
+
+import { member, organization, user } from "@/api/db/auth-schema";
+import type { SafeDb } from "@/api/db/safe-db";
+import {
+  aiMemories,
+  auditLogs,
+  chatMessages,
+  chatSubagentRuns,
+  chatThreadCompactions,
+  chatThreads,
+  docxSuggestions,
+  entities,
+  legalHolds,
+  matterDeletionRemainders,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
+import bulkMutateMemories from "@/api/handlers/memories/bulk";
+import deleteMemory from "@/api/handlers/memories/delete";
+import updateMemory from "@/api/handlers/memories/update";
+import {
+  deleteChatThreadsAndFileLinks,
+  deletePersonalAiMemories,
+} from "@/api/lib/account-deletion-steps";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
+import { logger } from "@/api/lib/observability/logger";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { DueSlot } from "@/api/lib/scheduler/due-slot";
+import { finishMatterDeletions } from "@/api/lib/scheduler/tasks/matter-deletion-finish";
+import { curateAiMemories } from "@/api/lib/scheduler/tasks/memory-curator";
+import type {
+  SchedulerTask,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
+import { executeAuthorizedWorkspaceDeletion } from "@/api/lib/workspace-deletion";
+import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
+import {
+  heldMatterIdsForAccount,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
+import type {
+  HoldTarget,
+  MatterDerivedRecordKind,
+} from "@/api/lib/workspaces/legal-holds/holds";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import {
+  mintAuthProviderId,
+  mintAuthProviderIdValue,
+} from "@/api/tests/helpers/auth-provider-id";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// timeout: each case drives whole matter deletions across the schema.
+setDefaultTimeout(60_000);
+
+const clock = createTestClock({
+  start: Date.parse("2026-12-18T12:00:00.000Z"),
+});
+/** After every row the database stamps with its own clock. */
+const SWEEP_DUE_AT = new Date("2100-01-01T00:00:00.000Z");
+
+const state = createTestState({ file: import.meta.path, config: env });
+
+let testDb: TestDatabase;
+let organizationId: SafeId<"organization">;
+let userId: SafeId<"user">;
+
+state.beforeAll(async () => {
+  testDb = await getTestDb();
+  organizationId = mintAuthProviderId<"organization">();
+  userId = mintAuthProviderId<"user">();
+  await testDb.insert(user).values({
+    id: userId,
+    name: "Marta Nováková",
+    email: `${userId}@example.test`,
+    emailVerified: true,
+    createdAt: new Date(clock.now()),
+    updatedAt: new Date(clock.now()),
+  });
+  await testDb.insert(organization).values({
+    id: organizationId,
+    name: "Retained records",
+    slug: `retained-records-${organizationId}`,
+    createdAt: new Date(clock.now()),
+  });
+  await recordNewOrganizationAccessState(testDb, {
+    organizationId,
+    now: new Date(clock.now()),
+  });
+  await testDb.insert(member).values({
+    id: mintAuthProviderIdValue(),
+    organizationId,
+    userId,
+    role: "member",
+    createdAt: new Date(clock.now()),
+  });
+});
+
+beforeEach(() => {
+  state.setConfig("FEATURE_AI_MEMORY", true);
+});
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+const seedMatter = async () => {
+  const id = createSafeId<"workspace">();
+  await testDb.insert(workspaces).values({
+    id,
+    organizationId,
+    name: "Supply dispute",
+    reference: id,
+    status: "active",
+  });
+  await testDb.insert(workspaceMembers).values({
+    id: createSafeId<"workspaceMember">(),
+    workspaceId: id,
+    userId,
+  });
+  return id;
+};
+
+const seedDocument = async (workspaceId: SafeId<"workspace">) => {
+  const id = createSafeId<"entity">();
+  await testDb.insert(entities).values({
+    id,
+    workspaceId,
+    kind: "document",
+    name: "Supply agreement",
+  });
+  return id;
+};
+
+const HOLD_SCOPES = ["matter", "entity"] as const;
+
+/** A hold on the matter, or on one document in it. */
+const placeHold = async (
+  workspaceId: SafeId<"workspace">,
+  scope: (typeof HOLD_SCOPES)[number] = "matter",
+) => {
+  const id = createSafeId<"legalHold">();
+  await testDb.insert(legalHolds).values({
+    id,
+    organizationId,
+    scopeType: scope,
+    workspaceId: scope === "matter" ? workspaceId : null,
+    entityId: scope === "entity" ? await seedDocument(workspaceId) : null,
+    placedBy: userId,
+    reason: "Preserve the supply dispute record",
+  });
+  return id;
+};
+
+const releaseHold = async (id: SafeId<"legalHold">) => {
+  await testDb
+    .update(legalHolds)
+    .set({
+      releasedAt: new Date(clock.now()),
+      releasedBy: userId,
+      releaseReason: "Dispute settled",
+    })
+    .where(eq(legalHolds.id, id));
+};
+
+const seedThread = async (workspaceId: SafeId<"workspace"> | null) => {
+  const id = createSafeId<"chatThread">();
+  await testDb.insert(chatThreads).values({
+    id,
+    organizationId,
+    title: "Delivery terms",
+    userId,
+    workspaceId,
+  });
+  return id;
+};
+
+type RecordSeed = {
+  /** The matter the record belongs to. */
+  inMatter: SafeId<"workspace">;
+  /** Another matter its content draws on. */
+  drawsOn: SafeId<"workspace">;
+};
+
+const seedMemory = async ({ inMatter, drawsOn }: RecordSeed) => {
+  const id = createSafeId<"aiMemory">();
+  await testDb.insert(aiMemories).values({
+    id,
+    organizationId,
+    scope: "workspace",
+    workspaceId: inMatter,
+    kind: "fact",
+    content: "Delivery is due within ten days",
+    source: "extracted",
+    status: "active",
+    dedupKey: sha256Hex(id),
+    sourceDataWorkspaceIds: [drawsOn],
+    createdBy: userId,
+  });
+  return id;
+};
+
+const seedCompaction = async (
+  threadId: SafeId<"chatThread">,
+  drawsOn: SafeId<"workspace">,
+) => {
+  const messageId = createSafeId<"chatMessage">();
+  await testDb.insert(chatMessages).values({
+    id: messageId,
+    content: toPersistedChatMessageContentV3({
+      data: [{ content: "When is the delivery due?", type: "text" }],
+    }),
+    role: "user",
+    threadId,
+    userId,
+    workspaceId: null,
+  });
+  const id = createSafeId<"chatThreadCompaction">();
+  await testDb.insert(chatThreadCompactions).values({
+    id,
+    threadId,
+    status: "active",
+    firstKeptMessageId: messageId,
+    firstSummarizedMessageId: messageId,
+    lastSummarizedMessageId: messageId,
+    memoryExtractionDataWorkspaceIds: [drawsOn],
+    preservedTokens: 1,
+    promptVersion: 1,
+    summary: {
+      blocked: [],
+      constraints: [],
+      criticalContext: [],
+      done: [],
+      goal: "Delivery terms",
+      inProgress: [],
+      keyDecisions: [],
+      modifiedFiles: [],
+      nextSteps: [],
+      readFiles: [],
+      version: 1,
+    },
+    summaryMarkdown: "Delivery terms",
+    summarizedMessageCount: 1,
+    totalSummarizedMessageCount: 1,
+    totalTokens: 1,
+  });
+  return id;
+};
+
+const seedSuggestion = async ({
+  entityId,
+  inMatter,
+  drawsOn,
+}: RecordSeed & { entityId: SafeId<"entity"> }) => {
+  const id = createSafeId<"docxSuggestion">();
+  await testDb.insert(docxSuggestions).values({
+    id,
+    workspaceId: inMatter,
+    entityId,
+    sourceDataWorkspaceIds: [drawsOn],
+    opPayload: {},
+    severity: "medium",
+    area: "Delivery",
+  });
+  return id;
+};
+
+const seedRun = async ({ inMatter, drawsOn }: RecordSeed) => {
+  const id = createSafeId<"chatSubagentRun">();
+  await testDb.insert(chatSubagentRuns).values({
+    id,
+    documentScope: "all",
+    effort: "standard",
+    leaseToken: createSafeId<"chatSubagentRunLease">(),
+    organizationId,
+    readWorkspaceIds: [drawsOn],
+    status: "completed",
+    threadId: await seedThread(null),
+    transcript: [],
+    userId,
+    workspaceId: inMatter,
+  });
+  return id;
+};
+
+/** The member's own request scope over `accessible`. */
+const memberDb = (accessible: SafeId<"workspace">[]) =>
+  asTestRaw<SafeDb>(createSafeDb(testDb, accessible, organizationId, userId));
+
+type RecordKind = {
+  table: PgTable;
+  id: PgColumn;
+  seed: (options: RecordSeed) => Promise<string>;
+};
+
+/** Total over the kinds a matter's deletion removes: a new one needs a seed. */
+const RECORD_KINDS = {
+  aiMemories: { table: aiMemories, id: aiMemories.id, seed: seedMemory },
+  chatSubagentRuns: {
+    table: chatSubagentRuns,
+    id: chatSubagentRuns.id,
+    seed: seedRun,
+  },
+  chatThreadCompactions: {
+    table: chatThreadCompactions,
+    id: chatThreadCompactions.id,
+    seed: async ({ inMatter, drawsOn }) =>
+      await seedCompaction(await seedThread(inMatter), drawsOn),
+  },
+  docxSuggestions: {
+    table: docxSuggestions,
+    id: docxSuggestions.id,
+    seed: async (options) =>
+      await seedSuggestion({
+        ...options,
+        entityId: await seedDocument(options.inMatter),
+      }),
+  },
+} as const satisfies Record<MatterDerivedRecordKind, RecordKind>;
+
+const exists = async ({ table, id }: RecordKind, recordId: string) =>
+  (await testDb.$count(table, eq(id, recordId))) === 1;
+
+const matterExists = async (workspaceId: SafeId<"workspace">) =>
+  (await testDb.$count(workspaces, eq(workspaces.id, workspaceId))) === 1;
+
+const isRemainder = async (workspaceId: SafeId<"workspace">) =>
+  (await testDb.$count(
+    matterDeletionRemainders,
+    eq(matterDeletionRemainders.workspaceId, workspaceId),
+  )) === 1;
+
+const deleteMatter = async (workspaceId: SafeId<"workspace">) =>
+  await executeAuthorizedWorkspaceDeletion(
+    {
+      actorUserId: userId,
+      organizationId,
+      recordAuditEvent: async () => {},
+      workspaceId,
+    },
+    {
+      database: {
+        transaction: async (callback) =>
+          await testDb.transaction(
+            async (tx) => await callback(testTransaction(tx)),
+          ),
+      },
+      enqueueCleanup: async () => {},
+      flushWorkspaceSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
+    },
+  );
+
+const expectDeleted = async (workspaceId: SafeId<"workspace">) => {
+  const result = await deleteMatter(workspaceId);
+  expect(Result.isError(result) ? result.error : null).toBeNull();
+  expect(await matterExists(workspaceId)).toBe(false);
+};
+
+const runTask = async (task: SchedulerTask) =>
+  await task(
+    asTestRaw<SchedulerTaskContext>({
+      db: testDb,
+      dueAt: DueSlot.of({ nextRunAt: SWEEP_DUE_AT }),
+      logger,
+      runId: createSafeId<"schedulerJobRun">(),
+      scheduleContinuation: () => undefined,
+      signal: new AbortController().signal,
+    }),
+  );
+
+const holdIdsBlocking = async (target: HoldTarget) =>
+  await testDb.transaction(async (tx) => {
+    const hold = await requireNoHold({
+      tx: testTransaction(tx),
+      organizationId,
+      target,
+    });
+    return hold.isErr() ? hold.error.holds.map(({ id }) => id) : [];
+  });
+
+describe.each(Object.entries(RECORD_KINDS))(
+  "%s that draw on a deleted matter",
+  (_name, kind: RecordKind) => {
+    test.each([...HOLD_SCOPES])(
+      "stay while a %s hold on their own matter retains them, then go",
+      async (scope) => {
+        const heldMatterId = await seedMatter();
+        const deletedMatterId = await seedMatter();
+        const holdId = await placeHold(heldMatterId, scope);
+        const recordId = await kind.seed({
+          inMatter: heldMatterId,
+          drawsOn: deletedMatterId,
+        });
+
+        await expectDeleted(deletedMatterId);
+        expect(await exists(kind, recordId)).toBe(true);
+        expect(await isRemainder(deletedMatterId)).toBe(true);
+
+        await runTask(finishMatterDeletions);
+        expect(await exists(kind, recordId)).toBe(true);
+        expect(await isRemainder(deletedMatterId)).toBe(true);
+
+        await releaseHold(holdId);
+        await runTask(finishMatterDeletions);
+        expect(await exists(kind, recordId)).toBe(false);
+        expect(await isRemainder(deletedMatterId)).toBe(false);
+        expect(await matterExists(heldMatterId)).toBe(true);
+        expect(
+          await testDb
+            .select({ action: auditLogs.action, metadata: auditLogs.metadata })
+            .from(auditLogs)
+            .where(eq(auditLogs.resourceId, deletedMatterId)),
+        ).toEqual([
+          {
+            action: "delete",
+            metadata: expect.objectContaining({
+              reason: "legal_hold_released",
+              deletedRecords: 1,
+            }),
+          },
+        ]);
+      },
+    );
+
+    test("go with it when no hold retains them", async () => {
+      const otherMatterId = await seedMatter();
+      const deletedMatterId = await seedMatter();
+      // A hold elsewhere in the organization retains nothing here.
+      const holdId = await placeHold(await seedMatter());
+      const recordId = await kind.seed({
+        inMatter: otherMatterId,
+        drawsOn: deletedMatterId,
+      });
+      expect(await exists(kind, recordId)).toBe(true);
+
+      await expectDeleted(deletedMatterId);
+      expect(await exists(kind, recordId)).toBe(false);
+      expect(await isRemainder(deletedMatterId)).toBe(false);
+      await releaseHold(holdId);
+    });
+
+    test("refuse the deletion of their own matter while the one they draw on is held", async () => {
+      const heldMatterId = await seedMatter();
+      const matterId = await seedMatter();
+      const holdId = await placeHold(heldMatterId);
+      const recordId = await kind.seed({
+        inMatter: matterId,
+        drawsOn: heldMatterId,
+      });
+
+      const refused = await deleteMatter(matterId);
+      const error = Result.isError(refused)
+        ? refused.error
+        : panic("Expected the deletion to be refused");
+      expect(error).toBeInstanceOf(LegalHoldActiveError);
+      expect(
+        LegalHoldActiveError.is(error) ? error.holds.map(({ id }) => id) : null,
+      ).toEqual([holdId]);
+      expect(resolveHandlerError(error)).toMatchObject({
+        status: 409,
+        code: LEGAL_HOLD_ACTIVE,
+      });
+      expect(await matterExists(matterId)).toBe(true);
+      expect(await exists(kind, recordId)).toBe(true);
+
+      await releaseHold(holdId);
+      await expectDeleted(matterId);
+      expect(await exists(kind, recordId)).toBe(false);
+    });
+  },
+);
+
+test("a matter deleted with records two holds retain is finished by the last release", async () => {
+  const deletedMatterId = await seedMatter();
+  const firstMatterId = await seedMatter();
+  const secondMatterId = await seedMatter();
+  const firstHoldId = await placeHold(firstMatterId);
+  const secondHoldId = await placeHold(secondMatterId);
+  const first = await seedMemory({
+    inMatter: firstMatterId,
+    drawsOn: deletedMatterId,
+  });
+  const second = await seedMemory({
+    inMatter: secondMatterId,
+    drawsOn: deletedMatterId,
+  });
+  await expectDeleted(deletedMatterId);
+
+  await releaseHold(firstHoldId);
+  await runTask(finishMatterDeletions);
+  expect(await exists(RECORD_KINDS.aiMemories, first)).toBe(false);
+  expect(await exists(RECORD_KINDS.aiMemories, second)).toBe(true);
+  expect(await isRemainder(deletedMatterId)).toBe(true);
+
+  await releaseHold(secondHoldId);
+  await runTask(finishMatterDeletions);
+  expect(await exists(RECORD_KINDS.aiMemories, second)).toBe(false);
+  expect(await isRemainder(deletedMatterId)).toBe(false);
+});
+
+test("a retained compaction stops being the chat's working summary", async () => {
+  const heldMatterId = await seedMatter();
+  const deletedMatterId = await seedMatter();
+  const holdId = await placeHold(heldMatterId);
+  const threadId = await seedThread(heldMatterId);
+  const compactionId = await seedCompaction(threadId, deletedMatterId);
+  const epoch = async () =>
+    await testDb
+      .select({ epoch: chatThreads.compactionEpoch })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId));
+  expect(await epoch()).toEqual([{ epoch: 0 }]);
+  await expectDeleted(deletedMatterId);
+  // A compaction in flight compares the epoch, so it cannot land either.
+  expect(await epoch()).toEqual([{ epoch: 1 }]);
+  expect(
+    await testDb
+      .select({ status: chatThreadCompactions.status })
+      .from(chatThreadCompactions)
+      .where(eq(chatThreadCompactions.id, compactionId)),
+  ).toEqual([{ status: "stale" }]);
+  await releaseHold(holdId);
+});
+
+test("a chat is held with a compaction that draws on a held matter", async () => {
+  const heldMatterId = await seedMatter();
+  const holdId = await placeHold(heldMatterId);
+  const threadId = await seedThread(null);
+  const compactionId = await seedCompaction(threadId, heldMatterId);
+  const freeThreadId = await seedThread(null);
+
+  expect(await holdIdsBlocking({ type: "thread", threadId })).toEqual([holdId]);
+  expect(
+    await holdIdsBlocking({ type: "thread", threadId: freeThreadId }),
+  ).toEqual([]);
+
+  const eraseChats = async () => {
+    await testDb.transaction(async (raw) => {
+      const tx = testTransaction(raw);
+      await deleteChatThreadsAndFileLinks({
+        tx,
+        currentUserId: userId,
+        retainedWorkspaceIds: await heldMatterIdsForAccount({
+          tx,
+          organizationIds: [organizationId],
+          userId,
+        }),
+      });
+    });
+  };
+  await eraseChats();
+  expect(await exists(RECORD_KINDS.chatThreadCompactions, compactionId)).toBe(
+    true,
+  );
+  expect(
+    await testDb.$count(chatThreads, eq(chatThreads.id, freeThreadId)),
+  ).toBe(0);
+
+  await releaseHold(holdId);
+  await eraseChats();
+  expect(await exists(RECORD_KINDS.chatThreadCompactions, compactionId)).toBe(
+    false,
+  );
+});
+
+describe("a document whose suggestion draws on another matter", () => {
+  const deleteDocument = async (
+    workspaceId: SafeId<"workspace">,
+    entityId: SafeId<"entity">,
+  ) => {
+    // The member works in the document's matter only, so row policies hide a
+    // suggestion that draws on another one.
+    const safeDb = memberDb([workspaceId]);
+    return {
+      visible: (
+        await safeDb(
+          async (tx) =>
+            await tx
+              .select({ id: docxSuggestions.id })
+              .from(docxSuggestions)
+              .where(eq(docxSuggestions.entityId, entityId)),
+        )
+      ).unwrap().length,
+      result: await Result.gen(() =>
+        deleteEntitiesHandler({
+          enqueueCleanup: async () => {},
+          safeDb,
+          organizationId,
+          workspaceId,
+          recordAuditEvent: async () => {},
+          body: { entityIds: [entityId] },
+        }),
+      ),
+    };
+  };
+
+  test.each([...HOLD_SCOPES])(
+    "is not deleted while a %s hold retains it, whatever the member can read",
+    async (scope) => {
+      const heldMatterId = await seedMatter();
+      const matterId = await seedMatter();
+      const holdId = await placeHold(heldMatterId, scope);
+      const entityId = await seedDocument(matterId);
+      const suggestionId = await seedSuggestion({
+        entityId,
+        inMatter: matterId,
+        drawsOn: heldMatterId,
+      });
+
+      const refused = await deleteDocument(matterId, entityId);
+      expect(refused.visible).toBe(0);
+      expect(
+        Result.isError(refused.result)
+          ? resolveHandlerError(refused.result.error)
+          : null,
+      ).toMatchObject({
+        status: 409,
+        code: LEGAL_HOLD_ACTIVE,
+        issues: [{ path: holdId }],
+      });
+      expect(await exists(RECORD_KINDS.docxSuggestions, suggestionId)).toBe(
+        true,
+      );
+
+      await releaseHold(holdId);
+      const deleted = await deleteDocument(matterId, entityId);
+      expect(Result.isError(deleted.result)).toBe(false);
+      expect(await exists(RECORD_KINDS.docxSuggestions, suggestionId)).toBe(
+        false,
+      );
+    },
+  );
+
+  test("is deleted beside a held document of its own matter", async () => {
+    const matterId = await seedMatter();
+    const holdId = await placeHold(matterId, "entity");
+    const entityId = await seedDocument(matterId);
+    await seedSuggestion({ entityId, inMatter: matterId, drawsOn: matterId });
+    const deleted = await deleteDocument(matterId, entityId);
+    expect(Result.isError(deleted.result)).toBe(false);
+    expect(await testDb.$count(entities, eq(entities.id, entityId))).toBe(0);
+    await releaseHold(holdId);
+  });
+});
+
+describe("a memory a hold retains", () => {
+  const handlerContext = (accessible: SafeId<"workspace">[]) => ({
+    audit: auditRecorderDouble(() => {}),
+    safeDb: memberDb(accessible),
+    scopedDb: NO_DB,
+    session: { activeOrganizationId: organizationId },
+    user: { id: userId },
+    memberRole: sessionMemberRole("member"),
+    getAccessibleWorkspaces: async () =>
+      accessible.map((id) => ({ id, status: "active" as const })),
+  });
+
+  const suggest = async (id: SafeId<"aiMemory">, createdAt: Date) => {
+    await testDb
+      .update(aiMemories)
+      .set({ status: "suggested", createdAt })
+      .where(eq(aiMemories.id, id));
+  };
+
+  test("is not deleted by its member until the release", async () => {
+    const heldMatterId = await seedMatter();
+    const matterId = await seedMatter();
+    const holdId = await placeHold(heldMatterId);
+    const memoryId = await seedMemory({
+      inMatter: matterId,
+      drawsOn: heldMatterId,
+    });
+    const freeId = await seedMemory({ inMatter: matterId, drawsOn: matterId });
+    const context = handlerContext([heldMatterId, matterId]);
+    const remove = async () =>
+      await deleteMemory.handler(
+        createTestHandlerContext<Parameters<typeof deleteMemory.handler>[0]>({
+          ...context,
+          params: { memoryId },
+        }),
+      );
+    const removeBoth = async () =>
+      await bulkMutateMemories.handler(
+        createTestHandlerContext<
+          Parameters<typeof bulkMutateMemories.handler>[0]
+        >({
+          ...context,
+          body: { action: "delete", ids: [memoryId, freeId] },
+        }),
+      );
+
+    expect(await remove()).toMatchObject({
+      code: 409,
+      response: { code: LEGAL_HOLD_ACTIVE },
+    });
+    expect(await removeBoth()).toEqual({
+      results: expect.arrayContaining([
+        { id: memoryId, outcome: "held" },
+        { id: freeId, outcome: "deleted" },
+      ]),
+    });
+    await suggest(memoryId, new Date(clock.now()));
+    const dismiss = async () =>
+      await updateMemory.handler(
+        createTestHandlerContext<Parameters<typeof updateMemory.handler>[0]>({
+          ...context,
+          params: { memoryId },
+          body: { status: "archived" },
+        }),
+      );
+    expect(await dismiss()).toMatchObject({
+      code: 409,
+      response: { code: LEGAL_HOLD_ACTIVE },
+    });
+    expect(await exists(RECORD_KINDS.aiMemories, memoryId)).toBe(true);
+
+    await releaseHold(holdId);
+    expect(await dismiss()).toEqual({ id: memoryId });
+    expect(await exists(RECORD_KINDS.aiMemories, memoryId)).toBe(false);
+  });
+
+  test("outlives the expiry of unreviewed suggestions until the release", async () => {
+    const heldMatterId = await seedMatter();
+    const matterId = await seedMatter();
+    const holdId = await placeHold(heldMatterId);
+    const heldId = await seedMemory({
+      inMatter: matterId,
+      drawsOn: heldMatterId,
+    });
+    const freeId = await seedMemory({ inMatter: matterId, drawsOn: matterId });
+    const expired = new Date("2000-01-01T00:00:00.000Z");
+    await suggest(heldId, expired);
+    await suggest(freeId, expired);
+
+    await runTask(curateAiMemories);
+    expect(await exists(RECORD_KINDS.aiMemories, heldId)).toBe(true);
+    expect(await exists(RECORD_KINDS.aiMemories, freeId)).toBe(false);
+
+    await releaseHold(holdId);
+    await runTask(curateAiMemories);
+    expect(await exists(RECORD_KINDS.aiMemories, heldId)).toBe(false);
+  });
+
+  test("outlives its author's account until the release", async () => {
+    const heldMatterId = await seedMatter();
+    const matterId = await seedMatter();
+    const holdId = await placeHold(heldMatterId);
+    const heldId = await seedMemory({
+      inMatter: matterId,
+      drawsOn: heldMatterId,
+    });
+    const freeId = await seedMemory({ inMatter: matterId, drawsOn: matterId });
+    await suggest(heldId, new Date(clock.now()));
+    await suggest(freeId, new Date(clock.now()));
+    const eraseMemories = async () => {
+      await testDb.transaction(async (raw) => {
+        await deletePersonalAiMemories(testTransaction(raw), userId);
+      });
+    };
+    await eraseMemories();
+    expect(await exists(RECORD_KINDS.aiMemories, heldId)).toBe(true);
+    expect(await exists(RECORD_KINDS.aiMemories, freeId)).toBe(false);
+
+    await releaseHold(holdId);
+    await eraseMemories();
+    expect(await exists(RECORD_KINDS.aiMemories, heldId)).toBe(false);
+  });
+});

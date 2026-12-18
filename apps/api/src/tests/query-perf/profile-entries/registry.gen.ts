@@ -17,24 +17,25 @@ import entry15 from "./scheduled.chat.sweepCommandReceipts";
 import entry16 from "./scheduled.chat.sweepSubagentRuns";
 import entry17 from "./scheduled.dataExports.maintain";
 import entry18 from "./scheduled.dictation.deleteKeptTranscripts";
-import entry19 from "./scheduled.legislation.backfillExpressionIds";
-import entry20 from "./scheduled.library.recountUsage";
-import entry21 from "./scheduled.referenceRates.refresh";
-import entry22 from "./scheduled.requests.sweepReceipts";
-import entry23 from "./scheduled.sharepoint.syncPoll";
-import entry24 from "./scheduled.softLaw.sync";
-import entry25 from "./scheduled.usage.eraseHostedCustomers";
-import entry26 from "./scheduled.usage.reconcilePolicySeeds";
-import entry27 from "./statement.caseLaw.backgroundReplayProbe";
-import entry28 from "./statement.caseLaw.courtCatalogPage";
-import entry29 from "./statement.caseLaw.coverageSources";
-import entry30 from "./statement.caseLaw.decisionResolutionSnapshot";
-import entry31 from "./statement.caseLaw.euCompletionPage";
-import entry32 from "./statement.caseLaw.quoteRecord";
-import entry33 from "./statement.caseLaw.servableCandidateRevisions";
-import entry34 from "./statement.documents.searchHits";
-import entry35 from "./statement.legislation.candidateRows";
-import entry36 from "./statement.legislation.sitemapSnapshot";
+import entry19 from "./scheduled.legalHolds.finishMatterDeletions";
+import entry20 from "./scheduled.legislation.backfillExpressionIds";
+import entry21 from "./scheduled.library.recountUsage";
+import entry22 from "./scheduled.referenceRates.refresh";
+import entry23 from "./scheduled.requests.sweepReceipts";
+import entry24 from "./scheduled.sharepoint.syncPoll";
+import entry25 from "./scheduled.softLaw.sync";
+import entry26 from "./scheduled.usage.eraseHostedCustomers";
+import entry27 from "./scheduled.usage.reconcilePolicySeeds";
+import entry28 from "./statement.caseLaw.backgroundReplayProbe";
+import entry29 from "./statement.caseLaw.courtCatalogPage";
+import entry30 from "./statement.caseLaw.coverageSources";
+import entry31 from "./statement.caseLaw.decisionResolutionSnapshot";
+import entry32 from "./statement.caseLaw.euCompletionPage";
+import entry33 from "./statement.caseLaw.quoteRecord";
+import entry34 from "./statement.caseLaw.servableCandidateRevisions";
+import entry35 from "./statement.documents.searchHits";
+import entry36 from "./statement.legislation.candidateRows";
+import entry37 from "./statement.legislation.sitemapSnapshot";
 
 export default {
   "request.caseLaw.browseCalendar": entry0,
@@ -56,22 +57,23 @@ export default {
   "scheduled.chat.sweepSubagentRuns": entry16,
   "scheduled.dataExports.maintain": entry17,
   "scheduled.dictation.deleteKeptTranscripts": entry18,
-  "scheduled.legislation.backfillExpressionIds": entry19,
-  "scheduled.library.recountUsage": entry20,
-  "scheduled.referenceRates.refresh": entry21,
-  "scheduled.requests.sweepReceipts": entry22,
-  "scheduled.sharepoint.syncPoll": entry23,
-  "scheduled.softLaw.sync": entry24,
-  "scheduled.usage.eraseHostedCustomers": entry25,
-  "scheduled.usage.reconcilePolicySeeds": entry26,
-  "statement.caseLaw.backgroundReplayProbe": entry27,
-  "statement.caseLaw.courtCatalogPage": entry28,
-  "statement.caseLaw.coverageSources": entry29,
-  "statement.caseLaw.decisionResolutionSnapshot": entry30,
-  "statement.caseLaw.euCompletionPage": entry31,
-  "statement.caseLaw.quoteRecord": entry32,
-  "statement.caseLaw.servableCandidateRevisions": entry33,
-  "statement.documents.searchHits": entry34,
-  "statement.legislation.candidateRows": entry35,
-  "statement.legislation.sitemapSnapshot": entry36,
+  "scheduled.legalHolds.finishMatterDeletions": entry19,
+  "scheduled.legislation.backfillExpressionIds": entry20,
+  "scheduled.library.recountUsage": entry21,
+  "scheduled.referenceRates.refresh": entry22,
+  "scheduled.requests.sweepReceipts": entry23,
+  "scheduled.sharepoint.syncPoll": entry24,
+  "scheduled.softLaw.sync": entry25,
+  "scheduled.usage.eraseHostedCustomers": entry26,
+  "scheduled.usage.reconcilePolicySeeds": entry27,
+  "statement.caseLaw.backgroundReplayProbe": entry28,
+  "statement.caseLaw.courtCatalogPage": entry29,
+  "statement.caseLaw.coverageSources": entry30,
+  "statement.caseLaw.decisionResolutionSnapshot": entry31,
+  "statement.caseLaw.euCompletionPage": entry32,
+  "statement.caseLaw.quoteRecord": entry33,
+  "statement.caseLaw.servableCandidateRevisions": entry34,
+  "statement.documents.searchHits": entry35,
+  "statement.legislation.candidateRows": entry36,
+  "statement.legislation.sitemapSnapshot": entry37,
 } as const;

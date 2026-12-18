@@ -5,11 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDbError, SafeDbOrTx } from "@/api/db/safe-db";
 import { withScopedTx } from "@/api/db/safe-db";
-import {
-  chatMessages,
-  chatThreadCompactions,
-  chatThreads,
-} from "@/api/db/schema";
+import { chatMessages } from "@/api/db/schema";
 import { createCompactionSummaryMessage } from "@/api/handlers/chat/compaction";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import type {
@@ -17,6 +13,11 @@ import type {
   ChatMessage,
 } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  advanceChatCompactionEpochs,
+  invalidateChatCompactionChains,
+  retireActiveChatCompactions,
+} from "@/api/lib/chat/compaction-chain";
 import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import type { TimestampIdCursor } from "@/api/lib/db-pagination";
@@ -154,64 +155,6 @@ export const applyChatCompactionCheckpoint = ({
   ];
 };
 
-type InvalidateChatCompactionChainProps = {
-  threadId: SafeId<"chatThread">;
-  tx: Transaction;
-};
-
-/**
- * Move the thread's compaction epoch, so a summary in flight that read rows a
- * write changes is refused when it tries to install itself.
- *
- * Written as a statement so the bump does not drag `chat_threads`'
- * `$onUpdate` columns (the list-ordering stamp and the rollback token) along
- * with it. Its row lock is the one the compactor's advance takes, so the two
- * serialize on the thread.
- */
-const advanceChatCompactionEpochOnTx = async ({
-  threadId,
-  tx,
-}: InvalidateChatCompactionChainProps): Promise<void> => {
-  // audit: skip - derived compaction chain marker
-  await tx.execute(
-    sql`update ${chatThreads} set compaction_epoch = compaction_epoch + 1 where ${chatThreads.id} = ${threadId}`,
-  );
-};
-
-const retireActiveChatCompactionOnTx = async ({
-  threadId,
-  tx,
-}: InvalidateChatCompactionChainProps): Promise<void> => {
-  // audit: skip - derived compaction checkpoint cache; no user-authored state change
-  await tx
-    .update(chatThreadCompactions)
-    .set({ status: "stale" })
-    .where(
-      and(
-        eq(chatThreadCompactions.threadId, threadId),
-        eq(chatThreadCompactions.status, "active"),
-      ),
-    );
-};
-
-/**
- * Invalidate a thread's compaction chain after an edit, replay, or delete.
- *
- * Retires the active checkpoint and bumps the thread's compaction epoch, and
- * does both in one place on purpose. Retiring the checkpoint alone is invisible
- * to a compaction of a thread that has none: nothing is marked stale, so a run
- * in flight would compare `null === null` and accept a summary built from the
- * content this call is invalidating. The epoch is the signal that survives that
- * case, so it must move wherever the checkpoint does.
- */
-export const invalidateChatCompactionChain = async ({
-  threadId,
-  tx,
-}: InvalidateChatCompactionChainProps): Promise<void> => {
-  await retireActiveChatCompactionOnTx({ threadId, tx });
-  await advanceChatCompactionEpochOnTx({ threadId, tx });
-};
-
 type IsKeptByChatCompactionOnTxProps = {
   checkpoint: ChatThreadCompactionCheckpoint;
   messageId: SafeId<"chatMessage">;
@@ -289,7 +232,7 @@ export const reconcileChatCompactionChainOnTx = async ({
   tx,
 }: ReconcileChatCompactionChainOnTxProps): Promise<void> => {
   if (deletedMessageIds.length > 0) {
-    await invalidateChatCompactionChain({ threadId, tx });
+    await invalidateChatCompactionChains({ threadIds: sql`${threadId}`, tx });
     return;
   }
 
@@ -298,12 +241,12 @@ export const reconcileChatCompactionChainOnTx = async ({
     case "none":
       return;
     case "replace-last-assistant":
-      await invalidateChatCompactionChain({ threadId, tx });
+      await invalidateChatCompactionChains({ threadIds: sql`${threadId}`, tx });
       return;
     case "update": {
       // Epoch first: its row lock orders the checkpoint read after any advance
       // that committed, and any later advance after this write.
-      await advanceChatCompactionEpochOnTx({ threadId, tx });
+      await advanceChatCompactionEpochs({ threadIds: sql`${threadId}`, tx });
       const checkpoint = await readLatestChatCompactionOnTx({ threadId, tx });
       if (
         checkpoint === null ||
@@ -316,7 +259,7 @@ export const reconcileChatCompactionChainOnTx = async ({
       ) {
         return;
       }
-      await retireActiveChatCompactionOnTx({ threadId, tx });
+      await retireActiveChatCompactions({ threadIds: sql`${threadId}`, tx });
       return;
     }
     default:

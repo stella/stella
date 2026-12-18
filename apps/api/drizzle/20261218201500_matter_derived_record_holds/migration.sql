@@ -1,0 +1,101 @@
+-- A deleted matter whose derived records (memories, chat compactions, subagent
+-- runs, document suggestions) a legal hold on another matter retains. A new
+-- table: nothing existing reads or writes it. legalHolds.finishMatterDeletions
+-- removes the records once no hold retains them, then the row.
+SET LOCAL lock_timeout = '1s';--> statement-breakpoint
+SET LOCAL statement_timeout = '5s';--> statement-breakpoint
+CREATE TABLE "matter_deletion_remainders" (
+  "workspace_id" uuid PRIMARY KEY NOT NULL,
+  "organization_id" varchar(128) NOT NULL,
+  "deleted_at" timestamptz DEFAULT now() NOT NULL,
+  "checked_at" timestamptz DEFAULT now() NOT NULL
+);--> statement-breakpoint
+ALTER TABLE "matter_deletion_remainders" ADD CONSTRAINT "matter_deletion_remainders_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
+CREATE INDEX "matter_deletion_remainders_organization_idx" ON "matter_deletion_remainders" USING btree ("organization_id");--> statement-breakpoint
+CREATE INDEX "matter_deletion_remainders_checked_at_idx" ON "matter_deletion_remainders" USING btree ("checked_at","workspace_id");--> statement-breakpoint
+ALTER TABLE "matter_deletion_remainders" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+REVOKE ALL PRIVILEGES ON TABLE "matter_deletion_remainders" FROM stella;--> statement-breakpoint
+
+-- The matter teardown deletes the memories that draw on the matter itself, by
+-- the rule that keeps those a legal hold retains. The trigger repeated that
+-- delete without the rule.
+-- stella-migration-safety: reviewed drop-object - completeWorkspaceDeletion deletes the same rows in the same transaction before it deletes the matter, and an organization deletion cascades them; rollback recreates the trigger from 20260808012000
+DROP TRIGGER "stella_delete_source_matter_memories" ON "workspaces";--> statement-breakpoint
+-- stella-migration-safety: reviewed drop-object - the trigger above was its only caller
+DROP FUNCTION "stella_delete_source_matter_memories"();--> statement-breakpoint
+
+-- Whether a suggestion on one of the documents draws on the held matter while
+-- its document is in another one. The document's foreign key cascades the
+-- suggestion whatever the deleting member can read, so the hold check must
+-- read it the same way.
+-- stella-migration-safety: reviewed security-definer - read-only function with a fixed search path ending in pg_temp and PUBLIC execute revoked; it answers one boolean for a hold and documents the caller already names, and returns no row content. Rollback drops the function after the application stops calling it.
+CREATE FUNCTION "stella_hold_retains_document_suggestion"(hold_id uuid, document_ids uuid[]) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.legal_holds h
+    LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
+    JOIN public.entities document ON document.id = ANY(document_ids)
+    JOIN public.docx_suggestions s
+      ON s.workspace_id = document.workspace_id AND s.entity_id = document.id
+    WHERE h.id = hold_id
+      AND document.workspace_id <> COALESCE(h.workspace_id, held_entity.workspace_id)
+      AND s.source_data_workspace_ids @> ARRAY[COALESCE(h.workspace_id, held_entity.workspace_id)]
+  );
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "stella_hold_retains_document_suggestion"(uuid, uuid[]) FROM PUBLIC;--> statement-breakpoint
+-- The request role runs the document hold check that calls this function.
+GRANT EXECUTE ON FUNCTION "stella_hold_retains_document_suggestion"(uuid, uuid[]) TO stella;--> statement-breakpoint
+
+-- A chat is held with every compaction in it that draws on the held matter:
+-- the foreign keys of a deleted chat take those too.
+-- stella-migration-safety: reviewed security-definer - same signature, scope and grants as the function it replaces; it reads one more table the chat's foreign keys cascade, still answers one boolean and returns no row content. Rollback restores the previous definition.
+CREATE OR REPLACE FUNCTION "stella_hold_retains_chat_threads"(hold_id uuid, thread_ids uuid[]) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.legal_holds h
+    LEFT JOIN public.entities held_entity ON held_entity.id = h.entity_id
+    CROSS JOIN LATERAL (SELECT COALESCE(h.workspace_id, held_entity.workspace_id) AS id) matter
+    JOIN public.chat_threads c
+      ON c.id = ANY(thread_ids) AND c.organization_id = h.organization_id
+    WHERE h.id = hold_id
+      AND h.released_at IS NULL
+      AND (
+        c.workspace_id = matter.id
+        OR c.data_workspace_ids @> ARRAY[matter.id]
+        OR EXISTS (
+          SELECT 1 FROM public.chat_messages m
+          WHERE m.thread_id = c.id AND m.workspace_id = matter.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM public.file_chat_threads f
+          WHERE f.chat_thread_id = c.id AND f.workspace_id = matter.id
+        )
+        -- A run whose reads were not recorded may have read any matter.
+        OR EXISTS (
+          SELECT 1 FROM public.chat_subagent_runs r
+          WHERE r.organization_id = c.organization_id
+            AND r.thread_id = c.id
+            AND (
+              r.read_attribution = 'unattributable'
+              OR r.workspace_id = matter.id
+              OR r.read_workspace_ids @> ARRAY[matter.id]
+            )
+        )
+        OR EXISTS (
+          SELECT 1 FROM public.chat_thread_compactions k
+          WHERE k.thread_id = c.id
+            AND k.memory_extraction_data_workspace_ids @> ARRAY[matter.id]
+        )
+      )
+  );
+$$;

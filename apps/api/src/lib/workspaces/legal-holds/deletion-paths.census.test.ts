@@ -1,5 +1,6 @@
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
+import { getTableName } from "drizzle-orm";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,14 +12,31 @@ import {
   parentMap,
   parseSource,
   type Program,
+  type TaggedTemplateExpression,
   walk,
 } from "@stll/scripts/src/syntax-tree";
+
+import { MATTER_DERIVED_RECORDS } from "@/api/lib/workspaces/legal-holds/holds";
 
 const SOURCE_ROOTS = {
   src: fileURLToPath(new URL("../../../", import.meta.url)),
   scripts: fileURLToPath(new URL("../../../../scripts/", import.meta.url)),
 };
+/**
+ * Records that can hold data of a matter other than the one a deletion is
+ * about. A module's exception never covers them: each delete checks the hold
+ * or carries the kind's `...Held` predicate.
+ */
+const DERIVED_RECORD_TABLES: ReadonlySet<string> = new Set(
+  Object.keys(MATTER_DERIVED_RECORDS),
+);
+/** The name the census gives a raw delete whose table is computed. */
+const COMPUTED_TABLE = "computedTable";
+/** Whether no module exception covers the table's deletions. */
+const neverExempt = (name: string): boolean =>
+  DERIVED_RECORD_TABLES.has(name) || name === COMPUTED_TABLE;
 const PROTECTED_TABLES = new Set([
+  ...DERIVED_RECORD_TABLES,
   "organization",
   "workspaces",
   "workspaceContacts",
@@ -30,7 +48,10 @@ const PROTECTED_TABLES = new Set([
   "chatThreads",
   "organizationFileObjects",
 ]);
-const PROTECTED_SQL_TABLES = new Map([
+const PROTECTED_SQL_TABLES = new Map<string, string>([
+  ...Object.entries(MATTER_DERIVED_RECORDS).map(
+    ([name, { table }]) => [getTableName(table), name] as const,
+  ),
   ["organization", "organization"],
   ["workspaces", "workspaces"],
   ["workspace_contacts", "workspaceContacts"],
@@ -254,9 +275,23 @@ const EXCEPTIONS = new Map([
   ],
 ]);
 
-type DeletionCensus = {
-  deletions: { location: string; guarded: boolean }[];
+// A computed table can be any table, the derived records included, so a
+// module's exception above never covers one; each is named here.
+const COMPUTED_TABLE_EXCEPTIONS = new Map([
+  [
+    "lib/review-organization/reset-scope.ts",
+    "The review organization's reset is refused while any legal hold is active, before it removes the first table's rows.",
+  ],
+]);
+
+type Deletion = {
+  location: string;
+  guarded: boolean;
+  /** Whether a module's exception may cover the deletion. */
+  exemptible: boolean;
 };
+
+type DeletionCensus = { deletions: Deletion[] };
 
 /** Each named import's local name and the export it names. */
 const namedImports = (
@@ -287,6 +322,7 @@ const censusSource = (
   const parents = parentMap(program);
   const imports = new Map<string, string>();
   const ownerChecks = new Set<string>();
+  const heldPredicates = new Set<string>();
   for (const statement of topLevelImports(program)) {
     for (const { local, imported } of namedImports(statement)) {
       imports.set(local, imported);
@@ -295,6 +331,12 @@ const censusSource = (
         HOLD_CHECKS.has(imported)
       ) {
         ownerChecks.add(local);
+      }
+      if (
+        statement.source.value.includes("/legal-holds/") &&
+        imported.endsWith("Held")
+      ) {
+        heldPredicates.add(local);
       }
     }
   }
@@ -343,11 +385,51 @@ const censusSource = (
       guardOwners.add(transactionOwner(node));
     }
   });
-  const deletions: { location: string; guarded: boolean }[] = [];
+  /** Whether the delete's own `.where(...)` is narrowed by `not(...Held)`. */
+  const excludesHeldRows = (deletion: Node): boolean => {
+    const member = parents.get(deletion);
+    const where = member && parents.get(member);
+    if (
+      member?.type !== "MemberExpression" ||
+      canonicalName(member) !== "where" ||
+      where?.type !== "CallExpression"
+    ) {
+      return false;
+    }
+    const excluded = new Set<string>();
+    walk(where, (node) => {
+      const held =
+        node.type === "CallExpression" && canonicalName(node.callee) === "not"
+          ? node.arguments.at(0)
+          : undefined;
+      if (held?.type === "Identifier") {
+        excluded.add(held.name);
+      }
+    });
+    return [...excluded].some((name) => heldPredicates.has(name));
+  };
+  /** Whether a raw delete's own statement says `NOT ${...Held}`. */
+  const statementExcludesHeldRows = ({ quasi }: TaggedTemplateExpression) =>
+    quasi.expressions.some((expression, index) => {
+      const predicate =
+        expression.type === "CallExpression" ? expression.callee : expression;
+      return (
+        /\bNOT\s+$/iu.test(quasi.quasis[index]?.value.raw ?? "") &&
+        predicate.type === "Identifier" &&
+        heldPredicates.has(predicate.name)
+      );
+    });
+  const deletions: Deletion[] = [];
   const recordDeletion = (node: Node, name: string): void => {
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
-      guarded: guardOwners.has(transactionOwner(node)),
+      guarded:
+        guardOwners.has(transactionOwner(node)) ||
+        (neverExempt(name) &&
+          (node.type === "TaggedTemplateExpression"
+            ? statementExcludesHeldRows(node)
+            : excludesHeldRows(node))),
+      exemptible: !neverExempt(name),
     });
   };
   walk(program, (node) => {
@@ -385,11 +467,25 @@ const censusSource = (
       canonicalName(node.tag) === "sql"
     ) {
       const raw = source.slice(node.quasi.start, node.quasi.end);
-      const match = /\bDELETE\s+FROM\s+(?:public\.)?["']?([a-z_]+)/iu.exec(raw);
-      const table = match?.at(1);
-      const canonicalTable = table && PROTECTED_SQL_TABLES.get(table);
-      if (canonicalTable) {
-        recordDeletion(node, canonicalTable);
+      for (const [, table = ""] of raw.matchAll(
+        /\bDELETE\s+FROM\s+(?:public\.)?["']?([a-z_]+)/giu,
+      )) {
+        const canonicalTable = PROTECTED_SQL_TABLES.get(table);
+        if (canonicalTable) {
+          recordDeletion(node, canonicalTable);
+        }
+      }
+      for (const [index, expression] of node.quasi.expressions.entries()) {
+        const text = node.quasi.quasis[index]?.value.raw ?? "";
+        if (!/\bDELETE\s+FROM\s+$/iu.test(text)) {
+          continue;
+        }
+        const table = canonicalName(expression);
+        if (table !== undefined && PROTECTED_TABLES.has(table)) {
+          recordDeletion(node, table);
+        } else if (expression.type !== "Identifier") {
+          recordDeletion(node, COMPUTED_TABLE);
+        }
       }
     }
   });
@@ -465,12 +561,16 @@ const mayDelete = (source: string): boolean =>
   );
 
 const uncoveredModule = (path: string, source: string): string[] => {
-  const { deletions } = censusSource(source, path);
-  return EXCEPTIONS.has(path)
-    ? []
-    : deletions
-        .filter(({ guarded }) => !guarded)
-        .map(({ location }) => `${path}:${location}`);
+  const excepted = EXCEPTIONS.has(path);
+  const computedExcepted = COMPUTED_TABLE_EXCEPTIONS.has(path);
+  return censusSource(source, path)
+    .deletions.filter(
+      ({ exemptible, guarded, location }) =>
+        !guarded &&
+        !(excepted && exemptible) &&
+        !(computedExcepted && location.endsWith(`:${COMPUTED_TABLE}`)),
+    )
+    .map(({ location }) => `${path}:${location}`);
 };
 
 // Test modules and isolated fixture helpers own disposable test databases;
@@ -599,17 +699,63 @@ describe("legal hold deletion path census", () => {
       "$" +
       "{id}`);";
     expect(censusSource(source).deletions).toEqual([
-      { location: "1:workspaceContacts", guarded: false },
+      { location: "1:workspaceContacts", guarded: false, exemptible: true },
     ]);
     expect(uncoveredModule("handlers/fixture/raw-delete.ts", source)).toEqual([
       "handlers/fixture/raw-delete.ts:1:workspaceContacts",
     ]);
   });
 
+  test("a derived record's delete checks the hold or excludes held rows, even in an excepted module", () => {
+    const teardown = "lib/organization-storage-teardown.ts";
+    expect(EXCEPTIONS.has(teardown)).toBe(true);
+    const imports =
+      'import { aiMemoryHeld as held } from "@/api/lib/workspaces/legal-holds/holds";';
+    for (const [statement, uncovered] of [
+      ["tx.delete(aiMemories).where(and(drawsOn, not(held)))", []],
+      ["tx.delete(aiMemories).where(drawsOn)", [`${teardown}:2:aiMemories`]],
+      // The rows a hold retains are the ones this would take.
+      [
+        "tx.delete(aiMemories).where(and(drawsOn, held))",
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        "tx.execute(sql`DELETE FROM docx_suggestions`)",
+        [`${teardown}:2:docxSuggestions`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE \${drawsOn}\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE \${drawsOn} AND NOT \${held}\`)`,
+        [],
+      ],
+      // A computed table can be any of them.
+      [
+        `tx.execute(sql\`DELETE FROM \${record.table} WHERE \${drawsOn}\`)`,
+        [`${teardown}:2:computedTable`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${record.table} WHERE \${held(record)}\`)`,
+        [`${teardown}:2:computedTable`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${record.table} WHERE NOT \${held(record)}\`)`,
+        [],
+      ],
+    ] as const) {
+      expect(
+        uncoveredModule(teardown, `${imports}\nawait ${statement};`),
+      ).toEqual([...uncovered]);
+    }
+  });
+
   // timeout: the census parses every production module in the API and worker trees.
   test("every production deletion module checks holds or names its guarded boundary", async () => {
     const uncovered: string[] = [];
     const exercisedExceptions = new Set<string>();
+    const computedTableModules = new Set<string>();
     for (const [root, directory] of Object.entries(SOURCE_ROOTS)) {
       for await (const relativePath of new Glob("**/*.{ts,tsx}").scan({
         cwd: directory,
@@ -628,6 +774,14 @@ describe("legal hold deletion path census", () => {
         if (census.deletions.length > 0 && EXCEPTIONS.has(path)) {
           exercisedExceptions.add(path);
         }
+        if (
+          census.deletions.some(
+            ({ guarded, location }) =>
+              !guarded && location.endsWith(`:${COMPUTED_TABLE}`),
+          )
+        ) {
+          computedTableModules.add(path);
+        }
         uncovered.push(...uncoveredModule(path, source));
       }
     }
@@ -635,6 +789,9 @@ describe("legal hold deletion path census", () => {
     expect([...EXCEPTIONS.keys()].toSorted()).toEqual(
       [...exercisedExceptions].toSorted(),
     );
+    expect([...COMPUTED_TABLE_EXCEPTIONS.keys()]).toEqual([
+      ...computedTableModules,
+    ]);
     for (const reason of EXCEPTIONS.values()) {
       expect(reason.trim().length).toBeGreaterThan(30);
     }

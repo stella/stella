@@ -516,6 +516,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/workspaces/legal-holds/errors.ts",
     "apps/api/src/lib/workspaces/legal-holds/holds.ts",
     "apps/api/src/lib/workspaces/legal-holds/lifecycle.ts",
+    "apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts",
     "apps/api/src/lib/workspaces/legal-holds/projection.ts",
     "apps/api/src/lib/workspaces/legal-holds/refusal.ts",
     "apps/api/src/lib/workspaces/legal-holds/retained-matters.ts",

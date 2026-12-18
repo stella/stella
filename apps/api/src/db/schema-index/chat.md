@@ -301,52 +301,52 @@ chat_thread_names.created_at  timestamptz  default,not null  chat.ts:1555
 chat_thread_compactions.id                                    pUuid               pk,not null             chat.ts:1577
 chat_thread_compactions.thread_id                             safeUuid            fk,not null             chat.ts:1578
 chat_thread_compactions.status                                varchar             default,not null        chat.ts:1581
-chat_thread_compactions.summary                               jsonb               not null                chat.ts:1586
-chat_thread_compactions.summary_markdown                      text                not null                chat.ts:1587
-chat_thread_compactions.first_summarized_message_id           safeUuid            fk,not null             chat.ts:1588
-chat_thread_compactions.last_summarized_message_id            safeUuid            fk,not null             chat.ts:1591
-chat_thread_compactions.first_kept_message_id                 safeUuid            fk,not null             chat.ts:1594
-chat_thread_compactions.summarized_message_count              integer             not null                chat.ts:1597
-chat_thread_compactions.delta_cursor                          text                null                    chat.ts:1605  Encoded `(created_at, id)` keyset cursor for the last message this checkpoint chain summarized.
-chat_thread_compactions.total_summarized_message_count        integer             default,not null        chat.ts:1612  Messages summarized by the whole checkpoint chain, not just this run.
-chat_thread_compactions.total_tokens                          integer             not null                chat.ts:1616
-chat_thread_compactions.preserved_tokens                      integer             not null                chat.ts:1617
-chat_thread_compactions.prompt_version                        smallint            not null                chat.ts:1618
-chat_thread_compactions.model_provider                        text                null                    chat.ts:1619
-chat_thread_compactions.model_id                              text                null                    chat.ts:1620
-chat_thread_compactions.memory_eligibility                    varchar             default,not null        chat.ts:1627  Whether this summary may be mined for AI memory, and when not, why.
-chat_thread_compactions.memory_extracted_at                   timestamptz         null                    chat.ts:1634  Set by the memory extractor once it has proposed memories from this compaction, so the background job stays idempotent.
-chat_thread_compactions.memory_extraction_attempted_at        timestamptz         null                    chat.ts:1637  Failed attempts stay eligible, but rotate behind untouched work so a permanently bad compaction cannot monopolize its tenant's queue slice.
-chat_thread_compactions.memory_extraction_organization_id     safeOrganizationId  fk,null                 chat.ts:1642  Stamped from the owning thread by a database trigger on insert.
-chat_thread_compactions.memory_extraction_consent_at          timestamptz         null                    chat.ts:1648  Copies organization_settings.memory_extraction_enabled_at only when extraction consent is active at insert time.
-chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1652  Snapshot of the thread's validated matter-data scope when this compaction was created.
-chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1658
+chat_thread_compactions.summary                               jsonb               not null                chat.ts:1585
+chat_thread_compactions.summary_markdown                      text                not null                chat.ts:1586
+chat_thread_compactions.first_summarized_message_id           safeUuid            fk,not null             chat.ts:1587
+chat_thread_compactions.last_summarized_message_id            safeUuid            fk,not null             chat.ts:1590
+chat_thread_compactions.first_kept_message_id                 safeUuid            fk,not null             chat.ts:1593
+chat_thread_compactions.summarized_message_count              integer             not null                chat.ts:1596
+chat_thread_compactions.delta_cursor                          text                null                    chat.ts:1604  Encoded `(created_at, id)` keyset cursor for the last message this checkpoint chain summarized.
+chat_thread_compactions.total_summarized_message_count        integer             default,not null        chat.ts:1611  Messages summarized by the whole checkpoint chain, not just this run.
+chat_thread_compactions.total_tokens                          integer             not null                chat.ts:1615
+chat_thread_compactions.preserved_tokens                      integer             not null                chat.ts:1616
+chat_thread_compactions.prompt_version                        smallint            not null                chat.ts:1617
+chat_thread_compactions.model_provider                        text                null                    chat.ts:1618
+chat_thread_compactions.model_id                              text                null                    chat.ts:1619
+chat_thread_compactions.memory_eligibility                    varchar             default,not null        chat.ts:1626  Whether this summary may be mined for AI memory, and when not, why.
+chat_thread_compactions.memory_extracted_at                   timestamptz         null                    chat.ts:1633  Set by the memory extractor once it has proposed memories from this compaction, so the background job stays idempotent.
+chat_thread_compactions.memory_extraction_attempted_at        timestamptz         null                    chat.ts:1636  Failed attempts stay eligible, but rotate behind untouched work so a permanently bad compaction cannot monopolize its tenant's queue slice.
+chat_thread_compactions.memory_extraction_organization_id     safeOrganizationId  fk,null                 chat.ts:1641  Stamped from the owning thread by a database trigger on insert.
+chat_thread_compactions.memory_extraction_consent_at          timestamptz         null                    chat.ts:1647  Copies organization_settings.memory_extraction_enabled_at only when extraction consent is active at insert time.
+chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1651  Snapshot of the thread's validated matter-data scope when this compaction was created.
+chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1657
 ```
 
-## ai_memories · `aiMemories` · chat.ts:1789 · rls
+## ai_memories · `aiMemories` · chat.ts:1788 · rls
 
 Persistent AI memory: typed facts and preferences the assistant recalls across sessions, scoped to the firm (organization), the lawyer (user), or a matter (wor…
 
 ```text
-ai_memories.id                         pUuid               pk,not null             chat.ts:1792
-ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1793
-ai_memories.scope                      text                not null                chat.ts:1796
-ai_memories.user_id                    text                fk,null                 chat.ts:1797
-ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1801
-ai_memories.kind                       text                not null                chat.ts:1802
-ai_memories.content                    text                not null                chat.ts:1803
-ai_memories.dedup_key                  varchar             not null                chat.ts:1807  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
-ai_memories.language                   varchar             null                    chat.ts:1808
-ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1812  Workspaces whose content this memory was derived from.
-ai_memories.status                     text                default,not null        chat.ts:1816
-ai_memories.pinned                     boolean             default,not null        chat.ts:1820
-ai_memories.source                     text                not null                chat.ts:1821
-ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1822
-ai_memories.confidence                 doublePrecision     null                    chat.ts:1826
-ai_memories.created_by                 text                fk,null                 chat.ts:1829  Initiating user for explicit writes and extracted suggestions.
-ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1833
-ai_memories.created_at                 timestamptz         default,not null        chat.ts:1837
-ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1838
-ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1843  Drives the curator lifecycle (active -> stale -> archived).
-ai_memories.archived_at                timestamptz         null                    chat.ts:1844
+ai_memories.id                         pUuid               pk,not null             chat.ts:1791
+ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1792
+ai_memories.scope                      text                not null                chat.ts:1795
+ai_memories.user_id                    text                fk,null                 chat.ts:1796
+ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1800
+ai_memories.kind                       text                not null                chat.ts:1801
+ai_memories.content                    text                not null                chat.ts:1802
+ai_memories.dedup_key                  varchar             not null                chat.ts:1806  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
+ai_memories.language                   varchar             null                    chat.ts:1807
+ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1811  Workspaces whose content this memory was derived from.
+ai_memories.status                     text                default,not null        chat.ts:1815
+ai_memories.pinned                     boolean             default,not null        chat.ts:1819
+ai_memories.source                     text                not null                chat.ts:1820
+ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1821
+ai_memories.confidence                 doublePrecision     null                    chat.ts:1825
+ai_memories.created_by                 text                fk,null                 chat.ts:1828  Initiating user for explicit writes and extracted suggestions.
+ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1832
+ai_memories.created_at                 timestamptz         default,not null        chat.ts:1836
+ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1837
+ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1842  Drives the curator lifecycle (active -> stale -> archived).
+ai_memories.archived_at                timestamptz         null                    chat.ts:1843
 ```

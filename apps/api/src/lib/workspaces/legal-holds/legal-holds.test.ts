@@ -31,6 +31,7 @@ const targets = () =>
     files: { type: "files", objectKeys: ["org/matter/file.pdf"] },
     contactIds: { type: "contactIds", ids: [createSafeId<"contact">()] },
     thread: { type: "thread", threadId: createSafeId<"chatThread">() },
+    memory: { type: "memory", memoryId: createSafeId<"aiMemory">() },
     account: { type: "account", userId: mintAuthProviderId<"user">() },
     organization: { type: "organization" },
   }) as const satisfies Record<HoldTarget["type"], HoldTarget>;

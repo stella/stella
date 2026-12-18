@@ -379,11 +379,7 @@ export const verifyAndDeleteUser = async (
             retainedWorkspaceIds,
           });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
-          await deletePersonalAiMemories({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
             tx,
             currentUserId,

@@ -315,6 +315,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "statute-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
   ),
+  "legalHolds.finishMatterDeletions": platform(
+    "matter-deletion-finish.ts",
+    "Deletes the records of already deleted matters once no legal hold retains them; reads ids only.",
+  ),
   "library.recountUsage": platform(
     "library-usage-recount.ts",
     "Derives library usage counts from usage rows and purges expired ones; reads ids, kinds and times only.",

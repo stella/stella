@@ -91,3 +91,31 @@ export const legalHolds = p.pgTable(
     }),
   ],
 );
+
+/**
+ * A deleted matter with derived records (`MATTER_DERIVED_RECORDS`) a legal
+ * hold on another matter still retains. The matter's deletion records it and
+ * `legalHolds.finishMatterDeletions` removes those records once no hold
+ * retains them, then this row. The matter is gone, so its id is a plain
+ * column. Owner connection only: no policy admits the request role.
+ */
+export const matterDeletionRemainders = p.pgTable.withRLS(
+  "matter_deletion_remainders",
+  {
+    workspaceId: safeWorkspaceId("workspace_id").primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    deletedAt: timestamptz("deleted_at").notNull().defaultNow(),
+    /** When the sweep last looked; it takes the least recent first. */
+    checkedAt: timestamptz("checked_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .index("matter_deletion_remainders_organization_idx")
+      .on(table.organizationId),
+    p
+      .index("matter_deletion_remainders_checked_at_idx")
+      .on(table.checkedAt, table.workspaceId),
+  ],
+);

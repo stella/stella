@@ -119,6 +119,8 @@ export type ScopedTransitionDeclaration = {
   readonly edges: Readonly<Record<string, readonly string[]>>;
   readonly initial: readonly string[];
   readonly sameStateUpsert: "ignore" | "update" | undefined;
+  readonly options:
+    { readonly stateIndependentColumns: readonly string[] } | undefined;
 };
 
 /** Declares a lifecycle over a non-null primary or unique identity. */
@@ -138,6 +140,7 @@ export const defineScopedTransitions = <
   edges,
   initial,
   sameStateUpsert,
+  options,
 }: {
   table: NonLibraryTable<TTable>;
   key: TKey;
@@ -146,6 +149,14 @@ export const defineScopedTransitions = <
   edges: TEdges;
   initial: readonly StateValue<TTable, TState>[];
   sameStateUpsert?: "ignore" | "update";
+  options?: {
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns: readonly ColumnKey<TTable>[];
+  };
 }): ScopedTransitionSpec<TTable, TKey, TScope, TState, TEdges> => {
   const columns: Readonly<Record<string, AnyPgColumn>> = getColumns(table);
   const state = columns[stateColumn];
@@ -212,6 +223,7 @@ export const defineScopedTransitions = <
     edges: Object.freeze(edges),
     initial: Object.freeze([...initial]),
     sameStateUpsert,
+    options,
   });
 };
 

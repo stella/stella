@@ -1579,8 +1579,7 @@ export const chatThreadCompactions = p.pgTable(
       .notNull()
       .references(() => chatThreads.id, { onDelete: "cascade" }),
     status: p
-      .varchar({ length: 16 })
-      .$type<"active" | "stale">()
+      .varchar({ length: 16, enum: ["active", "stale"] })
       .notNull()
       .default("active"),
     summary: jsonb().$type<ChatCompactionSummary>().notNull(),

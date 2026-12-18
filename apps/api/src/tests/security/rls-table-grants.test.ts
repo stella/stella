@@ -495,6 +495,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "legislation_work_changes",
   "account_deletion_effect_chunks",
   "entity_deletion_effect_chunks",
+  // Deleted matters a scheduler still finishes: the owner connection writes
+  // and reads it, never the request role.
+  "matter_deletion_remainders",
   // Provision extraction scopes: admission is read only through the owner-run
   // case_law_provision_extraction_in_scope, so no role reads the table.
   "case_law_provision_extraction_scopes",

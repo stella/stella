@@ -2325,26 +2325,31 @@ export const installPgliteLegalHoldDeleteBackstop = async (
   }
 };
 
+/** The migrations that define the hold checks' owner-run reads, in order. */
+const LEGAL_HOLD_READ_MIGRATIONS = [
+  "20261218191721_chat_subagent_runs",
+  "20261218201500_matter_derived_record_holds",
+] as const;
+
 /** Install the hold checks' owner-run reads. */
 export const installPgliteLegalHoldReads = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
-  const statements = readMigrationStatements(
-    nodePath.join(
-      DRIZZLE_DIR,
-      "20261218191721_chat_subagent_runs",
-      "migration.sql",
-    ),
-  ).filter((statement) =>
-    /^(?:CREATE FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)\s/u.test(
-      executableSql(statement),
-    ),
-  );
-  if (statements.length !== 6) {
-    panic("Expected two hold reads, each with its revoke and its grant");
-  }
-  for (const statement of statements) {
-    await db.execute(sql.raw(statement));
+  for (const migration of LEGAL_HOLD_READ_MIGRATIONS) {
+    const statements = readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((statement) =>
+      /^(?:CREATE (?:OR REPLACE )?FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)\s/u.test(
+        executableSql(statement),
+      ),
+    );
+    if (statements.length === 0) {
+      panic(`Expected hold reads in ${migration}`);
+    }
+    for (const statement of statements) {
+      // db-await-in-loop: a later definition replaces an earlier one.
+      await db.execute(sql.raw(statement));
+    }
   }
 };
 
