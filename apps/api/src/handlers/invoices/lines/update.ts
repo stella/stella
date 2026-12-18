@@ -21,6 +21,7 @@ import {
   manualLineDraft,
   priceLines,
   recalculateInvoiceTotals,
+  storedLineCredit,
   tExemptionReason,
   tInvoiceLineQuantity,
   tLineDescription,
@@ -71,6 +72,7 @@ type LineAmountPatch = Pick<
   v.InferOutput<typeof updateLineBodySchema>,
   "quantity" | "unitPriceMinor"
 >;
+
 type StoredLineAmount = Pick<InvoiceLineDraft, "quantity" | "unitPrice">;
 
 const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
@@ -262,7 +264,7 @@ const updateInvoiceLine = createSafeHandler(
             billingPurpose: line.billingPurpose,
             timeEntryId: line.timeEntryId,
             expenseId: line.expenseId,
-            creditedLineId: line.creditedLineId,
+            credit: storedLineCredit(line),
           };
           if (changesAmount || body.resetToRecorded) {
             const manual = manualLineDraft({
@@ -283,7 +285,7 @@ const updateInvoiceLine = createSafeHandler(
               source: line.source,
               timeEntryId: line.timeEntryId,
               expenseId: line.expenseId,
-              creditedLineId: line.creditedLineId,
+              credit: draft.credit,
               billingPurpose: line.billingPurpose,
               ...(body.resetToRecorded
                 ? { netAmount: cents(Math.abs(recorded.recordedNetAmount)) }

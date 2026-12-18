@@ -113,6 +113,7 @@ const EXPENSE_INSERT = `INSERT INTO expenses (id, organization_id, workspace_id,
 const INVOICE_LINE_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual')`;
 /** A manual line and a line crediting it in full, on the same fixture invoice. */
 const CREDITED_INVOICE_LINES_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source, credited_line_id) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual', NULL), ('${ID_3}', 'org', '${WORKSPACE_ID}', '${ID}', 1, 'Line', 1, 100, 0, 'exempt', -100, 0, -100, 'credited_line', '${ID_2}')`;
+const AMOUNT_CREDIT_INVOICE_LINES_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source, amount_credited_line_id) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual', NULL), ('${ID_3}', 'org', '${WORKSPACE_ID}', '${ID}', 1, 'Line', 1, 40, 0, 'exempt', -40, 0, -40, 'manual', '${ID_2}')`;
 /** Columns every delivered email row shares. */
 const EMAIL_COLUMNS = `id, organization_id, workspace_id, direction, channel, intake, authenticated_sender_address, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, spf, dkim, dmarc, entity_feature_gate`;
 const EMAIL_VALUES = `'${ID}', 'org', '${WORKSPACE_ID}', 'in', 'email', 'direct', 'sender@example.invalid', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'pass', 'pass', 'pass', 'open'`;
@@ -1822,6 +1823,16 @@ const SEEDS = {
   ),
   invoice_lines_workspace_organization_fk: invoiceLineSeed(
     "invoice_lines_workspace_organization_fk",
+  ),
+  invoice_lines_amount_credit_source_check: invoiceLineSeed(
+    "invoice_lines_amount_credit_source_check",
+    AMOUNT_CREDIT_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoice_lines_amount_credited_line_fk: invoiceLineSeed(
+    "invoice_lines_amount_credited_line_fk",
+    AMOUNT_CREDIT_INVOICE_LINES_INSERT,
+    2,
   ),
   invoice_lines_credited_line_fk: invoiceLineSeed(
     "invoice_lines_credited_line_fk",

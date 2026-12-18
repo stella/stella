@@ -245,6 +245,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-invoice-correction-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -1875,6 +1880,19 @@
     ]
   },
   {
+    "id": "indexes-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoice_lines_amount_credited_line_idx",
+        "tableName": "invoice_lines",
+        "isUnique": false,
+        "definitionBody": "ON public.invoice_lines USING btree (amount_credited_line_id) WHERE (amount_credited_line_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-invoice-lines-credited-line-uidx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -3107,6 +3125,11 @@
   {
     "id": "repairs-import-provenance-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-amount-credits",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
