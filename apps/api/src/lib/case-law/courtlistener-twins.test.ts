@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type {
+  ParagraphNote,
+  ParagraphRole,
+} from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
@@ -9,6 +13,7 @@ import {
   detectCourtListenerTwins as detectWith,
   TWIN_DETECTOR_VERSION,
   TWIN_THRESHOLDS,
+  twinBodyOfAst,
   twinBodyText,
   type TwinClusterInput,
   type TwinDetection,
@@ -585,6 +590,42 @@ describe("compareTwinCandidates", () => {
         text: naming.join("\n\n"),
       }),
     ).toBe("twin");
+  });
+
+  test("a planned AST's body leaves out its tagged caption, front matter, apparatus and notes", () => {
+    const prose = `${UNNAMED.split(" ").slice(0, 60).join(" ")}.`;
+    let id = 0;
+    const paragraph = (
+      plainText: string,
+      extra: { role?: ParagraphRole; note?: ParagraphNote } = {},
+    ) => {
+      id += 1;
+      return {
+        anchorId: `p${String(id)}`,
+        id: `p${String(id)}`,
+        inlines: [{ text: plainText, type: "text" as const }],
+        plainText,
+        type: "paragraph" as const,
+        ...extra,
+      };
+    };
+    const syllabus = `Lindqvist ${prose}`;
+    const blocks = [
+      paragraph("KOVAR v. LINDQVIST", { role: "parties" }),
+      paragraph("No. 96-5612.", { role: "case-number" }),
+      paragraph("Argued March 3, 1997.", { role: "front-matter" }),
+      paragraph(syllabus, { role: "syllabus" }),
+      paragraph(syllabus, { role: "headnotes" }),
+      paragraph(`For Lindqvist: ${prose}`, { role: "counsel" }),
+      paragraph("Before KAREL and ZOVU.", { role: "panel" }),
+      paragraph(prose),
+      paragraph(`Lindqvist ${prose}`, {
+        note: { label: "1", type: "footnote" },
+      }),
+      paragraph(UNNAMED, { role: "holding" }),
+    ];
+    expect(twinBodyOfAst({ blocks })).toBe(`${prose}\n\n${UNNAMED}`);
+    expect(twinBodyOfAst(null)).toBe("");
   });
 
   // A made-up name: syllables no list or test vocabulary holds.

@@ -41,6 +41,11 @@
 import { panic } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
+import {
+  APPARATUS_ROLES,
+  type DocumentAst,
+  type ParagraphRole,
+} from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 import { foldSearchMatchText } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
@@ -268,6 +273,37 @@ export const twinBodyText = (paragraphs: readonly string[]): string => {
   const start = paragraphs.findIndex(isProseParagraph);
   return start === -1 ? "" : paragraphs.slice(start).join("\n\n");
 };
+
+/**
+ * Paragraph roles that are not the court's running text: the publisher's
+ * apparatus and notes, and the caption, docket, counsel and panel lines.
+ */
+const NOT_BODY_ROLES: ReadonlySet<ParagraphRole> = new Set<ParagraphRole>([
+  ...APPARATUS_ROLES,
+  "case-number",
+  "counsel",
+  "front-matter",
+  "panel",
+  "parties",
+  "publisher-note",
+]);
+
+/**
+ * `twinBodyText` of a planned decision's AST: its primary blocks' paragraphs,
+ * without footnotes and without the roles of `NOT_BODY_ROLES`.
+ */
+export const twinBodyOfAst = (
+  ast: Pick<DocumentAst, "blocks"> | null,
+): string =>
+  twinBodyText(
+    (ast?.blocks ?? []).flatMap((block) =>
+      block.type === "paragraph" &&
+      block.note === undefined &&
+      (block.role === undefined || !NOT_BODY_ROLES.has(block.role))
+        ? [block.plainText]
+        : [],
+    ),
+  );
 
 /**
  * A word with its hyphens, including a hyphen that breaks the word across a
