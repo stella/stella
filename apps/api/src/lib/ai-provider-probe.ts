@@ -255,34 +255,28 @@ export type ProbeProviderOptions = {
   fetchBytes?: ProbeFetch;
 };
 
-export const probeProvider = async (
-  options: ProbeProviderOptions,
-): Promise<ProviderProbeResult> => {
-  const result = await Result.tryPromise({
-    try: async () => await runProbe(options),
-    catch: (cause: unknown): ProviderProbeFailure => {
-      if (!SafeOutboundFetchError.is(cause)) {
-        // The thrown message may include credentials from a provider URL.
-        return panic("Unexpected failure in AI provider verification");
-      }
-      const transport = isOutboundTransportFailure(cause);
-      logger.warn("ai_config.provider_probe_failed", {
-        provider: options.provider,
-        reason: transport ? "transport" : "policy",
-      });
-      if (!transport) {
-        return {
-          valid: false,
-          error: "The provider endpoint or response failed validation.",
-        };
-      }
-      return unavailable();
-    },
+const probeFetchFailure = (
+  provider: ProviderProbeValue,
+  cause: unknown,
+): ProviderProbeFailure => {
+  if (!SafeOutboundFetchError.is(cause)) {
+    // The thrown message may include credentials from a provider URL.
+    return panic("Unexpected failure in AI provider verification");
+  }
+  const transport = isOutboundTransportFailure(cause);
+  logger.warn("ai_config.provider_probe_failed", {
+    provider,
+    reason: transport ? "transport" : "policy",
   });
-  return result.isErr() ? result.error : result.value;
+  return transport
+    ? unavailable()
+    : {
+        valid: false,
+        error: "The provider endpoint or response failed validation.",
+      };
 };
 
-const runProbe = async ({
+export const probeProvider = async ({
   apiKey,
   provider,
   permit,
@@ -301,14 +295,19 @@ const runProbe = async ({
     };
   }
   if (provider === "azure_foundry") {
-    return await probeAzureFoundry({
-      apiKey,
-      endpoint,
-      deployments: azureDeployments,
-      timeoutMs,
-      fetchBytes,
-      permit,
+    const result = await Result.tryPromise({
+      try: async () =>
+        await probeAzureFoundry({
+          apiKey,
+          endpoint,
+          deployments: azureDeployments,
+          timeoutMs,
+          fetchBytes,
+          permit,
+        }),
+      catch: (cause: unknown) => probeFetchFailure(provider, cause),
     });
+    return result.isErr() ? result.error : result.value;
   }
 
   if (provider === "huggingface") {
@@ -338,7 +337,7 @@ const runProbe = async ({
   });
 
   if (Result.isError(response)) {
-    throw response.error;
+    return probeFetchFailure(provider, response.error);
   }
 
   if (response.value.ok) {
@@ -385,7 +384,7 @@ const probeHuggingFace = async ({
   });
 
   if (Result.isError(response)) {
-    throw response.error;
+    return probeFetchFailure("huggingface", response.error);
   }
 
   if (response.value.ok) {
