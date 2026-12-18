@@ -16,14 +16,17 @@ export const detected: ProvenTwinGroup | undefined = detectCourtListenerTwins(
 ).groups[0];
 
 // Exact shingles come only from a text.
-export const counted: TwinShingles | null = twinShingles("text");
+export const counted: TwinShingles | null = twinShingles("text", "text");
+
+// @ts-expect-error Party evidence needs the body apart from the stored text.
+export const bodiless: TwinShingles | null = twinShingles("text");
 
 // @ts-expect-error A caller cannot hand in a containment of its own, even with every public member.
 export const forged: TwinShingles = {
   belongsTo: () => true,
   containedIn: () => 1,
+  bodyNamesPartyOf: () => true,
   isOrderSized: false,
-  namesPartyOf: () => true,
   size: 1,
 };
 

@@ -63,17 +63,31 @@ const republished = (text: string): string =>
 const firstWords = (text: string, words: number): string =>
   text.split(" ").slice(0, words).join(" ");
 
-/** The text each test cluster was fingerprinted from, for exact shingles. */
-const sourceText = new WeakMap<TwinClusterInput, string>();
+/**
+ * The text and body each test cluster was fingerprinted from, for exact
+ * shingles.
+ */
+const sourceText = new WeakMap<
+  TwinClusterInput,
+  { readonly text: string; readonly body: string }
+>();
 
+/**
+ * A test cluster. `text` is its stored text; `body` its running text without
+ * caption and front matter, the whole text unless a test sets it.
+ */
 const cluster = (
   clusterId: string,
-  overrides: Partial<Omit<TwinClusterInput, "text">> & {
+  {
+    body,
+    ...overrides
+  }: Partial<Omit<TwinClusterInput, "text">> & {
     text: string | TwinTextFingerprint;
+    body?: string;
   },
 ): TwinClusterInput => {
   const input: TwinClusterInput = {
-    caseName: "Doe Manufacturing Company of Tennessee v. Metropolitan Board",
+    caseName: "Doe Manufacturing Company of Tennessee v. Metropolitan Haulage",
     citationKeys: ["130f3d731"],
     clusterId,
     courtFamily: "ca6",
@@ -83,19 +97,22 @@ const cluster = (
     ...overrides,
     text:
       typeof overrides.text === "string"
-        ? twinTextFingerprint(overrides.text)
+        ? twinTextFingerprint(overrides.text, body ?? overrides.text)
         : overrides.text,
   };
   if (typeof overrides.text === "string") {
-    sourceText.set(input, overrides.text);
+    sourceText.set(input, {
+      body: body ?? overrides.text,
+      text: overrides.text,
+    });
   }
   return input;
 };
 
 /** Hand-built fingerprints have no text, so their shingles are unavailable. */
 const shinglesOf: TwinShinglesOf = (input) => {
-  const text = sourceText.get(input);
-  return text === undefined ? null : twinShingles(text);
+  const source = sourceText.get(input);
+  return source === undefined ? null : twinShingles(source.text, source.body);
 };
 
 const compareTwinCandidates = (
@@ -149,14 +166,14 @@ const LONG = opinion(7, 900);
 const OTHER = opinion(11, 900);
 /** An order naming its petitioner, as most entries of an order list do. */
 const DENIED =
-  "Greater Peoria Airport Authority. Petition for writ of certiorari denied.";
+  "Greater Peoria Aviation Company. Petition for writ of certiorari denied.";
 
 describe("compareTwinCandidates", () => {
   test("one opinion under two publishers' captions is a twin", () => {
     const verdict = compareTwinCandidates(
       cluster("748783", { text: LONG }),
       cluster("7056021", {
-        caseName: "Doe Mfg. Co. of Tennessee v. Metropolitan Bd.",
+        caseName: "Doe Mfg. Co. of Tennessee v. Metropolitan Haulage",
         publisherSource: "U",
         text: republished(LONG),
       }),
@@ -296,7 +313,9 @@ describe("compareTwinCandidates", () => {
         ).kind,
       ).toBe(substitute === NEAR ? "twin" : "refused");
       const verdict = compareWith(left, right, (input) =>
-        twinShingles(input === left ? NEAR : substitute),
+        input === left
+          ? twinShingles(NEAR, NEAR)
+          : twinShingles(substitute, substitute),
       );
       expect(verdict).toMatchObject({
         kind: "refused",
@@ -311,8 +330,8 @@ describe("compareTwinCandidates", () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the forgery a cast lets through is what the runtime brand check must refuse
     const forged = {
       belongsTo: () => true,
+      bodyNamesPartyOf: () => true,
       containedIn: () => 1,
-      namesPartyOf: () => true,
       size: 1000,
     } as unknown as NonNullable<ReturnType<typeof twinShingles>>;
     expect(compareWith(left, right, () => forged)).toMatchObject({
@@ -323,8 +342,8 @@ describe("compareTwinCandidates", () => {
   test("the length rule reads the counted sets, not the fingerprint's counts", () => {
     // An excerpt's text behind the full text's signature and count.
     const excerpt = firstWords(NEAR, 400);
-    const full = twinTextFingerprint(NEAR);
-    const short = twinTextFingerprint(excerpt);
+    const full = twinTextFingerprint(NEAR, NEAR);
+    const short = twinTextFingerprint(excerpt, excerpt);
     if (full.kind !== "long" || short.kind !== "long") {
       throw new Error("Both texts must be long");
     }
@@ -335,7 +354,9 @@ describe("compareTwinCandidates", () => {
     });
     expect(
       compareWith(left, right, (input) =>
-        twinShingles(input === left ? NEAR : excerpt),
+        input === left
+          ? twinShingles(NEAR, NEAR)
+          : twinShingles(excerpt, excerpt),
       ),
     ).toMatchObject({ reason: "lopsided-length" });
   });
@@ -347,13 +368,13 @@ describe("compareTwinCandidates", () => {
       (_, index) => `531 U.S. ${String(1080 + index)};`,
     ).join(" ");
     const orderList = `${list} Petitions for rehearing denied.`;
-    const named = `Metropolitan Board, ${orderList}`;
+    const named = `Metropolitan Haulage, ${orderList}`;
     const long = (text: string) =>
       compareTwinCandidates(
         cluster("1", { text }),
         cluster("2", { publisherSource: "U", text }),
       );
-    expect(twinTextFingerprint(orderList).kind).toBe("long");
+    expect(twinTextFingerprint(orderList, orderList).kind).toBe("long");
     expect(long(orderList)).toMatchObject({
       evidence: { containmentExact: 1 },
       reason: "text-names-no-party",
@@ -436,6 +457,215 @@ describe("compareTwinCandidates", () => {
     expect(short("Steenburgh v. House. Appeal dismissed.").kind).toBe("twin");
   });
 
+  // A pair where only party evidence can merge: one copy prints no docket.
+  const partyPair = (
+    caseName: string,
+    left: { text: string; body: string },
+    right: { text: string; body: string } = left,
+  ) => {
+    const verdict = compareTwinCandidates(
+      cluster("1", { ...left, caseName }),
+      cluster("2", {
+        ...right,
+        caseName,
+        docketNumber: null,
+        publisherSource: "U",
+      }),
+    );
+    return verdict.kind === "twin" ? "twin" : verdict.reason;
+  };
+  const UNNAMED = opinion(5, 900).replace("metropolitan ", "");
+
+  test("a copy's own caption and front matter never name its party", () => {
+    for (const caseName of [
+      "Kovar v. Lindqvist",
+      "State of Texas v. Smith",
+      "Commonwealth of Pennsylvania v. Williams",
+      "City of Chicago v. Brown",
+    ]) {
+      // The caption printed above the opinion is stored text, not body.
+      const printed = {
+        body: UNNAMED,
+        text: `${caseName}. Argued March 3. ${UNNAMED}`,
+      };
+      expect(partyPair(caseName, printed)).toBe("no-party-no-docket");
+    }
+    // The opinion naming its private party is the evidence.
+    const named = (word: string) => ({
+      body: `${word} ${UNNAMED}`,
+      text: `${word} ${UNNAMED}`,
+    });
+    expect(partyPair("Kovar v. Lindqvist", named("Lindqvist"))).toBe("twin");
+    expect(partyPair("State of Texas v. Smith", named("Smith"))).toBe("twin");
+    // Each copy's body must name the other's party: a named copy cannot
+    // vouch for one whose body names nobody.
+    for (const [left, right] of [
+      [named("Lindqvist"), { body: UNNAMED, text: `Lindqvist ${UNNAMED}` }],
+      [{ body: UNNAMED, text: `Lindqvist ${UNNAMED}` }, named("Lindqvist")],
+    ] as const) {
+      expect(partyPair("Kovar v. Lindqvist", left, right)).toBe(
+        "no-party-no-docket",
+      );
+    }
+  });
+
+  test("a sovereign, an office, an agency or an unnamed party names no case", () => {
+    // The one word of each caption the body prints: shared by many cases.
+    for (const [caseName, word] of [
+      ["State of Texas v. Smith", "Texas"],
+      ["Commonwealth of Pennsylvania v. Williams", "Pennsylvania"],
+      ["City of Chicago v. Brown", "Chicago"],
+      ["State v. John Doe", "John"],
+      ["United States v. One 1985 Mercedes", "One"],
+      ["United States v. One 1985 Mercedes", "Mercedes"],
+      ["In re Grand Jury Proceedings", "Jury"],
+      ["Smith v. Warden", "Warden"],
+      ["Williams & another v. Commonwealth", "another"],
+      ["NLRB v. Local 3, Intl. Bhd. of Elec. Workers", "Electrical"],
+      ["NLRB v. Local 3, Intl. Bhd. of Elec. Workers", "NLRB"],
+      ["National Labor Relations Board v. Local Union", "Labor"],
+      ["Smith v. Commissioner of Internal Revenue", "Revenue"],
+      ["Texas v. Smith", "Texas"],
+      ["Jones v. Brown, Warden", "Brown"],
+    ] as const) {
+      const body = `${word} ${UNNAMED}`;
+      expect(partyPair(caseName, { body, text: body })).toBe(
+        "no-party-no-docket",
+      );
+    }
+    // The private party of the same captions is evidence.
+    for (const [caseName, word] of [
+      ["Smith v. Warden", "Smith"],
+      ["Williams & another v. Commonwealth", "Williams"],
+      ["Smith v. Commissioner of Internal Revenue", "Smith"],
+      ["In re Kovar", "Kovar"],
+      ["Jones v. Brown, Warden", "Jones"],
+    ] as const) {
+      const body = `${word} ${UNNAMED}`;
+      expect(partyPair(caseName, { body, text: body })).toBe("twin");
+    }
+  });
+
+  // A made-up name: syllables no list or test vocabulary holds.
+  const madeUpName = fc
+    .array(
+      fc.constantFrom("zo", "ka", "vu", "rel", "min", "tash", "quo", "ib"),
+      {
+        minLength: 3,
+        maxLength: 4,
+      },
+    )
+    .map((parts) => {
+      const word = parts.join("");
+      return `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+    });
+  // A caption side every case of a sovereign, office, agency or unnamed
+  // party carries, around a made-up place or office holder.
+  const genericSide = fc.oneof(
+    fc
+      .tuple(
+        fc.constantFrom(
+          "City of #",
+          "# County",
+          "County of #",
+          "State of #",
+          "Commonwealth of #",
+          "People of the State of #",
+          "Town of #",
+          "# Township",
+          "Village of #",
+          "Borough of #",
+          "# Parish",
+          "Board of Education of #",
+          "# Housing Authority",
+          "Warden, # State Prison",
+          "#, Warden",
+          "#, Sheriff of # County",
+          "#, Secretary of State",
+          "#, Director, Department of Corrections",
+          "# County Department of Social Services",
+          "One 1985 # Automobile",
+          "$10,000 in United States Currency",
+          "Local 3, Brotherhood of # Workers",
+        ),
+        madeUpName,
+      )
+      .map(([template, name]) => template.replaceAll("#", () => name)),
+    fc.constantFrom(
+      "United States",
+      "United States of America",
+      "Commissioner of Internal Revenue",
+      "Secretary of Health and Human Services",
+      "Director, Office of Workers' Compensation Programs",
+      "National Labor Relations Board",
+      "NLRB",
+      "EEOC",
+      "Securities and Exchange Commission",
+      "John Doe",
+      "Jane Roe",
+      "John Doe & another",
+      "Texas",
+      "Pennsylvania",
+    ),
+  );
+  const genericCaption = fc.oneof(
+    fc
+      .tuple(genericSide, genericSide)
+      .map(([first, second]) => `${first} v. ${second}`),
+    fc.constantFrom(
+      "In re Grand Jury Proceedings",
+      "In re Grand Jury Subpoena",
+      "In re Search Warrant",
+      "In re Application of the United States",
+    ),
+  );
+
+  test("a caption of sovereigns, offices, agencies and unnamed parties never proves its case", () => {
+    assertProperty(
+      "a caption of sovereigns, offices, agencies and unnamed parties never proves its case",
+      fc.property(genericCaption, (caseName) => {
+        // Even a body printing every caption word twice names no case.
+        const body = `${caseName}. ${UNNAMED} ${caseName}.`;
+        expect(partyPair(caseName, { body, text: body })).toBe(
+          "no-party-no-docket",
+        );
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  test("a private party beside a generic one is evidence only where the other body names it", () => {
+    assertProperty(
+      "a private party beside a generic one is evidence only where the other body names it",
+      fc.property(
+        madeUpName,
+        genericSide,
+        fc.boolean(),
+        (name, generic, first) => {
+          const caseName = first
+            ? `${name} v. ${generic}`
+            : `${generic} v. ${name}`;
+          const caption = `${caseName}. ${UNNAMED}`;
+          // Named only in the caption line: no evidence.
+          expect(partyPair(caseName, { body: UNNAMED, text: caption })).toBe(
+            "no-party-no-docket",
+          );
+          // The generic side's words in the body: no evidence.
+          const genericOnly = `${generic} ${UNNAMED}`;
+          expect(
+            partyPair(caseName, { body: genericOnly, text: genericOnly }),
+          ).toBe("no-party-no-docket");
+          // The private party named in the body: evidence.
+          const named = `${name} ${UNNAMED}`;
+          expect(partyPair(caseName, { body: named, text: named })).toBe(
+            "twin",
+          );
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
+
   test("a long opinion filed the same day under one docket number proves its case without naming a party", () => {
     const unnamed = opinion(5, 900).replace("metropolitan ", "");
     const pair = (
@@ -501,7 +731,7 @@ describe("compareTwinCandidates", () => {
         cluster("2", { publisherSource, text: second }),
       );
     const sameSource = (text: string) => compare(text, text);
-    expect(twinTextFingerprint(list).kind).toBe("long");
+    expect(twinTextFingerprint(list, list).kind).toBe("long");
     expect(sameSource(list)).toMatchObject({
       evidence: { containmentExact: 1, sameSource: true },
       reason: "text-names-no-party",
@@ -614,7 +844,8 @@ describe("compareTwinCandidates", () => {
       expect(pair(left, right).kind).toBe("twin");
     }
     // Short orders keep their own rule: equal text naming the party, caption and date.
-    const order = "Metropolitan Board. Petition for writ of certiorari denied.";
+    const order =
+      "Metropolitan Haulage. Petition for writ of certiorari denied.";
     expect(
       compareTwinCandidates(
         cluster("1", { docketNumber: null, text: order }),
@@ -883,7 +1114,8 @@ describe("compareTwinCandidates", () => {
   });
 
   test("one short order entered under two dockets is two cases' orders", () => {
-    const order = "Metropolitan Board. Petition for writ of certiorari denied.";
+    const order =
+      "Metropolitan Haulage. Petition for writ of certiorari denied.";
     const pair = (left: string | null, right: string | null) =>
       compareTwinCandidates(
         cluster("1", { docketNumber: left, text: order }),
@@ -944,18 +1176,18 @@ describe("compareTwinCandidates", () => {
     expect(TWIN_THRESHOLDS.shingleWords).toBe(5);
     expect(TWIN_THRESHOLDS.longTextMinWords).toBe(50);
     const words = (count: number) => opinion(3, count);
-    expect(twinTextFingerprint(words(49)).kind).toBe("short");
-    const long = twinTextFingerprint(words(50));
+    expect(twinTextFingerprint(words(49), "").kind).toBe("short");
+    const long = twinTextFingerprint(words(50), "");
     expect(long).toMatchObject({ kind: "long" });
     // 50 words hold 46 five-word shingles; repeated shingles count once.
-    expect(twinShingles(words(50))?.size).toBe(
+    expect(twinShingles(words(50), "")?.size).toBe(
       new Set(
         Array.from({ length: 46 }, (_, start) =>
           firstWords(words(50).split(" ").slice(start).join(" "), 5),
         ),
       ).size,
     );
-    expect(twinShingles(words(49))).toBeNull();
+    expect(twinShingles(words(49), "")).toBeNull();
   });
 
   // A text, and a cut and edited copy of it: [seed, length, every, cut].
@@ -1103,7 +1335,7 @@ describe("compareTwinCandidates", () => {
   });
 
   test("short orders match only on equal text, date and caption from two publishers", () => {
-    const name = "Greater Peoria Airport Authority v. Civil Aeronautics Board";
+    const name = "Greater Peoria Aviation Company v. Civil Aeronautics Board";
     expect(
       compareTwinCandidates(
         cluster("1", { caseName: name, text: DENIED }),
@@ -1121,7 +1353,7 @@ describe("compareTwinCandidates", () => {
         cluster("1", { caseName: name, text: DENIED }),
         cluster("2", {
           caseName:
-            "Greater Rockford Airport Authority v. Civil Aeronautics Board",
+            "Greater Rockford Aviation Company v. Civil Aeronautics Board",
           publisherSource: "U",
           text: DENIED,
         }),

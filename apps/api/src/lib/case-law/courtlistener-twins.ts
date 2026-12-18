@@ -16,8 +16,12 @@
  * different publishers. An order formula or an order list is shared by every
  * case on its page, so where the text could be such a page (a short order,
  * a text with fewer prose words than a shingled text needs, or copies filed
- * on different days) each text must also name a distinctive party of its own
- * caption. A long opinion contained in its copy, filed on the same day in the
+ * on different days) each copy's body must also name a private party of the
+ * other copy's caption. The body is the running text without caption and
+ * front matter, since every copy prints its own caption; and a sovereign, a
+ * public office or body, or an unnamed party ("State of Texas", "Warden",
+ * "John Doe", "NLRB") is a party of many cases and names none
+ * (`partyWordsOf`). A long opinion contained in its copy, filed on the same day in the
  * same court, may instead show its case by a docket number both copies print.
  * Companion and consolidated cases publish one opinion or order under
  * several dockets, so where both copies print a docket number they merge
@@ -25,8 +29,8 @@
  * shared number beside different ones is no match: a year printed before the
  * number ("1997, No. 45") reads as a number, and one term's cases share it.
  * Containment alone never merges: a merge also needs positive evidence that
- * both copies are the one case, either each text naming a party of its
- * caption or the two dockets agreeing as above. A same-day long copy without a docket number on one side
+ * both copies are the one case, either each body naming a party as above
+ * or the two dockets agreeing as above. A same-day long copy without a docket number on one side
  * and without a party named therefore stays apart.
  * Every refusal is typed so an audit can count each class.
  *
@@ -117,8 +121,12 @@ export type TwinTextFingerprint =
       /** SHA-256 of the folded word sequence: names exactly one text. */
       textDigest: string;
     }
-  /** Below the shingle minimum (orders): compared as folded text. */
-  | { kind: "short"; folded: string };
+  /**
+   * Below the shingle minimum (orders): compared as folded text. `body` is
+   * the folded running text alone (`twinTextFingerprint`), where the other
+   * copy's party must be named.
+   */
+  | { kind: "short"; folded: string; body: string };
 
 /**
  * The exact shingles (`TWIN_THRESHOLDS.shingleWords` words each) of one cluster's text, built only by
@@ -130,20 +138,23 @@ class TwinShingles {
   readonly #shingles: ReadonlySet<string>;
   /** Digest of the same text, so a pair can prove it is that cluster's. */
   readonly #textDigest: string;
-  /** The text's words in caption-token form, to see whether it names its case. */
-  readonly #words: ReadonlySet<string>;
+  /**
+   * The body's words in caption-token form: the running text without the
+   * caption and front matter, to see whether it names the other copy's case.
+   */
+  readonly #bodyWords: ReadonlySet<string>;
   /** Distinct words of letters only, at least 3: what an order list has few of. */
   readonly #proseWords: number;
 
   constructor(
     shingles: ReadonlySet<string>,
     textDigest: string,
-    words: ReadonlySet<string>,
+    bodyWords: ReadonlySet<string>,
     proseWords: number,
   ) {
     this.#shingles = shingles;
     this.#textDigest = textDigest;
-    this.#words = words;
+    this.#bodyWords = bodyWords;
     this.#proseWords = proseWords;
     Object.freeze(this);
   }
@@ -162,9 +173,9 @@ class TwinShingles {
     return this.#textDigest === fingerprint.textDigest;
   }
 
-  /** True when the text names a distinctive party of `caption`. */
-  namesPartyOf(caption: Caption | null): boolean {
-    return namesItsCase(caption, this.#words);
+  /** True when the body names a private party of `caption` (`partyWordsOf`). */
+  bodyNamesPartyOf(caption: Caption | null): boolean {
+    return bodyNamesParty(caption, this.#bodyWords);
   }
 
   /** True when the text has too little prose to be more than an order. */
@@ -199,8 +210,16 @@ const shingleSetOf = (words: readonly string[]): Set<string> | null => {
   return shingles;
 };
 
-/** The shingles of `text`, or null when it is too short to shingle. */
-export const twinShingles = (text: string): TwinShingles | null => {
+/**
+ * The shingles of `text`, or null when it is too short to shingle. `body` is
+ * the same decision's running text without its caption and front matter (the
+ * opinions' own paragraphs): the only place a copy can name a party as
+ * evidence, since every copy prints its own caption.
+ */
+export const twinShingles = (
+  text: string,
+  body: string,
+): TwinShingles | null => {
   const words = foldedWords(text);
   const shingles = shingleSetOf(words);
   if (shingles === null) {
@@ -209,7 +228,7 @@ export const twinShingles = (text: string): TwinShingles | null => {
   return new TwinShingles(
     shingles,
     textDigestOf(words),
-    nameForms(words),
+    nameForms(foldedWords(body)),
     distinctProseWords(text),
   );
 };
@@ -431,11 +450,23 @@ const textDigestOf = (words: readonly string[]): string =>
 
 const TEXT_DIGEST = /^[\da-f]{64}$/u;
 
-export const twinTextFingerprint = (text: string): TwinTextFingerprint => {
+/**
+ * The fingerprint of one cluster's stored `text`. `body` is its running text
+ * without caption and front matter (see `twinShingles`); a short text keeps
+ * it, a long one gives it to `twinShingles` at decision time.
+ */
+export const twinTextFingerprint = (
+  text: string,
+  body: string,
+): TwinTextFingerprint => {
   const words = foldedWords(text);
   const shingles = shingleSetOf(words);
   return shingles === null
-    ? { kind: "short", folded: words.join(" ") }
+    ? {
+        body: foldedWords(body).join(" "),
+        folded: words.join(" "),
+        kind: "short",
+      }
     : {
         kind: "long",
         shingleCount: shingles.size,
@@ -511,6 +542,12 @@ type Caption = {
   readonly tokens: ReadonlySet<string>;
   /** Both sides of "A v. B", or null when the caption has no two sides. */
   readonly sides: readonly [ReadonlySet<string>, ReadonlySet<string>] | null;
+  /**
+   * The words that can name this case and no other on its page: the words
+   * of its private parties. A sovereign, a public office or body, and an
+   * unnamed or in-rem party name none (`partyWordsOf`).
+   */
+  readonly parties: ReadonlySet<string>;
 };
 
 const captionTokens = (words: readonly string[]): Set<string> =>
@@ -519,6 +556,324 @@ const captionTokens = (words: readonly string[]): Set<string> =>
       .map((word) => NAME_ABBREVIATIONS.get(word) ?? word)
       .filter((word) => !NAME_NOISE.has(word) && !CAPTION_SIDES.has(word)),
   );
+
+/**
+ * Words that make a whole caption side a sovereign, a public office or a
+ * public body: "State of Texas", "City of Chicago", "Cook County", "Warden,
+ * State Prison", "Commissioner of Internal Revenue", "Board of Education of
+ * Topeka". Every case that party brings or answers carries the same side, so
+ * none of its words names one case; the place or office after the head word
+ * ("Texas", "Chicago", "Internal Revenue") goes with it. Abbreviated forms
+ * are those `NAME_ABBREVIATIONS` gives.
+ */
+const PUBLIC_SIDE_HEADS = new Set([
+  // Sovereigns, and places that are parties.
+  "america",
+  "borough",
+  "city",
+  "cnty",
+  "commonwealth",
+  "county",
+  "dist",
+  "district",
+  "government",
+  "govt",
+  "kingdom",
+  "municipality",
+  "nation",
+  "parish",
+  "people",
+  "republic",
+  "state",
+  "states",
+  "territory",
+  "town",
+  "township",
+  "united",
+  "usa",
+  "village",
+  // Public offices.
+  "administrator",
+  "attorney",
+  "auditor",
+  "clerk",
+  "collector",
+  "commissioner",
+  "commissioners",
+  "commr",
+  "comptroller",
+  "director",
+  "governor",
+  "marshal",
+  "mayor",
+  "officer",
+  "prosecutor",
+  "secretary",
+  "sheriff",
+  "superintendent",
+  "treasurer",
+  "warden",
+  // Public bodies.
+  "admin",
+  "administration",
+  "agency",
+  "authority",
+  "bd",
+  "board",
+  "bureau",
+  "commission",
+  "commn",
+  "committee",
+  "council",
+  "department",
+  "dept",
+  "division",
+  "office",
+  "service",
+  // Labor unions, named by trade and local number ("Local 3, Intl. Bhd. of
+  // Elec. Workers"): the trade is shared by every local of the union.
+  "brotherhood",
+  "local",
+  "union",
+]);
+
+/**
+ * First words of a side seized in rem ("One 1985 Mercedes", "Approximately
+ * 50 Acres", "$10,000 in Currency"): the thing is named by its kind, which
+ * many forfeiture cases share, so the whole side gives no word.
+ */
+const IN_REM_FIRST_WORDS = new Set([
+  "approximately",
+  "eight",
+  "five",
+  "four",
+  "nine",
+  "one",
+  "seven",
+  "six",
+  "ten",
+  "three",
+  "two",
+]);
+
+/**
+ * Agencies a caption names by initials alone. A word of capitals in a caption
+ * that also has small letters is read as such initials whatever it is
+ * (`partyWordsOf`); this list covers captions printed all in capitals.
+ */
+const AGENCY_INITIALS = new Set([
+  "atf",
+  "bia",
+  "cftc",
+  "cia",
+  "dea",
+  "dhs",
+  "doj",
+  "dol",
+  "eeoc",
+  "epa",
+  "faa",
+  "fbi",
+  "fcc",
+  "fda",
+  "fdic",
+  "ferc",
+  "flra",
+  "fslic",
+  "ftc",
+  "gsa",
+  "hhs",
+  "hud",
+  "icc",
+  "ins",
+  "irs",
+  "mspb",
+  "nlrb",
+  "nrc",
+  "opm",
+  "osha",
+  "rtc",
+  "sec",
+  "ssa",
+  "uscis",
+  "usps",
+]);
+
+/**
+ * States, territories and their name words: a sovereign party is often
+ * printed by its name alone ("Texas v. Smith").
+ */
+const SOVEREIGN_NAMES = new Set([
+  "alabama",
+  "alaska",
+  "arizona",
+  "arkansas",
+  "california",
+  "carolina",
+  "colorado",
+  "columbia",
+  "connecticut",
+  "dakota",
+  "delaware",
+  "florida",
+  "georgia",
+  "guam",
+  "hampshire",
+  "hawaii",
+  "idaho",
+  "illinois",
+  "indiana",
+  "iowa",
+  "island",
+  "islands",
+  "jersey",
+  "kansas",
+  "kentucky",
+  "louisiana",
+  "maine",
+  "mariana",
+  "maryland",
+  "massachusetts",
+  "mexico",
+  "michigan",
+  "minnesota",
+  "mississippi",
+  "missouri",
+  "montana",
+  "nebraska",
+  "nevada",
+  "new",
+  "north",
+  "northern",
+  "ohio",
+  "oklahoma",
+  "oregon",
+  "pennsylvania",
+  "puerto",
+  "rhode",
+  "rico",
+  "samoa",
+  "south",
+  "tennessee",
+  "texas",
+  "utah",
+  "vermont",
+  "virgin",
+  "virginia",
+  "washington",
+  "west",
+  "wisconsin",
+  "wyoming",
+  "york",
+]);
+
+/**
+ * Words that name no one case wherever they stand: unnamed parties ("John
+ * Doe", "& another"), things seized in rem ("One 1985 Mercedes", "$10,000 in
+ * United States Currency"), grand jury and warrant matters, and the words of
+ * public institutions a private side can carry ("National Labor Relations").
+ */
+const UNNAMED_PARTY_WORDS = new Set([
+  "affairs",
+  "another",
+  "approximately",
+  "assets",
+  "automobile",
+  "benefits",
+  "certain",
+  "commerce",
+  "communications",
+  "compensation",
+  "contents",
+  "correction",
+  "correctional",
+  "corrections",
+  "currency",
+  "defense",
+  "development",
+  "dollars",
+  "education",
+  "eight",
+  "employment",
+  "energy",
+  "environmental",
+  "equal",
+  "exchange",
+  "federal",
+  "five",
+  "four",
+  "funds",
+  "grand",
+  "health",
+  "highway",
+  "homeland",
+  "housing",
+  "human",
+  "immigration",
+  "insurance",
+  "interior",
+  "internal",
+  "investigation",
+  "jane",
+  "john",
+  "jury",
+  "justice",
+  "labor",
+  "national",
+  "naturalization",
+  "nine",
+  "one",
+  "opportunity",
+  "others",
+  "parcel",
+  "parcels",
+  "patrol",
+  "penitentiary",
+  "pension",
+  "police",
+  "premises",
+  "prison",
+  "prisons",
+  "proceeding",
+  "proceedings",
+  "property",
+  "protection",
+  "public",
+  "real",
+  "relations",
+  "retirement",
+  "revenue",
+  "roe",
+  "safety",
+  "search",
+  "securities",
+  "security",
+  "seized",
+  "seizure",
+  "services",
+  "seven",
+  "six",
+  "social",
+  "subpoena",
+  "subpoenas",
+  "ten",
+  "three",
+  "trade",
+  "transportation",
+  "treasury",
+  "two",
+  "unemployment",
+  "unnamed",
+  "urban",
+  "vehicle",
+  "vehicles",
+  "vessel",
+  "veterans",
+  "warrant",
+  "warrants",
+  "witness",
+  "workers",
+]);
 
 /** Parties so common that a text naming them does not name its case. */
 const GENERIC_PARTIES = new Set([
@@ -577,26 +932,93 @@ const GENERIC_PARTIES = new Set([
   "village",
 ]);
 
-/** Caption words that can tell one case from the others on its page. */
-const distinctiveWords = (caption: Caption): string[] =>
-  [...caption.tokens].filter(
-    (word) => word.length >= 3 && !GENERIC_PARTIES.has(word),
-  );
+/**
+ * A word of two to six capitals with no vowel ("NLRB", "FTC"): initials,
+ * where the caption has small letters too. A name printed in capitals has a
+ * vowel ("JONES"), so it stays a name.
+ */
+const INITIALS_RE =
+  /(?<![\p{L}\p{N}])[B-DF-HJ-NP-TV-XZ]{2,6}(?![\p{L}\p{N}])/gu;
+const SMALL_LETTER_RE = /\p{Ll}/u;
+
+/**
+ * The words of a caption's private parties: what a text must name to show
+ * it is this case and not another on its page. Built from the caption's
+ * shape and fixed lists, never from one word alone:
+ * - a side holding a `PUBLIC_SIDE_HEADS` word is a sovereign, office,
+ *   public body or union local, and gives no word ("State of Texas",
+ *   "Smith, Warden"); nor does a side seized in rem, which opens with a
+ *   number (`IN_REM_FIRST_WORDS`);
+ * - a state's or territory's name, a word of `UNNAMED_PARTY_WORDS` or of
+ *   `GENERIC_PARTIES`, and agency initials (`AGENCY_INITIALS`, or
+ *   `INITIALS_RE`) give none wherever they stand;
+ * - a word shorter than 3 letters, or of digits, gives none.
+ * So "State v. John Doe", "In re Grand Jury Proceedings" and "NLRB v. Local
+ * 3" give none, and "Smith v. Warden" gives only "smith".
+ */
+const partyWordsOf = (name: string, words: readonly string[]): Set<string> => {
+  const initials = SMALL_LETTER_RE.test(name)
+    ? new Set(
+        Array.from(name.matchAll(INITIALS_RE), ([word]) =>
+          foldSearchMatchText(word),
+        ),
+      )
+    : new Set<string>();
+  const sides: (readonly string[])[] = [];
+  let side: string[] = [];
+  for (const word of words) {
+    if (CAPTION_SIDES.has(word)) {
+      sides.push(side);
+      side = [];
+    } else {
+      side.push(word);
+    }
+  }
+  sides.push(side);
+  const parties = new Set<string>();
+  for (const tokens of sides.map(captionTokens)) {
+    const [first] = tokens;
+    if (
+      [...tokens].some((token) => PUBLIC_SIDE_HEADS.has(token)) ||
+      (first !== undefined &&
+        (IN_REM_FIRST_WORDS.has(first) || /^\p{N}/u.test(first)))
+    ) {
+      continue;
+    }
+    for (const token of tokens) {
+      if (
+        token.length >= 3 &&
+        /\p{L}/u.test(token) &&
+        !/\p{N}/u.test(token) &&
+        !GENERIC_PARTIES.has(token) &&
+        !SOVEREIGN_NAMES.has(token) &&
+        !UNNAMED_PARTY_WORDS.has(token) &&
+        !AGENCY_INITIALS.has(token) &&
+        !initials.has(token)
+      ) {
+        parties.add(token);
+      }
+    }
+  }
+  return parties;
+};
 
 /** Text words in the caption tokens' own form. */
 const nameForms = (words: Iterable<string>): Set<string> =>
   new Set(Array.from(words, (word) => NAME_ABBREVIATIONS.get(word) ?? word));
 
 /**
- * Whether a text names a party of its caption. An order formula or an
- * order list names none, so it is shared by every case on its page and
- * cannot prove which case a copy is.
+ * Whether a copy's body names a private party of `caption`. The body is the
+ * copy's running text, without its caption and front matter (see
+ * `twinShingles`), so a copy never names a party by printing its own
+ * caption. An order formula or order list names none, so it is shared by
+ * every case on its page and cannot prove which case a copy is.
  */
-const namesItsCase = (
+const bodyNamesParty = (
   caption: Caption | null,
-  words: ReadonlySet<string>,
+  bodyWords: ReadonlySet<string>,
 ): boolean =>
-  caption !== null && distinctiveWords(caption).some((word) => words.has(word));
+  caption !== null && [...caption.parties].some((word) => bodyWords.has(word));
 
 const captionOf = (name: string | null): Caption | null => {
   if (name === null) {
@@ -607,13 +1029,15 @@ const captionOf = (name: string | null): Caption | null => {
   if (tokens.size === 0) {
     return null;
   }
+  const parties = partyWordsOf(name, words);
   const split = words.findIndex((word) => CAPTION_SIDES.has(word));
   if (split === -1) {
-    return { sides: null, tokens };
+    return { parties, sides: null, tokens };
   }
   const first = captionTokens(words.slice(0, split));
   const second = captionTokens(words.slice(split + 1));
   return {
+    parties,
     sides: first.size > 0 && second.size > 0 ? [first, second] : null,
     tokens,
   };
@@ -950,11 +1374,12 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
 const prepare = (input: TwinClusterInput): Prepared => {
   const { text } = input;
   if (
-    text.kind === "long" &&
-    (text.signature.length !== SIGNATURE_LENGTH ||
-      !Number.isSafeInteger(text.shingleCount) ||
-      text.shingleCount < 1 ||
-      !TEXT_DIGEST.test(text.textDigest))
+    text.kind === "long"
+      ? text.signature.length !== SIGNATURE_LENGTH ||
+        !Number.isSafeInteger(text.shingleCount) ||
+        text.shingleCount < 1 ||
+        !TEXT_DIGEST.test(text.textDigest)
+      : typeof text.body !== "string"
   ) {
     panic(
       `Cluster ${input.clusterId} has a malformed text fingerprint; rebuild it with twinTextFingerprint`,
@@ -1071,9 +1496,10 @@ const comparePrepared = (
     if (docketsDiffer(left, right)) {
       return refuse("docket-differs");
     }
-    const named = (side: Prepared, folded: string): boolean =>
-      namesItsCase(side.caption, nameForms(folded.split(" ")));
-    return named(left, a.folded) && named(right, b.folded)
+    // Each copy's body names a private party of the other copy's caption.
+    const named = (side: Prepared, body: string): boolean =>
+      bodyNamesParty(side.caption, nameForms(body.split(" ")));
+    return named(left, b.body) && named(right, a.body)
       ? { evidence: base, kind: "twin" }
       : refuse("text-names-no-party");
   }
@@ -1161,9 +1587,11 @@ const longTextVerdict = (
   if (docketsDiffer(left.prepared, right.prepared)) {
     return refuse("docket-differs", counted);
   }
+  // Each copy's body, outside its caption and front matter, names a private
+  // party of the other copy's caption.
   const namesParty =
-    leftShingles.namesPartyOf(left.prepared.caption) &&
-    rightShingles.namesPartyOf(right.prepared.caption);
+    rightShingles.bodyNamesPartyOf(left.prepared.caption) &&
+    leftShingles.bodyNamesPartyOf(right.prepared.caption);
   // An order formula or list, or copies filed apart, could be another case's
   // page: only the party named in both texts ties them to their case.
   const ownText =
