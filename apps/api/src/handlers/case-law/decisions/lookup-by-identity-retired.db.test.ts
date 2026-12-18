@@ -393,6 +393,7 @@ const ecliAnswers = async (ecli: string) => {
         await lookupDecisionsByIdentity({ ...options, caseLawDb }),
       read: async (options) =>
         await readDecisionReaderSource({ ...options, caseLawDb }),
+      readCoverage: async () => null,
     },
   });
   const legal = (() => {
