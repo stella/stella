@@ -1,5 +1,4 @@
-import { panic } from "better-result";
-import type { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -165,6 +164,30 @@ export const appendDecisionsPage = (
 ): DecisionSummary[] => {
   const seen = new Set(loaded.map((decision) => decision.id));
   return [...loaded, ...next.filter((decision) => !seen.has(decision.id))];
+};
+
+/**
+ * The next page from `cursor`, read on past pages that hold no decision but
+ * continue: an empty page with a cursor is not the end of the list. Stops at
+ * a page with decisions, the last page, an error, or a cursor that does not
+ * move.
+ */
+export const readNextDecisions = async (
+  cursor: string,
+  read: (cursor: string) => Promise<Result<DecisionsPage, ApiRequestError>>,
+): Promise<Result<DecisionsPage, ApiRequestError>> => {
+  let at = cursor;
+  let next = await read(at);
+  while (
+    Result.isOk(next) &&
+    next.value.decisions.length === 0 &&
+    next.value.nextCursor !== null &&
+    next.value.nextCursor !== at
+  ) {
+    at = next.value.nextCursor;
+    next = await read(at);
+  }
+  return next;
 };
 
 const headnoteSchema = v.variant("type", [
