@@ -41,6 +41,7 @@ type GateState = {
 export const DeviceLockGate = () => {
   const t = useTranslations("devicePrivacy");
   const settingsT = useTranslations("settings");
+  const signInT = useTranslations("signIn");
   const { signOut, state } = useSession();
   const session =
     state.status === "signed-in" ? (state.source.session() ?? null) : null;
@@ -167,10 +168,15 @@ export const DeviceLockGate = () => {
       style={StyleSheet.absoluteFill}
     >
       <FlutedBrandBackdrop />
-      <StellaWordmarkLatin height={34} />
-      {status === "locked" ? (
+      <View className="items-center gap-3">
+        <StellaWordmarkLatin height={36} />
+        <Text className="text-center" variant="caption">
+          {signInT("headline")}
+        </Text>
+      </View>
+      {status === "locked" && !unlocking ? (
         <>
-          <View className="items-center gap-2">
+          <View className="items-center gap-1.5">
             <Text accessibilityRole="header" variant="title">
               {t("lockedTitle")}
             </Text>
@@ -180,8 +186,7 @@ export const DeviceLockGate = () => {
           </View>
           <View className="w-full max-w-xs gap-3">
             <Button
-              disabled={unlocking || signingOut}
-              loading={unlocking}
+              disabled={signingOut}
               onPress={() => {
                 void attemptUnlock(session.signInId);
               }}
@@ -190,7 +195,7 @@ export const DeviceLockGate = () => {
               {t("unlock")}
             </Button>
             <Button
-              disabled={unlocking || signingOut}
+              disabled={signingOut}
               loading={signingOut}
               onPress={() => {
                 startSignOut(async () => {
