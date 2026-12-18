@@ -1,3 +1,5 @@
+import type { ComponentType } from "react";
+
 import { useRouter } from "expo-router";
 import type { Href } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -14,15 +16,24 @@ import { Text } from "@stll/ui/text";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { useScan } from "@/components/use-scan";
-import { ChevronRightIcon } from "@/icons.gen";
+import { ChevronRightIcon, KeyboardIcon } from "@/icons.gen";
 import { canScan } from "@/native/document-scanner";
+import { keyboardDictationAvailable } from "@/native/keyboard-dictation";
 import { useAppColors, useUiColors } from "@/theme";
 
 type Glyph = Parameters<typeof LucideGlyphs.getImageSource>[0];
 
+type MoreRowIcon =
+  | { readonly kind: "glyph"; readonly name: Glyph }
+  | {
+      readonly kind: "component";
+      readonly Icon: ComponentType<{ color: string; size: number }>;
+    };
+
 type MoreRow = {
   readonly label: string;
-  readonly glyph: Glyph;
+  readonly subtitle?: string | undefined;
+  readonly icon: MoreRowIcon;
   /** The tile's colour, one of the web's option colour pairs. */
   readonly tile: "Amber" | "Blue" | "Gray" | "Purple" | "Teal";
   /** Where the row goes, or what it does. */
@@ -31,9 +42,8 @@ type MoreRow = {
 
 /**
  * Everything beyond the three tabs, as GitHub's app lists its sections: a
- * coloured tile, the name and a chevron, in grouped cards. Case law, your
- * timers and the settings open from here, and a device with the document
- * camera scans paper into a matter.
+ * coloured tile, the name and a chevron, in grouped cards. Case law, timers,
+ * document scanning, the stella keyboard and settings open from here.
  */
 const MoreScreen = () => {
   const t = useTranslations();
@@ -46,13 +56,14 @@ const MoreScreen = () => {
   const groups: readonly (readonly MoreRow[])[] = [
     [
       {
-        glyph: "book-open",
+        icon: { kind: "glyph", name: "book-open" },
         href: "/law",
         label: t("tabs.law"),
+        subtitle: t("law.newest"),
         tile: "Blue",
       },
       {
-        glyph: "timer",
+        icon: { kind: "glyph", name: "timer" },
         href: "/timers",
         label: t("more.timers"),
         tile: "Amber",
@@ -60,17 +71,28 @@ const MoreScreen = () => {
       ...(canScan()
         ? [
             {
-              glyph: "scan-text",
+              icon: { kind: "glyph", name: "scan-text" },
               href: scan,
               label: t("scan.title"),
               tile: "Teal",
             } as const,
           ]
         : []),
+      ...(keyboardDictationAvailable()
+        ? [
+            {
+              icon: { kind: "component", Icon: KeyboardIcon },
+              href: "/keyboard/setup",
+              label: t("keyboardDictation.title"),
+              subtitle: t("keyboardDictation.settingsHint"),
+              tile: "Purple",
+            } as const,
+          ]
+        : []),
     ],
     [
       {
-        glyph: "cog",
+        icon: { kind: "glyph", name: "cog" },
         href: "/settings",
         label: t("tabs.settings"),
         tile: "Gray",
@@ -125,10 +147,12 @@ const MoreRowView = ({ last, row }: { last: boolean; row: MoreRow }) => {
   const router = useRouter();
   const colors = useAppColors();
   const ui = useUiColors();
-  const { href } = row;
+  const { href, icon } = row;
+  const tileFg = ui[`option${row.tile}Fg`];
 
   return (
     <Button
+      className="active:bg-accent/60 w-full rounded-none border-0"
       onPress={() => {
         if (typeof href === "function") {
           href();
@@ -136,27 +160,30 @@ const MoreRowView = ({ last, row }: { last: boolean; row: MoreRow }) => {
           router.push(href);
         }
       }}
-      // The row draws its own inset divider, so the button only places it.
-      className="w-full"
       variant="plain"
     >
-      <View className="flex-row items-center gap-3 pl-4">
+      <View className="flex-row items-center gap-3.5 pl-4">
         <View
-          className="size-8 items-center justify-center rounded-lg"
+          className="size-9 items-center justify-center rounded-xl"
           style={{ backgroundColor: ui[`option${row.tile}Bg`] }}
         >
-          <LucideGlyphs
-            color={ui[`option${row.tile}Fg`]}
-            name={row.glyph}
-            size={18}
-          />
+          {icon.kind === "glyph" ? (
+            <LucideGlyphs color={tileFg} name={icon.name} size={19} />
+          ) : (
+            <icon.Icon color={tileFg} size={19} />
+          )}
         </View>
         <View
-          className={`min-h-12 flex-1 flex-row items-center gap-2 py-3 pr-4 ${last ? "" : "border-border border-b"}`}
+          className={`min-h-14 flex-1 flex-row items-center gap-2 py-3 pr-4 ${last ? "" : "border-border/70 border-b"}`}
         >
-          <Text className="flex-1" variant="rowTitle">
-            {row.label}
-          </Text>
+          <View className="flex-1 gap-0.5">
+            <Text variant="rowTitle">{row.label}</Text>
+            {row.subtitle === undefined ? null : (
+              <Text numberOfLines={1} variant="caption">
+                {row.subtitle}
+              </Text>
+            )}
+          </View>
           <ChevronRightIcon color={colors.muted} size={18} />
         </View>
       </View>

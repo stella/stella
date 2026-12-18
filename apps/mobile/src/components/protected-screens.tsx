@@ -159,9 +159,10 @@ const Screens = () => {
                   <Stack.Toolbar.Label>{tabs("settings")}</Stack.Toolbar.Label>
                 </Stack.Toolbar.Button>
               </Stack.Toolbar>
-              <Stack.Toolbar placement="right">
+              <Stack.Toolbar key={`right-${tab ?? "index"}`} placement="right">
                 {tab === "more" ? (
                   <Stack.Toolbar.Button
+                    key="more-search"
                     onPress={() => {
                       router.push("/search");
                     }}
@@ -173,14 +174,20 @@ const Screens = () => {
                   </Stack.Toolbar.Button>
                 ) : null}
                 {tabAction === undefined ? null : (
-                  <Stack.Toolbar.Button onPress={tabAction.onPress}>
+                  <Stack.Toolbar.Button
+                    key={`add-${tab ?? "index"}`}
+                    onPress={tabAction.onPress}
+                  >
                     {barGlyph("plus")}
                     <Stack.Toolbar.Label>{tabAction.label}</Stack.Toolbar.Label>
                   </Stack.Toolbar.Button>
                 )}
                 {tab === "tasks" ? tasksFilterMenu : null}
                 {tab === "matters" ? (
-                  <Stack.Toolbar.Menu title={matters("groupBy")}>
+                  <Stack.Toolbar.Menu
+                    key="matters-group"
+                    title={matters("groupBy")}
+                  >
                     {barGlyph("sliders-horizontal")}
                     <Stack.Toolbar.MenuAction
                       isOn={groupBy === "client"}
