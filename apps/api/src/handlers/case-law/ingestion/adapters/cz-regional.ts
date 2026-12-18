@@ -107,6 +107,7 @@ import {
   type ItemBuildFailure,
   itemBuildFailureOf,
   ListingItemError,
+  type ReconciliationSliceBounds,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -2114,8 +2115,28 @@ const czRegionalWalkIdentity = async (
     return identity;
   }
   const { sourceDocumentId } = identity;
+  const { odkaz } = item;
+  const read = await Result.tryPromise({
+    try: async () => await fetchFinaldoc(odkaz, sourceDocumentId, signal),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(read)) {
+    const { error } = read;
+    signal?.throwIfAborted();
+    // A refusal for the whole source stops the listing, as it stops the
+    // crawl's page. A failed read of one document leaves its row owed: one
+    // document never fails the listing of its day.
+    if (
+      error instanceof AdapterFetchError &&
+      (error instanceof PublisherPageError ||
+        error.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
+    ) {
+      return identity;
+    }
+    return panic("CZ regional walk document read failed", error);
+  }
   const finaldoc = finaldocOf({
-    read: await fetchFinaldoc(item.odkaz, sourceDocumentId, signal),
+    read: read.value,
     caseNumber: sourceDocumentId,
   });
   if (finaldoc.type !== "document" || finaldoc.document === null) {
@@ -2909,6 +2930,38 @@ type BuildCzRegionalPageItemsOptions = {
   signal?: AbortSignal | undefined;
 };
 
+type CourtUnreadFailureOptions = {
+  item: CzRegionalApiItem;
+  rewalk: ReconciliationSliceBounds;
+  /** The publisher's answer to the document read, or null when none arrived. */
+  httpStatus: number | null;
+  refusal?: UnpersistableDecisionFieldError | undefined;
+};
+
+/**
+ * A row only its document names a court for is not stored without that
+ * document: the page holds for it, then marks its day owed, and the walk
+ * reads the document again. It is never excluded unread. A document read
+ * and refused is that refusal, not a failed read.
+ */
+const courtUnreadFailure = ({
+  item,
+  rewalk,
+  httpStatus,
+  refusal,
+}: CourtUnreadFailureOptions): ItemBuildFailure =>
+  refusal === undefined
+    ? {
+        kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+        reference:
+          documentIdFromLink(item.odkaz ?? undefined) ??
+          item.jednaciCislo ??
+          null,
+        httpStatus,
+        rewalk,
+      }
+    : itemBuildFailureOf(refusal, item.jednaciCislo ?? null, rewalk);
+
 const buildCzRegionalPageItems = async ({
   slice,
   items,
@@ -2941,26 +2994,10 @@ const buildCzRegionalPageItems = async ({
     observeItemBuildFailure(error, item.jednaciCislo ?? undefined);
     failures.push(itemBuildFailureOf(error, item.jednaciCislo ?? null, rewalk));
   };
-  // A row only its document names a court for is not stored without that
-  // document: the page holds for it, then marks its day owed, and the walk
-  // reads the document again. It is never excluded unread.
-  const recordCourtUnread = (
-    item: CzRegionalApiItem,
-    httpStatus: number | null,
-  ): void => {
-    failures.push({
-      kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
-      reference:
-        documentIdFromLink(item.odkaz ?? undefined) ??
-        item.jednaciCislo ??
-        null,
-      httpStatus,
-      rewalk,
-    });
-  };
   const pushListingRow = async (
     { item, raw }: CzRegionalListingItem,
     unreadCause?: Extract<ReadUnavailableCause, { kind: "thrown" }>,
+    refusal?: UnpersistableDecisionFieldError,
   ): Promise<void> => {
     const attempted = await buildPlainTextItem({
       decisionOf: czRegionalBuiltDecision,
@@ -2995,11 +3032,16 @@ const buildCzRegionalPageItems = async ({
         recordUnkeyableRow(item);
         return;
       case "court-unread":
-        recordCourtUnread(
-          item,
-          unreadCause?.error instanceof AdapterFetchError
-            ? (unreadCause.error.httpStatus ?? null)
-            : null,
+        failures.push(
+          courtUnreadFailure({
+            item,
+            rewalk,
+            httpStatus:
+              unreadCause?.error instanceof AdapterFetchError
+                ? (unreadCause.error.httpStatus ?? null)
+                : null,
+            refusal,
+          }),
         );
         return;
       default:
@@ -3066,13 +3108,13 @@ const buildCzRegionalPageItems = async ({
     );
     signal?.throwIfAborted();
     for (const { item, raw, attempt } of built) {
-      if (Result.isError(attempt) && attempt.error instanceof DOMException) {
-        deferred += 1;
-        await pushListingRow({ item, raw });
-        continue;
-      }
       if (Result.isError(attempt)) {
         const { error } = attempt;
+        if (error instanceof DOMException) {
+          deferred += 1;
+          await pushListingRow({ item, raw });
+          continue;
+        }
         // A request the publisher refused for the whole source is no one
         // item's failure; the page stops as a refused listing does. A
         // refusing page served for one document only holds that row.
@@ -3094,7 +3136,7 @@ const buildCzRegionalPageItems = async ({
           continue;
         }
         const failuresBeforeFallback = failures.length;
-        await pushListingRow({ item, raw });
+        await pushListingRow({ item, raw }, undefined, error);
         if (failures.length === failuresBeforeFallback) {
           failures.push(
             itemBuildFailureOf(error, item.jednaciCislo ?? null, rewalk),
@@ -3126,7 +3168,13 @@ const buildCzRegionalPageItems = async ({
           excluded.push(excludedCzRegionalRow({ raw, slice, ...outcome }));
           break;
         case "court-unread":
-          recordCourtUnread(item, outcome.httpStatus);
+          failures.push(
+            courtUnreadFailure({
+              item,
+              rewalk,
+              httpStatus: outcome.httpStatus,
+            }),
+          );
           break;
         default:
           outcome satisfies never;

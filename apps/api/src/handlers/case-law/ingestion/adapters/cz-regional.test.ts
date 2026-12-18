@@ -950,6 +950,20 @@ describe("records no court decided are excluded on their document's word", () =>
     ]);
   });
 
+  test("a document read and refused is reported as that refusal", async () => {
+    const refused = await documentWithMetadata(APPELLATE_DOCUMENT, {
+      courtCode: 7,
+    });
+    const { page, ministry } = await crawlMinistryDay(
+      () => new Response(refused),
+    );
+
+    expect(page.excludedItems).toBeUndefined();
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "build_failed", reference: ministry.jednaciCislo ?? null },
+    ]);
+  });
+
   test("a walk keys it by what its document states, and owes it when unread", async () => {
     const ministry = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
     const sourceDocumentId = "71b92d91-2b8f-4011-aeb3-2757f9cad2a4";
@@ -1003,6 +1017,13 @@ describe("records no court decided are excluded on their document's word", () =>
     ]);
     expect(
       await walkIdentity(() => new Response("unavailable", { status: 503 })),
+    ).toEqual([{ type: "document", sourceDocumentId }]);
+    // One document answering with a page that is no document leaves its
+    // row owed; the day's listing still completes.
+    expect(
+      await walkIdentity(
+        () => new Response("<html><body>challenge</body></html>"),
+      ),
     ).toEqual([{ type: "document", sourceDocumentId }]);
   });
 
