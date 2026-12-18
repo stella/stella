@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
@@ -398,12 +398,15 @@ const expectDeleted = async (workspaceId: SafeId<"workspace">) => {
   expect(await matterExists(workspaceId)).toBe(false);
 };
 
-const runTask = async (task: SchedulerTask) =>
+const runTask = async (
+  task: SchedulerTask,
+  taskLogger: SchedulerTaskContext["logger"] = logger,
+) =>
   await task(
     asTestRaw<SchedulerTaskContext>({
       db: testDb,
       dueAt: DueSlot.of({ nextRunAt: SWEEP_DUE_AT }),
-      logger,
+      logger: taskLogger,
       runId: createSafeId<"schedulerJobRun">(),
       scheduleContinuation: () => undefined,
       signal: new AbortController().signal,
@@ -538,6 +541,78 @@ test("a matter deleted with records two holds retain is finished by the last rel
   await runTask(finishMatterDeletions);
   expect(await exists(RECORD_KINDS.aiMemories, second)).toBe(false);
   expect(await isRemainder(deletedMatterId)).toBe(false);
+});
+
+test("matters that fail to finish are reported and do not keep the others waiting", async () => {
+  // More failing matters than one run takes, all due before the good one.
+  const failingMatterIds = Array.from({ length: 60 }, () =>
+    createSafeId<"workspace">(),
+  );
+  const matterId = createSafeId<"workspace">();
+  const failingSince = new Date("2020-01-01T00:00:00.000Z");
+  await testDb.insert(matterDeletionRemainders).values([
+    ...failingMatterIds.map((workspaceId) => ({
+      workspaceId,
+      organizationId,
+      deletedAt: failingSince,
+      checkedAt: failingSince,
+    })),
+    {
+      workspaceId: matterId,
+      organizationId,
+      checkedAt: new Date("2021-01-01T00:00:00.000Z"),
+    },
+  ]);
+  await testDb.execute(sql`
+    CREATE FUNCTION refuse_remainder_delete() RETURNS trigger LANGUAGE plpgsql
+    AS $$ BEGIN RAISE EXCEPTION 'remainder cannot be deleted'; END $$
+  `);
+  await testDb.execute(sql`
+    CREATE TRIGGER refuse_remainder_delete
+    BEFORE DELETE ON matter_deletion_remainders
+    FOR EACH ROW WHEN (OLD.deleted_at = '2020-01-01T00:00:00Z')
+    EXECUTE FUNCTION refuse_remainder_delete()
+  `);
+  const remaining = async () =>
+    await testDb.$count(
+      matterDeletionRemainders,
+      inArray(matterDeletionRemainders.workspaceId, failingMatterIds),
+    );
+  const runs: unknown[] = [];
+  const run = async () =>
+    await runTask(finishMatterDeletions, {
+      ...logger,
+      info: (_message, fields) => {
+        runs.push(fields);
+      },
+    });
+  try {
+    await run();
+    expect(await isRemainder(matterId)).toBe(true);
+    await run();
+    expect(await isRemainder(matterId)).toBe(false);
+    expect(await remaining()).toBe(failingMatterIds.length);
+    expect(runs).toEqual([
+      {
+        "matterDeletions.checked": 50,
+        "matterDeletions.finished": 0,
+        "matterDeletions.failed": 50,
+      },
+      {
+        "matterDeletions.checked": 50,
+        "matterDeletions.finished": 1,
+        "matterDeletions.failed": 49,
+      },
+    ]);
+  } finally {
+    await testDb.execute(
+      sql`DROP TRIGGER refuse_remainder_delete ON matter_deletion_remainders`,
+    );
+    await testDb.execute(sql`DROP FUNCTION refuse_remainder_delete()`);
+  }
+  await run();
+  await run();
+  expect(await remaining()).toBe(0);
 });
 
 test("a retained compaction stops being the chat's working summary", async () => {

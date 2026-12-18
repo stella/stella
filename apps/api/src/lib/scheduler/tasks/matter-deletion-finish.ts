@@ -1,4 +1,5 @@
-import { asc, lt, sql } from "drizzle-orm";
+import { Result } from "better-result";
+import { asc, eq, lt, sql } from "drizzle-orm";
 
 import { matterDeletionRemainders } from "@/api/db/schema";
 import {
@@ -8,6 +9,8 @@ import {
 } from "@/api/lib/audit-log";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { SchedulerDb, SchedulerTask } from "@/api/lib/scheduler/types";
 import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
@@ -70,10 +73,28 @@ const finishOneMatter = async (db: SchedulerDb, matter: DeletedMatter) =>
     return outcome;
   });
 
+/** A matter whose finish stopped on an error; a later run tries it again. */
+const matterDeletionFinishFailed = failureSink({
+  event: "legal_holds.matter_deletion_finish_failed",
+  expected: [],
+});
+
+/** Send a matter whose finish rolled back to the back of the line. */
+const markChecked = async (db: SchedulerDb, { workspaceId }: DeletedMatter) => {
+  await withAggregateTransaction(db, async (tx) => {
+    // audit: skip - Marks when a deleted matter was last checked; finishing it records the deletion.
+    await tx
+      .update(matterDeletionRemainders)
+      .set({ checkedAt: sql`now()` })
+      .where(eq(matterDeletionRemainders.workspaceId, workspaceId));
+  });
+};
+
 /**
  * Finish matter deletions that left records a legal hold on another matter
  * retained. Each matter is checked under its organization's hold fence, so a
- * hold being placed or released is either seen or waits.
+ * hold being placed or released is either seen or waits. A matter that fails
+ * is reported, gives up its place and leaves the others to run.
  */
 export const finishMatterDeletions: SchedulerTask = async ({
   db,
@@ -109,13 +130,30 @@ export const finishMatterDeletions: SchedulerTask = async ({
       ),
   );
   let finished = 0;
+  let failed = 0;
   for (const matter of matters) {
     signal.throwIfAborted();
-    const outcome = await finishOneMatter(db, matter);
-    finished += outcome.finished ? 1 : 0;
+    // One matter per transaction, so a failing one undoes only its own work.
+    const outcome = await Result.tryPromise(
+      async () => await finishOneMatter(db, matter),
+    );
+    if (Result.isOk(outcome)) {
+      finished += outcome.value.finished ? 1 : 0;
+      continue;
+    }
+    // Before the signal is read: a matter that ran until the run was stopped
+    // must not be the first one the next run takes either.
+    await markChecked(db, matter);
+    signal.throwIfAborted();
+    observeFailure(outcome.error, {
+      sink: matterDeletionFinishFailed,
+      ctx: { organizationId: matter.organizationId },
+    });
+    failed += 1;
   }
   logger.info("scheduler.matter_deletions_finished", {
     "matterDeletions.checked": matters.length,
     "matterDeletions.finished": finished,
+    "matterDeletions.failed": failed,
   });
 };

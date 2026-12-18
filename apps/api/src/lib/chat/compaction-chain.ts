@@ -35,12 +35,12 @@ export const retireActiveChatCompactions = async ({
   threadIds,
   tx,
 }: ChatCompactionChainsProps): Promise<void> => {
-  // audit: skip - derived compaction checkpoint cache; no user-authored state change
   await transitionScopedCount({
     tx,
     spec: TRANSITIONS.chatThreadCompactions,
     where: sql`${chatThreadCompactions.threadId} in (${threadIds})`,
     options: { from: ["active"], to: "stale" },
+    // A derived checkpoint cache: no user-authored state changes.
     recordTransitionAuditEvent: () => undefined,
   });
 };
