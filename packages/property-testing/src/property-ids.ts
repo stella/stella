@@ -33,6 +33,109 @@ const isNode = (value: unknown): value is Node =>
 
 const quote = (value: string): string => JSON.stringify(value);
 
+// Names a binding pattern introduces: identifiers, destructuring, defaults,
+// rest elements and constructor parameter properties.
+const patternNames = (node: Node): string[] => {
+  switch (node.type) {
+    case "Identifier": {
+      return [node.name];
+    }
+    case "ObjectPattern": {
+      return node.properties.flatMap((property) =>
+        patternNames(
+          property.type === "RestElement" ? property.argument : property.value,
+        ),
+      );
+    }
+    case "ArrayPattern": {
+      return node.elements.flatMap((element) =>
+        element === null ? [] : patternNames(element),
+      );
+    }
+    case "RestElement": {
+      return patternNames(node.argument);
+    }
+    case "AssignmentPattern": {
+      return patternNames(node.left);
+    }
+    case "TSParameterProperty": {
+      return patternNames(node.parameter);
+    }
+    default: {
+      return [];
+    }
+  }
+};
+
+// Every value binding in the file, counted per name, so a name bound more
+// than once (shadowed or redeclared) is never resolved to a module constant.
+const bindingCounts = (program: Node): Map<string, number> => {
+  const counts = new Map<string, number>();
+  const add = (names: readonly string[]): void => {
+    for (const name of names) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  };
+  const visit = (node: Node): void => {
+    switch (node.type) {
+      case "VariableDeclarator": {
+        add(patternNames(node.id));
+        break;
+      }
+      case "FunctionDeclaration":
+      case "FunctionExpression":
+      case "ArrowFunctionExpression": {
+        if (node.type !== "ArrowFunctionExpression" && node.id !== null) {
+          add([node.id.name]);
+        }
+        add(node.params.flatMap((param) => patternNames(param)));
+        break;
+      }
+      case "ClassDeclaration":
+      case "ClassExpression": {
+        if (node.id !== null) {
+          add([node.id.name]);
+        }
+        break;
+      }
+      case "CatchClause": {
+        if (node.param !== null) {
+          add(patternNames(node.param));
+        }
+        break;
+      }
+      case "ImportSpecifier":
+      case "ImportDefaultSpecifier":
+      case "ImportNamespaceSpecifier": {
+        add([node.local.name]);
+        break;
+      }
+      case "TSImportEqualsDeclaration":
+      case "TSEnumDeclaration": {
+        add([node.id.name]);
+        break;
+      }
+      default: {
+        break;
+      }
+    }
+    for (const key of visitorKeys[node.type] ?? []) {
+      const child: unknown = Reflect.get(node, key);
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (isNode(item)) {
+            visit(item);
+          }
+        }
+      } else if (isNode(child)) {
+        visit(child);
+      }
+    }
+  };
+  visit(program);
+  return counts;
+};
+
 /**
  * Reads every `assertProperty(id, ...)` id in a test file. Each id must equal
  * its enclosing `test(...)` title and be unique within the file, because pinned
@@ -82,7 +185,9 @@ export const readPropertyIds = (
       }
     }
   }
-  // A title or id may name a module-level `const` string, shared by both.
+  // A title or id may name a module-level `const` string, shared by both,
+  // when no other binding anywhere in the file reuses that name.
+  const counts = bindingCounts(parsed.program);
   const constants = new Map<string, string>();
   for (const statement of parsed.program.body) {
     const declaration =
@@ -98,7 +203,11 @@ export const readPropertyIds = (
     for (const declarator of declaration.declarations) {
       const value =
         declarator.init === null ? undefined : literalValue(declarator.init);
-      if (declarator.id.type === "Identifier" && value !== undefined) {
+      if (
+        declarator.id.type === "Identifier" &&
+        value !== undefined &&
+        counts.get(declarator.id.name) === 1
+      ) {
         constants.set(declarator.id.name, value);
       }
     }

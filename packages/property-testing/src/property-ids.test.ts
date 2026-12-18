@@ -75,6 +75,35 @@ test("resolves ids and titles named by module-level string constants", () => {
   );
 });
 
+test("never resolves a constant whose name is bound anywhere else in the file", () => {
+  const expected =
+    'fixture.test.ts: property id must be the string constant "alpha" (its enclosing test title)';
+  for (const shadow of [
+    `test("alpha", () => { const ID = "beta"; check(ID, property); });`,
+    `test("alpha", () => { check(ID, property); }); const helper = (ID) => ID;`,
+    `test("alpha", () => { check(ID, property); }); try {} catch (ID) {}`,
+    `test("alpha", () => { check(ID, property); }); const { a: [ID = ""] } = data;`,
+    `test("alpha", () => { check(ID, property); }); function f(...ID) {}`,
+    `test("alpha", () => { check(ID, property); }); class ID {}`,
+  ]) {
+    expect(errorOf(`const ID = "alpha";\n${shadow}`)).toBe(expected);
+  }
+  expect(
+    errorOf(`
+    import { ID } from "./ids";
+    const ID = "alpha";
+    test("alpha", () => { check(ID, property); });
+  `),
+  ).toBe(expected);
+  expect(
+    idsOf(`
+    const ID = "alpha";
+    const OTHER = "beta";
+    test("alpha", () => { const value = OTHER; check(ID, property); });
+  `),
+  ).toEqual(["alpha"]);
+});
+
 test("resolves titles inside nested describe blocks", () => {
   expect(
     idsOf(`
