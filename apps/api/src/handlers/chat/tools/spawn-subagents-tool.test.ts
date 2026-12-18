@@ -1443,7 +1443,7 @@ describe("pricing a batch by its first steps", () => {
 
   test("parallel runs admit exactly the steps the starting balance covers", async () => {
     await assertProperty(
-      "parallel subagent runs admit exactly the steps the starting balance covers",
+      "parallel runs admit exactly the steps the starting balance covers",
       fc.asyncProperty(
         fc.array(
           fc.record({

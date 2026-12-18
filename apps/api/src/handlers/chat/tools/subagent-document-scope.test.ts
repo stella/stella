@@ -44,7 +44,7 @@ const readsExactlyOneDocument = (toolName: RegistryReadToolName) =>
 describe("a document-scoped subagent reads only its documents", () => {
   test("every read tool passes or is refused by what it reads", () => {
     assertProperty(
-      "subagent document scope: a tenant read passes only for a listed document",
+      "every read tool passes or is refused by what it reads",
       fc.property(
         fc.constantFrom(...READ_TOOL_NAMES),
         fc.constantFrom(LISTED, UNLISTED, undefined),
