@@ -428,11 +428,12 @@ export const planCheck = ({
       rootCheckSet.add(rootCheck);
     }
   }
+  // A set: the full check passes every tracked path as both lists.
+  const present = new Set(presentChangedPaths);
   if (
     changedPaths.some(
       (changedPath) =>
-        isTypeScriptPath(changedPath) &&
-        !presentChangedPaths.includes(changedPath),
+        isTypeScriptPath(changedPath) && !present.has(changedPath),
     )
   ) {
     rootCheckSet.add(ROOT_CHECKS.pluginRegistry);
