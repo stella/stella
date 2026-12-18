@@ -260,17 +260,24 @@ export default eslintCompatPlugin({
             }
           },
           CatchClause(node) {
-            if (node.body.body.length === 0) {
+            if (swallowedBody(node.body)) {
               report(node);
             }
           },
           CallExpression(node) {
             const callee = unwrapExpression(node.callee);
-            const callback = unwrapExpression(node.arguments.at(0));
+            if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+              return;
+            }
+            const method = memberPropertyName(callee);
+            const callbackArg =
+              method === "catch"
+                ? node.arguments.at(0)
+                : method === "then"
+                  ? node.arguments.at(1)
+                  : undefined;
+            const callback = unwrapExpression(callbackArg);
             if (
-              isAstNode(callee) &&
-              callee.type === "MemberExpression" &&
-              memberPropertyName(callee) === "catch" &&
               isAstNode(callback) &&
               FUNCTION_TYPES.has(callback.type) &&
               swallowedBody(callback.body)
@@ -333,11 +340,18 @@ export default eslintCompatPlugin({
           },
           CallExpression(node) {
             const callee = unwrapExpression(node.callee);
-            const callback = unwrapExpression(node.arguments.at(0));
+            if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+              return;
+            }
+            const method = memberPropertyName(callee);
+            const callbackArg =
+              method === "catch"
+                ? node.arguments.at(0)
+                : method === "then"
+                  ? node.arguments.at(1)
+                  : undefined;
+            const callback = unwrapExpression(callbackArg);
             if (
-              isAstNode(callee) &&
-              callee.type === "MemberExpression" &&
-              memberPropertyName(callee) === "catch" &&
               isAstNode(callback) &&
               FUNCTION_TYPES.has(callback.type) &&
               insideItemLoop(node) &&

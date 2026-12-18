@@ -22,6 +22,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
+  getPropertyName,
   isAstNode,
   isIdentifier,
   isMemberAccess,
@@ -242,7 +243,25 @@ const isFailedResponseTest = (test: unknown): boolean => {
 
 const isResultErrorTest = (test: unknown): boolean => {
   const node = unwrapExpression(test);
-  if (node?.type !== "CallExpression") {
+  if (node === null) {
+    return false;
+  }
+  if (node.type === "LogicalExpression") {
+    return isResultErrorTest(node.left) || isResultErrorTest(node.right);
+  }
+  if (node.type === "UnaryExpression" && node.operator === "!") {
+    const inner = unwrapExpression(node.argument);
+    if (inner?.type !== "CallExpression") {
+      return false;
+    }
+    const innerCallee = unwrapExpression(inner.callee);
+    return (
+      isMemberAccess(innerCallee, "Result", "isOk") ||
+      (innerCallee?.type === "MemberExpression" &&
+        memberPropertyName(innerCallee) === "isOk")
+    );
+  }
+  if (node.type !== "CallExpression") {
     return false;
   }
   const callee = unwrapExpression(node.callee);
@@ -406,7 +425,7 @@ const findingFor = (node: AstNode): Finding | null => {
         memberPropertyName(callee) === "catch" &&
         args.length === 1
       ) {
-        const handler = args.at(0);
+        const handler = unwrapExpression(args.at(0));
         if (
           isFunction(handler) &&
           (handlerReturnsEmpty(handler) ||
@@ -421,14 +440,14 @@ const findingFor = (node: AstNode): Finding | null => {
         if (options?.type !== "ObjectExpression") {
           return null;
         }
-        const handler = (
-          Array.isArray(options.properties) ? options.properties : []
-        ).find(
-          (property): property is AstNode =>
-            isAstNode(property) &&
-            property.type === "Property" &&
-            isIdentifier(property.key, "catch"),
-        )?.value;
+        const handler = unwrapExpression(
+          (Array.isArray(options.properties) ? options.properties : []).find(
+            (property): property is AstNode =>
+              isAstNode(property) &&
+              property.type === "Property" &&
+              getPropertyName(property.key) === "catch",
+          )?.value,
+        );
         return isFunction(handler) && handlerReturnsEmpty(handler)
           ? { node, shape: "result-catch-empty" }
           : null;

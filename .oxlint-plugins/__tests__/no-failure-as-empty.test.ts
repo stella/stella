@@ -84,4 +84,20 @@ describe.serial("failed reads stay distinct from empty results", () => {
       ),
     ).toEqual([2]);
   });
+
+  test("catches negated isOk checks and wrapped catch handlers", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          "export async function readAll() {",
+          "  const r = await load();",
+          "  if (!r.isOk()) return [];",
+          "  await load().catch((() => []));",
+          "}",
+        ].join("\n"),
+        { sourcePath: "apps/api/src/handlers/example.ts" },
+      ),
+    ).toEqual([3, 4]);
+  });
 });

@@ -362,24 +362,19 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
+        const { resolveHandler } = createHandlerResolver(context);
         return {
           CallExpression(node) {
             const callee = unwrap(node.callee);
-            if (
-              callee?.type !== "MemberExpression" ||
-              memberPropertyName(callee) !== "catch"
-            ) {
+            if (callee?.type !== "MemberExpression") {
               return;
             }
-
-            const [handler] = Array.isArray(node.arguments)
-              ? node.arguments
-              : [];
-            if (
-              !isAstNode(handler) ||
-              !FUNCTION_NODE_TYPES.has(handler.type) ||
-              !swallowsRejection(handler)
-            ) {
+            const handlerArg = rejectionHandlerArgument(node);
+            if (handlerArg === null) {
+              return;
+            }
+            const resolved = resolveHandler(handlerArg);
+            if (resolved === null || !swallowsRejection(resolved)) {
               return;
             }
 
@@ -388,7 +383,10 @@ export default eslintCompatPlugin({
               return;
             }
 
-            context.report({ node: handler, messageId: "swallowedRejection" });
+            context.report({
+              node: handlerArg,
+              messageId: "swallowedRejection",
+            });
           },
         };
       },
