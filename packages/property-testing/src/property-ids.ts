@@ -24,18 +24,36 @@ export const isPropertyIdCheckedFile = (file: string): boolean =>
   !file.split("/").includes("node_modules");
 
 const PROPERTY_TESTING_MODULE = "@stll/property-testing";
-const PROPERTY_TESTING_ENTRY = "packages/property-testing/src/index";
+const PROPERTY_TESTING_PACKAGE_DIR = "packages/property-testing/";
+const PROPERTY_TESTING_ENTRY_DIR = "packages/property-testing/src";
 const ASSERT_PROPERTY = "assertProperty";
 const BUN_TEST_MODULE = "bun:test";
 const TEST_FUNCTIONS: ReadonlySet<string> = new Set(["test", "it"]);
 const UNRESOLVABLE_HINT = "use a string literal or a single module-level const";
 
-// The package's own tests import its entry by relative path.
+// The package's own tests import its entry by relative path: `.`, `./`,
+// `./index`, `./index.ts`, `./index.js` and the like all name the directory.
 const isPropertyTestingSource = (file: string, source: string): boolean =>
   source === PROPERTY_TESTING_MODULE ||
   (source.startsWith(".") &&
-    path.posix.join(path.posix.dirname(file), source).replace(/\.ts$/u, "") ===
-      PROPERTY_TESTING_ENTRY);
+    path.posix
+      .join(path.posix.dirname(file), source)
+      .replace(/\/$/u, "")
+      .replace(/\.[cm]?[jt]sx?$/u, "")
+      .replace(/\/index$/u, "") === PROPERTY_TESTING_ENTRY_DIR);
+
+// Type positions name types, never the runtime `assertProperty` value.
+const TYPE_POSITION_NODES: ReadonlySet<Node["type"]> = new Set([
+  "TSTypeAnnotation",
+  "TSTypeAliasDeclaration",
+  "TSInterfaceDeclaration",
+  "TSTypeParameterDeclaration",
+  "TSTypeParameterInstantiation",
+  "TSTypeReference",
+  "TSTypeQuery",
+  "TSQualifiedName",
+  "TSImportType",
+]);
 
 // Type-level wrappers and parentheses never change the string a value holds.
 const unwrapExpression = (node: Node): Node =>
@@ -196,13 +214,18 @@ const bindingCounts = (program: Program): Map<string, number> => {
 };
 
 // Local names bound to `assertProperty`, to the property-testing module
-// namespace, to `test`/`it`, and to the `bun:test` namespace.
+// namespace, to `test`/`it`, and to the `bun:test` namespace, plus every
+// module-level way of loading the package the checker cannot follow.
 type ImportBindings = {
   assertions: Set<string>;
   assertionNamespaces: Set<string>;
   tests: Set<string>;
   testNamespaces: Set<string>;
+  unsupported: string[];
 };
+
+const unsupportedLoad = (form: string): string =>
+  `unsupported way to load ${PROPERTY_TESTING_MODULE} (${form}); import { ${ASSERT_PROPERTY} } or a namespace from it`;
 
 const readImportBindings = (file: string, program: Program): ImportBindings => {
   const bindings: ImportBindings = {
@@ -210,9 +233,40 @@ const readImportBindings = (file: string, program: Program): ImportBindings => {
     assertionNamespaces: new Set(),
     tests: new Set(),
     testNamespaces: new Set(),
+    unsupported: [],
   };
   for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration") {
+    if (
+      (statement.type === "ExportNamedDeclaration" &&
+        statement.source !== null) ||
+      statement.type === "ExportAllDeclaration"
+    ) {
+      if (
+        statement.exportKind !== "type" &&
+        statement.source !== null &&
+        isPropertyTestingSource(file, statement.source.value)
+      ) {
+        bindings.unsupported.push(unsupportedLoad("re-export"));
+      }
+      continue;
+    }
+    if (statement.type === "TSImportEqualsDeclaration") {
+      if (
+        statement.importKind !== "type" &&
+        statement.moduleReference.type === "TSExternalModuleReference" &&
+        isPropertyTestingSource(
+          file,
+          statement.moduleReference.expression.value,
+        )
+      ) {
+        bindings.unsupported.push(unsupportedLoad("import = require"));
+      }
+      continue;
+    }
+    if (
+      statement.type !== "ImportDeclaration" ||
+      statement.importKind === "type"
+    ) {
       continue;
     }
     const fromPropertyTesting = isPropertyTestingSource(
@@ -221,27 +275,42 @@ const readImportBindings = (file: string, program: Program): ImportBindings => {
     );
     const fromBunTest = statement.source.value === BUN_TEST_MODULE;
     for (const binding of statement.specifiers) {
-      if (binding.type === "ImportNamespaceSpecifier") {
-        if (fromPropertyTesting) {
-          bindings.assertionNamespaces.add(binding.local.name);
+      switch (binding.type) {
+        case "ImportNamespaceSpecifier": {
+          if (fromPropertyTesting) {
+            bindings.assertionNamespaces.add(binding.local.name);
+          }
+          if (fromBunTest) {
+            bindings.testNamespaces.add(binding.local.name);
+          }
+          break;
         }
-        if (fromBunTest) {
-          bindings.testNamespaces.add(binding.local.name);
+        case "ImportDefaultSpecifier": {
+          if (fromPropertyTesting) {
+            bindings.unsupported.push(unsupportedLoad("default import"));
+          }
+          break;
         }
-        continue;
-      }
-      if (binding.type !== "ImportSpecifier") {
-        continue;
-      }
-      const name =
-        binding.imported.type === "Identifier"
-          ? binding.imported.name
-          : binding.imported.value;
-      if (fromPropertyTesting && name === ASSERT_PROPERTY) {
-        bindings.assertions.add(binding.local.name);
-      }
-      if (fromBunTest && TEST_FUNCTIONS.has(name)) {
-        bindings.tests.add(binding.local.name);
+        case "ImportSpecifier": {
+          if (binding.importKind === "type") {
+            break;
+          }
+          const name =
+            binding.imported.type === "Identifier"
+              ? binding.imported.name
+              : binding.imported.value;
+          if (fromPropertyTesting && name === ASSERT_PROPERTY) {
+            bindings.assertions.add(binding.local.name);
+          }
+          if (fromBunTest && TEST_FUNCTIONS.has(name)) {
+            bindings.tests.add(binding.local.name);
+          }
+          break;
+        }
+        default: {
+          binding satisfies never;
+          return panic("Unhandled import specifier");
+        }
       }
     }
   }
@@ -300,8 +369,13 @@ export const readPropertyIds = (
       ),
     );
   }
-  const { assertions, assertionNamespaces, tests, testNamespaces } =
-    readImportBindings(file, parsed.program);
+  const {
+    assertions,
+    assertionNamespaces,
+    tests,
+    testNamespaces,
+    unsupported,
+  } = readImportBindings(file, parsed.program);
   const constants = readModuleConstants(parsed.program);
   const stringValue = (wrapped: Node): string | undefined => {
     const node = unwrapExpression(wrapped);
@@ -311,7 +385,11 @@ export const readPropertyIds = (
   };
 
   const ids = new Set<string>();
-  const violations: string[] = [];
+  const violations = [...unsupported];
+  const loadsPropertyTesting = (specifier: Node | undefined): boolean => {
+    const value = specifier === undefined ? undefined : literalValue(specifier);
+    return value !== undefined && isPropertyTestingSource(file, value);
+  };
 
   const checkAssertion = (argument: Node | undefined, title?: string): void => {
     const id = argument === undefined ? undefined : stringValue(argument);
@@ -401,10 +479,23 @@ export const readPropertyIds = (
   // Fails closed: every reference to `assertProperty` must be a direct call
   // whose id and enclosing test title resolve to strings.
   const visit = (node: Node, title?: string): void => {
-    if (node.type === "ImportDeclaration") {
+    if (
+      node.type === "ImportDeclaration" ||
+      TYPE_POSITION_NODES.has(node.type)
+    ) {
       return;
     }
+    if (node.type === "ImportExpression" && loadsPropertyTesting(node.source)) {
+      violations.push(unsupportedLoad("dynamic import()"));
+    }
     if (node.type === "CallExpression") {
+      if (
+        node.callee.type === "Identifier" &&
+        node.callee.name === "require" &&
+        loadsPropertyTesting(node.arguments.at(0))
+      ) {
+        violations.push(unsupportedLoad("require()"));
+      }
       if (isAssertionCallee(node.callee)) {
         checkAssertion(node.arguments.at(0), title);
         for (const argument of node.arguments.slice(1)) {
@@ -478,7 +569,8 @@ export const readPropertyIds = (
 
 /**
  * Checks the property ids of the given repository-relative files, skipping
- * files outside the checked set and files that never call `assertProperty`.
+ * files outside the checked set and files that cannot load the package: they
+ * neither name its module specifier nor sit inside it.
  */
 export const checkPropertyIdFiles = (
   root: string,
@@ -490,7 +582,10 @@ export const checkPropertyIdFiles = (
       continue;
     }
     const source = readFileSync(path.join(root, file), "utf-8");
-    if (!source.includes("assertProperty")) {
+    if (
+      !file.startsWith(PROPERTY_TESTING_PACKAGE_DIR) &&
+      !source.includes(PROPERTY_TESTING_MODULE)
+    ) {
       continue;
     }
     const result = readPropertyIds(file, source);

@@ -287,7 +287,83 @@ test("reports every assertProperty use it cannot resolve instead of skipping it"
   ).toEqual(["alpha"]);
 });
 
-test("checks only workspace and script test files that call assertProperty", () => {
+const UNSUPPORTED = (form: string): string =>
+  `fixture.test.ts: unsupported way to load @stll/property-testing (${form}); import { assertProperty } or a namespace from it`;
+
+test("reports every unsupported way of loading the package", () => {
+  const errorIn = (source: string): string => {
+    const result = readPropertyIds("fixture.test.ts", source);
+    expect(result.isErr()).toBe(true);
+    return result.isErr() ? result.error.message : "";
+  };
+  expect(errorIn(`import pt from "@stll/property-testing";`)).toBe(
+    UNSUPPORTED("default import"),
+  );
+  expect(errorIn(`import pt = require("@stll/property-testing");`)).toBe(
+    UNSUPPORTED("import = require"),
+  );
+  expect(errorIn(`const pt = require("@stll/property-testing");`)).toBe(
+    UNSUPPORTED("require()"),
+  );
+  expect(errorIn(`const pt = await import("@stll/property-testing");`)).toBe(
+    UNSUPPORTED("dynamic import()"),
+  );
+  expect(
+    errorIn(`export { assertProperty } from "@stll/property-testing";`),
+  ).toBe(UNSUPPORTED("re-export"));
+  expect(errorIn(`export * from "@stll/property-testing";`)).toBe(
+    UNSUPPORTED("re-export"),
+  );
+});
+
+test("ignores type-only imports and type positions", () => {
+  expect([
+    ...readPropertyIds(
+      "fixture.test.ts",
+      `
+      import { test } from "bun:test";
+      import * as pt from "@stll/property-testing";
+      import type { assertProperty as typed } from "@stll/property-testing";
+      import { type assertProperty as inline, assertProperty } from "@stll/property-testing";
+      import type * as types from "@stll/property-testing";
+      export type { PropertyFailureRecord } from "@stll/property-testing";
+      type Record = pt.PropertyFailureRecord;
+      type Assert = typeof pt.assertProperty;
+      const record: pt.PropertyFailureRecord | undefined = undefined;
+      declare const typedRun: typeof typed;
+      test("alpha", () => { pt.assertProperty("alpha", property as pt.Property<typeof inline>); });
+    `,
+    ).unwrap(),
+  ]).toEqual(["alpha"]);
+});
+
+test("recognises every relative spelling of the package entry from inside it", () => {
+  for (const source of [".", "./", "./index", "./index.ts", "./index.js"]) {
+    const result = readPropertyIds(
+      "packages/property-testing/src/a.test.ts",
+      `
+      import { test } from "bun:test";
+      import { assertProperty } from "${source}";
+      test("alpha", () => { assertProperty("beta", property); });
+    `,
+    );
+    expect(result.isErr() ? result.error.message : source).toBe(
+      'packages/property-testing/src/a.test.ts: property id "beta" must equal its enclosing test title "alpha"',
+    );
+  }
+  expect([
+    ...readPropertyIds(
+      "packages/property-testing/src/a.test.ts",
+      `
+      import { test } from "bun:test";
+      import { assertProperty } from "./index-helpers";
+      test("alpha", () => { assertProperty("beta", property); });
+    `,
+    ).unwrap(),
+  ]).toEqual([]);
+});
+
+test("checks only workspace and script test files that can load the package", () => {
   expect(isPropertyIdCheckedFile("apps/api/src/a.test.ts")).toBe(true);
   expect(isPropertyIdCheckedFile("packages/ui/src/a.test.tsx")).toBe(true);
   expect(isPropertyIdCheckedFile("apps/api/src/a.ts")).toBe(false);
@@ -319,15 +395,22 @@ test("checks only workspace and script test files that call assertProperty", () 
       fixture(`test("alpha", () => { check("beta", property); });`),
     );
     write("apps/api/src/helper.ts", fixture(`check("beta", property);`));
+    // No literal `assertProperty` in the file, still read and reported.
+    write(
+      "apps/api/src/indirect.test.ts",
+      `import * as pt from "@stll/property-testing";\npt[name]("x", property);\n`,
+    );
     expect(
       checkPropertyIdFiles(root, [
         "apps/api/src/plain.test.ts",
         "apps/api/src/good.test.ts",
         "apps/api/src/bad.test.ts",
         "apps/api/src/helper.ts",
+        "apps/api/src/indirect.test.ts",
       ]).map(({ message }) => message),
     ).toEqual([
       'apps/api/src/bad.test.ts: property id "beta" must equal its enclosing test title "alpha"',
+      'apps/api/src/indirect.test.ts: cannot resolve a reference to "pt.[…]"; call assertProperty directly with a string id',
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
