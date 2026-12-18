@@ -1497,7 +1497,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "column-flag-update"],
-    "description": "Set or clear the verified or locked flag on one column's cells across every document a filter selects in a matter, working in batches until the whole selection is covered. Folders and tasks are never touched. Returns how many cells changed plus an addedAt stamp: pass that stamp back as onlyAddedAt with set false to undo exactly this mark and leave flags from other marks alone. Pass groupByPropertyId and groupValue to restrict the batch to one group of a grouped view.",
+    "description": "Set or clear the verified or locked flag on one column's cells across every editable document a filter selects in a matter, in batches until the whole selection is covered. Folders and tasks are never touched. Returns how many cells changed plus an addedAt stamp: pass that stamp back as onlyAddedAt with set false to undo exactly this mark and leave flags from other marks alone. Pass groupByPropertyId and groupValue to restrict the batch to one group of a grouped view.",
     "name": "capability:fields.column-flag.update",
     "title": "fields.column-flag.update"
   },
