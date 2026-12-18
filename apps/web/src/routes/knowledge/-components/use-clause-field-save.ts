@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useLatestCallback } from "@stll/ui/effects";
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
 import { createSerializedSaver } from "@/components/inspector/skill-history/serialized-save";
 import { toAPIError, type ToAPIErrorProps } from "@/lib/errors/api";
@@ -37,22 +37,15 @@ export const useClauseFieldSave = ({
   onRefresh,
 }: UseClauseFieldSaveOptions) => {
   const t = useTranslations();
-  const acknowledged = useRef<
-    { saved: string | null; observed: string | null } | undefined
-  >({
-    saved: value,
-    observed: value,
-  });
+  const acknowledged = useRef<string | null | undefined>(value);
+  // A fresh server delivery supersedes our prior acknowledgement, even
+  // when another writer restores an earlier value.
+  useExternalSyncEffect(() => {
+    acknowledged.current = value;
+  }, [value]);
 
   const write = useLatestCallback(async (_key: string, next: string | null) => {
-    const last = acknowledged.current;
-    // A refetch may still report the value from before the write. A
-    // different value invalidates the acknowledgement for this field.
-    if (
-      last &&
-      last.saved === next &&
-      (value === last.observed || value === last.saved)
-    ) {
+    if (next === acknowledged.current) {
       return;
     }
 
@@ -74,7 +67,7 @@ export const useClauseFieldSave = ({
       return;
     }
 
-    acknowledged.current = { saved: next, observed: value };
+    acknowledged.current = next;
     onRefresh();
   });
 

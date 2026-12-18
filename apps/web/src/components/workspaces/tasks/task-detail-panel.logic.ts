@@ -121,8 +121,16 @@ export const captureReasonDraft = (
     case "owner":
     case "hardDeadline":
       return update.value.reason === draft.text.trim() ? draft : undefined;
-    default:
+    case "dueDate":
+    case "listItemType":
+    case "name":
+    case "priority":
+    case "type":
+    case "workingTargetDate":
       return undefined;
+    default:
+      update satisfies never;
+      return panic("Unhandled task draft update");
   }
 };
 

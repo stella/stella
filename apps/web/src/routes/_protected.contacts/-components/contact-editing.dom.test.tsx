@@ -414,7 +414,7 @@ test("taking a concurrent update retires the local draft without publishing it o
   const client = createClient();
   const options = contactOptions(ORGANIZATION, A);
   client.setQueryData(options.queryKey, contact(A, "original"));
-  const { view } = await mountPage(NotesPage, client);
+  const { view, appRouter } = await mountPage(NotesPage, client);
   testing.fireEvent.change(view.getByRole("textbox"), {
     target: { value: "" },
   });
@@ -430,6 +430,20 @@ test("taking a concurrent update retires the local draft without publishing it o
     "another device",
   );
   testing.fireEvent.blur(view.getByRole("textbox"));
+  await testing.act(async () => appRouter.history.push(`/contacts/${B}`));
+  const dialog = await view.findByRole("alertdialog");
+  expect(Object.hasOwn(dialog.dataset, "open")).toBe(true);
+  const stay = await view.findByRole("button", {
+    name: messages.common.goBackToEditing,
+  });
+  await testing.act(async () => {
+    testing.fireEvent.click(stay);
+  });
+  await testing.waitFor(() =>
+    expect(Object.hasOwn(dialog.dataset, "open")).toBe(false),
+  );
+  expect(appRouter.history.location.pathname).toBe(`/contacts/${A}`);
+  expect(view.getByRole("textbox")).toHaveProperty("value", "");
   testing.fireEvent.click(
     view.getByRole("button", { name: messages.clauses.takeTheirText }),
   );

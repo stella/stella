@@ -111,3 +111,15 @@ test("an external update invalidates an older field acknowledgement", async () =
   await waitFor(() => expect(field.refresh).toHaveBeenCalledTimes(1));
   expect(field.writes).toEqual(["A"]);
 });
+
+test("a server revert supersedes an earlier successful save", async () => {
+  const field = mountField();
+  field.save("B");
+  field.first.resolve(undefined);
+  await waitFor(() => expect(field.refresh).toHaveBeenCalledTimes(1));
+  field.rerender("B");
+  field.rerender("A");
+  field.save("B");
+  await waitFor(() => expect(field.refresh).toHaveBeenCalledTimes(2));
+  expect(field.writes).toEqual(["B", "B"]);
+});

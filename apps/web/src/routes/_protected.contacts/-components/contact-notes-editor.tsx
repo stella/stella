@@ -6,6 +6,8 @@ import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Textarea } from "@stll/ui/textarea";
 
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useUpdateContact } from "@/lib/contacts/mutations";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
 
@@ -20,6 +22,11 @@ export const ContactNotesEditor = ({ contact }: { contact: ContactData }) => {
   const [edit, setEdit] = useState<{ base: string; text: string } | null>(null);
   const draft = edit?.text ?? current;
   const conflict = edit !== null && edit.base !== current && draft !== current;
+  const blocker = useUnsavedWork({
+    surface: "contact-notes",
+    guard: "confirm-navigation",
+    isDirty: conflict,
+  });
   const skipNextSaveRef = useRef(false);
   const submittedDraft = useRef<string | undefined>(undefined);
 
@@ -83,6 +90,7 @@ export const ContactNotesEditor = ({ contact }: { contact: ContactData }) => {
         placeholder="—"
         value={draft}
       />
+      <UnsavedWorkDialog blocker={blocker} />
       {conflict && (
         <div role="alert" className="grid gap-2 text-sm">
           <p>{t("clauses.saveConflictDescription")}</p>
