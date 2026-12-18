@@ -141,7 +141,9 @@ const shareOne = async (
   entryPath: string,
   upload: UploadOutput,
   signal: AbortSignal,
-): Promise<string | null> => {
+): Promise<
+  { status: "uploaded"; fileId: string } | { status: "not-shared" }
+> => {
   const shared = await Result.tryPromise(async () => {
     const bytes = await readOutput(workspaceDir, entryPath);
     if (bytes === null) {
@@ -153,9 +155,11 @@ const shareOne = async (
     );
   });
   if (Result.isError(shared) || shared.value === null) {
-    return null;
+    return { status: "not-shared" };
   }
-  return Result.isOk(shared.value) ? shared.value.value : null;
+  return Result.isOk(shared.value)
+    ? { status: "uploaded", fileId: shared.value.value }
+    : { status: "not-shared" };
 };
 
 type ShareOutputsOptions = {
@@ -199,9 +203,9 @@ export async function* shareOutputs({
     if (mayUpload) {
       attempted += 1;
       // await-in-loop: one file in memory at a time.
-      const fileId = await shareOne(workspaceDir, entryPath, upload, stopped);
-      if (fileId !== null) {
-        yield { status: "uploaded", fileId, fileName };
+      const outcome = await shareOne(workspaceDir, entryPath, upload, stopped);
+      if (outcome.status === "uploaded") {
+        yield { status: "uploaded", fileId: outcome.fileId, fileName };
         continue;
       }
     }

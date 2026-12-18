@@ -260,7 +260,7 @@ export default eslintCompatPlugin({
             }
           },
           CatchClause(node) {
-            if (swallowedBody(node.body)) {
+            if (node.body.body.length === 0) {
               report(node);
             }
           },
