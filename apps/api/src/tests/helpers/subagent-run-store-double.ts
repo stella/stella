@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { CHAT_SUBAGENT_RUN_RETENTION_MS } from "@/api/db/schema";
 import type {
   ClaimedSubagentRun,
   SettledSubagentRunStatus,
@@ -105,6 +106,9 @@ export const createRunStoreDouble = ({
       const row = owned(runId, owner);
       if (row === undefined) {
         return await Promise.resolve(Result.ok({ type: "not_found" } as const));
+      }
+      if (now() > row.updatedAt + CHAT_SUBAGENT_RUN_RETENTION_MS) {
+        return Result.ok({ type: "expired" } as const);
       }
       if (
         row.status === "running" &&

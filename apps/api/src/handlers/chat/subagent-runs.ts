@@ -11,7 +11,11 @@ import type { SQL } from "drizzle-orm";
 import type { SubagentEffort } from "@stll/api-contract/spawn-subagents";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { chatSubagentRuns, entities } from "@/api/db/schema";
+import {
+  CHAT_SUBAGENT_RUN_RETENTION_MS,
+  chatSubagentRuns,
+  entities,
+} from "@/api/db/schema";
 import type { StoredChatSubagentRunMessage } from "@/api/db/schema";
 import {
   chatMessageContentFromMessage,
@@ -310,7 +314,8 @@ export const startSubagentRun = async ({
 };
 
 /** Why a run could not be claimed for a continuation. */
-export type SubagentRunClaimRefusal = { type: "not_found" } | { type: "busy" };
+export type SubagentRunClaimRefusal =
+  { type: "not_found" } | { type: "busy" } | { type: "expired" };
 
 type ClaimSubagentRunArgs = {
   safeDb: SafeDb;
@@ -326,11 +331,18 @@ const ownedRunPredicate = (owner: SubagentRunOwner): SQL =>
 const claimablePredicate = sql`(${chatSubagentRuns.status} <> ${CHAT_SUBAGENT_RUN_STATUS.running} OR ${chatSubagentRuns.updatedAt} < now() - make_interval(secs => ${CHAT_SUBAGENT_RUN_LEASE_MS / 1000}))`;
 
 /**
+ * Untouched past its retention: the sweep deletes it on its next pass, so a
+ * continuation must not revive it in between.
+ */
+const expiredPredicate = sql<boolean>`${chatSubagentRuns.updatedAt} < now() - make_interval(secs => ${CHAT_SUBAGENT_RUN_RETENTION_MS / 1000})`;
+
+/**
  * Take an earlier run of this member's chat for a continuation. A run of
  * another member or another chat reads as `not_found` (the policy hides it
  * and the filters repeat that); one another turn still drives reads as
- * `busy` until its lease lapses. A retention delete racing the claim
- * leaves `not_found`, never `busy`.
+ * `busy` until its lease lapses; one untouched past its retention reads as
+ * `expired`. A retention delete racing the claim leaves `not_found`, never
+ * `busy`.
  */
 export const claimSubagentRun = async ({
   safeDb,
@@ -363,7 +375,7 @@ export const claimSubagentRun = async ({
         to: CHAT_SUBAGENT_RUN_STATUS.running,
         fence: row.leaseToken,
         nextFence: leaseToken,
-        guard: sql`${ownedRunPredicate(owner)} AND ${claimablePredicate}`,
+        guard: sql`${ownedRunPredicate(owner)} AND ${claimablePredicate} AND NOT ${expiredPredicate}`,
         set: { updatedAt: sql`clock_timestamp()` },
       },
       // The chat's own tool-call part records the continuation.
@@ -372,13 +384,18 @@ export const claimSubagentRun = async ({
     if (moved.length === 0) {
       // The update waited on any delete of the row in flight; this read
       // sees it committed, so a swept run is gone rather than busy.
-      const remaining = await tx
-        .select({ id: chatSubagentRuns.id })
-        .from(chatSubagentRuns)
-        .where(and(eq(chatSubagentRuns.id, runId), ownedRunPredicate(owner)))
-        .limit(1);
-      return remaining.length === 0
-        ? ({ type: "not_found" } as const)
+      const remaining = (
+        await tx
+          .select({ expired: expiredPredicate })
+          .from(chatSubagentRuns)
+          .where(and(eq(chatSubagentRuns.id, runId), ownedRunPredicate(owner)))
+          .limit(1)
+      ).at(0);
+      if (remaining === undefined) {
+        return { type: "not_found" } as const;
+      }
+      return remaining.expired
+        ? ({ type: "expired" } as const)
         : ({ type: "busy" } as const);
     }
     // A run replays what its tools read: a case-law decision withdrawn since

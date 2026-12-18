@@ -23,6 +23,7 @@ import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
+import { CHAT_SUBAGENT_RUN_RETENTION_MS } from "@/api/db/schema";
 import { env } from "@/api/env";
 import {
   SUBAGENT_FAILURE_REASONS,
@@ -1594,6 +1595,31 @@ describe("a run left running by a turn that died", () => {
     expect(onlyResult(await execute(continuation(runId))).status).toBe(
       "completed",
     );
+  });
+});
+
+describe("a run past its retention", () => {
+  test("is refused as expired, not busy, and stays as the sweep finds it", async () => {
+    const clock = { now: 0 };
+    const runStore = createRunStoreDouble({ now: () => clock.now });
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+    const execute = buildScopedTool({ runStore });
+    const runId = toSafeId<"chatSubagentRun">(
+      onlyResult(await execute({ subagents: [{ title: "Old", task: "Read" }] }))
+        .runId ?? panic("A started run has an id"),
+    );
+    const stored = runStore.rows.get(runId) ?? panic("The run is stored");
+    runSubagentCalls.length = 0;
+
+    clock.now = CHAT_SUBAGENT_RUN_RETENTION_MS + 1;
+    expect(onlyResult(await execute(continuation(runId)))).toEqual({
+      index: 0,
+      status: "failed",
+      error: expect.stringContaining("past its retention"),
+    });
+    expect(runSubagentCalls).toHaveLength(0);
+    expect(runStore.rows.get(runId)).toEqual(stored);
   });
 });
 

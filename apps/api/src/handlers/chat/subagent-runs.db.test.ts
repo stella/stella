@@ -8,7 +8,11 @@ import {
 } from "@stll/api-contract/chat";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { chatSubagentRuns, entities } from "@/api/db/schema";
+import {
+  CHAT_SUBAGENT_RUN_RETENTION_MS,
+  chatSubagentRuns,
+  entities,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -316,6 +320,35 @@ describe("a run's lease", () => {
     expect(await settle(claimed.leaseToken)).toBe(true);
     expect((await claimA1(run.id)).type).toBe("claimed");
   });
+
+  test.each(["completed", "running"] as const)(
+    "a %s run untouched past its retention is expired, not claimed or busy",
+    async (status) => {
+      const run = await startedRun();
+      const age = async (secs: number) =>
+        await testDb
+          .update(chatSubagentRuns)
+          .set({
+            status,
+            updatedAt: sql`now() - make_interval(secs => ${secs})`,
+          })
+          .where(eq(chatSubagentRuns.id, run.id));
+      const retentionSecs = CHAT_SUBAGENT_RUN_RETENTION_MS / 1000;
+
+      await age(retentionSecs + 1);
+      expect((await claimA1(run.id)).type).toBe("expired");
+      // The refused claim leaves the row as the sweep will find it.
+      expect(
+        await testDb
+          .select({ leaseToken: chatSubagentRuns.leaseToken })
+          .from(chatSubagentRuns)
+          .where(eq(chatSubagentRuns.id, run.id)),
+      ).toEqual([{ leaseToken: run.leaseToken }]);
+
+      await age(retentionSecs - 60);
+      expect((await claimA1(run.id)).type).toBe("claimed");
+    },
+  );
 
   test("a run deleted before its claim is not found, not busy", async () => {
     const run = await startedRun();

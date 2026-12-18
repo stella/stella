@@ -935,6 +935,11 @@ const prepareContinuation = async ({
         type: "refused",
         message: `Subagent run ${entry.runId} is still running; continue it after its result arrives.`,
       };
+    case "expired":
+      return {
+        type: "refused",
+        message: `Subagent run ${entry.runId} is past its retention and can no longer be continued; start a new subagent instead.`,
+      };
     case "claimed":
       break;
     default:
