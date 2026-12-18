@@ -4167,6 +4167,72 @@ const featureAccessColumns = (organizationId: SafeId<"organization">) => {
   };
 };
 
+const resolveOrgMemberAuthorization = async (
+  {
+    organizationId,
+    userId,
+    authentication,
+    aiClient = "not_ai_client",
+    caseLawVisibility,
+  }: Omit<MemberAuthorizationLookup, "workspaceId">,
+  db: MemberAuthorizationDb,
+): Promise<MemberAuthorization | null> => {
+  const row = await db
+    .select({
+      memberId: member.id,
+      role: member.role,
+      billingAccess: member.billingAccess,
+      email: authUser.email,
+      image: authUser.image,
+      name: authUser.name,
+      ...featureAccessColumns(organizationId),
+      ...professionalUseColumns,
+      ...(caseLawVisibility === "local"
+        ? { caseLawVisibilityRevision: caseLawVisibilityRevisionProjection() }
+        : {}),
+      ssoAccess: ssoAccessColumn(authentication),
+      twoFactorAccess: twoFactorAccessColumn(authentication),
+      aiClientAccess: aiClientAccessColumn(aiClient),
+    })
+    .from(member)
+    .innerJoin(authUser, eq(authUser.id, member.userId))
+    .leftJoin(
+      userProfessionalUseAcceptances,
+      eq(userProfessionalUseAcceptances.userId, member.userId),
+    )
+    .where(
+      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+    )
+    .limit(1)
+    .then((rows) => rows.at(0));
+
+  return row
+    ? {
+        memberId: row.memberId,
+        email: row.email,
+        image: row.image,
+        name: row.name,
+        role: row.role,
+        billingAccess: row.billingAccess,
+        workspace: null,
+        emailVerified: row.emailVerified,
+        userDeleted: row.userDeleted,
+        enrolledFeatureIds: row.enrolledFeatureIds,
+        ...(caseLawVisibility === "local"
+          ? {
+              caseLawVisibilityRevision:
+                row.caseLawVisibilityRevision ??
+                panic("Missing local case-law visibility revision"),
+            }
+          : {}),
+        professionalUse: professionalUseStateOf(row),
+        ssoAccess: ssoAccessOf(row.ssoAccess),
+        twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),
+        aiClientAccess: aiClientAccessOf(row.aiClientAccess),
+      }
+    : null;
+};
+
 export const resolveMemberAuthorization = async (
   {
     organizationId,
@@ -4179,63 +4245,16 @@ export const resolveMemberAuthorization = async (
   db: MemberAuthorizationDb,
 ): Promise<MemberAuthorization | null> => {
   if (!workspaceId) {
-    const row = await db
-      .select({
-        memberId: member.id,
-        role: member.role,
-        billingAccess: member.billingAccess,
-        email: authUser.email,
-        image: authUser.image,
-        name: authUser.name,
-        ...featureAccessColumns(organizationId),
-        ...professionalUseColumns,
-        ...(caseLawVisibility === "local"
-          ? { caseLawVisibilityRevision: caseLawVisibilityRevisionProjection() }
-          : {}),
-        ssoAccess: ssoAccessColumn(authentication),
-        twoFactorAccess: twoFactorAccessColumn(authentication),
-        aiClientAccess: aiClientAccessColumn(aiClient),
-      })
-      .from(member)
-      .innerJoin(authUser, eq(authUser.id, member.userId))
-      .leftJoin(
-        userProfessionalUseAcceptances,
-        eq(userProfessionalUseAcceptances.userId, member.userId),
-      )
-      .where(
-        and(
-          eq(member.userId, userId),
-          eq(member.organizationId, organizationId),
-        ),
-      )
-      .limit(1)
-      .then((rows) => rows.at(0));
-
-    return row
-      ? {
-          memberId: row.memberId,
-          email: row.email,
-          image: row.image,
-          name: row.name,
-          role: row.role,
-          billingAccess: row.billingAccess,
-          workspace: null,
-          emailVerified: row.emailVerified,
-          userDeleted: row.userDeleted,
-          enrolledFeatureIds: row.enrolledFeatureIds,
-          ...(caseLawVisibility === "local"
-            ? {
-                caseLawVisibilityRevision:
-                  row.caseLawVisibilityRevision ??
-                  panic("Missing local case-law visibility revision"),
-              }
-            : {}),
-          professionalUse: professionalUseStateOf(row),
-          ssoAccess: ssoAccessOf(row.ssoAccess),
-          twoFactorAccess: twoFactorAccessOf(row.twoFactorAccess),
-          aiClientAccess: aiClientAccessOf(row.aiClientAccess),
-        }
-      : null;
+    return await resolveOrgMemberAuthorization(
+      {
+        organizationId,
+        userId,
+        authentication,
+        aiClient,
+        ...(caseLawVisibility === undefined ? {} : { caseLawVisibility }),
+      },
+      db,
+    );
   }
 
   const row = await db
@@ -5070,6 +5089,17 @@ const organizationMemberRefusal = async ({
   return null;
 };
 
+const callerUserFromAuthorization = (
+  userId: SafeId<"user">,
+  email: string,
+  authorization: Pick<MemberAuthorization, "image" | "name">,
+): SessionMemberCaller["user"] => ({
+  id: userId,
+  email,
+  ...(authorization.image === undefined ? {} : { image: authorization.image }),
+  ...(authorization.name === undefined ? {} : { name: authorization.name }),
+});
+
 /**
  * The member context handlers read, from an identity a credential proved:
  * the professional-use gate, the role, feature access, organization
@@ -5270,14 +5300,7 @@ export const resolveValidateAuth = async ({
   };
 
   const caller: SessionMemberCaller = {
-    user: {
-      id: userId,
-      email,
-      ...(authorization.image === undefined
-        ? {}
-        : { image: authorization.image }),
-      ...(authorization.name === undefined ? {} : { name: authorization.name }),
-    },
+    user: callerUserFromAuthorization(userId, email, authorization),
     session: {
       id: sessionId,
       activeOrganizationId,
