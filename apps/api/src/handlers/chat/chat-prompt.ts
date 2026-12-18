@@ -81,6 +81,10 @@ import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-co
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
 import type { StatuteProvisionSelection } from "@/api/handlers/chat/active-statute-selection.logic";
 import {
+  AUTOMATIC_EDIT_BINDING,
+  type docxEditPromptMode,
+} from "@/api/handlers/chat/bind-active-file";
+import {
   browserExtensionPolicy,
   type TurnBrowserExtension,
 } from "@/api/handlers/chat/browser-extension-capability";
@@ -91,7 +95,6 @@ import {
 import type { ChatRevisionContextChange } from "@/api/handlers/chat/chat-revision-context";
 import { CHAT_EDIT_APPLY_MODE } from "@/api/handlers/chat/chat-schema";
 import type {
-  ChatEditApplyMode,
   IncomingActiveDecision,
   IncomingActiveDraft,
   IncomingActiveExternal,
@@ -401,8 +404,8 @@ const buildPromptMentionExample = ({
  * drift.
  */
 export type ChatToolAvailability = {
-  /** The one DOCX edit tool registered for this turn, or null when none is. */
-  docxEditMode: ChatEditApplyMode | null;
+  /** The available edit mode, a known blocker, or null when no editor is offered. */
+  docxEditMode: ReturnType<typeof docxEditPromptMode>;
   /**
    * `suggest_template_fields` is registered for this turn: the
    * caller's role has the `template: ["create"]` grant (see
@@ -2029,7 +2032,8 @@ const buildActiveFilePrompt = ({
   const matterRef = refRegistry.toMatterRef(workspaceId);
   const canEditActiveDocx =
     activeFile.supportsDocxEdits === true &&
-    toolAvailability.docxEditMode !== null;
+    toolAvailability.docxEditMode !== null &&
+    toolAvailability.docxEditMode !== AUTOMATIC_EDIT_BINDING.sessionOpen;
   const emailCitationSection = buildActiveEmailCitationPrompt(activeFile);
   const officeCitationSection = buildActiveOfficeCitationPrompt(activeFile);
 
@@ -2038,6 +2042,9 @@ const buildActiveFilePrompt = ({
     `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`external_read_content_across_matters({ document_id: "${entityRef}" })\`, and answer ONLY from that file.`,
     `LONG-DOCUMENT LOOKUPS: \`external_read_content_across_matters\` returns the document as Markdown (headings, tables, and lists preserved) for DOCX files, or plain text otherwise, one truncated window at a time starting from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` to keep reading further into the document — page through until you find it or \`nextCursor\` comes back null.`,
     "DIRECT FILE FALLBACK: If the latest user message includes the active file as a direct attachment, that attachment is the exact version displayed to the user and is authoritative for this turn. Inspect it directly instead of calling entity-level retrieval. Do not claim the file has no extracted text when a direct attachment is available.",
+    toolAvailability.docxEditMode === AUTOMATIC_EDIT_BINDING.sessionOpen
+      ? "If the user requests an edit, explain that the document is open for editing. Ask them to close it where it is open and retry, or review the change in the open editor."
+      : "",
     emailCitationSection,
     officeCitationSection,
     canEditActiveDocx
