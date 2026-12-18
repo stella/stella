@@ -34,6 +34,26 @@ public class KeyboardDictationModule: Module {
       return KeyboardDictationSession.shared.setLayout(parsed)
     }
 
+    Function("setHaptics") { (haptics: String) -> Bool in
+      guard let parsed = KeyboardHapticsChoice(rawValue: haptics) else {
+        return false
+      }
+      return KeyboardDictationSession.shared.setHaptics(parsed)
+    }
+
+    Function("setMode") { (mode: String) -> Bool in
+      guard let parsed = KeyboardModeChoice(rawValue: mode) else {
+        return false
+      }
+      return KeyboardDictationSession.shared.setMode(parsed)
+    }
+
+    Function("setCloudModels") { (models: [CloudModelRecord], selectedModelId: String?) -> Bool in
+      KeyboardDictationSession.shared.setCloudModels(
+        models.map { KeyboardCloudModel(id: $0.id, label: $0.label) },
+        selectedModelId: selectedModelId)
+    }
+
     Function("setMicrophone") { (microphone: String) -> Bool in
       KeyboardDictationSession.shared.setMicrophone(microphone)
     }
@@ -56,8 +76,9 @@ public class KeyboardDictationModule: Module {
       KeyboardDictationSession.shared.claimHandoff(jobId: jobId, language: language)
     }
 
-    Function("startCapture") { (jobId: String, language: String) -> Bool in
-      KeyboardDictationSession.shared.startCapture(jobId: jobId, language: language)
+    Function("startCapture") { (jobId: String, language: String, modelId: String?) -> Bool in
+      KeyboardDictationSession.shared.startCapture(
+        jobId: jobId, language: language, modelId: modelId)
     }
 
     Function("stopCapture") { (jobId: String) -> Bool in
@@ -91,4 +112,9 @@ struct ChunkRulesRecord: Record {
   @Field var silenceDb: Double = 0
   @Field var pauseMs: Double = 0
   @Field var totalMaxMs: Double = 0
+}
+
+struct CloudModelRecord: Record {
+  @Field var id: String = ""
+  @Field var label: String = ""
 }

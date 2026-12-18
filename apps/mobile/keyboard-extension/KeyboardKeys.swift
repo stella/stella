@@ -61,9 +61,9 @@ enum KeyboardCharacters {
 }
 
 /// The stella keyboard's typing keys: letters in the chosen layout with
-/// their accents under a long press, shift and caps lock, two symbol planes,
-/// space, delete and return. They type whether or not the keyboard has Full
-/// Access.
+/// key preview popups, accents under a long press, shift and caps lock, two
+/// symbol planes, spacebar trackpad cursor, double-space period, delete-word
+/// swipe, and return. They type whether or not the keyboard has Full Access.
 final class KeyboardKeys: UIView {
   struct Labels {
     let shift: String
@@ -90,15 +90,23 @@ final class KeyboardKeys: UIView {
     case locked
   }
 
-  /// Held this long, a letter offers its accents.
-  private static let accentDelay: TimeInterval = 0.35
-  /// Two taps on shift this close together lock it.
-  private static let capsLockTaps: TimeInterval = 0.3
+  /// Held this long, a letter offers its accents or space enters trackpad mode.
+  private static let holdDelay: TimeInterval = 0.35
+  /// Two taps on shift or space this close together lock caps or insert a period.
+  private static let doubleTapWindow: TimeInterval = 0.32
+  /// Horizontal drag per cursor step while holding spacebar.
+  private static let trackpadStepPt: CGFloat = 10
+  /// Horizontal drag left from delete per word deleted.
+  private static let deleteWordStepPt: CGFloat = 34
 
   var insert: (String) -> Void = { _ in }
   var deleteBackward: () -> Void = {}
+  var adjustCursor: (Int) -> Void = { _ in }
+  var textBeforeCursor: () -> String = { "" }
   /// Whether the field wants a capital at the cursor now.
   var wantsCapital: () -> Bool = { false }
+  /// Centralized haptic controller (`off` disables every vibration).
+  weak var haptics: KeyboardHaptics?
   /// The globe key; the controller gives it the system's keyboard switching.
   let nextKeyboardButton = UIButton(type: .system)
 
@@ -107,18 +115,30 @@ final class KeyboardKeys: UIView {
   private var plane = Plane.letters
   private var shift = Shift.off
   private var lastShiftTap: Date?
+  private var lastSpaceTap: Date?
   private var letterKeys: [(button: UIButton, letter: String)] = []
   private var shiftButton: UIButton?
+  private var spaceButton: UIButton?
   private let rows = UIStackView()
+
   private var deleteTimer: Timer?
+  private var deleteSwipeStartX: CGFloat?
+  private var deleteSwipeActive = false
+  private var deletedWords: [String] = []
+
+  private var spaceHoldTimer: Timer?
+  private var trackpadActive = false
+  private var trackpadAnchorX: CGFloat = 0
+
   private var accentTimer: Timer?
   private var callout: AccentCallout?
+  private var keyPopup: KeyPreviewPopup?
 
   init(layout: KeyboardLayoutChoice, labels: Labels) {
     self.layout = layout
     self.labels = labels
     super.init(frame: .zero)
-    // A long press's accents show over the row above, or the microphone.
+    // A long press's accents and key popups show over the row above.
     clipsToBounds = false
     rows.axis = .vertical
     rows.spacing = 8
@@ -158,7 +178,9 @@ final class KeyboardKeys: UIView {
 
   func stop() {
     stopDeleting()
+    endTrackpad()
     dismissCallout()
+    dismissKeyPopup()
   }
 
   // MARK: - Layout
@@ -186,16 +208,23 @@ final class KeyboardKeys: UIView {
       attributes.font = .systemFont(ofSize: 22)
       return attributes
     }
-    return UIButton(configuration: configuration)
+    let button = UIButton(configuration: configuration)
+    button.layer.shadowColor = UIColor.black.cgColor
+    button.layer.shadowOpacity = 0.22
+    button.layer.shadowRadius = 0.5
+    button.layer.shadowOffset = CGSize(width: 0, height: 1)
+    return button
   }
 
   private func rebuild() {
     dismissCallout()
+    dismissKeyPopup()
     for row in rows.arrangedSubviews {
       row.removeFromSuperview()
     }
     letterKeys = []
     shiftButton = nil
+    spaceButton = nil
     let characterRows: [[String]]
     switch plane {
     case .letters:
@@ -260,7 +289,9 @@ final class KeyboardKeys: UIView {
   private func deleteKey() -> UIButton {
     let button = Self.key(symbol: "delete.left", function: true)
     button.accessibilityLabel = labels.delete
-    button.addTarget(self, action: #selector(deleteDown), for: .touchDown)
+    button.addTarget(self, action: #selector(deleteDown(_:event:)), for: .touchDown)
+    button.addTarget(
+      self, action: #selector(deleteMoved(_:event:)), for: [.touchDragInside, .touchDragOutside])
     button.addTarget(
       self, action: #selector(stopDeleting), for: [.touchUpInside, .touchUpOutside, .touchCancel])
     return button.fixedWidth(44)
@@ -275,7 +306,12 @@ final class KeyboardKeys: UIView {
     nextKeyboardButton.configuration = Self.key(symbol: "globe", function: true).configuration
     nextKeyboardButton.accessibilityLabel = labels.nextKeyboard
     let space = Self.key(title: labels.space, function: false)
-    space.addTarget(self, action: #selector(typeSpace), for: .touchUpInside)
+    space.addTarget(self, action: #selector(spaceDown(_:event:)), for: .touchDown)
+    space.addTarget(
+      self, action: #selector(spaceMoved(_:event:)), for: [.touchDragInside, .touchDragOutside])
+    space.addTarget(self, action: #selector(spaceUp), for: .touchUpInside)
+    space.addTarget(self, action: #selector(spaceCancelled), for: [.touchUpOutside, .touchCancel])
+    spaceButton = space
     let newLine = Self.key(symbol: "return", function: true)
     newLine.accessibilityLabel = labels.newLine
     newLine.addTarget(self, action: #selector(typeReturn), for: .touchUpInside)
@@ -312,6 +348,7 @@ final class KeyboardKeys: UIView {
   // MARK: - Typing
 
   private func type(_ text: String) {
+    lastSpaceTap = nil
     insert(text)
     if shift == .once {
       shift = .off
@@ -325,14 +362,22 @@ final class KeyboardKeys: UIView {
 
   @objc private func characterDown(_ sender: UIButton) {
     dismissCallout()
+    haptics?.keyTap()
+    if let title = letterKeys.first(where: { $0.button === sender })?.letter
+      ?? sender.configuration?.title
+    {
+      showKeyPopup(cased(title), over: sender)
+    }
     guard plane == .letters,
       let letter = letterKeys.first(where: { $0.button === sender })?.letter,
       let accents = KeyboardCharacters.accents[letter]
     else {
       return
     }
-    accentTimer = Timer.scheduledTimer(withTimeInterval: Self.accentDelay, repeats: false) {
+    accentTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDelay, repeats: false) {
       [weak self] _ in
+      self?.dismissKeyPopup()
+      self?.haptics?.selectionTick()
       self?.showAccents([letter] + accents, over: sender)
     }
   }
@@ -341,12 +386,17 @@ final class KeyboardKeys: UIView {
     guard let callout, let touch = event.allTouches?.first else {
       return
     }
+    let previous = callout.selected
     callout.select(at: touch.location(in: callout))
+    if callout.selected != previous {
+      haptics?.selectionTick()
+    }
   }
 
   @objc private func characterUp(_ sender: UIButton) {
     accentTimer?.invalidate()
     accentTimer = nil
+    dismissKeyPopup()
     if let chosen = callout?.selected {
       dismissCallout()
       type(chosen)
@@ -363,6 +413,7 @@ final class KeyboardKeys: UIView {
   @objc private func characterReleasedOutside(_ sender: UIButton) {
     accentTimer?.invalidate()
     accentTimer = nil
+    dismissKeyPopup()
     if let chosen = callout?.selected {
       type(chosen)
     }
@@ -372,7 +423,26 @@ final class KeyboardKeys: UIView {
   @objc private func characterCancelled() {
     accentTimer?.invalidate()
     accentTimer = nil
+    dismissKeyPopup()
     dismissCallout()
+  }
+
+  private func showKeyPopup(_ label: String, over key: UIButton) {
+    dismissKeyPopup()
+    let popup = KeyPreviewPopup(label: label)
+    addSubview(popup)
+    let frame = key.convert(key.bounds, to: self)
+    let width = max(frame.width + 12, 44)
+    let height = frame.height + 10
+    popup.frame = CGRect(
+      x: min(max(frame.midX - width / 2, 0), bounds.width - width),
+      y: frame.minY - height - 4, width: width, height: height)
+    keyPopup = popup
+  }
+
+  private func dismissKeyPopup() {
+    keyPopup?.removeFromSuperview()
+    keyPopup = nil
   }
 
   private func showAccents(_ options: [String], over key: UIButton) {
@@ -395,8 +465,9 @@ final class KeyboardKeys: UIView {
   }
 
   @objc private func shiftTapped() {
+    haptics?.keyTap()
     let now = Date()
-    if let last = lastShiftTap, now.timeIntervalSince(last) < Self.capsLockTaps {
+    if let last = lastShiftTap, now.timeIntervalSince(last) < Self.doubleTapWindow {
       shift = .locked
       lastShiftTap = nil
     } else {
@@ -407,46 +478,224 @@ final class KeyboardKeys: UIView {
   }
 
   @objc private func showSymbols() {
+    haptics?.keyTap()
     plane = .symbols
     rebuild()
   }
 
   @objc private func showMoreSymbols() {
+    haptics?.keyTap()
     plane = .moreSymbols
     rebuild()
   }
 
   @objc private func showLetters() {
+    haptics?.keyTap()
     plane = .letters
     rebuild()
   }
 
-  @objc private func typeSpace() {
-    type(" ")
-    // As on the system keyboard, a space after symbols goes back to letters.
-    if plane != .letters {
-      showLetters()
+  // MARK: - Spacebar (trackpad cursor & double-space period)
+
+  @objc private func spaceDown(_ sender: UIButton, event: UIEvent) {
+    haptics?.keyTap()
+    trackpadActive = false
+    if let touch = event.allTouches?.first {
+      trackpadAnchorX = touch.location(in: self).x
+    }
+    spaceHoldTimer?.invalidate()
+    spaceHoldTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDelay, repeats: false) {
+      [weak self] _ in
+      self?.beginTrackpad()
     }
   }
 
+  @objc private func spaceMoved(_ sender: UIButton, event: UIEvent) {
+    guard trackpadActive, let touch = event.allTouches?.first else {
+      return
+    }
+    let currentX = touch.location(in: self).x
+    let delta = currentX - trackpadAnchorX
+    let steps = Int((delta / Self.trackpadStepPt).rounded(.towardZero))
+    guard steps != 0 else {
+      return
+    }
+    trackpadAnchorX += CGFloat(steps) * Self.trackpadStepPt
+    adjustCursor(steps)
+    haptics?.selectionTick()
+  }
+
+  @objc private func spaceUp() {
+    let wasTrackpad = trackpadActive
+    endTrackpad()
+    if wasTrackpad {
+      followCursor()
+      return
+    }
+    let now = Date()
+    let before = textBeforeCursor()
+    if let last = lastSpaceTap, now.timeIntervalSince(last) < Self.doubleTapWindow,
+      before.hasSuffix(" "),
+      let previous = before.dropLast().last,
+      !previous.isWhitespace && !".!?,;:".contains(previous)
+    {
+      lastSpaceTap = nil
+      deleteBackward()
+      insert(". ")
+    } else {
+      lastSpaceTap = now
+      insert(" ")
+    }
+    // As on the system keyboard, a space after symbols goes back to letters.
+    if plane != .letters {
+      plane = .letters
+      rebuild()
+    } else {
+      followCursor()
+    }
+  }
+
+  @objc private func spaceCancelled() {
+    endTrackpad()
+  }
+
+  private func beginTrackpad() {
+    spaceHoldTimer = nil
+    trackpadActive = true
+    haptics?.selectionTick()
+    if var config = spaceButton?.configuration {
+      config.baseBackgroundColor = .tintColor.withAlphaComponent(0.22)
+      spaceButton?.configuration = config
+    }
+  }
+
+  private func endTrackpad() {
+    spaceHoldTimer?.invalidate()
+    spaceHoldTimer = nil
+    if trackpadActive, var config = spaceButton?.configuration {
+      config.baseBackgroundColor = Self.characterKey
+      spaceButton?.configuration = config
+    }
+    trackpadActive = false
+  }
+
   @objc private func typeReturn() {
+    haptics?.keyTap()
     type("\n")
   }
 
-  @objc private func deleteDown() {
+  // MARK: - Delete & delete-word swipe
+
+  @objc private func deleteDown(_ sender: UIButton, event: UIEvent) {
+    haptics?.keyTap()
+    deleteSwipeActive = false
+    deletedWords.removeAll()
+    deleteSwipeStartX = event.allTouches?.first?.location(in: self).x
     deleteBackward()
     deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
       self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) {
         [weak self] _ in
-        self?.deleteBackward()
+        guard let self, !self.deleteSwipeActive else { return }
+        self.deleteBackward()
       }
     }
+  }
+
+  @objc private func deleteMoved(_ sender: UIButton, event: UIEvent) {
+    guard let startX = deleteSwipeStartX, let touch = event.allTouches?.first else {
+      return
+    }
+    let currentX = touch.location(in: self).x
+    let wanted = max(0, Int(((startX - currentX) / Self.deleteWordStepPt).rounded(.down)))
+    if !deleteSwipeActive {
+      guard wanted > 0 else { return }
+      deleteSwipeActive = true
+      deleteTimer?.invalidate()
+      deleteTimer = nil
+    }
+    while deletedWords.count < wanted, deletePreviousWord() {
+      haptics?.selectionTick()
+    }
+    while deletedWords.count > wanted, let restored = deletedWords.popLast() {
+      insert(restored)
+      haptics?.selectionTick()
+    }
+  }
+
+  private func deletePreviousWord() -> Bool {
+    let before = textBeforeCursor()
+    guard let count = Self.wordLength(before: before), count > 0 else {
+      return false
+    }
+    let removed = String(before.suffix(count))
+    for _ in 0..<count {
+      deleteBackward()
+    }
+    deletedWords.append(removed)
+    return true
+  }
+
+  /// Trailing spaces/punctuation plus the preceding word (Option-Delete boundary).
+  private static func wordLength(before: String) -> Int? {
+    guard !before.isEmpty else {
+      return nil
+    }
+    let chars = Array(before)
+    var index = chars.count
+    while index > 0, chars[index - 1].isWhitespace {
+      index -= 1
+    }
+    let afterSpaces = index
+    while index > 0, !chars[index - 1].isWhitespace {
+      if index < afterSpaces && chars[index - 1].isPunctuation {
+        break
+      }
+      index -= 1
+    }
+    return chars.count - index
   }
 
   @objc private func stopDeleting() {
     deleteTimer?.invalidate()
     deleteTimer = nil
+    deleteSwipeStartX = nil
+    deleteSwipeActive = false
+    deletedWords.removeAll()
     followCursor()
+  }
+}
+
+/// Elevated preview bubble shown over a pressed letter key.
+private final class KeyPreviewPopup: UIView {
+  init(label: String) {
+    super.init(frame: .zero)
+    isUserInteractionEnabled = false
+    backgroundColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark ? UIColor(white: 0.46, alpha: 1) : .white
+    }
+    layer.cornerRadius = 8
+    layer.shadowColor = UIColor.black.cgColor
+    layer.shadowOpacity = 0.25
+    layer.shadowRadius = 3
+    layer.shadowOffset = CGSize(width: 0, height: 1)
+    let text = UILabel()
+    text.text = label
+    text.textAlignment = .center
+    text.font = .systemFont(ofSize: 28, weight: .regular)
+    text.textColor = .label
+    text.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(text)
+    NSLayoutConstraint.activate([
+      text.leadingAnchor.constraint(equalTo: leadingAnchor),
+      text.trailingAnchor.constraint(equalTo: trailingAnchor),
+      text.topAnchor.constraint(equalTo: topAnchor),
+      text.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    nil
   }
 }
 

@@ -15,10 +15,17 @@ import {
   endKeyboardSession,
   keyboardDictationAvailable,
   onKeyboardDictation,
+  setKeyboardCloudModels,
   setKeyboardMicrophone,
   takeKeyboardPieces,
 } from "@/native/keyboard-dictation";
-import { finalText, transcribeWithinClass } from "@/state/dictation";
+import {
+  finalText,
+  readDictationModels,
+  transcribeWithinClass,
+} from "@/state/dictation";
+import { classOf } from "@/state/dictation-fallback";
+import type { ModelClass } from "@/state/dictation-fallback";
 import { readLearnedFixes } from "@/state/dictation-learned";
 import {
   chosenModelId,
@@ -83,9 +90,21 @@ export const KeyboardDictationHost = () => {
     };
     const session = source.session();
     void (async () => {
-      const choice = await readDictationChoice(deviceAccountStore, session);
+      const [choice, models] = await Promise.all([
+        readDictationChoice(deviceAccountStore, session),
+        readDictationModels({ fetch, source }),
+      ]);
       if (choice.isOk()) {
         setKeyboardMicrophone(choice.value.microphone);
+      }
+      if (models.isOk()) {
+        setKeyboardCloudModels(
+          models.value.models.map(({ displayName, id }) => ({
+            id,
+            label: displayName,
+          })),
+          choice.isOk() ? choice.value.modelId : null,
+        );
       }
     })();
     const stop = onKeyboardDictation("onCapture", drain);
@@ -101,6 +120,8 @@ type KeyboardSetup = {
   readonly preferences: DictationPreferences;
   /** The fixes learned from the person's corrections on this phone. */
   readonly learned: readonly LearnedFix[];
+  /** Offered cloud model classes by id, for a model picked directly on the keyboard. */
+  readonly modelClasses: ReadonlyMap<string, ModelClass | null>;
 };
 
 /**
@@ -114,39 +135,67 @@ const readSetup = async (
   source: AccessTokenSource,
 ): Promise<KeyboardSetup | null> => {
   const session = source.session();
-  const [preferences, learned] = await Promise.all([
+  const [preferences, learned, models] = await Promise.all([
     readDictationChoice(deviceAccountStore, session),
     session === undefined
       ? []
       : readLearnedFixes(deviceAccountStore, session).catch(() => []),
+    readDictationModels({ fetch, source }),
   ]);
   if (preferences.isOk()) {
     setKeyboardMicrophone(preferences.value.microphone);
-    return { preferences: preferences.value, learned };
+    const modelClasses = new Map<string, ModelClass | null>();
+    if (models.isOk()) {
+      for (const model of models.value.models) {
+        modelClasses.set(model.id, classOf(model));
+      }
+      setKeyboardCloudModels(
+        models.value.models.map(({ displayName, id }) => ({
+          id,
+          label: displayName,
+        })),
+        preferences.value.modelId,
+      );
+    }
+    return { preferences: preferences.value, learned, modelClasses };
   }
   return null;
 };
 
 /**
  * One piece's text, null when it could not be transcribed: with the model
- * the person picked, or only one of its provider, region side and retention
- * when the server cannot serve it (`transcribeWithinClass`), in the
- * keyboard's language. The recording is deleted once its upload has
- * settled.
+ * the person picked (on the keyboard or in Settings), or only one of its
+ * provider, region side and retention when the server cannot serve it
+ * (`transcribeWithinClass`), in the keyboard's language. The recording is
+ * deleted once its upload has settled.
  */
 const pieceText = async (
   source: AccessTokenSource,
   {
     language,
+    modelId: pieceModelId,
     uri,
-  }: { readonly language: KeyboardLanguage; readonly uri: string },
+  }: {
+    readonly language: KeyboardLanguage;
+    readonly modelId?: string | undefined;
+    readonly uri: string;
+  },
   setup: KeyboardSetup | null,
 ): Promise<string | null> => {
   if (setup === null) {
     discardRecording(uri);
     return null;
   }
-  const { preferences } = setup;
+  const { modelClasses, preferences } = setup;
+  const keyboardModelId =
+    pieceModelId !== undefined && modelClasses.has(pieceModelId)
+      ? pieceModelId
+      : undefined;
+  const resolvedModelId = keyboardModelId ?? chosenModelId(preferences);
+  const resolvedModelClass =
+    keyboardModelId !== undefined
+      ? (modelClasses.get(keyboardModelId) ?? null)
+      : preferences.modelClass;
   const transcribed = await Result.tryPromise(async () => {
     const audio = new File(uri);
     return await transcribeWithinClass({
@@ -154,8 +203,8 @@ const pieceText = async (
       source,
       audio,
       choice: {
-        modelId: chosenModelId(preferences),
-        modelClass: preferences.modelClass,
+        modelId: resolvedModelId,
+        modelClass: resolvedModelClass,
         language: transcriptionLanguage(language),
       },
     });

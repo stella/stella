@@ -92,7 +92,7 @@ const begin = async (handoff: KeyboardHandoff): Promise<HandoffStart> => {
     type: "started",
     jobId:
       handoff.type === "record" &&
-      startKeyboardCapture(handoff.jobId, handoff.language)
+      startKeyboardCapture(handoff.jobId, handoff.language, handoff.modelId)
         ? handoff.jobId
         : undefined,
   };

@@ -24,7 +24,10 @@ import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { CheckIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
 import { DICTATION_ROUTE_AVAILABLE } from "@/native/dictation-device";
-import { setKeyboardMicrophone } from "@/native/keyboard-dictation";
+import {
+  setKeyboardCloudModels,
+  setKeyboardMicrophone,
+} from "@/native/keyboard-dictation";
 import type { ApiError } from "@/state/api-request";
 import { readDictationModels } from "@/state/dictation";
 import { classOf } from "@/state/dictation-fallback";
@@ -122,6 +125,18 @@ export const DictationSetting = ({
             save((current) => ({ ...current, microphone }));
           }}
           onModel={(modelId, modelClass) => {
+            void (async () => {
+              const offered = await models;
+              if (offered.isOk()) {
+                setKeyboardCloudModels(
+                  offered.value.models.map(({ displayName, id }) => ({
+                    id,
+                    label: displayName,
+                  })),
+                  modelId,
+                );
+              }
+            })();
             save((current) => ({ ...current, modelId, modelClass }));
           }}
           onStyle={(style) => {
