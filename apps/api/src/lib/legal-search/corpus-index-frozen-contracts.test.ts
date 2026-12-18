@@ -178,8 +178,15 @@ const sampleOf = (manifest: CorpusIndexManifest) => {
         indexConfig: corpusIndexGroupConfig(contract),
       },
       fingerprint,
+      // As the engine receives them: a field without a value is not written.
       documents: documents.isOk()
-        ? documents.value
+        ? documents.value.map((document) =>
+            Object.fromEntries(
+              Object.entries(document).filter(
+                ([, value]) => value !== undefined,
+              ),
+            ),
+          )
         : panic("The sampled document did not build", documents.error),
     };
   });
@@ -287,11 +294,11 @@ const FROZEN_CONTRACTS = {
       "fd3bfe049b058182d0a60137941dd9df41af39bc1a17b517206f60795508f605",
   },
   legislation_v4: {
-    groups: "d2d22db43e2bd2caeff66a5a443b7de2c765c6bb2583c0a0eecbd78854d10efb",
+    groups: "fa2ab7f5f6dd50dbc2b11b2ca03dd23c4df2fd380cd388ce4485847aded3da4f",
     fingerprints:
-      "46982381f1192b0d2b7c5ef487c4de2d8139073527b4df622169654dfc910df2",
+      "c4035b70c653bd35c4a19aa22bd852bdb8f4014d15ff6db0b8c3071b083f2dc8",
     documents:
-      "a7bc5598c4156dee8d51d7f8ef2db33d023f35134b7ad80eb1d0b6dffbe7248f",
+      "412761061afd63802613788a2c1605b9aba5c2c8bbdce3e03936bfc4a10e5277",
   },
 } as const satisfies Record<
   CorpusIndexManifestGeneration,

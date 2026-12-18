@@ -20,6 +20,10 @@ import {
   PROVISION_KEYS_MAX_SERIALIZED_BYTES,
 } from "@/api/lib/case-law/provision-keys";
 import {
+  chunkDocument,
+  LEGISLATION_PASSAGE_TEXT_MAX_BYTES,
+} from "@/api/lib/corpus-index/chunking";
+import {
   PROJECTION_GENERATION_FIELD,
   UNDATED_DECISION_TIMESTAMP,
 } from "@/api/lib/legal-search/corpus-index-config";
@@ -35,10 +39,11 @@ import {
 import {
   buildCaseLawProjection,
   buildCaseLawProjectionDocuments,
+  buildCorpusProjection,
   buildCorpusProjectionDocuments,
   buildLegislationV2ProjectionDocuments,
   LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES,
-  legislationCutOf,
+  legislationNeedsStoredAst,
 } from "@/api/lib/legal-search/corpus-index-projection-builder";
 import type {
   CaseLawProjectionInput,
@@ -1112,50 +1117,114 @@ test("the serving generations write the documents they wrote before, whatever ke
 
 const buildLegislationV4 = (
   input: LegislationV2ProjectionInput,
-  { text = "§ 1 Předmět úpravy", epoch = 1n } = {},
+  {
+    text = "§ 1 Předmět úpravy",
+    epoch = 1n,
+    ast = null,
+  }: { text?: string; epoch?: bigint; ast?: DocumentAst | null } = {},
 ) =>
   buildCorpusProjectionDocuments({
     family: "legislation",
     manifest: CORPUS_INDEX_MANIFESTS.legislation_v4,
     input,
-    payload: { text, ast: null },
+    payload: { text, ast },
     revision: REVISION,
     projectionEpoch: epoch,
   });
 
-test("legislation v4 writes every mapped field, with the copy, the window and the stems of the version", () => {
-  const [document, ...rest] = buildLegislationV4(
+/** A statute AST of numbered sections, one block each. */
+const sectionsAst = (sections: readonly string[]) =>
+  ({
+    ...SUMMARY_AST,
+    blocks: sections.map((plainText, index) => ({
+      id: `par_${String(index + 1)}`,
+      anchorId: `par_${String(index + 1)}`,
+      type: "paragraph",
+      role: "argumentation",
+      plainText,
+      inlines: [{ type: "text", text: plainText }],
+    })),
+  }) satisfies DocumentAst;
+
+test("legislation v4 writes an opening with the title and a body passage per chunk with its version's title, with every mapped field between them", () => {
+  const [opening, body, ...rest] = buildLegislationV4(
     { ...LEGISLATION_INPUT, versionValidTo: "2025-07-01" },
     { epoch: 7n },
   ).unwrap();
   expect(rest).toEqual([]);
-  expect(document).toEqual({
+  const version = {
     document_id: LEGISLATION_INPUT.documentId,
-    chunk_id: `${LEGISLATION_INPUT.documentId}:0`,
     projection_revision: REVISION,
     projection_generation: "legislation_v4",
     epoch: 7,
-    passage_count: 1,
+    passage_count: 2,
     jurisdiction: "CZE",
     document_type: "act",
     source: LEGISLATION_INPUT.sourceId,
     language: "cs",
     status: "current",
-    title: "Občanský zákoník",
-    text: "§ 1 Předmět úpravy",
-    text_stem: stemCorpusText("Občanský zákoník\n§ 1 Předmět úpravy", "cs"),
-    is_opening: true,
     effective_date: "2014-01-01",
     valid_from: "2014-01-01",
     valid_until: "2025-07-01",
     window_era: "past",
+  };
+  expect(opening).toEqual({
+    ...version,
+    chunk_id: `${LEGISLATION_INPUT.documentId}:0`,
+    passage_kind: "opening",
+    title: "Občanský zákoník",
   });
-  expect(Object.keys(document ?? {}).toSorted()).toEqual(
-    [...manifestFields("legislation_v4")].toSorted(),
-  );
+  // The title's stems follow the text's, so an inflected name of the act and
+  // a provision's words match within the one passage.
+  expect(body).toEqual({
+    ...version,
+    chunk_id: `${LEGISLATION_INPUT.documentId}:1`,
+    passage_kind: "body",
+    text: "§ 1 Předmět úpravy",
+    text_stem: `${stemCorpusText("§ 1 Předmět úpravy", "cs")} ${stemCorpusText("Občanský zákoník", "cs")}`,
+    passage_title: "Občanský zákoník",
+  });
+  expect(
+    [
+      ...new Set([...Object.keys(opening ?? {}), ...Object.keys(body ?? {})]),
+    ].toSorted(),
+  ).toEqual([...manifestFields("legislation_v4")].toSorted());
 });
 
-test("legislation v4 stems each country's text in the language it is written in", () => {
+test("legislation v4 writes a body passage per provision chunk, each with its version's title, and the title once on the opening", () => {
+  const sections = [
+    `§ 1 ${"předmět úpravy ".repeat(80)}`,
+    `§ 2 ${"náhrada škody ".repeat(80)}`,
+    `§ 3 ${"promlčecí lhůta ".repeat(80)}`,
+  ];
+  const text = sections.join("\n\n");
+  const ast = sectionsAst(sections);
+  const [opening, ...bodies] = buildLegislationV4(LEGISLATION_INPUT, {
+    text,
+    ast,
+  }).unwrap();
+  const chunks = chunkDocument({ ast, fallbackText: text });
+  expect(bodies.map((body) => body["text"])).toEqual(
+    chunks.map((chunk) => chunk.text),
+  );
+  expect(bodies.length).toBeGreaterThan(1);
+  expect(
+    [opening, ...bodies].map((document) => [
+      document?.["title"],
+      document?.["passage_title"],
+      document?.["passage_count"],
+    ]),
+  ).toEqual([
+    [LEGISLATION_INPUT.title, undefined, bodies.length + 1],
+    ...bodies.map(() => [
+      undefined,
+      LEGISLATION_INPUT.title,
+      bodies.length + 1,
+    ]),
+  ]);
+});
+
+test("legislation v4 stems each country's passages in the language they are written in", () => {
   const texts = {
     CZE: { language: "cs", text: "náhrada škody způsobené zaměstnancem" },
     SVK: { language: "sk", text: "náhrada škody spôsobenej zamestnancom" },
@@ -1163,14 +1232,15 @@ test("legislation v4 stems each country's text in the language it is written in"
   } as const;
   const stemsOf = Object.entries(texts).map(
     ([jurisdiction, { language, text }]) => {
-      const [document] = buildLegislationV4(
+      const [opening, body] = buildLegislationV4(
         { ...LEGISLATION_INPUT, jurisdiction, language, title: text },
         { text },
       ).unwrap();
-      expect(document?.["text_stem"]).toBe(
-        stemCorpusText(`${text}\n${text}`, language),
-      );
-      return document?.["text_stem"];
+      expect(opening?.["text_stem"]).toBeUndefined();
+      // The text's stems, then the title's (here the same words).
+      const stems = stemCorpusText(text, language);
+      expect(body?.["text_stem"]).toBe(`${stems} ${stems}`);
+      return body?.["text_stem"];
     },
   );
   expect(new Set(stemsOf).size).toBe(stemsOf.length);
@@ -1196,44 +1266,47 @@ test("a statute in a language its country does not declare is refused where stem
 
 test("legislation v4 writes each status of the vocabulary as stored and no other", () => {
   for (const status of LEGISLATION_DOCUMENT_STATUSES) {
-    const [document] = buildLegislationV4({
+    for (const document of buildLegislationV4({
       ...LEGISLATION_INPUT,
       status,
-    }).unwrap();
-    expect(document?.["status"]).toBe(status);
+    }).unwrap()) {
+      expect(document["status"]).toBe(status);
+    }
   }
   expect(() =>
     buildLegislationV4({ ...LEGISLATION_INPUT, status: "omitted" }),
   ).toThrow("Legislation status outside the vocabulary: omitted");
 });
 
-test("an oversized version is one copy whose passages say how many it has", () => {
+test("a long version is one copy: every word in its passages, every document saying how many it has", () => {
   const paragraph = `${"ustanovení ".repeat(1000)}\n\n`;
   const text = paragraph.repeat(
     Math.ceil(
-      LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES /
+      (LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES * 0.5) /
         Buffer.byteLength(paragraph, "utf-8"),
     ),
   );
   const documents = buildLegislationV4(LEGISLATION_INPUT, { text }).unwrap();
-  expect(documents.length).toBeGreaterThan(1);
-  expect(documents.map((document) => document["text"]).join("")).toBe(text);
+  const chunks = chunkDocument({ ast: null, fallbackText: text });
+  expect(documents.slice(1).map((document) => document["text"])).toEqual(
+    chunks.map(({ text: passage }) => passage),
+  );
   expect(
     documents.map((document) => [
       document["chunk_id"],
       document["passage_count"],
-      document["is_opening"],
+      document["passage_kind"],
     ]),
   ).toEqual(
     documents.map((_, index) => [
       `${LEGISLATION_INPUT.documentId}:${String(index)}`,
-      documents.length,
-      index === 0,
+      chunks.length + 1,
+      index === 0 ? "opening" : "body",
     ]),
   );
 });
 
-test("the read of an act's structure is asked for exactly when the act is cut", () => {
+test("the read of an act's structure is asked for whenever passages open at its provisions, and for whole documents exactly when the act is cut", () => {
   // Over the cap with its stems beside it, within it on its own.
   const text = "ustanovení ".repeat(
     Math.ceil(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES / 18),
@@ -1256,13 +1329,16 @@ test("the read of an act's structure is asked for exactly when the act is cut", 
       }).unwrap();
       expect([
         manifest.generation,
-        legislationCutOf({ ...options, text: candidate }) !== null,
-      ]).toEqual([manifest.generation, documents.length > 1]);
+        legislationNeedsStoredAst({ ...options, text: candidate }),
+      ]).toEqual([
+        manifest.generation,
+        manifest.projection.layout === "passage" || documents.length > 1,
+      ]);
     }
   }
 });
 
-test("an act cut only because of its stems is told from one whose text is too long", () => {
+test("a version over a ceiling is counted by what put it there, per generation", () => {
   const word = "ustanovení ";
   const textOf = (bytes: number) =>
     word.repeat(Math.ceil(bytes / Buffer.byteLength(word, "utf-8")));
@@ -1273,13 +1349,14 @@ test("an act cut only because of its stems is told from one whose text is too lo
           ? [
               [
                 manifest.generation,
-                legislationCutOf({
+                buildCorpusProjection({
+                  family: "legislation",
                   manifest,
                   input: LEGISLATION_INPUT,
+                  payload: { text, ast: null },
                   revision: REVISION,
                   projectionEpoch: 1n,
-                  text,
-                }),
+                }).unwrap().legislationCut,
               ],
             ]
           : [],
@@ -1290,22 +1367,57 @@ test("an act cut only because of its stems is told from one whose text is too lo
     legislation_v3: null,
     legislation_v4: null,
   });
+  expect(cutsOf(textOf(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES * 0.4))).toEqual({
+    legislation_v2: null,
+    legislation_v3: null,
+    legislation_v4: null,
+  });
+  // A generation written as passages is never cut.
   expect(cutsOf(textOf(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES * 0.7))).toEqual({
     legislation_v2: null,
     legislation_v3: null,
-    legislation_v4: "stems",
+    legislation_v4: null,
   });
   // Within the cap as text, over it as the line that carries it.
   expect(cutsOf("\n".repeat(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES))).toEqual({
     legislation_v2: "text",
     legislation_v3: "text",
-    legislation_v4: "text",
+    legislation_v4: null,
   });
   expect(cutsOf(textOf(LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES + 1))).toEqual({
     legislation_v2: "text",
     legislation_v3: "text",
-    legislation_v4: "text",
+    legislation_v4: null,
   });
+});
+
+test("a version over the cap on one document keeps every word in its passages and a small opening", () => {
+  const text = "ustanovení ".repeat(
+    Math.ceil((LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES + 1) / 12),
+  );
+  const built = buildCorpusProjection({
+    family: "legislation",
+    manifest: CORPUS_INDEX_MANIFESTS.legislation_v4,
+    input: LEGISLATION_INPUT,
+    payload: { text, ast: null },
+    revision: REVISION,
+    projectionEpoch: 1n,
+  }).unwrap();
+  const [opening, ...bodies] = built.documents;
+  expect(built.legislationCut).toBeNull();
+  expect(opening?.["text"]).toBeUndefined();
+  // One block over the passage ceiling is cut by bytes, never reworded.
+  expect(bodies.length).toBeGreaterThan(1);
+  expect(bodies.map((body) => body["text"]).join("")).toBe(
+    chunkDocument({ ast: null, fallbackText: text })
+      .map((chunk) => chunk.text)
+      .join(""),
+  );
+  expect(
+    Math.max(
+      ...bodies.map((body) => Buffer.byteLength(String(body["text"]), "utf-8")),
+    ),
+  ).toBeLessThanOrEqual(LEGISLATION_PASSAGE_TEXT_MAX_BYTES);
 });
 
 test("legislation v4 holds an effective date within the engine's range, and the one before it as stated", () => {

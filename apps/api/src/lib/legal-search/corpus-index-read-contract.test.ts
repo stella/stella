@@ -88,7 +88,8 @@ test("the opening clause is the passage kind exactly where a generation maps it"
     );
     expect([manifest.generation, openingPassageQuery]).toEqual([
       manifest.generation,
-      manifest.generation === "case_law_v13"
+      manifest.generation === "case_law_v13" ||
+      manifest.generation === "legislation_v4"
         ? "passage_kind:opening"
         : "is_opening:true",
     ]);
@@ -114,9 +115,9 @@ test("legislation reads derive the opening marker from the manifest", () => {
   });
   expect(corpusIndexReadContract("legislation", "legislation_v4")).toEqual({
     family: "legislation",
-    openingPassageQuery: "is_opening:true",
+    openingPassageQuery: "passage_kind:opening",
     textStemField: "text_stem",
-    positionalFields: new Set(["title", "text"]),
+    positionalFields: new Set(["title", "text", "passage_title"]),
     window: CORPUS_INDEX_MANIFESTS.legislation_v4.projection.window,
   });
 });
