@@ -1,7 +1,16 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type Node, parseSync, visitorKeys } from "oxc-parser";
+import {
+  type BindingPattern,
+  type BindingRestElement,
+  type Node,
+  type ParamPattern,
+  parseSync,
+  type TSModuleDeclaration,
+  type TSTypeName,
+  visitorKeys,
+} from "oxc-parser";
 
 import { PropertyTestConfigError } from "./property-test-config-error";
 
@@ -35,7 +44,9 @@ const quote = (value: string): string => JSON.stringify(value);
 
 // Names a binding pattern introduces: identifiers, destructuring, defaults,
 // rest elements and constructor parameter properties.
-const patternNames = (node: Node): string[] => {
+const patternNames = (
+  node: BindingPattern | BindingRestElement | ParamPattern,
+): string[] => {
   switch (node.type) {
     case "Identifier": {
       return [node.name];
@@ -62,13 +73,14 @@ const patternNames = (node: Node): string[] => {
       return patternNames(node.parameter);
     }
     default: {
-      return [];
+      node satisfies never;
+      return panic("Unhandled binding pattern");
     }
   }
 };
 
 // `namespace A.B {}` binds `A`; `declare module "x"` binds nothing.
-const moduleName = (node: Node): string[] => {
+const moduleName = (node: TSModuleDeclaration["id"] | TSTypeName): string[] => {
   switch (node.type) {
     case "Identifier": {
       return [node.name];
@@ -76,8 +88,13 @@ const moduleName = (node: Node): string[] => {
     case "TSQualifiedName": {
       return moduleName(node.left);
     }
-    default: {
+    case "Literal":
+    case "ThisExpression": {
       return [];
+    }
+    default: {
+      node satisfies never;
+      return panic("Unhandled module declaration name");
     }
   }
 };
@@ -91,66 +108,52 @@ const bindingCounts = (program: Node): Map<string, number> => {
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
   };
-  const visit = (node: Node): void => {
-    switch (node.type) {
-      case "VariableDeclarator": {
-        add(patternNames(node.id));
-        break;
-      }
-      case "FunctionDeclaration":
-      case "FunctionExpression":
-      case "ArrowFunctionExpression": {
-        if (node.type !== "ArrowFunctionExpression" && node.id !== null) {
-          add([node.id.name]);
-        }
-        add(node.params.flatMap((param) => patternNames(param)));
-        break;
-      }
-      case "ClassDeclaration":
-      case "ClassExpression": {
-        if (node.id !== null) {
-          add([node.id.name]);
-        }
-        break;
-      }
-      case "CatchClause": {
-        if (node.param !== null) {
-          add(patternNames(node.param));
-        }
-        break;
-      }
-      // Type-only imports bind no value, so they cannot shadow a constant.
-      case "ImportDeclaration": {
-        if (node.importKind !== "type") {
-          add(
-            node.specifiers.flatMap((specifier) =>
-              specifier.type === "ImportSpecifier" &&
-              specifier.importKind === "type"
-                ? []
-                : [specifier.local.name],
-            ),
-          );
-        }
-        break;
-      }
-      case "TSImportEqualsDeclaration": {
-        if (node.importKind !== "type") {
-          add([node.id.name]);
-        }
-        break;
-      }
-      case "TSEnumDeclaration": {
-        add([node.id.name]);
-        break;
-      }
-      case "TSModuleDeclaration": {
-        add(moduleName(node.id));
-        break;
-      }
-      default: {
-        break;
-      }
+  // Only the binding-introducing node types matter here, so this reads a
+  // subset of the AST union rather than switching over all of it.
+  const bindings = (node: Node): string[] => {
+    if (node.type === "VariableDeclarator") {
+      return patternNames(node.id);
     }
+    if (
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression" ||
+      node.type === "ArrowFunctionExpression"
+    ) {
+      const params = node.params.flatMap((param) => patternNames(param));
+      return node.type === "ArrowFunctionExpression" || node.id === null
+        ? params
+        : [node.id.name, ...params];
+    }
+    if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
+      return node.id === null ? [] : [node.id.name];
+    }
+    if (node.type === "CatchClause") {
+      return node.param === null ? [] : patternNames(node.param);
+    }
+    // Type-only imports bind no value, so they cannot shadow a constant.
+    if (node.type === "ImportDeclaration") {
+      return node.importKind === "type"
+        ? []
+        : node.specifiers.flatMap((specifier) =>
+            specifier.type === "ImportSpecifier" &&
+            specifier.importKind === "type"
+              ? []
+              : [specifier.local.name],
+          );
+    }
+    if (node.type === "TSImportEqualsDeclaration") {
+      return node.importKind === "type" ? [] : [node.id.name];
+    }
+    if (node.type === "TSEnumDeclaration") {
+      return [node.id.name];
+    }
+    if (node.type === "TSModuleDeclaration") {
+      return moduleName(node.id);
+    }
+    return [];
+  };
+  const visit = (node: Node): void => {
+    add(bindings(node));
     for (const key of visitorKeys[node.type] ?? []) {
       const child: unknown = Reflect.get(node, key);
       if (Array.isArray(child)) {
