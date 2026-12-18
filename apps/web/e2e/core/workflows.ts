@@ -15,6 +15,7 @@ export const CORE_WORKFLOW = {
   fullscreen: "@core-docx-fullscreen",
   handoff: "@core-docx-handoff",
   switchFile: "@core-docx-switch",
+  pageExit: "@core-docx-page-exit",
   resume: "@core-docx-resume",
   checkpoints: "@core-docx-checkpoints",
   unchanged: "@core-docx-unchanged",
@@ -45,7 +46,23 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.fullscreen]: published,
   [CORE_WORKFLOW.handoff]: published,
   [CORE_WORKFLOW.switchFile]: published,
-  [CORE_WORKFLOW.resume]: ["checkpoint", "navigation", ...published],
+  // Chromium can finish a keepalive after the page stops observing responses.
+  [CORE_WORKFLOW.pageExit]: [
+    "checkpoint",
+    "entity",
+    "versions",
+    "download",
+    "navigation",
+    "versions",
+  ],
+  [CORE_WORKFLOW.resume]: [
+    "checkpoint",
+    "versions",
+    "navigation",
+    "versions",
+    ...published,
+    "versions",
+  ],
   [CORE_WORKFLOW.checkpoints]: [
     "checkpoint",
     "versions",
