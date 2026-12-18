@@ -175,6 +175,9 @@ const creditColumns = (credit: InvoiceLineDraft["credit"]): CreditColumns => {
       return { creditedLineId: credit.lineId, amountCreditedLineId: null };
     case "amount":
       return { creditedLineId: null, amountCreditedLineId: credit.lineId };
+    default:
+      credit.type satisfies never;
+      return panic("Unknown credit line kind");
   }
 };
 
