@@ -64,6 +64,7 @@ const Fixture = () => {
         columns={[{ id: selectColId, accessorFn: () => null }]}
         firstRowNumber={1}
         getRowId={(row) => row.statute.id}
+        hasLaterRows={false}
         isLoading={false}
         layout={layout}
         onLayoutChange={() => undefined}
