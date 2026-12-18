@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -113,7 +112,7 @@ export const OrganizationDataBoxesCard = () => {
     return valid;
   };
   const submitBoxId = async () => {
-    await Result.tryPromise(async () => await add.mutateAsync(draftBoxId));
+    await add.mutateAsync(draftBoxId);
   };
 
   return (

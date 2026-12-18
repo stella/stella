@@ -13,7 +13,6 @@ import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { useQuery } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -174,9 +173,7 @@ export const DocumentTypesCard = () => {
     if (label.length === 0) {
       return;
     }
-    await Result.tryPromise(
-      async () => await createMutation.mutateAsync(label),
-    );
+    await createMutation.mutateAsync(label);
   };
 
   if (settingsView.type === "pending") {

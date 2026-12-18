@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -297,14 +296,11 @@ const CollectionNameDialog = ({
     if (!state || trimmedName.length === 0 || mutation.isPending) {
       return;
     }
-    await Result.tryPromise(
-      async () =>
-        await mutation.mutateAsync({
-          dialogState: state,
-          trimmedName,
-          selectedColor: color,
-        }),
-    );
+    await mutation.mutateAsync({
+      dialogState: state,
+      trimmedName,
+      selectedColor: color,
+    });
   };
 
   const title = t(getCollectionDialogTitleKey(state));

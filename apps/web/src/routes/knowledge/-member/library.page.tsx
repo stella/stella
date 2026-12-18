@@ -10,7 +10,7 @@ import type {
   UseInfiniteQueryResult,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -258,15 +258,12 @@ const CreateWorkDialog = ({
       .split(",")
       .map((author) => author.trim())
       .filter((author) => author.length > 0);
-    await Result.tryPromise(
-      async () =>
-        await createWorkMutation.mutateAsync({
-          trimmedTitle,
-          authors,
-          trimmedJurisdiction: jurisdiction.trim(),
-          trimmedEli: primaryActEli.trim(),
-        }),
-    );
+    await createWorkMutation.mutateAsync({
+      trimmedTitle,
+      authors,
+      trimmedJurisdiction: jurisdiction.trim(),
+      trimmedEli: primaryActEli.trim(),
+    });
   };
 
   return (

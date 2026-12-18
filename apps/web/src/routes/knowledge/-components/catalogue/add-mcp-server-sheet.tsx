@@ -5,7 +5,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -226,9 +226,7 @@ export const AddMcpServerSheet = ({
     if (!trimmedUrl || busy) {
       return;
     }
-    await Result.tryPromise(
-      async () => await addServerMutation.mutateAsync({ url: trimmedUrl }),
-    );
+    await addServerMutation.mutateAsync({ url: trimmedUrl });
   };
 
   const confirmAuthorization = () => {
@@ -250,13 +248,10 @@ export const AddMcpServerSheet = ({
     if (!trimmedToken || busy) {
       return;
     }
-    await Result.tryPromise(
-      async () =>
-        await saveTokenMutation.mutateAsync({
-          connectorSlug: wizard.createdConnector.slug,
-          token: trimmedToken,
-        }),
-    );
+    await saveTokenMutation.mutateAsync({
+      connectorSlug: wizard.createdConnector.slug,
+      token: trimmedToken,
+    });
   };
 
   return (
