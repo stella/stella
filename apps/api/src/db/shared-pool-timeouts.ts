@@ -76,6 +76,19 @@ export const setSharedLockTimeout = async (
   );
 };
 
+/**
+ * Local `lock_timeout` expression for a single statement on a shared-pool
+ * session, clamped to the shared pool policy. Appends the parameter value to
+ * `values`.
+ */
+export const sharedLocalLockTimeoutExpression = (
+  requestedMs: number,
+  values: string[],
+): string => {
+  values.push(`${String(effectiveTimeout(requestedMs))}ms`);
+  return `set_config('lock_timeout', $${String(values.length)}::text, true)`;
+};
+
 /** Bound the lifetime of a transaction that owns a work-unit fence. */
 export const setSharedTransactionLifetime = async (
   tx: TimeoutTransaction,

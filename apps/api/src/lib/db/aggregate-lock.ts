@@ -93,6 +93,7 @@ import {
 } from "@/api/db/schema";
 import {
   setSharedLockTimeout,
+  sharedLocalLockTimeoutExpression,
   withSharedTransactionTimeoutRestoration,
 } from "@/api/db/shared-pool-timeouts";
 import { terminateReserved } from "@/api/db/sql-close";
@@ -254,7 +255,7 @@ const MAX_TICKET_DRAWS = 64;
  * a waiter whose session ends leaves the line with it, and nobody has to
  * clean up after it.
  */
-export const advisoryLockLine = (
+const advisoryLockLine = (
   session: AdvisoryLineSession,
   {
     lock,
@@ -284,7 +285,6 @@ export const advisoryLockLine = (
   };
   const drawTicket = async (): Promise<number> => {
     for (let draw = 0; draw < MAX_TICKET_DRAWS; draw += 1) {
-      // db-await-in-loop: a draw loses only to a concurrent draw of the same number; the next one sees it.
       const drawn = v.parse(
         ticketRow,
         firstSessionRow(
@@ -345,14 +345,17 @@ export const advisoryLockLine = (
       let queueBranch = "";
       if (queueBehindTransactionsMs !== undefined) {
         const heldByHolder = pairLockedBy("h", lock, values);
-        values.push(`${String(queueBehindTransactionsMs)}ms`);
+        const setLockTimeout = sharedLocalLockTimeoutExpression(
+          queueBehindTransactionsMs,
+          values,
+        );
         queueBranch = `WHEN EXISTS (
                  SELECT 1 FROM held h
                    JOIN held x ON x.pid = h.pid
                   WHERE ${heldByHolder}
                     AND x.locktype = 'virtualxid'
                     AND x.granted)
-               THEN CASE WHEN set_config('lock_timeout', $${String(values.length)}::text, true) IS NULL
+               THEN CASE WHEN ${setLockTimeout} IS NULL
                     THEN false
                     ELSE pg_advisory_lock(${target}) IS NOT NULL
                     END`;
