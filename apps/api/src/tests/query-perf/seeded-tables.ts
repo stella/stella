@@ -169,7 +169,11 @@ export const assertWholeTableStatistics = async (database: GatedTestDb) => {
         sql`SELECT count(*)::bigint::text AS rows FROM ${sql.identifier(name)}`,
       ),
     ).at(0);
-    const rows = isRecord(row) ? Number(row["rows"]) : Number.NaN;
+    const counted = isRecord(row) ? row["rows"] : undefined;
+    const rows =
+      typeof counted === "string" && /^[0-9]+$/u.test(counted)
+        ? Number(counted)
+        : Number.NaN;
     if (!Number.isSafeInteger(rows)) {
       panic(`Could not count the rows of ${name}`);
     }

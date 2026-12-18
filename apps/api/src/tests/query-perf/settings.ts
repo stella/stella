@@ -8,9 +8,20 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
 import plannerSettings from "./planner-settings.json" with { type: "json" };
 
-const statisticsTarget = Number.parseInt(
+/** PostgreSQL's largest statistics target. */
+const STATISTICS_TARGET_MAX = 10_000;
+
+const parseStatisticsTarget = (value: string) => {
+  const target = /^[1-9][0-9]*$/u.test(value) ? Number(value) : Number.NaN;
+  return target <= STATISTICS_TARGET_MAX
+    ? target
+    : panic(
+        `Query perf default_statistics_target must be an integer from 1 to ${String(STATISTICS_TARGET_MAX)}`,
+      );
+};
+
+const statisticsTarget = parseStatisticsTarget(
   plannerSettings.default_statistics_target,
-  10,
 );
 /**
  * Rows ANALYZE reads at the query-perf statistics target: 300 per unit of
@@ -18,11 +29,7 @@ const statisticsTarget = Number.parseInt(
  * statistics are a function of its rows; a larger one is sampled at random,
  * and a plan near a cost tie can flip between two runs of identical code.
  */
-export const QUERY_PERF_FULL_SAMPLE_ROWS = Number.isSafeInteger(
-  statisticsTarget,
-)
-  ? 300 * statisticsTarget
-  : panic("Query perf default_statistics_target must be an integer");
+export const QUERY_PERF_FULL_SAMPLE_ROWS = 300 * statisticsTarget;
 
 // Startup settings cover seed, VACUUM, policy DDL and database DDL outside
 // transactions. Every ANALYZE a fixture runs uses the committed statistics
