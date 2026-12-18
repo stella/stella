@@ -53,6 +53,7 @@ const ThreadScreen = () => {
             fresh={fresh === "1"}
             matterId={matterId}
             shareId={shareId}
+            shareInHeader
             source={state.source}
             threadId={threadId}
           />
