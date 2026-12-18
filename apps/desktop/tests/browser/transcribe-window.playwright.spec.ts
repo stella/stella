@@ -1504,25 +1504,43 @@ test("sidebar footer shows the signed-in user and opens settings", async ({
 test("editing a misspelled word in the cleaned-up editor suggests saving a learned fix", async ({
   page,
 }) => {
-  const { pageErrors } = await open(page, "light", { history: KEPT });
+  const { pageErrors } = await open(page, "light", {
+    history: [
+      {
+        ...KEPT[0],
+        cleaned: {
+          ...KEPT[0].cleaned,
+          markdown: "The client accepts the settlement.",
+          parts: [
+            { markdown: "The client accepts the settlement.", cleaned: true },
+          ],
+        },
+      },
+    ],
+  });
   await historyRow(page, "Porada s klientem").click();
   const editor = cleanedEditor(page);
-  const heading = editor.getByRole("heading", { name: "Settlement" });
-  await expect(heading).toBeVisible();
+  const line = editor.getByText("the settlement.", { exact: false });
+  await expect(line).toBeVisible();
 
-  await heading.dblclick();
-  await page.keyboard.type("Settlemant");
+  await line.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("ant.");
 
   const saveFix = cleanedPane(page).getByRole("button", {
     name: en.dictation.fixPanel.save,
   });
   await expect(saveFix).toBeVisible();
-  await expect(cleanedPane(page)).toContainText("Settlement");
+  await expect(cleanedPane(page)).toContainText("settlement");
   await saveFix.click();
   await expect(saveFix).toHaveCount(0);
   expect(await lastCall(page, "transcribe_teach_fix")).toMatchObject({
-    from: "Settlement",
-    to: "Settlemant",
+    from: "settlement",
+    to: "settlemant",
   });
   expect(pageErrors).toEqual([]);
   expect(await unexpectedTauriCalls(page)).toEqual([]);
