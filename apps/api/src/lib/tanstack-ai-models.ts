@@ -148,6 +148,7 @@ import {
   PROVIDER_DATA_POLICY,
 } from "@/api/lib/chat/provider-data-policy";
 import { withProviderImageInput } from "@/api/lib/chat/provider-image-input";
+import { CHAT_COMPLETIONS_STOP_REASONS } from "@/api/lib/chat/provider-stop-reasons";
 import { withProviderStreamContract } from "@/api/lib/chat/provider-stream-contract";
 import type { StreamContractTarget } from "@/api/lib/chat/provider-stream-contract";
 import type {
@@ -2086,9 +2087,11 @@ const streamContractTargetFor = (
       const deployment = azureFoundryDeploymentModel(
         azureFoundryDeploymentFor(options.azureFoundry, modelId),
       );
+      const wire = deploymentWireProvider(deployment);
       return {
         provider,
-        wire: deploymentWireProvider(deployment),
+        wire,
+        stopReasons: wire,
         catalogModelId: deployment.catalogModelId,
       };
     }
@@ -2100,6 +2103,7 @@ const streamContractTargetFor = (
             openAICompatibleModelFor(options.openAICompatible, modelId),
           ),
         ),
+        stopReasons: CHAT_COMPLETIONS_STOP_REASONS,
         catalogModelId: undefined,
       };
     case "huggingface":

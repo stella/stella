@@ -34,7 +34,11 @@ type RecordedRequest = {
 
 const recorded: RecordedRequest[] = [];
 
-const SERVED_MODELS = ["plain-model", "local-reasoner"] as const;
+const SERVED_MODELS = [
+  "plain-model",
+  "local-reasoner",
+  "filtered-model",
+] as const;
 
 const SERVER_KEY = "org-server-key-0123456789";
 
@@ -64,12 +68,12 @@ const delta = (model: string, content: string) => ({
   choices: [{ index: 0, delta: { content }, finish_reason: null }],
 });
 
-const finish = (model: string) => ({
+const finish = (model: string, reason = "stop") => ({
   id: "chatcmpl-fixture",
   object: "chat.completion.chunk",
   created: 0,
   model,
-  choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+  choices: [{ index: 0, delta: {}, finish_reason: reason }],
   usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
 });
 
@@ -97,6 +101,11 @@ const chatReply = (model: string): Response => {
       return sse([
         ...REASONER_CONTENT.map((content) => delta(model, content)),
         finish(model),
+      ]);
+    case "filtered-model":
+      return sse([
+        delta(model, "The first part "),
+        finish(model, "content_filter"),
       ]);
     default:
       return Response.json(
@@ -188,6 +197,12 @@ const MODELS = [
     toolCalling: "supported",
     replyStart: "reasoning",
     contextWindowTokens: 32_768,
+  },
+  {
+    id: "filtered-model",
+    toolCalling: "unsupported",
+    replyStart: "answer",
+    contextWindowTokens: 8192,
   },
 ] as const satisfies readonly OpenAICompatibleModel[];
 
@@ -347,6 +362,18 @@ describe("an organization's OpenAI-compatible server", () => {
     expect(chunks.at(-1)).toMatchObject({
       type: EventType.RUN_FINISHED,
       finishReason: "tool_calls",
+    });
+  });
+
+  test("a server's content filter ends the run as filtered", async () => {
+    testState.setConfig("OPENAI_COMPATIBLE_PRIVATE_ORIGINS", [ORIGIN]);
+    const chunks = await runChat(orgConfig({ chatModel: "filtered-model" }));
+
+    expect(textOf(chunks)).toBe("The first part ");
+    expect(chunks.at(-1)).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "content_filter",
+      metadata: { stopReason: "content_filter" },
     });
   });
 

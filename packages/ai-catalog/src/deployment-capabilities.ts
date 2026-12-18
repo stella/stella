@@ -439,12 +439,12 @@ const ROLE_REQUIRED_CAPABILITIES = {
 } as const satisfies Record<ModelOverrideGroup, readonly RuntimeCapability[]>;
 
 /**
- * The provider whose request and response shape a deployment speaks: what
- * the stream contract reads its stop reasons, output ceiling and transcript
- * rules from. An Azure deployment speaks its family's provider. An
- * OpenAI-compatible server speaks Chat Completions with `max_tokens` and
- * Chat Completions finish reasons, the same shape stella's Mistral adapter
- * sends and reads.
+ * The provider whose request shape a deployment speaks: what the stream
+ * contract reads its output ceiling and transcript rules from. An Azure
+ * deployment speaks its family's provider, stop reasons included. An
+ * OpenAI-compatible server speaks Chat Completions with `max_tokens`, the
+ * request shape stella's Mistral adapter sends; its stream ends with Chat
+ * Completions finish reasons, which the API decides on their own.
  */
 export const deploymentWireProvider = (
   model: DeploymentModel,

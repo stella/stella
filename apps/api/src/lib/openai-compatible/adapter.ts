@@ -1,8 +1,9 @@
-import { validateJsonSchema } from "@tanstack/ai";
-import type { AnyTextAdapter } from "@tanstack/ai";
+import { EventType, validateJsonSchema } from "@tanstack/ai";
+import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
 import { panic } from "better-result";
 import type { ClientOptions } from "openai";
 
+import { PROVIDER_STOP_REASON_KEY } from "@/api/lib/chat/provider-stop-reasons";
 import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
 import { withTextRecovery } from "@/api/lib/openai-compatible/stream-text-recovery";
 import type {
@@ -73,6 +74,30 @@ const RECOVERY_MODE_BY_REPLY_START = {
 >;
 
 /**
+ * `chunks` with the server's finish reason on the run's end, where the
+ * stream contract decides it by the Chat Completions table. The adapter
+ * ends a run only on a Chat Completions finish reason; any other reason or
+ * none ends it with its own error.
+ *
+ * @yields Every chunk, the run's end with its stop reason.
+ */
+const withReportedStopReason = async function* (
+  chunks: AsyncIterable<StreamChunk>,
+): AsyncIterable<StreamChunk> {
+  for await (const chunk of chunks) {
+    yield chunk.type === EventType.RUN_FINISHED
+      ? {
+          ...chunk,
+          metadata: {
+            ...chunk.metadata,
+            [PROVIDER_STOP_REASON_KEY]: chunk.finishReason ?? null,
+          },
+        }
+      : chunk;
+  }
+};
+
+/**
  * `adapter` with its assistant text read for what local models write into
  * it: `<think>` reasoning becomes reasoning events, and a tool call written
  * in a recognised text format, to a tool the request offered and with input
@@ -83,7 +108,7 @@ export const withOpenAICompatibleTextRecovery = (
   { replyStart }: Pick<OpenAICompatibleModel, "replyStart">,
 ): AnyTextAdapter => {
   const chatStream: AnyTextAdapter["chatStream"] = (options) =>
-    withTextRecovery(adapter.chatStream(options), {
+    withTextRecovery(withReportedStopReason(adapter.chatStream(options)), {
       initialMode: RECOVERY_MODE_BY_REPLY_START[replyStart],
       offeredTools: offeredToolsOf(options.tools),
       newToolCallId: () => `call_${Bun.randomUUIDv7()}`,

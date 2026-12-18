@@ -16,19 +16,24 @@ import {
   expectTypeOf,
   test,
 } from "bun:test";
+import type OpenAI from "openai";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
 import type { TanStackAIProvider } from "@stll/ai-catalog";
 
 import { classifyRunErrorChunk } from "@/api/handlers/chat/stream-chat";
 import {
+  CHAT_COMPLETIONS_STOP_REASONS,
   PROVIDER_STOP_REASONS,
   PROVIDER_STOPPED_CODE,
   refuseTurnPausingRequest,
   UNRECOGNIZED_STOP_REASON,
   withDecidedStopReasons,
 } from "@/api/lib/chat/provider-stop-reasons";
-import type { StopOutcome } from "@/api/lib/chat/provider-stop-reasons";
+import type {
+  StopOutcome,
+  StopReasonSource,
+} from "@/api/lib/chat/provider-stop-reasons";
 import {
   INCOMPLETE_STREAM_CODE,
   withProviderStreamContract,
@@ -89,7 +94,7 @@ const streamOf = async function* (chunks: readonly StreamChunk[]) {
 };
 
 const decide = async (
-  provider: TanStackAIProvider,
+  provider: StopReasonSource,
   chunks: readonly StreamChunk[],
 ): Promise<StreamChunk[]> => {
   const out: StreamChunk[] = [];
@@ -177,10 +182,52 @@ describe("a provider stop reason", () => {
     >();
   });
 
+  test("maps every Chat Completions finish reason and requires a decision for new values", () => {
+    type FinishReason = NonNullable<
+      OpenAI.Chat.Completions.ChatCompletionChunk.Choice["finish_reason"]
+    >;
+
+    expectTypeOf(PROVIDER_STOP_REASONS[CHAT_COMPLETIONS_STOP_REASONS]).toExtend<
+      Record<FinishReason, StopOutcome>
+    >();
+    expectTypeOf(
+      PROVIDER_STOP_REASONS[CHAT_COMPLETIONS_STOP_REASONS],
+    ).not.toExtend<Record<FinishReason | "unmapped_reason", StopOutcome>>();
+  });
+
+  test("a Chat Completions server's filter reads as filtered, a cut-off as cut off", async () => {
+    const endings: Record<string, string> = {};
+    for (const reason of [
+      "stop",
+      "length",
+      "tool_calls",
+      "content_filter",
+      "function_call",
+    ]) {
+      endings[reason] = endingOf(
+        await decide(CHAT_COMPLETIONS_STOP_REASONS, [
+          started,
+          delta,
+          finishedWith(reason),
+        ]),
+      );
+    }
+    expect(endings).toEqual({
+      stop: "finished:stop",
+      length: "finished:length",
+      tool_calls: "finished:stop",
+      content_filter: "finished:content_filter",
+      function_call: "finished:stop",
+    });
+  });
+
   test("reads as a finished answer only when the model ended its turn", async () => {
     const endings: Record<string, string> = {};
     const expected: Record<string, string> = {};
-    for (const provider of TANSTACK_AI_PROVIDERS) {
+    for (const provider of [
+      ...TANSTACK_AI_PROVIDERS,
+      CHAT_COMPLETIONS_STOP_REASONS,
+    ] as const) {
       for (const [reason, outcome] of Object.entries(
         PROVIDER_STOP_REASONS[provider],
       )) {
