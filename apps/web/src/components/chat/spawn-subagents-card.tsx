@@ -30,6 +30,7 @@ import {
   SPAWN_SUBAGENTS_CALL_STATUS,
   SUBAGENT_EFFORT_LABEL_KEY,
   subagentPromptText,
+  subagentQuestionText,
   subagentTitleRuns,
 } from "@/components/chat/spawn-subagents-card.logic";
 import type { SpawnSubagentsCallStatus } from "@/components/chat/spawn-subagents-card.logic";
@@ -308,7 +309,7 @@ const SubtaskResult = ({
             {t("chat.subagentTask.question")}
           </p>
           <p className="text-xs whitespace-pre-wrap" dir="auto">
-            {maskSubagentIdentifiers(result.question)}
+            {subagentQuestionText(result.question)}
           </p>
         </div>
       );

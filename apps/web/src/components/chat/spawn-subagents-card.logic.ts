@@ -8,6 +8,7 @@ import {
   SUBAGENT_EFFORT,
   type SubagentEffort,
 } from "@stll/api-contract/spawn-subagents";
+import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
 
 import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools-types";
 import type { TranslationKey } from "@/i18n/types";
@@ -159,6 +160,15 @@ export const maskSubagentIdentifiers = (text: string) =>
       LABELED_IDENTIFIER_IN_PROMPT,
       (_match, prefix: string) => `${prefix}${MASKED_IDENTIFIER}`,
     );
+
+/**
+ * A subagent's question as the member reads it: the question itself, without
+ * the untrusted-content fence and notice the parent model reads it in.
+ */
+export const subagentQuestionText = (question: string) =>
+  maskSubagentIdentifiers(
+    unwrapUntrustedContentFence(question)?.trim() ?? question,
+  );
 
 // Start a numerical range only at the beginning of a number run: failed
 // matches must not retry the remaining suffix at every digit.

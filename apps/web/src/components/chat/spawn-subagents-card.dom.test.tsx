@@ -8,6 +8,10 @@ import {
   spawnSubagentsInputSchema,
   spawnSubagentsOutputSchema,
 } from "@stll/api-contract/spawn-subagents";
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
 import { UI_LOCALES } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -317,6 +321,8 @@ test.each(TEST_LOCALES)(
 
 const runId = "019e7000-0000-7000-8000-0000000000a1";
 const question = "Which party does the firm act for?";
+/** The question as the parent model reads it: fenced as untrusted data. */
+const fencedQuestion = `The subagent's question.\n${UNTRUSTED_CONTENT_OPEN}\n${question}\n${UNTRUSTED_CONTENT_CLOSE}`;
 
 test.each(TEST_LOCALES)(
   "%s a stored question, a spent budget and a continuation read as they streamed",
@@ -337,7 +343,7 @@ test.each(TEST_LOCALES)(
       },
       output: {
         results: [
-          { index: 0, status: "needs_input", runId, question },
+          { index: 0, status: "needs_input", runId, question: fencedQuestion },
           {
             index: 1,
             status: "budget_exhausted",
@@ -359,5 +365,6 @@ test.each(TEST_LOCALES)(
     fireEvent.click(row);
     await waitFor(() => expect(text()).toContain(question));
     expect(text()).toContain(catalog.chat.subagentTask.question);
+    expect(text()).not.toContain(UNTRUSTED_CONTENT_OPEN);
   },
 );

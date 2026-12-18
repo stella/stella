@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { isOwnKey } from "@stll/api-contract/own-key";
 import { SUBAGENT_EFFORTS } from "@stll/api-contract/spawn-subagents";
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
 
 import {
   getSpawnSubagentsCallStatus,
@@ -11,6 +15,7 @@ import {
   SPAWN_SUBAGENTS_CALL_STATUS_BY_STATE,
   SUBAGENT_EFFORT_LABEL_KEY,
   subagentPromptText,
+  subagentQuestionText,
   subagentTitleRuns,
 } from "@/components/chat/spawn-subagents-card.logic";
 import type {
@@ -232,5 +237,16 @@ describe("spawn subagents call status", () => {
     expect(getSpawnSubagentsCallStatus({ state: "error" })).toBe(
       SPAWN_SUBAGENTS_CALL_STATUS.failed,
     );
+  });
+});
+
+describe("a subagent's question", () => {
+  test("reads without the fence the parent model reads it in", () => {
+    expect(
+      subagentQuestionText(
+        `Notice.\n${UNTRUSTED_CONTENT_OPEN}\nWhich party?\n${UNTRUSTED_CONTENT_CLOSE}`,
+      ),
+    ).toBe("Which party?");
+    expect(subagentQuestionText("Which party?")).toBe("Which party?");
   });
 });
