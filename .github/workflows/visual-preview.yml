@@ -25,8 +25,9 @@ on:
       - scripts/ci-service-images.json
       - scripts/retry.sh
       - scripts/visual-preview-scope.ts
-      - scripts/node-runtime.ts
-      - .node-version
+      - docker/lambda/**
+      - apps/skill-runner/**
+      - packages/api-contract/src/skill-runner.ts
   merge_group:
   workflow_dispatch:
 env:
@@ -105,6 +106,12 @@ jobs:
       - name: Build Lambda image
         if: steps.scope.outputs.required == 'true'
         run: bun scripts/ci-service-images.ts --build apps/visual-preview/Dockerfile -- --platform linux/arm64 -f apps/visual-preview/Dockerfile -t visual-preview:test .
+      - name: Build skill runner Lambda image
+        if: steps.scope.outputs.required == 'true'
+        timeout-minutes: 5
+        run: |
+          bun scripts/ci-service-images.ts --pull apps/skill-runner/Dockerfile
+          bun scripts/ci-service-images.ts --build apps/skill-runner/Dockerfile -- --platform linux/arm64 -f apps/skill-runner/Dockerfile -t skill-runner:test .
       - name: Pull the pinned browser image
         timeout-minutes: 10
         if: steps.scope.outputs.required == 'true'
@@ -116,54 +123,17 @@ jobs:
         timeout-minutes: 2
         if: steps.scope.outputs.required == 'true'
         run: bash .github/actions/setup-playwright/run-in-image.sh --offline bun --filter @stll/visual-preview test:browser
-      - name: Exercise Lambda image without network
+      - name: Exercise Lambda entrypoints without external network access
+        timeout-minutes: 3
         if: steps.scope.outputs.required == 'true'
         run: |
-          timeout 75s docker run --rm --network none -e AWS_EXECUTION_ENV=AWS_Lambda_nodejs22.x --entrypoint /var/lang/bin/node visual-preview:test \
-            --input-type=module -e '
-              import assert from "node:assert/strict";
-              import { handler } from "/var/task/handler.mjs";
-              const readyScript = "<script>parent.postMessage({kind: \"ready\"}, \"*\")</script>";
-              const lambdaTimeoutMs = 15000;
-              const cases = [
-                {
-                  name: "ready",
-                  document: "<body><h1>Example</h1>" + readyScript,
-                  verify: (result) => {
-                    assert.equal(result.readyFired, true);
-                    assert.equal(result.blockedRequests, 0);
-                  },
-                },
-                {
-                  name: "missing-ready",
-                  document: "<body><h1>Example without readiness</h1>",
-                  verify: (result) => assert.equal(result.readyFired, false),
-                },
-                {
-                  name: "script-error",
-                  document: "<body><script>throw new Error(\"Preview example error\")</script>" + readyScript,
-                  verify: (result) => assert.ok(result.consoleErrors.some((error) => error.includes("Preview example error"))),
-                },
-                {
-                  name: "blocked-request",
-                  document: "<body><img src=\"https://preview.invalid/example.png\">" + readyScript,
-                  verify: (result) => assert.ok(result.blockedRequests > 0),
-                },
-              ];
-              for (const smoke of cases) {
-                const started = performance.now();
-                const deadline = setTimeout(() => {
-                  console.error("Preview smoke exceeded Lambda timeout: " + smoke.name);
-                  process.exit(1);
-                }, lambdaTimeoutMs);
-                try {
-                  const result = await handler({document: smoke.document, viewport: {width: 1200}});
-                  assert.ok(performance.now() - started < lambdaTimeoutMs);
-                  assert.ok(result.png.startsWith("iVBOR"));
-                  smoke.verify(result);
-                  console.log(JSON.stringify({case: smoke.name, size: result.size, readyFired: result.readyFired, blockedRequests: result.blockedRequests, consoleErrors: result.consoleErrors.length}));
-                } finally {
-                  clearTimeout(deadline);
-                }
-              }
-            '
+          fixtures=$(mktemp -d)
+          trap 'rm -rf "$fixtures"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 -keyout "$fixtures/key.pem" -out "$fixtures/cert.pem"
+          cp docker/lambda/smoke.mjs "$fixtures/"
+          for app in skill-runner visual-preview; do
+            entrypoint=$(docker image inspect --format '{{json .Config.Entrypoint}}' "$app:test")
+            timeout 75s docker run --rm --network none --read-only --tmpfs /tmp:exec \
+              --user "$(id -u):$(id -g)" -v "$fixtures:/fixtures:ro" \
+              --entrypoint /usr/local/bin/bun "$app:test" /fixtures/smoke.mjs "$app" "$entrypoint"
+          done
