@@ -1,6 +1,7 @@
 import { EventType } from "@tanstack/ai";
 import type { StreamChunk } from "@tanstack/ai";
 import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
+import { panic } from "better-result";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -33,6 +34,17 @@ type RecordedRequest = {
 const recorded: RecordedRequest[] = [];
 
 const SERVED_MODELS = ["plain-model", "local-reasoner"] as const;
+
+const SERVER_KEY = "org-server-key-0123456789";
+
+// A server whose list echoes the key back as a model id, lists ids too long
+// to enter, and lists many more ids than a message should carry.
+const NOISY_MODEL_IDS = [
+  SERVER_KEY,
+  "x".repeat(100_000),
+  `model-${"y".repeat(250)}`,
+  ...Array.from({ length: 200 }, (_, index) => `served-${String(index)}`),
+];
 
 const sse = (chunks: readonly unknown[]): Response =>
   new Response(
@@ -126,6 +138,11 @@ const server = Bun.serve({
         return new Response(null, {
           status: 302,
           headers: { location: new URL("/v1/models", url).href },
+        });
+      case "/noisy/v1/models":
+        return Response.json({
+          object: "list",
+          data: NOISY_MODEL_IDS.map((id) => ({ id, object: "model" })),
         });
       case "/slow/v1/models":
         // Never answers: the caller's timeout must end the request.
@@ -332,11 +349,13 @@ describe("the OpenAI-compatible transport", () => {
 
 describe("validating an OpenAI-compatible server on save", () => {
   const probe = async ({
+    apiKey,
     endpoint,
     models,
     network = LISTED,
     timeoutMs = HAPPY_PATH_TIMEOUT_MS,
   }: {
+    apiKey?: string;
     endpoint: string;
     models: readonly string[];
     network?: typeof LISTED | typeof PUBLIC;
@@ -344,7 +363,7 @@ describe("validating an OpenAI-compatible server on save", () => {
   }) =>
     await probeProvider({
       provider: "openai_compatible",
-      apiKey: undefined,
+      apiKey,
       endpoint,
       openAICompatibleModels: models.map((id) => ({ id })),
       network,
@@ -377,6 +396,23 @@ describe("validating an OpenAI-compatible server on save", () => {
     expect(result).toMatchObject({ valid: false });
     expect(JSON.stringify(result)).toContain("missing-model");
     expect(JSON.stringify(result)).toContain("plain-model");
+  });
+
+  test("quotes what the server lists without the key, and within a bound", async () => {
+    const result = await probe({
+      apiKey: SERVER_KEY,
+      endpoint: `${ORIGIN}/noisy/v1`,
+      models: ["missing-model"],
+    });
+    const error = result.valid
+      ? panic("Expected the missing model to fail the check")
+      : result.error;
+    expect(error).toContain("missing-model");
+    expect(error).toContain("served-0");
+    expect(error).not.toContain(SERVER_KEY);
+    expect(error).not.toContain("x".repeat(300));
+    expect(Buffer.byteLength(error)).toBeLessThan(2048);
+    expect(recorded.at(0)?.authorization).toBe(`Bearer ${SERVER_KEY}`);
   });
 
   test("refuses a private server the operator did not list, without contacting it", async () => {

@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { OPENAI_COMPATIBLE_MODEL_ID_PATTERN } from "@stll/ai-catalog";
 import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
 import { PROVIDER_SETUP_ERROR_CODE } from "@stll/api-contract/provider-setup";
@@ -528,17 +529,52 @@ const probeOpenAICompatible = async ({
   if (missing.length === 0) {
     return { valid: true };
   }
-  const offered = served.slice(0, LISTED_SERVED_MODELS_MAX).join(", ");
-  const more = served.length > LISTED_SERVED_MODELS_MAX ? ", ..." : "";
-  const servedNote =
-    served.length === 0
-      ? "It lists no models."
-      : `It serves: ${offered}${more}.`;
   const missingIds = missing.map(({ id }) => `"${id}"`).join(", ");
+  const secrets = apiKey === undefined ? [] : [apiKey];
   return {
     valid: false,
-    error: `The server does not serve ${missingIds}. ${servedNote}`,
+    error: sanitizeCredentialText(
+      `The server does not serve ${missingIds}. ${servedModelsNote(served, secrets)}`,
+      secrets,
+    ).text,
   };
+};
+
+/** The most bytes of served model ids a failed check quotes. */
+const SERVED_MODELS_NOTE_MAX_BYTES = 1024;
+
+const MODEL_ID_PATTERN = new RegExp(OPENAI_COMPATIBLE_MODEL_ID_PATTERN, "u");
+
+/**
+ * What a server lists, for an admin choosing model ids: the ids it serves,
+ * as the server wrote them, so untrusted text. Only ids an admin could enter
+ * are quoted, each redacted of the key and credential-shaped text, within
+ * a count and size bound.
+ */
+const servedModelsNote = (
+  served: readonly string[],
+  secrets: readonly string[],
+): string => {
+  const quotable = served.filter((id) => MODEL_ID_PATTERN.test(id));
+  if (quotable.length === 0) {
+    return served.length === 0
+      ? "It lists no models."
+      : "It lists no model ids that can be entered here.";
+  }
+  const quoted: string[] = [];
+  let bytes = 0;
+  for (const id of quotable.slice(0, LISTED_SERVED_MODELS_MAX)) {
+    const text = sanitizeCredentialText(id, secrets).text;
+    bytes += Buffer.byteLength(text) + 2;
+    if (bytes > SERVED_MODELS_NOTE_MAX_BYTES) {
+      break;
+    }
+    quoted.push(text);
+  }
+  const more = quoted.length < served.length ? ", ..." : "";
+  return quoted.length === 0
+    ? "It lists models whose ids are too long to quote."
+    : `It serves: ${quoted.join(", ")}${more}.`;
 };
 
 const AZURE_FOUNDRY_RATE_LIMITED_STATUS = 429;
