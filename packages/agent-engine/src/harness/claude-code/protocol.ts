@@ -709,6 +709,32 @@ export type ClaudeHostControlRequest =
   | "stop_task";
 
 /**
+ * `set_permission_mode` answers with `{ mode }`, the mode actually in effect
+ * after the request. Older releases answer `{}` without `mode`.
+ */
+export const SetPermissionModeResponseSchema = v.object({
+  mode: v.optional(v.string()),
+});
+
+/**
+ * Whether a `set_permission_mode` success payload confirms `requested`: an
+ * absent `mode` (older releases) is accepted; a stated mode must match.
+ */
+export const permissionModeConfirmed = (
+  payload: unknown,
+  requested: string,
+): boolean => {
+  if (payload === undefined || payload === null) {
+    return true;
+  }
+  const parsed = v.safeParse(SetPermissionModeResponseSchema, payload);
+  if (!parsed.success) {
+    return false;
+  }
+  return parsed.output.mode === undefined || parsed.output.mode === requested;
+};
+
+/**
  * The CLI's whole set of live background tasks, sent whenever it changes; it
  * replaces the set held before. Per process: a new process starts empty.
  */

@@ -611,6 +611,20 @@ export const FAKE_SCENARIOS = {
     resume: [...freshTurn(), result()],
   },
   /**
+   * As `background_command`, but `set_permission_mode` reports a different
+   * effective mode than requested: the next turn relaunches a fresh process.
+   */
+  background_command_mode_mismatch: {
+    fresh: [
+      ...freshTurn(),
+      ...devServer,
+      backgroundTasks([["task-serve", "local_bash"]]),
+      result(),
+      { expect: "set_permission_mode", response: { mode: "plan" } },
+    ],
+    resume: [...freshTurn(), result()],
+  },
+  /**
    * A turn that leaves a dev server and a sub-agent running in the
    * background. The sub-agent is stopped at the turn's end, and the turn
    * the CLI then opens itself to report it is interrupted.
@@ -1199,6 +1213,18 @@ export const FAKE_SCENARIOS = {
     ...proposePlan("call-plan"),
     toolResult("call-plan", "User has approved your plan."),
     { expect: "set_permission_mode" },
+    assistant("msg-2", [{ type: "text", text: "Drafting the notice." }]),
+    result(),
+  ],
+  /**
+   * An approved plan where `set_permission_mode` answers ok but reports a
+   * different effective mode than requested.
+   */
+  plan_approved_mode_mismatch: [
+    ...freshTurn(),
+    ...proposePlan("call-plan"),
+    toolResult("call-plan", "User has approved your plan."),
+    { expect: "set_permission_mode", response: { mode: "plan" } },
     assistant("msg-2", [{ type: "text", text: "Drafting the notice." }]),
     result(),
   ],

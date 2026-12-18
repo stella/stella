@@ -81,6 +81,7 @@ import {
   isClaudeMessageType,
   isClaudeSystemSubtype,
   ModelRefusalFallbackSchema,
+  permissionModeConfirmed,
   RateLimitEventSchema,
   ResultMessageSchema,
   STREAM_EVENTS,
@@ -1741,7 +1742,10 @@ export class ClaudeCodeTurnSession {
 
   private async switchMode(client: ClaudeCliClient, mode: string) {
     const switched = await client.request("set_permission_mode", { mode });
-    if (Result.isError(switched)) {
+    if (
+      Result.isError(switched) ||
+      !permissionModeConfirmed(switched.value, mode)
+    ) {
       this.violation("The harness did not leave plan mode.");
     }
   }
