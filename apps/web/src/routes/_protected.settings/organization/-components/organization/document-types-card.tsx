@@ -32,7 +32,6 @@ import {
 } from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
-import { Form } from "@stll/ui/form";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -43,14 +42,13 @@ import {
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
+import { BlockingForm } from "@/components/blocking-form";
 import {
   withDragAnnouncementData,
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
-import { detached } from "@/lib/detached";
 import {
   draggable,
   dropTargetForElements,
@@ -98,9 +96,6 @@ export const DocumentTypesCard = () => {
 
   const [newLabel, setNewLabel] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DocumentType | null>(null);
-  // Created through a settings mutation, not a create hook: guard it here.
-  const once = useSingleFlight();
-
   const createMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
@@ -173,17 +168,12 @@ export const DocumentTypesCard = () => {
     handleReorder(current.id, target.id);
   };
 
-  const submitNew = () => {
+  const submitNew = async () => {
     const label = newLabel.trim();
     if (label.length === 0) {
       return;
     }
-    detached(
-      once.runSettled((settled) => {
-        createMutation.mutate(label, { onSettled: settled });
-      }),
-      "document-types-card.create",
-    );
+    await createMutation.mutateAsync(label);
   };
 
   if (settingsView.type === "pending") {
@@ -234,14 +224,7 @@ export const DocumentTypesCard = () => {
         </div>
       )}
 
-      <Form
-        density="compact"
-        layout="inline"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitNew();
-        }}
-      >
+      <BlockingForm density="compact" layout="inline" onSubmit={submitNew}>
         <Input
           aria-label={t("settings.organization.documentTypes.addPlaceholder")}
           onChange={(event) => setNewLabel(event.target.value)}
@@ -260,7 +243,7 @@ export const DocumentTypesCard = () => {
           <PlusIcon />
           {t("common.add")}
         </Button>
-      </Form>
+      </BlockingForm>
 
       <AlertDialog
         onOpenChange={(open) => {

@@ -13,8 +13,8 @@ import { useTranslations } from "use-intl";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 import { Button } from "@stll/ui/button";
-import { Form } from "@stll/ui/form";
 import { CheckIcon, FileTextIcon, PlusIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -33,6 +33,7 @@ import {
   MEDIUM_DATE,
   plainDateEpoch,
 } from "@/components/billing/format-plain-date";
+import { BlockingForm } from "@/components/blocking-form";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { FieldValue } from "@/components/workspaces/field-value";
@@ -149,7 +150,7 @@ function LegalListsPage() {
           handlerId: "LegalListsPage.createList:failure",
         },
       });
-      notifyUserError(result.error, t("errors.actionFailed"));
+      notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
     setNewListName("");
@@ -177,14 +178,7 @@ function LegalListsPage() {
         </Button>
       ))}
       createList={
-        <Form
-          density="compact"
-          layout="inline"
-          onSubmit={(event) => {
-            event.preventDefault();
-            detached(createList(), "lists.create-list");
-          }}
-        >
+        <BlockingForm density="compact" layout="inline" onSubmit={createList}>
           <Input
             aria-label={t("common.name")}
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
@@ -203,7 +197,7 @@ function LegalListsPage() {
           >
             <PlusIcon />
           </Button>
-        </Form>
+        </BlockingForm>
       }
     >
       {selectedListId ? (
@@ -302,17 +296,20 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
     if (nextSectionName.length === 0) {
       return;
     }
-    const response = await submit.run({
-      operation: `lists.sections.create:${workspaceId}`,
-      body: {
-        listId: toSafeId<"legalList">(listId),
-        name: nextSectionName,
-      },
-      send: api.lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .sections.post,
+    const result = await Result.tryPromise(async () => {
+      const response = await submit.run({
+        operation: `lists.sections.create:${workspaceId}`,
+        body: {
+          listId: toSafeId<"legalList">(listId),
+          name: nextSectionName,
+        },
+        send: api.lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .sections.post,
+      });
+      unwrapApiResponse(response);
     });
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("errors.actionFailed"));
+    if (result.isErr()) {
+      notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
     setSectionName("");
@@ -325,17 +322,20 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
     if (selectedPropertyId === NO_COLUMN_VALUE) {
       return;
     }
-    const response = await submit.run({
-      operation: `lists.columns.create:${workspaceId}`,
-      body: {
-        listId: toSafeId<"legalList">(listId),
-        propertyId: toSafeId<"property">(selectedPropertyId),
-      },
-      send: api.lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .columns.post,
+    const result = await Result.tryPromise(async () => {
+      const response = await submit.run({
+        operation: `lists.columns.create:${workspaceId}`,
+        body: {
+          listId: toSafeId<"legalList">(listId),
+          propertyId: toSafeId<"property">(selectedPropertyId),
+        },
+        send: api.lists({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .columns.post,
+      });
+      unwrapApiResponse(response);
     });
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("errors.actionFailed"));
+    if (result.isErr()) {
+      notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
     setSelectedPropertyId(NO_COLUMN_VALUE);
@@ -375,36 +375,40 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
         </>
       }
       tools={
-        <Form
-          className="w-auto"
-          density="compact"
-          layout="inline"
-          onSubmit={(event) => {
-            event.preventDefault();
-            detached(createSection(), "lists.create-section");
-          }}
-        >
-          <Input
-            aria-label={t("common.category")}
-            className="w-44"
-            maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-            onChange={(event) => setSectionName(event.target.value)}
-            placeholder={t("common.category")}
-            value={sectionName}
-          />
-          <Button
-            disabled={sectionName.trim().length === 0}
-            disabledReason={t("common.enterName")}
-            size="sm"
-            type="submit"
-            variant="outline"
+        <div className="flex items-center gap-2">
+          <BlockingForm
+            width="auto"
+            density="compact"
+            layout="inline"
+            onSubmit={createSection}
           >
-            <PlusIcon />
-            {t("common.add")}
-          </Button>
+            <Input
+              aria-label={t("common.category")}
+              className="w-44"
+              maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+              onChange={(event) => setSectionName(event.target.value)}
+              placeholder={t("common.category")}
+              value={sectionName}
+            />
+            <Button
+              disabled={sectionName.trim().length === 0}
+              disabledReason={t("common.enterName")}
+              size="sm"
+              type="submit"
+              variant="outline"
+            >
+              <PlusIcon />
+              {t("common.add")}
+            </Button>
+          </BlockingForm>
           {propertiesView.type === "pending" && <ListPropertyControlsPending />}
           {propertiesData && (
-            <>
+            <BlockingForm
+              width="auto"
+              density="compact"
+              layout="inline"
+              onSubmit={addColumn}
+            >
               <Select
                 onValueChange={(value) =>
                   setSelectedPropertyId(value ?? NO_COLUMN_VALUE)
@@ -440,20 +444,19 @@ const LegalListDetail = ({ workspaceId, listId }: LegalListDetailProps) => {
               <Button
                 disabled={selectedPropertyId === NO_COLUMN_VALUE}
                 disabledReason={t("workspaces.lists.selectColumnToAdd")}
-                onClick={() => detached(addColumn(), "lists.add-column")}
                 size="sm"
-                type="button"
+                type="submit"
                 variant="outline"
               >
                 <PlusIcon />
                 {t("common.add")}
               </Button>
-            </>
+            </BlockingForm>
           )}
           <span className="text-muted-foreground rounded-md border px-2 py-1 text-xs">
             {formatter.number(listData.itemCount)}
           </span>
-        </Form>
+        </div>
       }
       createItem={
         <ListCreateItemForm
@@ -740,7 +743,7 @@ const ListCreateItemForm = ({
           handlerId: "LegalListDetail.createItem:failure",
         },
       });
-      notifyUserError(result.error, t("errors.actionFailed"));
+      notifyUserError(rejectionCause(result.error), t("errors.actionFailed"));
       return;
     }
     setName("");
@@ -750,14 +753,7 @@ const ListCreateItemForm = ({
   };
 
   return (
-    <Form
-      density="compact"
-      layout="inline"
-      onSubmit={(event) => {
-        event.preventDefault();
-        detached(createItem(), "lists.create-item");
-      }}
-    >
+    <BlockingForm density="compact" layout="inline" onSubmit={createItem}>
       <Input
         aria-label={t("templates.addItem")}
         maxLength={TASK_NAME_MAX_LENGTH}
@@ -806,7 +802,7 @@ const ListCreateItemForm = ({
         <PlusIcon />
         {t("common.add")}
       </Button>
-    </Form>
+    </BlockingForm>
   );
 };
 
