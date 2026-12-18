@@ -24,7 +24,7 @@ test.each(UI_LOCALES)(
     const app = await loadLocaleMessages(locale);
     const editor = await folioMessageLoaders[locale]();
     expect(app.folio).toMatchObject({
-      readOnlyReason: editor.folio.readOnlyReason,
+      readOnlyReason: editor.folio["readOnlyReason"],
     });
   },
 );

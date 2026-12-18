@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import type { IntlConfig } from "use-intl";
 
-import type FolioMessages from "@stll/folio-react/messages/en";
+import type FolioMessages from "@stll/folio-core/i18n/messages/messages";
 
 import type { CoreMessages, LocaleMessages } from "@/i18n/i18n-store";
 import type I18nMessages from "@/i18n/langs/messages.gen";
