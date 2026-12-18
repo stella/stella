@@ -70,8 +70,6 @@ export const TEXT_TOOL_CALL_FORMAT = {
 export type TextToolCallFormat =
   (typeof TEXT_TOOL_CALL_FORMAT)[keyof typeof TEXT_TOOL_CALL_FORMAT];
 
-export const TEXT_TOOL_CALL_FORMATS = Object.values(TEXT_TOOL_CALL_FORMAT);
-
 export const TEXT_RECOVERY_MODE = {
   text: "text",
   /** The chat template opened `<think>` in the prompt. */

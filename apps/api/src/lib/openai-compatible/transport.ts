@@ -33,7 +33,7 @@ type ClientFetchInit = Parameters<ClientFetch>[1];
  * generous; the streamed body is bounded by the run's own deadlines and
  * cancellation.
  */
-export const OPENAI_COMPATIBLE_HEADERS_TIMEOUT_MS = 120_000;
+const OPENAI_COMPATIBLE_HEADERS_TIMEOUT_MS = 120_000;
 
 /** The largest response body a model request may stream. */
 const OPENAI_COMPATIBLE_RESPONSE_MAX_BYTES = 32_000_000;

@@ -29,6 +29,7 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/file-delivery/**/*.ts",
+  "apps/api/src/lib/openai-compatible/**/*.ts",
   "apps/api/src/lib/templates/library-usage/**/*.ts",
   "packages/registry-protocols/src/**/*.ts",
   "packages/normattiva/src/**/*.ts",
@@ -334,6 +335,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   // The tools/call callback observer preserves the SDK's result/rejection contract;
   // it records thrown failures and rethrows the original value to the protocol owner.
   "apps/api/src/mcp/observe-tool-call.ts",
+  // The OpenAI client consumes its fetch function's failures through Promise
+  // rejection, as fetch does: an aborted signal or a refused destination.
+  "apps/api/src/lib/openai-compatible/transport.ts",
   // Process startup consumes login refusals through Promise rejection before accepting work.
   "apps/api/src/lib/db/assert-database-login-posture.ts",
   // The HTTP core turns thrown pipeline failures (a malformed body, an unknown
