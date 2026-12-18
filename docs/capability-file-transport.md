@@ -241,6 +241,9 @@ cannot appear without a reviewed ledger line. It lists a capability, not a
 flag, and excludes an optional file input — so exposing a fileless mode is a
 real burn-down that deletes its line, and re-suppressing one fails the guard.
 
+`skills.resources.archive` returns a ZIP of the chosen files or folder.
+Use `skills.export` for the whole package or `skills.get` for the text.
+
 `skills.resources.download` returns the bytes of a single attachment with its
 filename and media type. Generic JSON clients can read the resource text
 through `skills.get` or retrieve the original as part of the archive from

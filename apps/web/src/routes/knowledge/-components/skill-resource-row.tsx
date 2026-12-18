@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { Checkbox } from "@stll/ui/checkbox";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { type EntityAction, EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -21,6 +22,7 @@ import { cn } from "@stll/ui/utils";
 
 import type { FileTreeNode } from "@/components/file-tree/file-tree";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
+import type { WebApiRoutes } from "@/lib/api-contract";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
 import {
@@ -32,13 +34,41 @@ import { getExportFileName } from "@/lib/export-download";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
 import { downloadFile } from "@/lib/utils";
 
+export const downloadSkillArchive = async (
+  skillId: string,
+  selection: Parameters<ResourceOperations["archive"]>[0],
+  fallback: string,
+) => {
+  const result = await fetchAuthenticatedDownload({
+    url: apiUrl(`/skills/${encodeURIComponent(skillId)}/resources/archive`),
+    jsonBody: selection,
+  });
+  if (Result.isError(result)) {
+    notifyUserError(result.error, fallback);
+    return;
+  }
+  downloadFile(
+    result.value.blob,
+    getExportFileName(result.value.contentDisposition) ?? "files.zip",
+  );
+};
+
 export type ResourceOperations = {
   skillId: string;
   upload: (files: readonly File[], folder: string) => void;
   replace: (path: string, file: File) => void;
   move: (path: string, destination: string) => void;
   replacing: boolean;
+  downloading: boolean;
+  archive: (
+    selection: WebApiRoutes["skills"][":skillId"]["resources"]["archive"]["post"]["body"],
+  ) => void;
+  selected: ReadonlySet<string> | null;
+  toggle: (id: string) => void;
 };
+
+export const containsSkillFile = (node: FileTreeNode): boolean =>
+  node.kind === "file" || (node.children?.some(containsSkillFile) ?? false);
 
 export const extensionOf = (name: string) =>
   /\.[^./]+$/u.exec(name)?.[0]?.toLowerCase();
@@ -64,7 +94,7 @@ export function SkillResourceRow({
   const { skillId, move, replace, upload, replacing } = operations;
   const folder = node.kind === "folder";
   const canReplace =
-    editable && !hasOriginal && !isKnownBinaryResourcePath(path);
+    !folder && editable && !hasOriginal && !isKnownBinaryResourcePath(path);
   const [candidate, setCandidate] = useState<File | null>(null);
   const [moving, setMoving] = useState(false);
   const { ref, isDropTarget } = useExternalFileDrop({
@@ -129,18 +159,31 @@ export function SkillResourceRow({
     });
   }, [ref, editable, folder, skillId, path, moveHere]);
 
+  const selecting = !folder && operations.selected !== null;
   const row = (
     <div
       ref={ref}
       className={cn(
         "rounded-sm",
+        selecting && "flex items-center gap-1",
         (moving || isDropTarget) && "bg-accent ring-primary ring-2 ring-inset",
       )}
     >
-      {children}
+      {selecting ? (
+        <>
+          <Checkbox
+            aria-label={path}
+            checked={operations.selected?.has(node.id) ?? false}
+            onCheckedChange={() => operations.toggle(node.id)}
+          />
+          <div className="min-w-0 flex-1">{children}</div>
+        </>
+      ) : (
+        children
+      )}
     </div>
   );
-  if (folder) {
+  if (!containsSkillFile(node)) {
     return row;
   }
 
@@ -166,8 +209,12 @@ export function SkillResourceRow({
   const actions: EntityAction[] = [
     {
       label: t("common.download"),
+      disabled: folder && operations.downloading,
       icon: <DownloadIcon />,
-      onClick: () => detached(download(), "skill-editor.download"),
+      onClick: () =>
+        folder
+          ? operations.archive({ folder: path })
+          : detached(download(), "skill-editor.download"),
     },
   ];
   if (canReplace) {
