@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
@@ -44,6 +44,7 @@ import {
 } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -150,12 +151,24 @@ const seedMatter = async () => {
   return id;
 };
 
-const seedDocument = async (workspaceId: SafeId<"workspace">) => {
+type SeededItem = Pick<typeof entities.$inferInsert, "kind" | "listItemType">;
+
+const DOCUMENT = { kind: "document" } as const satisfies SeededItem;
+/** A list item, which only members with that feature read. */
+const LIST_FACT = {
+  kind: "task",
+  listItemType: "fact",
+} as const satisfies SeededItem;
+
+const seedDocument = async (
+  workspaceId: SafeId<"workspace">,
+  item: SeededItem = DOCUMENT,
+) => {
   const id = createSafeId<"entity">();
   await testDb.insert(entities).values({
     id,
     workspaceId,
-    kind: "document",
+    ...item,
     name: "Supply agreement",
   });
   return id;
@@ -660,6 +673,34 @@ describe("a document whose suggestion draws on another matter", () => {
     },
   );
 
+  test("is retained by an active hold only", async () => {
+    const heldMatterId = await seedMatter();
+    const matterId = await seedMatter();
+    const holdId = await placeHold(heldMatterId);
+    const entityId = await seedDocument(matterId);
+    await seedSuggestion({
+      entityId,
+      inMatter: matterId,
+      drawsOn: heldMatterId,
+    });
+    const answers = async () =>
+      executedRows(
+        await testDb.execute(sql`
+          SELECT
+            public.stella_hold_retains_document_suggestion(${holdId}, ARRAY[${entityId}]::uuid[]) AS document,
+            public.stella_hold_is_on_matter(${holdId}, ARRAY[${heldMatterId}]::uuid[]) AS held_matter,
+            public.stella_hold_is_on_matter(${holdId}, ARRAY[${matterId}]::uuid[]) AS other_matter
+        `),
+      );
+    expect(await answers()).toEqual([
+      { document: true, held_matter: true, other_matter: false },
+    ]);
+    await releaseHold(holdId);
+    expect(await answers()).toEqual([
+      { document: false, held_matter: false, other_matter: false },
+    ]);
+  });
+
   test("is deleted beside a held document of its own matter", async () => {
     const matterId = await seedMatter();
     const holdId = await placeHold(matterId, "entity");
@@ -745,6 +786,56 @@ describe("a memory a hold retains", () => {
 
     await releaseHold(holdId);
     expect(await dismiss()).toEqual({ id: memoryId });
+    expect(await exists(RECORD_KINDS.aiMemories, memoryId)).toBe(false);
+  });
+
+  test("is not deleted while a hold is on a document its member cannot read", async () => {
+    const matterId = await seedMatter();
+    const documentId = await seedDocument(matterId, LIST_FACT);
+    const holdId = createSafeId<"legalHold">();
+    await testDb.insert(legalHolds).values({
+      id: holdId,
+      organizationId,
+      scopeType: "entity",
+      workspaceId: null,
+      entityId: documentId,
+      placedBy: userId,
+      reason: "Preserve the supply dispute record",
+    });
+    const memoryId = await seedMemory({
+      inMatter: matterId,
+      drawsOn: matterId,
+    });
+    const safeDb = memberDb([matterId]);
+    expect(
+      (
+        await safeDb(async (tx) => ({
+          memories: await tx.$count(aiMemories, eq(aiMemories.id, memoryId)),
+          documents: await tx.$count(entities, eq(entities.id, documentId)),
+        }))
+      ).unwrap(),
+    ).toEqual({ memories: 1, documents: 0 });
+
+    const remove = async () =>
+      await deleteMemory.handler(
+        createTestHandlerContext<Parameters<typeof deleteMemory.handler>[0]>({
+          ...handlerContext([matterId]),
+          params: { memoryId },
+        }),
+      );
+    expect(await remove()).toMatchObject({
+      code: 409,
+      response: {
+        code: LEGAL_HOLD_ACTIVE,
+        issues: expect.arrayContaining([
+          expect.objectContaining({ path: holdId, code: "entity" }),
+        ]),
+      },
+    });
+    expect(await exists(RECORD_KINDS.aiMemories, memoryId)).toBe(true);
+
+    await releaseHold(holdId);
+    expect(await remove()).not.toMatchObject({ code: 409 });
     expect(await exists(RECORD_KINDS.aiMemories, memoryId)).toBe(false);
   });
 

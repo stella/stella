@@ -219,7 +219,22 @@ export const settleOrganizationHoldRead = async ({
   });
 };
 
-const heldWorkspace = sql`coalesce(${legalHolds.workspaceId}, (SELECT e.workspace_id FROM ${entities} e WHERE e.id = ${legalHolds.entityId}))`;
+/**
+ * Whether the hold row in scope is on one of the matters, itself or through a
+ * held document in it. A member may not read that document (its matter is
+ * closed to them, or a feature hides it), so no statement here looks its
+ * matter up: the database function does, and answers the same on every
+ * connection.
+ */
+const holdIsOnMatter = (workspaceIds: SQL) =>
+  sql`public.stella_hold_is_on_matter(${legalHolds.id}, ${workspaceIds})`;
+
+/** {@link holdIsOnMatter} for a record's own matter and those it draws on. */
+const holdIsOnRecordMatter = (record: {
+  workspaceId: PgColumn;
+  sources: PgColumn;
+}) =>
+  holdIsOnMatter(sql`array_append(${record.sources}, ${record.workspaceId})`);
 
 /**
  * Whether the hold row in scope reaches the `chat_subagent_runs` row in
@@ -229,8 +244,7 @@ const heldWorkspace = sql`coalesce(${legalHolds.workspaceId}, (SELECT e.workspac
  */
 const subagentRunTouchesHeldMatter = sql`${chatSubagentRuns.organizationId} = ${legalHolds.organizationId} AND (
   ${chatSubagentRuns.readAttribution} = 'unattributable'
-  OR ${chatSubagentRuns.workspaceId} = ${heldWorkspace}
-  OR ${chatSubagentRuns.readWorkspaceIds} @> ARRAY[${heldWorkspace}]::uuid[]
+  OR ${holdIsOnRecordMatter({ workspaceId: chatSubagentRuns.workspaceId, sources: chatSubagentRuns.readWorkspaceIds })}
 )`;
 
 /**
@@ -277,14 +291,17 @@ const chatThreadCompactionRetained = retainsChatThreads(
  * Whether the hold row in scope retains the `ai_memories` row in scope: the
  * memory belongs to the held matter or draws on it.
  */
-const aiMemoryRetained = sql`${legalHolds.organizationId} = ${aiMemories.organizationId} AND (${aiMemories.workspaceId} = ${heldWorkspace} OR ${aiMemories.sourceDataWorkspaceIds} @> ARRAY[${heldWorkspace}]::uuid[])`;
+const aiMemoryRetained = sql`${legalHolds.organizationId} = ${aiMemories.organizationId} AND ${holdIsOnRecordMatter({ workspaceId: aiMemories.workspaceId, sources: aiMemories.sourceDataWorkspaceIds })}`;
 
 /**
  * Whether the hold row in scope retains the `docx_suggestions` row in scope:
  * its document is in the held matter, or the suggestion draws on it. The held
  * matter names the organization; the table has no column of its own for it.
  */
-const docxSuggestionRetained = sql`(${docxSuggestions.workspaceId} = ${heldWorkspace} OR ${docxSuggestions.sourceDataWorkspaceIds} @> ARRAY[${heldWorkspace}]::uuid[])`;
+const docxSuggestionRetained = holdIsOnRecordMatter({
+  workspaceId: docxSuggestions.workspaceId,
+  sources: docxSuggestions.sourceDataWorkspaceIds,
+});
 
 /** An active hold retains the row in scope, by the given `...Retained` rule. */
 const retainedByActiveHold = (retained: SQL): SQL<boolean> =>
@@ -427,7 +444,7 @@ const retainedRecordsInMatter = (workspaceId: SafeId<"workspace">): SQL[] =>
  */
 // sql-perf-allow: bounded by the active holds of the matter's organization (legal_holds_active_org_idx); the matter's chats and records are read through their workspace indexes.
 const matterDeletionPredicate = (workspaceId: SafeId<"workspace">) =>
-  sql`(${heldWorkspace} = ${workspaceId} OR EXISTS (${sql.join(
+  sql`(${holdIsOnMatter(sql`ARRAY[${workspaceId}]::uuid[]`)} OR EXISTS (${sql.join(
     [
       sql`SELECT 1 WHERE ${retainsChatThreads(sql`ARRAY(SELECT ${chatThreads.id} FROM ${chatThreads} WHERE ${matterOwnedChatThread(workspaceId)})`)}`,
       ...retainedRecordsInMatter(workspaceId),
@@ -438,10 +455,10 @@ const matterDeletionPredicate = (workspaceId: SafeId<"workspace">) =>
 const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   SELECT 1 WHERE ${retainsChatThreads(sql`ARRAY(SELECT ${chatThreads.id} FROM ${chatThreads} WHERE ${chatThreads.userId} = ${userId})`)}
   UNION ALL SELECT 1 FROM ${chatSubagentRuns} WHERE ${chatSubagentRuns.userId} = ${userId} AND (${subagentRunMatterPredicate})
-  UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND r.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND d.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${pdfSigningSessions} p WHERE p.created_by = ${userId} AND p.workspace_id = ${heldWorkspace}
-  UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND p.workspace_id = ${heldWorkspace}
+  UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[r.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[d.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${pdfSigningSessions} p WHERE p.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
+  UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
   UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
 
@@ -472,7 +489,7 @@ export const holdTargetPredicate = (target: HoldTarget): SQL => {
     case "organization":
       return sql`true`;
     case "matter":
-      return sql`${heldWorkspace} = ${target.workspaceId}`;
+      return holdIsOnMatter(sql`ARRAY[${target.workspaceId}]::uuid[]`);
     case "matterDeletion":
       return matterDeletionPredicate(target.workspaceId);
     case "entity":
