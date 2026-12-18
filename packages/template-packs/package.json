@@ -23,7 +23,7 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "generate": "bun scripts/generate-manifest.ts && bun scripts/generate-manifest.ts --fixtures",
     "generate:check": "bun scripts/generate-manifest.ts --check && bun scripts/generate-manifest.ts --check --fixtures",
-    "test": "bun run generate:check && bun test src",
+    "test": "bun run generate:check && bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/template-packs",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/template-packs"

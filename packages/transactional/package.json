@@ -12,7 +12,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test emails map render",
+    "test": "bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "typegen": "bun ../scripts/src/i18n-typegen.ts i18n/langs",
     "i18n:accept": "bun ../scripts/src/i18n-check.ts i18n/langs --accept",

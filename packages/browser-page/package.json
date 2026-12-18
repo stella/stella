@@ -17,7 +17,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
+    "test": "bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/browser-page",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/browser-page"

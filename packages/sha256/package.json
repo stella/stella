@@ -15,7 +15,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "test": "bun test src",
+    "test": "bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/sha256",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/sha256"

@@ -42,7 +42,7 @@
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
     "generate": "bun scripts/generate-manifests.ts",
-    "test": "bun scripts/generate-manifests.ts --check && bun test src",
+    "test": "bun scripts/generate-manifests.ts --check && bun test",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/skills",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/skills"
