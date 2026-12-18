@@ -654,7 +654,8 @@ describe("reviewing a cell", () => {
     });
     expect(remaining?.manualFlags).toEqual([FOLLOW_UP]);
     expect(remaining?.flagProvenance).toEqual({
-      [FOLLOW_UP]: both?.flagProvenance?.[FOLLOW_UP],
+      [FOLLOW_UP]:
+        both?.flagProvenance?.[FOLLOW_UP] ?? panic("Missing follow-up author"),
     });
 
     const empty = await patchCell(ids.userA1, {
@@ -700,7 +701,8 @@ describe("reviewing a cell", () => {
       manualFlags: [],
       flagProvenance: {},
       locked: true,
-      lockProvenance: verified?.lockProvenance,
+      lockProvenance:
+        verified?.lockProvenance ?? panic("Missing verification lock owner"),
     });
 
     const unlocked = await patchCell(ids.userAdmin, {
