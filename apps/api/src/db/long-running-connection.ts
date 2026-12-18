@@ -67,6 +67,34 @@ type CancellableReservedSession<TSession extends ReservableSession> = {
   close: () => Promise<void>;
 };
 
+type BackendEndingOutcome = Result<void, { readonly error: Error }>;
+
+type BackendEnding =
+  | { status: "ending"; waiters: ((outcome: BackendEndingOutcome) => void)[] }
+  | { status: "ended"; outcome: BackendEndingOutcome };
+
+/**
+ * Who ends a reserved backend. A borrower may terminate it, and its owner
+ * always closes it; a terminated backend carries its one ending, so closing
+ * waits for that instead of releasing a handle that is already closed.
+ */
+type ReservedBackend =
+  | { status: "open" }
+  | { status: "terminated"; ending: BackendEnding }
+  | { status: "closed" };
+
+const awaitBackendEnding = async (ending: BackendEnding): Promise<void> => {
+  const outcome =
+    ending.status === "ended"
+      ? ending.outcome
+      : await new Promise<BackendEndingOutcome>((resolve) => {
+          ending.waiters.push(resolve);
+        });
+  if (outcome.isErr()) {
+    await Promise.reject(outcome.error.error);
+  }
+};
+
 /** Reserves a backend until cancellation settles, then closes it if aborted. */
 export const openCancellableReservedSession = async <
   TSession extends ReservableSession,
@@ -81,23 +109,68 @@ export const openCancellableReservedSession = async <
   const reserved = await reserve();
   let cancelling: Promise<unknown> | undefined;
   let onAbort: (() => void) | undefined;
-  let state: "open" | "closing" | "closed" = "open";
-
-  const close = async () => {
-    if (state !== "open") {
-      panic("Cancellable reserved session already closing");
-    }
-    state = "closing";
+  let backend: ReservedBackend = { status: "open" };
+  const stopListening = () => {
     if (onAbort !== undefined) {
       signal.removeEventListener("abort", onAbort);
     }
-    if (cancelling === undefined) {
+  };
+
+  const markEnded = (outcome: BackendEndingOutcome) => {
+    if (backend.status === "terminated") {
+      backend = { status: "terminated", ending: { status: "ended", outcome } };
+    }
+  };
+
+  /** The borrower's `close`: ends the backend once, after any cancellation. */
+  const terminate = async (end: () => Promise<void>) => {
+    if (backend.status === "closed") {
+      panic("Cancellable reserved session already closed");
+    }
+    if (backend.status === "open") {
+      stopListening();
+      const waiters: ((outcome: BackendEndingOutcome) => void)[] = [];
+      const ending: BackendEnding = { status: "ending", waiters };
+      backend = { status: "terminated", ending };
+      const result = await Result.tryPromise(async () => {
+        await cancelling;
+        await end();
+      });
+      const outcome: BackendEndingOutcome = result.isOk()
+        ? Result.ok(undefined)
+        : Result.err({
+            error:
+              result.error.cause instanceof Error
+                ? result.error.cause
+                : result.error,
+          });
+      markEnded(outcome);
+      for (const wake of waiters) {
+        wake(outcome);
+      }
+      if (outcome.isErr()) {
+        await Promise.reject(outcome.error.error);
+      }
+      return;
+    }
+    await awaitBackendEnding(backend.ending);
+  };
+
+  const close = async () => {
+    const previous = backend;
+    if (previous.status === "closed") {
+      panic("Cancellable reserved session already closed");
+    }
+    backend = { status: "closed" };
+    stopListening();
+    if (previous.status === "terminated") {
+      await awaitBackendEnding(previous.ending);
+    } else if (cancelling === undefined) {
       await reserved.release();
     } else {
       await cancelling;
       await terminateReserved(reserved);
     }
-    state = "closed";
   };
 
   try {
@@ -150,6 +223,13 @@ export const openCancellableReservedSession = async <
           return (...args: Parameters<TSession["unsafe"]>) => {
             signal.throwIfAborted();
             return Reflect.apply(target.unsafe, target, args);
+          };
+        }
+        if (property === "close") {
+          return async (...args: Parameters<TSession["close"]>) => {
+            await terminate(async () => {
+              await Reflect.apply(target.close, target, args);
+            });
           };
         }
         const value: unknown = Reflect.get(target, property, target);
