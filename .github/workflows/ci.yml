@@ -3041,7 +3041,7 @@ jobs:
           CI_CHECK_CONTEXT: "Prepares and validates baseline using target revision and external recording context."
         id: network_manifest_prepare
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/prepare-network-baseline
         with:
           base-sha: ${{ needs.ci-plan.outputs.target_base_sha || github.sha }}
@@ -5344,7 +5344,7 @@ jobs:
       - name: Prepare merge-base network budget
         id: network-budget
         if: startsWith(matrix.mode, 'network-baseline-')
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/prepare-network-baseline
         with:
           base-sha: ${{ needs.ci-plan.outputs.target_base_sha || github.sha }}
@@ -5537,7 +5537,7 @@ jobs:
       # specs' workspace events from refetching queries during measurement.
       - name: Prepare merge-base network budget
         id: network-budget
-        timeout-minutes: 2
+        timeout-minutes: 10
         if: matrix.shard == 'network-baseline'
         uses: ./.github/actions/prepare-network-baseline
         with:

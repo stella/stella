@@ -107,7 +107,7 @@ jobs:
           pause-native-extraction: "true"
 
       - name: Prepare network comparison baseline
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/prepare-network-baseline
         with:
           base-sha: ${{ github.sha }}

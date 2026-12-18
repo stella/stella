@@ -23,6 +23,9 @@ retry="$here/retry.sh"
 if [[ "${GITHUB_EVENT_NAME:-}" == "merge_group" ]]; then
   base_ref="${BRIDGE_BASE_SHA:?BRIDGE_BASE_SHA must be github.event.merge_group.base_sha}"
   if ! git cat-file -e "$base_ref^{commit}" 2>/dev/null; then
+    # Every attempt of both fits the check pool's budget for this check.
+    export RETRY_ATTEMPT_TIMEOUT_SECONDS=30
+    export RETRY_DELAYS_SECONDS="2 5"
     bash "$retry" git fetch --no-tags origin "$base_ref"
     bash "$retry" bash "$here/prefetch-comparison-objects.sh" "$base_ref"
   fi
