@@ -15,7 +15,11 @@ type UserProfileRow = Pick<
   "email" | "image" | "name"
 >;
 
-const toUserProfile = (row: UserProfileRow) => ({
+const toUserProfile = (row: {
+  readonly email: UserProfileRow["email"];
+  readonly image: UserProfileRow["image"] | null;
+  readonly name: UserProfileRow["name"] | null;
+}) => ({
   email: row.email,
   image: row.image ?? null,
   name: row.name ?? null,
