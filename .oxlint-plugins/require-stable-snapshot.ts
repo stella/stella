@@ -103,6 +103,18 @@ const isFreshReferenceExpression = (node) => {
   ) {
     return true;
   }
+  if (unwrapped.type === "ConditionalExpression") {
+    return (
+      isFreshReferenceExpression(unwrapped.consequent) ||
+      isFreshReferenceExpression(unwrapped.alternate)
+    );
+  }
+  if (unwrapped.type === "LogicalExpression") {
+    return (
+      isFreshReferenceExpression(unwrapped.left) ||
+      isFreshReferenceExpression(unwrapped.right)
+    );
+  }
   return isFreshReferenceCall(unwrapped);
 };
 

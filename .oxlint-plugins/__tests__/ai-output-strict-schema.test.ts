@@ -31,3 +31,15 @@ test("allows strict conversion and ordinary schemas outside the output boundary"
     ),
   ).toEqual([]);
 });
+
+test("rejects valibotSchema extracted into a local const", async () => {
+  expect(
+    await lintSingleRule(
+      "ai-output-strict-schema",
+      [
+        "const converted = valibotSchema(rawSchema);",
+        "Output.object({ schema: converted });",
+      ].join("\n"),
+    ),
+  ).toEqual([1]);
+});

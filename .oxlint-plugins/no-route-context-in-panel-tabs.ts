@@ -4,6 +4,7 @@ import {
   getPropertyName,
   memberPropertyName,
   resolveImportedExpressionForEnforcement,
+  unwrapExpression,
 } from "./utils.ts";
 
 export const GLOBALLY_MOUNTED_UI = [
@@ -44,21 +45,24 @@ export default eslintCompatPlugin({
       createOnce(context) {
         return {
           CallExpression(node) {
-            // Member reads are reported below, including aliases captured
-            // before the call and APIs returned directly by getRouteApi.
-            if (node.callee.type === "MemberExpression") {
-              return;
-            }
             const hook = resolveImportedExpressionForEnforcement(
               context,
               node.callee,
             );
+            // Non-useMatch member reads are reported by MemberExpression below,
+            // including aliases captured before the call and getRouteApi().*
+            if (
+              node.callee.type === "MemberExpression" &&
+              hook?.imported !== "useMatch"
+            ) {
+              return;
+            }
             if (
               hook?.source === "@tanstack/react-router" &&
               (ROUTE_METHODS.has(hook.imported) || hook.imported === "useMatch")
             ) {
               if (hook.imported === "useMatch") {
-                const options = node.arguments[0];
+                const options = unwrapExpression(node.arguments[0]);
                 // A spread may set `strict` back to true, so only a literal
                 // object without one is known to be non-strict.
                 const nonStrict =

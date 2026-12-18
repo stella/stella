@@ -76,3 +76,16 @@ test("panel tabs reject route-specific params, loader data, and strict matches",
     ),
   ).toEqual([2, 3, 4, 5, 6, 7]);
 });
+
+test("panel tabs reject namespace Router.useMatch calls", async () => {
+  expect(
+    await lintSingleRule(
+      "no-route-context-in-panel-tabs",
+      [
+        'import * as Router from "@tanstack/react-router";',
+        'Router.useMatch({ from: "/_protected" });',
+        'Router.useMatch({ from: "/_protected", strict: false });',
+      ].join("\n"),
+    ),
+  ).toEqual([2]);
+});
