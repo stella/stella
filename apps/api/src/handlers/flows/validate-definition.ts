@@ -45,7 +45,27 @@ export const parseAndValidateFlowDefinition = async ({
     }
     const input = parsed.output;
 
-    const triggerWorkspaceIds = collectTriggerWorkspaceIds(input.trigger);
+    yield* Result.await(
+      validateFlowTriggerAccess({
+        safeDb,
+        organizationId,
+        triggers: [input.trigger],
+      }),
+    );
+    return Result.ok(input);
+  });
+
+export const validateFlowTriggerAccess = async ({
+  safeDb,
+  organizationId,
+  triggers,
+}: {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  triggers: readonly FlowTrigger[];
+}): Promise<Result<void, HandlerError | SafeDbError>> =>
+  await Result.gen(async function* () {
+    const triggerWorkspaceIds = triggers.flatMap(collectTriggerWorkspaceIds);
     if (triggerWorkspaceIds.length > 0) {
       const owned = yield* Result.await(
         safeDb((tx) =>
@@ -66,6 +86,7 @@ export const parseAndValidateFlowDefinition = async ({
         return Result.err(
           new HandlerError({
             status: 400,
+            code: "access_denied",
             message:
               "The trigger references a workspace outside this organization or one you cannot access.",
           }),
@@ -73,7 +94,7 @@ export const parseAndValidateFlowDefinition = async ({
       }
     }
 
-    return Result.ok(input);
+    return Result.ok(undefined);
   });
 
 const collectTriggerWorkspaceIds = (

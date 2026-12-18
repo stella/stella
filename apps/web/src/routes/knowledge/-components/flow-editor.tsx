@@ -747,7 +747,7 @@ const useFlowEditorDraft = ({
           ? await idempotentSubmit.run({
               operation: "api.flows",
               body,
-              send: async (input) => api.flows.post(input),
+              send: async (input, replay) => api.flows.post(input, replay),
             })
           : await api
               .flows({ flowId: toSafeId<"flowDefinition">(flowId) })

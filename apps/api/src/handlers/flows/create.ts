@@ -1,19 +1,41 @@
 import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { flowDefinitions } from "@/api/db/schema";
 import { flowDefinitionBodySchema } from "@/api/handlers/flows/schema";
-import { parseAndValidateFlowDefinition } from "@/api/handlers/flows/validate-definition";
+import {
+  parseAndValidateFlowDefinition,
+  validateFlowTriggerAccess,
+} from "@/api/handlers/flows/validate-definition";
+import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trigger";
+import {
+  afterCommit,
+  hasUncommittedWrites,
+} from "@/api/lib/idempotency/commit-effects";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
+
+const createdFlow = v.object({ id: resourceIdSchema("flowDefinition") });
+
+const readStoredFlow = (stored: unknown) => {
+  const parsed = v.safeParse(createdFlow, stored);
+  if (!parsed.success) {
+    panic("Stored workflow receipt must contain its definition id");
+  }
+  return parsed.output;
+};
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay" },
   contract: "patch",
   description:
     "Create an automation flow definition in the organization: name, " +
@@ -97,14 +119,59 @@ const createFlowDefinition = createSafeRootHandler(
       panic("Failed to create flow definition");
     }
 
-    // Keep the scheduler row in sync with the trigger (post-commit reconcile;
-    // never throws).
-    await syncFlowScheduleTrigger({
-      id: flowId,
-      organizationId,
-    });
-
     return Result.ok({ id: inserted.id });
+  },
+  {
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
+    authorizeReplay: async ({ scopedDb, safeDb, session, body }, stored) => {
+      const { id } = readStoredFlow(stored);
+      const organizationId = session.activeOrganizationId;
+      const current = await scopedDb((tx) =>
+        tx.query.flowDefinitions.findFirst({
+          where: { id: { eq: id }, organizationId: { eq: organizationId } },
+          columns: { trigger: true },
+        }),
+      );
+      if (!current) {
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            code: "not_found",
+            message: "Flow not found",
+          }),
+        );
+      }
+      const access = await validateFlowTriggerAccess({
+        safeDb,
+        organizationId,
+        triggers: [body.trigger, current.trigger],
+      });
+      if (access.isOk()) {
+        return Result.ok(undefined);
+      }
+      return Result.err(
+        HandlerError.is(access.error)
+          ? access.error
+          : new HandlerError({
+              status: 500,
+              message: "Failed to verify workflow access",
+              cause: access.error,
+            }),
+      );
+    },
+    reconcileWrite: async ({ session }, stored) => {
+      const { id } = readStoredFlow(stored);
+      const organizationId = session.activeOrganizationId;
+      const reconcile = async () =>
+        await syncFlowScheduleTrigger({ id, organizationId });
+      // A surrounding transaction can still roll back an unkeyed call.
+      if (hasUncommittedWrites()) {
+        afterCommit(() => detached(reconcile, "flows.create-schedule"));
+      } else {
+        await reconcile();
+      }
+    },
   },
 );
 
