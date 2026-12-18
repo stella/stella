@@ -39,7 +39,7 @@ import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import {
   PDF_COMMENT_MARK,
   placeMark,
-  readPdfPageGlyphText,
+  readPdfPageAnchorText,
 } from "@stll/api-contract/pdf-mark-placement";
 import type {
   MarkAnchor,
@@ -298,10 +298,19 @@ const readMarkPages = (
     if (pageNumber < 1 || page === undefined) {
       continue;
     }
-    const glyphText = readPdfPageGlyphText(page.extractText());
+    const { lineOrder, ...glyphText } = readPdfPageAnchorText(
+      page.extractText(),
+    );
     read.set(pageNumber, {
       page,
-      text: { ...glyphText, sha256: pdfPageTextSha256(glyphText.text) },
+      text: {
+        ...glyphText,
+        sha256: pdfPageTextSha256(glyphText.text),
+        lineOrder:
+          lineOrder === null
+            ? null
+            : { ...lineOrder, sha256: pdfPageTextSha256(lineOrder.text) },
+      },
     });
   }
   return read;

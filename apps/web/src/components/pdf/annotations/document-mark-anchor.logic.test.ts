@@ -29,6 +29,7 @@ const pageOf = (text: string, sha256 = `sha:${text}`): MarkPageText => ({
   ),
   sha256,
   text,
+  lineOrder: null,
 });
 
 const PAGE =

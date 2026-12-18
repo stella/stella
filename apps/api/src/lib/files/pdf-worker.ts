@@ -2,8 +2,9 @@
  * Sandboxed PDF worker.
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
- * every text line of a PDF, renders a PDF's first page as a PNG, or renders a
- * file stella lays out itself (an image, plain text, CSV) as a PDF.
+ * every text line of a PDF in reading order, renders a PDF's first page as a
+ * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
+ * a PDF.
  *
  * Usage:  bun run pdf-worker.ts encryption|text-lines|thumbnail|render
  *         [type budget]
@@ -24,6 +25,10 @@ import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
 
+import {
+  pdfPageLineText,
+  readPdfPageLines,
+} from "@stll/api-contract/pdf-page-lines";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
@@ -136,7 +141,7 @@ try {
           pdf
             .getPages()
             .flatMap((page) =>
-              page.extractText().lines.map(({ text }) => text),
+              readPdfPageLines(page.extractText()).lines.map(pdfPageLineText),
             ),
         ),
       );

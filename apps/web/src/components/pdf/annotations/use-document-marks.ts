@@ -1,7 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 
-import { placeMark } from "@stll/api-contract/pdf-mark-placement";
+import {
+  compareMarksInReadingOrder,
+  placeMark,
+} from "@stll/api-contract/pdf-mark-placement";
 import type { MarkPlacement } from "@stll/api-contract/pdf-mark-placement";
 import { Temporal } from "@stll/time";
 
@@ -88,9 +91,6 @@ type DocumentMarksScope = {
   workspaceId: string;
 };
 
-const readingOrder = (a: DocumentMark, b: DocumentMark) =>
-  a.pageNumber - b.pageNumber || a.startOffset - b.startOffset;
-
 /**
  * The marks on one matter document's PDF and the reader's ways to change
  * them, with the same optimistic writes, rollback and toast as the case-law
@@ -140,7 +140,7 @@ export const useDocumentMarks = ({
         viewedFieldId: fieldId,
       }),
     }))
-    .toSorted(readingOrder);
+    .toSorted(compareMarksInReadingOrder);
 
   const routes = () =>
     api
