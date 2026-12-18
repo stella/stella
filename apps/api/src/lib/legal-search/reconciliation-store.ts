@@ -33,6 +33,7 @@ import {
 import {
   isListingExclusionErrorTag,
   LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
+  LISTING_EXCLUSION_ERROR_TAGS,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -2013,10 +2014,39 @@ export type CountTerminalBySliceInput = {
   slices: readonly string[];
 };
 
+type RetiredItemColumns = { status: SQLWrapper; lastError: SQLWrapper };
+
 /**
- * How many items each of the named slices has retired. This is the term that
- * makes a short slice settle: held plus terminal accounts for what was
- * listed, so the slice stops being selected.
+ * A row retired because the record's own build showed the source rule keeps
+ * it out of the corpus. Nothing is missing for such a record.
+ */
+export const retiredAsExcluded = (items: RetiredItemColumns) =>
+  and(
+    eq(items.status, RECONCILIATION_ITEM_STATUS.TERMINAL),
+    inArray(items.lastError, [...LISTING_EXCLUSION_ERROR_TAGS]),
+  );
+
+/**
+ * A retired row that accounts for a record its slice reports. A row retired
+ * as excluded does not: a walk leaves that record out of the reported count,
+ * so counting its row as well would let it stand in for a decision that is
+ * really missing.
+ *
+ * Every count that settles a short slice against `reported` uses this.
+ */
+export const retiresReportedRecord = (items: RetiredItemColumns) =>
+  and(
+    eq(items.status, RECONCILIATION_ITEM_STATUS.TERMINAL),
+    or(
+      isNull(items.lastError),
+      notInArray(items.lastError, [...LISTING_EXCLUSION_ERROR_TAGS]),
+    ),
+  );
+
+/**
+ * How many items each of the named slices has retired in place of a record
+ * it reports. This is the term that makes a short slice settle: held plus
+ * terminal accounts for what was listed, so the slice stops being selected.
  */
 export const countTerminalReconciliationItemsBySlice = async (
   scopedDb: ScopedDb,
@@ -2036,10 +2066,7 @@ export const countTerminalReconciliationItemsBySlice = async (
         .where(
           and(
             eq(caseLawReconciliationItems.sourceId, sourceId),
-            eq(
-              caseLawReconciliationItems.status,
-              RECONCILIATION_ITEM_STATUS.TERMINAL,
-            ),
+            retiresReportedRecord(caseLawReconciliationItems),
             inArray(caseLawReconciliationItems.slice, [...slices]),
           ),
         )
@@ -2055,6 +2082,7 @@ export type TrackedReconciliationItemCounts = {
   parked: number;
   /** Of those, never tried. */
   owed: number;
+  /** Retired in place of a record the slice reports (`retiresReportedRecord`). */
   terminal: number;
 };
 
@@ -2077,7 +2105,10 @@ export const countTrackedReconciliationItems = async (
         .select({
           parked: countOf(RECONCILIATION_OPEN_ITEM_STATUSES),
           owed: countOf([RECONCILIATION_ITEM_STATUS.OWED]),
-          terminal: countOf([RECONCILIATION_ITEM_STATUS.TERMINAL]),
+          terminal:
+            sql<number>`count(*) filter (where ${retiresReportedRecord(caseLawReconciliationItems)})`.mapWith(
+              Number,
+            ),
         })
         .from(caseLawReconciliationItems)
         .where(

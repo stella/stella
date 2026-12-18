@@ -1,4 +1,3 @@
-// parser-output-unchanged: An excluded listing identity has no census evidence key; parsed decisions are unchanged.
 // parser-output-unchanged: Census listing identity and court evidence only; parsed decisions, stored source payloads and reconciliation keys are unchanged.
 import type {
   CensusCourtEvidence,
@@ -24,11 +23,6 @@ export const censusListingIdentity = ({
 export const censusListingEvidenceKey = (
   identity: CensusListingIdentity,
 ): string | null => {
-  // An excluded row is listed but never stored, so it is counted without a
-  // lookup, as a row no key names.
-  if (identity.type === "excluded") {
-    return null;
-  }
   const key = listingIdentityKey(identity);
   if (key === null) {
     return null;

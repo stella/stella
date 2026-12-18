@@ -1897,11 +1897,8 @@ describe("a page's excluded records", () => {
   } as const;
   const excludedRecord = (id: string) => ({
     identityKey:
-      listingIdentityKey({
-        type: "excluded",
-        sourceDocumentId: id,
-        ...exclusion,
-      }) ?? panic("An excluded record keys on its publisher id"),
+      listingIdentityKey({ type: "document", sourceDocumentId: id }) ??
+      panic("An excluded record keys on its publisher id"),
     slice: BASE.decisionDate,
     payload: { id },
     ...exclusion,
