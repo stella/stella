@@ -123,14 +123,19 @@ const openDialog = (kind: (typeof cases)[number]["kind"]) => {
 const deferWrites = () => {
   const first = Promise.withResolvers<Response>();
   const retry = Promise.withResolvers<Response>();
-  const calls: { method: string; capability: string | null; body: unknown }[] =
-    [];
+  const calls: {
+    method: string;
+    replayKey: string | null;
+    capability: string | null;
+    body: unknown;
+  }[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
         input instanceof Request ? input : new Request(input, init);
       calls.push({
         method: request.method,
+        replayKey: request.headers.get("Idempotency-Key"),
         capability: request.headers.get(CAPABILITY_REQUEST_HEADER),
         body: await request.json(),
       });
@@ -186,6 +191,7 @@ test.each(cases)(
       };
       const expectedWrite = (value: string) => ({
         method: payment ? "POST" : "PATCH",
+        replayKey: payment ? expect.stringMatching(/\S/u) : null,
         capability: payment ? "invoices.payments.create" : "invoices.update",
         body: payment
           ? expect.objectContaining({
