@@ -157,20 +157,11 @@ export default eslintCompatPlugin({
               }
               return;
             }
-            const object = unwrapExpression(options);
-            if (
-              object?.type !== "ObjectExpression" ||
-              !Array.isArray(object.properties)
-            ) {
-              return;
-            }
-            for (const property of object.properties) {
-              if (
-                isAstNode(property) &&
-                property.type === "Property" &&
-                getPropertyName(property.key) === "message" &&
-                !isConstantMessage(context, property.value)
-              ) {
+            for (const property of providerMessageProperties(
+              context,
+              options,
+            )) {
+              if (!isConstantMessage(context, property.value)) {
                 context.report({
                   node: property,
                   messageId: "dynamicHandlerMessage",

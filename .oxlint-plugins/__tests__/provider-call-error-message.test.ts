@@ -66,4 +66,22 @@ describe("provider-call-error-message", () => {
       ),
     ).toEqual([]);
   });
+
+  test("rejects spread and local-options HandlerError dynamic messages in owning source", async () => {
+    expect(
+      await lintSingleRule(
+        "provider-call-error-message",
+        [
+          "declare const chunk: { message: string };",
+          "const opts = { status: 502, message: chunk.message };",
+          "new HandlerError(opts);",
+          "new HandlerError({ status: 502, ...{ message: chunk.message } });",
+        ].join("\n"),
+        {
+          sourcePath: "apps/api/src/lib/tanstack-ai-generate.ts",
+          cwd: "scratch",
+        },
+      ),
+    ).toEqual([2, 4]);
+  });
 });
