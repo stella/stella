@@ -35,7 +35,7 @@ import {
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
-  ListingExclusionReason,
+  ListingExclusionErrorTag,
   ReconciliationBuildOutcome,
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -819,7 +819,7 @@ export type RetireReconciliationItemInput = ReconciliationLease &
     // neither changes on retry.
     errorTag:
       | Extract<ReconciliationBuildOutcome, { type: "unkeyable" }>["type"]
-      | ListingExclusionReason;
+      | ListingExclusionErrorTag;
     now: Date;
     listingObservedAt?: Date | undefined;
   };

@@ -24,6 +24,7 @@ import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   EMPTY_AST,
+  LISTING_EXCLUSION_EVIDENCE,
   LISTING_EXCLUSION_REASON,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -4423,6 +4424,11 @@ test("a listing-only row is not held where the source requires detail", async ()
   expect(builds).toHaveLength(1);
 });
 
+const NON_COURT_NONE = {
+  reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+  evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+} as const;
+
 test("a listed record the source excludes is retired with its reason and never built", async () => {
   const sourceId = await seedSource();
   await seedWalkableSlice(sourceId);
@@ -4439,7 +4445,7 @@ test("a listed record the source excludes is retired with its reason and never b
             identity: {
               type: "excluded",
               sourceDocumentId: excludedId,
-              reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+              ...NON_COURT_NONE,
             },
             payload: excludedItem,
           },
@@ -4472,7 +4478,7 @@ test("a listed record the source excludes is retired with its reason and never b
     listingIdentityKey({
       type: "excluded",
       sourceDocumentId: excludedId,
-      reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+      ...NON_COURT_NONE,
     }) ?? panic("An excluded record keys on its publisher id");
   expect(
     await db
@@ -4490,7 +4496,66 @@ test("a listed record the source excludes is retired with its reason and never b
   ).toEqual([
     {
       status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-      lastError: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+      lastError: "non_court_listing:court_code_none",
+    },
+  ]);
+});
+
+test("a record whose read shows it excluded is retired with that evidence", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [item] = LISTING_ITEMS;
+  const id = item.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  // The listing keys it as any document; only its build reads the evidence.
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (): Promise<ReconciliationSlicePage> =>
+      await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: id },
+            payload: item,
+          },
+        ],
+        totalPages: 1,
+      }),
+    buildDecision: async (payload): Promise<ReconciliationBuildOutcome> => {
+      builds.push(payload);
+      return await Promise.resolve({
+        type: "excluded",
+        reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+        evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_ABSENT,
+      });
+    },
+  };
+
+  await runUnit(sourceId, reconciliation);
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 1 },
+  });
+  expect(builds).toEqual([item]);
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(
+            caseLawReconciliationItems.identityKey,
+            listingIdentityKey({ type: "document", sourceDocumentId: id }) ??
+              panic("A document keys on its publisher id"),
+          ),
+        ),
+      ),
+  ).toEqual([
+    {
+      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+      lastError: "non_court_listing:court_code_absent",
     },
   ]);
 });

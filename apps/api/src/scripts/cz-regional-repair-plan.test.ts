@@ -180,18 +180,17 @@ describe("czRegionalListingIdentity", () => {
     }
   });
 
-  test("a record no court decided is excluded, keyed on its document", () => {
+  test("a row naming no court is keyed on the document that decides it", () => {
     const ministry = listingItem({
       soud: "(nezadán)",
       jednaciCislo: "0 OSZT 1/2024",
       ecli: "MSP-1/2024-OSZT-SRZT/2",
     });
     expect(czRegionalListingIdentity(ministry)).toEqual({
-      type: "excluded",
+      type: "document",
       sourceDocumentId: "2f0a1d6c-9c7f-4a58-bd4a-6c1e0f7a1b23",
-      reason: "non_court_listing",
     });
-    // Without a document id there is nothing to key the exclusion on.
+    // Without a document id there is nothing to key it on.
     expect(czRegionalListingIdentity({ ...ministry, odkaz: null })).toEqual({
       type: "unidentifiable",
     });
@@ -283,7 +282,7 @@ describe("diffCzRegionalListing", () => {
     expect(diff.duplicate).toEqual([repeat]);
   });
 
-  test("the five buckets partition the page", () => {
+  test("the four buckets partition the page", () => {
     const items = [
       listingItem(),
       listingItem(),
@@ -306,13 +305,12 @@ describe("diffCzRegionalListing", () => {
     expect(
       diff.missing.length +
         diff.held.length +
-        diff.excluded.length +
         diff.duplicate.length +
         diff.unidentifiable.length,
     ).toBe(items.length);
-    expect(diff.missing.length).toBe(2);
+    // The row naming no court is missing: only its document decides it.
+    expect(diff.missing.length).toBe(3);
     expect(diff.held.length).toBe(2);
-    expect(diff.excluded.length).toBe(1);
     expect(diff.duplicate.length).toBe(1);
     expect(diff.unidentifiable.length).toBe(1);
   });
@@ -321,7 +319,6 @@ describe("diffCzRegionalListing", () => {
     expect(diffCzRegionalListing({ items: [], held })).toEqual({
       missing: [],
       held: [],
-      excluded: [],
       unidentifiable: [],
       duplicate: [],
     });

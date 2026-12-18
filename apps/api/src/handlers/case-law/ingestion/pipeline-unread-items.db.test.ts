@@ -19,6 +19,7 @@ import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constan
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
+  LISTING_EXCLUSION_EVIDENCE,
   LISTING_EXCLUSION_REASON,
   listingIdentityKey,
   PUBLISHER_REQUEST,
@@ -1890,19 +1891,23 @@ test("a saved EU hold starts fresh when the unavailable surface changes", () => 
 });
 
 describe("a page's excluded records", () => {
+  const exclusion = {
+    reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+    evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+  } as const;
   const excludedRecord = (id: string) => ({
     identityKey:
       listingIdentityKey({
         type: "excluded",
         sourceDocumentId: id,
-        reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+        ...exclusion,
       }) ?? panic("An excluded record keys on its publisher id"),
     slice: BASE.decisionDate,
     payload: { id },
-    reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+    ...exclusion,
   });
 
-  test("are retired with their reason as the page advances, and never stored", async () => {
+  test("are retired with their reason and evidence as the page advances, and never stored", async () => {
     const sourceId = await crawlSource();
     const record = excludedRecord("notice-1");
 
@@ -1928,7 +1933,7 @@ describe("a page's excluded records", () => {
         identityKey: record.identityKey,
         slice: record.slice,
         status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-        lastError: record.reason,
+        lastError: "non_court_listing:court_code_none",
       },
     ]);
     expect(await decisionRow(sourceId, "notice-1")).toBeUndefined();

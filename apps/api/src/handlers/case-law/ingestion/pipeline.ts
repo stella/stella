@@ -6,6 +6,7 @@ import {
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
+  listingExclusionErrorTag,
   listingIdentityKey,
   PUBLISHER_REQUEST,
   withStoredReadOutcome,
@@ -1489,11 +1490,11 @@ const runScopedIngestionPipeline = async ({
       leaseToken: sourceLease.leaseToken,
       revisionOf: adapter.reconciliation.revisionOf,
       revisionCompatibility: adapter.reconciliation.revisionCompatibility,
-      items: excludedItems.map(({ slice, identityKey, payload, reason }) => ({
-        slice,
-        identityKey,
-        payload,
-        errorTag: reason,
+      items: excludedItems.map((item) => ({
+        slice: item.slice,
+        identityKey: item.identityKey,
+        payload: item.payload,
+        errorTag: listingExclusionErrorTag(item),
       })),
       now: observation.observedAt,
       listingObservedAt: observation.observedAt,
