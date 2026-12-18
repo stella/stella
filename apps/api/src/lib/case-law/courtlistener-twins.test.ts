@@ -1716,8 +1716,8 @@ describe("twinCandidateSets", () => {
     // other copy prints the real docket.
     expect(
       twinDocketSplitPairs([
-        input("298646", "22", ["446 F.2d 22"], "ca5"),
-        input("298647", "No. 71-1959", ["446 F.2d 22"], "ca5"),
+        input("298076", "71-1352", ["446 F.2d 22"], "ca5"),
+        input("298077", "22", ["446 F.2d 22"], "ca5"),
       ]),
     ).toEqual({ byCourt: { ca5: 1 }, total: 1 });
   });
