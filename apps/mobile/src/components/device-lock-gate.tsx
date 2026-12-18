@@ -9,6 +9,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { StellaWordmarkLatin } from "@stll/ui/stella-wordmark";
 import { Text } from "@stll/ui/text";
 
+import { FlutedBrandBackdrop } from "@/components/fluted-brand-backdrop";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
@@ -165,7 +166,8 @@ export const DeviceLockGate = () => {
       className="bg-background items-center justify-center gap-6 px-8"
       style={StyleSheet.absoluteFill}
     >
-      <StellaWordmarkLatin height={28} />
+      <FlutedBrandBackdrop />
+      <StellaWordmarkLatin height={34} />
       {status === "locked" ? (
         <>
           <View className="items-center gap-2">
