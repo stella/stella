@@ -1557,17 +1557,21 @@ export const QUERY_PLAN_REGISTRY = [
     role: "root",
     build: (tx) =>
       onPublishedFlag(
-        decisionIdsByIdentityQuery({
+        decisionIdsByIdentitiesQuery({
           country: QUERY_PLAN_SAMPLE.caseLaw.country,
-          familyKey: null,
-          identity: {
-            type: "identifier",
-            kind: "docket",
-            jurisdiction: "CZE",
-            value: "12 Cdo 3456/2021-7",
-            family: "12 Cdo 3456/2021",
-            selector: { kind: "sheet", value: "7" },
-          },
+          reads: [
+            {
+              familyKey: null,
+              identity: {
+                type: "identifier",
+                kind: "docket",
+                jurisdiction: "CZE",
+                value: "12 Cdo 3456/2021-7",
+                family: "12 Cdo 3456/2021",
+                selector: { kind: "sheet", value: "7" },
+              },
+            },
+          ],
           tx,
         }),
       ),
