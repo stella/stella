@@ -29,6 +29,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  assertUnchangedSince,
+  expectedUpdatedAtSchema,
+} from "@/api/lib/optimistic-concurrency";
 
 const reviewSkillProposalParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
@@ -37,6 +41,7 @@ const reviewSkillProposalParamsSchema = v.object({
 
 const reviewSkillProposalBodySchema = v.object({
   decision: v.picklist(["accepted", "rejected", "scheduled"]),
+  expectedUpdatedAt: v.optional(expectedUpdatedAtSchema),
 });
 
 const config = {
@@ -188,6 +193,17 @@ const reviewSkillProposal = createSafeRootHandler(
           return Result.err(reviewable.error);
         }
 
+        if (body.decision !== "rejected") {
+          const versionConflict = assertUnchangedSince({
+            storedUpdatedAt: proposal.updatedAt,
+            expectedUpdatedAt: body.expectedUpdatedAt,
+            resource: "Proposal",
+          });
+          if (versionConflict) {
+            return Result.err(versionConflict);
+          }
+        }
+
         if (body.decision !== "rejected" && proposal.authorId === user.id) {
           return Result.err(
             new HandlerError({
@@ -208,7 +224,7 @@ const reviewSkillProposal = createSafeRootHandler(
         const invalidDate =
           body.decision === "scheduled" &&
           publicationTiming(proposal, decidedAt) !== "future";
-        if (body.decision !== "rejected" && (staleBase || invalidDate)) {
+        if (body.decision !== "rejected" && staleBase) {
           return Result.err(
             new HandlerError({
               status: 409,
@@ -216,6 +232,18 @@ const reviewSkillProposal = createSafeRootHandler(
               message:
                 proposal.lawSignalId === null
                   ? "Update the proposal to the current version and review its changes before accepting."
+                  : "The proposal cannot be published with this base revision or schedule.",
+            }),
+          );
+        }
+        if (invalidDate) {
+          return Result.err(
+            new HandlerError({
+              status: 409,
+              code: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+              message:
+                proposal.lawSignalId === null
+                  ? "This proposal has no future publication date and cannot be scheduled; accept it immediately instead."
                   : "The proposal cannot be published with this base revision or schedule.",
             }),
           );

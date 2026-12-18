@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import {
+  API_VERSION_CONFLICT_ERROR_CODE,
   SKILL_PROPOSAL_REVIEW_REFUSAL_CODE,
   SKILL_PROPOSAL_SELF_REVIEW_CODE,
 } from "@stll/api-contract";
@@ -129,8 +130,9 @@ const editSkill = async (skillId: SafeId<"agentSkill">, body: string) => {
 
 const review = async (
   { proposalId, skillId }: ProposalRef,
-  decision: "accepted" | "rejected",
+  decision: "accepted" | "rejected" | "scheduled",
   { userId, role }: Actor = owner(),
+  expectedUpdatedAt?: string,
 ) =>
   await reviewSkillProposal.handler(
     skillHandlerContext<ReviewContext>({
@@ -138,7 +140,10 @@ const review = async (
       organizationId: ids.orgA,
       userId,
       role,
-      body: { decision },
+      body:
+        expectedUpdatedAt === undefined
+          ? { decision }
+          : { decision, expectedUpdatedAt },
       params: { skillId, proposalId },
     }),
   );
@@ -381,5 +386,39 @@ describe("skill proposal review", () => {
     expect(handlerFailure(forbidden)).toMatchObject({ code: 403 });
     expect(handlerFailure(otherOrganization)).toMatchObject({ code: 404 });
     expect(await readState(proposed)).toEqual(stale);
+  });
+
+  test("accepting refuses a stale proposal timestamp after another user updates its base", async () => {
+    const proposed = await seedProposal("proposed");
+    const seenAt = await proposalBase(testDb, proposed.proposalId);
+    await editSkill(proposed.skillId, "Edited instructions.");
+    expect(
+      handlerFailure(await updateBase(proposed, secondAdmin())),
+    ).toBeNull();
+    const afterBaseUpdate = await readState(proposed);
+
+    const refused = await review(proposed, "accepted", owner(), seenAt);
+
+    expect(handlerFailure(refused)).toMatchObject({
+      code: 409,
+      refusal: API_VERSION_CONFLICT_ERROR_CODE,
+    });
+    expect(await readState(proposed)).toEqual(afterBaseUpdate);
+  });
+
+  test("scheduling a current ordinary proposal refuses without recommending a base update", async () => {
+    const proposed = await seedProposal("proposed");
+    const before = await readState(proposed);
+
+    const refused = await review(proposed, "scheduled", owner());
+
+    expect(handlerFailure(refused)).toMatchObject({
+      code: 409,
+      refusal: SKILL_PROPOSAL_REVIEW_REFUSAL_CODE.baseChanged,
+    });
+    expect("error" in refused ? refused.error.message : "").not.toContain(
+      "Update the proposal",
+    );
+    expect(await readState(proposed)).toEqual(before);
   });
 });

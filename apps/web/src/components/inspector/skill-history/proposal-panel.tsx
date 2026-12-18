@@ -169,6 +169,7 @@ type ProposalActionBarProps = {
   >;
   isAuthor: boolean;
   deciding: boolean;
+  updatingBase?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
   onDelete: () => void;
@@ -185,6 +186,7 @@ export const ProposalActionBar = ({
   proposal,
   isAuthor,
   deciding,
+  updatingBase = false,
   onSummaryChange,
   onSubmitForReview,
   onDelete,
@@ -254,7 +256,12 @@ export const ProposalActionBar = ({
         </Button>
       ) : null}
       {actions.updateToCurrent && !lawChange ? (
-        <Button onClick={onUpdateToCurrent} size="xs" variant="outline">
+        <Button
+          loading={updatingBase}
+          onClick={onUpdateToCurrent}
+          size="xs"
+          variant="outline"
+        >
           {t("skillHistory.updateToCurrent")}
         </Button>
       ) : null}

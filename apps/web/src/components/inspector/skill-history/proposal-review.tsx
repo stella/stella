@@ -48,6 +48,7 @@ export const ProposalReview = ({
   const t = useTranslations();
   const isMounted = useIsMounted();
   const [deciding, setDeciding] = useState(false);
+  const [updatingBase, setUpdatingBase] = useState(false);
   const proposalQuery = useQuery(
     skillProposalOptions(organizationId, userId, skillId, proposalId),
   );
@@ -84,6 +85,16 @@ export const ProposalReview = ({
     onClose(decision === "accepted" ? toEditorMarkdown(proposal.body) : null);
   };
 
+  const updateToCurrent = async () => {
+    if (updatingBase) {
+      return;
+    }
+    setUpdatingBase(true);
+    await actions
+      .updateProposalToCurrent(proposalId)
+      .finally(() => setUpdatingBase(false));
+  };
+
   if (proposalView.type === "error") {
     return (
       <>
@@ -101,13 +112,11 @@ export const ProposalReview = ({
       {proposal === undefined ? null : (
         <ProposalActionBar
           deciding={deciding}
+          updatingBase={updatingBase}
           proposal={proposal}
           isAuthor={isAuthor}
           onUpdateToCurrent={() => {
-            detached(
-              actions.updateProposalToCurrent(proposalId),
-              "skill-history.update-proposal-base",
-            );
+            detached(updateToCurrent(), "skill-history.update-proposal-base");
           }}
           onDecide={(decision) => {
             detached(decide(decision), "skill-history.review");

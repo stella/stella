@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -228,7 +229,13 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     invalidateProposals();
   };
 
+  const [baseConflictProposalId, setBaseConflictProposalId] = useState<
+    string | null
+  >(null);
+
   const { reviewProposal, updateProposalToCurrent } = proposalDecisionWrites({
+    baseConflictProposalId,
+    onBaseConflict: setBaseConflictProposalId,
     write,
     invalidate,
     notifyRefusal: (notice) => {
@@ -291,6 +298,8 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
 };
 
 type ProposalDecisionWritesOptions = {
+  baseConflictProposalId: string | null;
+  onBaseConflict: (proposalId: string) => void;
   write: ReturnType<typeof useSkillWrites>;
   invalidate: (queryKey: readonly unknown[]) => void;
   options: SkillHistoryActionsOptions;
@@ -303,6 +312,8 @@ type ProposalDecisionWritesOptions = {
 
 /** Review decisions and base updates: the writes a lost race can refuse. */
 const proposalDecisionWrites = ({
+  baseConflictProposalId,
+  onBaseConflict,
   write,
   invalidate,
   notifyRefusal,
@@ -319,10 +330,16 @@ const proposalDecisionWrites = ({
     error: Parameters<typeof toAPIError>[0] | null,
     lawSignalId: string | null = null,
   ): boolean => {
+    const code = error ? toAPIError(error).code : undefined;
     const notice = error
-      ? proposalReviewRefusalNotice(toAPIError(error).code, lawSignalId)
+      ? proposalReviewRefusalNotice(code, lawSignalId)
       : null;
     if (error && notice === null) {
+      if (code === API_VERSION_CONFLICT_ERROR_CODE) {
+        for (const queryKey of reviewedProposalKeys(options, proposalId)) {
+          invalidate(queryKey);
+        }
+      }
       report(error);
       return false;
     }
@@ -344,13 +361,21 @@ const proposalDecisionWrites = ({
   }: ReviewProposalInput) => {
     const response = await skill
       .proposals({ proposalId: toSafeId<"agentSkillProposal">(proposalId) })
-      .review.post({ decision });
+      .review.post(
+        options.proposal
+          ? { decision, expectedUpdatedAt: options.proposal.updatedAt }
+          : { decision },
+      );
     return settle(proposalId, response.error ?? null, lawSignalId);
   };
 
   /** Moves the proposal onto the skill's current revision, so its diff shows
    *  the newer edits before anyone accepts it. */
   const updateProposalToCurrent = async (proposalId: string) => {
+    const expectedOverride =
+      baseConflictProposalId === proposalId
+        ? options.proposal?.updatedAt
+        : undefined;
     const result = await write(async (expectedUpdatedAt) => {
       const response = await invokeCapability(
         "skills.proposals.base.update",
@@ -361,9 +386,15 @@ const proposalDecisionWrites = ({
             })
             .base.put({ expectedUpdatedAt }, request),
       );
+      if (
+        response.error &&
+        toAPIError(response.error).code === API_VERSION_CONFLICT_ERROR_CODE
+      ) {
+        onBaseConflict(proposalId);
+      }
       settle(proposalId, response.error ?? null);
       return response.error ? null : response.data;
-    });
+    }, expectedOverride);
     return result !== null;
   };
 
