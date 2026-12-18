@@ -67,11 +67,11 @@ export const importHandler = async function* ({
       );
     }
 
-    if (parsed.clauses.length > LIMITS.clauseImportBatchLimit) {
+    if (parsed.clauses.length > LIMITS.clausesPerOrganization) {
       return Result.err(
         new HandlerError({
           status: 400,
-          message: `Too many clauses. Maximum ${LIMITS.clauseImportBatchLimit} per import.`,
+          message: `Too many clauses. Maximum ${LIMITS.clausesPerOrganization} per import.`,
         }),
       );
     }
@@ -277,7 +277,10 @@ export const importHandler = async function* ({
     });
   }
 
-  const csvResult = parseCSV(text);
+  const csvResult = parseCSV(text, {
+    // The CSV parser counts the header as a record.
+    maxRows: LIMITS.clausesPerOrganization + 1,
+  });
   if (csvResult.status === CSV_PARSE_STATUS.INVALID) {
     return Result.err(
       new HandlerError({ status: 400, message: "Invalid CSV file" }),
@@ -317,11 +320,11 @@ export const importHandler = async function* ({
   }
 
   const dataRows = parsedRows.slice(1);
-  if (dataRows.length > LIMITS.clauseImportBatchLimit) {
+  if (csvResult.status === CSV_PARSE_STATUS.ROW_LIMIT_EXCEEDED) {
     return Result.err(
       new HandlerError({
         status: 400,
-        message: `Too many clauses. Maximum ${LIMITS.clauseImportBatchLimit} per import.`,
+        message: `Too many clauses. Maximum ${LIMITS.clausesPerOrganization} per import.`,
       }),
     );
   }
