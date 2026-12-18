@@ -112,7 +112,6 @@ import {
   folioOperationComment,
   summarizeOperation,
 } from "@/components/ai-suggestions/review-suggestion-builder";
-import type { SnapshotBlock } from "@/components/ai-suggestions/review-suggestion-builder";
 import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import {
   CHAT_SEND_KEPT,
@@ -429,13 +428,6 @@ type QueueReviewSuggestionsOptions = {
   entityId: string;
   prepared: readonly PreparedOperation[];
   /**
-   * Editable blocks the AI saw at proposal time. We use them to
-   * build the panel's redline preview so the reviewer can read each
-   * suggestion in its surrounding context without leaving the
-   * panel. Pass the same array we sent the model.
-   */
-  snapshotBlocks: readonly SnapshotBlock[];
-  /**
    * Full editor snapshot the AI generated these ops against. Stored
    * on each suggestion so Accept resolves block ids against the
    * snapshot the AI saw — recomputing from the live editor on
@@ -455,9 +447,9 @@ type QueueReviewSuggestionsOptions = {
 const queueReviewSuggestions = ({
   entityId,
   prepared,
-  snapshotBlocks,
   snapshot,
 }: QueueReviewSuggestionsOptions) => {
+  const snapshotBlocks = snapshot ? withBlockTextHashes(snapshot) : [];
   const blocksById = new Map(snapshotBlocks.map((b) => [b.id, b]));
   const labelsById = new Map<string, string>();
   for (const b of snapshotBlocks) {
@@ -470,7 +462,11 @@ const queueReviewSuggestions = ({
   const proposalBatchId = createUuid();
   const items: ReviewSuggestion[] = prepared.flatMap(
     ({ id, reportId, folio }) => {
-      const reason = reviewOperationSkipReason(folio, blocksById);
+      const reason = reviewOperationSkipReason(
+        folio,
+        blocksById,
+        snapshot?.anchors ?? {},
+      );
       if (reason !== null) {
         skipped.push({ id: reportId, reason });
         return [];
@@ -511,6 +507,9 @@ const queueReviewSuggestions = ({
     },
   );
 
+  if (items.length === 0) {
+    return { queuedIds, skipped, items };
+  }
   useReviewStore.getState().appendSuggestions(entityId, items);
 
   // Auto-switch the inspector's tab for this entity to the document-review
@@ -747,7 +746,6 @@ const defaultFileChatContextMatterIds = (
   return workspaceId === undefined ? NO_CONTEXT_MATTER_IDS : [workspaceId];
 };
 const EMPTY_DOCX_COMMENTS: DocxComments = [];
-const EMPTY_SNAPSHOT_BLOCKS: FolioAIEditSnapshot["blocks"] = [];
 
 const normalizeDocxComments = (
   comments: DocxComments | null | undefined,
@@ -1449,9 +1447,6 @@ const FileChatOverlayInner = ({
       const { queuedIds, skipped, items } = queueReviewSuggestions({
         entityId: reviewEntityId,
         prepared,
-        snapshotBlocks: lastSnapshot
-          ? withBlockTextHashes(lastSnapshot)
-          : EMPTY_SNAPSHOT_BLOCKS,
         snapshot: lastSnapshot,
       });
       // Persist the queued batch in the background so the suggestions

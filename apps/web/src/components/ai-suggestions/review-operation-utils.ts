@@ -2,7 +2,13 @@ import { panic } from "better-result";
 
 import type { FolioAIParagraphBlock } from "@stll/folio-core";
 import type { FolioAIEditSkipReason } from "@stll/folio-core/ai-edits";
-import type { FolioAIEditOperation } from "@stll/folio-react";
+import type {
+  FolioAIEditOperation,
+  FolioAIEditSnapshot,
+} from "@stll/folio-react";
+
+import { folioOperationBlockId } from "./review-suggestion-builder";
+import { snapshotPreconditionFailed } from "./snapshot-blocks";
 
 export type ReviewOperationSnapshotBlock = Pick<
   FolioAIParagraphBlock,
@@ -12,14 +18,19 @@ export type ReviewOperationSnapshotBlock = Pick<
 export const reviewOperationSkipReason = (
   operation: FolioAIEditOperation,
   blocksById: ReadonlyMap<string, ReviewOperationSnapshotBlock>,
+  anchors: FolioAIEditSnapshot["anchors"],
 ): FolioAIEditSkipReason | null => {
+  const blockId = folioOperationBlockId(operation);
+  const block = blocksById.get(blockId);
+  if (!block) {
+    return "missingBlock";
+  }
+  if (snapshotPreconditionFailed(operation, anchors)) {
+    return "preconditionFailed";
+  }
   switch (operation.type) {
     case "replaceInBlock":
     case "commentOnBlock": {
-      const block = blocksById.get(operation.blockId);
-      if (!block) {
-        return "missingBlock";
-      }
       if (
         operation.type === "replaceInBlock" &&
         operation.find === operation.replace
@@ -40,10 +51,6 @@ export const reviewOperationSkipReason = (
       return block.text.includes(needle, start + 1) ? "ambiguousFind" : null;
     }
     case "replaceBlock": {
-      const block = blocksById.get(operation.blockId);
-      if (!block) {
-        return "missingBlock";
-      }
       const requestedStyleChanged =
         operation.styleId !== undefined && operation.styleId !== block.styleId;
       return operation.text === block.text && !requestedStyleChanged
@@ -51,10 +58,6 @@ export const reviewOperationSkipReason = (
         : null;
     }
     case "replaceRange": {
-      const block = blocksById.get(operation.range.blockId);
-      if (!block) {
-        return "missingBlock";
-      }
       const selected = block.text.slice(
         operation.range.startOffset,
         operation.range.endOffset,
