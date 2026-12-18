@@ -49,6 +49,7 @@ import {
   withJpegComponents,
 } from "@/api/tests/helpers/image-fixtures";
 import { legacyWordFile } from "@/api/tests/helpers/legacy-word-fixture";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -221,21 +222,70 @@ describe("PDF conversion routes", () => {
 
     expect(urls).toEqual([]);
     expect(Result.isError(result)).toBe(true);
-    if (
-      Result.isError(result) &&
-      result.error instanceof ConversionInputError
-    ) {
-      expect(result.error.reason).toEqual({
-        kind: "unsupported_field",
-        fieldType: "INCLUDEPICTURE",
+    if (Result.isError(result)) {
+      expect(result.error).toBeInstanceOf(ConversionInputError);
+      expect(result.error).toMatchObject({
+        reason: { kind: "unsupported_field", fieldType: "INCLUDEPICTURE" },
+        message: "The document field INCLUDEPICTURE cannot be converted.",
       });
-      expect(result.error.message).toBe(
-        "The document field INCLUDEPICTURE cannot be converted.",
-      );
     }
   });
 
-  test("office files go to the LibreOffice route", async () => {
+  test("DOCX preserves page breaks, table text and comments without contacting the converter", async () => {
+    const bytes = await minimalDocx(
+      [
+        '<w:p><w:commentRangeStart w:id="1"/>',
+        "<w:r><w:t>Nájemní smlouva</w:t></w:r>",
+        '<w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r></w:p>',
+        "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Příloha</w:t></w:r></w:p>",
+        '<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>',
+        "<w:p><w:r><w:t>25000 Kč</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+      ].join(""),
+      '<w:comment w:id="1" w:author="Ema Koutná"><w:p><w:r><w:t>Ověřit datum.</w:t></w:r></w:p></w:comment>',
+    );
+    const { result, urls } = await withConverterFetch(
+      () => new Response("unexpected", { status: 500 }),
+      async () => await convertToPdf(fileOf(bytes, DOCX_MIME_TYPE)),
+    );
+
+    expect(urls).toEqual([]);
+    const converted = result.unwrap();
+    expect(converted.sizeBytes).toBe(converted.buffer.byteLength);
+    const pdf = await PDF.load(new Uint8Array(converted.buffer));
+    const pages = pdf.getPages();
+    expect(pages).toHaveLength(2);
+    const [lease, annex] = pages.map((page) =>
+      page.extractText().text.replace(/\s+/gu, " "),
+    );
+    expect(lease).toContain("Nájemní smlouva");
+    expect(annex).toContain("Příloha");
+    expect(annex).toContain("25000 Kč");
+    expect(pages.at(0)?.getTextAnnotations().at(0)?.contents).toBe(
+      "Ověřit datum.",
+    );
+  });
+
+  test("DOCX with a glyph outside the supplied fonts is refused without a converter fallback", async () => {
+    const bytes = await minimalDocx(
+      "<w:p><w:r><w:t>Annual rent: 12000 \u{F0ABC}</w:t></w:r></w:p>",
+    );
+    const { result, urls } = await withConverterFetch(
+      () => new Response(new TextEncoder().encode("%PDF-1.7 converted")),
+      async () =>
+        await convertToPdf(
+          fileOf(bytes, `${DOCX_MIME_TYPE.toUpperCase()}; charset=utf-8`),
+        ),
+    );
+
+    expect(urls).toEqual([]);
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error).toBeInstanceOf(PdfRenderError);
+      expect(result.error).toMatchObject({ reason: "unreadable" });
+    }
+  });
+
+  test("legacy Word files go to the LibreOffice route", async () => {
     const pdf = new TextEncoder().encode("%PDF-1.7 converted");
     const { result, urls } = await withConverterFetch(
       () => new Response(pdf),

@@ -8,6 +8,7 @@ import {
   type HtmlRenderedDocumentMimeType,
   isConvertedDocumentMimeType,
 } from "@stll/api-contract/converted-document-formats";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   declareFailureClass,
   declareFingerprintFields,
@@ -231,12 +232,6 @@ const CONVERTER_EXTENSIONS = {
     "xltx",
     "xltm",
   ],
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
-    "docx",
-    "docm",
-    "dotx",
-    "dotm",
-  ],
   "application/vnd.ms-excel": ["xls", "xlt"],
   "application/vnd.ms-powerpoint": ["ppt", "pot", "pps"],
   "application/vnd.oasis.opendocument.presentation": ["odp", "otp"],
@@ -381,6 +376,17 @@ let processMemoryLimit: ProcessMemoryLimit | undefined;
 const containerMemoryLimit = (): ProcessMemoryLimit => {
   processMemoryLimit ??= readProcessMemoryLimit();
   return processMemoryLimit;
+};
+
+const renderInspectedPdf = async (declaredType: string, bytes: Uint8Array) => {
+  const rendered = await renderPdfInWorker(declaredType, bytes);
+  if (Result.isError(rendered)) {
+    observeFailure(rendered.error, {
+      sink: PDF_RENDER_FAILED_SINK,
+      ctx: { operation: "render-pdf" },
+    });
+  }
+  return rendered;
 };
 
 /**
@@ -564,7 +570,7 @@ const convertHeifToPdf = async (
  * header shows an encoding the in-process embedder handles become a
  * one-page PDF directly. Every other image (BMP, GIF first frame, every
  * page of a TIFF, WebP, JPEG and PNG encodings the embedder does not take,
- * and an embed that fails anyway), plain text and CSV are rendered by the
+ * and an embed that fails anyway), DOCX, plain text and CSV are rendered by the
  * PDF worker; a failure there is observed and returned as a
  * `PdfRenderError`, never sent to the converter. Every other convertible
  * type goes to Gotenberg's LibreOffice route, once the input checks have
@@ -610,16 +616,9 @@ export const convertToPdf = async (
     });
   }
 
-  if (isRenderedPdfMimeType(mimeType)) {
+  if (mimeType !== DOCX_MIME_TYPE && isRenderedPdfMimeType(mimeType)) {
     // The declared type keeps its parameters: a text file's charset.
-    const rendered = await renderPdfInWorker(file.mimeType, bytes);
-    if (Result.isError(rendered)) {
-      observeFailure(rendered.error, {
-        sink: PDF_RENDER_FAILED_SINK,
-        ctx: { operation: "render-pdf" },
-      });
-    }
-    return rendered;
+    return await renderInspectedPdf(file.mimeType, bytes);
   }
 
   // A web archive or an e-book converts as the HTML stella builds from it,
@@ -633,10 +632,10 @@ export const convertToPdf = async (
     mimeType: documentType,
     bytes: documentBytes,
   } = prepared.value;
-  // Rendered types returned above; an HTML rendering is never one of them.
+  // DOCX goes through package inspection before the worker opens it.
   if (
     !isConvertibleMimeType(documentType) ||
-    isRenderedPdfMimeType(documentType)
+    (documentType !== DOCX_MIME_TYPE && isRenderedPdfMimeType(documentType))
   ) {
     return Result.err(
       new ConversionInputError({
@@ -689,6 +688,9 @@ export const convertToPdf = async (
     );
   }
 
+  if (documentType === DOCX_MIME_TYPE) {
+    return await renderInspectedPdf(documentType, documentBytes);
+  }
   const converted = await Result.tryPromise(
     {
       try: async () => {

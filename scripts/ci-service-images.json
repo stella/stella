@@ -28,7 +28,7 @@
     "name": "aws-cli"
   },
   {
-    "source": "docker.io/gotenberg/gotenberg:8.40.0@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996",
+    "source": "docker.io/gotenberg/gotenberg:9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d",
     "name": "gotenberg"
   },
   {

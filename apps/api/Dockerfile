@@ -407,6 +407,8 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       /app/bundles/runtime/workers/pst_reader_bg.wasm && \
     cp packages/recording-wasm/generated/recording_bg.wasm \
       /app/bundles/runtime/workers/recording_bg.wasm
+# The bundled Folio reader resolves ../fonts from the PDF worker.
+RUN cp -LR apps/api/node_modules/@stll/folio-fonts/fonts /app/bundles/runtime/fonts
 # Local OCR runtime assets: the onnxruntime native binding, which the
 # bundled worker resolves relative to its own location (`../bin/...`), so the
 # directory must sit beside the workers. The models come from `ocr-models`.
@@ -509,11 +511,12 @@ CMD ["bun", "--no-env-file", "/app/server.js"]
 # below re-selects the runner and forces this stage into the build by copying
 # its marker.
 FROM builder AS runtime-asset-fixtures
-RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-zfo.ts /tmp/image-smoke.zfo
+RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-documents.ts /tmp/image-smoke.zfo /tmp/image-smoke.docx
 
 FROM runner AS runtime-asset-smoke
 RUN /usr/local/bin/document-worker --no-env-file -e 'if (process.geteuid() !== 10002 || process.getegid() !== 10002) process.exit(1)'
 RUN setpriv --no-new-privs /usr/local/bin/document-worker --no-env-file -e 'if (process.geteuid() !== 1001 || process.getegid() !== 1001) process.exit(1)'
+COPY --from=runtime-asset-fixtures /tmp/image-smoke.docx /tmp/image-smoke.docx
 COPY --from=runtime-asset-fixtures /tmp/image-smoke.zfo /tmp/image-smoke.zfo
 COPY --from=builder /app/apps/api/src/lib/search/__fixtures__/schedule.xlsx /tmp/image-smoke.xlsx
 RUN bun --no-env-file /app/image-smoke.js && touch /tmp/image-smoke-ok

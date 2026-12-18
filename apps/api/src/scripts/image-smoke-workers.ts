@@ -13,11 +13,16 @@ import { panic, Result } from "better-result";
 import path from "node:path";
 
 import { DATA_BOX_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
-import { PDF_MIME_TYPE, RTF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  PDF_MIME_TYPE,
+  RTF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { extractOfficeEvidence } from "@/api/lib/files/extract-office-evidence";
 import { generateFileThumbnail } from "@/api/lib/files/file-thumbnail";
+import { FULL_PDF_RENDER_BUDGET } from "@/api/lib/files/pdf-render-budget";
 import { saveCreatedPdf } from "@/api/lib/files/pdf-signatures";
 import {
   PDF_WORKER_OPERATION,
@@ -32,12 +37,13 @@ import {
   type RuntimeWorkerKey,
 } from "@/api/lib/runtime-worker-path";
 import { STANDALONE_ATTACHMENT_MODE } from "@/api/lib/search/extraction-worker-attachments";
-import { spawnWorker } from "@/api/lib/subprocess";
+import { spawnBinaryWorker, spawnWorker } from "@/api/lib/subprocess";
 import { checkBundledSanctionsMatcher } from "@/api/scripts/image-smoke-sanctions";
 import { checkTypstInvoiceRenderer } from "@/api/scripts/image-smoke-typst";
 
 /** Sample inputs the smoke stage places beside the image; see the Dockerfile. */
 export const IMAGE_SMOKE_SAMPLES = {
+  document: "/tmp/image-smoke.docx",
   dataBox: "/tmp/image-smoke.zfo",
   workbook: "/tmp/image-smoke.xlsx",
 } as const;
@@ -147,6 +153,24 @@ const checkPdfWorker = async () => {
   }
   if (result.value !== "false") {
     panic("pdf worker misread a plain PDF's encryption");
+  }
+  // Exercise the fonts and shaper from the shipped worker directory.
+  const rendered = await spawnBinaryWorker({
+    workerPath: pdfWorkerPath(),
+    args: [
+      PDF_WORKER_OPERATION.render,
+      DOCX_MIME_TYPE,
+      JSON.stringify(FULL_PDF_RENDER_BUDGET),
+    ],
+    stdin: Bun.file(IMAGE_SMOKE_SAMPLES.document),
+    timeoutMs: 30_000,
+  });
+  if (rendered.isErr()) {
+    panic("pdf worker could not render a DOCX", rendered.error);
+  }
+  const pdf = await PDF.load(rendered.value);
+  if (!pdf.getPages().at(0)?.extractText().text.includes("Příloha")) {
+    panic("pdf worker did not preserve DOCX text");
   }
   // The first-page render loads PDFium's WASM sidecar beside the bundle.
   const thumbnail = await generateFileThumbnail({

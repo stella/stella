@@ -3,7 +3,7 @@
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
  * every text line of a PDF in reading order, renders a PDF's first page as a
- * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
+ * PNG, or renders a file stella lays out itself (an image, DOCX, plain text, CSV) as
  * a PDF.
  *
  * Usage:  bun run pdf-worker.ts encryption|text-lines|thumbnail|render

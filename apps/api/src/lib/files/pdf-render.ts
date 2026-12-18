@@ -3,7 +3,8 @@
  * Runs inside the PDF worker subprocess, never in the API process: decoding
  * and layout are synchronous work bounded only by the worker's timeout.
  *
- * What a render holds is bounded by the file's first part, never by all of
+ * DOCX needs the whole package for pagination and is subject to the worker
+ * memory ceiling. Other renders are bounded by the first part of the file, never all of
  * it, within the `PdfRenderBudget` the parent derived from its container's
  * memory (`pdf-render-budget.ts`):
  *
@@ -35,6 +36,10 @@
 
 import { panic, Result, TaggedError } from "better-result";
 
+import { exportDocxToPdf } from "@stll/folio-core/export-pdf";
+import { createFontsourceFaces } from "@stll/folio-core/fonts/fontsourceFaces";
+import { getShaper } from "@stll/folio-core/text-shaping";
+import { folioFontFiles } from "@stll/folio-fonts/node";
 import { createHeicDecoder } from "@stll/heic-decoder";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
@@ -68,6 +73,8 @@ import {
 } from "@/api/lib/files/text-preview-pdf";
 import { readTiffPages } from "@/api/lib/files/tiff-pages";
 import { LIMITS } from "@/api/lib/limits";
+
+import textShaperPath from "#text-shaper.wasm" with { type: "file" };
 
 class PdfRenderInputError extends TaggedError("PdfRenderInputError")<{
   message: string;
@@ -357,6 +364,39 @@ export const renderPdf = async (
   }
   const kind = RENDERED_PDF_MIME_TYPES[mimeType];
   switch (kind) {
+    case "docx": {
+      // The worker has no network. Initialise the shared shaper with its
+      // embedded WASM before Folio lays out text that needs shaping.
+      await getShaper({ wasm: await Bun.file(textShaperPath).bytes() });
+      const exported = await exportDocxToPdf(bytes, {
+        fonts: createFontsourceFaces(folioFontFiles).source,
+        timestamp: "1970-01-01T00:00:00.000Z",
+      });
+      if (exported.isErr()) {
+        return Result.err(
+          new PdfRenderInputError({
+            message: "Folio could not render the DOCX",
+            cause: exported.error,
+          }),
+        );
+      }
+      const pdf = exported.value;
+      // A partial legal document must never look like a completed export.
+      if (
+        pdf.pageCount === 0 ||
+        pdf.unencodable.length > 0 ||
+        pdf.layoutGaps.length > 0 ||
+        pdf.unsupported.length > 0
+      ) {
+        return Result.err(
+          new PdfRenderInputError({
+            message:
+              "The DOCX contains content that cannot be represented in PDF",
+          }),
+        );
+      }
+      return Result.ok({ type: "pdf", bytes: pdf.bytes });
+    }
     case "image": {
       return await renderImage(mimeType, bytes, budget);
     }
