@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Textarea } from "@stll/ui/textarea";
 
@@ -15,37 +16,17 @@ export const ContactNotesEditor = ({ contact }: { contact: ContactData }) => {
     organizationId: contact.organizationId,
     contactId: contact.id,
   }));
-  const [draft, setDraft] = useState(contact.notes ?? "");
-  const [latestServerNotes, setLatestServerNotes] = useState(
-    contact.notes ?? "",
-  );
+  const current = contact.notes ?? "";
+  const [edit, setEdit] = useState<{ base: string; text: string } | null>(null);
+  const draft = edit?.text ?? current;
+  const conflict = edit !== null && edit.base !== current && draft !== current;
   const skipNextSaveRef = useRef(false);
   const submittedDraft = useRef<string | undefined>(undefined);
 
-  // Reconcile the server notes prop into the local draft during render
-  // (React's sanctioned "adjust state when a prop changes" pattern, tracking the
-  // last-seen server value in state). When the server value changes, accept it
-  // only if the user hasn't diverged from the value the server last gave us;
-  // otherwise keep the in-progress edit.
-  const nextServerNotes = contact.notes ?? "";
-  if (nextServerNotes !== latestServerNotes) {
-    if (draft === latestServerNotes) {
-      setDraft(nextServerNotes);
-    }
-    setLatestServerNotes(nextServerNotes);
-  }
-
-  const handleSave = () => {
-    if (skipNextSaveRef.current) {
-      skipNextSaveRef.current = false;
-      return;
-    }
-
-    const current = contact.notes ?? "";
+  const saveDraft = () => {
     if (draft === current || draft === submittedDraft.current) {
       return;
     }
-
     submittedDraft.current = draft;
     updateContact.mutate(
       {
@@ -53,37 +34,82 @@ export const ContactNotesEditor = ({ contact }: { contact: ContactData }) => {
         notes: draft.trim().length === 0 ? null : draft,
       },
       {
+        onSuccess: () => {
+          setEdit((active) => (active === edit ? null : active));
+        },
         onError: () => {
+          // Keep the text available for correction or retry on the next blur.
           submittedDraft.current = undefined;
-          setDraft(current);
         },
       },
     );
   };
 
+  // An incidental blur or an unmount must never choose between two edits.
+  const handleSave = () => {
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+    if (!conflict) {
+      saveDraft();
+    }
+  };
   const flush = useLatestCallback(handleSave);
   useMountEffect(() => () => flush());
 
   return (
-    <Textarea
-      aria-label={t("common.notes")}
-      className="min-h-28"
-      disabled={updateContact.isPending}
-      onBlur={handleSave}
-      onChange={(event) => {
-        submittedDraft.current = undefined;
-        setDraft(event.currentTarget.value);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          skipNextSaveRef.current = true;
-          setDraft(contact.notes ?? "");
-          event.preventDefault();
-          event.currentTarget.blur();
-        }
-      }}
-      placeholder="—"
-      value={draft}
-    />
+    <>
+      <Textarea
+        aria-label={t("common.notes")}
+        className="min-h-28"
+        disabled={updateContact.isPending}
+        onBlur={handleSave}
+        onChange={(event) => {
+          submittedDraft.current = undefined;
+          const text = event.currentTarget.value;
+          setEdit(
+            text === current ? null : { base: edit?.base ?? current, text },
+          );
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            skipNextSaveRef.current = true;
+            setEdit(null);
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        placeholder="—"
+        value={draft}
+      />
+      {conflict && (
+        <div role="alert" className="grid gap-2 text-sm">
+          <p>{t("clauses.saveConflictDescription")}</p>
+          <p className="wrap-break-word whitespace-pre-wrap" dir="auto">
+            {current || "—"}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              disabled={updateContact.isPending}
+              disabledReason={t("common.saving")}
+              onClick={saveDraft}
+            >
+              {t("clauses.keepMyText")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={updateContact.isPending}
+              disabledReason={t("common.saving")}
+              onClick={() => setEdit(null)}
+            >
+              {t("clauses.takeTheirText")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
   );
 };

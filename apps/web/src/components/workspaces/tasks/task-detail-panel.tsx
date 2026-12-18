@@ -40,12 +40,12 @@ import {
   toISODate,
 } from "@/components/workspaces/tasks/task-detail-constants";
 import {
+  acknowledgeReasonDraft,
+  captureReasonDraft,
   getTaskDetailInstanceKey,
   getTaskStatusUpdate,
   taskUpdateBody,
-  taskUpdateClearsWorkflowReason,
   workflowUpdateBody,
-  workflowUpdateClearsReason,
 } from "@/components/workspaces/tasks/task-detail-panel.logic";
 import type {
   TaskUpdate,
@@ -147,7 +147,10 @@ const TaskDetailPanelContent = ({
     }
   }, [taskError, taskId]);
 
-  const [workflowReason, setWorkflowReason] = useState("");
+  const [reasonDraft, setReasonDraft] = useState({ text: "" });
+  const workflowReason = reasonDraft.text;
+  const captureReason = (update: TaskUpdate | WorkflowUpdate) =>
+    captureReasonDraft(update, reasonDraft);
 
   const saveTask = resourceMutation({
     mutation: "updateTask",
@@ -171,10 +174,9 @@ const TaskDetailPanelContent = ({
   const updateMutation = useMutation({
     mutationFn: async (update: TaskUpdate) =>
       await saveTask({ update, workspaceId, entityId: update.taskId }),
-    onSuccess: async (_data, variables) => {
-      if (taskUpdateClearsWorkflowReason(variables)) {
-        setWorkflowReason("");
-      }
+    onMutate: captureReason,
+    onSuccess: async (_data, _variables, submitted) => {
+      setReasonDraft(acknowledgeReasonDraft(submitted));
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: entitiesKeys.all(workspaceId),
@@ -224,10 +226,9 @@ const TaskDetailPanelContent = ({
       });
       return unwrapApiResponse(response);
     },
-    onSuccess: async (_data, variables) => {
-      if (workflowUpdateClearsReason(variables)) {
-        setWorkflowReason("");
-      }
+    onMutate: captureReason,
+    onSuccess: async (_data, _variables, submitted) => {
+      setReasonDraft(acknowledgeReasonDraft(submitted));
       await invalidateWorkflow();
     },
     onError: (error) => {
@@ -250,7 +251,6 @@ const TaskDetailPanelContent = ({
         | {
             type: "transition";
             action: "reopen";
-            reason?: string;
           },
       request,
     ) => {
@@ -263,14 +263,10 @@ const TaskDetailPanelContent = ({
       return unwrapApiResponse(
         await endpoint.transition.post({
           action: action.action,
-          ...(action.reason ? { reason: action.reason } : {}),
         }),
       );
     },
-    onSuccess: async (_data, variables) => {
-      if (variables.type === "transition" && variables.reason) {
-        setWorkflowReason("");
-      }
+    onSuccess: async () => {
       await invalidateWorkflow();
     },
     onError: (error) => {
@@ -756,7 +752,9 @@ const TaskDetailPanelContent = ({
                   aria-label={t("delegationReason")}
                   className="min-h-11"
                   maxLength={WORKFLOW_REASON_MAX_LENGTH}
-                  onChange={(event) => setWorkflowReason(event.target.value)}
+                  onChange={(event) =>
+                    setReasonDraft({ text: event.target.value })
+                  }
                   placeholder={t("delegationReason")}
                   value={workflowReason}
                 />

@@ -60,9 +60,6 @@ export const taskUpdateBody = (update: TaskUpdate) => {
   }
 };
 
-export const taskUpdateClearsWorkflowReason = (update: TaskUpdate) =>
-  update.type === "status" && update.value.workflowReason !== undefined;
-
 type WorkflowUpdateValueByType = {
   hardDeadline: {
     hardDeadlineDate: string | null;
@@ -108,9 +105,30 @@ export const workflowUpdateBody = (update: WorkflowUpdate) => {
   }
 };
 
-export const workflowUpdateClearsReason = (update: WorkflowUpdate) =>
-  (update.type === "hardDeadline" || update.type === "owner") &&
-  update.value.reason !== undefined;
+type ReasonDraft = { text: string };
+
+// The same reason may be entered again for another action while a request
+// is pending. Only the exact submitted revision belongs to its response.
+export const captureReasonDraft = (
+  update: TaskUpdate | WorkflowUpdate,
+  draft: ReasonDraft,
+) => {
+  switch (update.type) {
+    case "status":
+      return update.value.workflowReason === draft.text.trim()
+        ? draft
+        : undefined;
+    case "owner":
+    case "hardDeadline":
+      return update.value.reason === draft.text.trim() ? draft : undefined;
+    default:
+      return undefined;
+  }
+};
+
+export const acknowledgeReasonDraft =
+  (submitted: ReasonDraft | undefined) => (current: ReasonDraft) =>
+    current === submitted ? { text: "" } : current;
 
 export const getTaskStatusUpdate = (
   taskId: string,

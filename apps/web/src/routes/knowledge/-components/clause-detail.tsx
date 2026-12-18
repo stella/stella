@@ -1036,7 +1036,6 @@ const ClauseInlineTextField = ({
       return { data, error };
     },
     onRefresh,
-    onError: () => setDraft(value ?? ""),
   });
 
   if (!canEdit) {
@@ -1059,7 +1058,7 @@ const ClauseInlineTextField = ({
       <Input
         id={`clause-${field}`}
         onBlur={() => {
-          detached(commit(draft), "clause-detail.commit");
+          commit(draft);
         }}
         onChange={(e) => setDraft(e.target.value)}
         placeholder={placeholder}
@@ -1097,7 +1096,7 @@ const ClauseUsageNotesField = ({
   });
 
   const debouncedSave = useDebouncedCallback((text: string) => {
-    detached(save(text), "clause-detail.save");
+    save(text);
   }, 1200);
 
   if (!canEdit) {
@@ -1122,7 +1121,7 @@ const ClauseUsageNotesField = ({
         id="clause-usage-notes"
         onBlur={() => {
           debouncedSave.cancel();
-          detached(save(draft), "clause-detail.save");
+          save(draft);
         }}
         onChange={(e) => {
           setDraft(e.target.value);
