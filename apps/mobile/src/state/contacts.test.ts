@@ -76,32 +76,32 @@ const sourceFor = (fetch: Fetch) => {
   });
 };
 
-const NOVAK: ContactChoice = {
+const CONTACT: ContactChoice = {
   id: "contact-1",
   type: "person",
-  displayName: "Jan Novák",
+  displayName: "Radka Horská",
 };
 
 describe("finding a client", () => {
   test("asks the address book by name and keeps what the picker shows", async () => {
     const { fetch, calls } = server(() =>
       Response.json({
-        items: [{ ...NOVAK, firstName: "Jan", emails: [], color: null }],
+        items: [{ ...CONTACT, firstName: "Radka", emails: [], color: null }],
       }),
     );
     const found = await searchContacts({
       fetch,
-      query: "  Novák s.r.o. ",
+      query: "  Horská Radka ",
       source: sourceFor(fetch),
     });
-    expect(found.isOk() ? found.value : found.error).toEqual([NOVAK]);
+    expect(found.isOk() ? found.value : found.error).toEqual([CONTACT]);
     expect(calls.map(({ url }) => url)).toEqual([
-      "https://stella.example.com/v1/contacts/search?q=Nov%C3%A1k+s.r.o.",
+      "https://stella.example.com/v1/contacts/search?q=Horsk%C3%A1+Radka",
     ]);
   });
 
   test("a blank query finds no one without asking", async () => {
-    const { fetch, calls } = server(() => Response.json({ items: [NOVAK] }));
+    const { fetch, calls } = server(() => Response.json({ items: [CONTACT] }));
     const found = await searchContacts({
       fetch,
       query: "   ",
@@ -113,11 +113,11 @@ describe("finding a client", () => {
 
   test("a contact of a kind this build does not know is an error, not a guess", async () => {
     const { fetch } = server(() =>
-      Response.json({ items: [{ ...NOVAK, type: "court" }] }),
+      Response.json({ items: [{ ...CONTACT, type: "court" }] }),
     );
     const found = await searchContacts({
       fetch,
-      query: "Novák",
+      query: "Horská",
       source: sourceFor(fetch),
     });
     expect(found.isErr() ? found.error._tag : found.value).toBe(
@@ -131,30 +131,30 @@ describe("adding a client to the address book", () => {
     const { fetch, calls } = server(({ token }) =>
       token === "access-0"
         ? new Response(null, { status: 401 })
-        : Response.json(NOVAK, { status: 201 }),
+        : Response.json(CONTACT, { status: 201 }),
     );
     const created = await createContact({
-      displayName: " Jan Novák ",
+      displayName: ` ${CONTACT.displayName} `,
       fetch,
       intent: createPutIntent(() => "request-1"),
       source: sourceFor(fetch),
       type: "person",
     });
-    expect(created.isOk() ? created.value : created.error).toEqual(NOVAK);
+    expect(created.isOk() ? created.value : created.error).toEqual(CONTACT);
     expect(calls).toEqual([
       {
         url: "https://stella.example.com/v1/contacts",
         method: "PUT",
         token: "access-0",
         idempotencyKey: "request-1",
-        body: { displayName: "Jan Novák", type: "person" },
+        body: { displayName: CONTACT.displayName, type: "person" },
       },
       {
         url: "https://stella.example.com/v1/contacts",
         method: "PUT",
         token: "access-1",
         idempotencyKey: "request-1",
-        body: { displayName: "Jan Novák", type: "person" },
+        body: { displayName: CONTACT.displayName, type: "person" },
       },
     ]);
   });
@@ -186,10 +186,10 @@ test("the same contact retries a failure but a second acknowledged Add is a new 
     attempts += 1;
     return attempts === 1
       ? new Response(null, { status: 503 })
-      : Response.json(NOVAK);
+      : Response.json(CONTACT);
   });
   const input = {
-    displayName: "Jan Novák",
+    displayName: CONTACT.displayName,
     type: "person",
     fetch,
     source: sourceFor(fetch),
@@ -197,7 +197,9 @@ test("the same contact retries a failure but a second acknowledged Add is a new 
   } as const;
   expect((await createContact(input)).isErr()).toBe(true);
   expect(
-    (await createContact({ ...input, displayName: " Jan Novák " })).isOk(),
+    (
+      await createContact({ ...input, displayName: ` ${CONTACT.displayName} ` })
+    ).isOk(),
   ).toBe(true);
   expect((await createContact(input)).isOk()).toBe(true);
   expect(calls.map((call) => call.idempotencyKey)).toEqual(["1", "1", "2"]);
