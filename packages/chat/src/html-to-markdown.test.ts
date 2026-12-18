@@ -96,6 +96,16 @@ describe("htmlToMarkdown", () => {
     );
   });
 
+  test("an ordered list keeps the number its start attribute gives", () => {
+    expect(htmlToMarkdown('<ol start="4"><li>x</li><li>y</li></ol>')).toBe(
+      "4. x\n5. y\n",
+    );
+    expect(
+      htmlToMarkdown('<ol start="9"><li>x</li><li>y<p>z</p></li></ol>'),
+    ).toBe("9. x\n10. y\n    \n    z\n");
+    expect(htmlToMarkdown('<ol start="-2"><li>x</li></ol>')).toBe("1. x\n");
+  });
+
   test("blockquote prefixes each line with '> '", () => {
     expect(htmlToMarkdown("<blockquote><p>quoted</p></blockquote>")).toBe(
       "> quoted\n",
