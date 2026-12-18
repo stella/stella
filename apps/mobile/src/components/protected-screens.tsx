@@ -16,6 +16,7 @@ import { KeyboardDictationHost } from "@/components/keyboard-dictation-host";
 import { MattersViewProvider, useMattersView } from "@/components/matters-view";
 import { useNewChat } from "@/components/new-chat";
 import { PushRegistration } from "@/components/push-registration";
+import { QuickActionsHost } from "@/components/quick-actions-host";
 import { QuickDictationSync } from "@/components/quick-dictation-sync";
 import { RoleProvider, useCan } from "@/components/role";
 import { RunBanners } from "@/components/run-banner";
@@ -51,6 +52,7 @@ export const ProtectedScreens = () => {
                     <KeptDictationsProvider>
                       <TimerActivitySync />
                       <QuickDictationSync />
+                      <QuickActionsHost />
                       <PushRegistration />
                       <KeyboardDictationHost />
                       <Screens />

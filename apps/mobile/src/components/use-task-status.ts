@@ -1,5 +1,6 @@
 import { useOptimisticWrite } from "@/components/use-optimistic-write";
 import type { AccessTokenSource } from "@/connection/session";
+import { selectionHaptic } from "@/native/haptics";
 import { isTaskClosed, nextTaskStatus, setTaskStatus } from "@/state/tasks";
 
 /**
@@ -30,6 +31,7 @@ export const useTaskStatus = ({
   });
   const next = nextTaskStatus(value);
   const change = () => {
+    selectionHaptic();
     write(
       next,
       async () =>
