@@ -1,0 +1,203 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(
+  new URL("prefetch-comparison-objects.sh", import.meta.url),
+);
+// Lazy fetches against this remote fail at once, as an outage would.
+const UNREACHABLE = "https://127.0.0.1:9/unreachable.git";
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+// Hooks export GIT_DIR and similar selectors; none may reach the fixtures.
+const environment = (extra: Record<string, string> = {}) => ({
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  ),
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  ...extra,
+});
+
+type Spawned = { exitCode: number; stdout: string; stderr: string };
+
+const spawn = (
+  cwd: string,
+  command: readonly string[],
+  extra: Record<string, string> = {},
+): Spawned => {
+  const result = Bun.spawnSync([...command], {
+    cwd,
+    env: environment(extra),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  };
+};
+
+const git = (cwd: string, args: readonly string[]) => {
+  const result = spawn(cwd, [
+    "git",
+    "-c",
+    "user.name=Prefetch Test",
+    "-c",
+    "user.email=prefetch-test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    ...args,
+  ]);
+  expect(result.exitCode, result.stderr).toBe(0);
+  return result.stdout.trim();
+};
+
+const prefetch = (cwd: string, args: readonly string[] = []) =>
+  spawn(cwd, ["bash", script, ...args]);
+
+const renames = (cwd: string, base: string) =>
+  spawn(
+    cwd,
+    [
+      "git",
+      "diff",
+      "--name-status",
+      "--find-renames",
+      "--find-copies",
+      "--diff-filter=RC",
+      base,
+      "--",
+    ],
+    { GIT_NO_LAZY_FETCH: "1" },
+  );
+
+// A source repository whose second commit moves and edits a file, so
+// rename detection must read the base version's blob.
+const source = () => {
+  const root = mkdtempSync(path.join(tmpdir(), "prefetch-comparison-"));
+  roots.push(root);
+  const origin = path.join(root, "origin");
+  mkdirSync(origin);
+  git(origin, ["init", "--quiet", "--initial-branch=main"]);
+  git(origin, ["config", "uploadpack.allowFilter", "true"]);
+  git(origin, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+  writeFileSync(
+    path.join(origin, "ledger.txt"),
+    Array.from({ length: 200 }, (_, line) => `entry ${String(line)}\n`).join(
+      "",
+    ),
+  );
+  writeFileSync(path.join(origin, "kept.txt"), "kept\n");
+  git(origin, ["add", "."]);
+  git(origin, ["commit", "--quiet", "-m", "base"]);
+  const base = git(origin, ["rev-parse", "HEAD"]);
+  git(origin, ["mv", "ledger.txt", "moved.txt"]);
+  writeFileSync(path.join(origin, "moved.txt"), "entry moved\n", {
+    flag: "a",
+  });
+  writeFileSync(path.join(origin, "kept.txt"), "kept and edited\n");
+  git(origin, ["commit", "--quiet", "-am", "move"]);
+  return { root, origin, base };
+};
+
+const blobless = (root: string, origin: string) => {
+  const clone = path.join(root, "clone");
+  git(root, [
+    "clone",
+    "--quiet",
+    "--filter=blob:none",
+    "--no-local",
+    `file://${origin}`,
+    clone,
+  ]);
+  return clone;
+};
+
+describe("prefetch-comparison-objects.sh", () => {
+  test("a blobless clone cannot detect renames offline until the prefetch", () => {
+    const { root, origin, base } = source();
+    const clone = blobless(root, origin);
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const before = renames(clone, base);
+    expect(before.exitCode).not.toBe(0);
+    expect(before.stderr).toContain("lazy fetching disabled");
+
+    git(clone, ["remote", "set-url", "origin", `file://${origin}`]);
+    const fetched = prefetch(clone);
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+    expect(fetched.stdout).toContain("Fetching 2 blobs from origin.");
+
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const after = renames(clone, base);
+    expect(after.exitCode, after.stderr).toBe(0);
+    expect(after.stdout).toMatch(/^R\d+\tledger\.txt\tmoved\.txt$/mu);
+    const again = prefetch(clone);
+    expect(again.exitCode, again.stderr).toBe(0);
+    expect(again.stdout).toContain("is local");
+  });
+
+  test("paths limit the fetch to what a sparse checkout reads", () => {
+    const { root, origin, base } = source();
+    const clone = blobless(root, origin);
+    const fetched = prefetch(clone, [base, "--", "kept.txt"]);
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+    expect(fetched.stdout).toContain("Fetching 1 blobs from origin.");
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    expect(
+      spawn(clone, ["git", "show", `${base}:kept.txt`], {
+        GIT_NO_LAZY_FETCH: "1",
+      }).stdout,
+    ).toBe("kept\n");
+  });
+
+  test("before a first checkout it fetches the named commit's blobs", () => {
+    const { root, origin } = source();
+    const fresh = path.join(root, "fresh");
+    mkdirSync(fresh);
+    git(fresh, ["init", "--quiet"]);
+    git(fresh, ["remote", "add", "origin", `file://${origin}`]);
+    git(fresh, ["sparse-checkout", "set", "--no-cone", "/kept.txt"]);
+    git(fresh, [
+      "fetch",
+      "--quiet",
+      "--depth=1",
+      "--filter=blob:none",
+      "origin",
+      "main",
+    ]);
+    const fetched = prefetch(fresh, ["FETCH_HEAD", "--", "kept.txt"]);
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+    git(fresh, ["remote", "set-url", "origin", UNREACHABLE]);
+    const checkout = spawn(
+      fresh,
+      ["git", "checkout", "--quiet", "--detach", "FETCH_HEAD"],
+      { GIT_NO_LAZY_FETCH: "1" },
+    );
+    expect(checkout.exitCode, checkout.stderr).toBe(0);
+  });
+
+  test("a named commit that does not resolve fails", () => {
+    const { root, origin } = source();
+    const clone = blobless(root, origin);
+    const result = prefetch(clone, ["no-such-ref"]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Cannot resolve no-such-ref to a commit");
+  });
+
+  test("a clone with every object has nothing to fetch", () => {
+    const { origin } = source();
+    const result = prefetch(origin);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain("Not a partial clone");
+  });
+});

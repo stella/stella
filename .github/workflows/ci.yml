@@ -322,6 +322,7 @@ jobs:
             scripts/ci-pr-jobs.ts
             scripts/gh-retry.sh
             scripts/merge-target-base.sh
+            scripts/prefetch-comparison-objects.sh
             scripts/retry.sh
           sparse-checkout-cone-mode: false
 
@@ -332,7 +333,9 @@ jobs:
           echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
 
       - name: Preserve network retry tooling across source checkouts
-        run: cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
+        run: |
+          cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/retry.sh" "$RUNNER_TEMP/retry.sh"
+          cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/prefetch-comparison-objects.sh" "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       - name: Preserve the comparison-base resolver across source checkouts
         run: cp "$GITHUB_WORKSPACE/.workflow-tooling/scripts/merge-target-base.sh" "$RUNNER_TEMP/merge-target-base.sh"
@@ -420,6 +423,11 @@ jobs:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Fetch comparison blobs
+        if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       # Only pull requests and merge groups have a base, and both fetched their
       # history above. The resolver is this workflow revision's own copy, so
@@ -920,14 +928,25 @@ jobs:
           || github.event_name == 'workflow_dispatch'
           )
         # Full history for merge-base diffs, but blobless: commits and trees
-        # are enough to list changed paths, and git fetches any other blob a
-        # step reads (a `git show <base>:<file>`, say) on first access. Jobs
-        # that never look past HEAD keep the default shallow checkout.
+        # are enough to list changed paths, and the next step fetches the
+        # blobs a step reads at a comparison commit (a `git show
+        # <base>:<file>`, say). Jobs that never look past HEAD keep the
+        # default shallow checkout.
         uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      - name: Fetch comparison blobs
+        if: >-
+          steps.completed-depth.outputs.run_required != 'false'
+          && (
+          steps.check.outputs.trusted == 'true'
+          || github.event_name == 'workflow_dispatch'
+          )
+        timeout-minutes: 5
+        run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       - name: Check tracked repository hygiene
         if: >-
@@ -1820,6 +1839,11 @@ jobs:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: ${{ needs.ci-plan.outputs.docs_checks_required == 'true' }}
 
+      - name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - &setup_bun_package_json
         name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -1899,8 +1923,26 @@ jobs:
             .github/global-rule-inputs.json
             scripts/check-ci-job-classification.ts
             scripts/ci-job-classification
+            scripts/prefetch-comparison-objects.sh
+            scripts/retry.sh
             packages/collation/src/collation.ts
             packages/sha256/src/node.ts
+
+      # The classification reads .github at the merge base; a sparse checkout
+      # holds blobs only within its cone, so the fetch names the paths read.
+      - name: Fetch classification comparison blobs
+        if: >-
+          !cancelled() && steps.install.outcome == 'success'
+          && needs.ci-plan.outputs.package_checks_required == 'true'
+          && needs.ci-plan.outputs.run_required != 'false'
+          && (needs.ci-plan.outputs.trusted == 'true' || github.event_name == 'workflow_dispatch')
+          && (github.event_name == 'merge_group' || needs.ci-plan.outputs.pr_depth_reused != 'true')
+        env:
+          CI_CHECK_KIND: CONTEXTUAL
+          CI_CHECK_CONTEXT: "Reads classification tooling at the workflow revision."
+        timeout-minutes: 5
+        working-directory: .workflow-tooling
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh -- .github
 
       - name: Check workflow job classifications
         id: job-classification
@@ -2219,6 +2261,11 @@ jobs:
           persist-credentials: false
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      - name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -2557,6 +2604,15 @@ jobs:
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      - &checks_checkout_prefetch
+        name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          CI_CHECK_KIND: CONTEXTUAL
+          CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - &checks_setup_bun
         name: Setup Bun
         env:
@@ -2742,6 +2798,7 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - *checks_checkout
+      - *checks_checkout_prefetch
 
       - *checks_setup_bun
 
@@ -3479,6 +3536,12 @@ jobs:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           submodules: true
 
+      - &full_checkout_input_sha_prefetch
+        name: Fetch comparison blobs
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - name: Check desktop browser test scope
         id: desktop-browser-tests
         env:
@@ -3754,6 +3817,10 @@ jobs:
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
 
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - *setup_bun_package_json
 
       - &code_quality_turbo_cache
@@ -3953,6 +4020,10 @@ jobs:
           persist-credentials: false
           submodules: true
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
+
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - *setup_bun_package_json
 
@@ -4250,6 +4321,7 @@ jobs:
           else
             bash "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --filter=blob:none --no-tags origin main
           fi
+          bash "${GITHUB_WORKSPACE}/scripts/retry.sh" bash "${GITHUB_WORKSPACE}/scripts/prefetch-comparison-objects.sh" FETCH_HEAD
           bun scripts/ci-postgres-selector-miss.ts
 
       - name: Upload Postgres test timings
@@ -4847,6 +4919,7 @@ jobs:
       - *preserve_gh_api_tooling
 
       - *full_checkout_input_sha
+      - *full_checkout_input_sha_prefetch
 
       - *setup_bun_package_json
 

@@ -58,6 +58,10 @@ jobs:
           persist-credentials: false
           submodules: true
 
+      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
+
       - name: Setup Bun
         uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:

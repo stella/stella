@@ -136,6 +136,113 @@ describe("run step fetches", () => {
   });
 });
 
+describe("comparison blob prefetch", () => {
+  const PREFETCH = "scripts/prefetch-comparison-objects.sh";
+  const files = (steps: string): Files => ({
+    [WORKFLOW]: workflow(steps),
+    [PREFETCH]: readFileSync(PREFETCH, "utf-8"),
+  });
+  const historyCheckout = `      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        with:
+          fetch-depth: 0
+`;
+  const prefetchStep = `      - name: Fetch comparison blobs
+        timeout-minutes: 5
+        run: bash scripts/retry.sh bash ${PREFETCH}
+`;
+
+  test("a blobless checkout with history must prefetch before its first command", () => {
+    const report = check(
+      files(`${historyCheckout}      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: Compare with the base
+        run: bun scripts/compare.ts
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Checkout: the first step after a blobless checkout with history runs ${PREFETCH} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
+    ]);
+  });
+
+  test("a prefetch right after the checkout passes", () => {
+    const report = check(
+      files(`${historyCheckout}${prefetchStep}      - name: Compare with the base
+        run: bun scripts/compare.ts
+`),
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("the prefetch fetches, so it must retry and carry a timeout", () => {
+    const report = check(
+      files(`${historyCheckout}      - name: Fetch comparison blobs
+        run: bash ${PREFETCH}
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Fetch comparison blobs: route git fetch (${PREFETCH}) through scripts/retry.sh`,
+      `${WORKFLOW}: build: Fetch comparison blobs: git fetch (${PREFETCH}) needs a step timeout-minutes`,
+    ]);
+  });
+
+  test("a shallow or sparse checkout has no history to prefetch", () => {
+    const report = check(
+      files(`      - name: Checkout
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+      - name: Checkout tooling
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
+        with:
+          path: .tooling
+          fetch-depth: 0
+          sparse-checkout: scripts/retry.sh
+      - name: Build
+        run: bun run build
+`),
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("a fetch into the blobless clone must prefetch what it brought in", () => {
+    const fetchMain = `      - name: Fetch main
+        timeout-minutes: 5
+        run: |
+          bash scripts/retry.sh git fetch --no-tags origin main
+`;
+    const report = check(
+      files(`${historyCheckout}${prefetchStep}${fetchMain}`),
+    );
+    const prefetched = check(
+      files(`${historyCheckout}${prefetchStep}${fetchMain}          bash scripts/retry.sh bash ${PREFETCH} FETCH_HEAD
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} with them in the same step`,
+    ]);
+    expect(prefetched.errors).toEqual([]);
+  });
+
+  test("a blobless fetch makes a full clone partial", () => {
+    const report = check(
+      files(`      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch main
+        timeout-minutes: 5
+        run: bash scripts/retry.sh git fetch --filter=blob:none origin main
+`),
+    );
+
+    expect(report.errors).toEqual([
+      `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} with them in the same step`,
+    ]);
+  });
+});
+
 describe("cargo dependency resolution", () => {
   const cargo = (command: string) =>
     scanShell(command, "cargo").map((fetch) => [fetch.kind, fetch.wrapped]);

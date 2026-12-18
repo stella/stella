@@ -35,6 +35,14 @@ import * as v from "valibot";
 //   a call needs its own entry, so a new pull or download cannot hide in a
 //   script, and no workflow may override the download settings the budget
 //   reads.
+// - prefetch: a blobless clone fetches each blob a later read lacks on its
+//   own, with no retry or deadline. A job whose partial-clone checkout holds
+//   the whole tree and history (no sparse-checkout, a fetch-depth other than
+//   1) runs
+//   scripts/prefetch-comparison-objects.sh as its first step after the
+//   checkout, and a step that fetches more commits into a blobless clone
+//   runs it too, so reads of comparison commits stay local. A sparse
+//   checkout is blobless as well; its reads are not covered yet.
 //
 // Actions such as actions/cache, actions/setup-*, oven-sh/setup-bun and
 // ./.github/actions/docker-login are cache-first or retry internally and are
@@ -50,7 +58,7 @@ import { flattenWorkflowSteps } from "./workflow-steps";
 
 const ALLOWLIST_REL = BASELINE_PATHS.ciNetworkSteps;
 
-export type NetworkRule = "retry" | "timeout" | "budget";
+export type NetworkRule = "retry" | "timeout" | "budget" | "prefetch";
 
 /** What the environment of a scanned command already guarantees. */
 export type ShellContext = {
@@ -1100,6 +1108,120 @@ export const STEP_HEADROOM_MS = MINUTE_MS;
 type ActionSummary = { fetches: NetworkFetch[]; budgeted: BudgetedUse[] };
 
 /** Violations across the given workflow and composite action sources. */
+export const PREFETCH_SCRIPT = "scripts/prefetch-comparison-objects.sh";
+const PARTIAL_CLONE_ACTION = "stella/.github/actions/partial-clone-checkout@";
+const GIT_HISTORY_FETCHES = new Set(["git fetch", "git pull"]);
+
+/** Whether a checkout leaves a whole blobless tree, and whether with history. */
+const bloblessCheckout = (
+  step: Record<string, unknown>,
+): "none" | "blobless" | "blobless-history" => {
+  const uses = step["uses"];
+  const inputs = record(step["with"]) ? step["with"] : {};
+  const sparse = inputs["sparse-checkout"];
+  if (
+    typeof uses !== "string" ||
+    !uses.startsWith(PARTIAL_CLONE_ACTION) ||
+    (typeof sparse === "string" && sparse.trim() !== "")
+  ) {
+    return "none";
+  }
+  const depth = inputs["fetch-depth"];
+  return depth === undefined || depth === 1 || depth === "1"
+    ? "blobless"
+    : "blobless-history";
+};
+
+/**
+ * Whether a step runs the prefetch: the repository script, or a copy a job
+ * keeps outside the checkout (in $RUNNER_TEMP or a tooling checkout).
+ */
+const prefetches = (fetches: readonly NetworkFetch[], run: unknown): boolean =>
+  fetches.some((fetch) => fetch.source === PREFETCH_SCRIPT) ||
+  (typeof run === "string" &&
+    run.includes(`/${path.posix.basename(PREFETCH_SCRIPT)}`));
+
+/** Fetches of more commits, other than the prefetch's own object fetch. */
+const historyFetches = (fetches: readonly NetworkFetch[]): NetworkFetch[] =>
+  fetches.filter(
+    (fetch) =>
+      GIT_HISTORY_FETCHES.has(fetch.kind) && fetch.source !== PREFETCH_SCRIPT,
+  );
+
+type PrefetchCommand = {
+  name: string;
+  run: unknown;
+  runsCommands: boolean;
+  /** The step's working directory, where its git commands run. */
+  directory: string;
+  fetches: readonly NetworkFetch[];
+};
+
+/** The prefetch rule over one job's steps, in order. */
+const createPrefetchRule = (file: string, job: string) => {
+  // Checkout directories holding a blobless clone.
+  const bloblessClones = new Set<string>();
+  let awaitingPrefetch: string | null = null;
+  return {
+    /** Records a checkout step; false when the step is not a blobless checkout. */
+    checkout: (step: Record<string, unknown>, name: string): boolean => {
+      const checkout = bloblessCheckout(step);
+      if (checkout === "none") {
+        return false;
+      }
+      const inputs = record(step["with"]) ? step["with"] : {};
+      const directory = inputs["path"];
+      bloblessClones.add(
+        typeof directory === "string" ? joined(".", directory) : ".",
+      );
+      if (checkout === "blobless-history") {
+        awaitingPrefetch = name;
+      }
+      return true;
+    },
+    command: ({
+      name,
+      run,
+      runsCommands,
+      directory,
+      fetches,
+    }: PrefetchCommand): NetworkViolation[] => {
+      const violations: NetworkViolation[] = [];
+      const prefetched = prefetches(fetches, run);
+      if (awaitingPrefetch !== null && runsCommands) {
+        if (!prefetched) {
+          violations.push({
+            id: violationId(file, job, awaitingPrefetch, "prefetch"),
+            rule: "prefetch",
+            message: `${file}: ${job}: ${awaitingPrefetch}: the first step after a blobless checkout with history runs ${PREFETCH_SCRIPT} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
+          });
+        }
+        awaitingPrefetch = null;
+      }
+      const fetchesHistory = historyFetches(fetches);
+      if (
+        fetchesHistory.some((fetch) =>
+          fetch.command.includes("--filter=blob:none"),
+        )
+      ) {
+        bloblessClones.add(directory);
+      }
+      if (
+        bloblessClones.has(directory) &&
+        fetchesHistory.length > 0 &&
+        !prefetched
+      ) {
+        violations.push({
+          id: violationId(file, job, name, "prefetch"),
+          rule: "prefetch",
+          message: `${file}: ${job}: ${name}: ${describe(fetchesHistory)} brings commits into a blobless clone without their blobs; run ${PREFETCH_SCRIPT} with them in the same step`,
+        });
+      }
+      return violations;
+    },
+  };
+};
+
 export const networkViolations = (
   repo: Repository,
   workflows: readonly string[],
@@ -1188,12 +1310,16 @@ export const networkViolations = (
         continue;
       }
       let browserImagePulled = false;
+      const prefetchRule = createPrefetchRule(file, job);
       for (const [index, step] of flattenWorkflowSteps(
         rawJob["steps"],
       ).entries()) {
         const name = stepName(step, index);
         const uses = step["uses"];
         const withInputs = record(step["with"]) ? step["with"] : {};
+        if (prefetchRule.checkout(step, name)) {
+          continue;
+        }
         if (
           typeof uses === "string" &&
           uses.startsWith("actions/checkout@") &&
@@ -1235,6 +1361,15 @@ export const networkViolations = (
           fetches.push(...summary.fetches);
           budgeted.push(...summary.budgeted);
         }
+        for (const violation of prefetchRule.command({
+          name,
+          run,
+          runsCommands: typeof run === "string" || action !== null,
+          directory: workingDirectory(parsed, rawJob, step),
+          fetches,
+        })) {
+          add(violation);
+        }
         const counted = payableUses(budgeted, browserImagePulled);
         browserImagePulled ||= budgeted.some(isBrowserImageUse);
         const message = budgetMessage(counted, step, rawJob);
@@ -1274,7 +1409,7 @@ const AllowlistSchema = v.array(
     id: v.pipe(
       v.string(),
       v.regex(
-        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget)$/u,
+        /^[^#]+#[^#]+#[^#]+#(?:retry|timeout|budget|prefetch)$/u,
         "id is file#job#step#rule",
       ),
     ),

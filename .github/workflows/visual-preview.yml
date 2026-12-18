@@ -78,6 +78,7 @@ jobs:
             exit 0
           fi
           if "$BASH" "${GITHUB_WORKSPACE}/scripts/retry.sh" git fetch --no-tags --depth=1 origin "$BASE_SHA" \
+            && "$BASH" "${GITHUB_WORKSPACE}/scripts/retry.sh" "$BASH" "${GITHUB_WORKSPACE}/scripts/prefetch-comparison-objects.sh" "$BASE_SHA" \
             && answer=$(bun scripts/visual-preview-scope.ts "$BASE_SHA"); then
             echo "$answer" >> "$GITHUB_OUTPUT"
           else
