@@ -10,6 +10,7 @@ import {
   runEntityCheck,
 } from "@stll/business-registries/entity-checks";
 import type {
+  CzInsolvencyFileNumber,
   EntityCheckKind,
   EntityCheckResult,
   EntityCheckSubject,
@@ -420,28 +421,30 @@ const isirProceedingUnavailable = () =>
     retryable: true,
   } as const);
 
+/** The proceeding a printed file number names, or why it names none. */
+export const parseIsirFileNumber = (
+  printed: Parameters<typeof parseCzInsolvencyFileNumber>[0],
+) =>
+  parseCzInsolvencyFileNumber(printed).mapError(
+    ({ message }) =>
+      ({
+        code: "validation_error",
+        message,
+        hint: "Use KSPH 38 INS 1234/2024, or provide 38 INS 1234/2024 with court code KSPH.",
+      }) as const,
+  );
+
 type IsirLookupInput = {
-  fileNumber: string;
-  courtCode?: string | undefined;
+  fileNumber: CzInsolvencyFileNumber;
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
 };
 
 export const lookupIsirProceeding = async ({
-  fileNumber,
-  courtCode,
+  fileNumber: { courtCode, senate, serial, year },
   observer,
   signal,
 }: IsirLookupInput) => {
-  const subject = parseCzInsolvencyFileNumber({ fileNumber, courtCode });
-  if (subject.isErr()) {
-    return Result.err({
-      code: "validation_error",
-      message: subject.error.message,
-      hint: "Use KSPH 38 INS 1234/2024, or provide 38 INS 1234/2024 with court code KSPH.",
-    } as const);
-  }
-
   const timeout = AbortSignal.timeout(ISIR_PROCEEDING_LOOKUP_TIMEOUT_MS);
   const lookupSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const reservation = await reserveIsirLookup(lookupSignal);
@@ -449,7 +452,7 @@ export const lookupIsirProceeding = async ({
     return isirProceedingUnavailable();
   }
   const answer = await lookupCzInsolvencyProceeding({
-    fileNumber,
+    fileNumber: `${senate} INS ${serial}/${year}`,
     courtCode,
     signal: lookupSignal,
     observer,

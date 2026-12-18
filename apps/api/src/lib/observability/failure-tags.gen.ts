@@ -353,6 +353,8 @@ export const FAILURE_TAGS = [
   "InvalidUuidError",
   "InvoiceExportUnsupportedError",
   "InvoicingInputError",
+  "IsirDocketError",
+  "IsirDocketPageError",
   "IsirLookupBudgetError",
   "JustificationDataError",
   "JustificationTextError",

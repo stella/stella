@@ -1351,6 +1351,34 @@ const TASKS: readonly Task[] = [
       },
     },
   },
+  {
+    id: "isir-docket",
+    request:
+      "Co nového přibylo v insolvenčním spise KSPH 38 INS 1234/2024 a jaké jsou k němu incidenční spory?",
+    mcp: {
+      toolName: "lookup_court_proceeding",
+      exampleArgs: {
+        source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+      },
+      checkArgs: (args) => [
+        ...nestedField(args, ["source", "type"], "cz-isir"),
+        ...nestedField(
+          args,
+          ["source", "file_number"],
+          "KSPH 38 INS 1234/2024",
+        ),
+      ],
+    },
+    cli: {
+      kind: "command",
+      path: ["matter", "lookup-court-proceeding"],
+      flags: {
+        input: JSON.stringify({
+          source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024" },
+        }),
+      },
+    },
+  },
   // Sanctions screening through check_counterparty: the check picks every
   // list at once, a company ID alone is resolved to its name by the server,
   // and a birth date known only to the year must not gain an invented day.

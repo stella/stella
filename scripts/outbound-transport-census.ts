@@ -1132,6 +1132,10 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Native chat tool boundary for delegated calendar reads.",
   },
   {
+    path: "apps/api/src/handlers/chat/tools/court-proceeding-tools.ts",
+    reason: "Native chat tool boundary for court and insolvency registers.",
+  },
+  {
     path: "apps/api/src/handlers/chat/tools/counterparty-check-tools.ts",
     reason: "Native chat tool boundary for counterparty checks.",
   },

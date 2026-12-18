@@ -6,8 +6,10 @@ import * as v from "valibot";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { GLOBAL_SEARCH_RESULT_LIMIT } from "@stll/api-contract/search";
+import { sha256Base64Url } from "@stll/sha256/bun";
 
 import { encodeVersionCursor } from "@/api/handlers/entities/version-cursor";
+import { COURT_PROCEEDING_TOOL } from "@/api/lib/business-registries/court-proceedings";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { pageFileDeliveryText } from "@/api/lib/file-delivery/text";
 import { CORPUS_INDEX_RANKING_MODES } from "@/api/lib/legal-search/corpus-ranking-policy";
@@ -201,6 +203,8 @@ const cursorFixtures: Readonly<Record<string, string | number>> = {
   "advanced.list_capabilities.nextCursor": encodePaginationCursor([
     longestString(capabilityCatalog.map((entry) => entry.id)),
   ]),
+  "advanced.lookup_court_proceeding.proceeding.docket.nextCursor":
+    encodePaginationCursor([sha256Base64Url(""), Number.MAX_SAFE_INTEGER]),
 };
 
 const outputCursorPaths = (schema: unknown, prefix = ""): string[] => {
@@ -236,8 +240,39 @@ const outputCursorPaths = (schema: unknown, prefix = ""): string[] => {
 
 type CursorAcceptanceOptions = {
   schema: v.GenericSchema;
+  /** Where the next call takes the cursor, as a dot path into its input. */
   property: string;
   cursor: string | number;
+};
+
+/** Complete inputs around the cursors a tool takes below its top level. */
+const NESTED_CURSOR_INPUTS: Readonly<
+  Record<string, (cursor: string | number) => unknown>
+> = {
+  "items.0.text_cursor": (cursor) => ({
+    items: [
+      {
+        eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
+        anchor: "par_1729",
+        text_cursor: cursor,
+      },
+    ],
+  }),
+  "source.cursor": (cursor) => ({
+    source: { type: "cz-isir", file_number: "KSPH 38 INS 1234/2024", cursor },
+  }),
+};
+
+const valueAt = (value: unknown, path: string): unknown => {
+  let found = value;
+  for (const key of path.split(".")) {
+    if (Array.isArray(found)) {
+      found = found.at(Number(key));
+    } else {
+      found = isRecord(found) ? found[key] : undefined;
+    }
+  }
+  return found;
 };
 
 const acceptsCursor = ({
@@ -245,35 +280,20 @@ const acceptsCursor = ({
   property,
   cursor,
 }: CursorAcceptanceOptions): boolean => {
-  const nested = property.startsWith("items[].");
-  const input = nested
-    ? {
-        items: [
-          {
-            eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/89",
-            anchor: "par_1729",
-            text_cursor: cursor,
-          },
-        ],
-      }
-    : { [property]: cursor };
-  const result = v.safeParse(schema, input);
-  const output =
-    isRecord(result.output) && nested && Array.isArray(result.output["items"])
-      ? result.output["items"].at(0)
-      : result.output;
-  return (
-    !result.issues?.some((issue) => {
-      const issuePath = v.getDotPath(issue);
-      return nested
-        ? issuePath === "items" ||
-            issuePath === "items.0" ||
-            issuePath === "items.0.text_cursor"
-        : issuePath?.split(".").at(0) === property;
-    }) &&
-    isRecord(output) &&
-    output[nested ? "text_cursor" : property] === cursor
+  const nestedInput = NESTED_CURSOR_INPUTS[property];
+  const result = v.safeParse(
+    schema,
+    nestedInput?.(cursor) ?? { [property]: cursor },
   );
+  // A nested input is complete, so whatever is wrong with it counts. A lone
+  // cursor leaves out what else its tool requires.
+  const isRejected =
+    nestedInput === undefined
+      ? result.issues?.some(
+          (issue) => v.getDotPath(issue)?.split(".").at(0) === property,
+        )
+      : !result.success;
+  return !isRejected && valueAt(result.output, property) === cursor;
 };
 
 describe("every registered pagination envelope fits its own next-call input", () => {
@@ -309,10 +329,12 @@ describe("every registered pagination envelope fits its own next-call input", ()
         } else if (path.endsWith("nextTextCursor")) {
           property =
             definition.name === "read_statute_provisions"
-              ? "items[].text_cursor"
+              ? "items.0.text_cursor"
               : "text_cursor";
         } else if (path === "nextVersionsCursor") {
           property = "versions_cursor";
+        } else if (definition.name === COURT_PROCEEDING_TOOL) {
+          property = "source.cursor";
         }
         if (
           !("inputSchemaSource" in nextDefinition) ||
@@ -354,10 +376,31 @@ describe("every registered pagination envelope fits its own next-call input", ()
               }),
             ),
           }),
-          property: "items[].text_cursor",
+          property: "items.0.text_cursor",
           cursor: provisionTextCursor,
         }),
       ).toBe(maxLength === provisionTextCursor.length);
+    }
+  });
+
+  test("a nested input no source recognises is rejected", () => {
+    const sourceOf = (type: string) =>
+      v.object({
+        source: v.variant("type", [
+          v.object({
+            type: v.literal(type),
+            cursor: cursorInput({ description: "Fixture cursor" }),
+          }),
+        ]),
+      });
+    for (const type of ["cz-isir", "renamed"]) {
+      expect(
+        acceptsCursor({
+          schema: sourceOf(type),
+          property: "source.cursor",
+          cursor: idCursor,
+        }),
+      ).toBe(type === "cz-isir");
     }
   });
 

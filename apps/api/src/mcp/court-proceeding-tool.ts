@@ -44,7 +44,7 @@ export const COURT_PROCEEDING_DEFINITION = defineValibotMcpTool({
 export const handleCourtProceedingTool = withThirdPartyOutbound<
   v.InferInput<typeof COURT_PROCEEDING_OUTPUT>,
   [dependencies?: Parameters<typeof lookupCourtProceeding>[1]]
->(async ({ args, context }, dependencies) => {
+>(async ({ args, context, permit }, dependencies) => {
   if (!hasEffectiveAuthority(context, { workspace: ["read"] })) {
     return structuredErrorResult({
       code: "permission_denied",
@@ -59,6 +59,7 @@ export const handleCourtProceedingTool = withThirdPartyOutbound<
   const result = await lookupCourtProceeding(
     {
       source: parsed.output.source,
+      permit,
       observer: actionRequestObserver(
         context.organizationId,
         ACTION_COST_CALL_KIND.registryRequest,
@@ -69,6 +70,7 @@ export const handleCourtProceedingTool = withThirdPartyOutbound<
       infoSoudClient:
         dependencies?.infoSoudClient ??
         context.testDependencies?.infoSoudClient,
+      lookupIsir: dependencies?.lookupIsir,
     },
   );
   return result.status === "ok"
