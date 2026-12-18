@@ -4025,6 +4025,9 @@ const config = defineConfig({
         // OAuth intentionally preserves opener as a BroadcastChannel fallback;
         // this module owns origin/schema validation for that narrow exception.
         "apps/web/src/lib/mcp-oauth-channel.ts",
+        // Standalone publishable package; passes noopener,noreferrer directly
+        // on validated chat composer anchors without depending on apps/web.
+        "packages/chat/src/link-editor.ts",
       ],
       rules: {
         "require-safe-window-open/require-safe-window-open": "error",
