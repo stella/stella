@@ -2068,6 +2068,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "RETRY_FAILURE_LEVEL",
   // scripts/retry.sh: the only exit codes that repeat (runtime crashes).
   "RETRY_ONLY_EXIT_CODES",
+  // scripts/retry.sh: how many bounded attempts this one runs inside.
+  "RETRY_NESTING",
   // scripts/retry.sh: exit codes that are an answer, not a failure to retry.
   "RETRY_PASSTHROUGH_EXIT_CODES",
   // Credential used only by the restricted account canary.

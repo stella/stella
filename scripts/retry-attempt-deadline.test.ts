@@ -87,11 +87,17 @@ describe("retry.sh attempt deadline", () => {
       });
       const url = `http://127.0.0.1:${String(server.port)}/`;
       try {
-        const result = await finish(retry(["git", "ls-remote", url]));
+        // Long enough for the second attempt to finish on a loaded runner; the
+        // first one never ends without a deadline.
+        const result = await finish(
+          retry(["git", "ls-remote", url], {
+            RETRY_ATTEMPT_TIMEOUT_SECONDS: "5",
+          }),
+        );
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.stdout).toBe(`${COMMIT}\trefs/heads/main\n`);
         expect(result.stderr).toContain(
-          "attempt 1/3 failed (timed out after 1s)",
+          "attempt 1/3 failed (timed out after 5s)",
         );
         expect(result.stderr).toContain("succeeded on attempt 2/3");
         // The transport is git's child, so stopping git alone would leave it.
@@ -119,7 +125,7 @@ describe("retry.sh attempt deadline", () => {
             `trap '' TERM; (while :; do sleep 0.2; done) & echo $! > "$0"; wait`,
             file,
           ],
-          { RETRY_ATTEMPTS: "1" },
+          { RETRY_ATTEMPTS: "1", RETRY_ATTEMPT_TIMEOUT_SECONDS: "3" },
         ),
       );
       expect(result.exitCode).toBe(124);
@@ -178,14 +184,28 @@ describe("retry.sh attempt deadline", () => {
 
   // timeout: real processes run until retry.sh's own deadline and grace end.
   test.each([
-    { name: "", nested: [] },
-    { name: " through a nested retry.sh", nested: ["bash", RETRY] },
+    { name: "", nested: [], body: "exec sleep 30" },
+    {
+      name: " that ignores it",
+      nested: [],
+      body: "trap '' TERM; while :; do sleep 0.2; done",
+    },
+    {
+      name: " that ignores it in a nested retry.sh",
+      nested: ["bash", RETRY],
+      body: "trap '' TERM; while :; do sleep 0.2; done",
+    },
+    {
+      name: " that ignores it two retry.sh deep",
+      nested: ["bash", RETRY, "bash", RETRY],
+      body: "trap '' TERM; while :; do sleep 0.2; done",
+    },
   ])(
-    "a signal to the script stops the attempt$name",
-    async ({ nested }) => {
+    "a signal to the script stops an attempt$name",
+    async ({ nested, body }) => {
       const file = path.join(scratch(), "pid");
       const child = retry(
-        [...nested, "bash", "-c", `echo $$ > "$0"; exec sleep 30`, file],
+        [...nested, "bash", "-c", `echo $$ > "$0"; ${body}`, file],
         { RETRY_ATTEMPT_TIMEOUT_SECONDS: "25" },
       );
       const pid = await readPid(file);

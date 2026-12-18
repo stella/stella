@@ -27,8 +27,16 @@ attempt_timeout="${RETRY_ATTEMPT_TIMEOUT_SECONDS:-}"
 # How long a stopped attempt may take to clean up (git removes its lock files)
 # before it is killed. scripts/retry-step-deadline.test.ts reads the first.
 STOP_GRACE_SECONDS=5
-# Shorter, so a nested retry.sh ends its own command within its caller's grace.
-SIGNAL_GRACE_SECONDS=2
+# The same on a signal to this script. A bounded command in a nested retry.sh
+# has a process group this one cannot see, so each level waits less than the one
+# around it and has stopped its own command before it is killed itself.
+nesting="${RETRY_NESTING:-0}"
+[[ "$nesting" =~ ^[0-9]$ ]] || nesting=0
+case "$nesting" in
+  0) signal_grace=4 ;;
+  1) signal_grace=1 ;;
+  *) signal_grace=-1 ;;
+esac
 TIMED_OUT_STATUS=124
 
 if [[ $# -eq 0 ]]; then
@@ -103,7 +111,15 @@ stop_group() {
   while kill -0 -- "-$group" 2>/dev/null && ((SECONDS - started <= grace)); do
     sleep 0.1
   done
-  kill -KILL -- "-$group" 2>/dev/null || true
+  if kill -0 -- "-$group" 2>/dev/null; then
+    kill -KILL -- "-$group" 2>/dev/null || true
+  fi
+}
+
+# Asks this shell's job table, not the process table: an exited command is
+# reaped at once, and another process can take its ID.
+attempt_is_running() {
+  [[ -n "$(jobs -pr; jobs -ps)" ]]
 }
 
 # A bounded attempt has its own process group, so a signal sent to this shell
@@ -114,7 +130,7 @@ forward_signal() {
   trap '' TERM INT HUP
   # A signal can arrive after the fork and before the assignment.
   for group in ${attempt_group:-$(jobs -p)}; do
-    stop_group "$group" "$SIGNAL_GRACE_SECONDS"
+    stop_group "$group" "$signal_grace"
   done
   exit "$1"
 }
@@ -135,10 +151,10 @@ run_attempt() {
   # Job control gives the command a process group of its own, which holds
   # what it starts (git runs git-remote-https), without coreutils timeout.
   set -m
-  "$@" &
+  RETRY_NESTING=$((nesting + 1)) "$@" &
   attempt_group=$!
   set +m
-  while kill -0 "$attempt_group" 2>/dev/null; do
+  while attempt_is_running; do
     if ((SECONDS - started > attempt_timeout)); then
       timed_out=true
       stop_group "$attempt_group" "$STOP_GRACE_SECONDS"
@@ -147,6 +163,7 @@ run_attempt() {
     sleep 0.2
   done
   wait "$attempt_group" 2>/dev/null || status=$?
+  attempt_group=""
   # Between attempts a signal ends this shell at once, as without a deadline.
   trap - TERM INT HUP
   if [[ "$timed_out" == true ]]; then
