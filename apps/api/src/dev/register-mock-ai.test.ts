@@ -11,7 +11,11 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
-import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
+import {
+  DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS,
+  DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
+  DOCX_SUGGESTION_SURFACE,
+} from "@stll/api-contract/chat-docx-suggestions";
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 import {
   FOLIO_AGENT_TOOL_NAMES,
@@ -29,6 +33,10 @@ import {
   registerMockAI,
 } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
+import {
+  createSuggestChangesTools,
+  SUGGEST_CHANGES_TOOL_NAME,
+} from "@/api/handlers/chat/tools/folio-agent-tools";
 import { factExtractionSchema } from "@/api/lib/lists/generation/fact-extract";
 import { extractionSchema as claimExtractionSchema } from "@/api/lib/lists/verification/claim-extract";
 import { gradingSchema as claimGradingSchema } from "@/api/lib/lists/verification/claim-grade";
@@ -510,6 +518,114 @@ test("each DOCX turn calls once with its own version and paragraph hash", async 
     ).toBe(false);
   }
 });
+
+test.each([
+  {
+    surface: DOCX_SUGGESTION_SURFACE.templateStudio,
+    heading: "Editable template blocks:",
+    command: MOCK_CHAT_PROMPT.editTemplate,
+  },
+  {
+    surface: DOCX_SUGGESTION_SURFACE.fileOverlay,
+    heading: "Editable DOCX blocks:",
+    command: MOCK_CHAT_PROMPT.reviewDocument,
+  },
+])(
+  "$surface emits unpinned review operations against the supplied paragraph",
+  async ({ surface, heading, command }) => {
+    const adapter = createMockTextAdapter("mock-template");
+    const tool = createSuggestChangesTools(surface)[SUGGEST_CHANGES_TOOL_NAME];
+    const block = {
+      blockId: "23AB45CD",
+      blockTextHash: "hb7c92",
+      text: "Stella E2E test document.",
+    };
+    const inputSchema =
+      convertSchemaToJsonSchema(tool.inputSchema) ??
+      panic("Template review requires an input schema");
+    const run = async (content: string, answered?: string) => {
+      const prompt = { role: "user", content } as const;
+      const chunks = [];
+      for await (const chunk of adapter.chatStream({
+        threadId: "test-thread",
+        logger: resolveDebugOption(false),
+        messages:
+          answered === undefined
+            ? [prompt]
+            : [prompt, { role: "tool", toolCallId: answered, content: "done" }],
+        tools: [
+          { name: tool.name, description: tool.description, inputSchema },
+        ],
+        systemPrompts: [
+          [heading, "```json", JSON.stringify([block]), "```"].join("\n"),
+        ],
+        model: adapter.model,
+      })) {
+        chunks.push(chunk);
+      }
+      return chunks;
+    };
+    const chunks = await run(command);
+    const starts = chunks.filter(
+      (chunk) => chunk.type === EventType.TOOL_CALL_START,
+    );
+    expect(starts).toHaveLength(1);
+    const call = starts.at(0) ?? panic("Missing template tool call");
+    expect(call.toolCallName).toBe(SUGGEST_CHANGES_TOOL_NAME);
+    const serialized = chunks
+      .flatMap((chunk) =>
+        chunk.type === EventType.TOOL_CALL_ARGS &&
+        chunk.toolCallId === call.toolCallId
+          ? [chunk.delta]
+          : [],
+      )
+      .join("");
+    const input = v.parse(v.pipe(v.string(), v.parseJson()), serialized);
+    expect(input).toEqual({
+      operations: [
+        ...(surface === DOCX_SUGGESTION_SURFACE.fileOverlay
+          ? [
+              {
+                type: "replaceInBlock",
+                blockId: block.blockId,
+                precondition: { blockTextHash: "hb7c90" },
+                find: "Stella",
+                replace: "Customer",
+                severity: "low",
+                area: "Wording",
+              },
+            ]
+          : []),
+        {
+          type: "replaceInBlock",
+          blockId: block.blockId,
+          precondition: { blockTextHash: block.blockTextHash },
+          find: "test document",
+          replace: "revised agreement",
+          severity: "low",
+          area: "Wording",
+        },
+      ],
+    });
+    expect(
+      parseSuggestChangesInput(
+        input,
+        DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface],
+      ).ok,
+    ).toBe(true);
+    const continuation = await run(command, call.toolCallId);
+    expect(
+      continuation.some((chunk) => chunk.type === EventType.TOOL_CALL_START),
+    ).toBe(false);
+    expect(continuation.at(-1)).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      finishReason: "stop",
+    });
+    expect(
+      String(await rejectionOf(run(MOCK_CHAT_PROMPT.editDocument))),
+    ).toContain("version-pinned suggest_changes");
+  },
+);
 
 test("the matter fixture asks two distinct questions and then stops", async () => {
   const adapter = createMockTextAdapter("mock-questions");
