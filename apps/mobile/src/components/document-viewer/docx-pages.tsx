@@ -77,6 +77,16 @@ const declareFolioFonts = () => {
   document.head.append(style);
 };
 
+/**
+ * Auxiliary errors that do not prevent Folio from rendering the document.
+ * In Expo's offline DOM bundle, on-demand hyphenation dictionaries fetched
+ * via `import.meta.url` fail to load; Folio still lays out the pages cleanly
+ * without automatic hyphenation.
+ */
+const isNonFatalFolioError = (error: Error): boolean =>
+  error.name === "HyphenationDictionaryError" ||
+  ("_tag" in error && error._tag === "HyphenationDictionaryError");
+
 /** How long typing pauses before the edits are saved. */
 const SAVE_PAUSE_MS = 1500;
 
@@ -279,6 +289,9 @@ export const DocxPages = ({
           initialZoom="fit-width"
           mode={editable ? "editing" : "viewing"}
           onError={(error: Error) => {
+            if (isNonFatalFolioError(error)) {
+              return;
+            }
             onFailed(error.message);
           }}
           {...(editable ? { onChange: changed } : {})}
