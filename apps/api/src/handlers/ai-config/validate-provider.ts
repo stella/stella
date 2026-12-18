@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
+import {
+  isTanStackDeploymentAIProvider,
+  ORGANIZATION_AI_PROVIDERS,
+} from "@stll/ai-catalog";
 
 import { consumeValidateProviderRateLimit } from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import { supportsRegion } from "@/api/lib/ai-config";
@@ -90,8 +93,7 @@ const validateProvider = createSafeSessionHandler(
     if (
       (body.provider !== "azure_foundry" && body.deployments !== undefined) ||
       (body.provider !== "openai_compatible" && body.models !== undefined) ||
-      (body.provider !== "azure_foundry" &&
-        body.provider !== "openai_compatible" &&
+      (!isTanStackDeploymentAIProvider(body.provider) &&
         body.endpoint !== undefined)
     ) {
       return Result.err(
