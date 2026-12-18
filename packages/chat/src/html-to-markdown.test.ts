@@ -104,6 +104,15 @@ describe("htmlToMarkdown", () => {
       htmlToMarkdown('<ol start="9"><li>x</li><li>y<p>z</p></li></ol>'),
     ).toBe("9. x\n10. y\n    \n    z\n");
     expect(htmlToMarkdown('<ol start="-2"><li>x</li></ol>')).toBe("1. x\n");
+    expect(htmlToMarkdown('<ol start=" 7 "><li>x</li></ol>')).toBe("7. x\n");
+    expect(htmlToMarkdown('<ol start="3x"><li>x</li></ol>')).toBe("1. x\n");
+    // CommonMark reads at most nine digits as a list number.
+    expect(htmlToMarkdown('<ol start="999999999"><li>x</li></ol>')).toBe(
+      "999999999. x\n",
+    );
+    expect(htmlToMarkdown('<ol start="1000000000"><li>x</li></ol>')).toBe(
+      "1. x\n",
+    );
   });
 
   test("a lettered or Roman ordered list keeps its labels", () => {

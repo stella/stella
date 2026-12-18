@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import { load } from "@stll/html";
 import { isTag, isText } from "@stll/html/nodes";
 import type { AnyNode, Element } from "@stll/html/nodes";
@@ -207,16 +209,18 @@ const renderListItem = (li: Element): string => renderMixed(li.children).trim();
 
 // CommonMark caps an ordered list's start number at nine digits.
 const MAX_ORDERED_LIST_START = 999_999_999;
-const UNSIGNED_DIGITS = /^[0-9]+$/u;
+const ORDERED_LIST_START = v.pipe(
+  v.string(),
+  v.trim(),
+  v.digits(),
+  v.toNumber(),
+  v.maxValue(MAX_ORDERED_LIST_START),
+);
 
 /** Where an `<ol>` starts counting: its `start` attribute, else 1. */
 const orderedListStart = (el: Element): number => {
-  const start = el.attribs["start"]?.trim();
-  if (start === undefined || !UNSIGNED_DIGITS.test(start)) {
-    return 1;
-  }
-  const value = Number(start);
-  return value <= MAX_ORDERED_LIST_START ? value : 1;
+  const start = v.safeParse(ORDERED_LIST_START, el.attribs["start"]);
+  return start.success ? start.output : 1;
 };
 
 /** `<ol type>` numbering styles other than decimal. */
