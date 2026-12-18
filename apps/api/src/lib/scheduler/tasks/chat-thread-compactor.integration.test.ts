@@ -45,7 +45,6 @@ import type {
   SchedulerTaskContext,
 } from "@/api/lib/scheduler/types";
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
-import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";

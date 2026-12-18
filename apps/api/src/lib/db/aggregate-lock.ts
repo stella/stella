@@ -392,10 +392,13 @@ const advisoryLockLine = (
         const { cause } = answer.error;
         // Its turn in Postgres's queue did not come in time; the waiter keeps
         // its place in this line and tries again.
-        return queueBehindTransactionsMs !== undefined &&
+        if (
+          queueBehindTransactionsMs !== undefined &&
           getPgErrorCode(cause) === PG_ERROR.LOCK_NOT_AVAILABLE
-          ? false
-          : await Promise.reject(cause);
+        ) {
+          return false;
+        }
+        throw cause instanceof Error ? cause : answer.error;
       }
       const tried = v.parse(lineTryRow, firstSessionRow(answer.value));
       return tried.same_backend ? tried.granted : await lineSessionReplaced();

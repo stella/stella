@@ -1176,7 +1176,8 @@ if (!databaseUrl || !runPostgresTests) {
             description: "every waiter has read the same highest ticket",
             read: async () =>
               (await countHeldLockWaiters(
-                async (text) => await gateSession.unsafe(text),
+                async (text): Promise<unknown> =>
+                  await gateSession.unsafe(text),
                 { locktypes: ["advisory"] },
               )) === names.length,
           });
@@ -1190,7 +1191,12 @@ if (!databaseUrl || !runPostgresTests) {
             () => desk.parked().length === names.length,
           );
           // All four drew the same number: one took it, three drew again.
-          expect(firstDraws.toSorted()).toEqual([false, false, false, true]);
+          expect(firstDraws.toSorted((a, b) => Number(a) - Number(b))).toEqual([
+            false,
+            false,
+            false,
+            true,
+          ]);
           const tickets = await observer.unsafe<
             { pid: number; ticket: number }[]
           >(
