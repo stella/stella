@@ -63,7 +63,7 @@ export type CorpusIndexDateWalkTarget = {
 };
 
 /** Where one route's walk stands. */
-export type CorpusIndexDateWalk = {
+type CorpusIndexDateWalk = {
   indexId: string;
   startedAt: Date;
   /** The last decision the walk accounted for; null before its first page. */

@@ -17,7 +17,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 
 /** The operator command that runs the walks; a refusal names it. */
-export const CORPUS_INDEX_DATE_WALK_COMMAND =
+const CORPUS_INDEX_DATE_WALK_COMMAND =
   "bun run src/scripts/corpus-generation.ts walk-dates";
 
 /**
