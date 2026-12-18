@@ -10,6 +10,7 @@ import {
   parseCleanedMarkdown,
 } from "@stll/transcript/cleanup";
 import type { CleanedBlock, CleanedRun } from "@stll/transcript/cleanup";
+import { editsOf } from "@stll/transcript/corrections";
 import { Button } from "@stll/ui/button";
 import { CopyButton } from "@stll/ui/copy-button";
 import { DocumentMark } from "@stll/ui/document-mark";
@@ -542,6 +543,192 @@ const FailedPart = ({
   );
 };
 
+type FixCandidate = { from: string; to: string };
+
+type FixSaveState =
+  | { status: "idle" }
+  | { status: "saving"; key: string }
+  | { status: "failed"; key: string };
+
+type ComputedCandidates = {
+  base: string;
+  edited: string;
+  items: readonly FixCandidate[];
+};
+
+const FIX_SUGGESTION_DEBOUNCE_MS = 500;
+const LINE_BREAK = /\r?\n/u;
+
+const fixKey = ({ from, to }: FixCandidate) => `${from}\u0000${to}`;
+
+const nonEmptyLines = (text: string) =>
+  text.split(LINE_BREAK).filter((line) => line.trim().length > 0);
+
+const detectCorrections = (
+  base: string,
+  edited: string,
+): readonly FixCandidate[] => {
+  if (base === edited || base.length === 0 || edited.length === 0) {
+    return [];
+  }
+  const baseBlocks = nonEmptyLines(base);
+  const editedBlocks = nonEmptyLines(edited);
+  if (baseBlocks.length > 1 && baseBlocks.length === editedBlocks.length) {
+    const unmatchedBase = new Set<string>();
+    const unmatchedEdited = new Set<string>();
+    const diffs: (readonly [string, string])[] = [];
+    for (const [index, before] of baseBlocks.entries()) {
+      const after = editedBlocks.at(index);
+      if (after === undefined || before === after) {
+        continue;
+      }
+      unmatchedBase.add(before);
+      unmatchedEdited.add(after);
+      diffs.push([before, after]);
+    }
+    const seen = new Set<string>();
+    const results: FixCandidate[] = [];
+    for (const [before, after] of diffs) {
+      if (unmatchedEdited.has(before) || unmatchedBase.has(after)) {
+        continue;
+      }
+      for (const candidate of editsOf(
+        { text: before, start: 0, end: before.length },
+        after,
+      ).corrections) {
+        const key = fixKey(candidate);
+        if (!seen.has(key)) {
+          seen.add(key);
+          results.push(candidate);
+        }
+      }
+    }
+    return results;
+  }
+  return editsOf({ text: base, start: 0, end: base.length }, edited)
+    .corrections;
+};
+
+const FixSuggestionBar = ({
+  base,
+  edited,
+}: {
+  base: string;
+  edited: string;
+}) => {
+  const t = useTranslations("transcribe.cleaned");
+  const tFix = useTranslations("dictation.fixPanel");
+  const tNotice = useTranslations("dictation.notice");
+  const [computed, setComputed] = useState<ComputedCandidates>({
+    base: "",
+    edited: "",
+    items: [],
+  });
+  const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
+  const [saveState, setSaveState] = useState<FixSaveState>({ status: "idle" });
+
+  useExternalSyncEffect(() => {
+    const timer = globalThis.setTimeout(() => {
+      setComputed({
+        base,
+        edited,
+        items: detectCorrections(base, edited),
+      });
+    }, FIX_SUGGESTION_DEBOUNCE_MS);
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [base, edited]);
+
+  const fresh = computed.base === base && computed.edited === edited;
+  const current = fresh
+    ? (computed.items.find((candidate) => !handled.has(fixKey(candidate))) ??
+      null)
+    : null;
+  if (current === null) {
+    return null;
+  }
+  const currentKey = fixKey(current);
+  const isSaving =
+    saveState.status === "saving" && saveState.key === currentKey;
+  const hasFailed =
+    saveState.status === "failed" && saveState.key === currentKey;
+
+  const markHandled = (candidate: FixCandidate) => {
+    setHandled((previous) => {
+      const next = new Set(previous);
+      next.add(fixKey(candidate));
+      return next;
+    });
+  };
+
+  const saveFix = async (candidate: FixCandidate) => {
+    const key = fixKey(candidate);
+    setSaveState({ status: "saving", key });
+    const result = await Result.tryPromise(async () =>
+      invoke("transcribe_teach_fix", {
+        from: candidate.from,
+        to: candidate.to,
+      }),
+    );
+    if (Result.isError(result)) {
+      setSaveState((previous) =>
+        previous.status === "saving" && previous.key === key
+          ? { status: "failed", key }
+          : previous,
+      );
+      return;
+    }
+    setSaveState((previous) =>
+      previous.status === "saving" && previous.key === key
+        ? { status: "idle" }
+        : previous,
+    );
+    markHandled(candidate);
+  };
+
+  return (
+    <div
+      className="bg-muted border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+      role="status"
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground-strong-muted">
+          {t("rememberFix", { from: current.from, to: current.to })}
+        </span>
+        {hasFailed ? (
+          <span className="text-destructive">{t("rememberFailed")}</span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          disabled={isSaving}
+          disabledReason={tFix("saving")}
+          onClick={() => {
+            void saveFix(current);
+          }}
+          size="xs"
+          variant="default"
+        >
+          {tFix("save")}
+        </Button>
+        <Button
+          disabled={isSaving}
+          disabledReason={tFix("saving")}
+          onClick={() => {
+            setSaveState({ status: "idle" });
+            markHandled(current);
+          }}
+          size="xs"
+          variant="ghost"
+        >
+          {tNotice("dismiss")}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 /** The cleaned-up text: the dictation's instructions apart, then each part
  *  as formatted text, as transcribed where cleanup failed, or pending. Once
  *  every part is done, the text opens for editing; a failed part can be
@@ -576,19 +763,24 @@ export const CleanedText = ({
       ) : null}
       {editing.editable ? (
         <>
-          {editing.edited
-            ? null
-            : parts.map((part, index) =>
-                part.status === "failed" || part.result === null ? (
-                  <FailedPart
-                    cleanup={cleanup}
-                    excerpt
-                    index={index}
-                    key={`${part.from}:${part.to}`}
-                    text={part.text}
-                  />
-                ) : null,
-              )}
+          {editing.edited ? (
+            <FixSuggestionBar
+              base={cleanup.markdown}
+              edited={editing.markdown}
+            />
+          ) : (
+            parts.map((part, index) =>
+              part.status === "failed" || part.result === null ? (
+                <FailedPart
+                  cleanup={cleanup}
+                  excerpt
+                  index={index}
+                  key={`${part.from}:${part.to}`}
+                  text={part.text}
+                />
+              ) : null,
+            )
+          )}
           <MarkdownHybridEditor
             allowsImageSource={NO_IMAGES}
             // Copy and Save as read the text the moment they are pressed.

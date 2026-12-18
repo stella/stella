@@ -1645,6 +1645,8 @@
       "offerStart": "Popraw",
       "offerTitle": "Popraw transkrypcję za pomocą AI",
       "partFailed": "Tej części nie udało się poprawić, więc jest pokazana tak, jak ją przepisano.",
+      "rememberFailed": "Nie udało się zapisać poprawki.",
+      "rememberFix": "Zapamiętać „{from}” → „{to}” dla przyszłych dyktowań?",
       "running": "Poprawianie…",
       "saveMarkdown": "Tekst sformatowany (.md)",
       "saveText": "Zwykły tekst (.txt)",

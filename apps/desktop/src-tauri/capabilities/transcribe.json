@@ -22,6 +22,7 @@
     "allow-transcribe-resume",
     "allow-transcribe-stop",
     "allow-transcribe-open-settings",
+    "allow-transcribe-teach-fix",
     "allow-transcribe-copy-text",
     "allow-transcribe-copy-rich",
     "allow-transcribe-clean-up",

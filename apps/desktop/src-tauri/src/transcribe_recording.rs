@@ -1065,6 +1065,27 @@ pub fn transcribe_open_settings(app: AppHandle, window: Window) -> Result<(), St
   Ok(())
 }
 
+/// Saves a word or short-phrase correction made in the Transcribe editor into
+/// the account's learned fixes so future dictations and transcriptions apply it.
+#[tauri::command]
+pub fn transcribe_teach_fix(
+  app: AppHandle,
+  window: Window,
+  from: String,
+  to: String,
+) -> Result<(), String> {
+  require_window(&window)?;
+  require_available(&app)?;
+  crate::dictation_learned::teach(&app, &from, &to).map_err(|failure| match failure {
+    crate::dictation_learned::TeachFailure::Refused(_) => {
+      "this fix cannot be saved".to_string()
+    }
+    crate::dictation_learned::TeachFailure::NotSaved => {
+      "the fix could not be saved".to_string()
+    }
+  })
+}
+
 pub(crate) fn valid_id(id: &str) -> Result<(), String> {
   if id.len() <= 200
     && id.chars().all(|character| {
