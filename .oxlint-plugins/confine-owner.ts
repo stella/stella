@@ -1533,7 +1533,7 @@ export default eslintCompatPlugin({
           before() {
             const filename = filenameForContext(context);
             importerPath = repoRelativeFilename(context);
-            const options = context.options?.[0];
+            const options = context.options.at(0);
             const key =
               typeof options === "object" && options !== null
                 ? options
