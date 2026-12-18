@@ -100,6 +100,7 @@ import type {
   StoredRawRecaptureOutcome,
   StoredRawReparseInput,
   StoredRawReparseOutcome,
+  UnkeyableEvidence,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -1173,7 +1174,9 @@ type CzRegionalRowCourt =
   | { type: "court"; court: string }
   | ({ type: "excluded" } & ListingExclusion)
   | { type: "court-unread"; httpStatus: null }
-  | { type: "unkeyable" };
+  | { type: "unkeyable"; evidence?: UnkeyableEvidence };
+
+const COURT_CODE_TOKEN = /^[\p{L}\p{N}]{1,16}$/u;
 
 const czRegionalRowCourt = (
   item: CzRegionalApiItem,
@@ -1209,14 +1212,23 @@ const czRegionalRowCourt = (
           : LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
     };
   }
-  return {
-    type: "court",
-    court: czCourtOfCode({
-      adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-      code: stated,
-      sourceDocumentId: documentIdFromLink(item.odkaz ?? undefined),
-    }),
-  };
+  // A code is a short publisher token; any other value is no court code.
+  if (!COURT_CODE_TOKEN.test(stated)) {
+    return refuseMetadata("courtCode");
+  }
+  const court = czCourtOfCode({
+    adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+    code: stated,
+    sourceDocumentId: documentIdFromLink(item.odkaz ?? undefined),
+  });
+  // Nothing else names this row's court, so a code the court list does not
+  // know names none: the row is quarantined with the code it stated.
+  return court.type === "named"
+    ? { type: "court", court: court.court }
+    : {
+        type: "unkeyable",
+        evidence: { kind: "court_code_unknown", courtCode: court.code },
+      };
 };
 
 /**
@@ -1341,8 +1353,8 @@ const parseDocumentPayload = ({
 
 export type CzRegionalBuildResult =
   | { type: "built"; decision: IngestionResult }
-  /** No docket and court to key on. */
-  | { type: "unkeyable" }
+  /** No docket and court to key on, with what the document stated if it did. */
+  | { type: "unkeyable"; evidence?: UnkeyableEvidence }
   /** A record its document states no court decided. */
   | ({ type: "excluded" } & ListingExclusion)
   /**
@@ -2094,64 +2106,6 @@ const czRegionalDaySlices = createCalendarDaySliceWalk({
   source: ADAPTER_KEYS.CZ_REGIONAL,
 });
 
-/**
- * How a walk keys a listed row. A "(nezadán)" row is keyed by what its
- * document states, read once per walk, so a record no court decided is
- * retired with its evidence on every walk. A document the read does not
- * yield leaves the row owed, and its retry decides from the next read.
- */
-const czRegionalWalkIdentity = async (
-  raw: unknown,
-  signal: AbortSignal | undefined,
-): Promise<ListingIdentity> => {
-  const identity = czRegionalListingIdentity(raw);
-  const item = czRegionalIdentityItem(raw);
-  if (
-    identity.type !== "document" ||
-    item === null ||
-    !isMinistryListing(item) ||
-    !item.odkaz
-  ) {
-    return identity;
-  }
-  const { sourceDocumentId } = identity;
-  const { odkaz } = item;
-  const read = await Result.tryPromise({
-    try: async () => await fetchFinaldoc(odkaz, sourceDocumentId, signal),
-    catch: (cause) => cause,
-  });
-  if (Result.isError(read)) {
-    const { error } = read;
-    signal?.throwIfAborted();
-    // A refusal for the whole source stops the listing, as it stops the
-    // crawl's page. A failed read of one document leaves its row owed: one
-    // document never fails the listing of its day.
-    if (
-      error instanceof AdapterFetchError &&
-      (error instanceof PublisherPageError ||
-        error.stopKind !== INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
-    ) {
-      return identity;
-    }
-    return panic("CZ regional walk document read failed", error);
-  }
-  const finaldoc = finaldocOf({
-    read: read.value,
-    caseNumber: sourceDocumentId,
-  });
-  if (finaldoc.type !== "document" || finaldoc.document === null) {
-    return identity;
-  }
-  const { document } = finaldoc;
-  // A court code the row is refused for is the build's to report.
-  const court = Result.try(() => czRegionalRowCourt(item, document));
-  if (Result.isError(court) || court.value.type !== "excluded") {
-    return identity;
-  }
-  const { reason, evidence } = court.value;
-  return { type: "excluded", sourceDocumentId, reason, evidence };
-};
-
 const listCzRegionalSlicePage = async ({
   slice,
   page,
@@ -2162,23 +2116,26 @@ const listCzRegionalSlicePage = async ({
     page,
     ...(signal === undefined ? {} : { signal }),
   });
-  const listed: ReconciliationSlicePage["items"][number][] = [];
-  // One row at a time: the document reads go through the publisher's gate.
-  for (const item of items) {
-    const identity = await czRegionalWalkIdentity(item, signal);
-    listed.push({
-      identity,
-      payload: item,
-      ...(identity.type === "case-number"
-        ? {
-            censusCourtEvidence: observedCensusCourt(
-              czRegionalIdentityItem(item)?.soud,
-            ),
-          }
-        : {}),
-    });
-  }
-  return { items: listed, totalPages };
+  // The listing reads no document: a row only its document decides is keyed
+  // on that document, and its build reads it once and retires it if no court
+  // decided it.
+  return {
+    items: items.map((item) => {
+      const identity = czRegionalListingIdentity(item);
+      return {
+        identity,
+        payload: item,
+        ...(identity.type === "case-number"
+          ? {
+              censusCourtEvidence: observedCensusCourt(
+                czRegionalIdentityItem(item)?.soud,
+              ),
+            }
+          : {}),
+      };
+    }),
+    totalPages,
+  };
 };
 
 /**

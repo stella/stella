@@ -56,7 +56,7 @@ describe("a court code stated on its own", () => {
     }
   });
 
-  test("stores a code the list does not know as stated, never a guess", () => {
+  test("reports a code the list does not know, and names no court for it", () => {
     const logs = installRecordingLogger();
     try {
       expect(
@@ -65,14 +65,14 @@ describe("a court code stated on its own", () => {
           code: "XXXX",
           sourceDocumentId: "doc-1",
         }),
-      ).toBe("XXXX");
+      ).toEqual({ type: "unknown-code", code: "XXXX" });
       expect(
         czCourtOfCode({
           adapterKey: "cz-regional",
           code: "KSHK",
           sourceDocumentId: "doc-2",
         }),
-      ).toBe(CZ_ECLI_COURTS.KSHK);
+      ).toEqual({ type: "named", code: "KSHK", court: CZ_ECLI_COURTS.KSHK });
       expect(
         logs
           .at("ERROR")

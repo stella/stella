@@ -805,7 +805,7 @@ describe("records no court decided are excluded on their document's word", () =>
     ).toMatchObject({ court: "Krajský soud v Hradci Králové" });
   });
 
-  test("a court code the list does not know is reported and stored as stated", async () => {
+  test("a court code the list does not know is quarantined with that code, never stored as a court", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
     const logs = installRecordingLogger();
     try {
@@ -814,9 +814,10 @@ describe("records no court decided are excluded on their document's word", () =>
         document: await ministryDocument("ZZZZ"),
         chain: null,
       });
-      expect(built.type === "built" && String(built.decision.court)).toBe(
-        "ZZZZ",
-      );
+      expect(built).toEqual({
+        type: "unkeyable",
+        evidence: { kind: "court_code_unknown", courtCode: "ZZZZ" },
+      });
       expect(
         logs
           .at("ERROR")
@@ -832,13 +833,16 @@ describe("records no court decided are excluded on their document's word", () =>
     }
   });
 
-  test("a court code that is not text is refused, never excluded", async () => {
-    const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
-    const document = await ministryDocument(7);
-    expect(() =>
-      assembleCzRegionalDecision({ item, document, chain: null }),
-    ).toThrow(UnpersistableDecisionFieldError);
-  });
+  test.each([7, "KS HK", "K".repeat(17)])(
+    "a court code that is no short token (%p) is refused, never excluded or recorded",
+    async (courtCode) => {
+      const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
+      const document = await ministryDocument(courtCode);
+      expect(() =>
+        assembleCzRegionalDecision({ item, document, chain: null }),
+      ).toThrow(UnpersistableDecisionFieldError);
+    },
+  );
 
   test("a row with an ECLI but no court is a court decision, never excluded", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
@@ -964,28 +968,22 @@ describe("records no court decided are excluded on their document's word", () =>
     ]);
   });
 
-  test("a walk keys it by what its document states, and owes it when unread", async () => {
+  test("a walk lists it by its document unread; its build reads it once and decides", async () => {
     const ministry = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
     const sourceDocumentId = "71b92d91-2b8f-4011-aeb3-2757f9cad2a4";
-    const walkIdentity = async (answer: () => Response) => {
+    const requested: string[] = [];
+    const serving = (answer: () => Response) => {
+      requested.length = 0;
       testFetchState.set(
-        asFetchMock(async (input: string) =>
-          input === ministry.odkaz
+        asFetchMock(async (input: string) => {
+          requested.push(input);
+          return input === ministry.odkaz
             ? answer()
             : new Response(
                 JSON.stringify({ items: [ministry], totalPages: 1 }),
-              ),
-        ),
+              );
+        }),
       );
-      try {
-        const page = await czRegionalAdapter.reconciliation.listSlicePage({
-          slice: "2025-06-11",
-          page: 0,
-        });
-        return page.items.map(({ identity }) => identity);
-      } finally {
-        testFetchState.restore();
-      }
     };
     const answering = async (courtCode: unknown) => {
       const body = await documentWithMetadata(APPELLATE_DOCUMENT, {
@@ -993,38 +991,50 @@ describe("records no court decided are excluded on their document's word", () =>
       });
       return () => new Response(body);
     };
+    const buildAnswering = async (answer: () => Response) => {
+      serving(answer);
+      try {
+        return await czRegionalAdapter.reconciliation.buildDecision(ministry);
+      } finally {
+        testFetchState.restore();
+      }
+    };
 
-    expect(await walkIdentity(await answering("NONE"))).toEqual([
-      {
-        type: "excluded",
-        sourceDocumentId,
-        reason: "non_court_listing",
-        evidence: "court_code_none",
-      },
-    ]);
-    expect(await walkIdentity(await answering(null))).toEqual([
-      {
-        type: "excluded",
-        sourceDocumentId,
-        reason: "non_court_listing",
-        evidence: "court_code_absent",
-      },
-    ]);
-    // A court's decision, or a read that did not answer, stays an owed
-    // document for the build to decide.
-    expect(await walkIdentity(await answering("KSHK"))).toEqual([
-      { type: "document", sourceDocumentId },
-    ]);
+    serving(await answering("NONE"));
+    try {
+      const page = await czRegionalAdapter.reconciliation.listSlicePage({
+        slice: "2025-06-11",
+        page: 0,
+      });
+      expect(page.items.map(({ identity }) => identity)).toEqual([
+        { type: "document", sourceDocumentId },
+      ]);
+      expect(requested).not.toContain(ministry.odkaz);
+    } finally {
+      testFetchState.restore();
+    }
+
+    expect(await buildAnswering(await answering("NONE"))).toEqual({
+      type: "excluded",
+      reason: "non_court_listing",
+      evidence: "court_code_none",
+    });
+    expect(requested.filter((input) => input === ministry.odkaz)).toHaveLength(
+      1,
+    );
+    expect(await buildAnswering(await answering(null))).toEqual({
+      type: "excluded",
+      reason: "non_court_listing",
+      evidence: "court_code_absent",
+    });
+    expect(await buildAnswering(await answering("ZZZZ"))).toEqual({
+      type: "unkeyable",
+      evidence: { kind: "court_code_unknown", courtCode: "ZZZZ" },
+    });
+    // A read that did not answer is parked for the retry schedule.
     expect(
-      await walkIdentity(() => new Response("unavailable", { status: 503 })),
-    ).toEqual([{ type: "document", sourceDocumentId }]);
-    // One document answering with a page that is no document leaves its
-    // row owed; the day's listing still completes.
-    expect(
-      await walkIdentity(
-        () => new Response("<html><body>challenge</body></html>"),
-      ),
-    ).toEqual([{ type: "document", sourceDocumentId }]);
+      await buildAnswering(() => new Response("unavailable", { status: 503 })),
+    ).toEqual({ type: "detail-unavailable" });
   });
 
   test("a row with no decision identity is no upstream outage", async () => {

@@ -64,6 +64,7 @@ import {
   listingIdentityKey,
   parseListingIdentityKey,
   SOURCE_TOTAL_BASIS,
+  unkeyableErrorTag,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CanaryPublisherPart,
@@ -2200,8 +2201,9 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
         await retireExcludedListing({ ...options, exclusion: built });
         return;
       case "unkeyable": {
+        const quarantineTag = unkeyableErrorTag(built.evidence);
         if (failureDisposition === "hold") {
-          await park("unkeyable");
+          await park(quarantineTag);
           return;
         }
         // The identity rule keyed this item and the build cannot: the two
@@ -2216,7 +2218,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
           slice,
           identityKey: item.identityKey,
           payload: item.payload,
-          errorTag: built.type,
+          errorTag: quarantineTag,
           now,
           listingObservedAt,
         });
@@ -3296,10 +3298,6 @@ const walkSlice = async (
         ]
       : [],
   );
-  const items = listedItems.filter(
-    ({ identity }) => identity.type !== "excluded",
-  );
-  summary.keyable = items.length;
   const superseded = async () => {
     summary.deferred = listedItems.length;
     if (walk !== undefined) {
@@ -3328,6 +3326,14 @@ const walkSlice = async (
   if (refresh.outcome === "revision-conflict") {
     return Result.err(refresh.error);
   }
+  // A record its own read showed excluded was retired by that build, and is
+  // accounted for as one the listing excludes: never owed, never read again.
+  const items = listedItems.filter(
+    ({ identity, identityKey }) =>
+      identity.type !== "excluded" &&
+      !refresh.retiredExcludedIdentityKeys.has(identityKey),
+  );
+  summary.keyable = items.length;
   if (excluded.length > 0) {
     await lease.beforeDatabaseMark();
     const retired = await retireReconciliationItems(lease.fencedDb, {

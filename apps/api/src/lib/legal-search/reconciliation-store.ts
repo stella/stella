@@ -31,13 +31,14 @@ import {
 } from "drizzle-orm";
 
 import {
+  isListingExclusionErrorTag,
   LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   ListingExclusionErrorTag,
-  ReconciliationBuildOutcome,
   SourceReconciliation,
+  UnkeyableErrorTag,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CanaryPublisherPart,
@@ -817,9 +818,7 @@ export type RetireReconciliationItemInput = ReconciliationLease &
     payload: unknown;
     // A row no key can name, or one the adapter excludes by a stated rule;
     // neither changes on retry.
-    errorTag:
-      | Extract<ReconciliationBuildOutcome, { type: "unkeyable" }>["type"]
-      | ListingExclusionErrorTag;
+    errorTag: UnkeyableErrorTag | ListingExclusionErrorTag;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
@@ -1125,7 +1124,7 @@ const writeRetiredReconciliationItems = async (
     "sourceId" | "now" | "listingObservedAt"
   >,
   rows: readonly RetiredItemWrite[],
-) => {
+): Promise<ReadonlySet<string>> => {
   const table = caseLawReconciliationItems;
   const write = replayRawWrite({
     table,
@@ -1140,8 +1139,10 @@ const writeRetiredReconciliationItems = async (
       lastAttemptAt: now,
       listingObservedAt: sql`greatest(${table.listingObservedAt}, excluded.listing_observed_at)`,
     },
-    // The source lease and the locked rows fence this complete page write.
-    predicate: sql`true`,
+    // The rows the page found are locked, so only a row inserted since the
+    // lock can differ: it carries another id, and is left as it is.
+    predicate: sql`${table.id} = excluded.id`,
+    result: { kind: "rows", columns: sql`${table.identityKey}` },
     operation: {
       kind: "upsert",
       columns: [
@@ -1169,7 +1170,14 @@ const writeRetiredReconciliationItems = async (
     },
   });
   // audit: skip — ingestion bookkeeping for public source data
-  await write.execute({ kind: "drizzle", connection: tx });
+  const written = executedRows(
+    await write.execute({ kind: "drizzle", connection: tx }),
+  ).map((row) =>
+    isRecord(row) && typeof row["identity_key"] === "string"
+      ? row["identity_key"]
+      : panic("Expected a retired reconciliation identity"),
+  );
+  return new Set(written);
 };
 
 /**
@@ -1206,10 +1214,24 @@ export const retireReconciliationItems = async (
       items,
       new Map(locked.map((row) => [row.identityKey, row])),
     );
-    if (plan.writes.length !== 0) {
-      await writeRetiredReconciliationItems(tx, input, plan.writes);
+    if (plan.writes.length === 0) {
+      return plan;
     }
-    return plan;
+    const written = await writeRetiredReconciliationItems(
+      tx,
+      input,
+      plan.writes,
+    );
+    // A row another writer inserted after the lock is its own: superseded.
+    return {
+      writes: plan.writes.filter(({ identityKey }) => written.has(identityKey)),
+      superseded: [
+        ...plan.superseded,
+        ...plan.writes
+          .filter(({ identityKey }) => !written.has(identityKey))
+          .map(({ identityKey }) => identityKey),
+      ],
+    };
   });
   if (planned === null) {
     return { outcome: "superseded" };
@@ -1707,6 +1729,11 @@ type RefreshTrackedReconciliationItemsResult =
       trackedIdentityKeys: Set<string>;
       refreshedIdentityKeys: Set<string>;
       accountedByOwnerIdentityKeys: Set<string>;
+      /**
+       * Listed records a build read and retired as excluded, unchanged since:
+       * accounted for as a listing-excluded record is, never owed again.
+       */
+      retiredExcludedIdentityKeys: Set<string>;
     };
 
 /** Reopen corrected input before item budgets; unchanged revisions keep their schedule. */
@@ -1727,6 +1754,7 @@ export const refreshTrackedReconciliationItems = async (
   const trackedIdentityKeys = new Set<string>();
   const refreshedIdentityKeys = new Set<string>();
   const accountedByOwnerIdentityKeys = new Set<string>();
+  const retiredExcludedIdentityKeys = new Set<string>();
   for (const page of chunkItems(items, LISTING_REVISION_BATCH_SIZE)) {
     const result = await scopedDb(async (tx) => {
       if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
@@ -1860,8 +1888,19 @@ export const refreshTrackedReconciliationItems = async (
         }
       }
       const refreshedSet = new Set(refreshed);
+      const ownedElsewhere = new Set(accountedByOwner);
       return {
         outcome: "refreshed" as const,
+        // A revision this refresh reopened is owed again, not retired.
+        retiredExcluded: rows
+          .filter(
+            ({ identityKey, status, lastError }) =>
+              status === RECONCILIATION_ITEM_STATUS.TERMINAL &&
+              isListingExclusionErrorTag(lastError) &&
+              !refreshedSet.has(identityKey) &&
+              !ownedElsewhere.has(identityKey),
+          )
+          .map(({ identityKey }) => identityKey),
         tracked: rows
           .filter(
             ({ lastError, identityKey }) =>
@@ -1887,12 +1926,16 @@ export const refreshTrackedReconciliationItems = async (
     for (const key of result.accountedByOwner) {
       accountedByOwnerIdentityKeys.add(key);
     }
+    for (const key of result.retiredExcluded) {
+      retiredExcludedIdentityKeys.add(key);
+    }
   }
   return {
     outcome: "refreshed",
     trackedIdentityKeys,
     refreshedIdentityKeys,
     accountedByOwnerIdentityKeys,
+    retiredExcludedIdentityKeys,
   };
 };
 

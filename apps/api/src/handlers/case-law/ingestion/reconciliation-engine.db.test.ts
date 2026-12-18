@@ -4560,6 +4560,107 @@ test("a record whose read shows it excluded is retired with that evidence", asyn
   ]);
 });
 
+test("a record its build cannot key is quarantined with what its document stated", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [item] = LISTING_ITEMS;
+  const id = item.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (): Promise<ReconciliationSlicePage> =>
+      await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: id },
+            payload: item,
+          },
+        ],
+        totalPages: 1,
+      }),
+    buildDecision: async (): Promise<ReconciliationBuildOutcome> =>
+      await Promise.resolve({
+        type: "unkeyable",
+        evidence: { kind: "court_code_unknown", courtCode: "ZZZZ" },
+      }),
+  };
+
+  await runUnit(sourceId, reconciliation);
+  await runUnit(sourceId, reconciliation);
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+  ).toEqual([
+    {
+      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+      lastError: "unkeyable:court_code_unknown:ZZZZ",
+    },
+  ]);
+});
+
+test("a record its build retired as excluded is accounted for by every later walk", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [item] = LISTING_ITEMS;
+  const id = item.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (): Promise<ReconciliationSlicePage> =>
+      await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: id },
+            payload: item,
+          },
+        ],
+        totalPages: 1,
+      }),
+    buildDecision: async (payload): Promise<ReconciliationBuildOutcome> => {
+      builds.push(payload);
+      return await Promise.resolve({ type: "excluded", ...NON_COURT_NONE });
+    },
+  };
+  // The first walk owes it, and its build reads it once and retires it.
+  await runUnit(sourceId, reconciliation);
+  await runUnit(sourceId, reconciliation);
+  expect(builds).toEqual([item]);
+
+  // The slice falls due again; the walk lists the record as before.
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ reported: 2, collected: 0, checkedAt: addUtcDays(NOW, -2) })
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    );
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "slice", listed: 1, keyable: 0, scheduled: 0 },
+  });
+  expect(builds).toEqual([item]);
+  const [coverage] = await db
+    .select({
+      reported: caseLawCoverageSlices.reported,
+      collected: caseLawCoverageSlices.collected,
+    })
+    .from(caseLawCoverageSlices)
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    )
+    .limit(1);
+  // Accounted for as a record the listing excludes: the slice reads whole.
+  expect(coverage).toEqual({ reported: 0, collected: 0 });
+});
+
 test("without the declaration both rows count as held, whatever they carry", async () => {
   // The default, and it has to stay the default: a source that ingests
   // metadata first and drains documents later holds a large, legitimately
