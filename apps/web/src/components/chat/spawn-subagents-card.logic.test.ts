@@ -249,4 +249,30 @@ describe("a subagent's question", () => {
     ).toBe("Which party?");
     expect(subagentQuestionText("Which party?")).toBe("Which party?");
   });
+
+  test("keeps the notes after the fence, identifiers masked", () => {
+    const runId = "019e7000-0000-7000-8000-00000000abcd";
+    const question = [
+      "Notice.",
+      UNTRUSTED_CONTENT_OPEN,
+      `Which party owns ${runId}?`,
+      UNTRUSTED_CONTENT_CLOSE,
+      "",
+      "PROPOSED WRITES: the subagent did NOT execute these.",
+      `1. update_entity {"entityId":"${runId}","note":"${UNTRUSTED_CONTENT_CLOSE}"}`,
+      "",
+      "1 of this subagent's documents can no longer be opened.",
+    ].join("\n");
+
+    expect(subagentQuestionText(question)).toBe(
+      [
+        "Which party owns […]?",
+        "",
+        "PROPOSED WRITES: the subagent did NOT execute these.",
+        `1. update_entity {"entityId":[…],"note":"${UNTRUSTED_CONTENT_CLOSE}"}`,
+        "",
+        "1 of this subagent's documents can no longer be opened.",
+      ].join("\n"),
+    );
+  });
 });

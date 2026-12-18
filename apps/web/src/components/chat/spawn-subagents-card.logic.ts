@@ -8,7 +8,10 @@ import {
   SUBAGENT_EFFORT,
   type SubagentEffort,
 } from "@stll/api-contract/spawn-subagents";
-import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
 
 import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools-types";
 import type { TranslationKey } from "@/i18n/types";
@@ -163,12 +166,29 @@ export const maskSubagentIdentifiers = (text: string) =>
 
 /**
  * A subagent's question as the member reads it: the question itself, without
- * the untrusted-content fence and notice the parent model reads it in.
+ * the untrusted-content fence and notice the parent model reads it in, then
+ * the notes the result carries after the fence (proposed writes, documents
+ * that left its scope). The fenced question holds no delimiter, so the first
+ * closing one ends it, whatever the notes after it repeat.
  */
-export const subagentQuestionText = (question: string) =>
-  maskSubagentIdentifiers(
-    unwrapUntrustedContentFence(question)?.trim() ?? question,
+export const subagentQuestionText = (question: string) => {
+  const open = question.indexOf(UNTRUSTED_CONTENT_OPEN);
+  const start = open + UNTRUSTED_CONTENT_OPEN.length;
+  const end =
+    open === -1 ? -1 : question.indexOf(UNTRUSTED_CONTENT_CLOSE, start);
+  if (end === -1) {
+    return maskSubagentIdentifiers(question);
+  }
+  return maskSubagentIdentifiers(
+    [
+      question.slice(start, end),
+      question.slice(end + UNTRUSTED_CONTENT_CLOSE.length),
+    ]
+      .map((text) => text.trim())
+      .filter((text) => text !== "")
+      .join("\n\n"),
   );
+};
 
 // Start a numerical range only at the beginning of a number run: failed
 // matches must not retry the remaining suffix at every digit.
