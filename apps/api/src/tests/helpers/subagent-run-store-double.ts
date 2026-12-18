@@ -5,8 +5,12 @@ import type {
   SettledSubagentRunStatus,
   StoredSubagentDocumentScope,
   SubagentRunOwner,
+  SubagentRunReads,
 } from "@/api/handlers/chat/subagent-runs";
-import { storedDocumentScopeOf } from "@/api/handlers/chat/subagent-runs";
+import {
+  CHAT_SUBAGENT_RUN_LEASE_MS,
+  storedDocumentScopeOf,
+} from "@/api/handlers/chat/subagent-runs";
 import type { SubagentRunStore } from "@/api/handlers/chat/tools/spawn-subagents-tool";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -22,8 +26,11 @@ export type RunStoreDoubleRow = {
   effort: ClaimedSubagentRun["effort"];
   modelId: string | null;
   documentScope: StoredSubagentDocumentScope;
+  reads: SubagentRunReads;
   transcript: ChatMessage[];
   refBindings: ChatRefBinding[];
+  /** Milliseconds on the double's clock: the lease and retention clock. */
+  updatedAt: number;
 };
 
 type RunStoreDoubleOptions = {
@@ -32,6 +39,8 @@ type RunStoreDoubleOptions = {
    * double is asked about is checked against it.
    */
   readable?: (() => readonly EntityTarget[]) | undefined;
+  /** The database's clock, in milliseconds. */
+  now?: (() => number) | undefined;
 };
 
 const sameOwner = (left: SubagentRunOwner, right: SubagentRunOwner) =>
@@ -46,8 +55,13 @@ const sameOwner = (left: SubagentRunOwner, right: SubagentRunOwner) =>
  */
 export const createRunStoreDouble = ({
   readable = () => [],
+  now = () => 0,
 }: RunStoreDoubleOptions = {}) => {
   const rows = new Map<SafeId<"chatSubagentRun">, RunStoreDoubleRow>();
+  const owned = (runId: SafeId<"chatSubagentRun">, owner: SubagentRunOwner) => {
+    const row = rows.get(runId);
+    return row !== undefined && sameOwner(row.owner, owner) ? row : undefined;
+  };
   const store = {
     start: async ({ owner, effort, modelId, documentScope }) => {
       const run = {
@@ -56,6 +70,7 @@ export const createRunStoreDouble = ({
         id: createSafeId<"chatSubagentRun">(),
         leaseToken: createSafeId<"chatSubagentRunLease">(),
         modelId,
+        reads: { documentIds: [], workspaceIds: [] },
         refBindings: [],
         transcript: [],
       } satisfies ClaimedSubagentRun;
@@ -66,21 +81,44 @@ export const createRunStoreDouble = ({
         effort,
         modelId,
         documentScope: run.documentScope,
+        reads: run.reads,
         transcript: [],
         refBindings: [],
+        updatedAt: now(),
       });
       return await Promise.resolve(Result.ok(run));
     },
+    peek: async ({ owner, runIds }) =>
+      await Promise.resolve(
+        Result.ok(
+          new Map(
+            runIds.flatMap((runId) => {
+              const row = owned(runId, owner);
+              return row === undefined
+                ? []
+                : [[runId, { effort: row.effort, modelId: row.modelId }]];
+            }),
+          ),
+        ),
+      ),
     claim: async ({ owner, runId }) => {
-      const row = rows.get(runId);
-      if (row === undefined || !sameOwner(row.owner, owner)) {
+      const row = owned(runId, owner);
+      if (row === undefined) {
         return await Promise.resolve(Result.ok({ type: "not_found" } as const));
       }
-      if (row.status === "running") {
+      if (
+        row.status === "running" &&
+        now() <= row.updatedAt + CHAT_SUBAGENT_RUN_LEASE_MS
+      ) {
         return Result.ok({ type: "busy" } as const);
       }
       const leaseToken = createSafeId<"chatSubagentRunLease">();
-      rows.set(runId, { ...row, status: "running", leaseToken });
+      rows.set(runId, {
+        ...row,
+        status: "running",
+        leaseToken,
+        updatedAt: now(),
+      });
       return Result.ok({
         type: "claimed",
         run: {
@@ -89,6 +127,7 @@ export const createRunStoreDouble = ({
           id: runId,
           leaseToken,
           modelId: row.modelId,
+          reads: row.reads,
           refBindings: row.refBindings,
           transcript: row.transcript,
         },
@@ -99,24 +138,22 @@ export const createRunStoreDouble = ({
       run,
       status,
       documentScope,
+      reads,
       transcript,
       refRegistry,
     }) => {
-      const row = rows.get(run.id);
-      if (
-        row === undefined ||
-        !sameOwner(row.owner, owner) ||
-        row.status !== "running" ||
-        row.leaseToken !== run.leaseToken
-      ) {
+      const row = owned(run.id, owner);
+      if (row?.status !== "running" || row.leaseToken !== run.leaseToken) {
         return await Promise.resolve(Result.ok(false));
       }
       rows.set(run.id, {
         ...row,
         status,
         documentScope,
+        reads,
         transcript: [...transcript],
         refBindings: refRegistry.collectRefBindings({ values: transcript }),
+        updatedAt: now(),
       });
       return Result.ok(true);
     },

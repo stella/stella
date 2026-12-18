@@ -112,6 +112,20 @@ export const chatSubagentRuns = p.pgTable.withRLS(
       .notNull()
       .default([])
       .$type<ChatRefBinding[]>(),
+    /**
+     * Every document a tool showed the run's model, over all its turns. A
+     * continuation replays the transcript only while its member can still
+     * read each one, in a matter the run read.
+     */
+    readDocumentIds: safeUuid<"entity">("read_document_ids")
+      .array()
+      .notNull()
+      .default([]),
+    /** Every matter the run read, each read document's own included. */
+    readWorkspaceIds: safeUuid<"workspace">("read_workspace_ids")
+      .array()
+      .notNull()
+      .default([]),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     /** The last start, continuation or settlement; the retention clock. */
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),

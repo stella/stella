@@ -341,6 +341,8 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "documentScope",
       "documentIds",
       "refBindings",
+      "readDocumentIds",
+      "readWorkspaceIds",
       "createdAt",
       "updatedAt",
     ],

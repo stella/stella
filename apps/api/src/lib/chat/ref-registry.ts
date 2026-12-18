@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as v from "valibot";
 
 import {
@@ -280,6 +281,34 @@ const REF_MINT_PURPOSE = {
 } as const;
 
 type RefMintPurpose = (typeof REF_MINT_PURPOSE)[keyof typeof REF_MINT_PURPOSE];
+
+/** A tenant item a mint put in front of the model: a document or a matter. */
+export type ChatReadTarget =
+  | { kind: "entity"; target: EntityTarget }
+  | { kind: "matter"; workspaceId: SafeId<"workspace"> };
+
+type ChatReadObserver = (read: ChatReadTarget) => void;
+
+/**
+ * The observer of reads on this async path. A registry is shared by every
+ * run of a turn, parallel subagents included, so a run learns which reads
+ * were its own only from its own async context.
+ */
+const currentReadObserver = new AsyncLocalStorage<ChatReadObserver>();
+
+/**
+ * Run `run` with `observer` told of every document and matter a ref mint
+ * shows the model on its async path (a tool result, a code-mode read), the
+ * same reads `getObservedWorkspaceIds` counts. Offered refs are not reads.
+ */
+export const observeChatReads = async <T>(
+  observer: ChatReadObserver,
+  run: () => Promise<T>,
+): Promise<T> => await currentReadObserver.run(observer, run);
+
+const reportRead = (read: ChatReadTarget) => {
+  currentReadObserver.getStore()?.(read);
+};
 
 const getOrCreateRef = <TTarget>({
   key,
@@ -654,12 +683,14 @@ export const createChatRefRegistry = (
     CHAT_SOURCE_REF_PREFIX,
   );
 
-  const toMatterRef = (workspaceId: SafeId<"workspace">) =>
-    getOrCreateRef({
+  const toMatterRef = (workspaceId: SafeId<"workspace">) => {
+    reportRead({ kind: "matter", workspaceId });
+    return getOrCreateRef({
       key: workspaceId,
       state: matterState,
       target: workspaceId,
     });
+  };
 
   const toPropertyRef = (propertyId: SafeId<"property">) =>
     getOrCreateRef({
@@ -675,8 +706,9 @@ export const createChatRefRegistry = (
       target: contactId,
     });
 
-  const toEntityRef = ({ entityId, workspaceId }: EntityTarget) =>
-    getOrCreateRef({
+  const toEntityRef = ({ entityId, workspaceId }: EntityTarget) => {
+    reportRead({ kind: "entity", target: { entityId, workspaceId } });
+    return getOrCreateRef({
       key: createEntityRefKey({ entityId, workspaceId }),
       state: entityState,
       target: {
@@ -684,11 +716,16 @@ export const createChatRefRegistry = (
         workspaceId,
       },
     });
+  };
 
   const toSourceCitationRef = (target: ChatSourceCitationTarget) => {
     // Source citations necessarily disclose content from their owning matter.
     // Register the entity as well so thread-scope persistence cannot omit that
     // workspace when the final answer contains only passage citations.
+    reportRead({
+      kind: "entity",
+      target: { entityId: target.entityId, workspaceId: target.workspaceId },
+    });
     getOrCreateRef({
       key: createEntityRefKey(target),
       purpose: REF_MINT_PURPOSE.register,
@@ -945,11 +982,15 @@ export const createChatRefRegistry = (
     }
 
     if (!isPersistedIdForInput(workspaceId, inputState)) {
-      const matchingRefs = [...entityState.refToTarget.entries()]
-        .filter(([, target]) => target.entityId === entityId)
-        .map(([ref]) => ref);
-
-      return matchingRefs.length === 1 ? matchingRefs[0] : entityId;
+      const [match, ...others] = [...entityState.refToTarget.entries()].filter(
+        ([, target]) => target.entityId === entityId,
+      );
+      if (match === undefined || others.length > 0) {
+        return entityId;
+      }
+      const [ref, target] = match;
+      reportRead({ kind: "entity", target });
+      return ref;
     }
 
     return toEntityRef({

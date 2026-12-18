@@ -9,19 +9,21 @@ One line per column: `table.column  builder  flags  file:line  first sentence of
 One delegated subagent run of a chat turn, kept so a later spawn call of the same chat by the same member can continue it with its transcript.
 
 ```text
-chat_subagent_runs.id               pUuid                pk,not null             chat-subagent-runs.ts:70
-chat_subagent_runs.organization_id  safeOrganizationId   fk,not null             chat-subagent-runs.ts:71
-chat_subagent_runs.user_id          text                 fk,not null             chat-subagent-runs.ts:75   The member who started the run; only they continue it.
-chat_subagent_runs.thread_id        safeUuid             fk,not null             chat-subagent-runs.ts:79
-chat_subagent_runs.workspace_id     safeWorkspaceId      fk,null                 chat-subagent-runs.ts:83   The chat's matter; null for a global chat.
-chat_subagent_runs.effort           text                 not null                chat-subagent-runs.ts:85   The effort the run started with; every continuation keeps it.
-chat_subagent_runs.model_id         text                 null                    chat-subagent-runs.ts:87   Validated model override within the effort's model; null runs its default.
-chat_subagent_runs.status           text                 not null                chat-subagent-runs.ts:88
-chat_subagent_runs.lease_token      safeUuid             not null                chat-subagent-runs.ts:93   The last claimant's token: a turn settles the run only while it still holds it, so a turn whose lease lapsed and was taken over writes nothing.
-chat_subagent_runs.document_scope   text                 not null                chat-subagent-runs.ts:95   Whether the run reads only `document_ids` or what its member can read.
-chat_subagent_runs.document_ids     safeUuid             array,default,not null  chat-subagent-runs.ts:102  Documents a `listed` run may read.
-chat_subagent_runs.transcript       chatTranscriptJsonb  not null                chat-subagent-runs.ts:107  The run's messages, from its first instruction to its last answer.
-chat_subagent_runs.ref_bindings     jsonb                default,not null        chat-subagent-runs.ts:111  What each chat ref in `transcript` names, so a later turn rebinds it.
-chat_subagent_runs.created_at       timestamptz          default,not null        chat-subagent-runs.ts:115
-chat_subagent_runs.updated_at       timestamptz          default,not null        chat-subagent-runs.ts:117  The last start, continuation or settlement; the retention clock.
+chat_subagent_runs.id                  pUuid                pk,not null             chat-subagent-runs.ts:70
+chat_subagent_runs.organization_id     safeOrganizationId   fk,not null             chat-subagent-runs.ts:71
+chat_subagent_runs.user_id             text                 fk,not null             chat-subagent-runs.ts:75   The member who started the run; only they continue it.
+chat_subagent_runs.thread_id           safeUuid             fk,not null             chat-subagent-runs.ts:79
+chat_subagent_runs.workspace_id        safeWorkspaceId      fk,null                 chat-subagent-runs.ts:83   The chat's matter; null for a global chat.
+chat_subagent_runs.effort              text                 not null                chat-subagent-runs.ts:85   The effort the run started with; every continuation keeps it.
+chat_subagent_runs.model_id            text                 null                    chat-subagent-runs.ts:87   Validated model override within the effort's model; null runs its default.
+chat_subagent_runs.status              text                 not null                chat-subagent-runs.ts:88
+chat_subagent_runs.lease_token         safeUuid             not null                chat-subagent-runs.ts:93   The last claimant's token: a turn settles the run only while it still holds it, so a turn whose lease lapsed and was taken over writes nothing.
+chat_subagent_runs.document_scope      text                 not null                chat-subagent-runs.ts:95   Whether the run reads only `document_ids` or what its member can read.
+chat_subagent_runs.document_ids        safeUuid             array,default,not null  chat-subagent-runs.ts:102  Documents a `listed` run may read.
+chat_subagent_runs.transcript          chatTranscriptJsonb  not null                chat-subagent-runs.ts:107  The run's messages, from its first instruction to its last answer.
+chat_subagent_runs.ref_bindings        jsonb                default,not null        chat-subagent-runs.ts:111  What each chat ref in `transcript` names, so a later turn rebinds it.
+chat_subagent_runs.read_document_ids   safeUuid             array,default,not null  chat-subagent-runs.ts:120  Every document a tool showed the run's model, over all its turns.
+chat_subagent_runs.read_workspace_ids  safeUuid             array,default,not null  chat-subagent-runs.ts:125  Every matter the run read, each read document's own included.
+chat_subagent_runs.created_at          timestamptz          default,not null        chat-subagent-runs.ts:129
+chat_subagent_runs.updated_at          timestamptz          default,not null        chat-subagent-runs.ts:131  The last start, continuation or settlement; the retention clock.
 ```

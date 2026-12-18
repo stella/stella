@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   CHAT_TOOL_EXECUTOR,
@@ -8,10 +8,10 @@ import {
 } from "@stll/api-contract/chat";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { chatSubagentRuns } from "@/api/db/schema";
+import { chatSubagentRuns, entities } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { ChatMessage } from "@/api/handlers/chat/types";
-import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -22,7 +22,9 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import {
+  CHAT_SUBAGENT_RUN_LEASE_MS,
   claimSubagentRun,
+  peekSubagentRuns,
   readableSubagentDocuments,
   rebindSubagentTranscript,
   settleSubagentRun,
@@ -132,6 +134,7 @@ describe("a stored subagent run", () => {
           run,
           status: "completed",
           documentScope: run.documentScope,
+          reads: run.reads,
           transcript,
           refRegistry: earlier,
         }),
@@ -182,6 +185,7 @@ describe("a stored subagent run", () => {
       run,
       status: "needs_input",
       documentScope: run.documentScope,
+      reads: run.reads,
       transcript: [],
       refRegistry: createChatRefRegistry(),
     });
@@ -232,6 +236,7 @@ describe("a stored subagent run", () => {
       run,
       status: "completed",
       documentScope: run.documentScope,
+      reads: run.reads,
       transcript: [],
       refRegistry: createChatRefRegistry(),
     });
@@ -256,11 +261,150 @@ describe("a stored subagent run", () => {
           run,
           status: "failed",
           documentScope: run.documentScope,
+          reads: run.reads,
           transcript: [],
           refRegistry: createChatRefRegistry(),
         }),
       ),
     ).toBe(false);
+  });
+});
+
+const claimA1 = async (runId: SafeId<"chatSubagentRun">) =>
+  unwrap(
+    await claimSubagentRun({
+      safeDb: safeDbOf(memberA1()),
+      owner: ownerA1(),
+      runId,
+    }),
+  );
+
+describe("a run's lease", () => {
+  test("a run whose turn died is claimable once its lease lapses", async () => {
+    const run = await startedRun();
+    expect((await claimA1(run.id)).type).toBe("busy");
+
+    // The turn that started it stopped without settling, a lease ago.
+    await testDb
+      .update(chatSubagentRuns)
+      .set({
+        updatedAt: sql`now() - make_interval(secs => ${CHAT_SUBAGENT_RUN_LEASE_MS / 1000 + 1})`,
+      })
+      .where(eq(chatSubagentRuns.id, run.id));
+    const reclaimed = await claimA1(run.id);
+    const claimed =
+      reclaimed.type === "claimed"
+        ? reclaimed.run
+        : panic(`The lapsed run was not claimed: ${reclaimed.type}`);
+
+    const settle = async (leaseToken: SafeId<"chatSubagentRunLease">) =>
+      unwrap(
+        await settleSubagentRun({
+          safeDb: safeDbOf(memberA1()),
+          owner: ownerA1(),
+          run: { id: run.id, leaseToken },
+          status: "completed",
+          documentScope: run.documentScope,
+          reads: run.reads,
+          transcript: [],
+          refRegistry: createChatRefRegistry(),
+        }),
+      );
+    // The dead turn's lease no longer settles it; the new claimant's does.
+    expect(await settle(run.leaseToken)).toBe(false);
+    expect(await settle(claimed.leaseToken)).toBe(true);
+    expect((await claimA1(run.id)).type).toBe("claimed");
+  });
+
+  test("a run deleted before its claim is not found, not busy", async () => {
+    const run = await startedRun();
+    await testDb
+      .delete(chatSubagentRuns)
+      .where(eq(chatSubagentRuns.id, run.id));
+
+    expect((await claimA1(run.id)).type).toBe("not_found");
+  });
+});
+
+describe("what a run read", () => {
+  test("is kept with the run and returned to its next claimant", async () => {
+    const run = await startedRun();
+    const reads = {
+      documentIds: [ids.entityA1],
+      workspaceIds: [ids.wsA1],
+    };
+    await settleSubagentRun({
+      safeDb: safeDbOf(memberA1()),
+      owner: ownerA1(),
+      run,
+      status: "completed",
+      documentScope: run.documentScope,
+      reads,
+      transcript: [],
+      refRegistry: createChatRefRegistry(),
+    });
+
+    const claim = await claimA1(run.id);
+    expect(claim.type === "claimed" ? claim.run.reads : null).toEqual(reads);
+  });
+
+  test("a deleted document, or one moved to another matter, is no longer readable there", async () => {
+    const insertDocument = async () => {
+      const entityId = createSafeId<"entity">();
+      await testDb
+        .insert(entities)
+        .values({ id: entityId, workspaceId: ids.wsA1, name: "Lease" });
+      return entityId;
+    };
+    const deleted = await insertDocument();
+    const moved = await insertDocument();
+    const readable = async () =>
+      unwrap(
+        await readableSubagentDocuments({
+          safeDb: safeDbOf({
+            userId: ids.userA1,
+            workspaceIds: [ids.wsA1, ids.wsA2],
+          }),
+          documentIds: [deleted, moved],
+          workspaceIds: [ids.wsA1],
+        }),
+      ).map(({ entityId }) => entityId);
+    expect(await readable()).toEqual([deleted, moved]);
+
+    await testDb.delete(entities).where(eq(entities.id, deleted));
+    await testDb
+      .update(entities)
+      .set({ workspaceId: ids.wsA2 })
+      .where(eq(entities.id, moved));
+
+    expect(await readable()).toEqual([]);
+    await testDb.delete(entities).where(eq(entities.id, moved));
+  });
+});
+
+describe("pricing a continuation before claiming it", () => {
+  test("reads the effort and model of the member's own runs only", async () => {
+    const run = await startedRun();
+    const peek = async (owner: SubagentRunOwner, member: ActingMember) =>
+      unwrap(
+        await peekSubagentRuns({
+          safeDb: safeDbOf(member),
+          owner,
+          runIds: [run.id],
+        }),
+      );
+
+    expect([...(await peek(ownerA1(), memberA1())).entries()]).toEqual([
+      [run.id, { effort: "standard", modelId: null }],
+    ]);
+    expect(
+      (
+        await peek(
+          { ...ownerA1(), userId: ids.userA2 },
+          { userId: ids.userA2, workspaceIds: [ids.wsA1] },
+        )
+      ).size,
+    ).toBe(0);
   });
 });
 

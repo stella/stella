@@ -17,6 +17,8 @@ CREATE TABLE "chat_subagent_runs" (
   "document_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
   "transcript" jsonb NOT NULL,
   "ref_bindings" jsonb DEFAULT '[]'::jsonb NOT NULL,
+  "read_document_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+  "read_workspace_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
   "created_at" timestamptz DEFAULT now() NOT NULL,
   "updated_at" timestamptz DEFAULT now() NOT NULL,
   CONSTRAINT "chat_subagent_runs_status_check" CHECK ("chat_subagent_runs"."status" IN ('running', 'completed', 'needs_input', 'budget_exhausted', 'failed')),

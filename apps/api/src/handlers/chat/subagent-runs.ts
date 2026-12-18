@@ -29,6 +29,7 @@ import {
   rebindChatRefTokensInValue,
 } from "@/api/lib/chat/ref-registry";
 import type {
+  ChatReadTarget,
   ChatRefRegistry,
   EntityTarget,
 } from "@/api/lib/chat/ref-registry";
@@ -43,7 +44,7 @@ import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
  * this long: no turn's provider calls outlive `CHAT_METERED_PROVIDER_TIMEOUT_MS`,
  * and the second interval covers its preflight and settlement.
  */
-const CHAT_SUBAGENT_RUN_LEASE_MS = 2 * CHAT_METERED_PROVIDER_TIMEOUT_MS;
+export const CHAT_SUBAGENT_RUN_LEASE_MS = 2 * CHAT_METERED_PROVIDER_TIMEOUT_MS;
 
 export const CHAT_SUBAGENT_RUN_STATUS = {
   running: "running",
@@ -66,6 +67,53 @@ export type StoredSubagentDocumentScope =
   | { type: "all" }
   | { type: "listed"; documentIds: readonly SafeId<"entity">[] };
 
+/**
+ * What a run read over all its turns: the documents a tool showed its model
+ * and the matters it read, each read document's own matter included.
+ */
+export type SubagentRunReads = {
+  documentIds: readonly SafeId<"entity">[];
+  workspaceIds: readonly SafeId<"workspace">[];
+};
+
+const NO_SUBAGENT_READS = {
+  documentIds: [],
+  workspaceIds: [],
+} as const satisfies SubagentRunReads;
+
+/** A run's reads, and the reads its current turn adds as they happen. */
+export type SubagentReadLedger = {
+  observe: (read: ChatReadTarget) => void;
+  reads: () => SubagentRunReads;
+};
+
+export const createSubagentReadLedger = (
+  stored: SubagentRunReads,
+): SubagentReadLedger => {
+  const documentIds = new Set(stored.documentIds);
+  const workspaceIds = new Set(stored.workspaceIds);
+  return {
+    observe: (read) => {
+      switch (read.kind) {
+        case "entity":
+          documentIds.add(read.target.entityId);
+          workspaceIds.add(read.target.workspaceId);
+          return;
+        case "matter":
+          workspaceIds.add(read.workspaceId);
+          return;
+        default:
+          read satisfies never;
+          panic(`Unhandled read: ${String(read)}`);
+      }
+    },
+    reads: () => ({
+      documentIds: [...documentIds],
+      workspaceIds: [...workspaceIds],
+    }),
+  };
+};
+
 /** Who is acting, in which chat: the only identity that may touch a run. */
 export type SubagentRunOwner = {
   organizationId: SafeId<"organization">;
@@ -80,6 +128,7 @@ export type ClaimedSubagentRun = {
   id: SafeId<"chatSubagentRun">;
   leaseToken: SafeId<"chatSubagentRunLease">;
   modelId: string | null;
+  reads: SubagentRunReads;
   /** What each chat ref in `transcript` named when it was stored. */
   refBindings: ChatRefBinding[];
   transcript: ChatMessage[];
@@ -178,6 +227,7 @@ export const startSubagentRun = async ({
     id: createSafeId<"chatSubagentRun">(),
     leaseToken: createSafeId<"chatSubagentRunLease">(),
     modelId,
+    reads: NO_SUBAGENT_READS,
     refBindings: [],
     transcript: [],
   } satisfies ClaimedSubagentRun;
@@ -220,7 +270,8 @@ const claimablePredicate = sql`(${chatSubagentRuns.status} <> ${CHAT_SUBAGENT_RU
  * Take an earlier run of this member's chat for a continuation. A run of
  * another member or another chat reads as `not_found` (the policy hides it
  * and the filters repeat that); one another turn still drives reads as
- * `busy` until its lease lapses.
+ * `busy` until its lease lapses. A retention delete racing the claim
+ * leaves `not_found`, never `busy`.
  */
 export const claimSubagentRun = async ({
   safeDb,
@@ -260,7 +311,16 @@ export const claimSubagentRun = async ({
       recordTransitionAuditEvent: () => undefined,
     });
     if (moved.length === 0) {
-      return { type: "busy" } as const;
+      // The update waited on any delete of the row in flight; this read
+      // sees it committed, so a swept run is gone rather than busy.
+      const remaining = await tx
+        .select({ id: chatSubagentRuns.id })
+        .from(chatSubagentRuns)
+        .where(and(eq(chatSubagentRuns.id, runId), ownedRunPredicate(owner)))
+        .limit(1);
+      return remaining.length === 0
+        ? ({ type: "not_found" } as const)
+        : ({ type: "busy" } as const);
     }
     // A run replays what its tools read: a case-law decision withdrawn since
     // reads back as the chat reads it, as its marker.
@@ -278,6 +338,10 @@ export const claimSubagentRun = async ({
         id: row.id,
         leaseToken,
         modelId: row.modelId,
+        reads: {
+          documentIds: row.readDocumentIds,
+          workspaceIds: row.readWorkspaceIds,
+        },
         refBindings: row.refBindings,
         transcript: transcriptOf(
           row.transcript.map((message) =>
@@ -294,6 +358,8 @@ type SettleSubagentRunArgs = {
   run: Pick<ClaimedSubagentRun, "id" | "leaseToken">;
   status: SettledSubagentRunStatus;
   documentScope: StoredSubagentDocumentScope;
+  /** Everything the run read, earlier turns included. */
+  reads: SubagentRunReads;
   transcript: readonly ChatMessage[];
   refRegistry: Pick<ChatRefRegistry, "collectRefBindings">;
 };
@@ -309,6 +375,7 @@ export const settleSubagentRun = async ({
   run,
   status,
   documentScope,
+  reads,
   transcript,
   refRegistry,
 }: SettleSubagentRunArgs): Promise<Result<boolean, SafeDbError>> =>
@@ -326,6 +393,8 @@ export const settleSubagentRun = async ({
             guard: ownedRunPredicate(owner),
             set: {
               ...documentColumnsOf(documentScope),
+              readDocumentIds: [...reads.documentIds],
+              readWorkspaceIds: [...reads.workspaceIds],
               transcript: transcript.map(storedMessageOf),
               refBindings: refRegistry.collectRefBindings({
                 values: transcript,
@@ -338,6 +407,54 @@ export const settleSubagentRun = async ({
         }),
     )
   ).map((moved) => moved.length === 1);
+
+type PeekSubagentRunsArgs = {
+  safeDb: SafeDb;
+  owner: SubagentRunOwner;
+  runIds: readonly SafeId<"chatSubagentRun">[];
+};
+
+/** What a run runs on: fixed when it starts, kept by every continuation. */
+export type SubagentRunModel = Pick<ClaimedSubagentRun, "effort" | "modelId">;
+
+/**
+ * The effort and model of this member's runs in this chat, without claiming
+ * them, so a batch is priced before it holds anything. A run it cannot see
+ * is left out; claiming it later refuses it.
+ */
+export const peekSubagentRuns = async ({
+  safeDb,
+  owner,
+  runIds,
+}: PeekSubagentRunsArgs): Promise<
+  Result<ReadonlyMap<SafeId<"chatSubagentRun">, SubagentRunModel>, SafeDbError>
+> => {
+  if (runIds.length === 0) {
+    return Result.ok(new Map());
+  }
+  const rows = await safeDb(
+    async (tx) =>
+      await tx
+        .select({
+          id: chatSubagentRuns.id,
+          effort: chatSubagentRuns.effort,
+          modelId: chatSubagentRuns.modelId,
+        })
+        .from(chatSubagentRuns)
+        .where(
+          and(
+            inArray(chatSubagentRuns.id, [...runIds]),
+            ownedRunPredicate(owner),
+          ),
+        ),
+  );
+  return rows.map(
+    (found) =>
+      new Map(
+        found.map(({ id, effort, modelId }) => [id, { effort, modelId }]),
+      ),
+  );
+};
 
 type ReadableDocumentsArgs = {
   safeDb: SafeDb;
