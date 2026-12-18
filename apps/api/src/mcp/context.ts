@@ -951,7 +951,7 @@ export const resolveMcpSessionContext = async (
         organizationId,
         serverValidatedWorkspaceIds,
         tokenWorkspaceIds: hasTokenWorkspaceAttenuation
-          ? usableWorkspaceIds
+          ? workspaceAccessBoundary.operationWorkspaceIds()
           : undefined,
         userId,
       }),
@@ -1016,7 +1016,7 @@ export const resolveMcpSessionContext = async (
       : {}),
     loadEnabledRegistrySlugs,
     loadWebSearchProvider,
-    grantedScopes: session.scopes,
+    grantedScopes: Object.freeze([...session.scopes]),
     memberRole,
     billingAccess: authorization.billingAccess,
     organizationId,

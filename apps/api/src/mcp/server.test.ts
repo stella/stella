@@ -1718,6 +1718,74 @@ describe("handleMcpHttpRequest", () => {
     }
   });
 
+  const streamKey = {
+    type: "machine_api_key",
+    id: "key_1",
+    name: "Primary",
+    permissions: { workspace: ["read", "update"] },
+  } as const;
+  const streamSession = {
+    credential: streamKey,
+    organizationId: "org_1",
+    scopes: ["stella:read", "stella:matters_write"],
+    userId: "user_1",
+  };
+  for (const [label, change] of Object.entries({
+    member: { userId: "user_2" },
+    organization: { organizationId: "org_2" },
+    scopes: { scopes: ["stella:read"] },
+    matters: { workspaceIds: [] },
+    key: { credential: { ...streamKey, id: "key_2" } },
+    permissions: {
+      credential: { ...streamKey, permissions: { workspace: ["read"] } },
+    },
+  })) {
+    test(`an open stream follows changes to ${label}`, async () => {
+      authenticateMcpRequestMock.mockResolvedValue(Result.ok(streamSession));
+      resolveMcpSessionContextMock.mockResolvedValue({ type: "mcp-context" });
+      const response = await handleMcpHttpRequest(
+        new Request("http://localhost/mcp", {
+          headers: {
+            accept: "text/event-stream",
+            authorization: "Bearer token",
+          },
+          method: "GET",
+        }),
+      );
+      expect(response.status).toBe(200);
+      const reader =
+        response.body?.getReader() ?? expect.unreachable("Expected stream");
+      try {
+        authenticateMcpRequestMock.mockResolvedValue(
+          Result.ok({
+            ...streamSession,
+            scopes: streamSession.scopes.toReversed(),
+            credential: {
+              ...streamKey,
+              name: "Renamed",
+              permissions: { workspace: ["update", "read"] },
+            },
+          }),
+        );
+        await sweepBoundStreams(async () => new Set());
+        authenticateMcpRequestMock.mockClear();
+        authenticateMcpRequestMock.mockResolvedValue(
+          Result.ok({ ...streamSession, ...change }),
+        );
+        await sweepBoundStreams(async () => new Set());
+        expect(authenticateMcpRequestMock).toHaveBeenCalledTimes(1);
+        await sweepBoundStreams(async () => new Set());
+        expect(authenticateMcpRequestMock).toHaveBeenCalledTimes(1);
+        const first = await reader.read();
+        if (!first.done) {
+          expect((await reader.read()).done).toBe(true);
+        }
+      } finally {
+        await reader.cancel();
+      }
+    });
+  }
+
   test("a stream ends once the member its credential acts as is refused", async () => {
     const session = {
       organizationId: "org_1",
