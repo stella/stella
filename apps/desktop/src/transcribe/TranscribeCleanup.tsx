@@ -557,9 +557,12 @@ type ComputedCandidates = {
 };
 
 const FIX_SUGGESTION_DEBOUNCE_MS = 500;
-const PARAGRAPH_BREAK = /\n{2,}/u;
+const LINE_BREAK = /\r?\n/u;
 
 const fixKey = ({ from, to }: FixCandidate) => `${from}\u0000${to}`;
+
+const nonEmptyLines = (text: string) =>
+  text.split(LINE_BREAK).filter((line) => line.trim().length > 0);
 
 const detectCorrections = (
   base: string,
@@ -568,16 +571,13 @@ const detectCorrections = (
   if (base === edited || base.length === 0 || edited.length === 0) {
     return [];
   }
-  const baseParagraphs = base.split(PARAGRAPH_BREAK);
-  const editedParagraphs = edited.split(PARAGRAPH_BREAK);
-  if (
-    baseParagraphs.length > 1 &&
-    baseParagraphs.length === editedParagraphs.length
-  ) {
+  const baseBlocks = nonEmptyLines(base);
+  const editedBlocks = nonEmptyLines(edited);
+  if (baseBlocks.length > 1 && baseBlocks.length === editedBlocks.length) {
     const seen = new Set<string>();
     const results: FixCandidate[] = [];
-    for (const [index, before] of baseParagraphs.entries()) {
-      const after = editedParagraphs.at(index);
+    for (const [index, before] of baseBlocks.entries()) {
+      const after = editedBlocks.at(index);
       if (after === undefined || before === after) {
         continue;
       }
