@@ -1024,123 +1024,22 @@ export const parkReconciliationPage = async (
 export const retireReconciliationItem = async (
   scopedDb: ScopedDb,
   {
-    sourceId,
-    leaseToken,
     slice,
     identityKey,
     payload,
-    revisionOf,
-    revisionCompatibility,
     errorTag,
-    now,
-    listingObservedAt,
+    ...page
   }: RetireReconciliationItemInput,
 ): Promise<ReconciliationMutationOutcome> => {
-  const payloadHash = reconciliationRevisionFingerprint(
-    { revisionOf, revisionCompatibility },
-    payload,
-  );
-  const result = await scopedDb(async (tx) => {
-    if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
-      return { outcome: "superseded" as const };
-    }
-    const existing = await lockCaseLawReconciliationItem({
-      tx,
-      items: caseLawReconciliationItems,
-      sourceId,
-      identityKey,
-      currentHashPrefix:
-        revisionCompatibility === undefined
-          ? null
-          : RECONCILIATION_REVISION_PREFIX,
-    });
-
-    if (
-      existing !== undefined &&
-      !matchesReconciliationRevision(
-        { revisionOf, revisionCompatibility },
-        existing,
-        { payload, hash: payloadHash },
-      )
-    ) {
-      return { outcome: "superseded" as const };
-    }
-
-    if (existing?.status === RECONCILIATION_ITEM_STATUS.TERMINAL) {
-      return { outcome: "recorded" as const, becameTerminal: false as const };
-    }
-    const write = replayWrite(caseLawReconciliationItems, {
-      slice,
-      payload,
-      payloadHash,
-      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-      attempts: sql`${caseLawReconciliationItems.attempts} + 1`,
-      nextAttemptAt: null,
-      lastError: errorTag,
-      lastAttemptAt: now,
-      listingObservedAt:
-        listingObservedAt === undefined
-          ? undefined
-          : sql`greatest(${caseLawReconciliationItems.listingObservedAt}, ${listingObservedAt}::timestamptz)`,
-    });
-    // audit: skip — ingestion bookkeeping for public source data
-    const written = await tx
-      .insert(caseLawReconciliationItems)
-      .values({
-        id: createSafeId<"caseLawReconciliationItem">(),
-        sourceId,
-        slice,
-        identityKey,
-        payload,
-        payloadHash,
-        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
-        attempts: 1,
-        nextAttemptAt: null,
-        lastError: errorTag,
-        lastAttemptAt: now,
-        listingObservedAt,
-      })
-      .onConflictDoUpdate({
-        target: [
-          caseLawReconciliationItems.sourceId,
-          caseLawReconciliationItems.identityKey,
-        ],
-        setWhere:
-          and(
-            write.setWhere,
-            sql`${caseLawReconciliationItems.payloadHash} IS NOT DISTINCT FROM ${existing?.payloadHash ?? null}`,
-          ) ?? panic("Expected the locked reconciliation revision predicate"),
-        set: write.set,
-      })
-      .returning({
-        id: caseLawReconciliationItems.id,
-        attempts: caseLawReconciliationItems.attempts,
-      });
-    const recorded = written.at(0);
-    if (recorded === undefined) {
-      return { outcome: "superseded" as const };
-    }
-
-    return {
-      outcome: "recorded" as const,
-      attempts: recorded.attempts,
-      becameTerminal: true as const,
-    };
+  // A page of one: the page write is the one owner of a retired row.
+  const retired = await retireReconciliationItems(scopedDb, {
+    ...page,
+    items: [{ slice, identityKey, payload, errorTag }],
   });
-
-  if (result.outcome === "superseded") {
-    return result;
-  }
-  if (result.becameTerminal) {
-    reportReconciliationItemTerminal({
-      sourceId,
-      slice,
-      identityKey,
-      attempts: result.attempts,
-      errorTag,
-    });
-  }
-  return { outcome: "recorded" };
+  return retired.outcome === "recorded" &&
+    !retired.superseded.includes(identityKey)
+    ? { outcome: "recorded" }
+    : { outcome: "superseded" };
 };
 
 type RetiredItem = Pick<
