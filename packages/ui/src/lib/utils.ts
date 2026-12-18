@@ -1,11 +1,78 @@
 import type * as React from "react";
 
-import { clsx } from "clsx";
-import type { ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
+export type ClassDictionary = Record<string, unknown>;
+export type ClassArray = ClassValue[];
+export type ClassValue =
+  | ClassArray
+  | ClassDictionary
+  | ((...args: never[]) => unknown)
+  | string
+  | number
+  | bigint
+  | boolean
+  | null
+  | undefined;
+
+const isEnabled = (value: unknown): boolean =>
+  value !== false &&
+  value !== null &&
+  value !== undefined &&
+  value !== 0 &&
+  value !== 0n &&
+  value !== "" &&
+  !Number.isNaN(value);
+
+const toVal = (mix: ClassValue): string => {
+  let out = "";
+  if (typeof mix === "string") {
+    return mix;
+  }
+  if (typeof mix === "number") {
+    return mix !== 0 && !Number.isNaN(mix) ? String(mix) : "";
+  }
+  if (typeof mix === "object" && mix !== null) {
+    if (Array.isArray(mix)) {
+      for (const item of mix) {
+        const nested = toVal(item);
+        if (nested.length > 0) {
+          if (out.length > 0) {
+            out += " ";
+          }
+          out += nested;
+        }
+      }
+    } else {
+      for (const key in mix) {
+        if (isEnabled(mix[key])) {
+          if (out.length > 0) {
+            out += " ";
+          }
+          out += key;
+        }
+      }
+    }
+  }
+  return out;
+};
+
+export function cx(...inputs: ClassValue[]): string {
+  let out = "";
+  for (const input of inputs) {
+    const value = toVal(input);
+    if (value.length > 0) {
+      if (out.length > 0) {
+        out += " ";
+      }
+      out += value;
+    }
+  }
+  return out;
+}
+
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
+  return twMerge(cx(...inputs));
 }
 
 /**

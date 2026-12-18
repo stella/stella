@@ -2,12 +2,11 @@ import { use, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { prepareCanonicalDocumentInput } from "@stll/folio-core/docx/canonicalSessionInput";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 
 import { createDocumentDraftReviewId } from "@/components/ai-suggestions/file-review-session";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
@@ -92,7 +91,7 @@ const useDraftModel = (source: DraftModel | null) => {
 const useDraftPreview = (payload: CreateDocumentDraftPayload) => {
   // The stream delivers the source per token and every accepted revision
   // reloads the editor: coalesce while streaming, apply the final source at once.
-  const [throttledSource] = useDebounce(
+  const throttledSource = useDebouncedValue(
     payload.source,
     CREATE_DOCUMENT_DRAFT_STREAM_PREVIEW_INTERVAL_MS,
     {

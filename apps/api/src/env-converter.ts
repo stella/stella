@@ -1,6 +1,6 @@
-import { createEnv } from "@t3-oss/env-core";
 import { panic } from "better-result";
 
+import { createServerEnv } from "@stll/env";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 
 import { resolveConfigurationPlaceholders } from "@/api/lib/configuration-placeholders";
@@ -16,7 +16,7 @@ if (configured.violation !== null) {
   panic(configured.violation);
 }
 
-const converter = createEnv({
+const converter = createServerEnv({
   server: converterSettingsSchema,
   emptyStringAsUndefined: true,
   runtimeEnv: configured.runtimeEnv,

@@ -3,7 +3,6 @@ import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
@@ -26,7 +25,7 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { useMountEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useMountEffect } from "@stll/ui/effects";
 import { Field, FieldControl, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {

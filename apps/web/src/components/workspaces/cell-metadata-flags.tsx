@@ -1,13 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { isReviewFlag, REVIEW_FLAG } from "@stll/api-contract";
 import type { ReviewFlag } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { useLayoutSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useLayoutSyncEffect } from "@stll/ui/effects";
 import {
   CheckCircle2Icon,
   LockIcon,

@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -24,6 +23,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,

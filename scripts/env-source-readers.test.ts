@@ -123,7 +123,7 @@ const SOURCES = new Map(
       "};",
     ].join("\n"),
     "src/env-module.ts":
-      "export const env = createEnv({});\nexport const envBase = env;",
+      "export const env = createServerEnv({});\nexport const envBase = env;",
     "src/caps.ts": [
       'import { env } from "./env-module";',
       'import { CAP_ENV, LOOSE_ENV } from "./caps-config";',
@@ -194,7 +194,7 @@ const SOURCES = new Map(
       "export const readUnread = (label: string) => unread?.(label);",
     ].join("\n"),
     "src/env.ts": [
-      "const envApi = createEnv({});",
+      "const envApi = createServerEnv({});",
       "const validated = { ...envApi, OWN_SETTING: 1 };",
       "import {",
       "  bindFlagReader,",
@@ -216,13 +216,13 @@ const SOURCES = new Map(
     ].join("\n"),
     "src/override-env.ts": [
       'import { bindFlagReader } from "./binding";',
-      "const envApi = createEnv({});",
+      "const envApi = createServerEnv({});",
       "const validated = { ...envApi, FLAG_B: true };",
       "bindFlagReader((flag) => validated[flag]);",
     ].join("\n"),
     "src/spread-env.ts": [
       'import { bindFlagReader } from "./binding";',
-      "const envApi = createEnv({});",
+      "const envApi = createServerEnv({});",
       "const validated = { ...envApi, ...overrides };",
       "bindFlagReader((flag) => validated[flag]);",
     ].join("\n"),

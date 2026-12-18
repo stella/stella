@@ -284,10 +284,6 @@ export const DOC_SOURCES = {
     dependencies: ["@google/genai"],
     url: "https://ai.google.dev/gemini-api/docs/llms.txt",
   },
-  ClassVarianceAuthority: {
-    dependencies: ["class-variance-authority"],
-    url: "https://cva.style/llms.txt",
-  },
   Lefthook: {
     dependencies: ["lefthook"],
     url: "https://lefthook.dev/llms.txt",
@@ -539,14 +535,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@t3-oss/env-core",
-    explanation:
-      "https://raw.githubusercontent.com/t3-oss/t3-env/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@tailwindcss/vite",
     explanation:
       "https://tailwindcss.com/llms.txt and https://tailwindcss.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
@@ -622,14 +610,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "cheerio",
     explanation:
       "https://cheerio.js.org/llms.txt and https://cheerio.js.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "clsx",
-    explanation:
-      "https://raw.githubusercontent.com/lukeed/clsx/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -950,14 +930,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "uqr",
     explanation:
       "https://raw.githubusercontent.com/unjs/uqr/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "use-debounce",
-    explanation:
-      "https://raw.githubusercontent.com/xnimorz/use-debounce/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

@@ -2,7 +2,6 @@ import { createContext, memo, use, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -13,7 +12,7 @@ import { SKILL_PROPOSAL_SUMMARY_MAX_CHARS } from "@stll/api-contract/agent-skill
 import { memberHasPermissions } from "@stll/permissions";
 import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedValue, useExternalSyncEffect } from "@stll/ui/effects";
 import { GitPullRequestIcon, SendIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import {
@@ -236,7 +235,7 @@ const scanProposalNames = async (debounced: string, organizationId: string) => {
 };
 
 const useProposalNames = (text: string, organizationId: string) => {
-  const [debounced] = useDebounce(text, 200);
+  const debounced = useDebouncedValue(text, 200);
   const current = text.length > 0 && text === debounced;
   const scan = useResourceQuery({
     queryKey: ["chat-proposal-names", organizationId, debounced],

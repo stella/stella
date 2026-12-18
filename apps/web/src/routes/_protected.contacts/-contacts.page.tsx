@@ -17,7 +17,6 @@ import {
 } from "@tanstack/react-table";
 import type { ReactTable, Row } from "@tanstack/react-table";
 import { panic, Result } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -36,6 +35,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import {

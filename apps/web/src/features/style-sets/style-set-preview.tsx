@@ -2,8 +2,9 @@ import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
+
+import { useDebouncedValue } from "@stll/ui/effects";
 
 import "@stll/folio-react/editor.css";
 
@@ -34,7 +35,7 @@ export const StyleSetPreview = ({
   source,
 }: StyleSetPreviewProps) => {
   const t = useTranslations();
-  const [debouncedSettings] = useDebounce(settings, PREVIEW_DEBOUNCE_MS);
+  const debouncedSettings = useDebouncedValue(settings, PREVIEW_DEBOUNCE_MS);
   const content = {
     title: t("styleSets.editor.previewTitle"),
     introduction: t("styleSets.editor.previewIntroduction"),

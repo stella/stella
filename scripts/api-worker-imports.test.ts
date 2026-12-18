@@ -30,7 +30,11 @@ import {
 } from "./api-worker-discovery.ts";
 
 const root = path.resolve(import.meta.dir, "..");
-const validators = ["createEnv", "secretExampleInvariantViolation"];
+const validators = [
+  "createServerEnv",
+  "createClientEnv",
+  "secretExampleInvariantViolation",
+];
 
 /** Whether a validator runs at module load: called outside every function. */
 const validatesOnLoad = (file: string, source: string): boolean => {

@@ -22,7 +22,6 @@ import type { EditorProps } from "@tiptap/pm/view";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { useEditor } from "@tiptap/react";
 import { panic, Result, TaggedError } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -36,6 +35,7 @@ import {
 import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 import { ChatComposerLinks } from "@stll/chat/link-editor";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
   useLayoutSyncEffect,

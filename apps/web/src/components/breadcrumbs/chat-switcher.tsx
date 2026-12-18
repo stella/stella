@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -16,6 +15,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@stll/ui/command";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { CheckIcon, ChevronDownIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";

@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -27,7 +26,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 import {
   ChevronDownIcon,
   ChevronUpIcon,

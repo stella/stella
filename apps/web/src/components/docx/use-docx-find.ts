@@ -1,12 +1,10 @@
 import { useCallback, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { useDebouncedCallback } from "use-debounce";
-
 import { resolveFindMatchRange } from "@stll/folio-core/prosemirror/findReplaceSelection";
 import type { FindMatch } from "@stll/folio-core/utils/findReplace";
 import type { DocxEditorRef } from "@stll/folio-react";
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 
 import { findDocumentSearchResult } from "@/lib/document-search";
 import { useFindSurface } from "@/lib/find-owner";

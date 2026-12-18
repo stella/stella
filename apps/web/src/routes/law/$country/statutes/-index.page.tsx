@@ -7,10 +7,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
+import { useDebouncedCallback } from "@stll/ui/effects";
 
 import type { FacetSourceBucket } from "@/components/public-law-table/public-law-facets.logic";
 import {
