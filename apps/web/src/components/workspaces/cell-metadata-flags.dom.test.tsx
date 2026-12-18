@@ -334,3 +334,69 @@ test("two closing menus coalesce into one write and retain an explicit unlock", 
   expect(observer.result.current.isLocked).toBe(false);
   expect(requests).toHaveLength(1);
 });
+
+test.each([{ dispatched: false }, { dispatched: true }])(
+  "Clear targets a flag already visible on the server (dispatched=$dispatched)",
+  async ({ dispatched }) => {
+    const { mount, settled } = cell();
+    const menu = mount();
+    const corner = mount();
+    act(() => menu.result.current.toggleFlag(IMPORTANT));
+    if (dispatched) {
+      menu.unmount();
+      await requestAt(0);
+    }
+    corner.rerender({ version: 1, manualFlags: [IMPORTANT] });
+    act(() => corner.result.current.clearFlags());
+    if (dispatched) {
+      const add = await requestAt(0);
+      add.respond(Response.json({ message: "Refused" }, { status: 409 }));
+    }
+    const clear = await requestAt(dispatched ? 1 : 0);
+    expect(clear.body).toMatchObject({
+      baseManualFlags: [IMPORTANT],
+      manualFlags: [],
+    });
+    clear.respond(Response.json({ success: true }));
+    await settled();
+  },
+);
+
+test("canceling a queued verification restores the previous unlock", async () => {
+  const { mount, settled } = cell();
+  const menu = mount();
+  const corner = mount();
+  corner.rerender({ version: 1, manualFlags: [], locked: true });
+  act(() => menu.result.current.toggleFlag(IMPORTANT));
+  menu.unmount();
+  const add = await requestAt(0);
+  act(() => {
+    corner.result.current.setLocked(false);
+    corner.result.current.toggleFlag(VERIFIED);
+    corner.result.current.toggleFlag(VERIFIED);
+  });
+  add.respond(Response.json({ success: true }));
+  const unlock = await requestAt(1);
+  expect(unlock.body).toMatchObject({ locked: false, manualFlags: [] });
+  unlock.respond(Response.json({ success: true }));
+  await settled();
+});
+
+test("a later unlock overrides verification even after an earlier lock is refused", async () => {
+  const { mount, settled } = cell();
+  const menu = mount();
+  act(() => menu.result.current.setLocked(true));
+  const lock = await requestAt(0);
+  act(() => {
+    menu.result.current.toggleFlag(VERIFIED);
+    menu.result.current.setLocked(false);
+  });
+  lock.respond(Response.json({ message: "Refused" }, { status: 409 }));
+  const verified = await requestAt(1);
+  expect(verified.body).toMatchObject({
+    manualFlags: [VERIFIED],
+    locked: false,
+  });
+  verified.respond(Response.json({ success: true }));
+  await settled();
+});

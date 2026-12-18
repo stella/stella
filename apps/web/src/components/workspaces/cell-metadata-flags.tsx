@@ -31,6 +31,7 @@ import {
 import Tooltip from "@/components/tooltip";
 import { UserIdentityAvatar } from "@/components/user-avatar";
 import {
+  type CellChange,
   type CellEdit,
   cellOverrideKey,
   type CellTarget,
@@ -122,7 +123,7 @@ const writeCell = async ({ target: cell, edit }: CellWrite) => {
   // requested as removals. Never replay a stale snapshot of other flags.
   const baseManualFlags: ReviewFlag[] = [];
   const manualFlags: ReviewFlag[] = [];
-  for (const [flag, active] of edit.flags) {
+  for (const [flag, { active }] of edit.flags) {
     (active ? manualFlags : baseManualFlags).push(flag);
   }
   const locked = requestedLock(edit);
@@ -566,8 +567,13 @@ export const useCellMetadataFlags = ({
 
   const readLatest = () =>
     cellValues(useCellMetadataOverridesStore.getState().overrides[key], server);
-  const writeOverride = (edit: CellEdit, timing: "immediate" | "debounced") => {
-    const queued = useCellMetadataOverridesStore.getState().queue(key, edit);
+  const writeOverride = (
+    edit: CellChange,
+    timing: "immediate" | "debounced",
+  ) => {
+    const queued = useCellMetadataOverridesStore
+      .getState()
+      .queue(key, edit, manualFlags);
     if (!queued) {
       return;
     }

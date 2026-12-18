@@ -18,15 +18,33 @@ export const cellOverrideKey = ({
 
 // A patch names only the flags the reviewer touched. Object identity is its
 // revision, including when a later edit returns to the same visible value.
-export type CellEdit = {
+export type CellChange = {
   flags: ReadonlyMap<ReviewFlag, boolean>;
-  /** An explicit choice takes precedence over an earlier verification. */
   locked?: boolean;
 };
 
-export const requestedLock = (edit: CellEdit) =>
-  edit.locked ??
-  (edit.flags.get(REVIEW_FLAG.VERIFIED) === true ? true : undefined);
+type FlagIntent = {
+  active: boolean;
+  against: "server" | "optimistic";
+};
+
+export type CellEdit = {
+  flags: ReadonlyMap<ReviewFlag, FlagIntent>;
+  lock: "lock" | "unlock" | "unlock-before-verification" | undefined;
+};
+
+const verifies = (flags: CellEdit["flags"]) =>
+  flags.get(REVIEW_FLAG.VERIFIED)?.active === true;
+
+export const requestedLock = ({ flags, lock }: CellEdit) => {
+  if (lock === "unlock") {
+    return false;
+  }
+  if (lock === "lock" || verifies(flags)) {
+    return true;
+  }
+  return lock === "unlock-before-verification" ? false : undefined;
+};
 
 type CellOverride = {
   pending: CellEdit | undefined;
@@ -35,7 +53,11 @@ type CellOverride = {
 
 type State = {
   overrides: Record<string, CellOverride>;
-  queue: (key: string, edit: CellEdit) => CellEdit | undefined;
+  queue: (
+    key: string,
+    edit: CellChange,
+    serverFlags: readonly ReviewFlag[],
+  ) => CellEdit | undefined;
   claim: (key: string, edit: CellEdit) => boolean;
   settle: (
     key: string,
@@ -45,49 +67,50 @@ type State = {
 };
 
 const patch = (
-  flags: ReadonlyMap<ReviewFlag, boolean>,
-  locked: boolean | undefined,
+  flags: CellEdit["flags"],
+  lock: CellEdit["lock"],
 ): CellEdit | undefined =>
-  locked === undefined && flags.size === 0
-    ? undefined
-    : {
-        flags,
-        ...(locked !== undefined && { locked }),
-      };
+  lock === undefined && flags.size === 0 ? undefined : { flags, lock };
 
-const combine = (previous: CellEdit | undefined, edit: CellEdit) => {
+const combine = (
+  previous: CellEdit | undefined,
+  edit: CellChange,
+  serverFlags: readonly ReviewFlag[],
+) => {
   const flags = new Map(previous?.flags);
   for (const [flag, active] of edit.flags) {
-    // Opposite toggles cancel only before dispatch. Once sent, the inverse
-    // must reach the server even when it matches the last query result.
-    if (flags.get(flag) === !active) {
+    // Capture what was visible when the reviewer acted. A later server
+    // echo must not turn an undo into a removal of a collaborator's flag.
+    const against =
+      serverFlags.includes(flag) === active ? "optimistic" : "server";
+    if (against === "optimistic" && flags.get(flag)?.active === !active) {
       flags.delete(flag);
     } else {
-      flags.set(flag, active);
+      flags.set(flag, { active, against });
     }
   }
-  const verifying = edit.flags.get(REVIEW_FLAG.VERIFIED) === true;
-  return patch(
-    flags,
-    edit.locked ??
-      (verifying && previous?.locked === false ? undefined : previous?.locked),
-  );
+  let lock = previous?.lock;
+  if (edit.locked !== undefined) {
+    lock = edit.locked ? "lock" : "unlock";
+  } else if (edit.flags.get(REVIEW_FLAG.VERIFIED) && lock === "unlock") {
+    lock = "unlock-before-verification";
+  }
+  return patch(flags, lock);
 };
 
-// A refused add never took effect. Sending its undo could instead remove a
-// collaborator's flag. Keep independent edits and explicit repeat requests.
 const withoutUndo = (refused: CellEdit, queued: CellEdit) => {
   const flags = new Map(queued.flags);
-  for (const [flag, active] of refused.flags) {
-    if (flags.get(flag) === !active) {
+  for (const [flag, { active }] of refused.flags) {
+    const next = flags.get(flag);
+    if (next?.against === "optimistic" && next.active !== active) {
       flags.delete(flag);
     }
   }
   const lock = requestedLock(refused);
-  return patch(
-    flags,
-    lock !== undefined && queued.locked === !lock ? undefined : queued.locked,
-  );
+  // An explicit unlock after verification also overrides the implied lock.
+  const onlyUndo =
+    !verifies(flags) && lock !== undefined && requestedLock(queued) === !lock;
+  return patch(flags, onlyUndo ? undefined : queued.lock);
 };
 
 export const cellValues = (
@@ -102,7 +125,7 @@ export const cellValues = (
         continue;
       }
       locked = requestedLock(edit) ?? locked;
-      for (const [flag, active] of edit.flags) {
+      for (const [flag, { active }] of edit.flags) {
         if (active) {
           flags.add(flag);
         } else {
@@ -128,9 +151,9 @@ export const useCellMetadataOverridesStore = create<State>((set, get) => {
   };
   return {
     overrides: {},
-    queue: (key, edit) => {
+    queue: (key, edit, serverFlags) => {
       const cell = get().overrides[key];
-      const queued = combine(cell?.queued, edit);
+      const queued = combine(cell?.queued, edit, serverFlags);
       replace(key, { pending: cell?.pending, queued });
       return queued;
     },
