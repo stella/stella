@@ -152,8 +152,8 @@ const killedPage = async (limit: number) => {
   ]);
   expect(settled).toHaveLength(1);
   const [died] = settled;
-  expect(died?.status).toBe("rejected");
-  expect(died?.status === "rejected" ? died.reason : undefined).toBe(KILLED);
+  expect(died.status).toBe("rejected");
+  expect(died.status === "rejected" ? died.reason : undefined).toBe(KILLED);
   expect(await walksAndStates()).toEqual(before);
 };
 
@@ -366,9 +366,9 @@ const rewalkPage = async (mode: "dry_run" | "apply") =>
     ]);
     return {
       page:
-        page?.status === "rejected"
+        page.status === "rejected"
           ? { refused: String(page.reason) }
-          : page?.value,
+          : page.value,
       decisionScans: (await decisionScansTx(tx)) - scansBefore,
     };
   });
@@ -458,10 +458,10 @@ test("an id-ordered page that meets a deleted walk under the projection fence se
   ]);
   expect(settled).toHaveLength(1);
   const [rolledBack] = settled;
-  expect(rolledBack?.status).toBe("rejected");
-  expect(
-    rolledBack?.status === "rejected" ? rolledBack.reason : undefined,
-  ).toBe(ROLLED_BACK);
+  expect(rolledBack.status).toBe("rejected");
+  expect(rolledBack.status === "rejected" ? rolledBack.reason : undefined).toBe(
+    ROLLED_BACK,
+  );
   expect(injected.page).toMatchObject({
     status: "date_walk_pending",
     walks: [{ indexId: ROUTE, state: "not_begun" }],
