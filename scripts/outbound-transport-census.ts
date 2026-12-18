@@ -658,6 +658,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
+    path: "apps/web/src/components/docx/use-docx-session-events.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Reads edit-session events from the configured API.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "apps/web/src/components/docx/use-edit-session.ts",
     class: "operator-configured-infrastructure",
     reason: "Downloads edit-session documents from API-issued storage URLs.",

@@ -7,14 +7,16 @@ import {
   parseDesktopEditSessionRealtimeEvent,
   REALTIME_EVENT_TYPE,
 } from "@stll/api-contract";
+import { SSE_SILENCE_BOUND_MS } from "@stll/api-contract/sse-heartbeat";
 import { fetchWithTimeout } from "@stll/fetch";
+import { iterateBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
-import { readSSEEvents } from "@/lib/sse-events";
+import { readSSEEventChunks } from "@/lib/sse-events";
 
 import type { EditSessionState } from "./use-edit-session.logic";
 
@@ -81,16 +83,24 @@ export const useDocxSessionEvents = (
           await response.body?.cancel();
           return response.status >= 500;
         }
-        await readSSEEvents(response.body, ({ data }) => {
-          const event = parseDesktopEditSessionRealtimeEvent(JSON.parse(data));
-          if (
-            event?.type === REALTIME_EVENT_TYPE.TAKEOVER_REQUESTED &&
-            !signal.aborted
-          ) {
-            ask(event.data);
-          }
-          return !signal.aborted;
-        });
+        await readSSEEventChunks(
+          iterateBodyWithIdleDeadline(response, {
+            idleMs: SSE_SILENCE_BOUND_MS,
+            signal,
+          }),
+          ({ data }) => {
+            const event = parseDesktopEditSessionRealtimeEvent(
+              JSON.parse(data),
+            );
+            if (
+              event?.type === REALTIME_EVENT_TYPE.TAKEOVER_REQUESTED &&
+              !signal.aborted
+            ) {
+              ask(event.data);
+            }
+            return !signal.aborted;
+          },
+        );
         return true;
       });
       if (signal.aborted) {

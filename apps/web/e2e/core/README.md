@@ -30,7 +30,7 @@ unchanged. The final keystrokes must appear after close in exactly one version.
 
 The regular browser suite includes the inspector close and full-view exit
 tests in `specs/upload-docx.spec.ts`. The expanded inventory runs nightly
-against the production build before quarantine. The reporter requires one
+against the production build. The reporter requires one
 first-attempt success for each tag and rejects missing, duplicate, skipped,
 unexpectedly failing or retried cases.
 

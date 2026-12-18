@@ -1,6 +1,7 @@
 /** One stable id per user-visible outcome, independent of Playwright titles. */
 export const CORE_WORKFLOW = {
   close: "@core-docx-close",
+  aiEdit: "@core-docx-ai-edit",
   fullscreen: "@core-docx-fullscreen",
   handoff: "@core-docx-handoff",
   switchFile: "@core-docx-switch",

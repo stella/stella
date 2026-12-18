@@ -169,11 +169,15 @@ jobs:
           tail -200 /tmp/web-workspace-replay.log || true
           exit 1
 
+      - name: Configure flaky-test quarantine
+        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
+        uses: ./.github/actions/flaky-test-quarantine
+
       - name: Exercise core workflows against the production build
         id: core-workflows
         env:
           E2E_EXPECT_DEV_ROUTES: "false"
-        if: steps.web-ready.outcome == 'success'
+        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
         timeout-minutes: 10
         run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" bun --filter @stll/web test:e2e:core
 
@@ -185,10 +189,6 @@ jobs:
           path: apps/web/e2e/test-results/core/
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Configure flaky-test quarantine
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
-        uses: ./.github/actions/flaky-test-quarantine
 
       - name: Explore workspace interactions
         id: workspace-exploration

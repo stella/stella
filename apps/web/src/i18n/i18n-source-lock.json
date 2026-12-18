@@ -7684,7 +7684,7 @@
   "workspaces.files.desktopEdit.action": "Edit in desktop",
   "workspaces.files.desktopEdit.authRequiredDescription": "Refresh stella and sign in again before using desktop editing.",
   "workspaces.files.desktopEdit.authRequiredTitle": "Your session expired",
-  "workspaces.files.desktopEdit.draftConflict": "A newer version exists. Download your draft and check that the copy opens before discarding the draft.",
+  "workspaces.files.desktopEdit.draftConflict": "Download your draft and check that the copy opens before discarding the draft.",
   "workspaces.files.desktopEdit.editInApplication": "Edit in <bdi>{application}</bdi>",
   "workspaces.files.desktopEdit.editLocallyPrompt": "Edit this file locally and sync changes with stella.",
   "workspaces.files.desktopEdit.notOpenedDescription": "stella desktop did not confirm that <bdi>{application}</bdi> opened. Start stella desktop and try again.",

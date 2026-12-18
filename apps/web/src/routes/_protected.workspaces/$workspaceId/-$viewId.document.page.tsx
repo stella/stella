@@ -684,10 +684,6 @@ function RouteComponentInner({
 
   useExternalSyncEffect(() => {
     if (
-      // Publishing invalidates the entity before the pending navigation commits.
-      // Neither that refresh nor a peer publication may replace a live editor.
-      docxUnlocked ||
-      isLeavingDocxRef.current ||
       isPDFPageOrganizerOpen ||
       latestFileFieldForProperty === undefined ||
       latestFileFieldForProperty.id === fieldId
@@ -713,6 +709,11 @@ function RouteComponentInner({
       latestFileFieldForProperty.propertyId,
       latestFileFieldForProperty.id,
     );
+    // Consume a peer publication once, even while the open room owns the view.
+    // Losing write access later must never replay it as a new navigation.
+    if (docxUnlocked || isLeavingDocxRef.current) {
+      return;
+    }
     // The route owns the field id: the navigation below remounts this page
     // (keyed on the `field` param) on the newest version.
     useInspectorTabsStore

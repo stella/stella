@@ -454,69 +454,58 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       />
       <DocxSuggestionsStatus document={props} editorRef={editorRef} />
       {find.isOpen && <DocxFindBar find={find} />}
-      {/* Folio editor with AI overlay */}
-      <div
-        inert={autosave.isClosing}
-        className="min-w-0 flex-1 overflow-hidden"
-        // Auto-unlock on first click into the doc body — but only when we
-        // can actually unlock. For locked older versions (canUnlock=false)
-        // every click would otherwise pop the "latest version required"
-        // dialog and the doc becomes unselectable; fall through to the
-        // typing-based onReadonlyEditAttempt path instead, which only
-        // fires on real edit attempts (not text-selection clicks).
-        onMouseDownCapture={opening.handleReadonlySurfaceMouseDown}
+      <DocxEditorAiOverlay
+        key={`ai-${previewIdentity}`}
+        closing={autosave.isClosing}
+        onEditAttempt={opening.handleLockedEditAttempt}
+        citationCheckCard={view.citationCheckCard}
+        canSafelyEdit={compatibility?.canSafelyEdit}
+        canUnlock={canUnlock}
+        docxComments={comments.docxComments}
+        editorRef={editorRef}
+        entityId={entityId}
+        fieldId={fieldId}
+        fileName={previewFile.fileName}
+        isUnlocked={canEdit}
+        onDocxCommentsChange={comments.handleAiDocxCommentsChange}
+        requestEditMode={requestEditMode}
+        workspaceId={workspaceId}
       >
-        <DocxEditorAiOverlay
-          key={`ai-${previewIdentity}`}
-          canSafelyEdit={compatibility?.canSafelyEdit}
-          canUnlock={canUnlock}
-          docxComments={comments.docxComments}
-          editorRef={editorRef}
-          entityId={entityId}
-          fieldId={fieldId}
-          fileName={previewFile.fileName}
-          isUnlocked={canEdit}
-          onDocxCommentsChange={comments.handleAiDocxCommentsChange}
-          requestEditMode={requestEditMode}
-          workspaceId={workspaceId}
-        >
-          <DocxEditor
-            key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
-            ref={attachEditor}
-            accessibleName={previewFile.fileName}
-            autoOpenReviewSidebar={false}
-            // Docked, the pane has a find bar of its own and no Folio binding
-            // may answer beside it. Full view keeps Folio's bindings for a
-            // press inside the editor; the registry covers the rest.
-            keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
-            className="folio-docx-preview folio-peek h-full"
-            comments={comments.docxComments}
-            onCommentsChange={comments.handleEditorDocxCommentsChange}
-            documentBuffer={editorBuffer}
-            initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
-            mode={canEdit ? editorMode : "viewing"}
-            onModeChange={handleEditorModeChange}
-            onCompatibilityChange={handleCompatibilityChange}
-            {...view.editorProps}
-            plugins={evidence.plugins}
-            derivedFields={evidence.derivedFields}
-            showToolbar={showActionBar ? true : isUnlocked}
-            toolbarExtra={toolbarExtra}
-            {...(activeCollaboration !== undefined
-              ? { collaboration: activeCollaboration }
-              : {})}
-            onChange={view.editorChange(
-              isUnlocked ? autosave.handleChange : null,
-            )}
-            onReadonlyEditAttempt={opening.handleLockedEditAttempt}
-            {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
-            {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
-            loadingIndicator={loadingFallback}
-            preserveDocumentWhileLoading
-          />
-          {view.citationCheckCard}
-        </DocxEditorAiOverlay>
-      </div>
+        <DocxEditor
+          key={`docx-${previewIdentity}-${collaborationSession?.roomId ?? "local"}`}
+          ref={attachEditor}
+          accessibleName={previewFile.fileName}
+          autoOpenReviewSidebar={false}
+          // Docked, the pane has a find bar of its own and no Folio binding
+          // may answer beside it. Full view keeps Folio's bindings for a
+          // press inside the editor; the registry covers the rest.
+          keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
+          className="folio-docx-preview folio-peek h-full"
+          comments={comments.docxComments}
+          onCommentsChange={comments.handleEditorDocxCommentsChange}
+          documentBuffer={editorBuffer}
+          initialZoom={zoomMode === "fit-width" ? "fit-width" : targetZoom}
+          mode={canEdit ? editorMode : "viewing"}
+          onModeChange={handleEditorModeChange}
+          onCompatibilityChange={handleCompatibilityChange}
+          {...view.editorProps}
+          plugins={evidence.plugins}
+          derivedFields={evidence.derivedFields}
+          showToolbar={showActionBar ? true : isUnlocked}
+          toolbarExtra={toolbarExtra}
+          {...(activeCollaboration !== undefined
+            ? { collaboration: activeCollaboration }
+            : {})}
+          onChange={view.editorChange(
+            isUnlocked ? autosave.handleChange : null,
+          )}
+          onReadonlyEditAttempt={opening.handleLockedEditAttempt}
+          {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
+          {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
+          loadingIndicator={loadingFallback}
+          preserveDocumentWhileLoading
+        />
+      </DocxEditorAiOverlay>
     </div>
   );
 };
