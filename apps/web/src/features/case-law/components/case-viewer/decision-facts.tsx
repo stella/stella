@@ -41,6 +41,10 @@ const FACT_ROWS = {
     label: "caseLaw.viewer.legalArea",
     render: (facts) => facts.legalAreas.join(" · "),
   },
+  precedentialStatus: {
+    label: "caseLaw.viewer.precedentialStatus",
+    render: (facts) => facts.precedentialStatus,
+  },
   source: {
     label: "common.source",
     render: (facts) => <SourceLink source={facts.source} />,
