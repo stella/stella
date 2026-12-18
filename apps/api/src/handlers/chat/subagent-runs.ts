@@ -21,6 +21,7 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { CHAT_METERED_PROVIDER_TIMEOUT_MS } from "@/api/handlers/chat/chat-turn-persistence";
 import type { SubagentDocumentScope } from "@/api/handlers/chat/tools/subagent-document-scope";
+import type { SubagentReadSink } from "@/api/handlers/chat/tools/subagent-read-attribution";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -29,7 +30,6 @@ import {
   rebindChatRefTokensInValue,
 } from "@/api/lib/chat/ref-registry";
 import type {
-  ChatReadTarget,
   ChatRefRegistry,
   EntityTarget,
 } from "@/api/lib/chat/ref-registry";
@@ -68,30 +68,40 @@ export type StoredSubagentDocumentScope =
   | { type: "listed"; documentIds: readonly SafeId<"entity">[] };
 
 /**
- * What a run read over all its turns: the documents a tool showed its model
- * and the matters it read, each read document's own matter included.
+ * What a run read over all its turns (`subagent-read-attribution.ts`):
+ * the documents a tool showed its model and the matters it read, each read
+ * document's own matter included; or `unattributable` once a tool showed it
+ * something no ref names, which no later turn undoes.
  */
-export type SubagentRunReads = {
-  documentIds: readonly SafeId<"entity">[];
-  workspaceIds: readonly SafeId<"workspace">[];
-};
+export type SubagentRunReads =
+  | {
+      type: "attributed";
+      documentIds: readonly SafeId<"entity">[];
+      workspaceIds: readonly SafeId<"workspace">[];
+    }
+  | { type: "unattributable" };
 
 const NO_SUBAGENT_READS = {
+  type: "attributed",
   documentIds: [],
   workspaceIds: [],
 } as const satisfies SubagentRunReads;
 
 /** A run's reads, and the reads its current turn adds as they happen. */
-export type SubagentReadLedger = {
-  observe: (read: ChatReadTarget) => void;
+export type SubagentReadLedger = SubagentReadSink & {
   reads: () => SubagentRunReads;
 };
 
 export const createSubagentReadLedger = (
   stored: SubagentRunReads,
 ): SubagentReadLedger => {
-  const documentIds = new Set(stored.documentIds);
-  const workspaceIds = new Set(stored.workspaceIds);
+  let attributed = stored.type === "attributed";
+  const documentIds = new Set(
+    stored.type === "attributed" ? stored.documentIds : [],
+  );
+  const workspaceIds = new Set(
+    stored.type === "attributed" ? stored.workspaceIds : [],
+  );
   return {
     observe: (read) => {
       switch (read.kind) {
@@ -107,11 +117,60 @@ export const createSubagentReadLedger = (
           panic(`Unhandled read: ${String(read)}`);
       }
     },
-    reads: () => ({
-      documentIds: [...documentIds],
-      workspaceIds: [...workspaceIds],
-    }),
+    markUnattributable: () => {
+      attributed = false;
+    },
+    reads: () =>
+      attributed
+        ? {
+            type: "attributed",
+            documentIds: [...documentIds],
+            workspaceIds: [...workspaceIds],
+          }
+        : { type: "unattributable" },
   };
+};
+
+const readColumnsOf = (reads: SubagentRunReads) => {
+  switch (reads.type) {
+    case "attributed":
+      return {
+        readAttribution: "attributed" as const,
+        readDocumentIds: [...reads.documentIds],
+        readWorkspaceIds: [...reads.workspaceIds],
+      };
+    case "unattributable":
+      return {
+        readAttribution: "unattributable" as const,
+        readDocumentIds: [],
+        readWorkspaceIds: [],
+      };
+    default:
+      reads satisfies never;
+      return panic(`Unhandled reads: ${String(reads)}`);
+  }
+};
+
+const readsOf = (row: {
+  readAttribution: "attributed" | "unattributable";
+  readDocumentIds: readonly SafeId<"entity">[];
+  readWorkspaceIds: readonly SafeId<"workspace">[];
+}): SubagentRunReads => {
+  switch (row.readAttribution) {
+    case "attributed":
+      return {
+        type: "attributed",
+        documentIds: row.readDocumentIds,
+        workspaceIds: row.readWorkspaceIds,
+      };
+    case "unattributable":
+      return { type: "unattributable" };
+    default:
+      row.readAttribution satisfies never;
+      return panic(
+        `Unhandled read attribution: ${String(row.readAttribution)}`,
+      );
+  }
 };
 
 /** Who is acting, in which chat: the only identity that may touch a run. */
@@ -338,10 +397,7 @@ export const claimSubagentRun = async ({
         id: row.id,
         leaseToken,
         modelId: row.modelId,
-        reads: {
-          documentIds: row.readDocumentIds,
-          workspaceIds: row.readWorkspaceIds,
-        },
+        reads: readsOf(row),
         refBindings: row.refBindings,
         transcript: transcriptOf(
           row.transcript.map((message) =>
@@ -393,8 +449,7 @@ export const settleSubagentRun = async ({
             guard: ownedRunPredicate(owner),
             set: {
               ...documentColumnsOf(documentScope),
-              readDocumentIds: [...reads.documentIds],
-              readWorkspaceIds: [...reads.workspaceIds],
+              ...readColumnsOf(reads),
               transcript: transcript.map(storedMessageOf),
               refBindings: refRegistry.collectRefBindings({
                 values: transcript,
@@ -403,6 +458,41 @@ export const settleSubagentRun = async ({
             },
           },
           // The chat's own tool-result part records how the run ended.
+          recordTransitionAuditEvent: () => undefined,
+        }),
+    )
+  ).map((moved) => moved.length === 1);
+
+type ReleaseSubagentRunArgs = Pick<
+  SettleSubagentRunArgs,
+  "safeDb" | "owner" | "run" | "status"
+>;
+
+/**
+ * Let go of a run this turn claimed but did not run: its scope, reads,
+ * transcript and ref bindings stay as stored. Fenced like a settlement.
+ */
+export const releaseSubagentRun = async ({
+  safeDb,
+  owner,
+  run,
+  status,
+}: ReleaseSubagentRunArgs): Promise<Result<boolean, SafeDbError>> =>
+  (
+    await safeDb(
+      async (tx) =>
+        await transitionBatch({
+          tx,
+          spec: CHAT_SUBAGENT_RUN_TRANSITIONS,
+          ids: [run.id],
+          options: {
+            from: [CHAT_SUBAGENT_RUN_STATUS.running],
+            to: status,
+            fence: run.leaseToken,
+            guard: ownedRunPredicate(owner),
+            set: { updatedAt: sql`clock_timestamp()` },
+          },
+          // The chat's own tool-result part records the refusal.
           recordTransitionAuditEvent: () => undefined,
         }),
     )

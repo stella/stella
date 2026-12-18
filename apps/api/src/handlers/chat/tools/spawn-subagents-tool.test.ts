@@ -38,6 +38,7 @@ import {
   SPAWN_SUBAGENTS_TOOL_DEFINITION,
   SUBAGENT_EFFORT_PROFILES,
   SUBAGENT_FAILED_MESSAGE,
+  SUBAGENT_MODEL_UNAVAILABLE_MESSAGE,
   SUBAGENT_READS_UNREADABLE_MESSAGE,
   subagentResultOf,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
@@ -47,6 +48,7 @@ import {
   frameSubagentQuestion,
 } from "@/api/handlers/chat/tools/subagent-ask-parent-tool";
 import type { SubagentDocumentScope } from "@/api/handlers/chat/tools/subagent-document-scope";
+import type { SubagentReadSink } from "@/api/handlers/chat/tools/subagent-read-attribution";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import type { SubagentProposalSink } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import { projectToolMapForSubagent } from "@/api/handlers/chat/tools/subagent-tools";
@@ -56,6 +58,7 @@ import {
   CHAT_TOOL_POLICY_KIND,
   getChatToolPolicy,
 } from "@/api/handlers/chat/tools/tool-policy";
+import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -220,16 +223,21 @@ const rawBoundary: ChatThirdPartyBoundary = { type: "raw" };
 const passthroughSafeDb: SafeDb = async (fn) =>
   Result.ok(await fn(transactionDouble({})));
 
+type SubagentToolsetSinks = {
+  proposalSink: SubagentProposalSink;
+  reads: SubagentReadSink;
+};
+
 const buildToolDefinition = (
   buildSubagentToolset: (
-    sink: SubagentProposalSink,
+    sinks: SubagentToolsetSinks,
   ) => ChatToolMap = (): ChatToolMap => ({}),
   organizationAIInstructions = "",
 ) =>
   createSpawnSubagentsTool({
     organizationAIInstructions,
-    buildSubagentToolset: ({ proposalSink }) =>
-      buildSubagentToolset(proposalSink),
+    buildSubagentToolset: ({ proposalSink, reads }) =>
+      buildSubagentToolset({ proposalSink, reads }),
     organizationId,
     modelAdmission: testModelAdmission(organizationId),
     orgAIConfig: null,
@@ -250,7 +258,7 @@ const buildToolDefinition = (
   });
 
 const buildTool = (
-  buildSubagentToolset?: (sink: SubagentProposalSink) => ChatToolMap,
+  buildSubagentToolset?: (sinks: SubagentToolsetSinks) => ChatToolMap,
   organizationAIInstructions = "",
 ) => {
   const tools = buildToolDefinition(
@@ -352,11 +360,11 @@ describe("createSpawnSubagentsTool — batch usage pre-flight", () => {
     );
 
     // Non-BYOK "fast" role, standard tier: computeUsageUnitCost({actionType:
-    // "subagent", serviceTier: "standard", isByok: false}) === 2 per step,
-    // over a standard run's 25 steps, so the batch of 3 must request 150
-    // units: one pre-flight check for the whole call, not per-subagent.
+    // "subagent", serviceTier: "standard", isByok: false}) === 2 per step;
+    // the batch of 3 needs each run's first step up front, 6 units, in one
+    // pre-flight check for the whole call, not per-subagent.
     expect(assertUsageAvailableCalls).toEqual([
-      { organizationId, required: 150 },
+      { organizationId, required: 6 },
     ]);
     expect(runSubagentCalls).toHaveLength(3);
     expect(result.results).toHaveLength(3);
@@ -628,7 +636,7 @@ describe("createSpawnSubagentsTool — incomplete subagent runs", () => {
       };
     };
 
-    const execute = buildTool((proposalSink) => {
+    const execute = buildTool(({ proposalSink }) => {
       sink = proposalSink;
       return {};
     });
@@ -763,8 +771,8 @@ describe("createSpawnSubagentsTool — delegation without an approval pause", ()
       };
     };
 
-    const execute = buildTool((sink) =>
-      projectToolMapForSubagent({ save_matter: saveMatter }, sink),
+    const execute = buildTool((sinks) =>
+      projectToolMapForSubagent({ save_matter: saveMatter }, sinks),
     );
     const result = await execute(
       { subagents: [{ title: "Create matter", task: "create Acme" }] },
@@ -803,8 +811,9 @@ type ScopedToolOptions = {
   onToolset?: (scope: SubagentDocumentScope) => void;
   /** The matters the turn may read; the run's own by default. */
   toolWorkspaceIds?: SafeId<"workspace">[];
-  /** Enforces usage against this many available units. */
-  usageBalance?: number;
+  /** Enforces usage against the units available at each check. */
+  usageBalance?: { current: number };
+  orgAIConfig?: OrgAIConfig | null;
 };
 
 /** The tool with a run store, refs and a matter the member can read. */
@@ -817,6 +826,7 @@ const buildScopedTool = ({
   onToolset,
   toolWorkspaceIds = [MATTER],
   usageBalance,
+  orgAIConfig = null,
 }: ScopedToolOptions) => {
   testState.setConfig("USAGE_ENFORCEMENT_ENABLED", usageBalance !== undefined);
   testState.setConfig("AI_PROVIDER", "anthropic");
@@ -829,7 +839,7 @@ const buildScopedTool = ({
       },
       organizationId,
       modelAdmission: testModelAdmission(organizationId),
-      orgAIConfig: null,
+      orgAIConfig,
       managedAIResidency: "eu" as const,
       safeDb: passthroughSafeDb,
       userId: actingUserId,
@@ -843,7 +853,7 @@ const buildScopedTool = ({
       dependencies: {
         assertUsageAvailable: async ({ organizationId: payer, required }) => {
           assertUsageAvailableCalls.push({ organizationId: payer, required });
-          const available = usageBalance ?? 0;
+          const available = usageBalance?.current ?? 0;
           return await Promise.resolve(
             required <= available
               ? { ok: true, available }
@@ -987,6 +997,12 @@ describe("subagent result status", () => {
       "failed",
       // tool_calls: the step budget ran out, unless asking ended the run
       "budget_exhausted",
+      "needs_input",
+      // usage_exhausted: the balance ran out, unless asking ended the run
+      "budget_exhausted",
+      "needs_input",
+      // usage_unverified: the balance check failed, unless the run asked
+      "failed",
       "needs_input",
     ]);
   });
@@ -1205,17 +1221,6 @@ describe("continuing a subagent run", () => {
   });
 });
 
-const MOVED_TO = toSafeId<"workspace">("019e7000-0000-7000-8000-000000000023");
-
-/** A run that reads `document` through a tool before it answers. */
-const readingRun =
-  (refRegistry: ReturnType<typeof createChatRefRegistry>) =>
-  async (options: RunSubagentOptions) => {
-    // A tool result names the document it read; its ref is minted then.
-    refRegistry.toEntityRef(LISTED_DOCUMENT);
-    return await Promise.resolve(answered(options, "12 clauses"));
-  };
-
 const continuation = (runId: string) => ({
   subagents: [
     {
@@ -1227,222 +1232,238 @@ const continuation = (runId: string) => ({
   ],
 });
 
-describe("continuing a run whose reads its member lost", () => {
-  const losses = [
-    {
-      name: "access to the read document revoked, listed scope",
-      listed: true,
-      readable: [],
-      toolWorkspaceIds: [MATTER],
-    },
-    {
-      name: "access to the read document revoked, unscoped run",
-      listed: false,
-      readable: [],
-      toolWorkspaceIds: [MATTER],
-    },
-    {
-      name: "the read document deleted",
-      listed: false,
-      readable: [OTHER_DOCUMENT],
-      toolWorkspaceIds: [MATTER],
-    },
-    {
-      name: "the read document moved to another matter",
-      listed: false,
-      readable: [{ ...LISTED_DOCUMENT, workspaceId: MOVED_TO }],
-      toolWorkspaceIds: [MATTER, MOVED_TO],
-    },
-    {
-      name: "access to the read matter lost",
-      listed: false,
-      readable: [LISTED_DOCUMENT],
-      toolWorkspaceIds: [],
-    },
-  ];
-
-  test.each(losses)(
-    "is refused without replaying its transcript: $name",
-    async ({ listed, readable, toolWorkspaceIds }) => {
-      const open: { current: readonly (typeof LISTED_DOCUMENT)[] } = {
-        current: [LISTED_DOCUMENT, OTHER_DOCUMENT],
-      };
-      const runStore = createRunStoreDouble({ readable: () => open.current });
-      const refRegistry = createChatRefRegistry();
-      runSubagentCalls.length = 0;
-      runSubagentImpl = readingRun(refRegistry);
-      const first = onlyResult(
-        await buildScopedTool({ runStore, refRegistry })({
+describe("a refused continuation", () => {
+  test("keeps the stored run and binds none of its refs into the turn", async () => {
+    const runStore = createRunStoreDouble({
+      readable: () => [LISTED_DOCUMENT],
+    });
+    const firstTurn = createChatRefRegistry();
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "12 clauses"));
+    const runId = toSafeId<"chatSubagentRun">(
+      onlyResult(
+        await buildScopedTool({ runStore, refRegistry: firstTurn })({
           subagents: [
             {
               title: "Lease",
               task: "Count the clauses",
-              ...(listed
-                ? { documentRefs: [refRegistry.toEntityRef(LISTED_DOCUMENT)] }
-                : {}),
+              documentRefs: [firstTurn.toEntityRef(LISTED_DOCUMENT)],
             },
           ],
         }),
-      );
-      const runId = toSafeId<"chatSubagentRun">(
-        first.runId ?? panic("A started run has an id"),
-      );
-      expect(runStore.rows.get(runId)?.reads).toEqual({
-        documentIds: [LISTED_DOCUMENT.entityId],
-        workspaceIds: [MATTER],
-      });
-      const transcript = runStore.rows.get(runId)?.transcript;
+      ).runId ?? panic("A started run has an id"),
+    );
+    const stored = runStore.rows.get(runId) ?? panic("The run is stored");
+    // The stored transcript names the document by a ref it binds.
+    expect(stored.refBindings).not.toEqual([]);
+    runStore.rows.set(runId, { ...stored, reads: { type: "unattributable" } });
 
-      open.current = readable;
-      const refused = onlyResult(
-        await buildScopedTool({ runStore, refRegistry, toolWorkspaceIds })(
-          continuation(runId),
-        ),
-      );
-
-      expect(refused).toEqual({
-        index: 0,
-        status: "failed",
-        error: SUBAGENT_READS_UNREADABLE_MESSAGE,
-      });
-      // Only the first run reached a model; the transcript went nowhere.
-      expect(runSubagentCalls).toHaveLength(1);
-      expect(runStore.rows.get(runId)).toMatchObject({
-        status: "failed",
-        transcript,
-      });
-    },
-  );
-
-  test("a run whose reads its member can still open continues", async () => {
-    const runStore = createRunStoreDouble({
-      readable: () => [LISTED_DOCUMENT],
-    });
-    const refRegistry = createChatRefRegistry();
+    const nextTurn = createChatRefRegistry();
     runSubagentCalls.length = 0;
-    runSubagentImpl = readingRun(refRegistry);
-    const execute = buildScopedTool({ runStore, refRegistry });
-    const first = onlyResult(
-      await execute({ subagents: [{ title: "Lease", task: "Count" }] }),
-    );
-
-    const second = onlyResult(
-      await execute(continuation(first.runId ?? panic("No run id"))),
-    );
-
-    expect(second.status).toBe("completed");
-    expect(runSubagentCalls).toHaveLength(2);
-  });
-
-  test("parallel runs record only their own reads", async () => {
-    const runStore = createRunStoreDouble();
-    const refRegistry = createChatRefRegistry();
-    // The first run reads only after the second has read and finished.
-    const secondRead = Promise.withResolvers<undefined>();
-    runSubagentImpl = async (options) => {
-      if (JSON.stringify(options.messages).includes("first")) {
-        await secondRead.promise;
-        refRegistry.toEntityRef(LISTED_DOCUMENT);
-      } else {
-        refRegistry.toEntityRef(OTHER_DOCUMENT);
-        secondRead.resolve(undefined);
-      }
-      return answered(options, "ok");
-    };
-
-    const output = await buildScopedTool({ runStore, refRegistry })({
-      subagents: [
-        { title: "First", task: "Read the first lease" },
-        { title: "Second", task: "Read the second lease" },
-      ],
-    });
-
-    expect(
-      output.results.map(
-        ({ runId }) =>
-          runStore.rows.get(
-            toSafeId<"chatSubagentRun">(runId ?? panic("No run id")),
-          )?.reads.documentIds,
+    const refused = onlyResult(
+      await buildScopedTool({ runStore, refRegistry: nextTurn })(
+        continuation(runId),
       ),
-    ).toEqual([[LISTED_DOCUMENT.entityId], [OTHER_DOCUMENT.entityId]]);
+    );
+
+    expect(refused).toEqual({
+      index: 0,
+      status: "failed",
+      error: SUBAGENT_READS_UNREADABLE_MESSAGE,
+    });
+    expect(runSubagentCalls).toHaveLength(0);
+    expect(nextTurn.collectRefBindings({ values: stored.transcript })).toEqual(
+      [],
+    );
+    expect(runStore.rows.get(runId)).toMatchObject({
+      status: "failed",
+      transcript: stored.transcript,
+      refBindings: stored.refBindings,
+      reads: { type: "unattributable" },
+    });
   });
 });
 
-describe("pricing a batch by effort", () => {
-  const turnModel = {
-    modelId: "anthropic::claude-opus-4-8",
-    reasoningEffort: "high",
-  } as const satisfies SubagentTurnModel;
-  const batchOf = (effort: SubagentEffort) => ({
-    subagents: [1, 2, 3].map((index) => ({
-      title: `Lease ${String(index)}`,
-      task: "Read the lease",
-      effort,
-    })),
-  });
+const turnModel = {
+  modelId: "anthropic::claude-opus-4-8",
+  reasoningEffort: "high",
+} as const satisfies SubagentTurnModel;
 
-  test("a balance enough for three quick runs refuses three deep runs", async () => {
-    runSubagentImpl = async (options) =>
-      await Promise.resolve(answered(options, "ok"));
-    // 8 steps of 2 units each, three times.
-    const quickBatch = 3 * SUBAGENT_EFFORT_PROFILES.quick.maxSteps * 2;
-    const execute = buildScopedTool({
+const batchOf = (effort: SubagentEffort) => ({
+  subagents: [1, 2, 3].map((index) => ({
+    title: `Lease ${String(index)}`,
+    task: "Read the lease",
+    effort,
+  })),
+});
+
+/** One managed step of a subagent, at the standard tier. */
+const STEP_UNITS = 2;
+
+describe("pricing a batch by its first steps", () => {
+  test.each(SUBAGENT_EFFORTS)(
+    "a balance covering each %s run's first step starts the batch",
+    async (effort) => {
+      runSubagentImpl = async (options) =>
+        await Promise.resolve(answered(options, "ok"));
+      runSubagentCalls.length = 0;
+      assertUsageAvailableCalls.length = 0;
+
+      const output = await buildScopedTool({
+        runStore: createRunStoreDouble(),
+        turnModel,
+        usageBalance: { current: 3 * STEP_UNITS },
+      })(batchOf(effort));
+
+      expect(output.results.map(({ status }) => status)).toEqual([
+        "completed",
+        "completed",
+        "completed",
+      ]);
+      expect(assertUsageAvailableCalls).toEqual([
+        { organizationId, required: 3 * STEP_UNITS },
+      ]);
+    },
+  );
+
+  test("a balance short of the first steps starts nothing", async () => {
+    runSubagentCalls.length = 0;
+    const output = await buildScopedTool({
       runStore: createRunStoreDouble(),
       turnModel,
-      usageBalance: quickBatch,
-    });
+      usageBalance: { current: 3 * STEP_UNITS - 1 },
+    })(batchOf("deep"));
 
-    runSubagentCalls.length = 0;
-    const quick = await execute(batchOf("quick"));
-    expect(quick.results.map(({ status }) => status)).toEqual([
-      "completed",
-      "completed",
-      "completed",
-    ]);
-    expect(runSubagentCalls).toHaveLength(3);
-
-    runSubagentCalls.length = 0;
-    assertUsageAvailableCalls.length = 0;
-    const deep = await execute(batchOf("deep"));
-    expect(deep.results.map(({ status }) => status)).toEqual([
+    expect(output.results.map(({ status }) => status)).toEqual([
       "failed",
       "failed",
       "failed",
     ]);
     expect(runSubagentCalls).toHaveLength(0);
-    expect(assertUsageAvailableCalls).toEqual([
-      {
-        organizationId,
-        required: 3 * SUBAGENT_EFFORT_PROFILES.deep.maxSteps * 2,
-      },
-    ]);
   });
 
-  test("a continuation is priced at its run's own effort", async () => {
+  test("a run whose balance runs out mid-run ends as budget_exhausted", async () => {
+    const balance = { current: 2 * STEP_UNITS };
+    const allowances: string[] = [];
+    // Each step is metered as it ends; the run asks before the next one.
+    runSubagentImpl = async (options) => {
+      const allowance =
+        options.nextStepAllowance ?? panic("A metered run checks its balance");
+      for (;;) {
+        balance.current -= STEP_UNITS;
+        const next = await allowance();
+        allowances.push(next);
+        if (next !== "allowed") {
+          return {
+            outcome: "failed",
+            reason: next,
+            message: "The balance ran out.",
+            transcript: options.messages,
+            usage: undefined,
+          };
+        }
+      }
+    };
+    const runStore = createRunStoreDouble();
+
+    const result = onlyResult(
+      await buildScopedTool({
+        runStore,
+        turnModel,
+        usageBalance: balance,
+      })({ subagents: [{ title: "Lease", task: "Read", effort: "deep" }] }),
+    );
+
+    expect(allowances).toEqual(["allowed", "usage_exhausted"]);
+    expect(result).toMatchObject({
+      status: "budget_exhausted",
+      error: expect.stringContaining("usage balance"),
+    });
+    expect(
+      runStore.rows.get(
+        toSafeId<"chatSubagentRun">(result.runId ?? panic("No run id")),
+      )?.status,
+    ).toBe("budget_exhausted");
+  });
+
+  test("a run on the organization's own key is not priced", async () => {
+    runSubagentCalls.length = 0;
+    assertUsageAvailableCalls.length = 0;
     runSubagentImpl = async (options) =>
       await Promise.resolve(answered(options, "ok"));
+
+    const output = await buildScopedTool({
+      runStore: createRunStoreDouble(),
+      usageBalance: { current: 0 },
+      orgAIConfig: {
+        providers: [{ provider: "anthropic", apiKey: "sk-ant-org-fixture" }],
+        overrideModels: null,
+        decision: null,
+      },
+    })(batchOf("standard"));
+
+    expect(output.results.map(({ status }) => status)).toEqual([
+      "completed",
+      "completed",
+      "completed",
+    ]);
+    expect(assertUsageAvailableCalls).toEqual([]);
+    expect(
+      runSubagentCalls.map(({ nextStepAllowance }) => nextStepAllowance),
+    ).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("a continuation whose model is no longer available fails alone", async () => {
     const runStore = createRunStoreDouble();
-    const quickRun = SUBAGENT_EFFORT_PROFILES.quick.maxSteps * 2;
-    const runIdOf = async (effort: SubagentEffort) =>
+    runSubagentImpl = async (options) =>
+      await Promise.resolve(answered(options, "ok"));
+    const anthropicKey = {
+      providers: [{ provider: "anthropic", apiKey: "sk-ant-org-fixture" }],
+      overrideModels: null,
+      decision: null,
+    } as const satisfies OrgAIConfig;
+    const runId = toSafeId<"chatSubagentRun">(
       onlyResult(
-        await buildScopedTool({ runStore, turnModel })({
-          subagents: [{ title: "Lease", task: "Read", effort }],
-        }),
-      ).runId ?? panic("A started run has an id");
-    const quick = await runIdOf("quick");
-    const deep = await runIdOf("deep");
-    const execute = buildScopedTool({
+        await buildScopedTool({
+          runStore,
+          turnModel,
+          orgAIConfig: anthropicKey,
+        })({ subagents: [{ title: "Lease", task: "Read", effort: "deep" }] }),
+      ).runId ?? panic("A started run has an id"),
+    );
+    const stored = runStore.rows.get(runId) ?? panic("The run is stored");
+    // A model chosen when the run started; the organization's key for its
+    // provider is gone since.
+    runStore.rows.set(runId, { ...stored, modelId: "anthropic::claude-x" });
+
+    runSubagentCalls.length = 0;
+    const output = await buildScopedTool({
       runStore,
-      turnModel,
-      usageBalance: quickRun,
+      usageBalance: { current: 100 },
+      orgAIConfig: {
+        providers: [{ provider: "openai", apiKey: "sk-org-fixture" }],
+        overrideModels: null,
+        decision: null,
+      },
+    })({
+      subagents: [
+        ...continuation(runId).subagents,
+        { title: "Other", task: "Read" },
+      ],
     });
 
-    expect(onlyResult(await execute(continuation(quick))).status).toBe(
-      "completed",
-    );
-    expect(onlyResult(await execute(continuation(deep)))).toMatchObject({
-      status: "failed",
-      error: expect.stringContaining("Usage limit exceeded"),
+    expect(output.results).toEqual([
+      {
+        index: 0,
+        status: "failed",
+        error: SUBAGENT_MODEL_UNAVAILABLE_MESSAGE,
+      },
+      expect.objectContaining({ index: 1, status: "completed" }),
+    ]);
+    expect(runSubagentCalls).toHaveLength(1);
+    expect(runStore.rows.get(runId)).toMatchObject({
+      status: stored.status,
+      transcript: stored.transcript,
     });
   });
 });

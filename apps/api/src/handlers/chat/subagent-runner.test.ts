@@ -1,6 +1,6 @@
 import { toolDefinition } from "@tanstack/ai";
 import type { AnyTextAdapter } from "@tanstack/ai";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
@@ -52,10 +52,15 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
-import { runSubagent, subagentRunErrorMessage } from "./subagent-runner";
+import {
+  runSubagent,
+  SUBAGENT_STEP_ALLOWANCE,
+  subagentRunErrorMessage,
+} from "./subagent-runner";
 import type {
   RunSubagentDependencies,
   RunSubagentOptions,
+  SubagentStepAllowance,
 } from "./subagent-runner";
 
 // Drives `runSubagent` through the real `chat()` loop with a scripted provider,
@@ -107,7 +112,11 @@ afterAll(async () => {
 type RunScriptedSubagentOverrides = Partial<
   Pick<
     RunSubagentOptions,
-    "modelId" | "systemSafe" | "systemUntrusted" | "thirdPartyBoundary"
+    | "modelId"
+    | "nextStepAllowance"
+    | "systemSafe"
+    | "systemUntrusted"
+    | "thirdPartyBoundary"
   >
 > & {
   traceId?: string | undefined;
@@ -160,6 +169,7 @@ const runScriptedSubagent = async (
         workspaceId: ids.wsA1,
       },
       modelId: overrides.modelId,
+      nextStepAllowance: overrides.nextStepAllowance,
       organizationId: ids.orgA,
       admission: overrides.admission ?? testModelAdmission(ids.orgA),
       orgAIConfig,
@@ -594,5 +604,64 @@ describe("a subagent run that ends without a complete answer", () => {
       outcome: "failed",
       reason: "tool_calls",
     });
+  });
+});
+
+describe("a subagent run whose usage balance runs out", () => {
+  const answerStep = {
+    finishReason: "stop",
+    text: "Clause 12 allows termination for convenience.",
+    type: "text",
+    usage: ANSWER_STEP_USAGE,
+  } as const satisfies ScriptedTurn;
+
+  test("ends before the step the balance no longer covers", async () => {
+    const asked: SubagentStepAllowance[] = [];
+    const answers = [
+      SUBAGENT_STEP_ALLOWANCE.allowed,
+      SUBAGENT_STEP_ALLOWANCE.usageExhausted,
+    ];
+    const { lookups, result } = await runScriptedSubagent(
+      [lookupStep, lookupStep, lookupStep, answerStep],
+      {
+        nextStepAllowance: async () => {
+          const next = answers.at(asked.length) ?? panic("Asked too often");
+          asked.push(next);
+          return await Promise.resolve(next);
+        },
+      },
+    );
+
+    expect(asked).toEqual(["allowed", "usage_exhausted"]);
+    expect(lookups).toHaveLength(2);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      reason: "usage_exhausted",
+    });
+  });
+
+  test("a check that could not run ends the run too", async () => {
+    const { lookups, result } = await runScriptedSubagent(
+      [lookupStep, answerStep],
+      {
+        nextStepAllowance: async () =>
+          await Promise.resolve(SUBAGENT_STEP_ALLOWANCE.usageUnverified),
+      },
+    );
+
+    expect(lookups).toHaveLength(1);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      reason: "usage_unverified",
+    });
+  });
+
+  test("an answer needs no check", async () => {
+    const { result } = await runScriptedSubagent([answerStep], {
+      nextStepAllowance: async () =>
+        await Promise.resolve(panic("An answer asks for no next step")),
+    });
+
+    expect(result).toMatchObject({ outcome: "completed" });
   });
 });

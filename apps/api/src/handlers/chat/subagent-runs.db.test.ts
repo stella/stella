@@ -27,10 +27,11 @@ import {
   peekSubagentRuns,
   readableSubagentDocuments,
   rebindSubagentTranscript,
+  releaseSubagentRun,
   settleSubagentRun,
   startSubagentRun,
 } from "./subagent-runs";
-import type { SubagentRunOwner } from "./subagent-runs";
+import type { SubagentRunOwner, SubagentRunReads } from "./subagent-runs";
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -327,26 +328,34 @@ describe("a run's lease", () => {
 });
 
 describe("what a run read", () => {
-  test("is kept with the run and returned to its next claimant", async () => {
-    const run = await startedRun();
-    const reads = {
-      documentIds: [ids.entityA1],
-      workspaceIds: [ids.wsA1],
-    };
-    await settleSubagentRun({
-      safeDb: safeDbOf(memberA1()),
-      owner: ownerA1(),
-      run,
-      status: "completed",
-      documentScope: run.documentScope,
-      reads,
-      transcript: [],
-      refRegistry: createChatRefRegistry(),
-    });
+  test.each(["attributed", "unattributable"] as const)(
+    "is kept with the run and returned to its next claimant: %s",
+    async (attribution) => {
+      // The fixture ids exist only once the database is set up.
+      const reads: SubagentRunReads =
+        attribution === "attributed"
+          ? {
+              type: "attributed",
+              documentIds: [ids.entityA1],
+              workspaceIds: [ids.wsA1],
+            }
+          : { type: "unattributable" };
+      const run = await startedRun();
+      await settleSubagentRun({
+        safeDb: safeDbOf(memberA1()),
+        owner: ownerA1(),
+        run,
+        status: "completed",
+        documentScope: run.documentScope,
+        reads,
+        transcript: [],
+        refRegistry: createChatRefRegistry(),
+      });
 
-    const claim = await claimA1(run.id);
-    expect(claim.type === "claimed" ? claim.run.reads : null).toEqual(reads);
-  });
+      const claim = await claimA1(run.id);
+      expect(claim.type === "claimed" ? claim.run.reads : null).toEqual(reads);
+    },
+  );
 
   test("a deleted document, or one moved to another matter, is no longer readable there", async () => {
     const insertDocument = async () => {
@@ -379,6 +388,64 @@ describe("what a run read", () => {
 
     expect(await readable()).toEqual([]);
     await testDb.delete(entities).where(eq(entities.id, moved));
+  });
+});
+
+describe("a run released without a step", () => {
+  test("keeps its transcript, refs and reads as stored", async () => {
+    const run = await startedRun();
+    const earlier = createChatRefRegistry();
+    const ref = earlier.toEntityRef({
+      entityId: ids.entityA1,
+      workspaceId: ids.wsA1,
+    });
+    const reads = { type: "unattributable" as const };
+    unwrap(
+      await settleSubagentRun({
+        safeDb: safeDbOf(memberA1()),
+        owner: ownerA1(),
+        run,
+        status: "completed",
+        documentScope: run.documentScope,
+        reads,
+        transcript: streamedTranscript(ref),
+        refRegistry: earlier,
+      }),
+    );
+    const claimedOf = async () => {
+      const claim = await claimA1(run.id);
+      return claim.type === "claimed"
+        ? claim.run
+        : panic(`The run was not claimed: ${claim.type}`);
+    };
+    const held = await claimedOf();
+
+    expect(
+      unwrap(
+        await releaseSubagentRun({
+          safeDb: safeDbOf(memberA1()),
+          owner: ownerA1(),
+          run: held,
+          status: "failed",
+        }),
+      ),
+    ).toBe(true);
+
+    const [row] = await testDb
+      .select({ status: chatSubagentRuns.status })
+      .from(chatSubagentRuns)
+      .where(eq(chatSubagentRuns.id, run.id));
+    expect(row?.status).toBe("failed");
+    const again = await claimedOf();
+    expect({
+      transcript: again.transcript,
+      refBindings: again.refBindings,
+      reads: again.reads,
+    }).toEqual({
+      transcript: held.transcript,
+      refBindings: held.refBindings,
+      reads,
+    });
   });
 });
 

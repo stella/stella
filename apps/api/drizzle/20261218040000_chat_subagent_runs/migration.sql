@@ -19,11 +19,13 @@ CREATE TABLE "chat_subagent_runs" (
   "ref_bindings" jsonb DEFAULT '[]'::jsonb NOT NULL,
   "read_document_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
   "read_workspace_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+  "read_attribution" text DEFAULT 'attributed' NOT NULL,
   "created_at" timestamptz DEFAULT now() NOT NULL,
   "updated_at" timestamptz DEFAULT now() NOT NULL,
   CONSTRAINT "chat_subagent_runs_status_check" CHECK ("chat_subagent_runs"."status" IN ('running', 'completed', 'needs_input', 'budget_exhausted', 'failed')),
   CONSTRAINT "chat_subagent_runs_effort_check" CHECK ("chat_subagent_runs"."effort" IN ('quick', 'standard', 'deep')),
-  CONSTRAINT "chat_subagent_runs_document_scope_check" CHECK (("chat_subagent_runs"."document_scope" = 'listed') OR ("chat_subagent_runs"."document_scope" = 'all' AND cardinality("chat_subagent_runs"."document_ids") = 0))
+  CONSTRAINT "chat_subagent_runs_document_scope_check" CHECK (("chat_subagent_runs"."document_scope" = 'listed') OR ("chat_subagent_runs"."document_scope" = 'all' AND cardinality("chat_subagent_runs"."document_ids") = 0)),
+  CONSTRAINT "chat_subagent_runs_read_attribution_check" CHECK (("chat_subagent_runs"."read_attribution" = 'attributed') OR ("chat_subagent_runs"."read_attribution" = 'unattributable' AND cardinality("chat_subagent_runs"."read_document_ids") = 0 AND cardinality("chat_subagent_runs"."read_workspace_ids") = 0))
 );--> statement-breakpoint
 ALTER TABLE "chat_subagent_runs" ADD CONSTRAINT "chat_subagent_runs_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_subagent_runs" ADD CONSTRAINT "chat_subagent_runs_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint

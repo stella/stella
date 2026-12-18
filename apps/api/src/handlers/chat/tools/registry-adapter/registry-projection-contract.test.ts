@@ -3032,6 +3032,7 @@ describe("registry projection contract", () => {
             resolvedMatterParams: {},
             resolvedEntityParams: {},
             dehydratedEntityRefs: new Map(),
+            inputTargets: [],
           },
           source: "run-registry-tool",
           toolName,

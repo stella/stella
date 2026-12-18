@@ -70,7 +70,7 @@ export const createRunStoreDouble = ({
         id: createSafeId<"chatSubagentRun">(),
         leaseToken: createSafeId<"chatSubagentRunLease">(),
         modelId,
-        reads: { documentIds: [], workspaceIds: [] },
+        reads: { type: "attributed", documentIds: [], workspaceIds: [] },
         refBindings: [],
         transcript: [],
       } satisfies ClaimedSubagentRun;
@@ -155,6 +155,14 @@ export const createRunStoreDouble = ({
         refBindings: refRegistry.collectRefBindings({ values: transcript }),
         updatedAt: now(),
       });
+      return Result.ok(true);
+    },
+    release: async ({ owner, run, status }) => {
+      const row = owned(run.id, owner);
+      if (row?.status !== "running" || row.leaseToken !== run.leaseToken) {
+        return await Promise.resolve(Result.ok(false));
+      }
+      rows.set(run.id, { ...row, status, updatedAt: now() });
       return Result.ok(true);
     },
     readableDocuments: async ({ documentIds, workspaceIds }) => {

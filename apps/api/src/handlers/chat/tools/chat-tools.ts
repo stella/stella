@@ -110,6 +110,7 @@ import {
   holdToolsToSubagentDocuments,
   type SubagentDocumentScope,
 } from "@/api/handlers/chat/tools/subagent-document-scope";
+import type { SubagentReadSink } from "@/api/handlers/chat/tools/subagent-read-attribution";
 import { projectToolMapForSubagent } from "@/api/handlers/chat/tools/subagent-tools";
 import {
   createTemplateAuthoringTools,
@@ -701,6 +702,8 @@ export type GetChatToolsProps = {
    * listed documents hold every script read to them and drop direct reads.
    */
   subagentDocumentScope?: SubagentDocumentScope | undefined;
+  /** A subagent run's record of what its script reads showed its model. */
+  subagentReads?: SubagentReadSink | undefined;
   /**
    * The loaded external connectors behind `externalTools`, so a scoped turn
    * keeps a named connector's tools by that connector's own tool list.
@@ -1370,6 +1373,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     sourceScopes,
     mentionedEntities,
     subagentDocumentScope: props.subagentDocumentScope,
+    subagentReads: props.subagentReads,
     featureAccessSnapshot,
     testDependencies,
     documentedReads: skillDeclarations.documentedChatReads,
@@ -1769,7 +1773,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     excludedChatTools: skillDeclarations.excludedChatTools,
   })
     ? createSpawnSubagentsTool({
-        buildSubagentToolset: ({ proposalSink, documentScope }) =>
+        buildSubagentToolset: ({ proposalSink, documentScope, reads }) =>
           getChatTools({
             ...props,
             browserExtension: undefined,
@@ -1778,9 +1782,10 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
             hasActiveDocxEditClient: false,
             delegationDepth: delegationDepth + 1,
             subagentDocumentScope: documentScope,
+            subagentReads: reads,
             projectToolSet: (tools) =>
               holdToolsToSubagentDocuments(
-                projectToolMapForSubagent(tools, proposalSink),
+                projectToolMapForSubagent(tools, { proposalSink, reads }),
                 documentScope,
               ),
           }),

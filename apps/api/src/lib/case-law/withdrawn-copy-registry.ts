@@ -343,6 +343,7 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "refBindings",
       "readDocumentIds",
       "readWorkspaceIds",
+      "readAttribution",
       "createdAt",
       "updatedAt",
     ],

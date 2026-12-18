@@ -44,6 +44,16 @@ export const CHAT_SUBAGENT_RUN_STATUSES = [
   "failed",
 ] as const;
 
+/**
+ * `attributed`: `read_document_ids` and `read_workspace_ids` name everything
+ * the run's tools showed its model; `unattributable`: a tool showed it
+ * something they cannot name, so the run is never continued.
+ */
+export const CHAT_SUBAGENT_RUN_READ_ATTRIBUTIONS = [
+  "attributed",
+  "unattributable",
+] as const;
+
 /** `all`: what the starter can read; `listed`: only `document_ids`. */
 export const CHAT_SUBAGENT_DOCUMENT_SCOPES = ["all", "listed"] as const;
 
@@ -126,6 +136,11 @@ export const chatSubagentRuns = p.pgTable.withRLS(
       .array()
       .notNull()
       .default([]),
+    /** Whether the two read columns name everything the run read. */
+    readAttribution: p
+      .text("read_attribution", { enum: CHAT_SUBAGENT_RUN_READ_ATTRIBUTIONS })
+      .notNull()
+      .default("attributed"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     /** The last start, continuation or settlement; the retention clock. */
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
@@ -156,6 +171,10 @@ export const chatSubagentRuns = p.pgTable.withRLS(
     p.check(
       "chat_subagent_runs_document_scope_check",
       sql`(${table.documentScope} = 'listed') OR (${table.documentScope} = 'all' AND cardinality(${table.documentIds}) = 0)`,
+    ),
+    p.check(
+      "chat_subagent_runs_read_attribution_check",
+      sql`(${table.readAttribution} = 'attributed') OR (${table.readAttribution} = 'unattributable' AND cardinality(${table.readDocumentIds}) = 0 AND cardinality(${table.readWorkspaceIds}) = 0)`,
     ),
     ...chatSubagentRunPolicies(),
   ],
