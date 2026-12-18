@@ -686,6 +686,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   mcp_user_connections: {
     response_disposition: ATTRIBUTE,
+    write_policy: ATTRIBUTE,
   },
   mcp_web_handoff: {
     kind: ATTRIBUTE,

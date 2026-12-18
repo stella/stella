@@ -103,7 +103,7 @@ const projectExternalMcpTool = ({
  * MCP annotations. Fails closed: missing or non-true annotations are treated as
  * potentially mutating.
  */
-export const isExternalMcpToolReadOnly = (tool: ExternalMcpTool): boolean => {
+const isExternalMcpToolReadOnly = (tool: ExternalMcpTool): boolean => {
   const metadata = tool.metadata;
   if (!isPlainJsonSchema(metadata)) {
     return false;

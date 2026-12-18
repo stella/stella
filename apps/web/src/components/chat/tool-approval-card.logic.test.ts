@@ -20,6 +20,7 @@ describe("tool approval grant policy", () => {
     expect(
       hasAutomaticApproval({
         alwaysApprovedTools: grants,
+        canAllowInConversation: true,
         canAlwaysAllow: true,
         conversationApprovedTools: grants,
         name: USE_CONNECTOR_SECRET_TOOL_NAME,
@@ -31,6 +32,7 @@ describe("tool approval grant policy", () => {
     expect(
       hasAutomaticApproval({
         alwaysApprovedTools: new Set(),
+        canAllowInConversation: true,
         canAlwaysAllow: true,
         conversationApprovedTools: new Set(),
         name: "business_registry_lookup",

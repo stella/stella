@@ -918,6 +918,7 @@ export const ToolApprovalCard = ({
     approvalId !== unconfirmedGrantApprovalId &&
     hasAutomaticApproval({
       alwaysApprovedTools,
+      canAllowInConversation,
       canAlwaysAllow,
       conversationApprovedTools,
       name,

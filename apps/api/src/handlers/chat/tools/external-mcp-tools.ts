@@ -529,7 +529,9 @@ const syncCachedToolsFromDiscovery = ({
       return {
         annotations: mcp?.["annotations"],
         description: discovered.description,
-        inputSchema: discovered.inputSchema,
+        inputSchema: isRecord(discovered.inputSchema)
+          ? discovered.inputSchema
+          : undefined,
         name: discovered.name,
         title: mcp?.["title"],
       };
