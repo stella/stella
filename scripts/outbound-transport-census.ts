@@ -426,6 +426,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     ],
   },
   {
+    path: "apps/api/src/lib/openai-compatible/transport.ts",
+    class: "vendor-sdk",
+    reason:
+      "Creates the OpenAI-compatible adapter for an organization's own server, sending through safe outbound fetch.",
+    transports: ["module:@tanstack/ai-openai/compatible"],
+  },
+  {
     path: "apps/api/src/lib/s3-presign.ts",
     class: "operator-configured-infrastructure",
     reason:
