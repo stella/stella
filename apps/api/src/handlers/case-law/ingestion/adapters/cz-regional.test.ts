@@ -28,6 +28,7 @@ import {
   publisherMetadataConflictsSchema,
 } from "@stll/api-contract/case-law-publisher-metadata-conflicts";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import { CZ_ECLI_COURTS } from "@stll/case-law-ingestion-core/ecli-court-codes";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -134,6 +135,15 @@ const documentWithMetadata = async (
     metadata: { ...(isRecord(metadata) ? metadata : {}), ...overrides },
   });
 };
+
+/**
+ * A document as the publisher serves it for a record no court decided: built
+ * on a court's document, so it states no ECLI either.
+ */
+const ministryDocumentWith = async (
+  overrides: Record<string, unknown>,
+): Promise<string> =>
+  await documentWithMetadata(APPELLATE_DOCUMENT, { ecli: null, ...overrides });
 
 type BuiltFrom = {
   listing: string;
@@ -752,9 +762,7 @@ describe("Word's non-breaking hyphen in the document text", () => {
 
 describe("records no court decided are excluded on their document's word", () => {
   const ministryDocument = async (courtCode: unknown) =>
-    readCzRegionalDocument(
-      await documentWithMetadata(APPELLATE_DOCUMENT, { courtCode }),
-    );
+    readCzRegionalDocument(await ministryDocumentWith({ courtCode }));
 
   test("the listing row is keyed on its document, which alone decides", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
@@ -884,9 +892,7 @@ describe("records no court decided are excluded on their document's word", () =>
   };
 
   test("the crawl excludes it after one document read, with what it stated", async () => {
-    const none = await documentWithMetadata(APPELLATE_DOCUMENT, {
-      courtCode: "NONE",
-    });
+    const none = await ministryDocumentWith({ courtCode: "NONE" });
     const { page, ministry, requested } = await crawlMinistryDay(
       () => new Response(none),
     );
@@ -985,10 +991,11 @@ describe("records no court decided are excluded on their document's word", () =>
         }),
       );
     };
-    const answering = async (courtCode: unknown) => {
-      const body = await documentWithMetadata(APPELLATE_DOCUMENT, {
-        courtCode,
-      });
+    const answering = async (
+      courtCode: unknown,
+      ecli: string | null = null,
+    ) => {
+      const body = await ministryDocumentWith({ courtCode, ecli });
       return () => new Response(body);
     };
     const buildAnswering = async (answer: () => Response) => {
@@ -1031,6 +1038,25 @@ describe("records no court decided are excluded on their document's word", () =>
       type: "unkeyable",
       evidence: { kind: "court_code_unknown", courtCode: "ZZZZ" },
     });
+    // A document that states an ECLI is a court's decision, whatever its
+    // code says: decided by the court the ECLI names, never excluded.
+    for (const code of ["NONE", null]) {
+      const named = await buildAnswering(
+        await answering(code, "ECLI:CZ:KSHK:2025:26.Co.43.2025.1"),
+      );
+      expect(named).toMatchObject({
+        type: "built",
+        decision: { court: CZ_ECLI_COURTS.KSHK },
+      });
+      expect(
+        await buildAnswering(
+          await answering(code, "ECLI:CZ:ZZZZ:2025:26.Co.43.2025.1"),
+        ),
+      ).toEqual({
+        type: "unkeyable",
+        evidence: { kind: "court_code_unknown", courtCode: "ZZZZ" },
+      });
+    }
     // A read that did not answer is parked for the retry schedule.
     expect(
       await buildAnswering(() => new Response("unavailable", { status: 503 })),
@@ -1667,15 +1693,8 @@ describe("the crawl keeps a refused row as its listing", () => {
     try {
       const page = await czRegionalAdapter.fetchPage("2025-06-11:0", {});
 
-      expect(
-        Bun.deepEquals(
-          page.unwrap().decisions.map(({ caseNumber, isListingOnly }) => ({
-            caseNumber,
-            isListingOnly,
-          })),
-          [{ caseNumber: "18 C 130/2024", isListingOnly: true }],
-        ),
-      ).toBe(true);
+      // Neither is stored on this cycle.
+      expect(page.unwrap().decisions).toEqual([]);
       expect(
         logs
           .at("WARN")
@@ -1698,16 +1717,22 @@ describe("the crawl keeps a refused row as its listing", () => {
           grade: "transient",
         },
       ]);
-      // The body that is no document is an unread row, held by the pipeline.
+      // The read that failed and the body that is no document are both unread
+      // rows: the pipeline holds the page for them, then stores them
+      // listing-only.
       expect(page.unwrap().itemBuildFailures).toEqual([]);
       expect(
         page
           .unwrap()
-          .unreadItems?.map(({ listing: unread }) => [
+          .unreadItems?.map(({ listing: unread, outcome }) => [
             String(unread.caseNumber),
             unread.isListingOnly,
+            outcome.type,
           ]),
-      ).toEqual([["26 Co 43/2025", true]]);
+      ).toEqual([
+        ["18 C 130/2024", true, "unavailable"],
+        ["26 Co 43/2025", true, "unavailable"],
+      ]);
       expect(
         logs
           .at("WARN")
@@ -1932,9 +1957,7 @@ describe("the crawl keeps a refused row as its listing", () => {
 
   test("a day of excluded rows is not an empty day to gap-skip past", async () => {
     const item = await itemByDocket(MINISTRY_LISTING, MINISTRY_DOCKET);
-    const none = await documentWithMetadata(APPELLATE_DOCUMENT, {
-      courtCode: "NONE",
-    });
+    const none = await ministryDocumentWith({ courtCode: "NONE" });
     testFetchState.set(
       asFetchMock(
         async (input: string) =>
@@ -2118,8 +2141,9 @@ describe("a failed publisher read is never built", () => {
             break;
           case "held-unread": {
             const held = outcome.unwrap();
-            expect(held.type).toBe("detail-unavailable");
-            if (held.type === "detail-unavailable") {
+            expect(held.type).toBe("detail-unread");
+            if (held.type === "detail-unread") {
+              expect(held.read.type).toBe("unavailable");
               expect(held.decision.isListingOnly).toBe(true);
               expect(
                 isStoredReadUnavailable(
@@ -2184,8 +2208,9 @@ describe("a failed publisher read is never built", () => {
       const logs = installRecordingLogger();
       try {
         const built = await buildCzRegionalDecision(item);
-        expect(built.type).toBe("detail-unavailable");
-        if (built.type === "detail-unavailable") {
+        expect(built.type).toBe("detail-unread");
+        if (built.type === "detail-unread") {
+          expect(built.read.type).toBe("refused");
           const outcome = built.decision.metadata[READ_OUTCOME_METADATA_KEY];
           expect(isReadRefusal(outcome)).toBe(true);
           expect(outcome).toMatchObject({ scope: "document" });
@@ -2196,6 +2221,37 @@ describe("a failed publisher read is never built", () => {
       } finally {
         logs.restore();
       }
+    },
+  );
+
+  const UNREAD_PAGE_FAULTS = [
+    ...READ_FAULTS.filter(
+      (fault) => DOCUMENT_FAULT_DISPOSITION[fault] === "held-unread",
+    ).map((fault) => [fault, "unavailable"] as const),
+    ...READ_REFUSALS.map((fault) => [fault, "refused"] as const),
+  ];
+
+  test.each(UNREAD_PAGE_FAULTS)(
+    "a crawl hands a row whose document read answered with %s to the pipeline unread",
+    async (fault, outcome) => {
+      const item = await itemByDocket(LISTING, DISTRICT_DOCKET);
+      serveWithFault({
+        fault,
+        faulted: (url) => url === item.odkaz,
+        body: JSON.stringify({ items: [item], totalPages: 1, pageNumber: 0 }),
+      });
+      const page = (
+        await czRegionalAdapter.fetchPage("2025-06-11:0", {})
+      ).unwrap();
+      // Not stored on this cycle: the pipeline holds the page for a failed
+      // read, as for one that threw, and stores a refusal typed.
+      expect(page.decisions).toEqual([]);
+      expect(
+        page.unreadItems?.map(({ listing, outcome: read }) => ({
+          isListingOnly: listing.isListingOnly,
+          outcome: read.type,
+        })),
+      ).toEqual([{ isListingOnly: true, outcome }]);
     },
   );
 

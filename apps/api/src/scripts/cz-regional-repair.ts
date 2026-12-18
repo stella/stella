@@ -374,7 +374,7 @@ const ingestItem = async (
       );
       return INGEST_OUTCOMES.RETRYABLE;
     }
-    if (built.type === "detail-unavailable") {
+    if (built.type === "detail-unavailable" || built.type === "detail-unread") {
       // Deliberately not written: a listing-only row would make the identity
       // held, and the next walk would report the day as reconciled while the
       // document stayed unread. Left missing, it is found again.

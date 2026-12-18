@@ -714,7 +714,10 @@ export const czRegionalFixture = (): EnrolledAdapterFixture => ({
       async () => {
         const crawled = await buildCzRegionalDecision(CZ_REGIONAL_LISTING_ROW);
         // A row held listing-only states its typed read outcome.
-        if (crawled.type === "detail-unavailable") {
+        if (
+          crawled.type === "detail-unavailable" ||
+          crawled.type === "detail-unread"
+        ) {
           return crawled.decision;
         }
         if (crawled.type !== "built") {
