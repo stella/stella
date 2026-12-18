@@ -20,8 +20,15 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import type { McpConnectionsResponse } from "@/lib/knowledge/queries";
 
+const EXTERNAL_MCP_SLUG_MAX_LENGTH = 64;
+
 const sanitizeExternalMcpSlug = (slug: string): string =>
-  slugify(slug, { charset: "ascii", fallback: "tool", separator: "_" });
+  slugify(slug, {
+    charset: "ascii",
+    fallback: "tool",
+    maxLength: EXTERNAL_MCP_SLUG_MAX_LENGTH,
+    separator: "_",
+  });
 
 type ExternalMcpGrantConnection = Pick<
   McpConnectionsResponse["connections"][number],
