@@ -245,6 +245,7 @@ export const isAcpStopReason = (reason: string): reason is AcpStopReason =>
 export const ACP_CLIENT_SESSION_CAPABILITIES = {
   compaction: {},
   notices: {},
+  tokenUsage: {},
 } as const;
 
 /**
@@ -294,16 +295,16 @@ export type AcpSystemPrompt = {
   content: [{ type: "text"; text: string }];
 };
 
+const AcpTokenUsageSchema = v.object({
+  inputTokens: v.nullish(v.number()),
+  outputTokens: v.nullish(v.number()),
+  cachedReadTokens: v.nullish(v.number()),
+  thoughtTokens: v.nullish(v.number()),
+});
+
 export const AcpPromptResponseSchema = v.object({
   stopReason: v.string(),
-  usage: v.nullish(
-    v.object({
-      inputTokens: v.nullish(v.number()),
-      outputTokens: v.nullish(v.number()),
-      cachedReadTokens: v.nullish(v.number()),
-      thoughtTokens: v.nullish(v.number()),
-    }),
-  ),
+  usage: v.nullish(AcpTokenUsageSchema),
 });
 
 /** A content block the agent wrote; only text is read as text. */
@@ -425,6 +426,12 @@ export const AcpSessionUpdateSchema = v.variant("sessionUpdate", [
     sessionUpdate: v.literal("usage_update"),
     used: v.number(),
     size: v.number(),
+    cumulativeUsage: v.nullish(AcpTokenUsageSchema),
+  }),
+  v.object({
+    sessionUpdate: v.literal("token_usage"),
+    usage: AcpTokenUsageSchema,
+    model: v.nullish(v.string()),
   }),
   v.object({
     sessionUpdate: v.literal("current_mode_update"),

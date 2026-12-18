@@ -1793,4 +1793,104 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
     const events = await collected;
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
+
+  test("records turn token totals from token_usage updates when session/prompt omits usage", async () => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: () => undefined,
+      displayName: "Standard ACP",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+    });
+    session.attach(client);
+    session.begin("sess-token-usage", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+      sessionId: "sess-token-usage",
+      update: {
+        sessionUpdate: "token_usage",
+        usage: {
+          inputTokens: 120,
+          cachedReadTokens: 30,
+          outputTokens: 45,
+          thoughtTokens: 10,
+        },
+        model: "test-model",
+      },
+    });
+    session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+      sessionId: "sess-token-usage",
+      update: {
+        sessionUpdate: "token_usage",
+        usage: {
+          inputTokens: 80,
+          outputTokens: 25,
+        },
+      },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(events.at(-1)).toMatchObject({
+      type: "turn.completed",
+      usage: {
+        inputTokens: 200,
+        cachedInputTokens: 30,
+        outputTokens: 70,
+        reasoningOutputTokens: 10,
+        context: null,
+      },
+    });
+  });
+
+  test("falls back to usage_update cumulativeUsage when token_usage and prompt usage are absent", async () => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: () => undefined,
+      displayName: "Standard ACP",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+    });
+    session.attach(client);
+    session.begin("sess-cumulative-usage", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+      sessionId: "sess-cumulative-usage",
+      update: {
+        sessionUpdate: "usage_update",
+        used: 250,
+        size: 1000,
+        cumulativeUsage: {
+          inputTokens: 180,
+          cachedReadTokens: 20,
+          outputTokens: 70,
+          thoughtTokens: 15,
+        },
+      },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(events.at(-1)).toMatchObject({
+      type: "turn.completed",
+      usage: {
+        inputTokens: 180,
+        cachedInputTokens: 20,
+        outputTokens: 70,
+        reasoningOutputTokens: 15,
+        context: {
+          usedTokens: 250,
+          windowTokens: 1000,
+        },
+      },
+    });
+  });
 });

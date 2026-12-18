@@ -624,6 +624,8 @@ export class AcpTurnSession {
   private stderrStartByte = 0;
   /** What every answered prompt of the turn used, steered ones included. */
   private readonly promptUsage: PromptUsage[] = [];
+  private readonly tokenUsageUpdates: PromptUsage[] = [];
+  private cumulativeUsage: PromptUsage | null = null;
 
   constructor(options: AcpTurnOptions) {
     this.options = options;
@@ -973,7 +975,16 @@ export class AcpTurnSession {
         return;
       case "usage_update":
         this.context = { used: update.used, size: update.size };
+        if (
+          update.cumulativeUsage !== null &&
+          update.cumulativeUsage !== undefined
+        ) {
+          this.cumulativeUsage = update.cumulativeUsage;
+        }
         this.maybeSettleBackground(true);
+        return;
+      case "token_usage":
+        this.tokenUsageUpdates.push(update.usage);
         return;
       case "user_message_chunk":
       case "current_mode_update":
@@ -1066,6 +1077,7 @@ export class AcpTurnSession {
       case "agent_thought_chunk":
       case "user_message_chunk":
       case "usage_update":
+      case "token_usage":
       case "current_mode_update":
       case "compaction_update":
       case "compaction_summary_chunk":
@@ -1780,17 +1792,35 @@ export class AcpTurnSession {
     this.maybeSettleBackground(false);
   }
 
-  /** The turn's usage: every prompt's tokens, the last context reported. */
+  private usageRecords(): readonly PromptUsage[] {
+    if (this.tokenUsageUpdates.length > 0) {
+      return this.tokenUsageUpdates;
+    }
+    if (this.promptUsage.length > 0) {
+      return this.promptUsage;
+    }
+    if (this.cumulativeUsage !== null) {
+      return [this.cumulativeUsage];
+    }
+    return [];
+  }
+
+  /**
+   * The turn's usage: per-call `token_usage` updates when sent, otherwise
+   * `session/prompt` usage, otherwise the last `usage_update.cumulativeUsage`,
+   * plus the last context window reported.
+   */
   private usage(): HarnessUsage | null {
     const context =
       this.context === null
         ? null
         : harnessContextUsage(this.context.used, this.context.size);
-    if (this.promptUsage.length === 0 && context === null) {
+    const records = this.usageRecords();
+    if (records.length === 0 && context === null) {
       return null;
     }
     const sum = (field: keyof PromptUsage) =>
-      this.promptUsage.reduce((total, usage) => total + (usage[field] ?? 0), 0);
+      records.reduce((total, usage) => total + (usage[field] ?? 0), 0);
     return {
       inputTokens: sum("inputTokens"),
       cachedInputTokens: sum("cachedReadTokens"),
