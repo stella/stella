@@ -116,6 +116,12 @@ export const openCancellableReservedSession = async <
     }
   };
 
+  const markEnded = (outcome: BackendEndingOutcome) => {
+    if (backend.status === "terminated") {
+      backend = { status: "terminated", ending: { status: "ended", outcome } };
+    }
+  };
+
   /** The borrower's `close`: ends the backend once, after any cancellation. */
   const terminate = async (end: () => Promise<void>) => {
     if (backend.status === "closed") {
@@ -138,12 +144,7 @@ export const openCancellableReservedSession = async <
                 ? result.error.cause
                 : result.error,
           });
-      if (backend.status === "terminated") {
-        backend = {
-          status: "terminated",
-          ending: { status: "ended", outcome },
-        };
-      }
+      markEnded(outcome);
       for (const wake of waiters) {
         wake(outcome);
       }

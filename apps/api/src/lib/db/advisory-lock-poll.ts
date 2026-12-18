@@ -176,7 +176,7 @@ export const pollAdvisoryLockInLine = async ({
         if (await line.tryBehindLine()) {
           return true;
         }
-        state.joined = await enterOrRetire(line);
+        state.joined = await enterOrRetire(line, captureLineFailure);
         subscription.start();
         await onQueued?.();
         return false;
@@ -199,9 +199,13 @@ export const pollAdvisoryLockInLine = async ({
 /**
  * Joins the line; a failure to join retires the session, then propagates.
  * Joining takes more than one key, and a failure does not say which of them
- * the session holds, so no unlock could be sure to leave it clean.
+ * the session holds, so no unlock could be sure to leave it clean. A failure
+ * to retire is captured separately so it never replaces the join error.
  */
-const enterOrRetire = async (line: AdvisoryLockLine): Promise<boolean> => {
+const enterOrRetire = async (
+  line: AdvisoryLockLine,
+  captureLineFailure: (error: unknown) => Promise<void>,
+): Promise<boolean> => {
   const state = { answered: false };
   try {
     const joined = await line.enter();
@@ -209,7 +213,10 @@ const enterOrRetire = async (line: AdvisoryLockLine): Promise<boolean> => {
     return joined;
   } finally {
     if (!state.answered) {
-      await line.retire();
+      const retired = await Result.tryPromise(async () => await line.retire());
+      if (retired.isErr()) {
+        await captureLineFailure(retired.error.cause);
+      }
     }
   }
 };

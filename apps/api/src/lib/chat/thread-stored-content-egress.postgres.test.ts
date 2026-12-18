@@ -818,8 +818,11 @@ if (!databaseUrl || !runPostgresTests) {
           expect(budget.at(0)?.lock_timeout).not.toBe("1s");
         } finally {
           writing.on = false;
-          await Promise.all(writers);
+          const settled = await Promise.allSettled(writers);
           await waiter.release();
+          expect(
+            settled.filter((entry) => entry.status === "rejected"),
+          ).toEqual([]);
         }
       });
     }, 30_000);

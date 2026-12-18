@@ -1066,63 +1066,75 @@ if (!databaseUrl || !runPostgresTests) {
                 schedule: fc.array(fc.nat({ max: 7 }), { maxLength: 24 }),
               }),
               async ({ arrivals, schedule }) => {
-                const desk = pauseDesk();
-                const held = await holdCaseLawMaintenanceLane({
-                  sql: openClient().sql,
-                });
-                const taken: string[] = [];
-                const holding: { release: () => Promise<void> }[] = [];
-                const waiters: Promise<string>[] = [];
-                for (const name of arrivals) {
-                  waiters.push(
-                    holdCaseLawMaintenanceLane({
-                      sql: openClient().sql,
-                      sleep: desk.pauseOf(name),
-                      // The desk alone decides when each waiter tries.
-                      listen: null,
-                    }).then((lane) => {
-                      taken.push(name);
-                      holding.push(lane);
-                      desk.notify();
-                      return name;
-                    }),
-                  );
-                  // Arrived: refused once, in line with its ticket.
-                  await desk.until(`${name} parks in line`, () =>
-                    desk.parked().includes(name),
-                  );
-                }
-                holding.push(held);
-                for (let step = 0; taken.length < arrivals.length; step += 1) {
-                  await desk.until(
-                    "every waiter parks or holds the lane",
-                    () =>
-                      desk.parked().length + taken.length === arrivals.length,
-                  );
-                  // Exclusive: at most one holder at any step.
-                  expect(holding.length).toBeLessThanOrEqual(1);
-                  const choices = [
-                    ...(holding.length > 0 ? [RELEASE] : []),
-                    ...desk.parked(),
-                  ];
-                  const pick = schedule.at(step);
-                  const chosen =
-                    choices.at(
-                      pick === undefined ? 0 : pick % choices.length,
-                    ) ?? panic("Expected a waiter or a holder");
-                  const lane = chosen === RELEASE ? holding.pop() : undefined;
-                  if (lane) {
-                    await lane.release();
-                  } else {
-                    desk.wake(chosen);
-                  }
-                }
-                await Promise.all(
-                  holding.map(async (lane) => await lane.release()),
+                await withGatedTestClients(
+                  databaseUrl,
+                  async ({ openClient: trialClient }) => {
+                    const desk = pauseDesk();
+                    const held = await holdCaseLawMaintenanceLane({
+                      sql: trialClient().sql,
+                    });
+                    const taken: string[] = [];
+                    const holding: { release: () => Promise<void> }[] = [];
+                    const waiters: Promise<string>[] = [];
+                    for (const name of arrivals) {
+                      waiters.push(
+                        holdCaseLawMaintenanceLane({
+                          sql: trialClient().sql,
+                          sleep: desk.pauseOf(name),
+                          // The desk alone decides when each waiter tries.
+                          listen: null,
+                        }).then((lane) => {
+                          taken.push(name);
+                          holding.push(lane);
+                          desk.notify();
+                          return name;
+                        }),
+                      );
+                      // Arrived: refused once, in line with its ticket.
+                      await desk.until(`${name} parks in line`, () =>
+                        desk.parked().includes(name),
+                      );
+                    }
+                    holding.push(held);
+                    for (
+                      let step = 0;
+                      taken.length < arrivals.length;
+                      step += 1
+                    ) {
+                      await desk.until(
+                        "every waiter parks or holds the lane",
+                        () =>
+                          desk.parked().length + taken.length ===
+                          arrivals.length,
+                      );
+                      // Exclusive: at most one holder at any step.
+                      expect(holding.length).toBeLessThanOrEqual(1);
+                      const choices = [
+                        ...(holding.length > 0 ? [RELEASE] : []),
+                        ...desk.parked(),
+                      ];
+                      const pick = schedule.at(step);
+                      const chosen =
+                        choices.at(
+                          pick === undefined ? 0 : pick % choices.length,
+                        ) ?? panic("Expected a waiter or a holder");
+                      const lane =
+                        chosen === RELEASE ? holding.pop() : undefined;
+                      if (lane) {
+                        await lane.release();
+                      } else {
+                        desk.wake(chosen);
+                      }
+                    }
+                    await Promise.all(
+                      holding.map(async (lane) => await lane.release()),
+                    );
+                    expect(await Promise.all(waiters)).toEqual(arrivals);
+                    expect(taken).toEqual(arrivals);
+                    expect(await ticketedSessions(observer)).toEqual([]);
+                  },
+                  { closeMode: "force" },
                 );
-                expect(await Promise.all(waiters)).toEqual(arrivals);
-                expect(taken).toEqual(arrivals);
-                expect(await ticketedSessions(observer)).toEqual([]);
               },
             ),
             { numRuns: 15 },
