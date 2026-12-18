@@ -172,6 +172,7 @@ import { useReaderAnswers } from "./use-reader-answers";
 type DecisionWorkspaceDecision = Pick<
   PublicCaseLawDecision,
   | keyof DecisionDocumentState
+  | "aiUse"
   | "caseNumber"
   | "appealReviews"
   | "caseNumberType"
