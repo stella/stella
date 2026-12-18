@@ -449,9 +449,9 @@ type PlaceMarkOptions = {
  * version's) takes the stored offsets as they are, into the reading order or
  * into the line order a mark made before reading order names. This file's
  * page read differently (a newer extractor) still shows the quoted words
- * where they are found nearest their old place. Another version's page that
- * reads differently is not this mark's text: the mark is detached, never
- * drawn over other words.
+ * where they are found nearest their old place, in either order. Another
+ * version's page that reads differently is not this mark's text: the mark is
+ * detached, never drawn over other words.
  */
 export const placeMark = ({
   anchor,
@@ -486,17 +486,29 @@ export const placeMark = ({
   if (anchor.fieldId !== viewedFieldId) {
     return { type: "detached", reason: DETACHED_REASON.otherVersion };
   }
+  // The stored offset indexes the order the mark was made on, which a
+  // page that reads differently no longer tells: each order takes it as its
+  // own offset, and the words found nearer it win (the reading order on a
+  // tie).
+  let nearest: { order: PlacingText; range: TextRange } | null = null;
   for (const order of orders) {
     const range = findWordsOnPage({
       near: anchor.startOffset,
       pageText: order.glyphs.text,
       words: anchor.quote,
     });
-    if (range !== null) {
-      return placed(order, range, DETACHED_REASON.textChanged);
+    if (
+      range !== null &&
+      (nearest === null ||
+        Math.abs(range.start - anchor.startOffset) <
+          Math.abs(nearest.range.start - anchor.startOffset))
+    ) {
+      nearest = { order, range };
     }
   }
-  return { type: "detached", reason: DETACHED_REASON.textChanged };
+  return nearest === null
+    ? { type: "detached", reason: DETACHED_REASON.textChanged }
+    : placed(nearest.order, nearest.range, DETACHED_REASON.textChanged);
 };
 
 type MarkOnPage = {

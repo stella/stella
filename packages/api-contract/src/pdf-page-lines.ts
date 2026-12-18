@@ -288,7 +288,10 @@ type GutterSide = (typeof GUTTER_SIDE)[keyof typeof GUTTER_SIDE];
  */
 type Gutter = { from: number; to: number; em: number };
 
-const sideOf = (ink: SegmentInk, { from, to }: Gutter): GutterSide => {
+const sideOf = (
+  ink: Pick<SegmentInk, "left" | "right">,
+  { from, to }: Gutter,
+): GutterSide => {
   if (ink.right <= from) {
     return GUTTER_SIDE.left;
   }
@@ -686,25 +689,39 @@ const isSound = ({ bbox, baseline, fontSize }: ExtractedPdfChar): boolean =>
   fontSize < Number.POSITIVE_INFINITY;
 
 /**
- * Two glyphs drawn one after the other, of one size and within this many
- * ems of each other, are letters of one string. The box centres of a string
- * set horizontally stay level; set at an angle, they climb or fall by more
- * than `TURNED_MIN_SLOPE` of their advance and by more than
- * `TURNED_MIN_RISE_EM` (so a glyph drawn twice, slightly offset, as a bold
- * imitation, stays level).
+ * A step from one ink glyph to the next in drawing order, between box
+ * centres, is a turned step when both are one size, it is at most
+ * `STRING_STEP_EM` long, and it climbs or falls by more than
+ * `TURNED_MIN_SLOPE` of its run and more than `TURNED_MIN_RISE_EM` (so a
+ * glyph drawn twice, slightly offset, as a bold imitation, stays level).
  */
 const STRING_STEP_EM = 1.5;
 const SAME_SIZE_RATIO = 0.01;
 /** tan 20°. */
 const TURNED_MIN_SLOPE = 0.36;
 const TURNED_MIN_RISE_EM = 0.1;
+/**
+ * Text set at an angle advances the same way glyph after glyph: it takes
+ * this many turned steps in a row (one glyph more), each pointing within
+ * `TURNED_STEP_TURN` of the one before (cos 15°) and as long within
+ * `TURNED_STEP_LENGTH_EM` (glyphs and the spaces between words differ in
+ * width). A line break, a raised superscript or a short line is one step,
+ * followed by a level one.
+ */
+const TURNED_RUN_STEPS = 3;
+const TURNED_STEP_TURN = 0.966;
+const TURNED_STEP_LENGTH_EM = 0.75;
+
+type Step = { dx: number; dy: number; length: number };
 
 /**
  * The ink glyphs set at an angle: not upright on their baseline (turned
- * 180° or clockwise), or, in drawing order, climbing or falling from a
- * neighbouring letter of their string (a diagonal watermark, a line up the
- * margin), with the whitespace drawn between two of them. A lone glyph set
- * at an angle counterclockwise has no neighbour to show it and reads as
+ * 180° or clockwise), or, in drawing order, a run of `TURNED_RUN_STEPS`
+ * turned steps that agree in direction and length (a diagonal watermark, a
+ * line up the margin), with the whitespace drawn between two of them. A step
+ * onto another LibPDF line that holds a second ink glyph of the size it
+ * lands on (a new line of level text) is never turned. A string shorter
+ * than the run, or a lone glyph set at an angle counterclockwise, reads as
  * upright.
  */
 const turnedGlyphs = (
@@ -723,31 +740,80 @@ const turnedGlyphs = (
   const inDrawingOrder = drawn
     .toSorted((a, b) => a.sequence - b.sequence)
     .map(({ glyph }) => glyph);
+  const ink = inDrawingOrder.filter(
+    (glyph) => kindOf(glyph) === GLYPH_KIND.ink,
+  );
+  const sameSize = (a: ExtractedPdfChar, b: ExtractedPdfChar) =>
+    Math.abs(a.fontSize - b.fontSize) <= SAME_SIZE_RATIO * b.fontSize;
+  const lineOf = new Map<ExtractedPdfChar, number>();
+  /** Ink glyphs whose LibPDF line holds another ink glyph of their size. */
+  const inLevelLine = new Set<ExtractedPdfChar>();
+  for (const [lineIndex, line] of lines.entries()) {
+    const bySize = line
+      .filter((glyph) => kindOf(glyph) === GLYPH_KIND.ink)
+      .toSorted((a, b) => a.fontSize - b.fontSize);
+    for (const [at, glyph] of bySize.entries()) {
+      lineOf.set(glyph, lineIndex);
+      const smaller = at > 0 ? bySize.at(at - 1) : undefined;
+      const larger = bySize.at(at + 1);
+      if (
+        (smaller !== undefined && sameSize(smaller, glyph)) ||
+        (larger !== undefined && sameSize(glyph, larger))
+      ) {
+        inLevelLine.add(glyph);
+      }
+    }
+  }
   const centreOf = ({ bbox }: ExtractedPdfChar) => ({
     x: bbox.x + bbox.width / 2,
     y: bbox.y + bbox.height / 2,
   });
-  let previous: ExtractedPdfChar | null = null;
-  for (const glyph of inDrawingOrder) {
-    if (kindOf(glyph) !== GLYPH_KIND.ink) {
-      continue;
-    }
+  /** The turned step from `from` to `to`, or null for any other step. */
+  const turnedStep = (
+    from: ExtractedPdfChar,
+    to: ExtractedPdfChar,
+  ): Step | null => {
     if (
-      previous !== null &&
-      Math.abs(previous.fontSize - glyph.fontSize) <=
-        SAME_SIZE_RATIO * glyph.fontSize
+      !sameSize(from, to) ||
+      (inLevelLine.has(to) && lineOf.get(to) !== lineOf.get(from))
     ) {
-      const from = centreOf(previous);
-      const to = centreOf(glyph);
-      const run = Math.abs(to.x - from.x);
-      const rise = Math.abs(to.y - from.y);
-      if (
-        Math.hypot(run, rise) <= STRING_STEP_EM * glyph.fontSize &&
-        rise > TURNED_MIN_RISE_EM * glyph.fontSize &&
-        rise > TURNED_MIN_SLOPE * run
-      ) {
-        turned.add(previous);
-        turned.add(glyph);
+      return null;
+    }
+    const start = centreOf(from);
+    const end = centreOf(to);
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    return length <= STRING_STEP_EM * to.fontSize &&
+      Math.abs(dy) > TURNED_MIN_RISE_EM * to.fontSize &&
+      Math.abs(dy) > TURNED_MIN_SLOPE * Math.abs(dx)
+      ? { dx, dy, length }
+      : null;
+  };
+  const agree = (first: Step, second: Step, size: number) =>
+    (first.dx * second.dx + first.dy * second.dy) /
+      (first.length * second.length) >=
+      TURNED_STEP_TURN &&
+    Math.abs(first.length - second.length) <= TURNED_STEP_LENGTH_EM * size;
+  /** Glyphs ending the current run of agreeing turned steps. */
+  let run: ExtractedPdfChar[] = [];
+  let lastStep: Step | null = null;
+  let previous: ExtractedPdfChar | null = null;
+  for (const glyph of ink) {
+    const step = previous === null ? null : turnedStep(previous, glyph);
+    if (previous === null || step === null) {
+      run = [glyph];
+      lastStep = null;
+    } else {
+      if (lastStep === null || !agree(lastStep, step, glyph.fontSize)) {
+        run = [previous];
+      }
+      run.push(glyph);
+      lastStep = step;
+      if (run.length > TURNED_RUN_STEPS) {
+        for (const member of run) {
+          turned.add(member);
+        }
       }
     }
     previous = glyph;
@@ -770,14 +836,6 @@ const turnedGlyphs = (
   return turned;
 };
 
-/**
- * The page's lines in reading order. A page without columns, or with a
- * glyph of unsound geometry (`isSound`), keeps LibPDF's lines. Glyphs set at
- * an angle (`turnedGlyphs`) are left out while columns are found; on a page
- * in columns they follow its other text, line by line in LibPDF's order: a
- * line of them alone as it is, a line's share of them among other text as
- * a line of its own.
- */
 const typicalSize = (rows: readonly Row[]) =>
   median(
     rows.flatMap(({ segments }) =>
@@ -794,14 +852,19 @@ const typicalSize = (rows: readonly Row[]) =>
  */
 const OUTSIZED_EM = 2;
 
-/** Whether a segment's ink, outsized glyphs aside, reaches into a gutter. */
-const crossesGutter = (row: Row, segment: Segment, gutter: Gutter) => {
+/** Which side of a gutter a segment's ink lies on, outsized glyphs aside;
+ *  null for a segment of outsized glyphs or no ink at all. */
+const levelSideOf = (
+  row: Row,
+  segment: Segment,
+  gutter: Gutter,
+): GutterSide | null => {
   const { ink } = segment;
-  if (ink === null || sideOf(ink, gutter) !== GUTTER_SIDE.crossing) {
-    return false;
+  if (ink === null) {
+    return null;
   }
   if (ink.largestFontSize <= OUTSIZED_EM * gutter.em) {
-    return true;
+    return sideOf(ink, gutter);
   }
   let left = Number.POSITIVE_INFINITY;
   let right = Number.NEGATIVE_INFINITY;
@@ -814,7 +877,7 @@ const crossesGutter = (row: Row, segment: Segment, gutter: Gutter) => {
       right = Math.max(right, glyph.bbox.x + glyph.bbox.width);
     }
   }
-  return left <= right && right > gutter.from && left < gutter.to;
+  return left <= right ? sideOf({ left, right }, gutter) : null;
 };
 
 /**
@@ -831,11 +894,11 @@ const mayHoldColumns = (rows: readonly Row[], em: number) => {
     let right = 0;
     let previousBaseline: number | null = null;
     for (const row of rows) {
-      const inks = inkOf(row.segments);
-      const baseline = baselineOf(inks);
-      const crosses = row.segments.some((segment) =>
-        crossesGutter(row, segment, gutter),
+      const baseline = baselineOf(inkOf(row.segments));
+      const sides = row.segments.map((segment) =>
+        levelSideOf(row, segment, gutter),
       );
+      const crosses = sides.includes(GUTTER_SIDE.crossing);
       const gapAbove =
         baseline !== null &&
         previousBaseline !== null &&
@@ -848,12 +911,8 @@ const mayHoldColumns = (rows: readonly Row[], em: number) => {
         right = 0;
       }
       if (!crosses) {
-        left += inks.some((ink) => sideOf(ink, gutter) === GUTTER_SIDE.left)
-          ? 1
-          : 0;
-        right += inks.some((ink) => sideOf(ink, gutter) === GUTTER_SIDE.right)
-          ? 1
-          : 0;
+        left += sides.includes(GUTTER_SIDE.left) ? 1 : 0;
+        right += sides.includes(GUTTER_SIDE.right) ? 1 : 0;
       }
       previousBaseline = baseline ?? previousBaseline;
     }

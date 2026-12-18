@@ -251,3 +251,91 @@ describe("a mark made on a page in columns before it was read in reading order",
     ).toEqual({ type: "detached", reason: DETACHED_REASON.otherVersion });
   });
 });
+
+describe("a mark whose page now reads differently, on words the page repeats", () => {
+  // "notice" stands in the right column's first line and the left
+  // column's last: in LibPDF's line order the right one comes first, in
+  // reading order the left one.
+  const left = [
+    "The authority shall notify the parties",
+    "within thirty days of receipt of the",
+    "notice and state the measures taken.",
+  ];
+  const right = [
+    "The notice is sent to the court where",
+    "the authority does not act within the",
+    "period referred to in the first part.",
+  ];
+  const page = libpdfPage(
+    [left, right].flatMap((texts, column) =>
+      texts.map((text, row) => ({
+        text,
+        x: MARGIN + column * 240,
+        baseline: 700 - row * 12,
+      })),
+    ),
+  );
+  const read = readPdfPageAnchorText(page);
+  const lineOrder = read.lineOrder ?? panic("expected a page in columns");
+  const quote = "notice";
+  const anchorAt = (startOffset: number): MarkAnchor => ({
+    fieldId: "field-of-this-version",
+    pageNumber: 1,
+    startOffset,
+    endOffset: startOffset + quote.length,
+    quote,
+    pageTextSha256: digest("the page as an earlier extractor read it"),
+  });
+  const placeAt = (startOffset: number) =>
+    placeMark({
+      anchor: anchorAt(startOffset),
+      page: markPageOf(read),
+      pagesRead: true,
+      viewedFieldId: "field-of-this-version",
+    });
+  const rightInLineOrder = lineOrder.text.indexOf(quote);
+  const leftInLineOrder = lineOrder.text.lastIndexOf(quote);
+  const leftInReading = read.text.indexOf(quote);
+  const rightInReading = read.text.lastIndexOf(quote);
+
+  test("the occurrences swap places between the orders", () => {
+    expect(rightInLineOrder).toBeLessThan(leftInLineOrder);
+    expect(leftInReading).toBeLessThan(rightInReading);
+    expect(lineOrder.readingOffsetByOffset.at(rightInLineOrder)).toBe(
+      rightInReading,
+    );
+    // Taken as a reading offset, the line order's offset of the right
+    // column's word lies nearer the left column's.
+    expect(Math.abs(leftInReading - rightInLineOrder)).toBeLessThan(
+      Math.abs(rightInReading - rightInLineOrder),
+    );
+  });
+
+  test.each([
+    [
+      "marked in line order, the right column's",
+      () => rightInLineOrder,
+      () => rightInReading,
+    ],
+    [
+      "marked in line order, the left column's",
+      () => leftInLineOrder,
+      () => leftInReading,
+    ],
+    [
+      "marked in reading order, the left column's",
+      () => leftInReading,
+      () => leftInReading,
+    ],
+    [
+      "marked in reading order, the right column's",
+      () => rightInReading,
+      () => rightInReading,
+    ],
+  ])("finds the word %s", (_label, storedOffset, readsAt) => {
+    expect(placeAt(storedOffset())).toMatchObject({
+      type: "placed",
+      readingOffset: readsAt(),
+    });
+  });
+});

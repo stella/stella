@@ -357,6 +357,90 @@ const singleColumnPageArb = fc
     );
   });
 
+// ---------------------------------------------------------------------------
+// Two columns of busy level text: short lines, list labels, orphan words,
+// centred lines and superscripts raised in the same size, drawn column by
+// column or row by row. Nothing in them is set at an angle.
+
+const BUSY_COLUMN_WIDTH = 230;
+const BUSY_RIGHT_X = MARGIN + BUSY_COLUMN_WIDTH + 20;
+
+const busyLineArb = fc.oneof(
+  wordsArb(30, 44).map((text) => [{ text, dx: 0, rise: 0 }]),
+  wordsArb(2, 12).map((text) => [{ text, dx: 0, rise: 0 }]),
+  fc
+    .constantFrom("so.", "it.", "a.", "do.")
+    .map((text) => [{ text, dx: 0, rise: 0 }]),
+  fc
+    .tuple(fc.constantFrom("1.", "a)", "I.", "(iv)", "12."), wordsArb(10, 36))
+    .map(([label, text]) => [
+      { text: label, dx: 0, rise: 0 },
+      { text, dx: 3 * SIZE, rise: 0 },
+    ]),
+  wordsArb(4, 24).map((text) => [
+    { text, dx: (BUSY_COLUMN_WIDTH - widthOf(text)) / 2, rise: 0 },
+  ]),
+  fc
+    .tuple(
+      wordsArb(10, 36),
+      fc.constantFrom("1", "2", "12", "*"),
+      fc.double({ min: 0.15, max: 0.5, noNaN: true }),
+    )
+    .map(([text, mark, rise]) => [
+      { text, dx: 0, rise: 0 },
+      { text: mark, dx: widthOf(text), rise: rise * SIZE },
+    ]),
+);
+
+const busyColumnPageArb = fc
+  .record({
+    left: fc.array(busyLineArb, { minLength: 3, maxLength: 14 }),
+    right: fc.array(busyLineArb, { minLength: 3, maxLength: 14 }),
+    leftPitch: fc.double({ min: 1.1, max: 1.4, noNaN: true }),
+    rightPitch: fc.double({ min: 1.1, max: 1.4, noNaN: true }),
+    byRow: fc.boolean(),
+  })
+  .map(({ left, right, leftPitch, rightPitch, byRow }) => {
+    const place = (
+      lines: typeof left,
+      x: number,
+      pitch: number,
+    ): Fragment[][] =>
+      lines.map((pieces, row) =>
+        pieces.map(({ text, dx, rise }) => ({
+          text,
+          x: x + dx,
+          baseline: 700 - row * pitch * SIZE + rise,
+        })),
+      );
+    const leftLines = place(left, MARGIN, leftPitch);
+    const rightLines = place(right, BUSY_RIGHT_X, rightPitch);
+    if (!byRow) {
+      return [...leftLines, ...rightLines].flat();
+    }
+    return Array.from(
+      { length: Math.max(leftLines.length, rightLines.length) },
+      (_, row) => [...(leftLines.at(row) ?? []), ...(rightLines.at(row) ?? [])],
+    ).flat();
+  });
+
+/** The page as LibPDF would give it without drawing order: no glyph can
+ *  then be told apart as set at an angle by how it steps from the last. */
+const withoutDrawingOrder = (
+  page: ExtractedPdfPageText,
+): ExtractedPdfPageText => ({
+  lines: page.lines.map(({ spans }) => ({
+    spans: spans.map(({ chars }) => ({
+      chars: chars.map(({ char, bbox, baseline, fontSize }) => ({
+        char,
+        bbox,
+        baseline,
+        fontSize,
+      })),
+    })),
+  })),
+});
+
 /** A page in one column, under a watermark or beside a margin note or not. */
 const singleColumnDecoratedArb = fc
   .tuple(singleColumnPageArb, decorationsArb)
@@ -411,6 +495,16 @@ describe("PDF page lines in reading order", () => {
           expect(firstDecoration).toBeGreaterThan(lastOwnInk);
         },
       ),
+    );
+  });
+
+  test("busy level text in columns has no glyph set aside as turned", () => {
+    assertProperty(
+      "pdf-page-lines: level text is never turned",
+      fc.property(busyColumnPageArb, (fragments) => {
+        const page = libpdfPage(fragments);
+        expect(readText(page)).toBe(readText(withoutDrawingOrder(page)));
+      }),
     );
   });
 
@@ -804,6 +898,72 @@ describe("PDF page lines in reading order", () => {
       expect(read.order).toBe(PDF_PAGE_LINE_ORDER.columns);
       expect(ownText(read.lines)).toBe(
         [...twoColumns.left, ...twoColumns.right].join("\n"),
+      );
+    });
+
+    test("list numbers drawn down a column before their lines stay level", () => {
+      // Each number steps straight down from the last, as a string set at
+      // 90° would; each lands on a line that holds its item's words too.
+      const numbers = twoColumns.left.map((_, row) => ({
+        text: String(row + 1),
+        x: MARGIN,
+        baseline: 700 - row * 12,
+      }));
+      const page = libpdfPage([
+        ...numbers,
+        ...columnLines({
+          texts: twoColumns.left,
+          x: MARGIN + widthOf("1 "),
+          top: 700,
+          pitch: 12,
+        }),
+        ...columnLines({
+          texts: twoColumns.right,
+          x: RIGHT_X,
+          top: 700,
+          pitch: 12,
+        }),
+      ]);
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.columns);
+      expect(read.lines.map(pdfPageLineText)).toEqual(
+        readPdfPageLines(withoutDrawingOrder(page)).lines.map(pdfPageLineText),
+      );
+      // The number keeps its place at the start of its item's line.
+      expect(
+        read.lines.slice(0, twoColumns.left.length).map(pdfPageLineText),
+      ).toEqual(twoColumns.left.map((text, row) => `${row + 1}${text}`));
+    });
+
+    test("a watermark letter merged into a column's line still counts it", () => {
+      // The watermark's "A" joins the second left line's segment and reaches
+      // into the gutter; the right column's line beside it starts indented,
+      // past the letter's reach. The left column holds three lines: without
+      // that one, too few for columns.
+      const left = twoColumns.left.slice(0, 3);
+      const page = libpdfPage([
+        ...columnLines({ texts: left, x: MARGIN, top: 700, pitch: 12 }),
+        ...twoColumns.right.map((text, row) => ({
+          text,
+          x: row === 1 ? RIGHT_X + 35 : RIGHT_X,
+          baseline: 700 - row * 12,
+        })),
+        { text: "AUDIT", x: 265, baseline: 688, angle: 45, size: 60 },
+      ]);
+      const merged = page.lines
+        .map(({ spans }) => spans.flatMap(({ chars }) => chars))
+        .find(
+          (chars) =>
+            chars.some(isDecoration) &&
+            chars.some((glyph) => !isDecoration(glyph)),
+        );
+      expect(merged?.map(({ char }) => char).join("")).toBe(
+        `${twoColumns.left[1] ?? ""} A ${twoColumns.right[1] ?? ""}`,
+      );
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.columns);
+      expect(ownText(read.lines)).toBe(
+        [...left, ...twoColumns.right].join("\n"),
       );
     });
 
