@@ -188,6 +188,9 @@ type Citation = Pick<
   | "snapshotHash"
 >;
 
+export const sameProvisionWording = (left: string, right: string): boolean =>
+  normalizeProvisionWording(left) === normalizeProvisionWording(right);
+
 type SkillLawChange = {
   previously: string;
   now: string;
@@ -259,8 +262,7 @@ export const readSkillLawChanges = async (
       const hash = sha256Hex(text);
       if (
         hash === citation.snapshotHash ||
-        normalizeProvisionWording(previously) ===
-          normalizeProvisionWording(text)
+        sameProvisionWording(previously, text)
       ) {
         return Result.ok({ items: [], next: null });
       }

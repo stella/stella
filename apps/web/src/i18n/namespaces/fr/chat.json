@@ -934,6 +934,7 @@
     "signInToChat": "Connectez-vous pour discuter de ce document",
     "signInToChatAbout": "Connectez-vous pour discuter de",
     "skills": {
+      "provisionChanged": "Une disposition citée par la compétence a changé (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vos compétences",
         "team": "Compétences de l’équipe"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Aucune proposition pour l'instant",
     "proposeChange": "Proposer une modification",
     "proposeFor": "Proposer une modification de « {name} »",
+    "publishNow": "Publier maintenant",
+    "publishOn": "Publier le {date}",
     "reject": "Refuser",
     "resolveComment": "Résoudre",
     "restoreRevision": "Restaurer cette révision",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Brouillon",
     "statusProposed": "En cours d'examen",
     "statusRejected": "Refusée",
+    "statusScheduled": "Publication planifiée",
     "submitForReview": "Soumettre pour examen",
     "suggestImprovements": "Suggérer des améliorations",
     "suggestingImprovements": "Suggestion en cours…",

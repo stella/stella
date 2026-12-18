@@ -7,6 +7,7 @@ import {
 } from "@/api/db/auth-schema";
 import {
   accountExports,
+  agentSkillProposals,
   caseLawCalendarSeedState,
   caseLawDecisionCitationStatsState,
   caseLawPopulationSeedState,
@@ -641,13 +642,26 @@ const CASE_LAW_RECONCILIATION_WALK_TRANSITIONS = defineScopedTransitions({
   initial: ["listing"],
 });
 
+export const SKILL_PROPOSAL_TRANSITIONS = defineTransitions(
+  agentSkillProposals,
+  {
+    draft: ["proposed"],
+    proposed: ["draft", "accepted", "rejected", "scheduled"],
+    scheduled: ["accepted", "stale"],
+    accepted: [],
+    rejected: [],
+    stale: [],
+  },
+  { terminal: ["accepted", "rejected", "stale"] },
+);
+
 export const TRANSITIONS = {
   outboundActions: OUTBOUND_ACTION_TRANSITIONS,
   agentRegistration: { unmanaged: UNMANAGED_REASONS.authCeremony },
   accountDeletionEffectChunks: { unmanaged: UNMANAGED_REASONS.cleanup },
   accountDeletionRequests: { unmanaged: UNMANAGED_REASONS.cleanup },
   accountExports: ACCOUNT_EXPORT_TRANSITIONS,
-  agentSkillProposals: { unmanaged: UNMANAGED_REASONS.userDecision },
+  agentSkillProposals: SKILL_PROPOSAL_TRANSITIONS,
   aiMemories: { unmanaged: UNMANAGED_REASONS.userDecision },
   auditLogs: { unmanaged: UNMANAGED_REASONS.userDecision },
   bilingualTranslationRows: { unmanaged: UNMANAGED_REASONS.workerRun },

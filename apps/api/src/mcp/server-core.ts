@@ -21,6 +21,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import { isTaggedError, panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
 
 import { ACTION_ADMISSION_REFUSALS } from "@stll/api-contract/action-admission";
 import { MCP_CAPABILITY_CATALOG } from "@stll/api-contract/mcp-capability-catalog";
@@ -935,6 +936,33 @@ type AuthenticateMcpStreamOptions = {
   request: Request;
 };
 
+// Keep new session claims in the comparison by default. Grant order and a
+// key's display name carry no authority. An absent matter limit differs from
+// an explicit empty one.
+const streamAuthority = ({
+  credential,
+  scopes,
+  workspaceIds,
+  ...identity
+}: AdmittedMcpSession) => ({
+  ...identity,
+  scopes: new Set(scopes),
+  workspaceIds: workspaceIds === undefined ? undefined : new Set(workspaceIds),
+  credential:
+    credential?.type === "machine_api_key" ||
+    credential?.type === "personal_api_key"
+      ? {
+          ...credential,
+          name: undefined,
+          permissions: Object.fromEntries(
+            Object.entries(credential.permissions).map(
+              ([resource, actions]) => [resource, new Set<string>(actions)],
+            ),
+          ),
+        }
+      : credential && { ...credential },
+});
+
 const authenticatedMcpStream = ({
   admitStreamMember,
   authenticateMcpRequest,
@@ -942,27 +970,33 @@ const authenticatedMcpStream = ({
   token,
   mode,
   request,
-}: AuthenticateMcpStreamOptions): McpAuthenticated => ({
-  session,
-  stream: {
-    kind: "credential",
-    revalidate: async () => {
-      const again = await authenticateMcpRequest(token, {
-        mode,
-        resolveApiKeySession: revalidateMachineApiKeySession,
-      });
-      if (Result.isOk(again)) {
-        // The credential still authenticates; the member it acts as must
-        // still be admitted too, as a new request would be (membership, the
-        // organization's two-factor requirement).
-        return await admitStreamMember(again.value, request);
-      }
-      return again.error instanceof McpAuthenticationError
-        ? false
-        : await Promise.reject(again.error);
+}: AuthenticateMcpStreamOptions): McpAuthenticated => {
+  const admitted = streamAuthority(session);
+  return {
+    session,
+    stream: {
+      kind: "credential",
+      revalidate: async () => {
+        const again = await authenticateMcpRequest(token, {
+          mode,
+          resolveApiKeySession: revalidateMachineApiKeySession,
+        });
+        if (Result.isOk(again)) {
+          if (!isDeepStrictEqual(admitted, streamAuthority(again.value))) {
+            return false;
+          }
+          // The credential still authenticates; the member it acts as must
+          // still be admitted too, as a new request would be (membership, the
+          // organization's two-factor requirement).
+          return await admitStreamMember(again.value, request);
+        }
+        return again.error instanceof McpAuthenticationError
+          ? false
+          : await Promise.reject(again.error);
+      },
     },
-  },
-});
+  };
+};
 
 type ReportLegacyTransportErrorOptions = {
   captureError: McpServerDependencies["captureError"];

@@ -71,7 +71,6 @@ import {
 import type { RemovalRetryItem } from "@/api/lib/legal-search/removal-reconciliation-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion";
-import { deleteS3ObjectWithSignal } from "@/api/lib/s3";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 export const REMOVAL_SWEEP_INTERVAL_MS = 7 * DAY_IN_MS;
@@ -108,7 +107,6 @@ type SweepOptions = {
   probe?: RemovalProbe;
   remove?: typeof removePublisherDecision;
   removeAttachment?: typeof removeHeldAttachmentAtPublisher;
-  deleteRaw?: (key: string, signal: AbortSignal) => Promise<void>;
 };
 type SourcePausedOutcome = { type: "source-paused"; resumeAt: string };
 type DiscoveryOutcome =
@@ -622,7 +620,6 @@ const probeHeldAttachment = async ({
   after,
   reader,
   removeAttachment,
-  deleteRaw,
   signal,
   now,
 }: {
@@ -631,7 +628,6 @@ const probeHeldAttachment = async ({
   after: string | null;
   reader: RemovalProbe;
   removeAttachment: typeof removeHeldAttachmentAtPublisher;
-  deleteRaw: (key: string, signal: AbortSignal) => Promise<void>;
   signal: AbortSignal;
   now: () => Date;
 }): Promise<HeldAttachmentProbeStep> => {
@@ -688,6 +684,8 @@ const probeHeldAttachment = async ({
     sourceId,
     sourceDocumentId,
   });
+  // Its stored objects stay under the host's prefix, which the host's
+  // erasure deletes (`removeHeldAttachmentAtPublisher`).
   if (removed.type === "removed") {
     await scopedDb(
       async (tx) =>
@@ -696,26 +694,13 @@ const probeHeldAttachment = async ({
         ]),
     );
   }
-  if (removed.type === "removed" && removed.sourceRawS3Key !== null) {
-    const deleted = await Result.tryPromise(async () => {
-      await deleteRaw(removed.sourceRawS3Key ?? "", signal);
-    });
-    if (deleted.isErr()) {
-      captureError(
-        deleted.error,
-        handlerErrorContext("caseLaw.removal.attachment_raw_delete_failed", {
-          sourceDocumentId,
-        }),
-      );
-    }
-  }
   return { type: "probed", sourceDocumentId };
 };
 
 type DiscoveryOptions = Required<
   Pick<
     SweepOptions,
-    "sourceId" | "signal" | "now" | "remove" | "removeAttachment" | "deleteRaw"
+    "sourceId" | "signal" | "now" | "remove" | "removeAttachment"
   >
 > & {
   probe: RemovalProbe | undefined;
@@ -732,7 +717,6 @@ const discoverPublisherRemovals = async ({
   probe,
   remove,
   removeAttachment,
-  deleteRaw,
   deadline,
   clock,
 }: DiscoveryOptions): Promise<DiscoveryOutcome> => {
@@ -812,7 +796,6 @@ const discoverPublisherRemovals = async ({
         after: state.after,
         reader,
         removeAttachment,
-        deleteRaw,
         signal,
         now,
       });
@@ -1082,7 +1065,6 @@ export const reconcilePublisherRemovals = async ({
   remove = removePublisherDecision,
   mode = "publisher-discovery",
   removeAttachment = removeHeldAttachmentAtPublisher,
-  deleteRaw = deleteS3ObjectWithSignal,
 }: SweepOptions): Promise<Result<SweepOutcome, DatabaseError>> =>
   await Result.tryPromise({
     try: async () => {
@@ -1113,7 +1095,6 @@ export const reconcilePublisherRemovals = async ({
         probe,
         remove,
         removeAttachment,
-        deleteRaw,
         deadline,
         clock,
         mode,

@@ -3,16 +3,19 @@ import * as v from "valibot";
 
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
+import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
-  CZ_INSOLVENCY_PHASES,
-  lookupIsirProceeding,
-} from "@/api/lib/business-registries/entity-checks";
+  ISIR_PROCEEDING_OUTPUT,
+  type IsirLookup,
+  lookupIsirWithDocket,
+} from "@/api/lib/business-registries/isir-proceeding";
 import {
   infoSoudCourtSchema,
   infoSoudFileNumberSchema,
   lookupInfoSoudCase,
 } from "@/api/lib/infosoud/client";
 import { INFO_SOUD_LOOKUP_OUTPUT } from "@/api/lib/infosoud/result";
+import { cursorInput } from "@/api/mcp/input-schemas";
 
 export const COURT_PROCEEDING_TOOL = "lookup_court_proceeding";
 
@@ -22,7 +25,7 @@ const INFO_SOUD_LOOKUP_DESCRIPTION =
 
 export const COURT_PROCEEDING_DESCRIPTION =
   `${INFO_SOUD_LOOKUP_DESCRIPTION} ` +
-  "Use cz-isir for a specific insolvency proceeding. " +
+  "Use cz-isir for an insolvency case: status, filings with links and incidental disputes. " +
   "For published decision texts use search_case_law. To screen a person or company use check_counterparty.";
 
 export const CASE_LAW_COURT_PROCEEDING_DESCRIPTION = `${INFO_SOUD_LOOKUP_DESCRIPTION} For published decision texts use search_case_law.`;
@@ -54,7 +57,7 @@ export const courtProceedingInput = v.strictObject({
             v.string(),
             v.maxLength(16),
             v.description(
-              "Official insolvency court code, such as KSPH. Omit it if the file number already starts with the court code.",
+              "Court code, such as KSPH, if file_number does not start with it.",
             ),
           ),
         ),
@@ -62,10 +65,9 @@ export const courtProceedingInput = v.strictObject({
           v.string(),
           v.minLength(1),
           v.maxLength(64),
-          v.description(
-            "Czech insolvency file number, for example 'KSPH 38 INS 1234/2024'. Include the court prefix unless you pass the court code separately.",
-          ),
+          v.description("For example 'KSPH 38 INS 1234/2024'."),
         ),
+        cursor: cursorInput({ description: "nextCursor, for older filings." }),
       }),
     ]),
     v.description("Registry and exact court file number."),
@@ -80,31 +82,26 @@ export const COURT_PROCEEDING_OUTPUT = v.strictObject({
     }),
     v.strictObject({
       source: v.literal("cz-isir"),
-      fileNumber: v.string(),
-      court: v.string(),
-      courtCode: v.string(),
-      phase: v.picklist(CZ_INSOLVENCY_PHASES),
-      stateCode: v.nullable(v.string()),
-      insolvencyDeclaredOn: v.nullable(v.string()),
-      insolvencyEndedOn: v.nullable(v.string()),
-      sourceDataAsOf: v.nullable(v.string()),
-      source_url: v.nullable(v.string()),
+      ...ISIR_PROCEEDING_OUTPUT.entries,
     }),
   ]),
 });
 
 type CourtProceedingInput = {
   source: v.InferOutput<typeof courtProceedingInput>["source"];
+  permit: ThirdPartyOutboundPermit;
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
 };
 
 export const lookupCourtProceeding = async (
-  { source, observer, signal }: CourtProceedingInput,
+  { source, permit, observer, signal }: CourtProceedingInput,
   {
     infoSoudClient,
+    lookupIsir = lookupIsirWithDocket,
   }: {
     infoSoudClient?: Parameters<typeof lookupInfoSoudCase>[1];
+    lookupIsir?: IsirLookup | undefined;
   } = {},
 ) => {
   switch (source.type) {
@@ -124,9 +121,11 @@ export const lookupCourtProceeding = async (
           } satisfies v.InferOutput<typeof COURT_PROCEEDING_OUTPUT>);
     }
     case "cz-isir": {
-      const result = await lookupIsirProceeding({
+      const result = await lookupIsir({
         fileNumber: source.file_number,
         courtCode: source.court,
+        cursor: source.cursor,
+        permit,
         observer,
         signal,
       });

@@ -25,6 +25,8 @@ on:
       - scripts/ci-service-images.json
       - scripts/retry.sh
       - scripts/visual-preview-scope.ts
+      - scripts/node-runtime.ts
+      - .node-version
   merge_group:
   workflow_dispatch:
 env:

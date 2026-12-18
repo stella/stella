@@ -934,6 +934,7 @@
     "signInToChat": "Inicia sesión para chatear sobre este documento",
     "signInToChatAbout": "Inicia sesión para chatear sobre",
     "skills": {
+      "provisionChanged": "Ha cambiado una disposición citada por la habilidad (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Tus habilidades",
         "team": "Habilidades del equipo"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Aún no hay propuestas",
     "proposeChange": "Proponer un cambio",
     "proposeFor": "Proponer un cambio en «{name}»",
+    "publishNow": "Publicar ahora",
+    "publishOn": "Publicar el {date}",
     "reject": "Rechazar",
     "resolveComment": "Resolver",
     "restoreRevision": "Restaurar esta revisión",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Borrador",
     "statusProposed": "En revisión",
     "statusRejected": "Rechazada",
+    "statusScheduled": "Programada",
     "submitForReview": "Enviar a revisión",
     "suggestImprovements": "Sugerir mejoras",
     "suggestingImprovements": "Sugiriendo…",

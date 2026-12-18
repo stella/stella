@@ -79,6 +79,7 @@ import {
   legislationDocuments,
   legislationMatterLinks,
   legislationSources,
+  libraryWorks,
   notifications,
   numberSeries,
   organizationDataExports,
@@ -247,6 +248,8 @@ import { createListReaderAnswers } from "@/api/handlers/legal-reader/answers/lis
 import updateReaderAnswer from "@/api/handlers/legal-reader/answers/update";
 import deleteLegislationMatterLink from "@/api/handlers/legislation/matter-links/delete";
 import listLegislationMatterLinks from "@/api/handlers/legislation/matter-links/list";
+import getLibraryWork from "@/api/handlers/library/get";
+import listLibraryWorks from "@/api/handlers/library/list";
 import listLegalLists from "@/api/handlers/lists/list";
 import unregisterPushDevice from "@/api/handlers/me/push-devices/unregister";
 import deleteMemory from "@/api/handlers/memories/delete";
@@ -557,6 +560,10 @@ const reportExportB = toSafeId<"reportExport">(
 const agentSkillB = toSafeId<"agentSkill">(
   "22222222-2222-4222-8222-2222222229a6",
 );
+const libraryWorkB = toSafeId<"libraryWork">(
+  "22222222-2222-4222-8222-222222222ab7",
+);
+const libraryTitle = "Commentary on international trade";
 const styleSetB = toSafeId<"styleSet">("22222222-2222-4222-8222-2222222229a7");
 const templateRecipeB = toSafeId<"templateRecipe">(
   "22222222-2222-4222-8222-2222222229a8",
@@ -4571,6 +4578,33 @@ const isolationCases: IsolationCase[] = [
       expectRecordFieldEquals(result, "id", agentSkillB),
   },
   {
+    name: "library work detail",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(getLibraryWork, workspaceA, {
+        params: { workId: libraryWorkB },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(getLibraryWork, workspaceB, {
+        params: { workId: libraryWorkB },
+      }),
+    expectDenied: expectStatus(404),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(result, "id", libraryWorkB),
+  },
+  {
+    name: "library catalog search",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listLibraryWorks, workspaceA, {
+        query: { query: libraryTitle },
+      }),
+    runBPositive: async ({ workspaceB }) =>
+      await runHandler(listLibraryWorks, workspaceB, {
+        query: { query: libraryTitle },
+      }),
+    expectDenied: (result) => expectPageExcludesId(result, libraryWorkB),
+    expectPositive: (result) => expectPageContainsId(result, libraryWorkB),
+  },
+  {
     name: "style sets list",
     runAAgainstB: async ({ workspaceA }) =>
       await runHandler(listStyleSets, workspaceA, { query: {} }),
@@ -5625,6 +5659,17 @@ testState.beforeAll(async () => {
     description: "Org B isolation skill",
     contentHash: sha256Hex("isolation-skill-b"),
     body: "Skill B instructions",
+  });
+  await testDb.insert(libraryWorks).values({
+    id: libraryWorkB,
+    organizationId: ids.orgB,
+    title: libraryTitle,
+    authors: ["E. Novák"],
+    workKind: "commentary",
+    language: "en",
+    jurisdiction: "CZE",
+    createdBy: ids.userB1,
+    updatedBy: ids.userB1,
   });
   await testDb.insert(styleSets).values({
     id: styleSetB,

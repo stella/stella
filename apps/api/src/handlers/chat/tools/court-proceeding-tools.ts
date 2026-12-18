@@ -6,6 +6,7 @@ import type { RegistryRequestObservation } from "@stll/business-registries/share
 import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   CASE_LAW_COURT_PROCEEDING_DESCRIPTION,
   caseLawCourtProceedingInput,
@@ -65,7 +66,7 @@ export const createCourtProceedingTools = (
       );
     }
     const result = await lookupCourtProceeding(
-      { source, observer },
+      { source, permit: grantThirdPartyOutboundPermit(), observer },
       dependencies,
     );
     return result.status === "ok"

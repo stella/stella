@@ -817,7 +817,7 @@
       "title": "Õigusviidete vormindamine"
     },
     "cleanup": {
-      "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga. Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",
       "title": "Paranda tehisintellektiga"
     },
@@ -830,9 +830,29 @@
     "cleanupModel": {
       "automatic": "Automaatne",
       "automaticDescription": "Kasutab teie organisatsiooni kiiret mudelit.",
+      "automaticDescriptionPlaced": "Pilves kasutab teie organisatsiooni kiiret mudelit. Kui valite siin mudeli, töötab valik Automaatne alati pilves.",
       "chosenDescription": "Kui see mudel vajab liiga palju aega, sisestatakse tekst parandamata.",
       "title": "Tehisintellekti mudel",
       "withdrawn": "Valitud mudel pole enam saadaval, seega kasutab parandamine automaatset valikut."
+    },
+    "cleanupPlace": {
+      "cloud": "Pilv",
+      "cloudDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "computer": "Teie arvuti",
+      "computerDescription": "Tekst, mitte heli, saadetakse koos omade sõnade, teie juhiste ja sellega, mida allpool jagate, selles arvutis oleva Claude Code’i kaudu teie enda Claude’i kontole. Kui Claude Code’i ei saa kasutada või see võtab liiga kaua aega, saadetakse sama stella kaudu teie organisatsiooni tehisintellekti teenusepakkujale; stella seda ei salvesta.",
+      "lastInCloud": "Viimane parandamine toimus pilves.",
+      "nowInCloud": "Praegu toimub parandamine pilves.",
+      "reason": {
+        "answerRefused": "Claude Code’i vastust ei saanud kasutada.",
+        "failed": "Claude Code ei vastanud.",
+        "notConnected": "Claude Code ei ole sellesse arvutisse installitud või pole sisse logitud.",
+        "notOffered": "Claude Code ei ole teie kontol saadaval.",
+        "notPermitted": "Teie roll organisatsioonis ei hõlma tehisintellekti, seega sisestatakse dikteeritu tuvastatud kujul.",
+        "notReady": "Claude Code ei olnud õigeks ajaks valmis.",
+        "slower": "Pilv vastas esimesena.",
+        "usageLimit": "Teie Claude’i pakett on jõudnud kasutuslimiidini."
+      },
+      "title": "Töötab"
     },
     "cleanupStyle": {
       "casual": {
@@ -980,7 +1000,9 @@
     },
     "holdKey": {
       "description": "Hoidke ainult seda all, et dikteerida. Lühike vajutus või seda kasutav otsetee ei tee midagi.",
+      "openKeyboardSettings": "Ava klaviatuuriseaded",
       "right": "Parem {key}",
+      "systemResponds": "Ka macOS reageerib klahvile {shortcut}, näiteks avab emotikonide valija. Valige klaviatuuriseadetes (Keyboard) selle klahvi jaoks „Do Nothing“.",
       "title": "Allhoitav klahv",
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."

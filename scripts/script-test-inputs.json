@@ -304,6 +304,7 @@
     "scripts/fix-patched-dependencies.test.ts": ["**"],
     "scripts/fix-tauri-package-alignment.test.ts": ["**"],
     "scripts/fix-tests-on-base.test.ts": ["**"],
+    "scripts/fixture-port-ownership.test.ts": ["**"],
     "scripts/flake-gate-command.test.ts": ["**"],
     "scripts/flake-gate-process.test.ts": ["**"],
     "scripts/flake-gate-rust-census.test.ts": ["**"],

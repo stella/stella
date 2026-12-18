@@ -68,20 +68,10 @@ export const replayResponses = async <T>(
 
 export const replay = async <T>({
   operation,
-  expectedRequests,
   ...response
 }: Omit<ReplayResponse, "requests"> & {
   operation: () => Promise<T>;
-  expectedRequests?: number;
-}): Promise<T> =>
-  await replayResponses(
-    [
-      expectedRequests === undefined
-        ? response
-        : { ...response, requests: expectedRequests },
-    ],
-    operation,
-  );
+}): Promise<T> => await replayResponses([response], operation);
 
 export const replayRegistryLookup = async (
   body: string,

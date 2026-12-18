@@ -934,6 +934,7 @@
     "signInToChat": "Sign in to chat about this document",
     "signInToChatAbout": "Sign in to chat about",
     "skills": {
+      "provisionChanged": "A provision cited by the skill has changed (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Your skills",
         "team": "Team skills"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "No proposals yet",
     "proposeChange": "Propose change",
     "proposeFor": "Propose a change to {name}",
+    "publishNow": "Publish now",
+    "publishOn": "Publish on {date}",
     "reject": "Reject",
     "resolveComment": "Resolve",
     "restoreRevision": "Restore this revision",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Draft",
     "statusProposed": "In review",
     "statusRejected": "Rejected",
+    "statusScheduled": "Scheduled",
     "submitForReview": "Submit for review",
     "suggestImprovements": "Suggest improvements",
     "suggestingImprovements": "Suggesting…",

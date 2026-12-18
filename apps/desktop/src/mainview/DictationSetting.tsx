@@ -72,6 +72,11 @@ import type {
   DictationRecentApp,
 } from "./DictationAppSettings";
 import {
+  DictationCleanupPlaceRow,
+  offersCleanupPlace,
+} from "./DictationCleanupPlace";
+import type { DictationCleanupPlaceState } from "./DictationCleanupPlace";
+import {
   DictationCleanupInstructionsRow,
   DictationCleanupModelRow,
 } from "./DictationCleanupPreferences";
@@ -82,6 +87,7 @@ import { DictationInputFix } from "./DictationInputFix";
 import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
+import { DictationSystemKeyNote } from "./DictationSystemKeyNote";
 import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
@@ -117,7 +123,7 @@ type DictationLanguage = {
   supported: string[];
 };
 
-export type DictationSnapshot = {
+export type DictationSnapshot = DictationCleanupPlaceState & {
   /** Cleanup and the language for one app or kind of app, over the
    *  settings below. */
   appSettings: DictationAppSetting[];
@@ -138,9 +144,6 @@ export type DictationSnapshot = {
   /** The phrases after which the rest of a dictation is an instruction for
    *  cleanup. */
   instructionPhrases: VoicePhrases;
-  /** The model the speaker chose for cleanup, as the list names it; null:
-   *  automatic, the organization's fast model. */
-  cleanupModel: string | null;
   /** Whether transcription by stella AI can be chosen; otherwise the choice
    *  of destination is not offered, and the row says when the organization
    *  keeps transcription on this computer. */
@@ -201,6 +204,9 @@ export type DictationSnapshot = {
   /** The hold key cannot be heard yet: on a Mac, until stella has
    *  Accessibility access. */
   holdKeyWaiting: boolean;
+  /** The system acts on the hold key as well, as macOS does on fn until its
+   *  Keyboard settings say otherwise. */
+  systemRespondsToHoldKey: boolean;
   /** How the key starts and ends a dictation, what is offered, and how
    *  the chosen key locks one. */
   keyMode: KeyMode;
@@ -348,15 +354,23 @@ const DictationPage = ({
         void refresh();
       },
       onError: (rejection) => {
+        // No read brings the page back, only a retry, which subscribes again.
+        disposed = true;
         reportMainSubscriptionFailure(rejection);
         setSnapshot(null);
         setRead("failed");
       },
     });
+    // The system settings a note points to change while the window is away.
+    const onFocus = () => {
+      void refresh();
+    };
     void refresh();
+    window.addEventListener("focus", onFocus);
     return () => {
       disposed = true;
       stopListening();
+      window.removeEventListener("focus", onFocus);
     };
   });
 
@@ -646,6 +660,11 @@ const DictationShortcutSection = ({
           holdKey={snapshot.holdKey}
           holdKeys={snapshot.holdKeys}
           caps={holdKeyCapsOf}
+          note={
+            snapshot.systemRespondsToHoldKey && (
+              <DictationSystemKeyNote shortcut={holdKeyLabel} />
+            )
+          }
           onChange={(holdKey) => {
             change("dictation_set_hold_key", { holdKey });
           }}
@@ -788,11 +807,14 @@ const DictationHoldKeyRow = ({
   caps,
   holdKey,
   holdKeys,
+  note,
   onChange,
 }: {
   caps: (holdKey: HoldKey) => Keycap[];
   holdKey: HoldKey;
   holdKeys: readonly HoldKey[];
+  /** What to know about the chosen key, under the row. */
+  note: React.ReactNode;
   onChange: (holdKey: HoldKey) => void;
 }) => {
   const t = useTranslations("dictation.holdKey");
@@ -802,6 +824,7 @@ const DictationHoldKeyRow = ({
   return (
     <SettingsRow
       description={t("description")}
+      footer={note}
       id="dictation-hold-key"
       title={t("title")}
     >
@@ -970,14 +993,21 @@ const DictationCleanupSection = ({
     await change(command, { enabled });
   };
 
+  // With the place offered, its own row says where the text goes.
+  const placed = offersCleanupPlace(snapshot);
+  const description = () => {
+    if (placed) {
+      return t("cleanup.description");
+    }
+    return snapshot.destination === "cloud"
+      ? t("cleanup.descriptionCloud")
+      : `${t("cleanup.description")} ${t("cleanupPlace.cloudDescription")}`;
+  };
+
   return (
     <SettingsSection title={t("groups.cleanup")}>
       <SettingsRow
-        description={
-          snapshot.destination === "cloud"
-            ? t("cleanup.descriptionCloud")
-            : t("cleanup.description")
-        }
+        description={description()}
         id="dictation-cleanup"
         title={t("cleanup.title")}
       >
@@ -990,6 +1020,15 @@ const DictationCleanupSection = ({
           }}
         />
       </SettingsRow>
+      {placed && (
+        <DictationCleanupPlaceRow
+          disabled={!snapshot.cleanup}
+          onChange={(place) => {
+            void change("dictation_set_cleanup_place", { place });
+          }}
+          state={snapshot}
+        />
+      )}
       {/* How cleanup writes; offered only while it runs. */}
       <DictationCleanupStyleRow
         disabled={!snapshot.cleanup}
@@ -1014,6 +1053,7 @@ const DictationCleanupSection = ({
             onChange={async (model) =>
               await change("dictation_set_cleanup_model", { model })
             }
+            placed={placed}
           />
           <DictationCleanupInstructionsRow
             instructions={snapshot.cleanupInstructions}

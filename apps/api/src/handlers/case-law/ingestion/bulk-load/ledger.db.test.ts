@@ -8,6 +8,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import {
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
+  type CaseLawBulkLoadWrites,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
@@ -133,12 +134,14 @@ const open = async (
     shard: AdmittedBulkShard;
     version: string;
     quarantined: BulkQuarantineRecord[];
+    writes: CaseLawBulkLoadWrites;
   }> = {},
 ) =>
   await inTx(
     async (tx) =>
       await openBulkLoadShardTx(tx, {
         key,
+        writes: overrides.writes ?? "insert",
         extract: overrides.extract ?? TEST_EXTRACT,
         part: overrides.part ?? TEST_PART,
         shard: overrides.shard ?? shard,
@@ -174,12 +177,17 @@ test("a shard opens once with its quarantined records, and reopens where it stoo
   expect(first).toEqual({
     nextRecord: 0,
     decisions: shard.manifest.decisions,
+    writes: "insert",
     inserted: 0,
+    replaced: 0,
+    unchanged: 0,
     excepted: 0,
     loaded: false,
     objectsMarked: false,
   });
   expect((await open({ version: "changed" })).isErr()).toBe(true);
+  // The position of an insert says nothing about what a replacement settled.
+  expect((await open({ writes: "replace" })).isErr()).toBe(true);
   const kept = await exceptionRows();
   expect(kept).toHaveLength(shard.manifest.quarantined);
   expect(kept).toContainEqual({

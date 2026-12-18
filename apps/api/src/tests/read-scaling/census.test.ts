@@ -101,6 +101,7 @@ import { mobileUpdateScalingScenario } from "./mobile-updates";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
 import { organizationAuditExportScalingScenario } from "./organization-audit-export";
 import { organizationCreateScalingScenario } from "./organization-create";
+import { organizationGroupScalingScenarios } from "./organization-groups";
 import { organizationSlugScalingScenario } from "./organization-slug";
 import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
@@ -160,6 +161,7 @@ const measuredApiScenarios = [
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
   organizationCreateScalingScenario,
+  ...organizationGroupScalingScenarios,
   matterVocabularyScalingScenario,
   verifyQuoteApiScalingScenario,
   citationCheckApiScalingScenario,

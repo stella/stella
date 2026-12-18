@@ -47,6 +47,7 @@ import {
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
+  organizationGroupMembers,
   outboundActions,
   pdfSigningSessions,
   requestIdempotencyReceipts,
@@ -2002,6 +2003,9 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [billingDraftUserSettings.userId, "cleared"],
   [requestIdempotencyReceipts.userId, "cleared"],
   [requestIdempotencyReceipts.responseBody, "cleared"],
+  // The composite membership foreign key cascades on member deletion.
+  [organizationGroupMembers.organizationId, "cleared"],
+  [organizationGroupMembers.userId, "cleared"],
   [member.userId, "cleared"],
   [desktopPresence.userId, "cleared"],
   [timerActivityDevices.userId, "cleared"],

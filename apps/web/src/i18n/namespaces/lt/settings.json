@@ -890,6 +890,9 @@
         "title": "Dokumentų tipai"
       },
       "enterSlug": "Įveskite organizacijos URL identifikatorių.",
+      "knowhowGroupNameTaken": "Grupė tokiu pavadinimu jau yra.",
+      "knowhowGroups": "Dalijimosi žiniomis grupės",
+      "knowhowGroupsEmpty": "Grupių dar nėra.",
       "localRuns": {
         "description": "Daugiausia, ką pokalbis gali daryti neklausdamas: programavimo agentas, vykdantis pokalbį nario kompiuteryje, ir veiksmai nario naršyklėje. Žemesnė riba taikoma nuo kito kiekvieno nario pranešimo; jau vykstantis paleidimas išlaiko savo leidimus.",
         "title": "Pokalbio leidimai",
@@ -984,6 +987,7 @@
           "certificateLoaded": "Įkeltas",
           "clientIdLabel": "Kliento ID",
           "clientSecretLabel": "Kliento slaptasis raktas",
+          "importPhotos": "Importuoti profilio nuotraukas pirmą kartą prisijungus (User.Read)",
           "connectionCheck": "Jūsų tapatybės teikėjas turi turėti būtent šias reikšmes. Jose yra šio ryšio ID, kurį išlaiko iš kito administratoriaus nuorodos tęsiama sąranka.",
           "connectionIdLabel": "Ryšio ID",
           "discoveryEndpointLabel": "Discovery adresas (neprivaloma)",

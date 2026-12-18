@@ -934,6 +934,7 @@
     "signInToChat": "Přihlaste se a chatujte o tomto dokumentu",
     "signInToChatAbout": "Přihlaste se a chatujte o",
     "skills": {
+      "provisionChanged": "Ustanovení, na které se skill odkazuje, se změnilo (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Vaše dovednosti",
         "team": "Týmové dovednosti"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Zatím žádné návrhy",
     "proposeChange": "Navrhnout změnu",
     "proposeFor": "Navrhnout změnu dovednosti „{name}“",
+    "publishNow": "Zveřejnit hned",
+    "publishOn": "Zveřejnit {date}",
     "reject": "Zamítnout",
     "resolveComment": "Vyřešit",
     "restoreRevision": "Obnovit tuto revizi",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Koncept",
     "statusProposed": "K posouzení",
     "statusRejected": "Zamítnuto",
+    "statusScheduled": "Naplánováno",
     "submitForReview": "Odeslat k posouzení",
     "suggestImprovements": "Navrhnout vylepšení",
     "suggestingImprovements": "Navrhuji…",

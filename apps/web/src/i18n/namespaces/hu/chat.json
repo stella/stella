@@ -934,6 +934,7 @@
     "signInToChat": "Jelentkezzen be, hogy erről a dokumentumról csevegjen",
     "signInToChatAbout": "Jelentkezzen be a csevegéshez:",
     "skills": {
+      "provisionChanged": "Megváltozott a készség által hivatkozott rendelkezés (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Saját készségek",
         "team": "A csapat készségei"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Még nincs javaslat",
     "proposeChange": "Módosítás javaslása",
     "proposeFor": "Módosítás javaslata ehhez: {name}",
+    "publishNow": "Közzététel most",
+    "publishOn": "Közzététel ekkor: {date}",
     "reject": "Elutasítás",
     "resolveComment": "Megoldva",
     "restoreRevision": "Változat visszaállítása",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Piszkozat",
     "statusProposed": "Elbírálás alatt",
     "statusRejected": "Elutasítva",
+    "statusScheduled": "Ütemezve",
     "submitForReview": "Beküldés elbírálásra",
     "suggestImprovements": "Fejlesztések javaslása",
     "suggestingImprovements": "Javaslat készítése…",

@@ -25,6 +25,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-bulk-load-replace-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-corpus-raw-pack-member",
     "lifecycle": "pending",
     "type": "constraints"
@@ -416,6 +421,11 @@
   },
   {
     "id": "constraints-sharepoint-push-attempt-create-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-skill-law-proposals",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -2790,6 +2800,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-case-law-bulk-load-replace-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-case-law-citation-rule-state",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3321,6 +3336,11 @@
   },
   {
     "id": "repairs-sharepoint-push-attempt-create-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-skill-law-proposals",
     "lifecycle": "pending",
     "type": "repairs"
   },

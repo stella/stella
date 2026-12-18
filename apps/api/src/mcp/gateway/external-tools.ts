@@ -21,8 +21,13 @@ import {
 } from "@/api/lib/mcp-upstream/connections";
 import type { LoadedMcpConnection } from "@/api/lib/mcp-upstream/connections";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { McpGatewayLoadError } from "@/api/mcp/errors";
+import {
+  EXTERNAL_MCP_SCOPE,
+  modeAllowsGatewayTools,
+} from "@/api/mcp/gateway/mode-policy";
 import { consumeMcpGatewayRateLimit } from "@/api/mcp/gateway/rate-limit";
 import type { InternalToolErrorResult } from "@/api/mcp/tool-types";
 import {
@@ -85,12 +90,21 @@ export const gatewayLoadErrorResult = (
     : null;
 
 export const listGatewayExternalMcpTools = async ({
+  mode,
   context,
   dependencies = defaultDependencies,
 }: {
+  mode: McpMode;
   context: McpRequestResources;
   dependencies?: ExternalGatewayDependencies;
 }): Promise<ResolvedExternalMcpTool[]> => {
+  // Listing, exact lookup and invocation all enter here before connector I/O.
+  if (
+    !modeAllowsGatewayTools(mode) ||
+    !context.grantedScopes.includes(EXTERNAL_MCP_SCOPE)
+  ) {
+    return [];
+  }
   let cachedRows = await loadCachedGatewayToolRows({ context });
   if (cachedRows.length === 0) {
     return [];
@@ -140,24 +154,28 @@ export const listGatewayExternalMcpTools = async ({
 };
 
 export const resolveGatewayExternalMcpTool = async ({
+  mode,
   context,
   toolName,
   dependencies = defaultDependencies,
 }: {
+  mode: McpMode;
   context: McpRequestResources;
   toolName: string;
   dependencies?: ExternalGatewayDependencies;
 }): Promise<ResolvedExternalMcpTool | null> =>
-  (await listGatewayExternalMcpTools({ context, dependencies })).find(
+  (await listGatewayExternalMcpTools({ context, mode, dependencies })).find(
     ({ cachedTool }) => cachedTool.exposedName === toolName,
   ) ?? null;
 
 export const callGatewayExternalMcpTool = async ({
+  mode,
   args,
   context,
   toolName,
   dependencies = defaultDependencies,
 }: {
+  mode: McpMode;
   args: Record<string, unknown>;
   context: McpRequestResources;
   toolName: string;
@@ -166,6 +184,7 @@ export const callGatewayExternalMcpTool = async ({
   let resolved: ResolvedExternalMcpTool | null;
   try {
     resolved = await resolveGatewayExternalMcpTool({
+      mode,
       context,
       toolName,
       dependencies,

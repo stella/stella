@@ -265,6 +265,7 @@
     },
     "lawChange": {
       "affected": "Grozījumi skar {count, plural, zero {# fragmentu} one {# fragmentu} other {# fragmentus}} prasmē “<bdi>{skillName}</bdi>”",
+      "openProposal": "Atvērt priekšlikumu",
       "openSkill": "Atvērt prasmi",
       "transitional": "Pārejas noteikumi"
     },

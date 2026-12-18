@@ -1076,6 +1076,11 @@ export type OutboundPermitGrantOwner = {
 /** Direct request boundaries allowed to create outbound permits. */
 export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
+    path: "apps/api/src/lib/auth.ts",
+    reason:
+      "Verified Entra sign-up callback reads the member's own Graph photo.",
+  },
+  {
     path: "apps/api/src/handlers/chat/link-icons/get-exact.ts",
     reason:
       "Authenticated direct boundary for verified public connector and catalogue icon bytes.",
@@ -1125,6 +1130,10 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/chat/tools/calendar-tools.ts",
     reason: "Native chat tool boundary for delegated calendar reads.",
+  },
+  {
+    path: "apps/api/src/handlers/chat/tools/court-proceeding-tools.ts",
+    reason: "Native chat tool boundary for court and insolvency registers.",
   },
   {
     path: "apps/api/src/handlers/chat/tools/counterparty-check-tools.ts",

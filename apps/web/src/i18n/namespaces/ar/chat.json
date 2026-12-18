@@ -934,6 +934,7 @@
     "signInToChat": "سجّل الدخول للدردشة حول هذا المستند",
     "signInToChatAbout": "سجّل الدخول للدردشة حول",
     "skills": {
+      "provisionChanged": "تغيّر حكم قانوني تستند إليه المهارة (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "مهاراتك",
         "team": "مهارات الفريق"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "لا توجد اقتراحات بعد",
     "proposeChange": "اقتراح تغيير",
     "proposeFor": "اقتراح تعديل على «{name}»",
+    "publishNow": "النشر الآن",
+    "publishOn": "النشر في {date}",
     "reject": "رفض",
     "resolveComment": "حل",
     "restoreRevision": "استعادة هذه المراجعة",
@@ -1292,6 +1295,7 @@
     "statusDraft": "مسودة",
     "statusProposed": "قيد المراجعة",
     "statusRejected": "مرفوض",
+    "statusScheduled": "مجدول للنشر",
     "submitForReview": "إرسال للمراجعة",
     "suggestImprovements": "اقتراح تحسينات",
     "suggestingImprovements": "جارٍ الاقتراح…",

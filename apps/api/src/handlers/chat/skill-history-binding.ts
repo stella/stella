@@ -37,7 +37,7 @@ type HistoricalSkillContent = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const historicalInstalledSkill = (
+export const historicalInstalledSkill = (
   part: Extract<ChatPart, { type: "tool-call" }>,
 ): HistoricalSkillContent | null => {
   if (

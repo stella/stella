@@ -25,6 +25,7 @@ import {
 import { aiRevisionSchema } from "@/api/handlers/skills/proposals/from-comments/create";
 import { prefillOutputSchema } from "@/api/handlers/templates/prefill";
 import { aiGenerationSchema } from "@/api/lib/agent-skills/draft-prompt";
+import { lawRevisionSchema } from "@/api/lib/agent-skills/law-proposal-draft";
 import { changeSummarySchema } from "@/api/lib/ai-change-summary";
 import { bboxOutputSchema } from "@/api/lib/bbox/ai-prompts";
 import {
@@ -306,6 +307,13 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       schema: prefillOutputSchema,
       answer:
         '{"fields":[{"id":"party_name","value":"Example Holdings s.r.o.","sourceSnippet":"Example Holdings s.r.o., se sídlem"},{"id":"signing_date","value":null,"sourceSnippet":null}]}',
+    },
+    {
+      file: "lib/agent-skills/law-proposal-draft.ts",
+      outputSchema: "lawRevisionSchema",
+      schema: lawRevisionSchema,
+      answer:
+        '{"replacements":["Lhůtu ověř podle § 204/1 o. s. ř."],"summary":"Upřesněn postup kontroly lhůty."}',
     },
     {
       file: "lib/ai-change-summary.ts",

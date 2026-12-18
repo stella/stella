@@ -43,13 +43,25 @@ type IsolatedPostgresOptions = {
   password: string;
 };
 
+export const publishedPostgresPort = (binding: string) => {
+  const port = /^127\.0\.0\.1:([1-9]\d{0,4})$/u.exec(binding)?.[1];
+  if (port === undefined || Number(port) > 65_535) {
+    return panic(`Unexpected PostgreSQL port binding: ${binding}`);
+  }
+  return port;
+};
+
+/** The callback receives a Bun SQL URL, including a socket path for native clusters. */
 export const withIsolatedPostgresCluster = async <T>(
   { prefix, database, user, password }: IsolatedPostgresOptions,
   run: (databaseUrl: string) => Promise<T>,
 ): Promise<T> => {
-  const root = mkdtempSync(path.join(tmpdir(), `${prefix}-`));
-  const dataDir = path.join(root, "data");
   const native = Bun.which("initdb");
+  // Keep the socket name within Darwin's sockaddr_un limit even with long TMPDIRs.
+  const root = mkdtempSync(
+    native === null ? path.join(tmpdir(), `${prefix}-`) : "/tmp/stella-pg-",
+  );
+  const dataDir = path.join(root, "data");
   const fixture =
     native === null
       ? ({
@@ -92,16 +104,14 @@ export const withIsolatedPostgresCluster = async <T>(
         `PostgreSQL fixture command failed: ${new TextDecoder().decode(result.stderr)}`,
       );
     }
+    return result.stdout.toString().trim();
   };
+  const url = new URL("postgres://127.0.0.1");
+  url.username = user;
+  url.password = password;
+  url.pathname = database;
   let started = false;
   try {
-    const listener = Bun.listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      socket: { data: () => undefined },
-    });
-    const port = String(listener.port);
-    listener.stop(true);
     const passwordFile = path.join(root, "password");
     writeFileSync(passwordFile, `${password}\n`, { mode: 0o600 });
     if (runNativeAsPostgres) {
@@ -119,7 +129,7 @@ export const withIsolatedPostgresCluster = async <T>(
           dataDir,
           "-U",
           user,
-          "--auth-local=trust",
+          "--auth-local=scram-sha-256",
           "--auth-host=scram-sha-256",
           `--pwfile=${passwordFile}`,
           "-E",
@@ -137,7 +147,9 @@ export const withIsolatedPostgresCluster = async <T>(
           path.join(root, "postgres.log"),
           "-o",
           [
-            `-c listen_addresses=127.0.0.1 -c port=${port} -c unix_socket_directories=''`,
+            // The postmaster runs in dataDir. Its private socket directory
+            // lets every native fixture use 5432 without a TCP listener.
+            "-c listen_addresses='' -c port=5432 -c unix_socket_directories=.",
             ...NO_DURABILITY,
           ].join(" "),
           "start",
@@ -145,13 +157,14 @@ export const withIsolatedPostgresCluster = async <T>(
         checked([
           "createdb",
           "-h",
-          "127.0.0.1",
+          dataDir,
           "-p",
-          port,
+          "5432",
           "-U",
           user,
           database,
         ]);
+        url.searchParams.set("path", dataDir);
         break;
       case "container":
         started = true;
@@ -172,7 +185,7 @@ export const withIsolatedPostgresCluster = async <T>(
           "--tmpfs",
           "/var/lib/postgresql",
           "-p",
-          `127.0.0.1:${port}:5432`,
+          "127.0.0.1::5432",
           "-d",
           process.env["STELLA_ISOLATED_POSTGRES_IMAGE"] ??
             DEFAULT_CONTAINER_IMAGE,
@@ -187,9 +200,9 @@ export const withIsolatedPostgresCluster = async <T>(
         ? [
             "pg_isready",
             "-h",
-            "127.0.0.1",
+            dataDir,
             "-p",
-            port,
+            "5432",
             "-U",
             user,
             "-d",
@@ -260,9 +273,11 @@ export const withIsolatedPostgresCluster = async <T>(
     if (failure) {
       panic(failure);
     }
-    return await run(
-      `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/${database}`,
-    );
+    if (fixture.type === "container") {
+      const binding = checked(["docker", "port", fixture.name, "5432/tcp"]);
+      url.port = publishedPostgresPort(binding);
+    }
+    return await run(url.href);
   } finally {
     try {
       if (started) {

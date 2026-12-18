@@ -12,6 +12,7 @@ import {
   acceptDictationCleanup,
   buildDictationCleanupPrompt,
   DICTATION_CLEANUP_SYSTEM_PROMPT,
+  parseDictationCleanupText,
 } from "./dictation-cleanup-model";
 
 test("breaks drop their placeholder fields and empty text is dropped", () => {
@@ -351,6 +352,7 @@ test("the instructions name the transcript as data and every required command", 
     "vykřičník",
     "dvojtečka",
     "42, ne, 24",
+    '"42 ne 24" stays "42 ne 24"',
     "never turn Czech words into Polish or Slovak ones",
     "never translate",
   ]) {
@@ -488,4 +490,22 @@ test("a translation gets more room to grow than cleanup, within bounds", () => {
     { transcript, translateTo: "de" },
   );
   expect(answered.isErr() ? answered.error : null).toBe("too-long");
+});
+
+test("a plain-text answer counts only as the one JSON object asked for", () => {
+  const output = { segments: [text("Send the lease by Friday.")] };
+  const json = JSON.stringify(output);
+  expect(parseDictationCleanupText(json)).toEqual(output);
+  expect(parseDictationCleanupText(`\n${json}\n`)).toEqual(output);
+  for (const refused of [
+    "",
+    "Send the lease by Friday.",
+    `\`\`\`json\n${json}\n\`\`\``,
+    `Here it is: ${json}`,
+    JSON.stringify({ ...output, note: "Done." }),
+    JSON.stringify({ segments: [{ type: "text", text: "Send" }] }),
+    "null",
+  ]) {
+    expect(parseDictationCleanupText(refused)).toBeNull();
+  }
 });

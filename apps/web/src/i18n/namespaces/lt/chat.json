@@ -934,6 +934,7 @@
     "signInToChat": "Prisijunkite, kad galėtumėte kalbėtis apie šį dokumentą",
     "signInToChatAbout": "Prisijunkite, kad galėtumėte kalbėtis apie",
     "skills": {
+      "provisionChanged": "Pasikeitė įgūdyje nurodyta nuostata (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Jūsų įgūdžiai",
         "team": "Komandos įgūdžiai"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Pasiūlymų dar nėra",
     "proposeChange": "Siūlyti pakeitimą",
     "proposeFor": "Siūlyti pakeisti „{name}“",
+    "publishNow": "Skelbti dabar",
+    "publishOn": "Skelbti {date}",
     "reject": "Atmesti",
     "resolveComment": "Išspręsti",
     "restoreRevision": "Atkurti šią versiją",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Juodraštis",
     "statusProposed": "Peržiūrimas",
     "statusRejected": "Atmestas",
+    "statusScheduled": "Suplanuota",
     "submitForReview": "Pateikti peržiūrai",
     "suggestImprovements": "Siūlyti patobulinimus",
     "suggestingImprovements": "Siūloma…",

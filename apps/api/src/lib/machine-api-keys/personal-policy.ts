@@ -38,6 +38,7 @@ const PERSONAL_WRITE_SCOPES = {
   rate: null,
   chat: null,
   organizationSettings: null,
+  organizationGroup: null,
   auditLog: null,
   dataExport: null,
   agentSkill: null,

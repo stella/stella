@@ -84,6 +84,11 @@ export const TEXT_MARK_TONE_COLOR = {
   "option-purple": "var(--option-purple)",
 } as const satisfies Record<TextMarkTone, string>;
 
+export const COMMENT_MARK = {
+  variant: "dotted",
+  tone: "option-sky",
+} as const satisfies TextMarkOptions;
+
 /** How a found word is marked everywhere: readers, snippets, PDFs, tables. */
 export const SEARCH_HIT_MARK = {
   variant: "fill",

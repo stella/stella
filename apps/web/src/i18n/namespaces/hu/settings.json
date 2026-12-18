@@ -890,6 +890,9 @@
         "title": "Dokumentumtípusok"
       },
       "enterSlug": "Adja meg a szervezet URL-azonosítóját.",
+      "knowhowGroupNameTaken": "Már létezik ilyen nevű csoport.",
+      "knowhowGroups": "Tudásmegosztó csoportok",
+      "knowhowGroupsEmpty": "Még nincsenek csoportok.",
       "localRuns": {
         "description": "Legfeljebb ennyit tehet a csevegés kérdezés nélkül: egy kódoló ügynök, amely egy tag számítógépén futtat csevegést, valamint a lépések egy tag böngészőjében. Az alacsonyabb korlát minden tag következő üzenetétől érvényes; a már futó munkamenet megtartja az engedélyeit.",
         "title": "Csevegési engedélyek",
@@ -984,6 +987,7 @@
           "certificateLoaded": "Betöltve",
           "clientIdLabel": "Ügyfél-azonosító",
           "clientSecretLabel": "Titkos ügyfélkód",
+          "importPhotos": "Profilképek importálása az első bejelentkezéskor (User.Read)",
           "connectionCheck": "Az identitásszolgáltatónál pontosan ezeknek az értékeknek kell szerepelniük. Ennek a kapcsolatnak az azonosítóját tartalmazzák, amelyet egy másik rendszergazda hivatkozásáról folytatott beállítás megtart.",
           "connectionIdLabel": "Kapcsolatazonosító",
           "discoveryEndpointLabel": "Discovery végpont (nem kötelező)",

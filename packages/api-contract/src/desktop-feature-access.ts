@@ -14,3 +14,10 @@ export const DESKTOP_FEATURE_IDS = [
 ] as const;
 
 export type DesktopFeatureId = (typeof DESKTOP_FEATURE_IDS)[number];
+
+/** Whether the member's role may use AI. The API refuses its own AI without
+ *  it; the desktop holds AI it runs on the member's computer to the same
+ *  answer. */
+export const DESKTOP_AI_USE_STATUSES = ["permitted", "withheld"] as const;
+
+export type DesktopAiUseStatus = (typeof DESKTOP_AI_USE_STATUSES)[number];

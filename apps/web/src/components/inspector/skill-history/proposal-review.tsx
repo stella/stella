@@ -1,4 +1,10 @@
+import { useState } from "react";
+
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
+
+import { Button } from "@stll/ui/button";
+import { useIsMounted } from "@stll/ui/effects";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
@@ -9,14 +15,16 @@ import { useQueryViewError } from "@/lib/use-query-view";
 
 import { ProposalBodyEditor } from "./proposal-body-editor";
 import { ProposalActionBar } from "./proposal-panel";
-import { isOpenProposalStatus } from "./skill-history.logic";
+import {
+  isOpenProposalStatus,
+  type SkillProposalDecision,
+} from "./skill-history.logic";
 import { useSkillHistoryActions } from "./use-skill-history-actions";
 
 type ProposalReviewProps = {
   organizationId: string;
   skillId: string;
   proposalId: string;
-  canManage: boolean;
   userId: string;
   /**
    * Return to the live body. `adoptedBody` carries the editor markdown the
@@ -34,10 +42,12 @@ export const ProposalReview = ({
   organizationId,
   skillId,
   proposalId,
-  canManage,
   userId,
   onClose,
 }: ProposalReviewProps) => {
+  const t = useTranslations();
+  const isMounted = useIsMounted();
+  const [deciding, setDeciding] = useState(false);
   const proposalQuery = useQuery(
     skillProposalOptions(organizationId, userId, skillId, proposalId),
   );
@@ -56,32 +66,46 @@ export const ProposalReview = ({
   const isOpen =
     proposal !== undefined && isOpenProposalStatus(proposal.status);
 
-  const decide = async (decision: "accepted" | "rejected") => {
-    if (proposal === undefined) {
+  const decide = async (decision: SkillProposalDecision) => {
+    if (proposal === undefined || deciding) {
       return;
     }
-    const decided = await actions.reviewProposal({
-      proposalId,
-      decision,
-      allowStale: !proposal.baseIsCurrent,
-    });
-    if (!decided) {
+    setDeciding(true);
+    const decided = await actions
+      .reviewProposal({
+        proposalId,
+        decision,
+        baseIsCurrent: proposal.baseIsCurrent,
+        lawSignalId: proposal.lawSignalId,
+      })
+      .finally(() => setDeciding(false));
+    if (!decided || !isMounted()) {
       return;
     }
     onClose(decision === "accepted" ? toEditorMarkdown(proposal.body) : null);
   };
+
+  if (proposalView.type === "error") {
+    return (
+      <>
+        <QueryViewFeedback view={proposalView} />
+        <Button onClick={() => onClose(null)} size="xs" variant="ghost">
+          {t("skillHistory.backToCurrent")}
+        </Button>
+      </>
+    );
+  }
 
   return (
     <>
       <QueryViewFeedback view={proposalView} />
       {proposal === undefined ? null : (
         <ProposalActionBar
-          canManage={canManage}
-          initialSummary={proposal.summary}
+          deciding={deciding}
+          proposal={proposal}
           isAuthor={isAuthor}
-          isStale={!proposal.baseIsCurrent}
-          onAccept={() => {
-            detached(decide("accepted"), "skill-history.accept");
+          onDecide={(decision) => {
+            detached(decide(decision), "skill-history.review");
           }}
           onBack={() => {
             onClose(null);
@@ -93,9 +117,6 @@ export const ProposalReview = ({
             );
             onClose(null);
           }}
-          onReject={() => {
-            detached(decide("rejected"), "skill-history.reject");
-          }}
           onSubmitForReview={() => {
             detached(
               actions.setProposalStatus(proposalId, "proposed"),
@@ -105,7 +126,6 @@ export const ProposalReview = ({
           onSummaryChange={(summary) => {
             actions.saveProposalSummary(proposalId, summary);
           }}
-          status={proposal.status}
         />
       )}
       <ProposalBodyEditor

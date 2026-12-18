@@ -34,8 +34,11 @@ use crate::{
   dictation_context::CleanupContext,
   dictation_format::{self, AppClass, Segment, Stroke},
   dictation_gesture::CleanupClaim,
+  dictation_local_cleanup::{
+    self, End, HEAD_START, LocalMiss, LocalSkip, Missed, Race, Run,
+  },
   dictation_preview,
-  dictation_trace::Cleanup,
+  dictation_trace::{Cleanup, CleanupSides, CloudEnd, CloudRun},
   feature_gate::{DesktopFeature, FeatureGates},
   http_client::{DesktopHttpClient, HttpClientOptions},
   logging::request_cause_logged,
@@ -456,6 +459,8 @@ fn max_response_bytes() -> usize {
   contract.max_transcript_length * 6 * 2 + contract.max_segments * 64
 }
 
+/// What either side is sent: the API as JSON, and Claude Code on this
+/// computer with no model.
 #[derive(Serialize)]
 struct CleanupRequest<'a> {
   transcript: &'a str,
@@ -688,8 +693,8 @@ struct Dictation {
 /// correction after it holds. A formatting command, another marker or a
 /// sentence end closes the words a marker reaches. The marker consumes
 /// itself and the words before it back to the previous punctuation, unless
-/// it is a negation word that neither punctuation sets off nor numbers
-/// surround ("no later than"), which is dictated, not a correction.
+/// it is a negation word that no punctuation sets off ("42 ne 24", "no later
+/// than"), which is dictated, not a correction.
 /// `dictation-cleanup-model.ts` measures the same way.
 fn dictated_content(transcript: &str) -> Dictation {
   let phrases = phrases();
@@ -744,14 +749,6 @@ fn dictated_content(transcript: &str) -> Dictation {
       .last()
       .is_some_and(|&chunk| chunks[chunk].closes)
   };
-  let is_number = |said: &Said| {
-    said.kind == Kind::Content
-      && said.words.iter().all(|word| {
-        word
-          .chars()
-          .all(|character| digit_value(Some(character)).is_some())
-      })
-  };
   let mut dictated = 0;
   let mut discardable = 0;
   let mut consumed = BTreeSet::new();
@@ -767,14 +764,10 @@ fn dictated_content(transcript: &str) -> Dictation {
       continue;
     }
     discardable += said.length() + before.min(after);
-    let previous = spoken[at - 1].as_ref();
-    // "42, ne, 24" and "42 ne 24" correct a number; "no later than" is
+    // "42, ne, 24" corrects a number; "42 ne 24" and "no later than" are
     // dictated.
-    let explicit = opens(said)
-      || closes(said)
-      || previous.is_some_and(closes)
-      || (previous.is_some_and(is_number)
-        && spoken[at + 1].as_ref().is_some_and(is_number));
+    let explicit =
+      opens(said) || closes(said) || spoken[at - 1].as_ref().is_some_and(closes);
     if !explicit
       && said
         .words
@@ -1040,27 +1033,29 @@ struct Asked<'a> {
   model: Option<&'a str>,
 }
 
+fn cleanup_request<'a>(transcript: &'a str, asked: &Asked<'a>) -> CleanupRequest<'a> {
+  CleanupRequest {
+    transcript,
+    locale: asked.locale,
+    languages: &asked.languages[..asked.languages.len().min(contract().max_languages)],
+    context: asked.context,
+    vocabulary: asked.vocabulary,
+    style: asked.form.style,
+    translate_to: asked.form.translate_to,
+    custom_instructions: asked.custom_instructions,
+    model: asked.model,
+  }
+}
+
 async fn post(
   account: &AccountRequest,
   transcript: &str,
   asked: &Asked<'_>,
 ) -> Result<reqwest::Response, Failure> {
-  let languages =
-    &asked.languages[..asked.languages.len().min(contract().max_languages)];
   crate::http_client::device_proof_request(
     client()?
       .post(format!("{}{}", account.api_base_url, contract().path))
-      .json(&CleanupRequest {
-        transcript,
-        locale: asked.locale,
-        languages,
-        context: asked.context,
-        vocabulary: asked.vocabulary,
-        style: asked.form.style,
-        translate_to: asked.form.translate_to,
-        custom_instructions: asked.custom_instructions,
-        model: asked.model,
-      }),
+      .json(&cleanup_request(transcript, asked)),
     &account.device_key,
     Some(&account.credential.key),
     None,
@@ -1200,36 +1195,18 @@ fn enabled_account(app: &AppHandle) -> Option<String> {
 async fn request(
   app: &AppHandle,
   transcript: &str,
-  languages: &[&str],
-  vocabulary: &[String],
-  context: &CleanupContext,
-  form: CleanupForm,
-  preferences: &CleanupPreferences,
+  asked: &Asked<'_>,
 ) -> Result<(Vec<Segment>, Cleanup), Failure> {
   let account = dictation_account(app).await?;
-  let segments = send(
-    &account,
-    transcript,
-    &Asked {
-      locale: locale_hint(crate::i18n::active_locale()),
-      languages,
-      vocabulary,
-      context,
-      form,
-      custom_instructions: preferences.custom_instructions.as_deref(),
-      model: preferences.model.as_deref(),
-    },
-  )
-  .await;
+  let segments = send(&account, transcript, asked).await;
   drop(account);
   let (segments, answered) = segments?;
-  let cleanup = if preferences.custom_instructions.is_some()
-    && answered.custom_instructions.is_none()
-  {
-    Cleanup::AppliedWithoutInstructions
-  } else {
-    Cleanup::Applied
-  };
+  let cleanup =
+    if asked.custom_instructions.is_some() && answered.custom_instructions.is_none() {
+      Cleanup::AppliedWithoutInstructions
+    } else {
+      Cleanup::Applied
+    };
   if plausible(transcript, &segments, answered.form) {
     Ok((segments, cleanup))
   } else {
@@ -1270,6 +1247,36 @@ impl Drop for Waiting<'_> {
   }
 }
 
+/// The same request in the speaker's own Claude Code, with its answer held to
+/// the same check.
+async fn request_here(
+  app: &AppHandle,
+  transcript: &str,
+  asked: &Asked<'_>,
+) -> Result<(Vec<Segment>, Cleanup), LocalSkip> {
+  let here = Asked {
+    model: None,
+    ..*asked
+  };
+  let request = serde_json::to_value(cleanup_request(transcript, &here))
+    .map_err(|_error| LocalSkip::Missed(Missed::cold(LocalMiss::Failed)))?;
+  let segments = dictation_local_cleanup::clean_up(app, request).await?;
+  accepted_here(transcript, segments, asked.form)
+    .map(|segments| (segments, Cleanup::Applied))
+    .ok_or(LocalSkip::Missed(Missed::warm(LocalMiss::AnswerRefused)))
+}
+
+fn accepted_here(
+  transcript: &str,
+  segments: serde_json::Value,
+  form: CleanupForm,
+) -> Option<Vec<Segment>> {
+  let body = serde_json::to_vec(&serde_json::json!({ "segments": segments })).ok()?;
+  parse_segments(&body)
+    .ok()
+    .filter(|segments| plausible(transcript, segments, form))
+}
+
 /// Runs `future` on the shared runtime from a plain thread, for at most
 /// `limit`. The timer is built inside the runtime: created on the calling
 /// thread, which has no runtime of its own, it would panic.
@@ -1283,13 +1290,31 @@ pub(crate) fn bounded<T>(
   .ok()
 }
 
-/// The cleaned segments, or `None` whenever the raw transcript should be
-/// typed instead. Blocks the dictation thread for at most [`time_limit`], and
-/// until the speaker presses Escape to have the transcript at once. The
-/// plausibility check measures the answer against the transcript alone, so
-/// nothing from `context` can be typed; `form` says how to write it.
-///
-/// Returns how it went, for the local log, with the segments.
+/// What one cleanup came to.
+pub struct CleanedUp {
+  /// `None` whenever the raw transcript should be typed instead.
+  pub segments: Option<Vec<Segment>>,
+  /// How it went, and what each side did, for the local log.
+  pub cleanup: Cleanup,
+  pub sides: Option<CleanupSides>,
+}
+
+impl CleanedUp {
+  pub const fn none(cleanup: Cleanup) -> Self {
+    Self {
+      segments: None,
+      cleanup,
+      sides: None,
+    }
+  }
+}
+
+/// Cleans up on this computer, with the cloud beside it, or in the cloud
+/// alone: see `dictation_local_cleanup`. Blocks the dictation thread for at
+/// most [`time_limit`], and until the speaker presses Escape to have the
+/// transcript at once. The plausibility check measures the answer against the
+/// transcript alone, so nothing from `context` can be typed; `form` says how
+/// to write it.
 pub fn clean_up(
   app: &AppHandle,
   transcript: &str,
@@ -1298,43 +1323,81 @@ pub fn clean_up(
   context: &CleanupContext,
   form: CleanupForm,
   preferences: &CleanupPreferences,
-) -> (Option<Vec<Segment>>, Cleanup) {
+) -> CleanedUp {
   if transcript.chars().count() > contract().max_transcript_length {
-    return (None, Cleanup::TooLong);
+    return CleanedUp::none(Cleanup::TooLong);
   }
   // Reading the account may wait for another request, so the panel shows
   // before it, but never for a request that cannot start.
   if enabled_account(app).is_none() {
     tracing::info!("dictation cleanup has no account; typing the transcript");
-    return (None, Cleanup::Skipped);
+    return CleanedUp::none(Cleanup::Skipped);
   }
+  let asked = Asked {
+    locale: locale_hint(crate::i18n::active_locale()),
+    languages,
+    vocabulary,
+    context,
+    form,
+    custom_instructions: preferences.custom_instructions.as_deref(),
+    model: preferences.model.as_deref(),
+  };
+  let place = dictation::local_cleanup_settings(app).place;
   let (_waiting, skipped) = Waiting::begin(app);
+  let mut race = Race::start();
   let waited = tauri::async_runtime::block_on(wait_for(
     time_limit(transcript),
     skipped,
-    request(
-      app,
-      transcript,
-      languages,
-      vocabulary,
-      context,
-      form,
-      preferences,
+    race.run(
+      HEAD_START,
+      request_here(app, transcript, &asked),
+      request(app, transcript, &asked),
     ),
   ));
-  match waited {
-    Waited::Answered(Ok((segments, cleanup))) => (Some(segments), cleanup),
-    Waited::Skipped => {
-      tracing::info!("dictation cleanup skipped by the speaker; typing the transcript");
-      (None, Cleanup::SkippedBySpeaker)
+  let (computer, cloud) = race.over();
+  let cloud = cloud.map(cloud_run);
+  let (answered, segments, cleanup) = match waited {
+    Waited::Answered(Some((side, (segments, cleanup)))) => {
+      (Some(side), Some(segments), cleanup)
     }
-    Waited::Answered(Err(Failure::Failed(error))) => {
-      tracing::info!(%error, "dictation cleanup skipped; typing the transcript");
-      (None, Cleanup::Skipped)
-    }
-    Waited::Answered(Err(Failure::TimedOut)) | Waited::TimedOut => {
-      tracing::info!("dictation cleanup timed out; typing the transcript");
-      (None, Cleanup::TimedOut)
+    Waited::Answered(None) => (None, None, refused_by_both(cloud)),
+    Waited::Skipped => (None, None, Cleanup::SkippedBySpeaker),
+    Waited::TimedOut => (None, None, Cleanup::TimedOut),
+  };
+  dictation::note_cleanup(app, place, answered, &computer.end);
+  CleanedUp {
+    segments,
+    cleanup,
+    sides: Some(CleanupSides {
+      answered,
+      computer,
+      cloud,
+    }),
+  }
+}
+
+fn cloud_run(run: Run<Failure>) -> CloudRun {
+  CloudRun {
+    took: run.took,
+    end: match run.end {
+      End::Answered => CloudEnd::Answered,
+      End::Failed(Failure::TimedOut) => CloudEnd::TimedOut,
+      End::Failed(Failure::Failed(error)) => {
+        tracing::info!(%error, "stella AI did not clean the dictation up");
+        CloudEnd::Failed
+      }
+      End::Stopped => CloudEnd::Stopped,
+    },
+  }
+}
+
+/// Why the transcript is typed when neither side had an answer: the API ran
+/// out of time, or refused it.
+fn refused_by_both(cloud: Option<CloudRun>) -> Cleanup {
+  match cloud.map(|run| run.end) {
+    Some(CloudEnd::TimedOut) => Cleanup::TimedOut,
+    Some(CloudEnd::Failed | CloudEnd::Stopped | CloudEnd::Answered) | None => {
+      Cleanup::Skipped
     }
   }
 }

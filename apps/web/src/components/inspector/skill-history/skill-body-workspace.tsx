@@ -5,8 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
-import type { MarkdownEditorComment } from "@stll/markdown-editor";
+import { SKILL_FILE_NAME } from "@stll/skills/format";
 
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
+import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAIKeyGate } from "@/components/require-ai-key";
@@ -29,7 +32,12 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
 import { SkillBodyToolbar } from "./skill-body-toolbar";
-import type { SkillCommentRow } from "./skill-history.logic";
+import { SkillCommentEditor } from "./skill-comment-editor";
+import { useSkillFileBuffer } from "./skill-file-buffers";
+import type {
+  SkillCommentRow,
+  SkillProposalNavigation,
+} from "./skill-history.logic";
 import {
   canManageSkill,
   createMemberNameLookup,
@@ -56,9 +64,8 @@ const LIVE_MODE: BodyMode = {
 // would defeat memoized children.
 const NO_ROWS: readonly never[] = [];
 
-const NO_EDITOR_COMMENTS: readonly MarkdownEditorComment[] = [];
-
 type SkillBodyWorkspaceProps = {
+  proposalNavigation?: SkillProposalNavigation | undefined;
   title?: string | undefined;
   /**
    * The skill's description. It is stored in the frontmatter the editor
@@ -80,7 +87,7 @@ type SkillBodyWorkspaceProps = {
   /** Writes the given text over the live body and syncs the open tab. */
   onRestoreBody: (editorMarkdown: string) => void;
   /** Syncs the open tab with a body the server already holds. */
-  onAdoptBody: (editorMarkdown: string) => void;
+  onAdoptBody: (editorMarkdown: string, updatedAt?: string) => void;
 };
 
 /**
@@ -92,6 +99,7 @@ type SkillBodyWorkspaceProps = {
  * it, which keeps the client's affordances in step with what the API allows.
  */
 export const SkillBodyWorkspace = ({
+  proposalNavigation,
   title,
   description,
   skillId,
@@ -105,11 +113,37 @@ export const SkillBodyWorkspace = ({
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
   const { ensureAIAvailable } = useAIKeyGate();
-  const [mode, setMode] = useState<BodyMode>(LIVE_MODE);
+  // The full-page editor keeps the selection in the URL. Inspector tabs
+  // have no skill route and keep their selection local to the tab.
+  const [localMode, setLocalMode] = useState<BodyMode>(LIVE_MODE);
+  const mode: BodyMode =
+    proposalNavigation?.proposalId !== undefined
+      ? { type: "proposal", proposalId: proposalNavigation.proposalId }
+      : localMode;
+  const setMode = (next: BodyMode) => {
+    if (proposalNavigation !== undefined && next.type === "proposal") {
+      setLocalMode(LIVE_MODE);
+      proposalNavigation.select(next.proposalId);
+      return;
+    }
+    if (proposalNavigation?.proposalId !== undefined) {
+      proposalNavigation.select(undefined);
+    }
+    setLocalMode(next);
+  };
   // The engine reads its text once per mount, so a body replaced underneath it
   // (a restore, an accepted proposal) needs a fresh instance.
   const [editorGeneration, setEditorGeneration] = useState(0);
 
+  const bodyEditor = useSkillFileBuffer(
+    skillId,
+    SKILL_FILE_NAME,
+    liveMarkdown,
+    (text, updatedAt) => {
+      onAdoptBody(text, updatedAt);
+      setEditorGeneration((value) => value + 1);
+    },
+  );
   const detail = useQuery(skillDetailOptions(organizationId, user.id, skillId));
   const detailView = queryView(detail);
   useQueryViewError(detailView, "SkillBodyWorkspace:query");
@@ -177,28 +211,6 @@ export const SkillBodyWorkspace = ({
   const bodyComments = (comments.data?.items ?? NO_ROWS).filter(
     (comment) => comment.proposalId === null,
   );
-  // Only the open comments written against the revision the live text
-  // corresponds to can be placed: an older comment's offsets describe text that
-  // has since changed, and there is no re-anchoring yet. The comments query is
-  // disabled outside comment mode, but its cache survives, so the projection is
-  // gated on the mode rather than on the data being present.
-  const editorComments: readonly MarkdownEditorComment[] = commenting
-    ? bodyComments
-        .filter(
-          (comment) =>
-            comment.revisionId === latestRevisionId &&
-            comment.resolvedAt === null &&
-            comment.rangeStart >= frontmatterLength,
-        )
-        .map((comment) => ({
-          id: comment.id,
-          start: comment.rangeStart - frontmatterLength,
-          end: comment.rangeEnd - frontmatterLength,
-          body: comment.body,
-          author: authorName(comment.authorId),
-        }))
-    : NO_EDITOR_COMMENTS;
-
   const restoreRevision = (revisionId: string) => {
     const revision = comparedRevision.data;
     if (revision === undefined || revision.id !== revisionId) {
@@ -207,29 +219,6 @@ export const SkillBodyWorkspace = ({
     onRestoreBody(toEditorMarkdown(revision.body));
     setMode(LIVE_MODE);
     setEditorGeneration((generation) => generation + 1);
-  };
-
-  const addComment = ({
-    start,
-    end,
-    text,
-  }: {
-    start: number;
-    end: number;
-    text: string;
-  }) => {
-    if (latestRevisionId === null) {
-      return;
-    }
-    detached(
-      actions.addComment({
-        revisionId: latestRevisionId,
-        start: start + frontmatterLength,
-        end: end + frontmatterLength,
-        body: text,
-      }),
-      "skill-history.add-comment",
-    );
   };
 
   const toggleResolved = (comment: SkillCommentRow) => {
@@ -268,22 +257,34 @@ export const SkillBodyWorkspace = ({
     setMode(LIVE_MODE);
   };
 
-  const renderLiveEditor = (baseline: string | undefined) => (
-    <MarkdownHybridEditor
-      allowsImageSource={isSafeMarkdownPreviewImageSrc}
-      label={t("markdownEditor.rawLabel")}
-      onOpenLink={openIsolatedWindow}
-      baseline={baseline}
-      comments={editorComments}
-      key={`live:${String(editorGeneration)}:${String(commenting)}`}
-      markdown={liveMarkdown}
-      onMarkdownChange={onPersistBody}
-      readOnly={!canManage || !isProposable || commenting}
-      {...(commenting
-        ? { onAddComment: addComment, onDeleteComment: deleteComment }
-        : {})}
-    />
-  );
+  const renderLiveEditor = (baseline: string | undefined) => {
+    const editor = {
+      allowsImageSource: isSafeMarkdownPreviewImageSrc,
+      label: t("markdownEditor.rawLabel"),
+      onOpenLink: openIsolatedWindow,
+      baseline,
+      markdown: liveMarkdown,
+      onMarkdownChange: onPersistBody,
+    };
+    return commenting ? (
+      <SkillCommentEditor
+        key={latestRevisionId}
+        editor={editor}
+        role={role.data}
+        comments={bodyComments}
+        revisionId={latestRevisionId}
+        frontmatterLength={frontmatterLength}
+        onSave={actions.addComment}
+      />
+    ) : (
+      <MarkdownHybridEditor
+        ref={bodyEditor}
+        key={editorGeneration}
+        {...editor}
+        readOnly={!canManage || !isProposable}
+      />
+    );
+  };
 
   const liveBody = (
     <SkillRevisionComparison
@@ -339,6 +340,7 @@ export const SkillBodyWorkspace = ({
       />
       {commenting ? (
         <CommentList
+          role={role.data}
           authorName={authorName}
           canManage={canManage}
           comments={bodyComments}
@@ -353,7 +355,6 @@ export const SkillBodyWorkspace = ({
       {description}
       {mode.type === "proposal" ? (
         <ProposalReview
-          canManage={canManage}
           key={mode.proposalId}
           onClose={closeProposal}
           organizationId={organizationId}
@@ -362,7 +363,26 @@ export const SkillBodyWorkspace = ({
           userId={user.id}
         />
       ) : (
-        liveBody
+        <FileViewerWithAI
+          className="flex min-h-0 flex-1 flex-col"
+          overlayActivation={
+            isProposable && !commenting && !compareRevisionId
+              ? FILE_CHAT_OVERLAY_ACTIVATION.active
+              : FILE_CHAT_OVERLAY_ACTIVATION.deferred
+          }
+          activeSkillFile={{
+            skillId,
+            path: SKILL_FILE_NAME,
+            content: liveMarkdown,
+          }}
+        >
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            {...DOCKED_COMPOSER_CLEARANCE}
+          >
+            {liveBody}
+          </div>
+        </FileViewerWithAI>
       )}
     </>
   );

@@ -5,11 +5,14 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import exportSkill from "@/api/handlers/skills/export";
+import archiveResources from "@/api/handlers/skills/resources/archive";
+import applyChanges from "@/api/handlers/skills/resources/changes/create";
 import downloadResource from "@/api/handlers/skills/resources/download";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -63,20 +66,23 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
       role: "member",
       createdAt: new Date(),
     });
-    await scopedDb(async (tx) => {
-      await tx.insert(agentSkills).values({
-        body: "Read the references.",
-        contentHash: "0".repeat(64),
-        description: "Export scaling fixture.",
-        id: skillId,
-        metadata: {},
-        name: "Export scaling",
-        organizationId,
-        origin: "authored",
-        scope: "private",
-        slug: "export-scaling",
-        userId,
-      });
+    const expectedUpdatedAt = await scopedDb(async (tx) => {
+      const [created] = await tx
+        .insert(agentSkills)
+        .values({
+          body: "Read the references.",
+          contentHash: "0".repeat(64),
+          description: "Export scaling fixture.",
+          id: skillId,
+          metadata: {},
+          name: "Export scaling",
+          organizationId,
+          origin: "authored",
+          scope: "private",
+          slug: "export-scaling",
+          userId,
+        })
+        .returning({ updatedAt: agentSkills.updatedAt });
       await tx.insert(agentSkillResources).values(
         Array.from({ length: size }, (_, index) => ({
           id: index === 0 ? resourceId : createSafeId<"agentSkillResource">(),
@@ -87,8 +93,10 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
           skillId,
         })),
       );
+      return created?.updatedAt.toISOString() ?? panic("Missing skill");
     });
     return {
+      expectedUpdatedAt,
       cleanup,
       resourceId,
       email,
@@ -108,6 +116,43 @@ export const seedSkillExportScaling = async (db: GatedTestDb, size: number) => {
 type SkillExportFixture = Awaited<ReturnType<typeof seedSkillExportScaling>>;
 
 export const skillExportScalingScenarios = [
+  {
+    name: "selected skill files",
+    definition: archiveResources,
+    expectedRows: 1,
+    // Reading one file by ID should cost the same as the skill grows.
+    measure: async (fixture: SkillExportFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await archiveResources.handler(
+          createTestHandlerContext<
+            Parameters<typeof archiveResources.handler>[0]
+          >({
+            audit: fixture.recordAuditEvent,
+            params: { skillId: fixture.skillId },
+            body: { resourceIds: [fixture.resourceId] },
+            request: new Request(
+              `https://example.test/v1/skills/${fixture.skillId}/resources/archive`,
+              { method: "POST" },
+            ),
+            route: "/v1/skills/:skillId/resources/archive",
+            safeDb: fixture.safeDb,
+            scopedDb: fixture.scopedDb,
+            session: { activeOrganizationId: fixture.organizationId },
+            user: { email: fixture.email, id: fixture.userId },
+          }),
+        );
+        if (!(response instanceof Response) || !response.ok) {
+          panic("Skill file scaling requires a successful download");
+        }
+        const archive = await response.arrayBuffer();
+        return {
+          rows: 1,
+          responseBytes: archive.byteLength,
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+        };
+      }),
+  },
   {
     name: "skill file download",
     definition: downloadResource,
@@ -189,6 +234,52 @@ export const skillExportScalingScenarios = [
               },
             }),
           ),
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+        };
+      }),
+  },
+  {
+    name: "apply skill file changes",
+    definition: applyChanges,
+    expectedRows: 1,
+    measure: async (fixture: SkillExportFixture) =>
+      await runWithMeasuredQueryCounter(async (counter) => {
+        const { skillId, expectedUpdatedAt } = fixture;
+        const path = "references/ref-0000.md";
+        const response = await applyChanges.handler(
+          createTestHandlerContext<Parameters<typeof applyChanges.handler>[0]>({
+            audit: fixture.recordAuditEvent,
+            memberRole: sessionMemberRole("member"),
+            params: { skillId },
+            body: {
+              expectedUpdatedAt,
+              changes: [
+                {
+                  expectedUpdatedAt,
+                  path,
+                  to: path,
+                  content: "Revised notice.",
+                },
+              ],
+            },
+            request: new Request(
+              `https://example.test/v1/skills/${skillId}/resources/changes`,
+              { method: "POST" },
+            ),
+            route: "/v1/skills/:skillId/resources/changes",
+            safeDb: fixture.safeDb,
+            scopedDb: fixture.scopedDb,
+            session: { activeOrganizationId: fixture.organizationId },
+            user: { email: fixture.email, id: fixture.userId },
+          }),
+        );
+        if (isHttpStatusResponse(response)) {
+          panic("Expected an applied skill package");
+        }
+        return {
+          rows: 1,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
         };

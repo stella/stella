@@ -627,6 +627,7 @@
       "sellerLogoUploadUnavailable": "A logó feltöltése lejárt, vagy nem érkezett meg hiánytalanul. Töltse fel újra a logót.",
       "sharepointAccessDenied": "A Microsoft megtagadta a hozzáférést ehhez a webhelyhez, dokumentumtárhoz vagy fájlhoz.",
       "sharepointAccessWarningUnconfirmed": "Erősítse meg, ki olvashatja majd ezeket a fájlokat, majd próbálja újra.",
+      "sharepointAccountRefused": "A SharePoint nem fogadja el ezt a Microsoft-fiókot. Forduljon a Microsoft 365 rendszergazdájához.",
       "sharepointAlreadyLinked": "Ez a dokumentum már egy SharePoint- vagy OneDrive-fájlhoz van kapcsolva.",
       "sharepointConflictAwaitingPull": "A SharePoint-verzió még nincs ebben a dokumentumban. Mentse újra a SharePointba, amikor a fájl már be van zárva, vagy várja meg a következő frissítést.",
       "sharepointConflictNotComparable": "Csak Word-dokumentumok (DOCX) hasonlíthatók össze. Tartsa meg mindkét verziót, vagy a SharePoint-verziót.",

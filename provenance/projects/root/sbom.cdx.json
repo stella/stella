@@ -573,7 +573,13 @@
             "location": "apps/web/src/components/inspector/protected-pending-inspector-scope.ts#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/skill-file-buffers.ts#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#1"
           },
           {
             "location": "apps/web/src/components/inspector/use-docx-editor-bindings.ts#1"
@@ -970,6 +976,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-billing-draft-snapshot.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-hooks/use-ai-settings-keys.ts#1"
@@ -1833,6 +1842,9 @@
             "location": "apps/web/src/components/ai-suggestions/review-term-row.tsx#1"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#1"
           },
           {
@@ -2229,6 +2241,12 @@
             "location": "apps/web/src/components/chat/tool-call-step-digest.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#1"
           },
           {
@@ -2583,10 +2601,22 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/proposal-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-comment-editor.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-revision-comparison.tsx#1"
@@ -2998,6 +3028,12 @@
           },
           {
             "location": "apps/web/src/components/search-scope.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#2"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#1"
@@ -4152,6 +4188,9 @@
             "location": "apps/web/src/routes/_protected.settings/-organization.billing.pending.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-organization.connections.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-organization.dictation.pending.tsx#1"
           },
           {
@@ -4287,7 +4326,16 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#2"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/local-run-approval-ceiling-card.tsx#1"
@@ -5016,10 +5064,16 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx#1"
@@ -7333,7 +7387,13 @@
             "location": "apps/web/src/components/inspector/protected-pending-inspector-scope.ts#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/skill-file-buffers.ts#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#1"
           },
           {
             "location": "apps/web/src/components/inspector/use-docx-editor-bindings.ts#1"
@@ -7730,6 +7790,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-billing-draft-snapshot.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-hooks/use-ai-settings-keys.ts#1"
@@ -8593,6 +8656,9 @@
             "location": "apps/web/src/components/ai-suggestions/review-term-row.tsx#1"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#1"
           },
           {
@@ -8989,6 +9055,12 @@
             "location": "apps/web/src/components/chat/tool-call-step-digest.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#1"
           },
           {
@@ -9343,10 +9415,22 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/proposal-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-comment-editor.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-revision-comparison.tsx#1"
@@ -9758,6 +9842,12 @@
           },
           {
             "location": "apps/web/src/components/search-scope.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#2"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#1"
@@ -10912,6 +11002,9 @@
             "location": "apps/web/src/routes/_protected.settings/-organization.billing.pending.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-organization.connections.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-organization.dictation.pending.tsx#1"
           },
           {
@@ -11047,7 +11140,16 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#2"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/local-run-approval-ceiling-card.tsx#1"
@@ -11776,10 +11878,16 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx#1"
@@ -13094,7 +13202,7 @@
             "location": "apps/api/src/lib/auth/sso-sign-in.ts#7"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#8"
+            "location": "apps/api/src/lib/auth.ts#9"
           },
           {
             "location": "apps/api/src/scripts/review-account.logic.ts#4"
@@ -13297,7 +13405,7 @@
             "location": "apps/api/src/lib/rate-limit/auth-request-budget.ts#5"
           },
           {
-            "location": "apps/api/src/mcp/auth.ts#1"
+            "location": "apps/api/src/lib/auth/oauth-token-verification.ts#1"
           },
           {
             "location": "apps/web/src/lib/auth-client.ts#1"
@@ -14150,6 +14258,9 @@
           }
         ],
         "occurrences": [
+          {
+            "location": "apps/web/src/components/docx/use-docx-checkpoint-autosave.ts#3"
+          },
           {
             "location": "apps/web/src/components/legal-reader/reader-position.ts#1"
           },
@@ -15859,7 +15970,7 @@
         ],
         "occurrences": [
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#20"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#17"
           }
         ]
       },
@@ -19188,6 +19299,9 @@
             "location": "apps/web/src/components/docx/docx-document-cache.ts#12"
           },
           {
+            "location": "apps/web/src/components/docx/folio-publication-attempt.ts#1"
+          },
+          {
             "location": "apps/web/src/components/docx/use-collaboration-version-publisher.ts#4"
           },
           {
@@ -19842,6 +19956,9 @@
             "location": "apps/web/src/lib/organization/feature-access/access.ts#4"
           },
           {
+            "location": "apps/web/src/lib/organization/groups.ts#1"
+          },
+          {
             "location": "apps/web/src/lib/organization/mutations.ts#1"
           },
           {
@@ -20112,6 +20229,9 @@
             "location": "apps/web/src/routes/-protected-guard.ts#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-organization.members.loader.ts#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-queries/connections.ts#1"
           },
           {
@@ -20251,6 +20371,9 @@
           },
           {
             "location": "apps/web/src/components/ai-suggestions/file-chat-warmup.tsx#3"
+          },
+          {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#3"
           },
           {
             "location": "apps/web/src/components/app-sidebar.tsx#10"
@@ -20394,6 +20517,9 @@
             "location": "apps/web/src/components/chat/tool-call-card.tsx#5"
           },
           {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#4"
           },
           {
@@ -20529,10 +20655,13 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#3"
           },
           {
-            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#1"
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#3"
           },
           {
-            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#3"
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#4"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-resource-panel.tsx#3"
           },
           {
             "location": "apps/web/src/components/inspector/structured-document-viewer.tsx#1"
@@ -21486,7 +21615,7 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-availability-field.tsx#1"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#3"
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#4"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#3"
@@ -21528,7 +21657,10 @@
             "location": "apps/web/src/routes/knowledge/-member/library-reader.page.tsx#3"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#3"
+            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#7"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#11"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-catalogue-template-actions.tsx#3"
@@ -22053,6 +22185,9 @@
             "location": "apps/web/src/components/chat/connect-connector-card.tsx#4"
           },
           {
+            "location": "apps/web/src/components/chat/skill-law-notices.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/chat/streamdown-mention-link.tsx#5"
           },
           {
@@ -22245,6 +22380,9 @@
             "location": "apps/web/src/features/correspondence/data-box-envelope.tsx#1"
           },
           {
+            "location": "apps/web/src/features/inbox/components/law-change.tsx#1"
+          },
+          {
             "location": "apps/web/src/features/inbox/components/signal-inspector-view.tsx#2"
           },
           {
@@ -22381,6 +22519,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.admin/catalogue.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.admin/connections.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.admin/dictation.tsx#1"
@@ -22581,7 +22722,7 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/document-types-card.tsx#15"
           },
           {
-            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#3"
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#4"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization-danger-zone.tsx#4"
@@ -22612,6 +22753,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization.catalogue.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization.connections.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization.dictation.tsx#1"
@@ -22989,13 +23133,16 @@
             "location": "apps/web/src/routes/knowledge/-member/library-reader.page.tsx#4"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#4"
+            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#12"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-knowledge-landing.tsx#8"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-playbooks-page.tsx#3"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-member/member-skill-editor-page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-templates-page.tsx#3"
@@ -23899,6 +24046,9 @@
             "location": "apps/desktop/src/mainview/DictationSetting.tsx#4"
           },
           {
+            "location": "apps/desktop/src/mainview/DictationSystemKeyNote.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/mainview/DictationWordsTransfer.tsx#3"
           },
           {
@@ -24305,7 +24455,13 @@
             "location": "apps/web/src/components/inspector/protected-pending-inspector-scope.ts#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/skill-file-buffers.ts#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#1"
           },
           {
             "location": "apps/web/src/components/inspector/use-docx-editor-bindings.ts#1"
@@ -24702,6 +24858,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-billing-draft-snapshot.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-hooks/use-ai-settings-keys.ts#1"
@@ -25565,6 +25724,9 @@
             "location": "apps/web/src/components/ai-suggestions/review-term-row.tsx#1"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#1"
           },
           {
@@ -25961,6 +26123,12 @@
             "location": "apps/web/src/components/chat/tool-call-step-digest.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#1"
           },
           {
@@ -26315,10 +26483,22 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/proposal-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-comment-editor.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-revision-comparison.tsx#1"
@@ -26730,6 +26910,12 @@
           },
           {
             "location": "apps/web/src/components/search-scope.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#2"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#1"
@@ -27884,6 +28070,9 @@
             "location": "apps/web/src/routes/_protected.settings/-organization.billing.pending.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-organization.connections.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-organization.dictation.pending.tsx#1"
           },
           {
@@ -28019,7 +28208,16 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#2"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/local-run-approval-ceiling-card.tsx#1"
@@ -28748,10 +28946,16 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx#1"
@@ -31107,7 +31311,13 @@
             "location": "apps/web/src/components/inspector/protected-pending-inspector-scope.ts#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/skill-file-buffers.ts#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#1"
           },
           {
             "location": "apps/web/src/components/inspector/use-docx-editor-bindings.ts#1"
@@ -31504,6 +31714,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-billing-draft-snapshot.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-hooks/use-ai-settings-keys.ts#1"
@@ -32367,6 +32580,9 @@
             "location": "apps/web/src/components/ai-suggestions/review-term-row.tsx#1"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#1"
           },
           {
@@ -32763,6 +32979,12 @@
             "location": "apps/web/src/components/chat/tool-call-step-digest.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#1"
           },
           {
@@ -33117,10 +33339,22 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/proposal-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-comment-editor.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-revision-comparison.tsx#1"
@@ -33532,6 +33766,12 @@
           },
           {
             "location": "apps/web/src/components/search-scope.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#2"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#1"
@@ -34686,6 +34926,9 @@
             "location": "apps/web/src/routes/_protected.settings/-organization.billing.pending.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-organization.connections.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-organization.dictation.pending.tsx#1"
           },
           {
@@ -34821,7 +35064,16 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#2"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/local-run-approval-ceiling-card.tsx#1"
@@ -35550,10 +35802,16 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx#1"
@@ -36759,7 +37017,7 @@
             "location": "apps/api/src/lib/json-schema/valibot-to-json-schema.ts#5"
           },
           {
-            "location": "apps/api/src/lib/json-schema/valibot-to-json-schema.ts#164"
+            "location": "apps/api/src/lib/json-schema/valibot-to-json-schema.ts#170"
           },
           {
             "location": "apps/api/src/lib/tanstack-ai-schema.ts#6"
@@ -36909,19 +37167,13 @@
         ],
         "occurrences": [
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#14"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#11"
           },
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#27"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#25"
           },
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#28"
-          },
-          {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#29"
-          },
-          {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#30"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#26"
           }
         ]
       },
@@ -36985,7 +37237,7 @@
         ],
         "occurrences": [
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#15"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#12"
           }
         ]
       },
@@ -37557,9 +37809,6 @@
             "location": "apps/api/src/lib/auth/two-factor-trusted-device.ts#1"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#9"
-          },
-          {
             "location": "apps/api/src/lib/auth.ts#10"
           },
           {
@@ -37569,10 +37818,13 @@
             "location": "apps/api/src/lib/auth.ts#12"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#19"
+            "location": "apps/api/src/lib/auth.ts#13"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#26"
+            "location": "apps/api/src/lib/auth.ts#20"
+          },
+          {
+            "location": "apps/api/src/lib/auth.ts#27"
           },
           {
             "location": "apps/api/src/lib/machine-api-keys/personal-lifecycle.ts#2"
@@ -37656,7 +37908,7 @@
             "location": "apps/api/src/lib/auth/mcp-web-handoff-session.ts#3"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#11"
+            "location": "apps/api/src/lib/auth.ts#12"
           },
           {
             "location": "apps/api/src/scripts/better-auth-sign-in-replay.ts#15"
@@ -37728,10 +37980,10 @@
             "location": "apps/api/src/lib/auth/sso-sign-in.ts#17"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#12"
+            "location": "apps/api/src/lib/auth.ts#13"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#19"
+            "location": "apps/api/src/lib/auth.ts#20"
           },
           {
             "location": "apps/api/src/lib/membership-role-invariants.ts#1"
@@ -37758,7 +38010,7 @@
             "location": "apps/api/src/lib/auth/jwt-signing-key.ts#1"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#26"
+            "location": "apps/api/src/lib/auth.ts#27"
           },
           {
             "location": "apps/web/src/lib/workspaces/realtime-mutation-writes.ts#8"
@@ -39077,6 +39329,9 @@
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/admission.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/chunk-gate.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/chunk-governor.tear.ts#9"
           },
           {
@@ -39098,10 +39353,19 @@
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/refusal.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/replace-chunk.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/replace-precheck.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/runner.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/s3-part-objects.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-document.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/survey.ts#1"
@@ -39297,6 +39561,9 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/raw-payload.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts#1"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts#1"
@@ -39977,6 +40244,9 @@
             "location": "apps/api/src/handlers/chat/skill-history-binding.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/skill-law-notices.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/snapshot-reconciliation.ts#12"
           },
           {
@@ -40545,9 +40815,6 @@
           },
           {
             "location": "apps/api/src/handlers/dictation/audio-duration.ts#1"
-          },
-          {
-            "location": "apps/api/src/handlers/dictation/cleanup-model.ts#1"
           },
           {
             "location": "apps/api/src/handlers/dictation/cleanup-models.ts#1"
@@ -41882,6 +42149,24 @@
             "location": "apps/api/src/handlers/organization-settings/get.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/organization-settings/groups/create.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/delete.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/list.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/members/add.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/members/remove.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/update.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/organization-settings/local-runs/network/update.ts#1"
           },
           {
@@ -42533,10 +42818,19 @@
             "location": "apps/api/src/handlers/skills/proposals/update.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/skills/resources/archive.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/skills/resources/changes/create.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/skills/resources/create.ts#1"
           },
           {
             "location": "apps/api/src/handlers/skills/resources/delete.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/skills/resources/download.ts#1"
           },
           {
             "location": "apps/api/src/handlers/skills/resources/new-resource-skill.ts#1"
@@ -43337,6 +43631,9 @@
             "location": "apps/api/src/lib/agent-skills/binding.ts#1"
           },
           {
+            "location": "apps/api/src/lib/agent-skills/citations.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/agent-skills/content-hash.ts#1"
           },
           {
@@ -43346,7 +43643,19 @@
             "location": "apps/api/src/lib/agent-skills/draft-package.ts#1"
           },
           {
+            "location": "apps/api/src/lib/agent-skills/file-changes.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/law-history.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/law-proposal-draft.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/agent-skills/origin.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/publish-proposal.ts#1"
           },
           {
             "location": "apps/api/src/lib/agent-skills/requested-skills.ts#1"
@@ -43368,6 +43677,9 @@
           },
           {
             "location": "apps/api/src/lib/agent-skills/skill-read-audit.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/skill-snapshot.ts#1"
           },
           {
             "location": "apps/api/src/lib/agent-skills/skill-tools.ts#2"
@@ -43499,6 +43811,9 @@
             "location": "apps/api/src/lib/auth/microsoft365/graph-token.ts#1"
           },
           {
+            "location": "apps/api/src/lib/auth/microsoft365/profile-photo.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/auth/new-device-notice.ts#1"
           },
           {
@@ -43509,6 +43824,9 @@
           },
           {
             "location": "apps/api/src/lib/auth/oauth-registration-policy.ts#12"
+          },
+          {
+            "location": "apps/api/src/lib/auth/oauth-token-verification.ts#2"
           },
           {
             "location": "apps/api/src/lib/auth/organization-membership-adapter.ts#5"
@@ -43601,7 +43919,7 @@
             "location": "apps/api/src/lib/auth-artifacts.ts#1"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#27"
+            "location": "apps/api/src/lib/auth.ts#28"
           },
           {
             "location": "apps/api/src/lib/aws/runtime-credentials.ts#1"
@@ -44664,6 +44982,12 @@
           },
           {
             "location": "apps/api/src/lib/document-understanding/assigned-reading.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/assigned-source.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/assignment-cipher.ts#1"
           },
           {
             "location": "apps/api/src/lib/document-understanding/description-layer.ts#12"
@@ -47330,7 +47654,7 @@
             "location": "apps/api/src/mcp/anonymization-core.ts#1"
           },
           {
-            "location": "apps/api/src/mcp/auth.ts#2"
+            "location": "apps/api/src/mcp/auth.ts#1"
           },
           {
             "location": "apps/api/src/mcp/billing-tools.ts#1"
@@ -47460,6 +47784,9 @@
           },
           {
             "location": "apps/api/src/mcp/observe-tool-call.ts#2"
+          },
+          {
+            "location": "apps/api/src/mcp/opaque-cursor-markers.ts#1"
           },
           {
             "location": "apps/api/src/mcp/playbook-position-input.ts#15"
@@ -47801,7 +48128,7 @@
             "location": "apps/api/src/scripts/link-republished-decisions.ts#1"
           },
           {
-            "location": "apps/api/src/scripts/load-bulk-case-law-part.ts#17"
+            "location": "apps/api/src/scripts/load-bulk-case-law-part.ts#26"
           },
           {
             "location": "apps/api/src/scripts/materialize-runtime-worker-native-assets.ts#1"
@@ -48872,6 +49199,9 @@
             "location": "apps/web/src/components/inspector/skill-history/skill-history.logic.ts#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#3"
+          },
+          {
             "location": "apps/web/src/components/inspector/use-markdown-file-draft.ts#4"
           },
           {
@@ -49086,6 +49416,9 @@
           },
           {
             "location": "apps/web/src/features/case-law/components/case-viewer/analysis/analysis-error.logic.ts#1"
+          },
+          {
+            "location": "apps/web/src/features/case-law/components/case-viewer/analysis/types.ts#1"
           },
           {
             "location": "apps/web/src/features/case-law/components/case-viewer/analysis/use-decision-analysis.ts#12"
@@ -49688,10 +50021,16 @@
             "location": "apps/web/src/lib/organization/feature-access/availability.ts#1"
           },
           {
+            "location": "apps/web/src/lib/organization/groups.ts#2"
+          },
+          {
             "location": "apps/web/src/lib/organization/logo.ts#1"
           },
           {
             "location": "apps/web/src/lib/organization/number-series.ts#2"
+          },
+          {
+            "location": "apps/web/src/lib/organization/queries.ts#2"
           },
           {
             "location": "apps/web/src/lib/organization/seller-profiles.ts#2"
@@ -50180,6 +50519,9 @@
             "location": "packages/agent-engine/src/harness/claude-code/turn.ts#1"
           },
           {
+            "location": "packages/agent-engine/src/harness/claude-code/warm-completion.ts#1"
+          },
+          {
             "location": "packages/agent-engine/src/harness/codex/adapter.ts#1"
           },
           {
@@ -50315,10 +50657,16 @@
             "location": "packages/agent-engine/src/sidecar/browser/tools.ts#1"
           },
           {
+            "location": "packages/agent-engine/src/sidecar/browser/turn-deadline.ts#1"
+          },
+          {
             "location": "packages/agent-engine/src/sidecar/browser-download-filing.ts#1"
           },
           {
             "location": "packages/agent-engine/src/sidecar/checkpoints.ts#2"
+          },
+          {
+            "location": "packages/agent-engine/src/sidecar/dictation-cleanup.ts#1"
           },
           {
             "location": "packages/agent-engine/src/sidecar/holder-server.ts#1"
@@ -50358,6 +50706,9 @@
           },
           {
             "location": "packages/agent-engine/src/sidecar/workspace-file.ts#1"
+          },
+          {
+            "location": "packages/agent-input/src/country.ts#30"
           },
           {
             "location": "packages/agent-input/src/locale.ts#12"
@@ -50505,6 +50856,9 @@
           },
           {
             "location": "packages/api-contract/src/desktop-time-entries.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/dictation-cleanup-model.ts#1"
           },
           {
             "location": "packages/api-contract/src/dictation-vocabulary.ts#1"
@@ -51890,6 +52244,9 @@
             "location": "packages/scripts/src/dev-process-groups.ts#1"
           },
           {
+            "location": "packages/scripts/src/dev-readiness.ts#1"
+          },
+          {
             "location": "packages/scripts/src/dev-runner.ts#2"
           },
           {
@@ -52100,7 +52457,7 @@
             "location": "packages/transactional/map/location-map.ts#1"
           },
           {
-            "location": "packages/transcript/src/citations.ts#28"
+            "location": "packages/transcript/src/citations.ts#63"
           },
           {
             "location": "packages/transcript/src/exporters.ts#1"
@@ -52898,6 +53255,9 @@
             "location": "apps/desktop/src/mainview/ClaudeCodeCard.tsx#1"
           },
           {
+            "location": "apps/desktop/src/mainview/DictationCleanupPlace.tsx#1"
+          },
+          {
             "location": "apps/desktop/src/mainview/DictationCleanupPreferences.tsx#4"
           },
           {
@@ -52920,6 +53280,9 @@
           },
           {
             "location": "apps/desktop/src/mainview/DictationSetting.tsx#5"
+          },
+          {
+            "location": "apps/desktop/src/mainview/DictationSystemKeyNote.tsx#2"
           },
           {
             "location": "apps/desktop/src/mainview/DictationWordsTransfer.tsx#4"
@@ -53274,6 +53637,9 @@
           },
           {
             "location": "apps/web/src/components/ai-suggestions/review-redline-preview.tsx#12"
+          },
+          {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#4"
           },
           {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#5"
@@ -54191,6 +54557,9 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/seller-profiles-card.tsx#4"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/sharepoint-card.tsx#4"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-zone-card.tsx#4"
           },
           {
@@ -54365,6 +54734,12 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-availability-field.tsx#2"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#5"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#3"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-components/template-clauses-tab.tsx#3"
           },
           {
@@ -54386,7 +54761,7 @@
             "location": "apps/web/src/routes/knowledge/-knowledge-member-only.tsx#5"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#5"
+            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#13"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-catalogue-template-actions.tsx#4"
@@ -54461,7 +54836,7 @@
             "location": "packages/decision-reader/src/reference-peek.tsx#4"
           },
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#16"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#13"
           },
           {
             "location": "packages/mcp-apps/src/case-law-results/app.tsx#3"
@@ -56467,6 +56842,9 @@
             "location": "apps/api/src/db/schema/organization-creation-requests.ts#2"
           },
           {
+            "location": "apps/api/src/db/schema/organization-groups.ts#1"
+          },
+          {
             "location": "apps/api/src/db/schema/outbound-actions.ts#1"
           },
           {
@@ -56815,6 +57193,18 @@
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/record-fit.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/replace-precheck.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-content.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-content.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-document.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/write-counters.ts#2"
           },
           {
@@ -56896,6 +57286,9 @@
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-corpus.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-docket-columns.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-existing.ts#2"
           },
           {
@@ -56944,6 +57337,12 @@
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/recovery-fence.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts#2"
           },
           {
@@ -56951,6 +57350,9 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/source-observation.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/source-observation.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/stored-judgment.ts#2"
@@ -57026,9 +57428,6 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/judges/decision-judges.ts#2"
-          },
-          {
-            "location": "apps/api/src/handlers/case-law/judges/decision-judges.ts#3"
           },
           {
             "location": "apps/api/src/handlers/case-law/judges/import-cz-us-roster.ts#21"
@@ -57314,6 +57713,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/skill-availability/list.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/skill-law-notices.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/stream-chat.ts#19"
@@ -58318,6 +58720,21 @@
             "location": "apps/api/src/handlers/organization-settings/feature-enrolments/unenrol.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/organization-settings/groups/delete.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/list.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/members/add.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/members/remove.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/update.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/organization-settings/practice-jurisdictions.ts#2"
           },
           {
@@ -58639,13 +59056,13 @@
             "location": "apps/api/src/handlers/skills/resources/delete.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/skills/resources/download.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/skills/resources/new-resource-skill.ts#2"
           },
           {
             "location": "apps/api/src/handlers/skills/resources/rename.ts#2"
-          },
-          {
-            "location": "apps/api/src/handlers/skills/resources/rewrite.ts#2"
           },
           {
             "location": "apps/api/src/handlers/skills/resources/update.ts#2"
@@ -59077,7 +59494,22 @@
             "location": "apps/api/src/lib/agent-skills/binding.ts#3"
           },
           {
+            "location": "apps/api/src/lib/agent-skills/citation-backfill.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/citations.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/agent-skills/content-hash.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/law-history.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/law-proposals.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/publish-proposal.ts#2"
           },
           {
             "location": "apps/api/src/lib/agent-skills/resource-originals.ts#2"
@@ -59090,6 +59522,9 @@
           },
           {
             "location": "apps/api/src/lib/agent-skills/skill-package-store.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/skill-snapshot.ts#2"
           },
           {
             "location": "apps/api/src/lib/agent-skills/skill-tools.ts#3"
@@ -59197,7 +59632,7 @@
             "location": "apps/api/src/lib/auth-artifacts.ts#4"
           },
           {
-            "location": "apps/api/src/lib/auth.ts#28"
+            "location": "apps/api/src/lib/auth.ts#29"
           },
           {
             "location": "apps/api/src/lib/bilingual/run-queue.ts#14"
@@ -60016,6 +60451,15 @@
             "location": "apps/api/src/lib/db/file-object-transitions.ts#1"
           },
           {
+            "location": "apps/api/src/lib/db/incoming-rows.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/db/incoming-rows.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/db/incoming-rows.ts#3"
+          },
+          {
             "location": "apps/api/src/lib/db/ingestion-role.ts#2"
           },
           {
@@ -60301,10 +60745,16 @@
             "location": "apps/api/src/lib/document-understanding/assigned-reading.ts#2"
           },
           {
+            "location": "apps/api/src/lib/document-understanding/assigned-source.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/document-understanding/description-census.ts#17"
           },
           {
             "location": "apps/api/src/lib/document-understanding/description-run.ts#8"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/prepare-source.ts#1"
           },
           {
             "location": "apps/api/src/lib/document-understanding/read-record.ts#4"
@@ -60640,16 +61090,16 @@
             "location": "apps/api/src/lib/legal-search/case-law-corpus-projection.ts#1"
           },
           {
+            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#11"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#12"
+          },
+          {
             "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#13"
           },
           {
             "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#14"
-          },
-          {
-            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#15"
-          },
-          {
-            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#16"
           },
           {
             "location": "apps/api/src/lib/legal-search/case-law-index-groups.ts#24"
@@ -60857,6 +61307,15 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-tombstones.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-upload-lease.ts#8"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-upload-lease.ts#9"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-upload-lease.ts#10"
           },
           {
             "location": "apps/api/src/lib/legal-search/cz-isir-attachment-raw-store.ts#2"
@@ -61081,9 +61540,6 @@
             "location": "apps/api/src/lib/library/assemble-revision.ts#2"
           },
           {
-            "location": "apps/api/src/lib/library/last-editor.ts#18"
-          },
-          {
             "location": "apps/api/src/lib/library/last-editor.ts#19"
           },
           {
@@ -61091,6 +61547,9 @@
           },
           {
             "location": "apps/api/src/lib/library/last-editor.ts#21"
+          },
+          {
+            "location": "apps/api/src/lib/library/last-editor.ts#22"
           },
           {
             "location": "apps/api/src/lib/library/process-revision.ts#2"
@@ -61553,6 +62012,9 @@
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/sharepoint-sync-poll.ts#9"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/skill-law-watch.ts#11"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/system-audit-retention.ts#1"
@@ -62065,6 +62527,9 @@
             "location": "apps/api/src/scripts/backfill-property-roles.ts#2"
           },
           {
+            "location": "apps/api/src/scripts/backfill-skill-citations.ts#8"
+          },
+          {
             "location": "apps/api/src/scripts/backfill-source-document-ids.ts#24"
           },
           {
@@ -62569,6 +63034,9 @@
             "location": "apps/api/src/db/schema/organization-creation-requests.ts#2"
           },
           {
+            "location": "apps/api/src/db/schema/organization-groups.ts#1"
+          },
+          {
             "location": "apps/api/src/db/schema/outbound-actions.ts#2"
           },
           {
@@ -62690,6 +63158,9 @@
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/record-fit.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-content.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts#18"
@@ -62863,6 +63334,9 @@
             "location": "apps/api/src/lib/db/column-storage.ts#2"
           },
           {
+            "location": "apps/api/src/lib/db/incoming-rows.ts#3"
+          },
+          {
             "location": "apps/api/src/lib/db/operator-activity/read.ts#3"
           },
           {
@@ -62917,10 +63391,10 @@
             "location": "apps/api/src/lib/imports/upsert-by-external-id.ts#3"
           },
           {
-            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#15"
+            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#13"
           },
           {
-            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#16"
+            "location": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts#14"
           },
           {
             "location": "apps/api/src/lib/legal-search/case-law-search-index.ts#4"
@@ -62930,6 +63404,9 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-ranking-signals.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-upload-lease.ts#10"
           },
           {
             "location": "apps/api/src/lib/legal-search/legislation-version-changes.ts#4"
@@ -62953,10 +63430,10 @@
             "location": "apps/api/src/lib/legal-search/statute-sitemap-shard-sql.ts#3"
           },
           {
-            "location": "apps/api/src/lib/library/last-editor.ts#20"
+            "location": "apps/api/src/lib/library/last-editor.ts#21"
           },
           {
-            "location": "apps/api/src/lib/library/last-editor.ts#21"
+            "location": "apps/api/src/lib/library/last-editor.ts#22"
           },
           {
             "location": "apps/api/src/lib/lists/graph/read.ts#21"
@@ -65419,6 +65896,9 @@
             "location": "apps/api/src/lib/auth/oauth-grant-admission.ts#2"
           },
           {
+            "location": "apps/api/src/lib/auth/oauth-token-verification.ts#3"
+          },
+          {
             "location": "apps/api/src/lib/auth/review-account-token-subjects.ts#3"
           },
           {
@@ -65432,9 +65912,6 @@
           },
           {
             "location": "apps/api/src/lib/push/apns-provider-token.ts#2"
-          },
-          {
-            "location": "apps/api/src/mcp/auth.ts#3"
           },
           {
             "location": "apps/api/src/scripts/better-auth-microsoft-identity-map.logic.ts#2"
@@ -65507,10 +65984,10 @@
         ],
         "occurrences": [
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#31"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#27"
           },
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#31"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#27"
           }
         ]
       },
@@ -66239,6 +66716,9 @@
             "location": "apps/api/src/handlers/chat/messages/revisions/span-markdown.ts#2"
           },
           {
+            "location": "apps/api/src/lib/agent-skills/file-changes.ts#2"
+          },
+          {
             "location": "apps/web/src/components/ai-elements/message-fallback.logic.ts#2"
           },
           {
@@ -66907,7 +67387,7 @@
         ],
         "occurrences": [
           {
-            "location": "scripts/generate-tailwind-classes.ts#18"
+            "location": "scripts/generate-tailwind-classes.ts#19"
           }
         ]
       },
@@ -67914,6 +68394,9 @@
           }
         ],
         "occurrences": [
+          {
+            "location": "apps/web/src/components/docx/use-docx-checkpoint-autosave.ts#3"
+          },
           {
             "location": "apps/web/src/components/legal-reader/reader-position.ts#1"
           },
@@ -69398,7 +69881,13 @@
             "location": "apps/web/src/components/inspector/protected-pending-inspector-scope.ts#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/skill-file-buffers.ts#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/use-skill-history-actions.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/use-skill-writes.ts#1"
           },
           {
             "location": "apps/web/src/components/inspector/use-docx-editor-bindings.ts#1"
@@ -69795,6 +70284,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-ai-config-form.ts#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/use-billing-draft-snapshot.ts#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-hooks/use-ai-settings-keys.ts#1"
@@ -70658,6 +71150,9 @@
             "location": "apps/web/src/components/ai-suggestions/review-term-row.tsx#1"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/api-version-mismatch-refresh.tsx#1"
           },
           {
@@ -71054,6 +71549,12 @@
             "location": "apps/web/src/components/chat/tool-call-step-digest.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/chat/user-message-edit.tsx#1"
           },
           {
@@ -71408,10 +71909,22 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/proposal-panel.tsx#1"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#1"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#2"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-comment-editor.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-revision-comparison.tsx#1"
@@ -71823,6 +72336,12 @@
           },
           {
             "location": "apps/web/src/components/search-scope.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#2"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#1"
@@ -72977,6 +73496,9 @@
             "location": "apps/web/src/routes/_protected.settings/-organization.billing.pending.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/-organization.connections.pending.tsx#1"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/-organization.dictation.pending.tsx#1"
           },
           {
@@ -73112,7 +73634,16 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#2"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/local-run-approval-ceiling-card.tsx#1"
@@ -73841,10 +74372,16 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#1"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/template-check-dialog.tsx#1"
@@ -76969,7 +77506,7 @@
             "location": "apps/web/src/components/docx/citation-check/use-automatic-citation-check.ts#15"
           },
           {
-            "location": "apps/web/src/components/docx/use-docx-checkpoint-autosave.ts#4"
+            "location": "apps/web/src/components/docx/use-docx-checkpoint-autosave.ts#5"
           },
           {
             "location": "apps/web/src/components/docx/use-docx-find.ts#4"
@@ -77012,6 +77549,9 @@
           },
           {
             "location": "apps/web/src/components/chat/mcp-reconnect-notice.tsx#7"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#5"
           },
           {
             "location": "apps/web/src/components/chat-editor-provider.tsx#25"
@@ -77071,7 +77611,7 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/dictation-vocabulary-card.tsx#9"
           },
           {
-            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#4"
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#5"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/matter-numbering-card.tsx#4"
@@ -77101,7 +77641,7 @@
             "location": "apps/web/src/routes/law/cases/-case-law-index.page.tsx#10"
           },
           {
-            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#21"
+            "location": "packages/markdown-editor/src/markdown-hybrid-editor.impl.tsx#18"
           }
         ]
       },
@@ -77410,6 +77950,9 @@
             "location": "apps/web/src/lib/organization/ai-client-access.ts#6"
           },
           {
+            "location": "apps/web/src/lib/organization/groups.ts#3"
+          },
+          {
             "location": "apps/web/src/lib/organization/mutations.ts#2"
           },
           {
@@ -77581,6 +78124,9 @@
             "location": "apps/desktop/src/mainview/DictationAppSettings.tsx#3"
           },
           {
+            "location": "apps/desktop/src/mainview/DictationCleanupPlace.tsx#2"
+          },
+          {
             "location": "apps/desktop/src/mainview/DictationCleanupPreferences.tsx#5"
           },
           {
@@ -77606,6 +78152,9 @@
           },
           {
             "location": "apps/desktop/src/mainview/DictationSetting.tsx#6"
+          },
+          {
+            "location": "apps/desktop/src/mainview/DictationSystemKeyNote.tsx#3"
           },
           {
             "location": "apps/desktop/src/mainview/DictationVoicePhrases.tsx#3"
@@ -78115,6 +78664,9 @@
             "location": "apps/web/src/components/ai-suggestions/review-term-row.tsx#3"
           },
           {
+            "location": "apps/web/src/components/ai-suggestions/skill-file-composer.tsx#5"
+          },
+          {
             "location": "apps/web/src/components/app-sidebar.tsx#14"
           },
           {
@@ -78412,6 +78964,9 @@
             "location": "apps/web/src/components/chat/side-panel-chat-status.tsx#1"
           },
           {
+            "location": "apps/web/src/components/chat/skill-law-notices.tsx#2"
+          },
+          {
             "location": "apps/web/src/components/chat/spawn-subagents-card.tsx#4"
           },
           {
@@ -78428,6 +78983,9 @@
           },
           {
             "location": "apps/web/src/components/chat/tool-call-step-digest.tsx#4"
+          },
+          {
+            "location": "apps/web/src/components/chat/turn-skill-actions.tsx#6"
           },
           {
             "location": "apps/web/src/components/chat/unrestored-fields-notice.tsx#1"
@@ -78703,7 +79261,7 @@
             "location": "apps/web/src/components/inspector/similar-documents-section.tsx#5"
           },
           {
-            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#1"
+            "location": "apps/web/src/components/inspector/skill-history/comment-list.tsx#3"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/proposal-body-editor.tsx#1"
@@ -78712,19 +79270,25 @@
             "location": "apps/web/src/components/inspector/skill-history/proposal-panel.tsx#3"
           },
           {
+            "location": "apps/web/src/components/inspector/skill-history/proposal-review.tsx#4"
+          },
+          {
             "location": "apps/web/src/components/inspector/skill-history/revision-menu.tsx#1"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-body-toolbar.tsx#1"
           },
           {
-            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#4"
+            "location": "apps/web/src/components/inspector/skill-history/skill-body-workspace.tsx#5"
+          },
+          {
+            "location": "apps/web/src/components/inspector/skill-history/skill-comment-editor.tsx#3"
           },
           {
             "location": "apps/web/src/components/inspector/skill-history/skill-revision-comparison.tsx#4"
           },
           {
-            "location": "apps/web/src/components/inspector/skill-resource-panel.tsx#3"
+            "location": "apps/web/src/components/inspector/skill-resource-panel.tsx#4"
           },
           {
             "location": "apps/web/src/components/inspector/structured-document-viewer.tsx#2"
@@ -78980,6 +79544,9 @@
           },
           {
             "location": "apps/web/src/components/secret-input.tsx#1"
+          },
+          {
+            "location": "apps/web/src/components/selection-comment.tsx#4"
           },
           {
             "location": "apps/web/src/components/selection-toolbar-actions.tsx#5"
@@ -79564,6 +80131,9 @@
             "location": "apps/web/src/features/guides/guide-nudge.tsx#1"
           },
           {
+            "location": "apps/web/src/features/inbox/components/law-change.tsx#2"
+          },
+          {
             "location": "apps/web/src/features/inbox/components/signal-inspector-view.tsx#4"
           },
           {
@@ -79676,6 +80246,9 @@
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-browser.tsx#6"
+          },
+          {
+            "location": "apps/web/src/features/sharepoint/sharepoint-first-use-import.tsx#7"
           },
           {
             "location": "apps/web/src/features/sharepoint/sharepoint-import-dialog.tsx#9"
@@ -80095,7 +80668,10 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/jurisdictions-card.tsx#5"
           },
           {
-            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#5"
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/knowhow-groups.tsx#4"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#6"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/local-run-approval-ceiling-card.tsx#4"
@@ -80158,7 +80734,7 @@
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/seller-profiles-card.tsx#5"
           },
           {
-            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/sharepoint-card.tsx#4"
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/sharepoint-card.tsx#5"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/slug-card.tsx#4"
@@ -80632,13 +81208,16 @@
             "location": "apps/web/src/routes/knowledge/-components/skill-availability-field.tsx#3"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#4"
+            "location": "apps/web/src/routes/knowledge/-components/skill-editor.tsx#6"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-export-menu.tsx#3"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/skill-monitor-panel.tsx#4"
+          },
+          {
+            "location": "apps/web/src/routes/knowledge/-components/skill-resource-row.tsx#4"
           },
           {
             "location": "apps/web/src/routes/knowledge/-components/template-category-sidebar.tsx#1"
@@ -80698,7 +81277,7 @@
             "location": "apps/web/src/routes/knowledge/-member/library-reader.page.tsx#5"
           },
           {
-            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#6"
+            "location": "apps/web/src/routes/knowledge/-member/library.page.tsx#14"
           },
           {
             "location": "apps/web/src/routes/knowledge/-member/member-catalogue-template-actions.tsx#5"
@@ -81624,6 +82203,15 @@
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/precheck.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/record-writes.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-content.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/survey.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/ingestion/bulk-load/write-counters.ts#3"
           },
           {
@@ -81654,7 +82242,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/listing-census.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-docket-columns.ts#1"
+            "location": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-docket-columns.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts#14"
@@ -82297,9 +82885,6 @@
           },
           {
             "location": "apps/api/src/handlers/dev/routes.ts#5"
-          },
-          {
-            "location": "apps/api/src/handlers/dictation/cleanup-model.ts#2"
           },
           {
             "location": "apps/api/src/handlers/dictation/cleanup.ts#2"
@@ -83100,6 +83685,12 @@
             "location": "apps/api/src/handlers/organization-settings/feature-enrolments/unenrol.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/organization-settings/groups/common.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/organization-settings/groups/list.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/organization-settings/local-runs/network/update.ts#2"
           },
           {
@@ -83478,16 +84069,25 @@
             "location": "apps/api/src/handlers/skills/proposals/update.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/skills/resources/archive.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/skills/resources/changes/create.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/skills/resources/create.ts#2"
           },
           {
             "location": "apps/api/src/handlers/skills/resources/delete.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/skills/resources/download.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/skills/resources/rename.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/skills/resources/rewrite.ts#3"
+            "location": "apps/api/src/handlers/skills/resources/rewrite.ts#2"
           },
           {
             "location": "apps/api/src/handlers/skills/resources/update.ts#3"
@@ -83982,6 +84582,12 @@
             "location": "apps/api/src/lib/agent-skills/draft-prompt.ts#1"
           },
           {
+            "location": "apps/api/src/lib/agent-skills/file-changes.ts#4"
+          },
+          {
+            "location": "apps/api/src/lib/agent-skills/law-proposal-draft.ts#2"
+          },
+          {
             "location": "apps/api/src/lib/agent-skills/skill-read-audit.ts#2"
           },
           {
@@ -84385,6 +84991,9 @@
           },
           {
             "location": "apps/api/src/lib/document-understanding/assigned-reading.ts#3"
+          },
+          {
+            "location": "apps/api/src/lib/document-understanding/assigned-source.ts#3"
           },
           {
             "location": "apps/api/src/lib/document-understanding/description-layer.ts#13"
@@ -85875,6 +86484,9 @@
             "location": "packages/agent-engine/src/harness/claude-code/turn.ts#3"
           },
           {
+            "location": "packages/agent-engine/src/harness/claude-code/warm-completion.ts#2"
+          },
+          {
             "location": "packages/agent-engine/src/harness/codex/adapter.ts#4"
           },
           {
@@ -85927,6 +86539,9 @@
           },
           {
             "location": "packages/agent-engine/src/sidecar/browser/tools.ts#2"
+          },
+          {
+            "location": "packages/agent-engine/src/sidecar/browser/turn-deadline.ts#9"
           },
           {
             "location": "packages/agent-engine/src/sidecar/browser-download-filing.ts#2"
@@ -86140,6 +86755,12 @@
           },
           {
             "location": "packages/api-contract/src/desktop-time-entries.ts#2"
+          },
+          {
+            "location": "packages/api-contract/src/destination-port.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/dictation-cleanup-model.ts#2"
           },
           {
             "location": "packages/api-contract/src/dictation-learned-fixes.ts#1"
@@ -86523,7 +87144,7 @@
             "location": "packages/redis-config/src/keys.ts#29"
           },
           {
-            "location": "packages/scripts/src/agent-local-runner.ts#28"
+            "location": "packages/scripts/src/agent-local-runner.ts#29"
           },
           {
             "location": "packages/scripts/src/agent-session.ts#35"
@@ -86571,7 +87192,7 @@
             "location": "packages/test-policy/src/index.ts#1"
           },
           {
-            "location": "packages/transcript/src/citations.ts#29"
+            "location": "packages/transcript/src/citations.ts#64"
           },
           {
             "location": "packages/transcript/src/corrections-fixtures.test-support.ts#7"
@@ -86736,7 +87357,7 @@
             "location": "scripts/generate-shared-subject-titles.ts#34"
           },
           {
-            "location": "scripts/generate-tailwind-classes.ts#19"
+            "location": "scripts/generate-tailwind-classes.ts#20"
           },
           {
             "location": "scripts/generate-us-courts.ts#40"
@@ -86868,6 +87489,9 @@
             "location": "apps/web/src/features/chat/answer-edit/answer-link-form.tsx#5"
           },
           {
+            "location": "apps/web/src/features/knowledge/public/tools/tool-contribute-page.tsx#6"
+          },
+          {
             "location": "apps/web/src/features/time-timers/timer-form.tsx#7"
           },
           {
@@ -86883,7 +87507,7 @@
             "location": "apps/web/src/routes/_protected.settings/-components/account/sign-in-methods.tsx#6"
           },
           {
-            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#6"
+            "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/list-toolbar.tsx#7"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.tsx#5"
@@ -87716,6 +88340,9 @@
             "location": "apps/web/src/features/knowledge/playbook-editor/playbook-pane-parking.ts#2"
           },
           {
+            "location": "apps/web/src/features/sharepoint/sync/sharepoint-save-underway.ts#7"
+          },
+          {
             "location": "apps/web/src/hooks/use-unsaved-work.ts#6"
           },
           {
@@ -87867,6 +88494,9 @@
           },
           {
             "location": "apps/web/src/components/workspaces/create-matter-dialog.tsx#8"
+          },
+          {
+            "location": "apps/web/src/features/sharepoint/sharepoint-first-use-import.tsx#8"
           },
           {
             "location": "apps/web/src/lib/chrome-header-actions.tsx#5"

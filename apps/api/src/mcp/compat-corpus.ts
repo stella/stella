@@ -54,6 +54,7 @@ import {
   searchCaseLawCountries,
   subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
+import { runWithCorpusAdmissionWaitSink } from "@/api/lib/legal-search/corpus-index-admission";
 import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
@@ -383,22 +384,29 @@ const searchStatutes = async ({
         return { jurisdiction, result: null } as const;
       }
       const startedAt = performance.now();
+      let admissionWaitMs = 0;
       try {
         return {
           jurisdiction,
-          result: await search(
-            {
-              query,
-              limit,
-              jurisdiction,
-              // A result is an id, a title and the links: no excerpt.
-              projection: LEGAL_SEARCH_PROJECTION.citation,
-              ...(position.cursor === undefined
-                ? {}
-                : { cursor: position.cursor }),
+          result: await runWithCorpusAdmissionWaitSink(
+            (waitedMs) => {
+              admissionWaitMs += waitedMs;
             },
-            legislationPublicReadDb,
-            observer,
+            async () =>
+              await search(
+                {
+                  query,
+                  limit,
+                  jurisdiction,
+                  // A result is an id, a title and the links: no excerpt.
+                  projection: LEGAL_SEARCH_PROJECTION.citation,
+                  ...(position.cursor === undefined
+                    ? {}
+                    : { cursor: position.cursor }),
+                },
+                legislationPublicReadDb,
+                observer,
+              ),
           ),
         } as const;
       } finally {
@@ -407,6 +415,7 @@ const searchStatutes = async ({
           country: jurisdiction,
           startedAt,
           settledAt: performance.now(),
+          admissionWaitMs,
         });
       }
     },

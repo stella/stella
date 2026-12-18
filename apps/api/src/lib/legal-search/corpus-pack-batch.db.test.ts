@@ -883,8 +883,8 @@ test("a transfer runs under its reservations' deadline, before their lease ends"
   expect(signal?.aborted).toBe(false);
 
   // The deadline is read against the clock the caller passes.
-  const now = new Date("2026-06-01T12:00:00.000Z").getTime();
-  const reservedUntil = (leaseExpiresAt: Date) =>
+  const now = 5000;
+  const reservedUntil = (leaseEndsMs: number) =>
     new Map([
       [
         FIRST_DECISION_ID,
@@ -899,15 +899,13 @@ test("a transfer runs under its reservations' deadline, before their lease ends"
             astKey: "a",
             contentHash: "h",
           },
-          leaseExpiresAt,
+          leaseEndsMs,
         },
       ],
     ]);
   // Inside the margin: the transfer must not start.
   const lapsed = reservedTransferSignal({
-    reserved: reservedUntil(
-      new Date(now + CORPUS_UPLOAD_TRANSFER_MARGIN_MS - 1),
-    ),
+    reserved: reservedUntil(now + CORPUS_UPLOAD_TRANSFER_MARGIN_MS - 1),
     signal: undefined,
     nowMs: now,
   });
@@ -915,9 +913,7 @@ test("a transfer runs under its reservations' deadline, before their lease ends"
   expect(lapsed?.reason).toBeInstanceOf(DOMException);
   // Just outside it: running, then stopped at the deadline.
   const closing = reservedTransferSignal({
-    reserved: reservedUntil(
-      new Date(now + CORPUS_UPLOAD_TRANSFER_MARGIN_MS + 50),
-    ),
+    reserved: reservedUntil(now + CORPUS_UPLOAD_TRANSFER_MARGIN_MS + 50),
     signal: undefined,
     nowMs: now,
   });
@@ -931,9 +927,7 @@ test("a transfer runs under its reservations' deadline, before their lease ends"
   // The batch's own signal still stops it.
   const caller = new AbortController();
   const joined = reservedTransferSignal({
-    reserved: reservedUntil(
-      new Date(now + 10 * CORPUS_UPLOAD_TRANSFER_MARGIN_MS),
-    ),
+    reserved: reservedUntil(now + 10 * CORPUS_UPLOAD_TRANSFER_MARGIN_MS),
     signal: caller.signal,
     nowMs: now,
   });
@@ -1837,6 +1831,7 @@ test("framed members land in one pack byte for byte, reserved before the transfe
   const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks: transfer.putPacks,
+    rows: { type: "new" },
     entries,
   });
 
@@ -1872,6 +1867,7 @@ test("a framed reservation failure keeps its cause for bulk-load recovery", asyn
   const outcome = await stageFramedCorpusPayloads({
     scopedDb: unavailable,
     putPacks: transfer.putPacks,
+    rows: { type: "new" },
     entries,
   });
   expect(outcome.staged.size).toBe(0);
@@ -1903,6 +1899,7 @@ test("a framed member that differs from its digest, or a missing frame, stops th
           stageFramedCorpusPayloads({
             scopedDb,
             putPacks: transfer.putPacks,
+            rows: { type: "new" },
             entries: [bad, second ?? expect.unreachable()],
           }),
         ),

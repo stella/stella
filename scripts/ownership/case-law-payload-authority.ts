@@ -7,6 +7,7 @@ const selectingPaths = [
   "apps/api/src/handlers/case-law/decisions/collection-body.ts",
   "apps/api/src/handlers/case-law/decisions/get.ts",
   "apps/api/src/handlers/case-law/ingestion/background-replay-runner.ts",
+  "apps/api/src/handlers/case-law/ingestion/bulk-load/stored-document.ts",
   "apps/api/src/handlers/case-law/ingestion/cz-isir-attachment-raw-scan.ts",
   "apps/api/src/handlers/case-law/ingestion/cz-regional-chain-backfill.ts",
   "apps/api/src/handlers/case-law/ingestion/cz-us-judges-backfill.ts",

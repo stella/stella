@@ -56,6 +56,7 @@ import type {
 } from "@/api/db/schema";
 import {
   agentSkillCitations as citations,
+  agentSkillProposals,
   agentSkills,
   billingArrangements,
   billingCodes,
@@ -113,6 +114,10 @@ import {
 } from "@/api/lib/document-review/run-contract";
 import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { CORPUS_PROJECTION_IDENTIFIER_READ_PER_DECISION } from "@/api/lib/legal-search/corpus-index-projection-canonical-invalid";
+import {
+  corpusUploadLeaseRemainingMs,
+  corpusUploadTimeHasCome,
+} from "@/api/lib/legal-search/corpus-upload-lease";
 import { LIMITS } from "@/api/lib/limits";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
@@ -3623,27 +3628,46 @@ const enterCaseLawCorpusLockStep = (
   recordCaseLawCorpusLockStep(tx, request);
 };
 
+const decisionRowsByIdSql = (
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): SQL => sql`
+  SELECT id FROM case_law_decisions
+  WHERE id IN (${sql.join(
+    decisionIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+
+const DECISION_ROW_LOCK = {
+  update: sql`ORDER BY id FOR UPDATE`,
+  "no key update": sql`ORDER BY id FOR NO KEY UPDATE`,
+  share: sql`ORDER BY id FOR SHARE`,
+} as const;
+
 /** Lock decision rows in stable order before reading mutation preconditions. */
 export const lockCaseLawDecisionRows = async ({
   tx,
   decisionIds,
+  strength = "update",
 }: {
   tx: ExecuteTransaction;
   decisionIds: readonly SafeId<"caseLawDecision">[];
+  /**
+   * `no key update` where the rows stay: others may still insert rows that
+   * reference them. A precedent citation to one waits all the same, since the
+   * statistics trigger takes the cited row, so a caller that locks several
+   * without the citation graph can close a circle with a graph writer, and
+   * takes `lockFreeCaseLawDecisionRows` instead. `share` for a caller that
+   * only keeps what it reads from changing.
+   */
+  strength?: keyof typeof DECISION_ROW_LOCK;
 }): Promise<void> => {
   if (decisionIds.length === 0) {
     return;
   }
   enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
-  await tx.execute(sql`
-    SELECT id FROM case_law_decisions
-    WHERE id IN (${sql.join(
-      decisionIds.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )})
-    ORDER BY id
-    FOR UPDATE
-  `);
+  await tx.execute(
+    sql`${decisionRowsByIdSql(decisionIds)} ${DECISION_ROW_LOCK[strength]}`,
+  );
   // A removal source asked for after this would invert the source order.
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
@@ -3680,11 +3704,46 @@ export const lockFreeCaseLawDecisionRows = async ({
 };
 
 /**
+ * Lock what a walk over decisions in id order writes of its page, without
+ * waiting (`lockFreeCaseLawDecisionRows`), and answer the page up to the first
+ * of those rows another transaction holds. The walk moves its cursor over the
+ * answer alone, so its next page begins at the held row and none is passed
+ * over. A page whose first row is held is `held`: the walk made no progress,
+ * and its caller bounds how long it looks again.
+ */
+export const lockCaseLawDecisionWalkPage = async <
+  TRow extends { id: SafeId<"caseLawDecision"> },
+>({
+  tx,
+  page,
+  writes,
+}: {
+  tx: ExecuteTransaction;
+  /** In id order. */
+  page: readonly TRow[];
+  /** Whether the walk writes this row, or only reads past it. */
+  writes: (row: TRow) => boolean;
+}): Promise<{ type: "held" } | { type: "walked"; rows: TRow[] }> => {
+  const free = await lockFreeCaseLawDecisionRows({
+    tx,
+    decisionIds: page.filter(writes).map(({ id }) => id),
+  });
+  const held = page.findIndex((row) => writes(row) && !free.has(row.id));
+  return held === 0
+    ? { type: "held" }
+    : {
+        type: "walked",
+        rows: page.slice(0, held === -1 ? page.length : held),
+      };
+};
+
+/**
  * Lock decisions about to be removed together with every decision their
  * removal goes on to lock: their other versions, which their citations may
  * move to, the decisions that cite any of these, and every version of the
- * ones they cite, whose authority is counted again. Taken in one statement,
- * in id order, under the citation graph, which keeps the set as read.
+ * ones any of these cite, whose authority is counted again. Taken in one
+ * statement, in id order, under the citation graph, which keeps the set as
+ * read.
  *
  * A write that changes what the citation statistics count a decision by (its
  * publication, country, date or source) takes the same rows first: the
@@ -3721,9 +3780,9 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
     ),
     cited AS MATERIALIZED (
       SELECT DISTINCT outgoing.cited_decision_id AS id
-        FROM removed
+        FROM versions
         JOIN case_law_citations outgoing
-          ON outgoing.citing_decision_id = removed.id
+          ON outgoing.citing_decision_id = versions.id
        WHERE outgoing.cited_decision_id IS NOT NULL
     ),
     touched AS MATERIALIZED (
@@ -3757,11 +3816,13 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
          WHERE decision.id = ordered.id AND ordered.is_removed
+         LIMIT 1
            FOR UPDATE
       ) removed_row ON true
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
          WHERE decision.id = ordered.id AND NOT ordered.is_removed
+         LIMIT 1
            FOR NO KEY UPDATE
       ) neighbour_row ON true
   `);
@@ -3818,6 +3879,42 @@ export const lockCaseLawPolarityWrite = async ({
   `);
 };
 
+const unredactedDecisionIdsSql = (decisionIds: readonly string[]): SQL => sql`
+  SELECT id::text AS id FROM case_law_decisions
+  WHERE redacted_at IS NULL
+    AND id IN (${sql.join(
+      decisionIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`;
+
+/**
+ * Hold these decisions against redaction, FOR SHARE in id order until the
+ * caller commits, and return the unredacted ones. A redaction updates the
+ * decision row, so it either waits for the caller's write and then erases
+ * what it stored, or commits first and the decision is not returned.
+ */
+export const shareUnredactedCaseLawDecisionRows = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: ExecuteTransaction;
+  decisionIds: readonly string[];
+}): Promise<Set<string>> => {
+  if (decisionIds.length === 0) {
+    return new Set();
+  }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
+  const rows = executedRows(
+    // Sorted by the column, not by its text alias, whose order is the
+    // collation's.
+    await tx.execute(
+      sql`${unredactedDecisionIdsSql(decisionIds)} ORDER BY case_law_decisions.id FOR SHARE`,
+    ),
+  );
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+  return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
+};
+
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
   tx,
@@ -3836,6 +3933,7 @@ export const shareCaseLawDecisionRawPointers = async ({
     })
     .from(decisions)
     .where(eq(decisions.id, decisionId))
+    .limit(1)
     .for("share");
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   return rows.at(0);
@@ -3906,6 +4004,118 @@ export const lockActiveCaseLawCorpusUploadIntents = async ({
   }
   return new Set(locked.map(({ id }) => id));
 };
+
+/**
+ * Lock the active upload reservations of these decisions, for the writer
+ * that decides which of them it may take over. It waits for a claim or a
+ * cleanup that holds one, in id order.
+ */
+export const lockCaseLawCorpusUploadReservationsOf = async ({
+  tx,
+  intents,
+  decisionIds,
+}: {
+  tx: Pick<Transaction, "select">;
+  intents: typeof caseLawCorpusUploadIntents;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}) =>
+  decisionIds.length === 0
+    ? []
+    : await tx
+        .select({
+          id: intents.id,
+          decisionId: intents.decisionId,
+          textKey: intents.textS3Key,
+          sectionsKey: intents.normalizedS3Key,
+          astKey: intents.astS3Key,
+          reservedFor: intents.reservedFor,
+          leaseRemainingMs: corpusUploadLeaseRemainingMs(
+            intents.leaseExpiresAt,
+          ),
+        })
+        .from(intents)
+        .where(
+          and(
+            inArray(intents.decisionId, decisionIds),
+            eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+          ),
+        )
+        .orderBy(asc(intents.id))
+        .for("update")
+        // SAFETY: a partial unique index admits one active reservation each.
+        .limit(decisionIds.length);
+
+/**
+ * Lock the upload reservations `where` selects in id order, the order
+ * `lockCaseLawCorpusUploadReservationsOf` waits in, before a statement that
+ * writes several of them. Returns their ids; a row that no longer matches
+ * once its holder committed is left out.
+ */
+export const lockCaseLawCorpusUploadIntentRows = async ({
+  tx,
+  intents,
+  where,
+  atMost,
+}: {
+  tx: Pick<Transaction, "select">;
+  intents: typeof caseLawCorpusUploadIntents;
+  where: SQL | undefined;
+  /** How many rows `where` can match: one per id it names. */
+  atMost: number;
+}): Promise<SafeId<"caseLawCorpusUploadIntent">[]> =>
+  (
+    await tx
+      .select({ id: intents.id })
+      .from(intents)
+      .where(where ?? panic("Reservations are locked by a condition"))
+      .orderBy(asc(intents.id))
+      .for("update")
+      .limit(atMost)
+  ).map(({ id }) => id);
+
+/**
+ * Claim reservations due for cleanup, the longest overdue first: cleanup work
+ * whose time has come and active leases that have run out. One another worker
+ * or a writer holds is passed over, so replicas share the work.
+ */
+export const claimCaseLawCorpusUploadIntentCleanups = async ({
+  tx,
+  intents,
+  limit,
+}: {
+  tx: Pick<Transaction, "select">;
+  intents: typeof caseLawCorpusUploadIntents;
+  limit: number;
+}) =>
+  await tx
+    .select({
+      id: intents.id,
+      decisionId: intents.decisionId,
+      textKey: intents.textS3Key,
+      sectionsKey: intents.normalizedS3Key,
+      astKey: intents.astS3Key,
+      packKey: intents.packKey,
+      cleanupAttemptCount: intents.cleanupAttemptCount,
+    })
+    .from(intents)
+    .where(
+      or(
+        and(
+          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP),
+          corpusUploadTimeHasCome(intents.nextCleanupAt),
+        ),
+        and(
+          eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+          corpusUploadTimeHasCome(intents.leaseExpiresAt),
+        ),
+      ),
+    )
+    .orderBy(
+      asc(sql`COALESCE(${intents.nextCleanupAt}, ${intents.leaseExpiresAt})`),
+      asc(intents.id),
+    )
+    .limit(limit)
+    .for("update", { skipLocked: true });
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a
@@ -4296,11 +4506,9 @@ export const buildCaseLawReplayCompactionQuery = (
 
 /**
  * The citing decisions a reviewed-label run admits: the unredacted ones among
- * `decisionIds`. A write (`lock: true`) holds them FOR SHARE in id order until
- * it commits: a redaction updates the decision row, so it either waits for the
- * write and then erases what it stored, or commits first and the decision is
- * not returned. A plan writes nothing and may run read-only, so it reads them
- * without a lock.
+ * `decisionIds`. A write (`lock: true`) holds them against redaction
+ * ({@link shareUnredactedCaseLawDecisionRows}). A plan writes nothing and may
+ * run read-only, so it reads them without a lock.
  */
 export const lockUnredactedCitingDecisions = async ({
   tx,
@@ -4311,26 +4519,15 @@ export const lockUnredactedCitingDecisions = async ({
   decisionIds: readonly string[];
   lock: boolean;
 }): Promise<Set<string>> => {
+  if (lock) {
+    return await shareUnredactedCaseLawDecisionRows({ tx, decisionIds });
+  }
   if (decisionIds.length === 0) {
     return new Set();
   }
-  if (lock) {
-    enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
-  }
   const rows = executedRows(
-    await tx.execute(sql`
-      SELECT id::text AS id FROM case_law_decisions
-      WHERE redacted_at IS NULL
-        AND id IN (${sql.join(
-          decisionIds.map((id) => sql`${id}::uuid`),
-          sql`, `,
-        )})
-      ORDER BY id${lock ? sql` FOR SHARE` : sql``}
-    `),
+    await tx.execute(unredactedDecisionIdsSql(decisionIds)),
   );
-  if (lock) {
-    caseLawSourceLockState(tx).decisionRowsHeld = true;
-  }
   return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
 };
 
@@ -4347,7 +4544,7 @@ export const lockDecisionCitationStats = async ({
 }: DecisionCitationStatsLockOptions) => {
   enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   await tx.execute(
-    sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId}::uuid FOR KEY SHARE`,
+    sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId}::uuid LIMIT 1 FOR KEY SHARE`,
   );
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   await tx.execute(sql`
@@ -6826,3 +7023,44 @@ export const lockSkillCitation = async (
       ),
     )
     .for("share");
+
+/** The skill precedes its proposals in both interactive and deferred decisions. */
+export const lockSkillProposal = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+) =>
+  (
+    await tx
+      .select()
+      .from(agentSkillProposals)
+      .where(predicate)
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+export const lockSkillForPublication = async (
+  tx: Transaction,
+  predicate: SQL | undefined,
+) =>
+  (
+    await tx
+      .select({ id: agentSkills.id, body: agentSkills.body })
+      .from(agentSkills)
+      .where(predicate)
+      .limit(1)
+      .for("update")
+  ).at(0);
+
+export const lockSkillsForCitationBackfill = async (
+  tx: Transaction,
+  ids: SafeId<"agentSkill">[],
+) =>
+  await lockRowsForWrite({
+    table: agentSkills,
+    query: tx
+      .select({ id: agentSkills.id })
+      .from(agentSkills)
+      .where(inArray(agentSkills.id, ids))
+      .orderBy(asc(agentSkills.id))
+      .limit(ids.length),
+  });

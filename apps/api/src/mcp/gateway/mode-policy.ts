@@ -1,6 +1,9 @@
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
 
+export const SKILL_TOOL_SCOPE = "stella:skills";
+export const EXTERNAL_MCP_SCOPE = "stella:external_mcps";
+
 /**
  * External connector tools (and, for any other credential, skill tools)
  * require the advanced surface.

@@ -934,6 +934,7 @@
     "signInToChat": "Accedi per chattare su questo documento",
     "signInToChatAbout": "Accedi per chattare su",
     "skills": {
+      "provisionChanged": "Una disposizione citata dalla skill è cambiata (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Le tue skill",
         "team": "Skill del team"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Nessuna proposta",
     "proposeChange": "Proponi una modifica",
     "proposeFor": "Proponi una modifica a «{name}»",
+    "publishNow": "Pubblica ora",
+    "publishOn": "Pubblica il {date}",
     "reject": "Rifiuta",
     "resolveComment": "Risolvi",
     "restoreRevision": "Ripristina questa revisione",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Bozza",
     "statusProposed": "In revisione",
     "statusRejected": "Rifiutata",
+    "statusScheduled": "Programmata",
     "submitForReview": "Invia in revisione",
     "suggestImprovements": "Suggerisci miglioramenti",
     "suggestingImprovements": "Elaborazione dei suggerimenti…",

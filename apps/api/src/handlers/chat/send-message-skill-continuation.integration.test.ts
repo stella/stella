@@ -52,6 +52,7 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const streamChatMock = createChatStreamMock();
+const skillLookups: string[][] = [];
 
 afterEach(() => {
   for (const [{ run }] of streamChatMock.mock.calls) {
@@ -85,6 +86,10 @@ const sendMessage = createSendMessage({
   }),
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,
   streamResponse: streamChatMock,
+  loadSkillLawNotices: async ({ skillIds }) => {
+    skillLookups.push([...skillIds]);
+    return await Promise.resolve([]);
+  },
   uploadMessageFiles: uploadMessageFilesWithRollback,
 });
 type SendMessageCtx = Parameters<typeof sendMessage.handler>[0];
@@ -346,6 +351,7 @@ const answerAskUser = async (skillCallParts: ChatPart[]) => {
   const { assistantMessageId, threadId } =
     await seedAwaitingTurn(skillCallParts);
   streamChatMock.mockClear();
+  skillLookups.length = 0;
   return await sendMessage.handler(
     createContext({
       message: {
@@ -379,6 +385,8 @@ describe("continuing a turn that called skill tools", () => {
         input: { skillName: INSTALLED_SKILL_SLUG },
         name: "load-skill",
         output: {
+          skillId: seededSkillIds.at(0),
+          contentHash: "0".repeat(64),
           description: "Installed skill for continuation validation.",
           instructions: "Review the document.",
           name: INSTALLED_SKILL_SLUG,
@@ -390,6 +398,8 @@ describe("continuing a turn that called skill tools", () => {
 
     expect(result).toBeInstanceOf(Response);
     expect(streamChatMock).toHaveBeenCalledTimes(1);
+    await streamChatMock.mock.calls.at(0)?.[0].readSkillLawNotices?.();
+    expect(skillLookups).toEqual([seededSkillIds]);
   });
 
   test("accepts the continuation after a completed read-skill-resource call", async () => {

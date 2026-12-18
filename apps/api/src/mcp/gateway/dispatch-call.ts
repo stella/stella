@@ -144,19 +144,21 @@ export type GatewayDispatchResult =
       uses?: readonly LibraryUse[];
     };
 
+type GatewayToolCallOptions = {
+  args: Record<string, unknown>;
+  context: McpRequestResources;
+  mode: McpMode;
+  toolName: string;
+  dependencies?: GatewayDispatchDependencies;
+};
+
 export const dispatchGatewayToolCall = async ({
   args,
   context,
   mode,
   toolName,
   dependencies = defaultDependencies,
-}: {
-  args: Record<string, unknown>;
-  context: McpRequestResources;
-  mode: McpMode;
-  toolName: string;
-  dependencies?: GatewayDispatchDependencies;
-}): Promise<GatewayDispatchResult | null> => {
+}: GatewayToolCallOptions): Promise<GatewayDispatchResult | null> => {
   if (isExternalMcpToolName(toolName)) {
     if (!modeAllowsGatewayTools(mode)) {
       return null;
@@ -164,6 +166,7 @@ export const dispatchGatewayToolCall = async ({
     return {
       type: "external_mcp",
       result: await dependencies.callGatewayExternalMcpTool({
+        mode,
         args,
         context,
         toolName,

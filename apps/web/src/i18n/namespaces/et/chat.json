@@ -934,6 +934,7 @@
     "signInToChat": "Logi sisse, et sellest dokumendist vestelda",
     "signInToChatAbout": "Logi sisse, et vestelda:",
     "skills": {
+      "provisionChanged": "Oskuses viidatud säte on muutunud (<bdi>{provision}</bdi>).",
       "scope": {
         "private": "Teie oskused",
         "team": "Tiimi oskused"
@@ -1275,6 +1276,8 @@
     "proposalsEmpty": "Ettepanekuid veel pole",
     "proposeChange": "Tee muudatusettepanek",
     "proposeFor": "Tee oskuse „{name}“ kohta muudatusettepanek",
+    "publishNow": "Avalda kohe",
+    "publishOn": "Avalda {date}",
     "reject": "Lükka tagasi",
     "resolveComment": "Lahenda",
     "restoreRevision": "Taasta see versioon",
@@ -1292,6 +1295,7 @@
     "statusDraft": "Mustand",
     "statusProposed": "Läbivaatamisel",
     "statusRejected": "Tagasi lükatud",
+    "statusScheduled": "Ajastatud",
     "submitForReview": "Esita läbivaatamiseks",
     "suggestImprovements": "Soovita parandusi",
     "suggestingImprovements": "Soovitan…",

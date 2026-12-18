@@ -43,6 +43,8 @@ import {
   rehydrateNamedCaseLawDecisions,
   searchCorpusIndexDecisions,
   searchPostgresDecisions,
+  servableCandidateRevisionsQuery,
+  servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
 } from "@/api/handlers/case-law/decisions/search";
@@ -2688,6 +2690,7 @@ test("the unresolved row statements leave provision membership to their query fo
     for (const statement of [
       unresolvedCandidateDecisionRowsStatement(tx, options),
       unresolvedPageDecisionRowsStatement(tx, options),
+      servableCandidateRevisionsStatement(tx, options),
     ]) {
       const outcomes = new Map(
         (await statement).map(({ id, row }) => [
@@ -2705,6 +2708,8 @@ test("the unresolved row statements leave provision membership to their query fo
     for (const read of [
       await candidateDecisionRowsQuery(tx, options),
       await pageDecisionRowsQuery(tx, options),
+      // The keyed read an index-ranked search admits its candidates by.
+      await servableCandidateRevisionsQuery(tx, options),
     ]) {
       expect(read.rows.map(({ id }) => String(id))).toEqual([String(czechId)]);
       expect(read.dispositions).toEqual([{ id: slovakId, type: "excluded" }]);
@@ -3019,10 +3024,13 @@ test("the Postgres search plan and the engine page read agree on a citation past
         };
         const candidates = await candidateDecisionRowsQuery(tx, options);
         const page = await pageDecisionRowsQuery(tx, options);
+        const servable = await servableCandidateRevisionsQuery(tx, options);
         const candidateIds = candidates.rows.map(({ id }) => String(id));
-        expect(page.rows.map(({ id }) => String(id)).toSorted()).toEqual(
-          candidateIds.toSorted(),
-        );
+        for (const read of [page, servable]) {
+          expect(read.rows.map(({ id }) => String(id)).toSorted()).toEqual(
+            candidateIds.toSorted(),
+          );
+        }
         return candidateIds.toSorted();
       });
     // Both decisions are in both reads before the provision narrows them.

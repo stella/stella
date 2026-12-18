@@ -45,6 +45,9 @@ export const SETUP_PERMISSIONS = {
 export const DICTATION_READY = {
   access: "available",
   cleanup: true,
+  cleanupComputerMiss: "notOffered",
+  cleanupModel: null,
+  cleanupPlace: "automatic",
   cloudAccess: "available",
   cloudModel: null,
   customWords: [],
@@ -106,6 +109,7 @@ export const SETTINGS_DICTATION = {
   holdKey: "fn",
   holdKeys: ["fn", "rightOption", "rightCommand", "combination"],
   holdKeyWaiting: false,
+  systemRespondsToHoldKey: true,
   instructionPhrases: {
     builtIn: ["pokyn k úpravě", "cleanup instruction"],
     mode: "own",
@@ -143,6 +147,9 @@ export const SETTINGS_DICTATION = {
   learnFromEdits: "off",
   learnFromEditsSeconds: 30,
   translateTo: null,
+  cleanupPlace: "automatic",
+  cleanupComputerMiss: "notOffered",
+  cleanupFallback: null,
   whileDictating: "lower",
   whileDictatingOffered: ["nothing", "lower", "pause"],
 } as const satisfies DictationSettingSnapshot;

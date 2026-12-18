@@ -975,6 +975,26 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/groups": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/organization-settings/groups/:groupId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/organization-settings/groups/:groupId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PUT /v1/organization-settings/groups/:groupId/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/organization-settings/groups/:groupId/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/local-runs": {
     type: "non-replay",
     reason: "current-state",
@@ -1231,6 +1251,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/skills/:skillId/resources": {
     type: "non-replay",
     reason: "authorization-in-handler",
+  },
+  "POST /v1/skills/:skillId/resources/archive": {
+    type: "non-replay",
+    reason: "read",
+  },
+  "POST /v1/skills/:skillId/resources/changes": {
+    type: "non-replay",
+    reason: "current-state",
   },
   "POST /v1/skills/:skillId/resources/rename": {
     type: "non-replay",

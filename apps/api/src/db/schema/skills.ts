@@ -26,6 +26,7 @@ import {
   AGENT_SKILL_ORIGINS,
   AGENT_SKILL_SCOPES,
 } from "./files-views";
+import { signals } from "./signals";
 
 const sqlValueList = (values: readonly string[]) =>
   sql.join(
@@ -254,6 +255,8 @@ export const AGENT_SKILL_PROPOSAL_STATUSES = [
   "proposed",
   "accepted",
   "rejected",
+  "scheduled",
+  "stale",
 ] as const;
 export type AgentSkillProposalStatus =
   (typeof AGENT_SKILL_PROPOSAL_STATUSES)[number];
@@ -262,12 +265,18 @@ const AGENT_SKILL_PROPOSAL_STATUS_SQL_VALUES = sqlValueList(
   AGENT_SKILL_PROPOSAL_STATUSES,
 );
 
-/** Terminal statuses: reached once, by a reviewer, and never left. */
+/** Reviewed proposals cannot be edited or reviewed again. Only the publisher can advance a schedule. */
 export const DECIDED_AGENT_SKILL_PROPOSAL_STATUSES = [
   "accepted",
   "rejected",
+  "scheduled",
+  "stale",
 ] as const satisfies readonly AgentSkillProposalStatus[];
 
+const SCHEDULED_OUTCOMES = [
+  "scheduled",
+  "stale",
+] as const satisfies readonly AgentSkillProposalStatus[];
 const DECIDED_AGENT_SKILL_PROPOSAL_STATUS_SQL_VALUES = sqlValueList(
   DECIDED_AGENT_SKILL_PROPOSAL_STATUSES,
 );
@@ -302,6 +311,9 @@ export const agentSkillProposals = p.pgTable(
       .text("reviewer_id")
       .references(() => user.id, { onDelete: "set null" }),
     decidedAt: timestamptz("decided_at"),
+    lawSignalId: safeUuid<"signal">("law_signal_id"),
+    lawCountry: p.varchar("law_country", { length: 3 }),
+    publishAt: p.date("publish_at"),
     resultRevisionId: safeUuid<"agentSkillRevision">("result_revision_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     // The database advances this write base on every update.
@@ -343,6 +355,15 @@ export const agentSkillProposals = p.pgTable(
         foreignColumns: [agentSkillRevisions.id],
       })
       .onDelete("set null"),
+    p.foreignKey({
+      name: "agent_skill_proposals_law_signal_fk",
+      columns: [table.lawSignalId, table.organizationId],
+      foreignColumns: [signals.id, signals.organizationId],
+    }),
+    p.check(
+      "agent_skill_proposals_law_check",
+      sql`(law_signal_id IS NULL) = (law_country IS NULL) AND (publish_at IS NULL OR law_signal_id IS NOT NULL) AND (status NOT IN (${sqlValueList(SCHEDULED_OUTCOMES)}) OR publish_at IS NOT NULL)`,
+    ),
     ...agentSkillChildPolicies("agent_skill_proposals", "agent_skill_proposal"),
   ],
 );
@@ -543,5 +564,49 @@ export const agentSkillCitations = p.pgTable(
       .on(t.organizationId, t.skillId, t.revisionId),
     p.index("agent_skill_citations_work_idx").on(t.country, t.eli, t.id),
     ...agentSkillCitationPolicies(),
+  ],
+);
+
+const skillLawJobOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_law_jobs'::regclass)`;
+
+/** A signal waits for its draft, then only dated proposals need a wake-up. */
+export const agentSkillLawJobs = p.pgTable(
+  "agent_skill_law_jobs",
+  {
+    signalId: safeUuid<"signal">("signal_id").primaryKey(),
+    organizationId: safeOrganizationId("organization_id").notNull(),
+    skillId: safeUuid<"agentSkill">("skill_id").notNull(),
+    citationId: p.uuid("citation_id").notNull(),
+    proposalId: safeUuid<"agentSkillProposal">("proposal_id").references(
+      () => agentSkillProposals.id,
+      { onDelete: "cascade" },
+    ),
+    runAt: timestamptz("run_at").defaultNow().notNull(),
+    attempts: p.integer().default(0).notNull(),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        name: "agent_skill_law_jobs_signal_fk",
+        columns: [t.signalId, t.organizationId],
+        foreignColumns: [signals.id, signals.organizationId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "agent_skill_law_jobs_skill_fk",
+        columns: [t.skillId, t.organizationId],
+        foreignColumns: [agentSkills.id, agentSkills.organizationId],
+      })
+      .onDelete("cascade"),
+    p.index("agent_skill_law_jobs_due_idx").on(t.runAt, t.signalId),
+    p.index("agent_skill_law_jobs_skill_idx").on(t.skillId, t.organizationId),
+    p.index("agent_skill_law_jobs_proposal_idx").on(t.proposalId),
+    p.pgPolicy("agent_skill_law_jobs_owner", {
+      for: "all",
+      to: "public",
+      using: skillLawJobOwner,
+      withCheck: skillLawJobOwner,
+    }),
   ],
 );
