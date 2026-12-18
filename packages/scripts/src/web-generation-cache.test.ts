@@ -291,6 +291,7 @@ test("web sources generate once across compiler tasks and restore until source i
           "@stll/web#generate:api-types": tasks["@stll/web#generate:api-types"],
           "@stll/web#generate:route-tree":
             tasks["@stll/web#generate:route-tree"],
+          "test:tear": tasks["test:tear"],
           transit: {},
           ...consumerTasks,
         },
