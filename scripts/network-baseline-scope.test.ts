@@ -1190,9 +1190,19 @@ describe("merge-base preparation integration", () => {
         "",
       );
       expect(mutant).not.toBe(script);
-      const mutantPath = path.join(directory, "prepare-mutant.sh");
+      // The copy keeps the action's place relative to scripts/.
+      const mutantDirectory = path.join(
+        directory,
+        ".github/actions/prepare-network-baseline",
+      );
+      mkdirSync(mutantDirectory, { recursive: true });
       writeFileSync(
-        path.join(directory, "select-recording.sh"),
+        path.join(directory, "scripts/prefetch-comparison-objects.sh"),
+        readFileSync(path.join(root, "scripts/prefetch-comparison-objects.sh")),
+      );
+      const mutantPath = path.join(mutantDirectory, "prepare-mutant.sh");
+      writeFileSync(
+        path.join(mutantDirectory, "select-recording.sh"),
         readFileSync(
           path.join(
             root,

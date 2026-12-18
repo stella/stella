@@ -230,6 +230,7 @@ jobs:
       - name: Verify main ancestry
         if: steps.selection.outputs.run == 'true'
         id: ancestor
+        timeout-minutes: 5
         working-directory: ${{ runner.temp }}/main-heavy-validation
         env:
           SHA: ${{ inputs.sha || github.sha }}

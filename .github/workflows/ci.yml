@@ -424,23 +424,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch comparison blobs
-        if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
-        timeout-minutes: 5
-        run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
-
       # Only pull requests and merge groups have a base, and both fetched their
       # history above. The resolver is this workflow revision's own copy, so
       # the tree being certified cannot change how its base is chosen.
       - name: Resolve comparison base
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         id: target-base
+        timeout-minutes: 5
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           TARGET_REF: ${{ github.event.merge_group.base_ref }}
         run: bash "$RUNNER_TEMP/merge-target-base.sh"
+
+      - name: Fetch comparison blobs
+        if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
+        timeout-minutes: 5
+        env:
+          CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
+        run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       - name: Compute stable patch id
         id: patch-id
@@ -946,6 +949,8 @@ jobs:
           || github.event_name == 'workflow_dispatch'
           )
         timeout-minutes: 5
+        env:
+          CI_COMPARISON_BASE: ${{ steps.target-base.outputs.base_sha }}
         run: bash "$RUNNER_TEMP/retry.sh" bash "$RUNNER_TEMP/prefetch-comparison-objects.sh"
 
       - name: Check tracked repository hygiene
@@ -1842,6 +1847,8 @@ jobs:
       - name: Fetch comparison blobs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
+        env:
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - &setup_bun_package_json
@@ -2265,6 +2272,8 @@ jobs:
       - name: Fetch comparison blobs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         timeout-minutes: 5
+        env:
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - name: Setup Bun
@@ -2608,6 +2617,7 @@ jobs:
         name: Fetch comparison blobs
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         timeout-minutes: 5
@@ -4023,6 +4033,8 @@ jobs:
 
       - name: Fetch comparison blobs
         timeout-minutes: 5
+        env:
+          CI_COMPARISON_BASE: ${{ needs.ci-plan.outputs.target_base_sha }}
         run: bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh
 
       - *setup_bun_package_json

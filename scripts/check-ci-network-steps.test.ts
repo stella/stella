@@ -138,6 +138,8 @@ describe("run step fetches", () => {
 
 describe("comparison blob prefetch", () => {
   const PREFETCH = "scripts/prefetch-comparison-objects.sh";
+  const RESOLVER = "scripts/merge-target-base.sh";
+  const missingBase = `${WORKFLOW}: build: Fetch comparison blobs: the job compares with the planned base, so set CI_COMPARISON_BASE to it in this step's env; the prefetch covers that commit only when named`;
   const files = (steps: string): Files => ({
     [WORKFLOW]: workflow(steps),
     [PREFETCH]: readFileSync(PREFETCH, "utf-8"),
@@ -162,7 +164,7 @@ describe("comparison blob prefetch", () => {
     );
 
     expect(report.errors).toEqual([
-      `${WORKFLOW}: build: Checkout: the first step after a blobless checkout with history runs ${PREFETCH} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
+      `${WORKFLOW}: build: Checkout: the first step after a blobless checkout with history, or after scripts/merge-target-base.sh, runs ${PREFETCH} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`,
     ]);
   });
 
@@ -225,6 +227,124 @@ describe("comparison blob prefetch", () => {
       `${WORKFLOW}: build: Fetch main: git fetch (${WORKFLOW}) brings commits into a blobless clone without their blobs; run ${PREFETCH} with them in the same step`,
     ]);
     expect(prefetched.errors).toEqual([]);
+  });
+
+  const missingPrefetch = (step: string) =>
+    `${WORKFLOW}: build: ${step}: the first step after a blobless checkout with history, or after ${RESOLVER}, runs ${PREFETCH} through scripts/retry.sh, so reads of comparison commits never fetch blobs one at a time`;
+
+  test("naming the prefetch without running it is not a prefetch", () => {
+    for (const run of [
+      `# bash scripts/retry.sh bash ${PREFETCH}\n          bun scripts/compare.ts`,
+      `echo "bash ${PREFETCH}"`,
+      `cp ${PREFETCH} "$RUNNER_TEMP/prefetch-comparison-objects.sh"`,
+    ]) {
+      const report = check(
+        files(`${historyCheckout}      - name: Compare with the base
+        timeout-minutes: 5
+        run: |
+          ${run}
+`),
+      );
+
+      expect(report.errors, run).toContain(missingPrefetch("Checkout"));
+    }
+  });
+
+  test("a staged copy follows the same retry and timeout rules", () => {
+    const staged = (step: string) =>
+      check(
+        files(`${historyCheckout}      - name: Fetch comparison blobs
+${step}`),
+      ).errors;
+
+    for (const copy of [
+      '"$RUNNER_TEMP/prefetch-comparison-objects.sh"',
+      `"\${RUNNER_TEMP}/tooling/prefetch-comparison-objects.sh"`,
+      `"\${{ runner.temp }}/prefetch-comparison-objects.sh"`,
+      `"$GITHUB_WORKSPACE/.workflow-tooling/${PREFETCH}"`,
+    ]) {
+      expect(staged(`        run: bash ${copy}\n`), copy).toEqual([
+        `${WORKFLOW}: build: Fetch comparison blobs: route git fetch (${PREFETCH}) through scripts/retry.sh`,
+        `${WORKFLOW}: build: Fetch comparison blobs: git fetch (${PREFETCH}) needs a step timeout-minutes`,
+      ]);
+      expect(
+        staged(
+          `        timeout-minutes: 5\n        run: bash "$RUNNER_TEMP/retry.sh" bash ${copy}\n`,
+        ),
+        copy,
+      ).toEqual([]);
+    }
+  });
+
+  test("staging a copy of a script that fetches does not fetch", () => {
+    const report = check(
+      files(`      - name: Preserve tooling
+        run: |
+          cp "$GITHUB_WORKSPACE/.workflow-tooling/${PREFETCH}" "$RUNNER_TEMP/prefetch-comparison-objects.sh"
+          git show origin/main:README.md > "$RUNNER_TEMP/prefetch-comparison-objects.sh"
+`),
+    );
+
+    expect(report.errors).toEqual([]);
+  });
+
+  test("the prefetch follows a staged base resolver and names its base", () => {
+    const resolver = (timeout: string) => `      - name: Resolve comparison base
+        id: target-base
+${timeout}        run: bash "$RUNNER_TEMP/merge-target-base.sh"
+`;
+    const prefetch = (env: string) => `      - name: Fetch comparison blobs
+        timeout-minutes: 5
+${env}        run: bash scripts/retry.sh bash ${PREFETCH}
+`;
+    const compare = `      - name: Compare with the base
+        env:
+          BASE: \${{ steps.target-base.outputs.base_sha }}
+        run: bun scripts/compare.ts
+`;
+    const base = `        env:
+          CI_COMPARISON_BASE: \${{ steps.target-base.outputs.base_sha }}
+`;
+    const timeout = "        timeout-minutes: 5\n";
+    const errors = (steps: string) =>
+      check({
+        ...files(`${historyCheckout}${steps}`),
+        [RESOLVER]: readFileSync(RESOLVER, "utf-8"),
+      }).errors;
+
+    expect(errors(`${resolver(timeout)}${prefetch(base)}${compare}`)).toEqual(
+      [],
+    );
+    expect(errors(`${resolver("")}${prefetch(base)}${compare}`)).toEqual([
+      `${WORKFLOW}: build: Resolve comparison base: git fetch (${RESOLVER}) needs a step timeout-minutes`,
+    ]);
+    expect(errors(`${prefetch("")}${resolver(timeout)}${compare}`)).toEqual([
+      missingPrefetch("Resolve comparison base"),
+    ]);
+    expect(errors(`${resolver(timeout)}${prefetch("")}${compare}`)).toEqual([
+      missingBase,
+    ]);
+  });
+
+  test("a job that compares with the planned base names it to the prefetch", () => {
+    const planned = `\${{ needs.ci-plan.outputs.target_base_sha }}`;
+    const errors = (variable: string, env = "") =>
+      check(
+        files(`${historyCheckout}${prefetchStep}${env}      - name: Compare with the base
+        env:
+          ${variable}: ${planned}
+        run: bun scripts/compare.ts
+`),
+      ).errors;
+
+    expect(errors("CI_COMPARISON_BASE")).toEqual([missingBase]);
+    expect(errors("BASE_SHA")).toEqual([missingBase]);
+    expect(
+      errors(
+        "BASE_SHA",
+        `        env:\n          CI_COMPARISON_BASE: ${planned}\n`,
+      ),
+    ).toEqual([]);
   });
 
   test("a blobless fetch makes a full clone partial", () => {

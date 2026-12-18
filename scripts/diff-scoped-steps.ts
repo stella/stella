@@ -16,16 +16,24 @@ const SCRIPT_BASE =
 // (`$GITHUB_WORKSPACE/.tooling/scripts/x.sh` runs `scripts/x.sh`).
 const SCRIPT_PATH =
   /(?:^|[\s"']|\/\.[\w-]+\/)((?:scripts|apps\/[\w-]+\/scripts|packages\/[\w-]+\/src)\/[\w./-]+\.(?:ts|sh|mjs))/gu;
+// The whole command of a step that only makes comparison blobs local: it has no
+// verdict to scope, and check-ci-network-steps.ts owns where it runs.
+const PREFETCH_ONLY =
+  /^bash "?(?:\$RUNNER_TEMP|scripts)\/retry\.sh"? bash "?(?:\$RUNNER_TEMP|scripts)\/prefetch-comparison-objects\.sh"?(?: -- [\w./ -]+)?$/u;
 // Classification labels are prose; a word in them must not decide membership.
 const LABEL_ENV = new Set(["CI_CHECK_KIND", "CI_CHECK_CONTEXT"]);
 
 /**
  * Whether a step compares against a base: its script, env (names and values)
  * or action inputs carry one, or a repository script it runs reads one from
- * the environment. Test files a step runs use fixture bases and do not count.
+ * the environment. Test files a step runs use fixture bases and do not count;
+ * neither does a step that only prefetches the base's blobs.
  */
 export const readsBaseRevision = (step: Record<string, unknown>): boolean => {
   const run = typeof step["run"] === "string" ? step["run"] : "";
+  if (PREFETCH_ONLY.test(run.trim())) {
+    return false;
+  }
   const env = step["env"];
   const envText =
     typeof env === "object" && env !== null
@@ -191,6 +199,11 @@ export const DIFF_SCOPED_STEPS = {
     operational(
       "Proves protected main carries the release commit before pack builds it.",
     ),
+  "ci.yml:ci-plan#Preserve network retry tooling across source checkouts":
+    operational("Copies the retry and blob prefetch scripts; no verdict."),
+  "fetch-public-documents.yml:fetch#Stage network retry helper": operational(
+    "Copies the retry and blob prefetch scripts; no verdict.",
+  ),
   "ci.yml:ci-plan#Preserve the comparison-base resolver across source checkouts":
     operational(
       "Stages the comparison-base resolver for a later step; it resolves no base itself.",

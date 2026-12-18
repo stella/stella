@@ -460,8 +460,10 @@ const setupPrerequisites = new Set([
   "Prepare environment",
 ]);
 // Generation and hydration are preparation; their complete consumer and
-// provenance contract is owned by ci-generated-sources.test.ts.
+// provenance contract is owned by ci-generated-sources.test.ts. The blob
+// prefetch completes the checkout; check-ci-network-steps.ts owns its placement.
 const preparationSteps = new Set([
+  "Fetch comparison blobs",
   "Generate web sources",
   "Generate web route tree",
   "Generate web compiler sources",
