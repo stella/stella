@@ -1,6 +1,8 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { Temporal } from "temporal-polyfill/full";
 
+import { SignedOutError } from "@/connection/errors";
 import type { Fetch } from "@/connection/http";
 import {
   createAccessTokenSource,
@@ -8,6 +10,7 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { settleTaskEdit, taskDraft, taskNameChange } from "./task-edit";
 import {
   deleteTask,
   dueChoiceOf,
@@ -117,6 +120,140 @@ describe("changing a task", () => {
         : "saved",
     ).toEqual({ status: 409, detail: "Task is read-only" });
   });
+});
+
+describe("edits in the task sheet", () => {
+  const initial = taskDraft({
+    name: "Original",
+    status: "open",
+    priority: "none",
+    dueDate: null,
+  });
+  const taskId = "task-1";
+
+  test("a session expiry preserves the attempted name in the current draft", () => {
+    const submitted = { text: "Revised", issue: null };
+    const error = new SignedOutError({ message: "Session ended" });
+    const expired = settleTaskEdit(
+      { ...initial, name: submitted },
+      {
+        change: { type: "name", value: submitted.text },
+        submitted,
+        saved: Result.err(error),
+      },
+    );
+    expect(expired.name).toEqual({ text: "Revised", issue: error });
+    expect(expired.saved.name).toBe("Original");
+  });
+
+  test.each(["  Revised  ", ""])(
+    "a refused rename to %s survives a status save and retries the same PATCH",
+    async (text) => {
+      const submitted = { text, issue: null };
+      const change = taskNameChange({ saved: initial.saved.name, text });
+      if (change === null) {
+        throw new Error("Expected an edit");
+      }
+      const refused = server({ message: "Temporarily unavailable" }, 503);
+      const failed = settleTaskEdit(
+        { ...initial, name: submitted },
+        {
+          change,
+          submitted,
+          saved: await updateTask({ ...refused.request, taskId, change }),
+        },
+      );
+      expect(failed.saved.name).toBe("Original");
+      expect(failed.name.text).toBe(text);
+      expect(failed.name.issue).toMatchObject({ _tag: "ApiRequestError" });
+
+      const online = server({});
+      const status = { type: "status", value: "in_review" } as const;
+      const updated = settleTaskEdit(failed, {
+        change: status,
+        submitted: failed.name,
+        saved: await updateTask({ ...online.request, taskId, change: status }),
+      });
+      expect(updated.name).toEqual(failed.name);
+      const retry = taskNameChange({
+        saved: updated.saved.name,
+        text: updated.name.text,
+      });
+      if (retry === null) {
+        throw new Error("Expected a retry");
+      }
+      const retried = settleTaskEdit(updated, {
+        change: retry,
+        submitted: updated.name,
+        saved: await updateTask({ ...online.request, taskId, change: retry }),
+      });
+      expect(online.sent.at(-1)).toEqual(refused.sent.at(0));
+      expect(retried.saved.status).toBe("in_review");
+      expect(retried.saved.name).toBe(text.trim());
+      expect(retried.name).toEqual({ text: text.trim(), issue: null });
+      expect(taskNameChange({ saved: retried.saved.name, text })).toBeNull();
+    },
+  );
+
+  test.each([200, 409])(
+    "a second blur before the first PATCH settles (%i) leaves the latest rename retryable",
+    async (status) => {
+      const first = server({}, status);
+      const submitted = { text: "First", issue: null };
+      const change = { type: "name", value: submitted.text } as const;
+      const pending = updateTask({ ...first.request, taskId, change });
+      const typed = { text: "Second", issue: null };
+      const next = settleTaskEdit(
+        { ...initial, name: typed },
+        {
+          change,
+          submitted,
+          saved: await pending,
+        },
+      );
+      expect(next.name).toEqual({ text: "Second", issue: "unsaved" });
+      const retry = taskNameChange({
+        saved: next.saved.name,
+        text: next.name.text,
+      });
+      if (retry === null) {
+        throw new Error("Expected the newer name to need saving");
+      }
+      const online = server({});
+      const final = settleTaskEdit(next, {
+        change: retry,
+        submitted: next.name,
+        saved: await updateTask({ ...online.request, taskId, change: retry }),
+      });
+      expect(online.sent.map(({ body }) => body)).toEqual([
+        { taskId, name: "Second" },
+      ]);
+      expect(final.saved.name).toBe("Second");
+      expect(final.name.issue).toBeNull();
+    },
+  );
+
+  test.each([200, 409])(
+    "an earlier rename returning %i cannot replace later input, even the same text",
+    async (status) => {
+      const submitted = { text: "  Revised ", issue: null };
+      const { request } = server({}, status);
+      const change = { type: "name", value: "Revised" } as const;
+      const pending = updateTask({ ...request, taskId, change });
+      const later = { ...submitted };
+      const settled = settleTaskEdit(
+        { ...initial, name: later },
+        {
+          submitted,
+          change,
+          saved: await pending,
+        },
+      );
+      expect(settled.name.text).toBe(later.text);
+      expect(settled.name.issue).toBe(status === 200 ? null : "unsaved");
+      expect(settled.saved.name).toBe(status === 200 ? "Revised" : "Original");
+    },
+  );
 });
 
 describe("deleting a task", () => {

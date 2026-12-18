@@ -1,4 +1,12 @@
-import { Suspense, use, useState, useTransition } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import {
+  Suspense,
+  use,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 
 import { Result } from "better-result";
 import { Alert, Platform, View } from "react-native";
@@ -31,6 +39,13 @@ import { useSession } from "@/connection/session-provider";
 import { CircleCheckIcon, CircleIcon, LinkIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
 import { pickerDate } from "@/state/picked-day";
+import type { TaskDraft } from "@/state/task-edit";
+import {
+  applyTaskChange,
+  settleTaskEdit,
+  taskDraft,
+  taskNameChange,
+} from "@/state/task-edit";
 import {
   chosenDueDate,
   dayAt,
@@ -56,13 +71,15 @@ type TaskProps = {
 /**
  * A task as the web's task panel keeps it: its name, status, priority and
  * due date, who works on it, its subtasks and linked items, and deleting
- * it. Each change saves on its own, shows at once and goes back with why if
- * it does not save; the tasks lists load afresh after. A role that cannot
+ * it. Picker changes roll back on failure. A typed name stays available
+ * to correct or retry until saved. A role that cannot
  * edit tasks, or a task synced from an outside calendar, shows read-only.
  */
 export const TaskEditor = (props: TaskProps) => {
   const { end } = useSession();
   const { matterId, source, taskId } = props;
+  // The draft belongs to this sheet, above the task's loading boundary.
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [load] = useState(async () => {
     const result = await readTask({ fetch, matterId, source, taskId });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
@@ -73,15 +90,21 @@ export const TaskEditor = (props: TaskProps) => {
 
   return (
     <Suspense fallback={<Loader />}>
-      <LoadedTask load={load} {...props} />
+      <LoadedTask load={load} draft={draft} setDraft={setDraft} {...props} />
     </Suspense>
   );
+};
+
+type DraftProps = {
+  draft: TaskDraft | null;
+  setDraft: Dispatch<SetStateAction<TaskDraft | null>>;
 };
 
 const LoadedTask = ({
   load,
   ...props
-}: TaskProps & { readonly load: Promise<Result<TaskDetail, ApiError>> }) => {
+}: TaskProps &
+  DraftProps & { readonly load: Promise<Result<TaskDetail, ApiError>> }) => {
   const t = useTranslations("tasks");
   const loaded = use(load);
   if (Result.isError(loaded)) {
@@ -92,48 +115,53 @@ const LoadedTask = ({
   return <TaskFields task={loaded.value} {...props} />;
 };
 
-/** The fields a change can move, as last saved or shown. */
-type TaskValues = {
-  readonly name: string;
-  readonly status: string;
-  readonly priority: string;
-  readonly dueDate: string | null;
-};
-
-const applyChange = (values: TaskValues, change: TaskChange): TaskValues => ({
-  ...values,
-  [change.type]: change.value,
-});
-
 const TaskFields = ({
+  draft: stored,
+  setDraft,
   matterId,
   onDeleted,
   source,
   task,
   taskId,
-}: TaskProps & { readonly task: TaskDetail }) => {
+}: TaskProps & DraftProps & { readonly task: TaskDetail }) => {
   const t = useTranslations("tasks");
   const matter = useTranslations("matter");
   const { end } = useSession();
   const changed = useChanged();
   const editable = useCan({ entity: ["update"] }) && task.readOnly !== true;
   const deletable = useCan({ entity: ["delete"] }) && task.readOnly !== true;
-  const [values, setValues] = useState<TaskValues>({
-    name: task.name ?? "",
-    status: task.status ?? TASK_STATUS.OPEN,
-    priority: task.priority ?? "none",
-    dueDate: task.dueDate ?? null,
-  });
+  const draft =
+    stored ??
+    taskDraft({
+      name: task.name ?? "",
+      status: task.status ?? TASK_STATUS.OPEN,
+      priority: task.priority ?? "none",
+      dueDate: task.dueDate ?? null,
+    });
+  const [values, show] = useOptimistic(draft.saved, applyTaskChange);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
   const displayName = useTaskDisplayName(values.name);
+  const placeholder = useTaskDisplayName("");
+  const savingName = useRef(false);
+  const { issue } = draft.name;
+  const nameFailure = () => {
+    switch (issue) {
+      case null:
+        return null;
+      case "unsaved":
+        return { kind: "failed", detail: undefined } as const;
+      default:
+        return writeFailure(issue);
+    }
+  };
+  const notice = nameFailure();
 
-  /** Shows `change` at once and saves it; one that does not save goes back. */
-  const save = (change: TaskChange) => {
-    const before = values;
-    setValues(applyChange(values, change));
+  const save = (change: TaskChange, name?: TaskDraft["name"]) => {
+    const submitted = name ?? draft.name;
     startSaving(async () => {
       setFailure(null);
+      show(change);
       const saved = await updateTask({
         change,
         fetch,
@@ -141,17 +169,51 @@ const TaskFields = ({
         source,
         taskId,
       });
-      if (Result.isOk(saved)) {
-        changed("tasks");
-        return;
+      if (change.type === "name") {
+        savingName.current = false;
       }
-      setValues(before);
-      if (saved.error._tag === "SignedOutError") {
-        end(source);
-        return;
-      }
-      setFailure(writeFailure(saved.error));
+      startSaving(() => {
+        setDraft((current) =>
+          settleTaskEdit(current ?? draft, { change, submitted, saved }),
+        );
+        if (Result.isOk(saved)) {
+          changed("tasks");
+        } else if (saved.error._tag === "SignedOutError") {
+          end(source);
+        } else if (change.type !== "name") {
+          setFailure(writeFailure(saved.error));
+        }
+      });
     });
+  };
+
+  const saveName = (text: string) => {
+    // Blur and a press on Retry can arrive before the transition renders.
+    if (!editable) {
+      return;
+    }
+    if (savingName.current) {
+      setDraft((current) => {
+        const latest = current ?? draft;
+        return latest.name.text === text
+          ? latest
+          : {
+              ...latest,
+              name: { text, issue: "unsaved" },
+            };
+      });
+      return;
+    }
+    const change = taskNameChange({ saved: draft.saved.name, text });
+    const submitted = {
+      text: change === null ? draft.saved.name : text,
+      issue: null,
+    };
+    setDraft((current) => ({ ...(current ?? draft), name: submitted }));
+    if (change !== null) {
+      savingName.current = true;
+      save(change, submitted);
+    }
   };
 
   const remove = () => {
@@ -192,15 +254,40 @@ const TaskFields = ({
   return (
     <View className="gap-5">
       <RoleFailureNotice />
-      <TaskNameInput
-        // A saved or restored name starts the field afresh.
-        key={values.name}
+      <Input
+        accessibilityLabel={t("name")}
         disabled={!editable || saving}
-        name={values.name}
-        onSave={(name) => {
-          save({ type: "name", value: name });
+        multiline
+        onChangeText={(text) => {
+          setDraft((current) => ({
+            ...(current ?? draft),
+            name: { text, issue: null },
+          }));
         }}
+        onEndEditing={({ nativeEvent }) => {
+          saveName(nativeEvent.text);
+        }}
+        placeholder={placeholder.label}
+        returnKeyType="done"
+        submitBehavior="blurAndSubmit"
+        value={draft.name.text}
       />
+      {issue !== null ? (
+        <View className="gap-2">
+          <WriteFailureNotice failure={notice} message={t("saveFailed")} />
+          {editable && notice?.kind === "failed" ? (
+            <Button
+              disabled={saving}
+              onPress={() => {
+                saveName(draft.name.text);
+              }}
+              variant="outline"
+            >
+              {t("retry")}
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
       {task.readOnly === true ? (
         <Text variant="caption">{t("readOnly")}</Text>
       ) : null}
@@ -280,41 +367,6 @@ const TaskFields = ({
         </Button>
       ) : null}
     </View>
-  );
-};
-
-/** The task's name, saved when the field is left. */
-const TaskNameInput = ({
-  disabled,
-  name,
-  onSave,
-}: {
-  disabled: boolean;
-  name: string;
-  onSave: (name: string) => void;
-}) => {
-  const t = useTranslations("tasks");
-  const placeholder = useTaskDisplayName("");
-  const [typed, setTyped] = useState(name);
-  return (
-    <Input
-      accessibilityLabel={t("name")}
-      disabled={disabled}
-      multiline
-      onChangeText={setTyped}
-      onEndEditing={() => {
-        const next = typed.trim();
-        if (next === name) {
-          setTyped(name);
-          return;
-        }
-        onSave(next);
-      }}
-      placeholder={placeholder.label}
-      returnKeyType="done"
-      submitBehavior="blurAndSubmit"
-      value={typed}
-    />
   );
 };
 

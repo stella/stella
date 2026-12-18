@@ -20,6 +20,7 @@ import type { WriteFailure } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { PlusIcon, XIcon } from "@/icons.gen";
+import { createPutIntent } from "@/state/api-request";
 import { createContact, searchContacts } from "@/state/contacts";
 import type { ContactChoice } from "@/state/contacts";
 import { SEARCH_DEBOUNCE_MS } from "@/state/search";
@@ -65,9 +66,7 @@ export const ContactPicker = ({
   const [found, setFound] = useState<Found>({ status: "idle" });
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [adding, startAdding] = useTransition();
-  // One id per name and kind being added, so pressing again after a lost
-  // answer gets the same contact back rather than a second one.
-  const requestIds = useRef(new Map<string, string>());
+  const [intent] = useState(() => createPutIntent(randomUUID));
   const tickets = useRef(0);
   const pause = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -113,16 +112,13 @@ export const ContactPicker = ({
 
   const add = (type: ContactType) => {
     const displayName = query.trim();
-    const intent = `${type}:${displayName}`;
-    const requestId = requestIds.current.get(intent) ?? randomUUID();
-    requestIds.current.set(intent, requestId);
     onAddingChange(true);
     startAdding(async () => {
       setFailure(null);
       const created = await createContact({
         displayName,
         fetch,
-        requestId,
+        intent,
         source,
         type,
       });
