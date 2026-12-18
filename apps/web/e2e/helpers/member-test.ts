@@ -5,6 +5,7 @@ import {
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { observeRead } from "../core/evidence";
 import { E2E_API_ORIGIN } from "./api";
 import { signInWithEmailOtp } from "./sign-in";
 import { expect, test as base } from "./test";
@@ -22,7 +23,9 @@ export const readOrganizationSession = async (api: APIRequestContext) => {
     params: { disableCookieCache: "true" },
   });
   expect(response.ok()).toBe(true);
-  return v.parse(sessionSchema, await response.json());
+  const session = v.parse(sessionSchema, await response.json());
+  observeRead("GET", response);
+  return session;
 };
 
 type MemberFixtures = {
