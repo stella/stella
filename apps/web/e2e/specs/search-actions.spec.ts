@@ -269,8 +269,10 @@ test.describe("global create actions", () => {
       await expect(taskAction).toBeVisible();
       await expect(input).toHaveValue("");
       const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
-      const entityId = await createdTaskId(page, testWorkspace.id, () =>
-        taskAction.click(),
+      const entityId = await createdTaskId(
+        page,
+        testWorkspace.id,
+        async () => await taskAction.click(),
       );
       const name = `Review ${testWorkspace.name}`;
       const pane = page.locator('[data-slot="inspector-dock-pane"]');
