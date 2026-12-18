@@ -1,22 +1,30 @@
+import { panic } from "better-result";
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
-import { getTableName } from "drizzle-orm";
+import { getColumnTable, getTableName, is, SQL } from "drizzle-orm";
+import { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   ancestorsOf,
+  type CallExpression,
   type ImportDeclaration,
   isFunctionLike,
   type Node,
   parentMap,
   parseSource,
   type Program,
-  type TaggedTemplateExpression,
+  type TemplateLiteral,
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
-import { MATTER_DERIVED_RECORDS } from "@/api/lib/workspaces/legal-holds/holds";
+import * as agentAuthSchema from "@/api/db/agent-auth-schema";
+import * as authSchema from "@/api/db/auth-schema";
+import * as schema from "@/api/db/schema";
+import * as holdRules from "@/api/lib/workspaces/legal-holds/holds";
+import { readLegalHoldReads } from "@/api/tests/pglite-schema";
 
 const SOURCE_ROOTS = {
   src: fileURLToPath(new URL("../../../", import.meta.url)),
@@ -29,41 +37,112 @@ const SOURCE_ROOTS = {
  * organization's hold fence, which a placement waits for.
  */
 const DERIVED_RECORD_TABLES: ReadonlySet<string> = new Set(
-  Object.keys(MATTER_DERIVED_RECORDS),
+  Object.keys(holdRules.MATTER_DERIVED_RECORDS),
 );
-/** The name the census gives a raw delete whose table is computed. */
+/** The name the census gives a row deletion whose table it cannot name. */
 const COMPUTED_TABLE = "computedTable";
 /** Whether no module exception covers the table's deletions. */
 const neverExempt = (name: string): boolean =>
   DERIVED_RECORD_TABLES.has(name) || name === COMPUTED_TABLE;
-const PROTECTED_TABLES = new Set([
-  ...DERIVED_RECORD_TABLES,
-  "organization",
-  "workspaces",
-  "workspaceContacts",
-  "entities",
-  "entityVersions",
-  "fields",
-  "userFiles",
-  "contacts",
-  "chatThreads",
-  "organizationFileObjects",
-]);
-const PROTECTED_SQL_TABLES = new Map<string, string>([
-  ...Object.entries(MATTER_DERIVED_RECORDS).map(
-    ([name, { table }]) => [getTableName(table), name] as const,
+/** Each named import's local name and the export it names. */
+const namedImports = (
+  statement: ImportDeclaration,
+): { local: string; imported: string }[] =>
+  statement.specifiers.flatMap((specifier) =>
+    specifier.type === "ImportSpecifier"
+      ? [
+          {
+            local: specifier.local.name,
+            imported:
+              specifier.imported.type === "Identifier"
+                ? specifier.imported.name
+                : specifier.imported.value,
+          },
+        ]
+      : [],
+  );
+
+const topLevelImports = (program: Program): ImportDeclaration[] =>
+  program.body.filter((statement) => statement.type === "ImportDeclaration");
+
+/** Every table's SQL name, by the name its schema module exports it under. */
+const TABLES = new Map<string, string>(
+  Object.entries({ ...agentAuthSchema, ...authSchema, ...schema }).flatMap(
+    ([name, value]) =>
+      is(value, PgTable) ? [[name, getTableName(value)] as const] : [],
   ),
-  ["organization", "organization"],
-  ["workspaces", "workspaces"],
-  ["workspace_contacts", "workspaceContacts"],
-  ["entities", "entities"],
-  ["entity_versions", "entityVersions"],
-  ["fields", "fields"],
-  ["user_files", "userFiles"],
-  ["contacts", "contacts"],
-  ["chat_threads", "chatThreads"],
-  ["organization_file_objects", "organizationFileObjects"],
+);
+const TABLE_BY_SQL_NAME = new Map(
+  [...TABLES].map(([name, sqlName]) => [sqlName, name] as const),
+);
+const tableNamed = (sqlName: string): string =>
+  TABLE_BY_SQL_NAME.get(sqlName) ?? panic(`No schema table is ${sqlName}`);
+
+/** The tables the hold rules read: in their module and in the database. */
+const holdRuleTables = (): string[] => {
+  const { program } = parseSource(
+    "holds.ts",
+    readFileSync(new URL("holds.ts", import.meta.url), "utf-8"),
+  );
+  return [
+    ...topLevelImports(program)
+      .filter(({ source }) => source.value.startsWith("@/api/db/"))
+      .flatMap(namedImports)
+      .flatMap(({ imported }) => (TABLES.has(imported) ? [imported] : [])),
+    ...readLegalHoldReads().flatMap((statement) =>
+      [...statement.matchAll(/\b(?:FROM|JOIN)\s+public\.([a-z_]+)/gu)].map(
+        ([, sqlName = ""]) => tableNamed(sqlName),
+      ),
+    ),
+  ];
+};
+
+/** Rows a hold retains although no rule reads their table. */
+const RETAINED_THROUGH_OTHERS = ["contacts", "organizationFileObjects"];
+
+const PROTECTED_TABLES: ReadonlySet<string> = new Set([
+  ...DERIVED_RECORD_TABLES,
+  ...holdRuleTables(),
+  ...RETAINED_THROUGH_OTHERS,
 ]);
+
+/** The tables whose columns a rule reads from the statement it stands in. */
+const columnTables = (chunk: unknown): string[] => {
+  if (is(chunk, SQL)) {
+    return chunk.queryChunks.flatMap(columnTables);
+  }
+  return is(chunk, PgColumn)
+    ? [tableNamed(getTableName(getColumnTable(chunk)))]
+    : [];
+};
+
+/** The table each exported `...Held` predicate is a condition on. */
+const HELD_PREDICATE_TABLES = new Map(
+  Object.entries(holdRules).flatMap(([name, rule]) => {
+    if (!is(rule, SQL)) {
+      return [];
+    }
+    const [table, ...others] = new Set(
+      columnTables(rule).filter((read) => read !== "legalHolds"),
+    );
+    return table === undefined || others.length > 0
+      ? panic(`${name} is a condition on one table`)
+      : [[name, table] as const];
+  }),
+);
+/** The predicate of a record kind, called with the kind it deletes. */
+const HELD_PREDICATE_OF_RECORD = "matterDerivedRecordHeld";
+
+/**
+ * A row deletion's table in SQL text: a bare or quoted name, in the public
+ * schema if it names one. Anything else leaves `name` out, and what follows
+ * the match tells a table interpolated there from one the census cannot read.
+ */
+const RAW_DELETE =
+  /\bDELETE\s+FROM\b(?:\s+ONLY\b)?\s*(?:(?:"public"|public)\s*\.\s*)?(?:"(?<quoted>[^"]+)"|(?<plain>[a-z_]\w*))?(?<qualified>\s*\.)?/giu;
+/** The receivers that run statements, where a delete is never a collection's. */
+const DATABASE_HANDLE = /^(?:tx|db|trx|database|transaction)$|(?:Db|Tx)$/u;
+
 const STORAGE_DELETIONS = new Set([
   "deleteOrganizationFileWithSignal",
   "deleteOrganizationFilesWithSignal",
@@ -277,6 +356,18 @@ const EXCEPTIONS = new Map([
     "Comparison staging object cleanup delegates to the guarded organization-file deletion owner.",
   ],
   [
+    "handlers/chat/chat-message-persistence.ts",
+    "An edit or a regenerated answer replaces messages of the live chat, which stays; a shared chat keeps what it replaced (keepChatMessageRewriteOnTx).",
+  ],
+  [
+    "handlers/chat/resolve-file-thread.ts",
+    "Detaches a file from a chat its reader cannot open before it links a new one; the file and the chat both stay.",
+  ],
+  [
+    "lib/auth-artifacts.ts",
+    "Ends a former member's signing sessions with their other credentials; a finished signing stays in the signed document version.",
+  ],
+  [
     "handlers/reports/report-export-queue.ts",
     "Deletes a generated report export its writer left unpublished (exports/ keys), not the retained matter sources it was generated from; the key has no organization prefix, so no hold applies.",
   ],
@@ -285,6 +376,18 @@ const EXCEPTIONS = new Map([
 // A computed table can be any table, the derived records included, so a
 // module's exception above never covers one; each is named here.
 const COMPUTED_TABLE_EXCEPTIONS = new Map([
+  [
+    "handlers/case-law/ingestion/background-replay-store.ts",
+    "Compacts the daily charges of public case-law replays, which belong to no tenant matter.",
+  ],
+  [
+    "db/document-derivative-run-ownership-repair.ts",
+    "Removes review and translation runs whose document is already gone, from the two tables its constraint list names.",
+  ],
+  [
+    "lib/member-assignment-offboarding.ts",
+    "Removes a former member's own chat settings, shares and read markers, from the six tables its loop names.",
+  ],
   [
     "lib/review-organization/reset-scope.ts",
     "The review organization's reset is refused while any legal hold is active, before it removes the first table's rows.",
@@ -315,27 +418,6 @@ type Deletion = {
 
 type DeletionCensus = { deletions: Deletion[] };
 
-/** Each named import's local name and the export it names. */
-const namedImports = (
-  statement: ImportDeclaration,
-): { local: string; imported: string }[] =>
-  statement.specifiers.flatMap((specifier) =>
-    specifier.type === "ImportSpecifier"
-      ? [
-          {
-            local: specifier.local.name,
-            imported:
-              specifier.imported.type === "Identifier"
-                ? specifier.imported.name
-                : specifier.imported.value,
-          },
-        ]
-      : [],
-  );
-
-const topLevelImports = (program: Program): ImportDeclaration[] =>
-  program.body.filter((statement) => statement.type === "ImportDeclaration");
-
 const censusSource = (
   source: string,
   fileName = "census.ts",
@@ -345,37 +427,64 @@ const censusSource = (
   const imports = new Map<string, string>();
   const ownerChecks = new Set<string>();
   const fenceCalls = new Set<string>();
-  const heldPredicates = new Set<string>();
+  /** Each imported hold predicate, by its local name. */
+  const heldPredicates = new Map<string, string>();
   for (const statement of topLevelImports(program)) {
     for (const { local, imported } of namedImports(statement)) {
       imports.set(local, imported);
-      if (
-        statement.source.value.includes("/legal-holds/") &&
-        HOLD_CHECKS.has(imported)
-      ) {
+      if (!statement.source.value.includes("/legal-holds/")) {
+        continue;
+      }
+      if (HOLD_CHECKS.has(imported)) {
         ownerChecks.add(local);
       }
-      if (
-        statement.source.value.includes("/legal-holds/") &&
-        HOLD_FENCES.has(imported)
-      ) {
+      if (HOLD_FENCES.has(imported)) {
         fenceCalls.add(local);
       }
-      if (
-        statement.source.value.includes("/legal-holds/") &&
-        imported.endsWith("Held")
-      ) {
-        heldPredicates.add(local);
-      }
+      heldPredicates.set(local, imported);
     }
   }
+  /**
+   * The table a local name is a `const` alias of. A name the module also
+   * binds in another way is no alias: the census cannot tell them apart.
+   */
+  const aliases = new Map<string, string | undefined>();
+  walk(program, (node) => {
+    if (
+      node.type === "ArrowFunctionExpression" ||
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression"
+    ) {
+      for (const parameter of node.params) {
+        if (parameter.type === "Identifier") {
+          aliases.set(parameter.name, undefined);
+        }
+      }
+    }
+    if (node.type !== "VariableDeclarator" || node.id.type !== "Identifier") {
+      return;
+    }
+    const { name } = node.id;
+    const table =
+      node.init?.type === "Identifier"
+        ? (imports.get(node.init.name) ?? node.init.name)
+        : undefined;
+    aliases.set(
+      name,
+      table !== undefined &&
+        TABLES.has(table) &&
+        (!aliases.has(name) || aliases.get(name) === table)
+        ? table
+        : undefined,
+    );
+  });
   const canonicalName = (expression: Node): string | undefined => {
     const node =
       expression.type === "ChainExpression"
         ? expression.expression
         : expression;
     if (node.type === "Identifier") {
-      return imports.get(node.name) ?? node.name;
+      return aliases.get(node.name) ?? imports.get(node.name) ?? node.name;
     }
     if (node.type === "MemberExpression" && !node.computed) {
       return node.property.type === "PrivateIdentifier"
@@ -384,7 +493,8 @@ const censusSource = (
     }
     return undefined;
   };
-  const guardOwners = new Set<Node>();
+  /** Where each transaction first checks a hold. */
+  const checkedFrom = new Map<Node, number>();
   /** Where each transaction first takes a hold fence. */
   const fencedFrom = new Map<Node, number>();
   const transactionOwner = (node: Node): Node => {
@@ -416,70 +526,110 @@ const censusSource = (
     }
     return nearestFunction ?? program;
   };
+  const startsFrom = (first: Map<Node, number>, node: Node): void => {
+    const owner = transactionOwner(node);
+    first.set(owner, Math.min(node.start, first.get(owner) ?? node.start));
+  };
+  const follows = (first: Map<Node, number>, node: Node): boolean =>
+    (first.get(transactionOwner(node)) ?? node.start) < node.start;
   walk(program, (node) => {
-    if (
-      node.type === "CallExpression" &&
-      node.callee.type === "Identifier" &&
-      ownerChecks.has(node.callee.name)
-    ) {
-      guardOwners.add(transactionOwner(node));
+    if (node.type !== "CallExpression" || node.callee.type !== "Identifier") {
+      return;
     }
-    if (
-      node.type === "CallExpression" &&
-      node.callee.type === "Identifier" &&
-      fenceCalls.has(node.callee.name)
-    ) {
-      const owner = transactionOwner(node);
-      fencedFrom.set(
-        owner,
-        Math.min(node.start, fencedFrom.get(owner) ?? node.start),
-      );
+    if (ownerChecks.has(node.callee.name)) {
+      startsFrom(checkedFrom, node);
+    }
+    if (fenceCalls.has(node.callee.name)) {
+      startsFrom(fencedFrom, node);
     }
   });
+  /** Whether `predicate` says a hold retains the deleted `table`'s row. */
+  const saysHeld = (predicate: Node | undefined, table: Node): boolean => {
+    if (predicate?.type === "Identifier") {
+      const held = HELD_PREDICATE_TABLES.get(
+        heldPredicates.get(predicate.name) ?? "",
+      );
+      return held !== undefined && held === canonicalName(table);
+    }
+    // `${kind.table}` is deleted under the rule of that same `kind`.
+    return (
+      predicate?.type === "CallExpression" &&
+      predicate.callee.type === "Identifier" &&
+      heldPredicates.get(predicate.callee.name) === HELD_PREDICATE_OF_RECORD &&
+      table.type === "MemberExpression" &&
+      canonicalName(table) === "table" &&
+      table.object.type === "Identifier" &&
+      predicate.arguments[0]?.type === "Identifier" &&
+      predicate.arguments[0].name === table.object.name
+    );
+  };
+  /** The conditions that all have to be true for `condition` to be. */
+  const conjuncts = (condition: Node): Node[] =>
+    condition.type === "CallExpression" &&
+    canonicalName(condition.callee) === "and"
+      ? condition.arguments.flatMap(conjuncts)
+      : [condition];
   /** Whether the delete's own `.where(...)` is narrowed by `not(...Held)`. */
-  const excludesHeldRows = (deletion: Node): boolean => {
+  const excludesHeldRows = (deletion: Node, table: Node): boolean => {
     const member = parents.get(deletion);
     const where = member && parents.get(member);
-    if (
-      member?.type !== "MemberExpression" ||
-      canonicalName(member) !== "where" ||
-      where?.type !== "CallExpression"
-    ) {
-      return false;
-    }
-    const excluded = new Set<string>();
-    walk(where, (node) => {
-      const held =
-        node.type === "CallExpression" && canonicalName(node.callee) === "not"
-          ? node.arguments.at(0)
-          : undefined;
-      if (held?.type === "Identifier") {
-        excluded.add(held.name);
-      }
-    });
-    return [...excluded].some((name) => heldPredicates.has(name));
+    return (
+      member?.type === "MemberExpression" &&
+      canonicalName(member) === "where" &&
+      where?.type === "CallExpression" &&
+      where.arguments
+        .flatMap(conjuncts)
+        .some(
+          (condition) =>
+            condition.type === "CallExpression" &&
+            canonicalName(condition.callee) === "not" &&
+            saysHeld(condition.arguments.at(0), table),
+        )
+    );
   };
-  /** Whether a raw delete's own statement says `NOT ${...Held}`. */
-  const statementExcludesHeldRows = ({ quasi }: TaggedTemplateExpression) =>
-    quasi.expressions.some((expression, index) => {
-      const predicate =
-        expression.type === "CallExpression" ? expression.callee : expression;
-      return (
-        /\bNOT\s+$/iu.test(quasi.quasis[index]?.value.raw ?? "") &&
-        predicate.type === "Identifier" &&
-        heldPredicates.has(predicate.name)
-      );
-    });
+  const sqlText = (quasi: TemplateLiteral, index: number): string => {
+    const value = quasi.quasis[index]?.value;
+    return value?.cooked ?? value?.raw ?? "";
+  };
+  /**
+   * Whether the raw delete of the table interpolated at `index` is narrowed
+   * by `NOT ${...Held}`: a term of a flat `WHERE ... AND ...`. Parentheses
+   * and `OR` around it are more than the census reads, so they do not count.
+   */
+  const statementExcludesHeldRows = (
+    quasi: TemplateLiteral,
+    index: number,
+  ): boolean => {
+    const table = quasi.expressions[index];
+    let before = sqlText(quasi, index + 1);
+    for (const [offset, expression] of quasi.expressions
+      .slice(index + 1)
+      .entries()) {
+      const [after = ""] = sqlText(quasi, index + 2 + offset).split(")");
+      if (
+        table !== undefined &&
+        /^\s*WHERE\s(?:[^()]*\sAND\s+|\s*)NOT\s+$/iu.test(before) &&
+        !/\bOR\b/iu.test(`${before} ${after}`) &&
+        saysHeld(expression, table)
+      ) {
+        return true;
+      }
+      before += `\0${sqlText(quasi, index + 2 + offset)}`;
+    }
+    return false;
+  };
   const deletions: Deletion[] = [];
-  const recordDeletion = (node: Node, name: string): void => {
-    const owner = transactionOwner(node);
-    const checked = guardOwners.has(owner);
-    const excludesHeld =
-      neverExempt(name) &&
-      (node.type === "TaggedTemplateExpression"
-        ? statementExcludesHeldRows(node)
-        : excludesHeldRows(node));
-    const fenced = (fencedFrom.get(owner) ?? node.start) < node.start;
+  const recordDeletion = ({
+    node,
+    name,
+    excludesHeld = false,
+  }: {
+    node: Node;
+    name: string;
+    excludesHeld?: boolean;
+  }): void => {
+    const checked = follows(checkedFrom, node);
+    const fenced = follows(fencedFrom, node);
     deletions.push({
       location: `${locate(node.start).line}:${name}`,
       guarded: checked || (excludesHeld && fenced),
@@ -487,14 +637,76 @@ const censusSource = (
       exemptible: !neverExempt(name),
     });
   };
+  /** Record a row deletion, unless it names a table no hold concerns. */
+  const recordRowDeletion = ({
+    table,
+    ...deletion
+  }: {
+    node: Node;
+    /** The table's schema name; `undefined` when the census cannot name it. */
+    table: string | undefined;
+    excludesHeld?: boolean;
+  }): void => {
+    if (table === undefined || !TABLES.has(table)) {
+      recordDeletion({ ...deletion, name: COMPUTED_TABLE });
+    } else if (PROTECTED_TABLES.has(table)) {
+      recordDeletion({ ...deletion, name: table });
+    }
+  };
+  /** Whether a one-argument `.delete(...)` is a statement's. */
+  const deletesRows = (call: CallExpression, table: Node): boolean => {
+    const parent = parents.get(call);
+    return (
+      call.arguments.length === 1 &&
+      (TABLES.has(canonicalName(table) ?? "") ||
+        (parent?.type === "MemberExpression" &&
+          ["returning", "where"].includes(canonicalName(parent) ?? "")) ||
+        (call.callee.type === "MemberExpression" &&
+          DATABASE_HANDLE.test(canonicalName(call.callee.object) ?? "")))
+    );
+  };
+  const recordRawDeletions = ({
+    node,
+    text,
+    interpolated,
+  }: {
+    node: Node;
+    text: string;
+    /** The index of the expression after `text`, in its template. */
+    interpolated?: { quasi: TemplateLiteral; index: number };
+  }): void => {
+    for (const match of text.matchAll(RAW_DELETE)) {
+      const { plain, qualified, quoted } = match.groups ?? {};
+      const sqlName = quoted ?? plain?.toLowerCase();
+      const table = interpolated?.quasi.expressions[interpolated.index];
+      if (sqlName !== undefined) {
+        recordRowDeletion({
+          node,
+          table: qualified ? undefined : TABLE_BY_SQL_NAME.get(sqlName),
+        });
+      } else if (
+        interpolated !== undefined &&
+        table !== undefined &&
+        match.index + match[0].length === text.length
+      ) {
+        recordRowDeletion({
+          node,
+          table: canonicalName(table),
+          excludesHeld: statementExcludesHeldRows(
+            interpolated.quasi,
+            interpolated.index,
+          ),
+        });
+      } else {
+        recordRowDeletion({ node, table: undefined });
+      }
+    }
+  };
   walk(program, (node) => {
     if (node.type === "CallExpression") {
       const { callee } = node;
       const name = canonicalName(callee);
       const argument = node.arguments.at(0);
-      const table = argument && canonicalName(argument);
-      const tableDeletion =
-        name === "delete" && table !== undefined && PROTECTED_TABLES.has(table);
       const storageDeletion = name !== undefined && STORAGE_DELETIONS.has(name);
       const sdkDeletion =
         name === "send" &&
@@ -508,40 +720,31 @@ const censusSource = (
         !callee.computed &&
         callee.object.type === "CallExpression" &&
         canonicalName(callee.object.callee) === "getS3";
-      if (
-        tableDeletion ||
-        storageDeletion ||
-        sdkDeletion ||
-        bunStorageDeletion
+      if (storageDeletion || sdkDeletion || bunStorageDeletion) {
+        recordDeletion({ node, name });
+      } else if (
+        name === "delete" &&
+        argument !== undefined &&
+        deletesRows(node, argument)
       ) {
-        recordDeletion(node, tableDeletion ? table : name);
+        recordRowDeletion({
+          node,
+          table: canonicalName(argument),
+          excludesHeld: excludesHeldRows(node, argument),
+        });
       }
     }
-    if (
-      node.type === "TaggedTemplateExpression" &&
-      canonicalName(node.tag) === "sql"
-    ) {
-      const raw = source.slice(node.quasi.start, node.quasi.end);
-      for (const [, table = ""] of raw.matchAll(
-        /\bDELETE\s+FROM\s+(?:public\.)?["']?([a-z_]+)/giu,
-      )) {
-        const canonicalTable = PROTECTED_SQL_TABLES.get(table);
-        if (canonicalTable) {
-          recordDeletion(node, canonicalTable);
-        }
+    if (node.type === "TemplateLiteral") {
+      for (const index of node.quasis.keys()) {
+        recordRawDeletions({
+          node,
+          text: sqlText(node, index),
+          interpolated: { quasi: node, index },
+        });
       }
-      for (const [index, expression] of node.quasi.expressions.entries()) {
-        const text = node.quasi.quasis[index]?.value.raw ?? "";
-        if (!/\bDELETE\s+FROM\s+$/iu.test(text)) {
-          continue;
-        }
-        const table = canonicalName(expression);
-        if (table !== undefined && PROTECTED_TABLES.has(table)) {
-          recordDeletion(node, table);
-        } else if (expression.type !== "Identifier") {
-          recordDeletion(node, COMPUTED_TABLE);
-        }
-      }
+    }
+    if (node.type === "Literal" && typeof node.value === "string") {
+      recordRawDeletions({ node, text: node.value });
     }
   });
   return { deletions };
@@ -750,6 +953,88 @@ describe("legal hold deletion path census", () => {
     );
   });
 
+  test("a hold check counts from where it runs", () => {
+    const check = "await requireNoHold({ tx, organizationId, target });";
+    const remove = "await tx.delete(contacts).where(byId);";
+    const inTransaction = (body: string) => `
+      import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+      await safeDb(async (tx) => { ${body} });
+    `;
+    const path = "handlers/fixture/delete.ts";
+    expect(uncoveredModule(path, inTransaction(`${check} ${remove}`))).toEqual(
+      [],
+    );
+    expect(uncoveredModule(path, inTransaction(`${remove} ${check}`))).toEqual([
+      `${path}:3:contacts`,
+    ]);
+  });
+
+  test.each([
+    "tx.delete(target)",
+    "tx.delete(targets[0]).where(byId)",
+    "tx.delete(pickTable(kind)).where(byId)",
+    "store.delete(target).where(byId)",
+    "scopedDb.delete(target)",
+    "const target = entities; { const target = other; } tx.delete(target)",
+    "const target = entities; run((target) => tx.delete(target))",
+    `tx.execute(sql\`DELETE FROM \${sql.identifier(name)}\`)`,
+    `tx.execute(sql\`DELETE FROM ONLY \${target}\`)`,
+    "tx.execute(sql`DELETE FROM archive.entities`)",
+    "tx.execute(sql`DELETE FROM unlisted_records`)",
+    `tx.execute(sql.raw(\`DELETE FROM \${name}\`))`,
+    `client.query(\`DELETE FROM public."\${name}"\`)`,
+  ])(
+    "a row deletion the census cannot name needs an entry: %s",
+    (statement) => {
+      expect(uncoveredModule("lib/workflow-queue.ts", statement)).toEqual([
+        "lib/workflow-queue.ts:1:computedTable",
+      ]);
+    },
+  );
+
+  test.each([
+    ["const target = entities; tx.delete(target)", "entities"],
+    ["tx.delete(schema.entities)", "entities"],
+    ["tx.delete(chatMessages).where(byId)", "chatMessages"],
+    ["tx.delete(fileChatThreads).where(byId)", "fileChatThreads"],
+    ["tx.execute(sql`DELETE FROM ONLY chat_messages`)", "chatMessages"],
+    ["tx.execute(sql`DELETE FROM ONLY public.entities`)", "entities"],
+    ['tx.execute(sql`delete from "public"."entities" e`)', "entities"],
+    ['client.query("DELETE FROM entities")', "entities"],
+  ])("%s deletes protected rows", (statement, table) => {
+    expect(uncoveredModule("handlers/fixture/delete.ts", statement)).toEqual([
+      `handlers/fixture/delete.ts:1:${table}`,
+    ]);
+  });
+
+  test.each([
+    "pending.delete(key)",
+    "this.claims.delete(id)",
+    "app.delete('/contacts/:id', handler)",
+    "tx.delete(schedulerJobRuns).where(byId)",
+    "tx.execute(sql`DELETE FROM scheduler_job_runs`)",
+  ])("%s deletes nothing a hold retains", (statement) => {
+    expect(censusSource(statement).deletions).toEqual([]);
+  });
+
+  test("the census covers every table the hold rules read", () => {
+    expect([...PROTECTED_TABLES]).toEqual(
+      expect.arrayContaining([
+        "chatMessages",
+        "chatThreads",
+        "entities",
+        "fileChatThreads",
+        "workspaceContacts",
+        "workspaces",
+      ]),
+    );
+    expect(Object.fromEntries(HELD_PREDICATE_TABLES)).toEqual({
+      aiMemoryHeld: "aiMemories",
+      chatSubagentRunHeld: "chatSubagentRuns",
+      chatThreadHeld: "chatThreads",
+    });
+  });
+
   test("raw DELETE FROM calls require a hold check", () => {
     const source =
       "await tx.execute(sql`DELETE FROM workspace_contacts WHERE id = " +
@@ -772,7 +1057,7 @@ describe("legal hold deletion path census", () => {
     const teardown = "lib/organization-storage-teardown.ts";
     expect(EXCEPTIONS.has(teardown)).toBe(true);
     const imports =
-      'import { aiMemoryHeld as held, shareLegalHoldFences as fence } from "@/api/lib/workspaces/legal-holds/holds"; await fence({ tx, organizationIds });';
+      'import { aiMemoryHeld as held, chatThreadHeld, matterDerivedRecordHeld as recordHeld, shareLegalHoldFences as fence } from "@/api/lib/workspaces/legal-holds/holds"; await fence({ tx, organizationIds });';
     for (const [statement, uncovered] of [
       ["tx.delete(aiMemories).where(and(drawsOn, not(held)))", []],
       ["tx.delete(aiMemories).where(drawsOn)", [`${teardown}:2:aiMemories`]],
@@ -793,17 +1078,51 @@ describe("legal hold deletion path census", () => {
         `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE \${drawsOn} AND NOT \${held}\`)`,
         [],
       ],
+      // The predicate has to be a condition of its own, on the deleted table.
+      ["tx.delete(aiMemories).where(and(drawsOn, and(recent, not(held))))", []],
+      [
+        "tx.delete(aiMemories).where(or(drawsOn, not(held)))",
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        "tx.delete(aiMemories).where(and(drawsOn, or(recent, not(held))))",
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        "tx.delete(aiMemories).where(and(drawsOn, not(chatThreadHeld)))",
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE \${drawsOn} OR NOT \${held}\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE NOT \${held} OR \${drawsOn}\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE (\${drawsOn} AND NOT \${held})\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${aiMemories} WHERE \${drawsOn} AND NOT \${chatThreadHeld}\`)`,
+        [`${teardown}:2:aiMemories`],
+      ],
+      [
+        `tx.execute(sql\`DELETE FROM \${record.table} WHERE NOT \${recordHeld(other)}\`)`,
+        [`${teardown}:2:computedTable`],
+      ],
       // A computed table can be any of them.
       [
         `tx.execute(sql\`DELETE FROM \${record.table} WHERE \${drawsOn}\`)`,
         [`${teardown}:2:computedTable`],
       ],
       [
-        `tx.execute(sql\`DELETE FROM \${record.table} WHERE \${held(record)}\`)`,
+        `tx.execute(sql\`DELETE FROM \${record.table} WHERE \${recordHeld(record)}\`)`,
         [`${teardown}:2:computedTable`],
       ],
       [
-        `tx.execute(sql\`DELETE FROM \${record.table} WHERE NOT \${held(record)}\`)`,
+        `tx.execute(sql\`DELETE FROM \${record.table} WHERE NOT \${recordHeld(record)}\`)`,
         [],
       ],
     ] as const) {
@@ -891,13 +1210,17 @@ describe("legal hold deletion path census", () => {
     expect([...EXCEPTIONS.keys()].toSorted()).toEqual(
       [...exercisedExceptions].toSorted(),
     );
-    expect([...COMPUTED_TABLE_EXCEPTIONS.keys()]).toEqual([
-      ...computedTableModules,
-    ]);
+    expect([...COMPUTED_TABLE_EXCEPTIONS.keys()].toSorted()).toEqual(
+      [...computedTableModules].toSorted(),
+    );
     expect([...CALLER_FENCED.keys()].toSorted()).toEqual(
       [...callerFencedModules].toSorted(),
     );
-    for (const reason of [...EXCEPTIONS.values(), ...CALLER_FENCED.values()]) {
+    for (const reason of [
+      ...EXCEPTIONS.values(),
+      ...COMPUTED_TABLE_EXCEPTIONS.values(),
+      ...CALLER_FENCED.values(),
+    ]) {
       expect(reason.trim().length).toBeGreaterThan(30);
     }
   }, 15_000);

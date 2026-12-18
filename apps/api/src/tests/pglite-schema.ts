@@ -2331,11 +2331,9 @@ const LEGAL_HOLD_READ_MIGRATIONS = [
   "20261218201500_matter_derived_record_holds",
 ] as const;
 
-/** Install the hold checks' owner-run reads. */
-export const installPgliteLegalHoldReads = async (
-  db: PgliteSchemaDb,
-): Promise<void> => {
-  for (const migration of LEGAL_HOLD_READ_MIGRATIONS) {
+/** The statements that define the hold checks' owner-run reads, in order. */
+export const readLegalHoldReads = (): string[] =>
+  LEGAL_HOLD_READ_MIGRATIONS.flatMap((migration) => {
     const statements = readMigrationStatements(
       nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
     ).filter((statement) =>
@@ -2343,13 +2341,18 @@ export const installPgliteLegalHoldReads = async (
         executableSql(statement),
       ),
     );
-    if (statements.length === 0) {
-      panic(`Expected hold reads in ${migration}`);
-    }
-    for (const statement of statements) {
-      // db-await-in-loop: a later definition replaces an earlier one.
-      await db.execute(sql.raw(statement));
-    }
+    return statements.length === 0
+      ? panic(`Expected hold reads in ${migration}`)
+      : statements;
+  });
+
+/** Install the hold checks' owner-run reads. */
+export const installPgliteLegalHoldReads = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  for (const statement of readLegalHoldReads()) {
+    // db-await-in-loop: a later definition replaces an earlier one.
+    await db.execute(sql.raw(statement));
   }
 };
 
