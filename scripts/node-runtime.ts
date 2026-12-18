@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
-// Lambda's image tags encode build dates. Both the actual binary and the
-// standard Docker tags must satisfy the repository's selected release line.
 export const assertNodeRuntime = ({
   version,
   selector,
@@ -28,10 +25,3 @@ export const assertNodeRuntime = ({
     `Node ${version} is older than ${selector}`,
   );
 };
-
-if (import.meta.main) {
-  assertNodeRuntime({
-    version: process.versions.node,
-    selector: readFileSync("/tmp/node-version", "utf-8").trim(),
-  });
-}

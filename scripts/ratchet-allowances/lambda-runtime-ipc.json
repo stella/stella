@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 1,
+  "reason": "The Lambda bootstrap exchanges events and results with the platform Runtime API over local HTTP. The publisher crawler would issue unrelated robots.txt requests to this protocol endpoint. Both operations share one call site with a fixed API prefix and redirects disabled."
+}

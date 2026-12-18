@@ -349,7 +349,12 @@
       "entry": ["src/**/*.test.ts"]
     },
     "apps/visual-preview": {
-      "entry": ["src/handler.ts", "src/**/*.test.ts", "browser/**/*.test.ts"]
+      "entry": [
+        "src/handler.ts",
+        "unpack-libraries.ts",
+        "src/**/*.test.ts",
+        "browser/**/*.test.ts"
+      ]
     },
     "apps/skill-runner": {
       "entry": ["src/handler.ts", "src/**/*.test.ts"]
