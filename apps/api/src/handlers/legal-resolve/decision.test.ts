@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { czNsCollectionIdentifierValues } from "@stll/api-contract/cz-ns-collection-citation";
+import type { DecisionIdentityRead } from "@stll/api-contract/decision-query-intent";
 import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -1581,7 +1582,7 @@ describe("the kind a citation names", () => {
   const ofCase = (
     kind: "judgment" | "opinion" | "order",
     decisionDate: string,
-    exactIdentityRead: "complete" | "truncated" = "complete",
+    exactIdentityRead: DecisionIdentityRead = "complete",
   ): DecisionIdentityRow => ({
     ...row("C-131/12"),
     id: createSafeId<"caseLawDecision">(),
@@ -1657,6 +1658,29 @@ describe("the kind a citation names", () => {
     expect(await resolve("order in C-131/12", [judgment])).toMatchObject({
       status: "resolved",
       document: { decisionId: judgment.id },
+    });
+  });
+
+  test("a file cut past its exact holders leaves a bare number's candidates open", async () => {
+    const judgment = ofCase("judgment", "2014-05-13", "file_truncated");
+    const another = ofCase("judgment", "2014-06-13", "file_truncated");
+    for (const rows of [[judgment], [judgment, another]]) {
+      // db-await-in-loop: two fixtures, each one resolve.
+      expect(await resolve("judgment in C-131/12", rows)).toMatchObject({
+        status: "ambiguous",
+        candidateSet: "truncated",
+      });
+    }
+  });
+
+  test("the judgment beside an order of its case is the only one of its kind, not of the case", async () => {
+    const judgment = ofCase("judgment", "2014-05-13");
+    const order = ofCase("order", "2014-06-13");
+    expect(
+      await resolve("judgment in C-131/12", [judgment, order]),
+    ).toMatchObject({
+      status: "resolved",
+      document: { decisionId: judgment.id, identityMatch: "only_of_kind" },
     });
   });
 

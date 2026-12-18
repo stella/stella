@@ -4490,9 +4490,14 @@
               }
             },
             "identityMatch": {
-              "examples": ["exact", "only_held", "sheet_unchecked"],
+              "examples": [
+                "exact",
+                "only_held",
+                "only_of_kind",
+                "sheet_unchecked"
+              ],
               "type": "string",
-              "description": "sheet_unchecked: sheet not stored"
+              "description": "sheet_unchecked: sheet unknown; only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -4971,9 +4976,14 @@
               }
             },
             "identityMatch": {
-              "examples": ["exact", "only_held", "sheet_unchecked"],
+              "examples": [
+                "exact",
+                "only_held",
+                "only_of_kind",
+                "sheet_unchecked"
+              ],
               "type": "string",
-              "description": "sheet_unchecked: sheet not stored"
+              "description": "sheet_unchecked: sheet unknown; only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"

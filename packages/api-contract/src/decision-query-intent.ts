@@ -796,9 +796,12 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
  * decisions of one file can be issued on one day, so nothing here ever
  * prefers a candidate by its date or its court.
  */
+// parser-output-unchanged: [case-law-citations] Citation extraction reads only this module's sheet constants; identity resolution and family-read basis changes are never called by extraction.
 export const DECISION_IDENTITY_READ = {
   COMPLETE: "complete",
   TRUNCATED: "truncated",
+  /** Every holder of the exact key was read; the rest of the file was cut. */
+  FILE_TRUNCATED: "file_truncated",
 } as const;
 export type DecisionIdentityRead =
   (typeof DECISION_IDENTITY_READ)[keyof typeof DECISION_IDENTITY_READ];
@@ -808,7 +811,8 @@ export type DecisionIdentityResolution<THit> =
   | {
       readonly status: "unique";
       readonly decision: THit;
-      readonly basis: "identifier" | "selector" | "docket";
+      /** `kind`: the only one of the kind named, in a file holding others. */
+      readonly basis: "identifier" | "selector" | "docket" | "kind";
     }
   | {
       readonly status: "ambiguous";
@@ -820,6 +824,8 @@ export type DecisionIdentityResolution<THit> =
       readonly status: "incomplete_identifier";
       readonly decision: THit;
       readonly missing: readonly ["sheet"];
+      /** `kind`: the only one of the kind named, in a file holding others. */
+      readonly basis: "docket" | "kind";
     }
   | { readonly status: "other_kind_held"; readonly held: readonly THit[] };
 
@@ -1038,7 +1044,7 @@ const selectorsOfHit = (
 
 const resolvedAmong = <THit>(
   matches: readonly THit[],
-  basis: "identifier" | "selector" | "docket",
+  basis: "identifier" | "selector" | "docket" | "kind",
 ): DecisionIdentityResolution<THit> => {
   const [only, ...rest] = matches;
   if (only === undefined) {
@@ -1121,7 +1127,16 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
 ): DecisionIdentityResolution<THit> => {
   const read = exactDecisionMatches(identifier, hits, options);
   const narrowed = familyOfNamedKind(identifier, read, options.statedKind);
-  if (options.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED) {
+  // A bare docket names its whole file, so a file read cut past the exact
+  // holders is as cut for it as a cut exact read.
+  const fileCut =
+    options.exactIdentityRead === DECISION_IDENTITY_READ.FILE_TRUNCATED &&
+    identifier.kind === "docket" &&
+    identifier.selector.kind === "none";
+  if (
+    options.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED ||
+    fileCut
+  ) {
     // A cut read cannot tell what else the file holds, so it offers what it
     // read of the kind named, or all of it when none was that kind.
     return {
@@ -1141,6 +1156,9 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
   if (family.length === 0) {
     return { status: "none" };
   }
+  // The kind named set other decisions of the file aside: the one left is
+  // the only one of that kind, not the only one held.
+  const fileBasis = family.length < read.length ? "kind" : undefined;
   if (selector.kind === "none") {
     // A number that leaves its court open names a case at each court: the
     // one held may be another court's case than the one meant, so even a
@@ -1180,7 +1198,11 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
         );
       }) === true
     ) {
-      return { status: "unique", decision: only, basis: "identifier" };
+      return {
+        status: "unique",
+        decision: only,
+        basis: fileBasis ?? "identifier",
+      };
     }
     // Where a sibling can be stored under its sheet, the read may not have
     // reached it: one decision found is not one decision in the file.
@@ -1193,9 +1215,10 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
         status: "incomplete_identifier",
         decision: only,
         missing: ["sheet"],
+        basis: fileBasis ?? "docket",
       };
     }
-    return resolvedAmong(family, "docket");
+    return resolvedAmong(family, fileBasis ?? "docket");
   }
   const grammar = DECISION_DOCKET_GRAMMARS[identifier.jurisdiction];
   const familyCanonical = decisionIdentifierComparisonKey(
@@ -1241,12 +1264,14 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
 /**
  * How far an identifier settles the one decision it was answered with.
  * `exact`: it names that decision. `only_held`: it names a case, and this is
- * the one decision of it stored here. `sheet_unchecked`: the sheet it prints
- * is not recorded for the decision.
+ * the one decision of it stored here. `only_of_kind`: it names a case holding
+ * others, and this is the one of the kind named. `sheet_unchecked`: the sheet
+ * it prints is not recorded for the decision.
  */
 export const DECISION_IDENTITY_MATCHES = [
   "exact",
   "only_held",
+  "only_of_kind",
   "sheet_unchecked",
 ] as const;
 export type DecisionIdentityMatch = (typeof DECISION_IDENTITY_MATCHES)[number];
@@ -1316,7 +1341,11 @@ export const decisionIdentityAnswer = <THit>(
       return { type: "other_kind", held: resolution.held };
     case "unique":
     case "incomplete_identifier":
-      return { type: "decision", decision: resolution.decision, match };
+      return {
+        type: "decision",
+        decision: resolution.decision,
+        match: resolution.basis === "kind" ? "only_of_kind" : match,
+      };
     case "ambiguous": {
       const [only, ...rest] = resolution.candidates;
       // A read cut before any of it matched offers nothing to choose.

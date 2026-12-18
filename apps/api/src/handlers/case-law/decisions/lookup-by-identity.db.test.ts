@@ -1254,9 +1254,13 @@ test(
       locator: docketLocator(value),
     });
     expect(rows.at(0)?.id).toBe(id);
-    expect(rows.at(0)?.exactIdentityRead).toBe("complete");
+    // Every exact holder was read; the file past the cut was not.
+    expect(rows.at(0)?.exactIdentityRead).toBe("file_truncated");
     const result = await resolveStoredReference("CZE", value);
-    expect(result.status).toBe("ambiguous");
+    expect(result).toMatchObject({
+      status: "ambiguous",
+      candidateSet: "truncated",
+    });
     if (result.status !== "ambiguous") {
       panic("Expected explicit candidate ambiguity");
     }

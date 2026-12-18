@@ -313,6 +313,27 @@ type LookupDecisionsByIdentityOptions = {
 const IDENTITY_CANDIDATE_SCAN_MAX = LIMITS.caseLawSearchPageSizeMax;
 
 /**
+ * How far a scan of up to `IDENTITY_CANDIDATE_SCAN_MAX + 1` rows read. Exact
+ * holders sort first, so a family-only row past them proves their scan
+ * complete, but not the file's: rows past the cut may be more of it.
+ */
+const identityReadOf = ({
+  scanned,
+  exactHoldersFirst,
+}: {
+  readonly scanned: readonly { readonly exactDocketIdentity: boolean }[];
+  readonly exactHoldersFirst: boolean;
+}): DecisionIdentityRead => {
+  if (scanned.length <= IDENTITY_CANDIDATE_SCAN_MAX) {
+    return DECISION_IDENTITY_READ.COMPLETE;
+  }
+  return exactHoldersFirst &&
+    scanned.some((decision) => !decision.exactDocketIdentity)
+    ? DECISION_IDENTITY_READ.FILE_TRUNCATED
+    : DECISION_IDENTITY_READ.TRUNCATED;
+};
+
+/**
  * The `(type, normalized_value)` pairs a reference is read under in the
  * identifier rows: each spelling keyed by the function ingestion writes that
  * type's column with.
@@ -1022,13 +1043,10 @@ export const lookupDecisionsByIdentity = async ({
         publishedCaseLawDecisions.id,
       )
       .limit(IDENTITY_CANDIDATE_SCAN_MAX + 1);
-    // Exact holders sort first. A family-only row proves their scan is complete.
-    const exactIdentityRead =
-      scannedDecisions.length <= IDENTITY_CANDIDATE_SCAN_MAX ||
-      (exactDocketIds !== null &&
-        scannedDecisions.some((decision) => !decision.exactDocketIdentity))
-        ? DECISION_IDENTITY_READ.COMPLETE
-        : DECISION_IDENTITY_READ.TRUNCATED;
+    const exactIdentityRead = identityReadOf({
+      scanned: scannedDecisions,
+      exactHoldersFirst: exactDocketIds !== null,
+    });
     const decisions = scannedDecisions.slice(0, IDENTITY_CANDIDATE_SCAN_MAX);
 
     if (decisions.length === 0) {

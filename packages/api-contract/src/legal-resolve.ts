@@ -130,7 +130,9 @@ const legalResolveDocumentSchema = v.variant("kind", [
     languageAlternates: v.array(legalResolveDecisionAlternateSchema),
     identityMatch: v.pipe(
       v.picklist(DECISION_IDENTITY_MATCHES),
-      v.description("sheet_unchecked: sheet not stored"),
+      v.description(
+        "sheet_unchecked: sheet unknown; only_of_kind: others held",
+      ),
     ),
     readerUrl: v.string(),
     text: legalResolveDecisionTextSchema,
