@@ -62,8 +62,10 @@ import {
   toMcpTools,
 } from "@/api/mcp/gateway/list-tools";
 import {
+  EXTERNAL_MCP_SCOPE,
   modeAllowsGatewayTools,
   modeAllowsSkillTools,
+  SKILL_TOOL_SCOPE,
   type SkillToolSession,
 } from "@/api/mcp/gateway/mode-policy";
 import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
@@ -260,11 +262,11 @@ export const getMcpToolRequiredScopesHint = (
   }
 
   if (isExternalMcpToolName(toolName)) {
-    return modeAllowsGatewayTools(mode) ? ["stella:external_mcps"] : undefined;
+    return modeAllowsGatewayTools(mode) ? [EXTERNAL_MCP_SCOPE] : undefined;
   }
 
   if (isSkillToolName(toolName)) {
-    return modeAllowsSkillTools(mode, session) ? ["stella:skills"] : undefined;
+    return modeAllowsSkillTools(mode, session) ? [SKILL_TOOL_SCOPE] : undefined;
   }
 
   return undefined;

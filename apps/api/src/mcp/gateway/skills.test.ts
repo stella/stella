@@ -94,7 +94,7 @@ const createContext = ({
   };
 
   return asTestRaw<AuthorizedMcpRequestContext>({
-    grantedScopes,
+    grantedScopes: grantedScopes ?? ["stella:skills"],
     memberRole: "owner",
     organizationId: toSafeId<"organization">("org_1"),
     recordAuditEvent: asTestRaw<AuditRecorder>(async () => undefined),
