@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Beginning a route's decision-date walk and recording each page's cursor and counts are derived public corpus seeding bookkeeping, as the seeding pass's writes are: no user acts and no organization data is written."
+}

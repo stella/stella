@@ -126,6 +126,115 @@ export const corpusIndexGenerationSeedingPasses = p.pgTable(
 );
 
 /**
+ * The decision-date walk of one route a generation declares walked by date
+ * (`corpusIndexDateWalkedJurisdictions`): one pass over the route's
+ * decisions by `coalesce(decision_date, '-infinity'), id`, undated first,
+ * giving each a desired state where it has none, so the states' insert order
+ * (`created_seq`) follows the dates. It runs before the generation's id pass,
+ * which refuses the generation until every such walk has completed. The
+ * cursor, the counts and the range of `created_seq` it made move in the
+ * transaction that seeds the page they describe. A status change that takes
+ * the generation out of the active set, or back into it, deletes the row, as
+ * it deletes the seeding pass; a deleted registration cascades.
+ */
+export const corpusIndexRouteDateWalks = p.pgTable(
+  "corpus_index_route_date_walks",
+  {
+    family: p.text({ enum: CORPUS_FAMILIES }).notNull(),
+    generation: p
+      .varchar({ length: CORPUS_INDEX_GENERATION_MAX_LENGTH })
+      .notNull(),
+    indexId: p
+      .varchar("index_id", { length: CORPUS_INDEX_ID_MAX_LENGTH })
+      .notNull(),
+    /** When the walk began, on the database clock. */
+    startedAt: timestamptz("started_at").notNull(),
+    /**
+     * The order date of the last decision the walk accounted for:
+     * `-infinity` for an undated one. Null before the first page.
+     */
+    afterDate: p.date("after_date"),
+    /** The id of that decision; null before the first page. */
+    afterEntityId: p.uuid("after_entity_id"),
+    /** Decisions the walk has walked. */
+    walkedCount: p
+      .bigint("walked_count", { mode: "number" })
+      .default(0)
+      .notNull(),
+    /** Desired states the walk has written. */
+    seededCount: p
+      .bigint("seeded_count", { mode: "number" })
+      .default(0)
+      .notNull(),
+    /** Decisions passed over as not projectable and held by no generation. */
+    deferredCount: p
+      .bigint("deferred_count", { mode: "number" })
+      .default(0)
+      .notNull(),
+    /** The lowest `created_seq` of a state the walk wrote; null before one. */
+    firstSeq: p.bigint("first_seq", { mode: "number" }),
+    /** The highest `created_seq` of a state the walk wrote; null before one. */
+    lastSeq: p.bigint("last_seq", { mode: "number" }),
+    /** When the walk walked its last page; null while it is under way. */
+    completedAt: timestamptz("completed_at"),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+    updatedAt: timestamptz("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "corpus_index_route_date_walks_pkey",
+      columns: [t.family, t.generation, t.indexId],
+    }),
+    p
+      .foreignKey({
+        name: "corpus_index_route_date_walks_generation_fk",
+        columns: [t.family, t.generation],
+        foreignColumns: [
+          corpusIndexGenerations.family,
+          corpusIndexGenerations.generation,
+        ],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "corpus_index_route_date_walks_family_values",
+      sql`${t.family} IN (${familyValues})`,
+    ),
+    p.check(
+      "corpus_index_route_date_walks_index_shape",
+      sql`${t.indexId} ~ '^[a-z0-9_]+$'`,
+    ),
+    p.check(
+      "corpus_index_route_date_walks_cursor_shape",
+      sql`(${t.afterDate} IS NULL) = (${t.afterEntityId} IS NULL)`,
+    ),
+    p.check(
+      "corpus_index_route_date_walks_counts",
+      sql`${t.walkedCount} >= 0 AND ${t.seededCount} >= 0 AND ${t.deferredCount} >= 0 AND ${t.seededCount} + ${t.deferredCount} <= ${t.walkedCount}`,
+    ),
+    p.check(
+      "corpus_index_route_date_walks_seq_shape",
+      sql`(${t.firstSeq} IS NULL) = (${t.lastSeq} IS NULL) AND (${t.firstSeq} IS NULL) = (${t.seededCount} = 0) AND (${t.firstSeq} IS NULL OR ${t.firstSeq} <= ${t.lastSeq})`,
+    ),
+    p.check(
+      "corpus_index_route_date_walks_completed_shape",
+      sql`${t.completedAt} IS NULL OR ${t.completedAt} >= ${t.startedAt}`,
+    ),
+    ...globalCaseLawPolicies(),
+    // Row security is forced: the owner (the maintenance lane's root handle,
+    // and the status trigger's function) reaches the rows through this policy.
+    p.pgPolicy("corpus_index_route_date_walk_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.corpus_index_route_date_walks'::regclass)`,
+      withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.corpus_index_route_date_walks'::regclass)`,
+    }),
+  ],
+);
+
+/**
  * One route (physical index) of a generation that a completed seeding pass
  * covered: every canonical row the route held when that pass began was given
  * a desired state by the pass or by its writer. A route with no row here is

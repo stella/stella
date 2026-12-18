@@ -78,6 +78,9 @@ test("the routing primitives are called by the declaration, the write side, the 
     "scripts/corpus-index-query-diff-report.ts",
   ]);
   expect(modulesMatching(/\bcorpusIndexIdFromManifest\(/u)).toEqual([
+    // The date-walk gate: which routes a generation walks by date before id
+    // seeding. It serves no read from them.
+    "lib/legal-search/corpus-index-date-walk-gate.ts",
     // The guarded flip: which index of each generation holds a country an
     // operator gives up. It serves no read from it.
     "lib/legal-search/corpus-index-flip-give-up.ts",

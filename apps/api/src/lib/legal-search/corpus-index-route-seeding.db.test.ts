@@ -815,6 +815,7 @@ const asOrdinaryOwner = async (work: (tx: PgliteTx) => Promise<void>) => {
          END $$`,
         "ALTER TABLE corpus_index_generation_seeding_passes OWNER TO seeding_test_owner",
         "ALTER TABLE corpus_index_route_seedings OWNER TO seeding_test_owner",
+        "ALTER TABLE corpus_index_route_date_walks OWNER TO seeding_test_owner",
         "ALTER FUNCTION forget_corpus_index_generation_seeding() OWNER TO seeding_test_owner",
       ]) {
         await tx.execute(sql.raw(statement));
