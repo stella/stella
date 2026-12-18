@@ -1,5 +1,0 @@
-{
-  "metric": "throw-outside-boundary",
-  "delta": 1,
-  "reason": "The provider probe for an OpenAI-compatible server follows the other probes: a transport failure rejects and validate-provider maps it to a 502."
-}

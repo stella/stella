@@ -27,13 +27,13 @@ import { isRetryLaterStatus } from "@/api/lib/errors/upstream-status";
 import { normalizeHuggingFaceBaseURL } from "@/api/lib/huggingface";
 import { sanitizeCredentialText } from "@/api/lib/observability/credential-text";
 import { logger } from "@/api/lib/observability/logger";
+import { normalizeOpenAICompatibleBaseURL } from "@/api/lib/openai-compatible/config";
+import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
+import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
 import {
   isOutboundTransportFailure,
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
-import { normalizeOpenAICompatibleBaseURL } from "@/api/lib/openai-compatible/config";
-import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
-import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
 import type {
   BoundedMetadataTransferPolicy,
   OutboundNetworkPolicy,
@@ -279,23 +279,6 @@ export type ProbeProviderOptions = {
     }
 );
 
-export const probeProvider = async (
-  options: ProbeProviderOptions,
-): Promise<ProviderProbeResult> => {
-  if (options.provider === "openai_compatible") {
-    return await probeOpenAICompatible({
-      apiKey: options.apiKey,
-      endpoint: options.endpoint,
-      models: options.openAICompatibleModels,
-      network: options.network ?? openAICompatibleNetworkPolicy(),
-      fetchBytes: options.fetchBytes ?? safeOutboundFetchBytes,
-      permit: options.permit,
-      timeoutMs: options.timeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS,
-    });
-  }
-  return await probeKeyedProvider(options);
-};
-
 const probeFetchFailure = (
   provider: ProviderProbeValue,
   cause: unknown,
@@ -317,18 +300,30 @@ const probeFetchFailure = (
       };
 };
 
-const probeKeyedProvider = async ({
-  apiKey,
-  provider,
-  permit,
-  endpoint,
-  anthropicWorkspaceId,
-  azureDeployments,
-  timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
-  fetchBytes = safeOutboundFetchBytes,
-}: Extract<ProbeProviderOptions, { apiKey: string }> & {
-  provider: Exclude<ProviderProbeValue, "openai_compatible">;
-}): Promise<ProviderProbeResult> => {
+export const probeProvider = async (
+  options: ProbeProviderOptions,
+): Promise<ProviderProbeResult> => {
+  if (options.provider === "openai_compatible") {
+    return await probeOpenAICompatible({
+      apiKey: options.apiKey,
+      endpoint: options.endpoint,
+      models: options.openAICompatibleModels,
+      network: options.network ?? openAICompatibleNetworkPolicy(),
+      fetchBytes: options.fetchBytes ?? safeOutboundFetchBytes,
+      permit: options.permit,
+      timeoutMs: options.timeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS,
+    });
+  }
+  const {
+    apiKey,
+    provider,
+    permit,
+    endpoint,
+    anthropicWorkspaceId,
+    azureDeployments,
+    timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
+    fetchBytes = safeOutboundFetchBytes,
+  } = options;
   if (provider === "anthropic" && apiKey.startsWith("sk-ant-oat")) {
     return {
       valid: false,
@@ -507,7 +502,7 @@ const probeOpenAICompatible = async ({
     timeoutMs,
   });
   if (Result.isError(response)) {
-    throw response.error;
+    return probeFetchFailure("openai_compatible", response.error);
   }
   if (!response.value.ok) {
     return providerProbeFailure({

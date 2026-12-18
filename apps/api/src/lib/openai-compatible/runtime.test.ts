@@ -9,7 +9,10 @@ import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
-import { probeProvider } from "@/api/lib/ai-provider-probe";
+import {
+  probeProvider,
+  PROVIDER_PROBE_UNAVAILABLE,
+} from "@/api/lib/ai-provider-probe";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
@@ -522,8 +525,9 @@ describe("validating an OpenAI-compatible server on save", () => {
       models: ["plain-model"],
       timeoutMs: 200, // timeout under test
     });
-    expect(await rejectionOf(pending)).toMatchObject({
-      message: "Request timed out",
+    expect(await pending).toMatchObject({
+      valid: false,
+      code: PROVIDER_PROBE_UNAVAILABLE.code,
     });
   });
 });
