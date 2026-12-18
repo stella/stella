@@ -309,7 +309,11 @@ const recoverUnsentDraft = ({
   const attachments = [...submitted.attachments, ...current.attachments];
   const content: JSONContent[] = [];
   for (const { doc } of [submitted, current]) {
-    if (!doc.content?.length || isEmptyChatDraftDoc(doc)) {
+    if (
+      doc.content === undefined ||
+      doc.content.length === 0 ||
+      isEmptyChatDraftDoc(doc)
+    ) {
       continue;
     }
     if (content.length > 0) {
