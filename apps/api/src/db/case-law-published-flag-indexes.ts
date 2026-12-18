@@ -8,7 +8,7 @@ import { caseNumberMatchKeyDdl } from "@/api/lib/case-law/case-number-match-key"
  * when the published view selects on `published`; the `published-flag` query
  * plan contracts plan them that way.
  */
-const INTRODUCED_BY = "20261217121610_case_law_published_flag_indexes";
+const INTRODUCED_BY = "20261218144727_case_law_published_flag_indexes";
 
 type PublishedFlagIndex = {
   name: string;
