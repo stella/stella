@@ -245,11 +245,11 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     })),
 }));
 
-const isEmptyDoc = (draft: ChatDraftState): boolean => {
-  if (draft.doc.type !== "doc") {
+export const isEmptyChatDraftDoc = (doc: JSONContent): boolean => {
+  if (doc.type !== "doc") {
     return false;
   }
-  const nodes = draft.doc.content;
+  const nodes = doc.content;
   if (!nodes || nodes.length !== 1) {
     return false;
   }
@@ -262,7 +262,7 @@ const isDraftEmpty = (draft: ChatDraftState | null): boolean => {
   if (!draft) {
     return true;
   }
-  return draft.attachments.length === 0 && isEmptyDoc(draft);
+  return draft.attachments.length === 0 && isEmptyChatDraftDoc(draft.doc);
 };
 
 export const useIsChatDraftEmpty = (threadRef: ChatThreadRef): boolean => {
