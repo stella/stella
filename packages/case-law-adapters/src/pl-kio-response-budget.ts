@@ -4,7 +4,10 @@ import { panic, Result, TaggedError } from "better-result";
 import { Buffer } from "node:buffer";
 
 import { declareFingerprintFields } from "@stll/errors";
-import { loadWithAllocationBudget } from "@stll/html/bounded";
+import {
+  HtmlAllocationBudgetExceeded,
+  loadWithAllocationBudget,
+} from "@stll/html/bounded";
 
 import { hasPlKioAttributeBudget } from "./pl-kio-attribute-budget";
 
@@ -67,20 +70,17 @@ export const loadPlKioHtml = (
       }),
     );
   }
-  return Result.try({
-    try: () =>
-      loadWithAllocationBudget(html, {
-        maxDomAllocations: PL_KIO_HTML_BUDGET.maxDomAllocations,
-        reject: () =>
-          PL_KIO_HTML_BUDGET.reject("KIO HTML exceeds DOM allocation budget"),
-      }),
-    catch: (error) => {
-      if (error instanceof PlKioHtmlBudgetError) {
-        return error;
-      }
-      return panic("Unexpected failure while parsing KIO HTML", error);
-    },
-  });
+  return loadWithAllocationBudget(
+    html,
+    PL_KIO_HTML_BUDGET.maxDomAllocations,
+  ).mapError((error) =>
+    HtmlAllocationBudgetExceeded.is(error)
+      ? new PlKioHtmlBudgetError({
+          message: "KIO HTML exceeds DOM allocation budget",
+          reason: PL_KIO_DOCUMENT_REJECTION.MARKUP_BUDGET_EXCEEDED,
+        })
+      : panic("Unexpected failure while parsing KIO HTML", error),
+  );
 };
 
 export const readPlKioHtml = (html: string, options: LoadPlKioHtmlOptions) => {

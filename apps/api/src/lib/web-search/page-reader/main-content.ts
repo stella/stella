@@ -18,7 +18,10 @@
 import { Result, TaggedError } from "better-result";
 
 import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
-import { loadWithAllocationBudget } from "@stll/html/bounded";
+import {
+  HtmlAllocationBudgetExceeded,
+  loadWithAllocationBudget,
+} from "@stll/html/bounded";
 import { isTag, isText } from "@stll/html/nodes";
 import type { AnyNode, Element } from "@stll/html/nodes";
 
@@ -48,11 +51,18 @@ const MAX_DOM_DEPTH = 512;
  */
 const MAX_HTML_CHARS = 512 * 1024;
 /**
- * Script and style elements emptied per page. Each costs a callback from the
- * native rewriter, which tokenizes a whole fetched page in about 20 ms; a page
- * past this holds thousands of them and is refused as too complex.
+ * Script and style openers read per page. Each element costs a callback from
+ * the native rewriter, which tokenizes a whole fetched page in about 20 ms; a
+ * page past this holds thousands of them and is refused as too complex before
+ * the rewriter runs.
  */
 const MAX_RAW_TEXT_ELEMENTS = 5000;
+/**
+ * The tokenizer opens a script or style element only at one of these, in any
+ * ASCII case, so their count bounds the rewriter's callbacks. An opener in
+ * text, a comment or an attribute counts too: the budget errs toward refusing.
+ */
+const RAW_TEXT_OPENER = /<[Ss](?:[Cc][Rr][Ii][Pp][Tt]|[Tt][Yy][Ll][Ee])/gu;
 
 /** Below this much extracted text the fallbacks are tried. */
 const MIN_CONTENT_CHARS = 250;
@@ -1303,17 +1313,16 @@ export class HtmlReadFailed extends TaggedError("HtmlReadFailed")<{
 
 type ReadFailure = PageBudgetExceeded | HtmlReadFailed;
 
-const rejectPage = (message: string): never => {
-  throw new PageBudgetExceeded({ message });
+const hasMoreRawTextOpeners = (html: string, limit: number): boolean => {
+  let openers = 0;
+  for (const _opener of html.matchAll(RAW_TEXT_OPENER)) {
+    openers += 1;
+    if (openers > limit) {
+      return true;
+    }
+  }
+  return false;
 };
-
-const readFailure = (cause: unknown, step: string): ReadFailure =>
-  PageBudgetExceeded.is(cause)
-    ? cause
-    : new HtmlReadFailed({
-        message: `The HTML ${step} failed on a page`,
-        cause,
-      });
 
 /**
  * The document with its scripts and style sheets emptied: they hold most of a
@@ -1323,17 +1332,16 @@ const readFailure = (cause: unknown, step: string): ReadFailure =>
  * not end the script, are read as the parser reads them.
  */
 const withoutScriptText = (html: string): Result<string, ReadFailure> => {
-  let elements = 0;
-  const admit = () => {
-    elements += 1;
-    if (elements > MAX_RAW_TEXT_ELEMENTS) {
-      rejectPage("page holds more script and style elements than are read");
-    }
-  };
+  if (hasMoreRawTextOpeners(html, MAX_RAW_TEXT_ELEMENTS)) {
+    return Result.err(
+      new PageBudgetExceeded({
+        message: "page holds more script and style elements than are read",
+      }),
+    );
+  }
   const rewriter = new HTMLRewriter()
     .on("script", {
       element: (script) => {
-        admit();
         if (!isJsonLdType(script.getAttribute("type"))) {
           script.setInnerContent("");
         }
@@ -1341,13 +1349,16 @@ const withoutScriptText = (html: string): Result<string, ReadFailure> => {
     })
     .on("style", {
       element: (style) => {
-        admit();
         style.setInnerContent("");
       },
     });
   return Result.try({
     try: () => rewriter.transform(html),
-    catch: (cause) => readFailure(cause, "rewriter"),
+    catch: (cause) =>
+      new HtmlReadFailed({
+        message: "The HTML rewriter failed on a page",
+        cause,
+      }),
   });
 };
 
@@ -1393,14 +1404,14 @@ const findBody = (roots: readonly AnyNode[]): Element | undefined => {
 };
 
 const parseBounded = (html: string) =>
-  Result.try({
-    try: () =>
-      loadWithAllocationBudget(html, {
-        maxDomAllocations: MAX_DOM_ALLOCATIONS,
-        reject: () => rejectPage("page DOM exceeds the allocation budget"),
-      }),
-    catch: (cause) => readFailure(cause, "parser"),
-  });
+  loadWithAllocationBudget(html, MAX_DOM_ALLOCATIONS).mapError((error) =>
+    HtmlAllocationBudgetExceeded.is(error)
+      ? new PageBudgetExceeded({ message: error.message })
+      : new HtmlReadFailed({
+          message: "The HTML parser failed on a page",
+          cause: error.cause,
+        }),
+  );
 
 const failedRead = (error: ReadFailure): MainContentExtraction =>
   PageBudgetExceeded.is(error)

@@ -518,6 +518,9 @@ export const RESULT_BOUNDARY_GLOBS = [
   "packages/heic-decoder/src/heic-decoder.ts",
   // So does a trap in the PST reader's module.
   "packages/pst-reader/src/pst-reader.ts",
+  // parse5 stops a parse only when a tree adapter callback throws; the
+  // budgeted loader throws its own stop and returns it as a typed Result.
+  "packages/html/src/bounded.ts",
 ] as const;
 
 // Declaration files carry no runtime code. The lint ignores them outright, so

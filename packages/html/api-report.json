@@ -42,6 +42,16 @@
           "space": "type"
         },
         {
+          "name": "HtmlAllocationBudgetExceeded",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
+          "name": "HtmlParseFailed",
+          "kind": "class",
+          "space": "type+value"
+        },
+        {
           "name": "loadWithAllocationBudget",
           "kind": "variable",
           "space": "value"
@@ -142,7 +152,7 @@
     }
   },
   "declarations": {
-    "./src/bounded.d.ts": "export type { CheerioAPI } from \"./selection\";\ntype AllocationBudget = {\n    maxDomAllocations: number;\n    reject: () => never;\n};\nexport declare const loadWithAllocationBudget: (html: string, { maxDomAllocations, reject }: AllocationBudget) => import(\"cheerio/slim\").CheerioAPI;\n",
+    "./src/bounded.d.ts": "import { Result } from \"better-result\";\nexport type { CheerioAPI } from \"./selection\";\ndeclare const HtmlAllocationBudgetExceeded_base: import(\"better-result\").TaggedErrorClass<\"HtmlAllocationBudgetExceeded\">;\nexport declare class HtmlAllocationBudgetExceeded extends HtmlAllocationBudgetExceeded_base<{\n    maxDomAllocations: number;\n    message: string;\n}> {\n}\ndeclare const HtmlParseFailed_base: import(\"better-result\").TaggedErrorClass<\"HtmlParseFailed\">;\nexport declare class HtmlParseFailed extends HtmlParseFailed_base<{\n    cause: unknown;\n    message: string;\n}> {\n}\nexport declare const loadWithAllocationBudget: (html: string, maxDomAllocations: number) => Result<import(\"cheerio/slim\").CheerioAPI, HtmlAllocationBudgetExceeded | HtmlParseFailed>;\n",
     "./src/email.d.ts": "import type { AnyNode } from \"./nodes\";\nexport declare const EMAIL_PREVIEW_DOM_OPTIONS: Readonly<{\n    scriptingEnabled: false;\n    treeAdapter: import(\"parse5\").TreeAdapter<import(\"parse5-htmlparser2-tree-adapter\").Htmlparser2TreeAdapterMap>;\n}>;\nexport declare const loadEmailDocument: (html: string) => import(\"cheerio/slim\").CheerioAPI;\nexport declare const serializeEmailNode: (node: AnyNode) => string;\nexport declare const serializeEmailPreviewMarkup: ($: ReturnType<typeof loadEmailDocument>) => string;\n",
     "./src/load.d.ts": "import type { CheerioAPI, CheerioOptions } from \"./selection\";\nexport type { Cheerio, CheerioAPI, CheerioOptions } from \"./selection\";\nexport declare const htmlTreeAdapter: import(\"parse5\").TreeAdapter<import(\"parse5-htmlparser2-tree-adapter\").Htmlparser2TreeAdapterMap>;\nexport declare const load: (content: string, options?: CheerioOptions | null, document?: boolean) => CheerioAPI;\n",
     "./src/nodes.d.ts": "import { cloneNode as domCloneNode, Element as DomElement, hasChildren as domHasChildren, isCDATA as domIsCDATA, isComment as domIsComment, isTag as domIsTag, isText as domIsText, Text as DomText } from \"domhandler\";\nexport type { AnyNode, Element, ParentNode, Text } from \"domhandler\";\nexport declare const createElement: (...args: ConstructorParameters<typeof DomElement>) => DomElement;\nexport declare const createText: (data: string) => DomText;\nexport declare const cloneNode: typeof domCloneNode;\nexport declare const hasChildren: typeof domHasChildren;\nexport declare const isCDATA: typeof domIsCDATA;\nexport declare const isComment: typeof domIsComment;\nexport declare const isTag: typeof domIsTag;\nexport declare const isText: typeof domIsText;\n",

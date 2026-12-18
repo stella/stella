@@ -332,4 +332,21 @@ describe("main-content extraction", () => {
     const html = `<html><body>${"<script></script>".repeat(50_000)}<p>x</p></body></html>`;
     expect(extract(html)).toEqual({ type: "too_complex" });
   });
+
+  test("the script budget counts elements in any ASCII case, as the tokenizer does", () => {
+    // MAX_RAW_TEXT_ELEMENTS in main-content.ts.
+    const budget = 5000;
+    const rawText = (count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        index % 2 === 0 ? "<ScRiPt>var a;</sCrIpT>" : "<STYLE>p{}</sTyLe>",
+      ).join("");
+    const text =
+      "Smluvní strany se dohodly, že nájemce uhradí nájemné vždy do pátého dne kalendářního měsíce. ".repeat(
+        4,
+      );
+    const page = (count: number) =>
+      `<html><body>${rawText(count)}<article><p>${text}</p></article></body></html>`;
+    expect(contentOf(extract(page(budget)))).toContain("Smluvní strany");
+    expect(extract(page(budget + 1))).toEqual({ type: "too_complex" });
+  });
 });
