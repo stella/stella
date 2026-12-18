@@ -241,6 +241,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     // overview included, refresh.
     changedEntity: "entityId",
   },
+  transferEntities: {
+    resources: [RESOURCE_TYPE.ENTITY],
+  },
   moveEntity: {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
