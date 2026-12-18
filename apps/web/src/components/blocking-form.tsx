@@ -16,6 +16,8 @@ type BlockingFormProps = Pick<
   density?: FormProps["density"];
   width?: "auto" | "full";
   busy?: boolean;
+  /** Decline invalid input before the pending fieldset blurs the editor. */
+  validate?: () => boolean;
   onSubmit: () => Promise<unknown>;
 };
 
@@ -23,6 +25,7 @@ type BlockingFormProps = Pick<
  * The caller owns validation and user-visible mutation errors. */
 export const BlockingForm = ({
   busy = false,
+  validate,
   onSubmit,
   children,
   width,
@@ -61,7 +64,7 @@ export const BlockingForm = ({
       aria-busy={pending}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!pending) {
+        if (!pending && validate?.() !== false) {
           const form = event.currentTarget;
           detached(
             flight.run(async () => {

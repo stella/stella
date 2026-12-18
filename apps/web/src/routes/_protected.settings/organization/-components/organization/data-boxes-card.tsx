@@ -106,6 +106,15 @@ export const OrganizationDataBoxesCard = () => {
   }
   const { boxIds } = view.items;
   const pending = add.isPending || remove.isPending;
+  const draftBoxId = draft.trim().toLowerCase();
+  const validateBoxId = () => {
+    const valid = STORED_DATA_BOX_ID_PATTERN.test(draftBoxId);
+    setInvalid(!valid);
+    return valid;
+  };
+  const submitBoxId = async () => {
+    await Result.tryPromise(async () => await add.mutateAsync(draftBoxId));
+  };
 
   return (
     <OrganizationDataBoxesCardFrame
@@ -148,15 +157,8 @@ export const OrganizationDataBoxesCard = () => {
           density="compact"
           layout="inline"
           busy={pending}
-          onSubmit={async () => {
-            const boxId = draft.trim().toLowerCase();
-            const valid = STORED_DATA_BOX_ID_PATTERN.test(boxId);
-            setInvalid(!valid);
-            if (!valid) {
-              return;
-            }
-            await Result.tryPromise(async () => await add.mutateAsync(boxId));
-          }}
+          validate={validateBoxId}
+          onSubmit={submitBoxId}
         >
           <Input
             aria-describedby={invalid ? errorId : undefined}

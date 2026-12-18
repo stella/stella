@@ -100,3 +100,17 @@ test("local state must bracket the awaited write and a flight must own the helpe
   });
   expect(lines.toSorted((a, b) => a - b)).toEqual([8, 9, 11]);
 });
+
+test("the pending mutation can lock its own input without a report", async () => {
+  const lines = await lintSingleRule(
+    "no-stale-form-reset",
+    [
+      'import { Form } from "@stll/ui/form";',
+      'const [name, setName] = useState("");',
+      'const save = useMutation({onSuccess: () => setName("")});',
+      "const editor = <Form onSubmit={() => save.mutate(name)}><Input value={name} onChange={event => setName(event.target.value)} disabled={save.isPending} /></Form>;",
+    ].join("\n"),
+    { sourcePath: "editor.tsx" },
+  );
+  expect(lines).toEqual([]);
+});

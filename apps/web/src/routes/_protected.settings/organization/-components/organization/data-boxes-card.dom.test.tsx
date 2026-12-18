@@ -136,6 +136,8 @@ test("data-box settings validate IDs and declare writes while refreshing corresp
   );
   expect(input.getAttribute("aria-describedby")).toBe(error.id);
   expect(writes).toEqual([]);
+  // A local validation refusal must allow an immediate corrected submission.
+  expect(input.closest("fieldset")?.disabled).toBe(false);
   fireEvent.change(input, { target: { value: "NEWBOX1" } });
   fireEvent.click(add);
   expect(await view.findByText("newbox1")).toBeDefined();
