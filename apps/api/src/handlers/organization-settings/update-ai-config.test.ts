@@ -1258,25 +1258,35 @@ describe("OpenAI-compatible server settings", () => {
     reasoning: { provider: "openai_compatible", modelId: CHAT_MODEL.id },
   } as const;
 
-  /** The server lists `served`; every probe request is recorded. */
+  /**
+   * The server streams a models list naming `served`, as the probe's
+   * transport does; every probe request is recorded.
+   */
   const recordProbes = (served: readonly string[]) => {
     const requests: { url: string; authorization: string | null }[] = [];
-    const probe = spyOn(outbound, "safeOutboundFetchBytes").mockImplementation(
-      async (options) => {
-        requests.push({
-          url: String(options.url),
-          authorization: new Headers(options.headers).get("authorization"),
-        });
-        return Result.ok({
-          body: new TextEncoder().encode(
-            JSON.stringify({ data: served.map((id) => ({ id })) }),
-          ).buffer,
-          headers: new Headers(),
-          ok: true,
-          status: 200,
-        });
-      },
-    );
+    const probe = spyOn(
+      outbound,
+      "safeOutboundFetchStreamWithHeadersTimeout",
+    ).mockImplementation(async (options) => {
+      requests.push({
+        url: String(options.url),
+        authorization: new Headers(options.headers).get("authorization"),
+      });
+      const list = new TextEncoder().encode(
+        JSON.stringify({ data: served.map((id) => ({ id })) }),
+      );
+      return Result.ok({
+        body: new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            controller.enqueue(list);
+            controller.close();
+          },
+        }),
+        headers: new Headers({ "content-type": "application/json" }),
+        ok: true,
+        status: 200,
+      });
+    });
     return { probe, requests };
   };
 
