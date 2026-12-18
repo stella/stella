@@ -53,6 +53,7 @@ export {
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_OVERRIDE_GROUP_TASK,
   inheritedOverrideGroup,
+  isOptionalModelOverrideGroup,
   resolveDefaultModel,
   resolveDefaultOverrideModels,
 } from "./model-defaults-ledger";

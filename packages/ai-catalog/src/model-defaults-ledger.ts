@@ -28,6 +28,19 @@ export const MODEL_OVERRIDE_GROUPS = [
 ] as const;
 export type ModelOverrideGroup = (typeof MODEL_OVERRIDE_GROUPS)[number];
 
+/**
+ * Roles an organization may leave without a model; their features then say
+ * they are unavailable. Reading PDFs needs a model that takes PDF input,
+ * which an organization's own server may not offer.
+ */
+const OPTIONAL_MODEL_OVERRIDE_GROUPS = [
+  "pdf",
+] as const satisfies readonly ModelOverrideGroup[];
+
+export const isOptionalModelOverrideGroup = (
+  role: ModelOverrideGroup,
+): boolean => OPTIONAL_MODEL_OVERRIDE_GROUPS.some((group) => group === role);
+
 export const MODEL_TASK_OVERRIDE_GROUP = {
   chat: "chat",
   reasoning: "reasoning",

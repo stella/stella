@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   inheritedOverrideGroup,
+  isOptionalModelOverrideGroup,
   MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
   ORGANIZATION_AI_PROVIDERS,
@@ -409,8 +410,8 @@ const withValidatedDeployments = ({
 /**
  * The first role that owns its task and resolves to no model. A deployment
  * provider has no catalog default, so an organization configured with only
- * those picks a deployment for every such role; PDF stays unassigned when no
- * configured provider reads documents.
+ * those picks a deployment for every such role; an optional role (PDF) stays
+ * unassigned when no configured provider serves it.
  */
 const firstUnassignedRole = (
   providers: readonly OrgAIProviderConfig[],
@@ -419,7 +420,7 @@ const firstUnassignedRole = (
   MODEL_OVERRIDE_GROUPS.find(
     (role) =>
       inheritedOverrideGroup(role) === null &&
-      role !== "pdf" &&
+      !isOptionalModelOverrideGroup(role) &&
       resolveOrgAIModelForOverrideGroup(
         { providers: [...providers], overrideModels, decision: null },
         role,

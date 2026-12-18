@@ -5,7 +5,10 @@ import {
   canContinueWithProviderConfiguration,
   createProviderPreview,
   fingerprintProviderDraft,
+  isProviderRowConfirmed,
+  isProviderRowKnown,
   providerValidationBody,
+  unservedOptionalRoles,
 } from "@/routes/onboarding/-components/steps/ai-step.logic";
 import type { RowState } from "@/routes/onboarding/-components/steps/ai-step.logic";
 
@@ -75,19 +78,22 @@ describe("AI provider continuation", () => {
     allProvidersConfirmed: true,
   } as const;
 
-  test("requires provider support for every model group", () => {
+  test("requires provider support for every model group but the optional ones", () => {
     expect(
       canContinueWithProviderConfiguration({
         providers: ["google"],
         ...confirmed,
       }),
     ).toBe(true);
+    // No Mistral model reads PDFs: PDF reading is optional, so the step
+    // continues and says it stays unavailable.
     expect(
       canContinueWithProviderConfiguration({
         providers: ["mistral"],
         ...confirmed,
       }),
-    ).toBe(false);
+    ).toBe(true);
+    expect(unservedOptionalRoles(["mistral"])).toEqual(["pdf"]);
     expect(
       canContinueWithProviderConfiguration({
         providers: ["mistral", "openai"],
@@ -127,19 +133,52 @@ describe("OpenAI-compatible server check", () => {
     models: [QWEN],
   };
 
-  test("an own server alone cannot finish onboarding: no model reads PDFs", () => {
+  test("an own server alone finishes onboarding, with PDF reading left unserved", () => {
     expect(
       canContinueWithProviderConfiguration({
         providers: ["openai_compatible"],
         hasAnyConfirmed: true,
         allProvidersConfirmed: true,
       }),
+    ).toBe(true);
+    expect(unservedOptionalRoles(["openai_compatible"])).toEqual(["pdf"]);
+    expect(unservedOptionalRoles(["openai_compatible", "google"])).toEqual([]);
+  });
+
+  test("a stored keyless server counts as stored, and as confirmed once validated", () => {
+    const stored = {
+      ...ready,
+      endpoint: "https://llm.internal.test/v1",
+      savedModels: "validated",
+    } as const;
+
+    expect(stored.apiKeyMasked).toBeUndefined();
+    expect(createProviderPreview([stored], idleRowStates)).toEqual([
+      { provider: "openai_compatible", status: "valid" },
+    ]);
+    expect(isProviderRowKnown(stored, { status: "idle" })).toBe(true);
+    expect(isProviderRowConfirmed(stored, { status: "idle" })).toBe(true);
+    // A stored server whose models still need a check, or a new key typed
+    // in, is checked again first.
+    expect(
+      isProviderRowConfirmed(
+        { ...stored, savedModels: "needs-validation" },
+        { status: "idle" },
+      ),
     ).toBe(false);
     expect(
-      canContinueWithProviderConfiguration({
-        providers: ["openai_compatible", "google"],
-        hasAnyConfirmed: true,
-        allProvidersConfirmed: true,
+      isProviderRowConfirmed(
+        { ...stored, apiKey: "new-key" },
+        { status: "idle" },
+      ),
+    ).toBe(false);
+    // A server never saved is neither, until its check passes.
+    expect(isProviderRowKnown(ready, { status: "idle" })).toBe(false);
+    expect(isProviderRowConfirmed(ready, { status: "idle" })).toBe(false);
+    expect(
+      isProviderRowConfirmed(ready, {
+        status: "valid",
+        savedKey: fingerprintProviderDraft(ready) ?? "",
       }),
     ).toBe(true);
   });

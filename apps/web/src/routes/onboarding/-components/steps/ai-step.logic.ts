@@ -1,9 +1,12 @@
 import { panic } from "better-result";
 
+import { isOptionalModelOverrideGroup } from "@stll/ai-catalog";
+
 import type { ProviderRowStatus } from "@/components/ai-config-providers-editor";
 import {
   isOpenAICompatibleDraftComplete,
   isProviderRoleSupported,
+  isStoredProviderDraft,
   ROLE_KEYS,
   serializeOpenAICompatibleModel,
 } from "@/components/ai-config-role-models.logic";
@@ -11,6 +14,7 @@ import type {
   ProviderCredentialDraft,
   ProviderPreview,
   ProviderValue,
+  RoleValue,
 } from "@/components/ai-config-role-models.logic";
 
 type FingerprintedRowStatus = Exclude<ProviderRowStatus, "idle" | "saved">;
@@ -26,6 +30,20 @@ export type RowState =
 
 export type RowStateMap = Record<ProviderValue, RowState>;
 
+/**
+ * The optional roles (`isOptionalModelOverrideGroup`) none of `providers`
+ * serves: the organization may continue without them, and is told which
+ * features stay unavailable.
+ */
+export const unservedOptionalRoles = (
+  providers: readonly ProviderValue[],
+): RoleValue[] =>
+  ROLE_KEYS.filter(
+    (role) =>
+      isOptionalModelOverrideGroup(role) &&
+      !providers.some((provider) => isProviderRoleSupported(provider, role)),
+  );
+
 export const canContinueWithProviderConfiguration = ({
   providers,
   hasAnyConfirmed,
@@ -37,9 +55,41 @@ export const canContinueWithProviderConfiguration = ({
 }): boolean =>
   hasAnyConfirmed &&
   allProvidersConfirmed &&
-  ROLE_KEYS.every((role) =>
-    providers.some((provider) => isProviderRoleSupported(provider, role)),
+  ROLE_KEYS.every(
+    (role) =>
+      isOptionalModelOverrideGroup(role) ||
+      providers.some((provider) => isProviderRoleSupported(provider, role)),
   );
+
+/**
+ * Whether a row needs no check before the step continues: its check passed
+ * for what it holds now, or it is a provider the organization saved with
+ * nothing new typed in. A saved server counts once its models were
+ * validated; the save validates the configuration again either way.
+ */
+export const isProviderRowConfirmed = (
+  draft: ProviderCredentialDraft,
+  state: RowState,
+): boolean => {
+  if (
+    state.status === "valid" &&
+    state.savedKey === fingerprintProviderDraft(draft)
+  ) {
+    return true;
+  }
+  if (!isStoredProviderDraft(draft) || draft.apiKey.trim().length > 0) {
+    return false;
+  }
+  return (
+    draft.provider !== "openai_compatible" || draft.savedModels === "validated"
+  );
+};
+
+/** Whether a row stands for a provider that was checked or saved. */
+export const isProviderRowKnown = (
+  draft: ProviderCredentialDraft,
+  state: RowState,
+): boolean => state.status === "valid" || isStoredProviderDraft(draft);
 
 export const createProviderPreview = (
   providers: readonly ProviderCredentialDraft[],
@@ -57,7 +107,7 @@ export const createProviderPreview = (
         items.push({ provider: draft.provider, status: "valid" });
         break;
       case "idle":
-        if (draft.apiKeyMasked !== undefined) {
+        if (isStoredProviderDraft(draft)) {
           items.push({ provider: draft.provider, status: "valid" });
         }
         break;

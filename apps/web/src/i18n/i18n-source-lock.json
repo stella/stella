@@ -5333,6 +5333,7 @@
   "notifications.title": "Notifications",
   "notifications.unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}",
   "onboarding.aiConfigFailed": "Couldn't save your AI configuration. You can finish it from settings.",
+  "onboarding.aiPdfUnavailable": "None of these providers reads PDF files, so features that read PDFs stay unavailable. You can add one that does later in settings.",
   "onboarding.aiSubtitle": "Add your API key. You can choose models later in settings.",
   "onboarding.aiTitle": "Connect your AI provider",
   "onboarding.appsSubtitle": "stella also works outside the browser: on your desktop and inside your AI assistant. You can come back to this setup anytime later.",

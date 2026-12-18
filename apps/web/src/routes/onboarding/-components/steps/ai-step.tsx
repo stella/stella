@@ -9,6 +9,7 @@ import {
   useMountLayoutEffect,
 } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
+import { InfoIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
 import { AIConfigProvidersEditor } from "@/components/ai-config-providers-editor";
@@ -25,8 +26,11 @@ import {
   canContinueWithProviderConfiguration,
   createProviderPreview,
   fingerprintProviderDraft,
+  isProviderRowConfirmed,
+  isProviderRowKnown,
   providerValidationBody,
   type RowStateMap,
+  unservedOptionalRoles,
 } from "@/routes/onboarding/-components/steps/ai-step.logic";
 
 type AIStepProps = {
@@ -87,28 +91,20 @@ export const AIStep = ({
     onPreviewChange?.(createProviderPreview(providers, rowStates));
   });
 
-  // Every provider in the list is either explicitly saved (valid)
-  // or carries a previously-stored masked key.
-  const allProvidersConfirmed = providers.every((draft) => {
-    const fp = fingerprintProviderDraft(draft);
-    const state = rowStates[draft.provider];
-    if (state.status === "valid" && state.savedKey === fp) {
-      return true;
-    }
-    if (!fp && draft.apiKeyMasked !== undefined) {
-      return true;
-    }
-    return false;
-  });
-  const hasAnyConfirmed = providers.some((draft) => {
-    const state = rowStates[draft.provider];
-    return state.status === "valid" || draft.apiKeyMasked !== undefined;
-  });
+  const allProvidersConfirmed = providers.every((draft) =>
+    isProviderRowConfirmed(draft, rowStates[draft.provider]),
+  );
+  const hasAnyConfirmed = providers.some((draft) =>
+    isProviderRowKnown(draft, rowStates[draft.provider]),
+  );
+  const providerValues = getProviderValues(providers);
   const canContinue = canContinueWithProviderConfiguration({
-    providers: getProviderValues(providers),
+    providers: providerValues,
     hasAnyConfirmed,
     allProvidersConfirmed,
   });
+  const showsPdfUnavailable =
+    canContinue && unservedOptionalRoles(providerValues).includes("pdf");
 
   // Created once and mutated in place (never reassigned), so a stable
   // useState value works without the rebuild-every-render cost of
@@ -274,6 +270,17 @@ export const AIStep = ({
             providers={providers}
             rowStatuses={rowStatusList}
           />
+          {showsPdfUnavailable && (
+            <p
+              className="text-muted-foreground flex items-start gap-2 text-sm"
+              role="status"
+            >
+              <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                {t("onboarding.aiPdfUnavailable")}
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-3 pt-6">
