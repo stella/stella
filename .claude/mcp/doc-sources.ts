@@ -939,14 +939,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
   },
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "typescript6",
-    explanation:
-      "https://www.typescriptlang.org/llms.txt and https://raw.githubusercontent.com/microsoft/TypeScript/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "unified",
     explanation:
       "https://unifiedjs.com/llms.txt and https://unifiedjs.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",

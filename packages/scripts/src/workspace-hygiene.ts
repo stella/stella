@@ -118,9 +118,8 @@ const BABEL_TOOLCHAINS = [
 ] as const;
 // `bun check` embeds the TypeScript 7 checker, so no workspace installs a
 // `typescript` package for it. Tools that need the TypeScript 7 compiler API
-// use `tsrs`; tools not yet ported import TypeScript 6 through the
-// `typescript6` alias, and Astro's checker, which supports only TypeScript 5
-// and 6, gets its own pinned copy.
+// use `tsrs`, and Astro's checker, which supports only TypeScript 5 and 6,
+// gets its own pinned copy in `catalogs.ts6`.
 /**
  * The toolchain's versions live in the root package.json alone, so an update
  * edits one manifest. Hygiene holds each to an exact pin and to the oldest
@@ -138,7 +137,7 @@ const TYPESCRIPT_TOOLCHAIN_PINS = [
 // RC (7.2.0-beta.1, 7.1.0-rc.2) and its own patch number once it is stable
 // (7.1.0, 7.1.1).
 const TSRS_TYPESCRIPT7_PATTERN = /^7\.\d+\.\d+(?:-(?:beta|rc)\.\d+)?$/u;
-const TYPESCRIPT6_ALIAS_PATTERN = /^npm:typescript@(?<version>6\.\d+\.\d+)$/u;
+const TYPESCRIPT6_VERSION_PATTERN = /^6\.\d+\.\d+$/u;
 const TYPESCRIPT6_COMPATIBILITY = {
   astro: {
     dependency: "typescript",
@@ -150,13 +149,6 @@ const TYPESCRIPT6_COMPATIBILITY = {
     dependency: "@astrojs/check",
     packagePath: "apps/landing/package.json",
     specifier: "^0.9.12",
-  },
-  // Only root scripts still import the TypeScript 6 compiler API; every
-  // workspace reads syntax with oxc and programs with tsrs.
-  compilerApi: {
-    dependency: "typescript6",
-    packagePath: "package.json",
-    specifier: "catalog:",
   },
 } as const;
 
@@ -545,17 +537,11 @@ const rootToolchainIssues = (
 ): string[] => {
   const messages: string[] = [];
   const report = (message: string) => messages.push(message);
-  for (const dependency of ["typescript6", "tsrs"] as const) {
-    const actual = readStringProperty(
-      rootPackage,
-      "devDependencies",
-      dependency,
+  const tsrsDev = readStringProperty(rootPackage, "devDependencies", "tsrs");
+  if (tsrsDev !== "catalog:") {
+    report(
+      `devDependencies.tsrs must be catalog:; found ${tsrsDev ?? "missing"}`,
     );
-    if (actual !== "catalog:") {
-      report(
-        `devDependencies.${dependency} must be catalog:; found ${actual ?? "missing"}`,
-      );
-    }
   }
 
   for (const { field, dependency, major } of TYPESCRIPT_TOOLCHAIN_PINS) {
@@ -582,18 +568,18 @@ const rootToolchainIssues = (
     );
   }
 
-  const typescript6 = readStringProperty(rootPackage, "catalog", "typescript6");
-  const typescript6Version =
-    typescript6 === null
-      ? undefined
-      : TYPESCRIPT6_ALIAS_PATTERN.exec(typescript6)?.groups?.["version"];
-  if (typescript6Version === undefined) {
+  const typescript6Catalog = readStringProperty(
+    rootPackage,
+    "catalog",
+    "typescript6",
+  );
+  if (typescript6Catalog !== null) {
     report(
-      `catalog.typescript6 must be npm:typescript@<exact 6.x version>; found ${typescript6 ?? "missing"}`,
+      `catalog.typescript6 must be removed; all compiler-API tools use tsrs (found ${typescript6Catalog})`,
     );
   }
 
-  // Astro's checker and the root scripts' compiler API are one TypeScript 6.
+  // Astro's checker still requires TypeScript 6 until Astro adopts TS 7.1 content mappers.
   const catalogs = rootPackage?.["catalogs"];
   const astroTypeScript = readStringProperty(
     isRecord(catalogs) ? catalogs : null,
@@ -601,11 +587,11 @@ const rootToolchainIssues = (
     "typescript",
   );
   if (
-    typescript6Version !== undefined &&
-    astroTypeScript !== typescript6Version
+    astroTypeScript === null ||
+    !TYPESCRIPT6_VERSION_PATTERN.test(astroTypeScript)
   ) {
     report(
-      `catalogs.ts6.typescript must match catalog.typescript6 (${typescript6Version}); found ${astroTypeScript ?? "missing"}`,
+      `catalogs.ts6.typescript must be an exact 6.x version for Astro's checker; found ${astroTypeScript ?? "missing"}`,
     );
   }
   return messages;
@@ -617,6 +603,13 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
   const rootPackage = readPackageJson(rootPackagePath);
   for (const message of rootToolchainIssues(rootPackage)) {
     issues.push({ message, path: "package.json" });
+  }
+  if (declaresTypescript6Compiler(rootPackagePath)) {
+    issues.push({
+      message:
+        "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
+      path: "package.json",
+    });
   }
 
   for (const exception of Object.values(TYPESCRIPT6_COMPATIBILITY)) {
@@ -711,7 +704,7 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
       if (declaresTypescript6Compiler(packageJsonPath)) {
         issues.push({
           message:
-            "The TypeScript 6 compiler API is compatibility-only and may only be declared by the root",
+            "The TypeScript 6 compiler API has been removed; use tsrs for the TypeScript 7 compiler API",
           path: relativePackagePath,
         });
       }
