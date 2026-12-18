@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.121.0
+
+### Minor Changes
+
+- [#11478](https://github.com/stella/stella/pull/11478) [`333b930`](https://github.com/stella/stella/commit/333b930fb4044d8ac9c49c16648ce66c1da384d9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `ReviewCommentNote` and `ReviewCommentActions` for comments on selected text. Use `COMMENT_MARK` to draw the same dotted underline on text and editor overlays.
+
 ## 0.120.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.26.0
+
+### Minor Changes
+
+- [#11552](https://github.com/stella/stella/pull/11552) [`9e06b02`](https://github.com/stella/stella/commit/9e06b02a691876feac9ebb16caeaa3f9d0136c15) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Offer Mistral 5 Flash and Mistral 5 Nano.
+
 ## 0.25.0
 
 ### Minor Changes
