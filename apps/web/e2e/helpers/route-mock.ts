@@ -30,6 +30,7 @@ import type { ApiErrorObjectValue } from "@stll/api-contract";
 
 import type { WebRoutes } from "../../src/generated/api-routes.gen";
 import type { AuthEndpointBodies } from "../../src/lib/account/auth-endpoint-bodies";
+import { observeFulfillment } from "../core/evidence";
 
 type HttpMethod = "delete" | "get" | "patch" | "post" | "put";
 
@@ -184,9 +185,10 @@ export const emptyReply = (status: 204): RouteReply => reply({ status });
 /** Answer an intercepted request. `response` keeps a fetched response's
  *  headers when the reply replaces only its body. */
 export const respond = async (
-  route: Pick<Route, "fulfill">,
+  route: Pick<Route, "fulfill"> & Partial<Pick<Route, "request">>,
   answer: RouteReply,
   options: { response?: APIResponse } = {},
 ): Promise<void> => {
+  observeFulfillment(route.request?.());
   await route.fulfill({ ...options, ...answer[REPLY] });
 };

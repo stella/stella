@@ -37,9 +37,17 @@ test(
       await input.fill(edited);
       await expect(input).toBeFocused();
       // Closing while typing must commit without a separate Enter or Tab.
+      const updated = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" &&
+          new URL(response.url()).pathname.replace(/\/$/u, "") ===
+            `/v1/tasks/${workspace.id}`,
+        ready,
+      );
       await pane.getByRole("button", { name: "Close", exact: true }).click();
       await expect(input).toBeHidden();
       await expect(title).toBeHidden();
+      expect((await updated).ok()).toBe(true);
       await expect
         .poll(async () => {
           const saved = await apiGet<

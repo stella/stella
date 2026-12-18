@@ -185,15 +185,29 @@ test.describe("workspace file drop", () => {
       expect(dropZoneBox.width).toBeCloseTo(shellBox.width, 0);
       expect(dropZoneBox.height).toBeGreaterThanOrEqual(shellBox.height);
 
-      await dropNativeFiles(
-        page,
-        {
-          x: shellBox.x + shellBox.width / 2,
-          y: shellBox.y + shellBox.height - 16,
-        },
-        { dragOperationsMask: 1, files: [DOCX_PATH], items: [] },
-      );
-
+      // A file reservation can succeed even when writing its bytes fails.
+      const [finalized] = await Promise.all([
+        page.waitForResponse(
+          (response) => {
+            const pathname = new URL(response.url()).pathname;
+            return (
+              response.request().method() === "POST" &&
+              pathname.startsWith(`/v1/uploads/${testWorkspace.id}/`) &&
+              /\/[^/]+\/finalize\/?$/u.test(pathname)
+            );
+          },
+          { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS },
+        ),
+        dropNativeFiles(
+          page,
+          {
+            x: shellBox.x + shellBox.width / 2,
+            y: shellBox.y + shellBox.height - 16,
+          },
+          { dragOperationsMask: 1, files: [DOCX_PATH], items: [] },
+        ),
+      ]);
+      expect(finalized.ok()).toBe(true);
       await expectSavedUpload(request, testWorkspace, null);
       await page.reload({ waitUntil: "domcontentloaded" });
       await openSavedView(page, "Files");
