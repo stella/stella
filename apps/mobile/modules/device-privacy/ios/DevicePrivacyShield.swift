@@ -1,9 +1,9 @@
 import UIKit
 
-/// Places a full-window branded privacy shield (system blur + Stella's fluted
-/// blue waves + centered Stella wordmark) over the app when it resigns active
-/// so privileged matters and client data are not captured in iOS App Switcher
-/// snapshots.
+/// Places a full-window branded privacy shield (system blur + Stella's
+/// homepage hero gradient + centered Stella wordmark) over the app when it
+/// resigns active so privileged matters and client data are not captured in
+/// iOS App Switcher snapshots.
 @MainActor
 final class DevicePrivacyShield {
   static let shared = DevicePrivacyShield()
@@ -37,9 +37,9 @@ final class DevicePrivacyShield {
       container.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       container.tag = Self.overlayTag
 
-      let waves = FlutedWavesView(frame: container.contentView.bounds)
-      waves.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      container.contentView.addSubview(waves)
+      let backdrop = HeroGradientImageView(frame: container.contentView.bounds)
+      backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      container.contentView.addSubview(backdrop)
 
       let wordmark = StellaWordmarkView()
       wordmark.translatesAutoresizingMaskIntoConstraints = false
@@ -69,29 +69,27 @@ final class DevicePrivacyShield {
   }
 }
 
-/// Draws Stella's fluted-glass blue wave columns (matching the brand canvas
-/// grammar) in CoreGraphics so the App Switcher snapshot renders instantly with
-/// zero external image assets.
-private final class FlutedWavesView: UIView {
-  private struct Column {
-    let x: CGFloat
-    let width: CGFloat
-    let r: CGFloat
-    let g: CGFloat
-    let b: CGFloat
-    let ramp: [CGFloat]
-  }
-
-  private static let yFractions: [CGFloat] = [0, 0.14, 0.28, 0.42, 0.56, 0.72, 0.86, 1.0]
-  private static let columns: [Column] = FlutedWavesView.synthesizeColumns(seed: 42)
+/// Displays the bundled homepage hero gradient (`hero-gradient-{light,dark}.png`
+/// rendered from `apps/landing/public/images/gradients/hero-*.svg`), adapting
+/// automatically to light and dark mode.
+private final class HeroGradientImageView: UIImageView {
+  private static let resourceBundle: Bundle = {
+    let podBundle = Bundle(for: DevicePrivacyShield.self)
+    if let url = podBundle.url(forResource: "DevicePrivacyResources", withExtension: "bundle"),
+       let bundle = Bundle(url: url) {
+      return bundle
+    }
+    return podBundle
+  }()
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    isOpaque = false
-    backgroundColor = .clear
+    contentMode = .scaleAspectFill
+    clipsToBounds = true
     isUserInteractionEnabled = false
+    applyAppearance()
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _) in
-      self.setNeedsDisplay()
+      self.applyAppearance()
     }
   }
 
@@ -99,114 +97,11 @@ private final class FlutedWavesView: UIView {
     nil
   }
 
-  override func draw(_ rect: CGRect) {
-    guard let ctx = UIGraphicsGetCurrentContext(), bounds.width > 0, bounds.height > 0 else {
-      return
-    }
+  private func applyAppearance() {
     let isDark = traitCollection.userInterfaceStyle == .dark
-    let alphaScale: CGFloat = isDark ? 0.22 : 0.40
-    let colorSpace = CGColorSpaceCreateDeviceRGB()
-    let scaleX = bounds.width / 1000.0
-
-    for col in Self.columns {
-      let x = col.x * scaleX
-      let w = col.width * scaleX
-      let colRect = CGRect(x: x, y: 0, width: w, height: bounds.height)
-
-      let colors: [CGColor] = col.ramp.map { alpha in
-        let a = min(1.0, alpha * alphaScale)
-        if isDark {
-          return UIColor(red: 212.0 / 255.0, green: 200.0 / 255.0, blue: 184.0 / 255.0, alpha: a)
-            .cgColor
-        }
-        return UIColor(red: col.r, green: col.g, blue: col.b, alpha: a).cgColor
-      }
-
-      guard let gradient = CGGradient(
-        colorsSpace: colorSpace,
-        colors: colors as CFArray,
-        locations: Self.yFractions
-      ) else {
-        continue
-      }
-
-      ctx.saveGState()
-      ctx.clip(to: colRect)
-      ctx.drawLinearGradient(
-        gradient,
-        start: CGPoint(x: x, y: 0),
-        end: CGPoint(x: x, y: bounds.height),
-        options: []
-      )
-      ctx.restoreGState()
-    }
-  }
-
-  private static func synthesizeColumns(seed: Int) -> [Column] {
-    var state = UInt64(max(1, abs(seed) % 2_147_483_647))
-    func nextRand() -> CGFloat {
-      state = (state * 48_271) % 2_147_483_647
-      return CGFloat(state - 1) / 2_147_483_646.0
-    }
-    func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
-    func clamp01(_ v: CGFloat) -> CGFloat { min(1.0, max(0.0, v)) }
-    func makeNoise(periods: Int) -> (CGFloat) -> CGFloat {
-      let lattice = (0..<(periods + 2)).map { _ in nextRand() }
-      return { x in
-        let fx = clamp01(x) * CGFloat(periods)
-        let idx = Int(floor(fx))
-        let frac = fx - CGFloat(idx)
-        let smooth = (1.0 - cos(frac * .pi)) / 2.0
-        let a = lattice[min(idx, lattice.count - 1)]
-        let b = lattice[min(idx + 1, lattice.count - 1)]
-        return a * (1.0 - smooth) + b * smooth
-      }
-    }
-
-    let clusterNoise = makeNoise(periods: 3)
-    let colorNoise = makeNoise(periods: 2)
-    let driftNoise = makeNoise(periods: 2)
-
-    var slots: [(x: CGFloat, width: CGFloat)] = []
-    var cursor: CGFloat = -20
-    while cursor < 1000 {
-      let width = nextRand() < 0.18
-        ? lerp(12, 22, nextRand())
-        : lerp(28, 105, pow(nextRand(), 1.7))
-      slots.append((cursor, width))
-      cursor += width * lerp(0.85, 1.2, nextRand())
-    }
-
-    let rawEnv = slots.map { clusterNoise(($0.x + $0.width / 2.0) / 1000.0) }
-    let envMin = rawEnv.min() ?? 0
-    let envMax = rawEnv.max() ?? 1
-    let span = max(0.0001, envMax - envMin)
-
-    return slots.enumerated().map { idx, slot in
-      let xNorm = (slot.x + slot.width / 2.0) / 1000.0
-      let env = pow((rawEnv[idx] - envMin) / span, 2.0)
-      let amp = env * lerp(0.45, 0.95, nextRand())
-
-      let drift = lerp(0.88, 0.14, xNorm) + (driftNoise(xNorm) - 0.5) * 0.48
-      let center = clamp01(drift + (nextRand() - 0.5) * 0.22)
-      let bottomAnchored = center >= 0.5
-      let sigmaCore = lerp(0.18, 0.42, nextRand())
-      let sigmaAbove = bottomAnchored ? sigmaCore : 1.05
-      let sigmaBelow = bottomAnchored ? 1.05 : sigmaCore
-
-      let ramp = yFractions.map { y -> CGFloat in
-        let d = y - center
-        let sigma = d > 0 ? sigmaBelow : sigmaAbove
-        return amp * exp(-(d * d) / (2.0 * sigma * sigma))
-      }
-
-      let tint = clamp01(colorNoise(xNorm) + (nextRand() - 0.5) * 0.2)
-      let jitter = (nextRand() - 0.5) * 14.0
-      let r = clamp01((lerp(84, 66, tint) + jitter) / 255.0)
-      let g = clamp01((lerp(156, 133, tint) + jitter) / 255.0)
-      let b = clamp01((lerp(209, 223, tint) + jitter) / 255.0)
-      return Column(x: slot.x, width: slot.width * 1.35, r: r, g: g, b: b, ramp: ramp)
-    }
+    let name = isDark ? "hero-gradient-dark" : "hero-gradient-light"
+    image = UIImage(named: name, in: Self.resourceBundle, compatibleWith: traitCollection)
+    alpha = isDark ? 0.85 : 0.72
   }
 }
 
