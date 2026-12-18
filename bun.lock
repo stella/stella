@@ -117,6 +117,7 @@
         "@stll/fetch": "workspace:*",
         "@stll/folio-agents": "catalog:",
         "@stll/folio-core": "catalog:",
+        "@stll/folio-fonts": "catalog:",
         "@stll/heic-decoder": "workspace:*",
         "@stll/html": "workspace:*",
         "@stll/http-wire": "workspace:*",

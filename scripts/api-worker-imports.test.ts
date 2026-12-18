@@ -160,19 +160,9 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:71",
-  "Image extraction probe resolves the bundled worker",
-  "lib/search/extraction-worker.ts",
-);
-launch(
   "scripts/decision-body-restoration.artifact.test.ts:100",
   "Temporary split bundle of the restoration planner",
   "scripts/plan-decision-body-restoration.ts",
-);
-launch(
-  "scripts/image-smoke-workers.ts:103",
-  "Runtime OCR bundle under the image worker directory",
-  "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
   "scripts/image-smoke.ts:120",
