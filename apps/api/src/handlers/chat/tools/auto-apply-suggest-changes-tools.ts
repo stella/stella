@@ -433,13 +433,13 @@ const versionWriteChatToolError = (
   });
 };
 
-/** How a failure to clear the write, other than a refusal, reaches the turn. */
-const SHAREPOINT_FAILURE_KINDS = {
-  400: "server-defect",
+/** Loading a pinned file can fail before the writer checks the same target. */
+const DOCUMENT_LOAD_FAILURE_KINDS = {
+  400: "invalid-input",
   401: "unavailable",
   402: "limit",
   403: "unavailable",
-  404: "unavailable",
+  404: "not-found",
   409: "invalid-input",
   413: "limit",
   422: "unavailable",
@@ -449,6 +449,14 @@ const SHAREPOINT_FAILURE_KINDS = {
   500: "server-defect",
   502: "transient",
   503: "transient",
+} as const satisfies Record<HandlerErrorStatusCode, ChatToolErrorKind>;
+
+// SharePoint clearance has its own refusal vocabulary. A missing remote
+// target means the link is unavailable, not that the local file is gone.
+const SHAREPOINT_FAILURE_KINDS = {
+  ...DOCUMENT_LOAD_FAILURE_KINDS,
+  400: "server-defect",
+  404: "unavailable",
 } as const satisfies Record<HandlerErrorStatusCode, ChatToolErrorKind>;
 
 /** A failure to clear the write that is no refusal: Graph, the deployment or the database. */
@@ -717,11 +725,12 @@ export const createAutoApplySuggestChangesTools = ({
           workspaceId,
           entityId,
           fileFieldId,
+          expectedCurrentVersionId,
         }).then((result) =>
           result.mapError(
             (error) =>
               new ChatToolError({
-                kind: "server-defect",
+                kind: DOCUMENT_LOAD_FAILURE_KINDS[error.status],
                 message: error.message,
                 cause: error,
               }),

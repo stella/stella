@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiUploadTemplate } from "../helpers/api";
 import { expect, test } from "../helpers/test";
 import {
@@ -106,146 +107,147 @@ test.describe("Template Studio", () => {
     }
   });
 
-  test("persists authored fields and conditions across reload", async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(TEMPLATE_STUDIO_TEST_TIMEOUT_MS);
+  test(
+    "persists authored fields and conditions across reload",
+    { tag: CORE_WORKFLOW.template },
+    async ({ page, request }) => {
+      test.setTimeout(TEMPLATE_STUDIO_TEST_TIMEOUT_MS);
 
-    let templateId: string | null = null;
-    try {
-      const testToken = randomUUID().replaceAll("-", "");
-      const templateName = `Template Studio E2E ${testToken}`;
-      const editToken = ` E2EEDIT${testToken}`;
-      const conditionName = `e2e_condition_${testToken}`;
-      const docxBuffer = await readFile(DOCX_PATH);
-      const template = await apiUploadTemplate(request, {
-        file: {
-          name: "template-studio-e2e.docx",
-          mimeType: DOCX_MIME_TYPE,
-          buffer: docxBuffer,
-        },
-        name: templateName,
-      });
-      templateId = template.id;
+      let templateId: string | null = null;
+      try {
+        const testToken = randomUUID().replaceAll("-", "");
+        const templateName = `Template Studio E2E ${testToken}`;
+        const editToken = ` E2EEDIT${testToken}`;
+        const conditionName = `e2e_condition_${testToken}`;
+        const docxBuffer = await readFile(DOCX_PATH);
+        const template = await apiUploadTemplate(request, {
+          file: {
+            name: "template-studio-e2e.docx",
+            mimeType: DOCX_MIME_TYPE,
+            buffer: docxBuffer,
+          },
+          name: templateName,
+        });
+        templateId = template.id;
 
-      await page.goto("/knowledge/templates", {
-        waitUntil: "domcontentloaded",
-      });
+        await page.goto("/knowledge/templates", {
+          waitUntil: "domcontentloaded",
+        });
 
-      const templateButton = page.getByRole("button", {
-        exact: true,
-        name: templateName,
-      });
-      await expect(templateButton).toBeVisible({
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-      });
-      const historyLengthBeforeOpen = await page.evaluate(
-        () => window.history.length,
-      );
-      await templateButton.click();
-      await expect(page).toHaveURL(
-        `/knowledge/templates?template=${template.id}`,
-      );
-      expect(await page.evaluate(() => window.history.length)).toBe(
-        historyLengthBeforeOpen,
-      );
-
-      const fixtureText = page.locator(".layout-run-text", {
-        hasText: "Stella E2E test document.",
-      });
-      await expect(fixtureText).toBeVisible({
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-      });
-      await fixtureText.click();
-      const documentEditor = page.getByRole("textbox", {
-        name: "Document content",
-      });
-      await page.keyboard.type(" /signer");
-      const slashMenu = page
-        .getByRole("listbox")
-        .filter({ hasText: "Esc to close" });
-      await expect(
-        slashMenu.getByRole("option", { name: "Make field", selected: true }),
-      ).toBeVisible();
-      await page.keyboard.press("Enter");
-      await expect(slashMenu).toBeHidden();
-      await expect(documentEditor).toContainText("{{ signer }}");
-      await expect(documentEditor).not.toContainText("/signer");
-
-      await page.keyboard.press("End");
-      await page.keyboard.insertText(editToken);
-      await expect(
-        page.locator(".layout-run-text", { hasText: editToken.trim() }),
-      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS });
-
-      const field = "counterparty";
-      await page.keyboard.insertText(` ${field}`);
-      for (const _letter of field) {
-        await page.keyboard.press("Shift+ArrowLeft");
-      }
-      await page
-        .getByRole("button", { name: "Make field", exact: true })
-        .click();
-      const marker = `{{ ${field} }}`;
-      await expect(documentEditor).toContainText(marker);
-      await expect(
-        page.locator('[data-slot="inspector"]').getByRole("button", {
-          name: "Save as recipe",
+        const templateButton = page.getByRole("button", {
           exact: true,
-        }),
-      ).toBeVisible();
+          name: templateName,
+        });
+        await expect(templateButton).toBeVisible({
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+        });
+        const historyLengthBeforeOpen = await page.evaluate(
+          () => window.history.length,
+        );
+        await templateButton.click();
+        await expect(page).toHaveURL(
+          `/knowledge/templates?template=${template.id}`,
+        );
+        expect(await page.evaluate(() => window.history.length)).toBe(
+          historyLengthBeforeOpen,
+        );
 
-      await page.getByRole("button", { exact: true, name: "Insert" }).click();
-      await page
-        .getByRole("menuitem", { exact: true, name: "Condition" })
-        .click();
-      await expect(documentEditor).toBeFocused();
-      await expect(documentEditor).toContainText("{% if condition %}");
-      await page.keyboard.insertText(conditionName);
-      await expect(documentEditor).toContainText(`{% if ${conditionName} %}`);
+        const fixtureText = page.locator(".layout-run-text", {
+          hasText: "Stella E2E test document.",
+        });
+        await expect(fixtureText).toBeVisible({
+          timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+        });
+        await fixtureText.click();
+        const documentEditor = page.getByRole("textbox", {
+          name: "Document content",
+        });
+        await page.keyboard.type(" /signer");
+        const slashMenu = page
+          .getByRole("listbox")
+          .filter({ hasText: "Esc to close" });
+        await expect(
+          slashMenu.getByRole("option", { name: "Make field", selected: true }),
+        ).toBeVisible();
+        await page.keyboard.press("Enter");
+        await expect(slashMenu).toBeHidden();
+        await expect(documentEditor).toContainText("{{ signer }}");
+        await expect(documentEditor).not.toContainText("/signer");
 
-      const saveButton = page.getByRole("button", {
-        exact: true,
-        name: "Save",
-      });
-      const saveCompleted = page.getByRole("heading", {
-        exact: true,
-        name: "Template saved",
-      });
-      const saveResponse = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" &&
-          new URL(response.url()).pathname.endsWith(
-            `/v1/templates/${template.id}/document`,
-          ),
-        { timeout: 45_000 },
-      );
-      await saveButton.click();
-      expect((await saveResponse).ok()).toBe(true);
-      // The response event precedes Eden response parsing and the page's
-      // dirty-state reconciliation. The success toast is the explicit product
-      // signal that the save action (including deferred clause renames) won.
-      await expect(saveCompleted).toBeVisible();
-      await expect(saveButton).toHaveCount(0);
+        await page.keyboard.press("End");
+        await page.keyboard.insertText(editToken);
+        await expect(
+          page.locator(".layout-run-text", { hasText: editToken.trim() }),
+        ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS });
 
-      // The open template is in the URL, so the reload lands back in its
-      // Studio rather than on the list.
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(page).toHaveURL(
-        `/knowledge/templates?template=${template.id}`,
-      );
+        const field = "counterparty";
+        await page.keyboard.insertText(` ${field}`);
+        for (const _letter of field) {
+          await page.keyboard.press("Shift+ArrowLeft");
+        }
+        await page
+          .getByRole("button", { name: "Make field", exact: true })
+          .click();
+        const marker = `{{ ${field} }}`;
+        await expect(documentEditor).toContainText(marker);
+        await expect(
+          page.locator('[data-slot="inspector"]').getByRole("button", {
+            name: "Save as recipe",
+            exact: true,
+          }),
+        ).toBeVisible();
 
-      await expect(
-        page.locator(".layout-run-text", { hasText: editToken.trim() }),
-      ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
-      await expect(documentEditor).toContainText("{{ signer | text }}");
-      await expect(documentEditor).toContainText(`{{ ${field} | text }}`);
-      await expect(documentEditor).toContainText(`{% if ${conditionName} %}`);
-    } finally {
-      if (templateId !== null) {
-        await apiDelete(request, `/templates/${templateId}`);
+        await page.getByRole("button", { exact: true, name: "Insert" }).click();
+        await page
+          .getByRole("menuitem", { exact: true, name: "Condition" })
+          .click();
+        await expect(documentEditor).toBeFocused();
+        await expect(documentEditor).toContainText("{% if condition %}");
+        await page.keyboard.insertText(conditionName);
+        await expect(documentEditor).toContainText(`{% if ${conditionName} %}`);
+
+        const saveButton = page.getByRole("button", {
+          exact: true,
+          name: "Save",
+        });
+        const saveCompleted = page.getByRole("heading", {
+          exact: true,
+          name: "Template saved",
+        });
+        const saveResponse = page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname.endsWith(
+              `/v1/templates/${template.id}/document`,
+            ),
+          { timeout: 45_000 },
+        );
+        await saveButton.click();
+        expect((await saveResponse).ok()).toBe(true);
+        // The response event precedes Eden response parsing and the page's
+        // dirty-state reconciliation. The success toast is the explicit product
+        // signal that the save action (including deferred clause renames) won.
+        await expect(saveCompleted).toBeVisible();
+        await expect(saveButton).toHaveCount(0);
+
+        // The open template is in the URL, so the reload lands back in its
+        // Studio rather than on the list.
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(page).toHaveURL(
+          `/knowledge/templates?template=${template.id}`,
+        );
+
+        await expect(
+          page.locator(".layout-run-text", { hasText: editToken.trim() }),
+        ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
+        await expect(documentEditor).toContainText("{{ signer | text }}");
+        await expect(documentEditor).toContainText(`{{ ${field} | text }}`);
+        await expect(documentEditor).toContainText(`{% if ${conditionName} %}`);
+      } finally {
+        if (templateId !== null) {
+          await apiDelete(request, `/templates/${templateId}`);
+        }
       }
-    }
-  });
+    },
+  );
 });

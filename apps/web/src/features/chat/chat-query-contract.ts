@@ -1,6 +1,9 @@
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_TOOL_SCOPE } from "@stll/api-contract";
-import type { DocxSuggestionSurface } from "@stll/api-contract/chat-docx-suggestions";
+import type {
+  DocxEditSnapshot,
+  DocxSuggestionSurface,
+} from "@stll/api-contract/chat-docx-suggestions";
 import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import type { ChatThreadPinState } from "@stll/api-contract/chat-thread-state";
 
@@ -13,18 +16,18 @@ import type {
 } from "@/lib/chat-edit-mode";
 import type { QueryOptionsInput } from "@/lib/react-query";
 
+type SnapshotBlock = DocxEditSnapshot["blocks"][number];
+
+// Editor snapshots may include explicit undefined for optional attributes.
+type EditorBlock = {
+  [K in keyof SnapshotBlock]:
+    SnapshotBlock[K] | (undefined extends SnapshotBlock[K] ? undefined : never);
+};
+
 type ActiveFileContext = {
   docxEditSnapshot?:
     | {
-        blocks: readonly {
-          /** Folio's normalized text hash; the model echoes it as an edit precondition. */
-          blockTextHash?: string | undefined;
-          displayLabel?: string | undefined;
-          id: string;
-          kind: "heading" | "listItem" | "paragraph";
-          styleId?: string | undefined;
-          text: string;
-        }[];
+        blocks: readonly EditorBlock[];
         canApplyEdits?: boolean | undefined;
       }
     | undefined;

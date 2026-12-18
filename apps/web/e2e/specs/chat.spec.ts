@@ -1,6 +1,9 @@
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 
+import { CORE_WORKFLOW } from "../core/workflows";
+import { apiGet } from "../helpers/api";
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
+import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -135,44 +138,64 @@ test("prompt improvement menu uses task strategies", async ({ page }) => {
   await expect(page.getByText("Use a more formal tone")).toHaveCount(0);
 });
 
-test("/new with trailing text sends that text on a fresh thread", async ({
-  page,
-}) => {
-  await page.goto("/chat", { waitUntil: "commit" });
+test(
+  "/new saves the trailing text once in a separate thread",
+  { tag: CORE_WORKFLOW.newThread },
+  async ({ page }) => {
+    const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
+    const transcript = page.getByRole("log");
+    const finished = transcript.getByRole("button", { name: "Retry" });
+    const send = page.getByRole("button", { name: "Send message" });
+    const threadRoute = /\/chat\/[0-9a-f-]{36}$/u;
+    const savedQuestions = async (path: string) => {
+      const thread = await apiGet<
+        ApiOk<"v1/chat/threads/:threadId/messages", "get">
+      >(page.request, `/chat/threads/${path.slice("/chat/".length)}/messages`);
+      return thread.messages
+        .filter((message) => message.role === "user")
+        .map((message) =>
+          message.parts
+            .flatMap((part) => (part.type === "text" ? [part.content] : []))
+            .join(""),
+        );
+    };
 
-  const composer = page.getByRole("textbox", { name: /type your question/iu });
-  await expect(composer).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  await composer.fill("Create the first conversation.");
-  await page.getByRole("button", { name: "Send message" }).click();
-  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/u, {
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  const firstThreadPath = new URL(page.url()).pathname;
-  await expect(
-    page.getByRole("log").getByRole("button", { name: "Copy" }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    await page.goto("/chat", { waitUntil: "commit" });
+    const composer = page.getByRole("textbox", {
+      name: /type your question/iu,
+    });
+    const original = "Create the first conversation.";
+    await expect(composer).toBeVisible(ready);
+    await composer.fill(original);
+    await send.click();
+    await expect(page).toHaveURL(threadRoute, ready);
+    await expect(finished).toBeVisible(ready);
+    const firstThread = new URL(page.url()).pathname;
 
-  const firstMessage = "Draft a mutual NDA for Acme.";
-  const routedComposer = page.getByRole("textbox", {
-    name: /type your question/iu,
-  });
-  await routedComposer.fill(`/new ${firstMessage}`);
-  await page.getByRole("button", { name: "Send message" }).click();
+    const question = "Draft a mutual NDA for Acme.";
+    await composer.fill(`/new ${question}`);
+    await send.click();
+    await expect(page).toHaveURL(
+      ({ pathname }) => pathname !== firstThread && threadRoute.test(pathname),
+      ready,
+    );
+    const secondThread = new URL(page.url()).pathname;
+    const sent = transcript.getByText(question, { exact: true });
+    await expect(sent).toBeVisible(ready);
+    await expect(transcript.getByText(`/new ${question}`)).toHaveCount(0);
+    await expect(finished).toBeVisible(ready);
 
-  await expect
-    .poll(() => new URL(page.url()).pathname, {
-      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-    })
-    .not.toBe(firstThreadPath);
-  await expect(page.getByRole("log").getByText(firstMessage)).toBeVisible({
-    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
-  });
-  await expect(
-    page.getByRole("log").getByText(`/new ${firstMessage}`),
-  ).toHaveCount(0);
-});
+    // Optimistic rendering can show the right text even on a failed handoff.
+    await expect
+      .poll(async () => await savedQuestions(secondThread), ready)
+      .toEqual([question]);
+    expect(await savedQuestions(firstThread)).toEqual([original]);
+    await page.reload({ waitUntil: "commit" });
+    await expect(sent).toBeVisible(ready);
+    await expect(finished).toBeVisible(ready);
+    expect(new URL(page.url()).pathname).toBe(secondThread);
+  },
+);
 
 // The seeded e2e user (test@stella.dev) is an org owner whose org has NO
 // usage_entitlements row — the dark-launch default every production org

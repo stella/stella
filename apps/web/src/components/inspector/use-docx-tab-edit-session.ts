@@ -14,7 +14,6 @@ import type {
   FileTab,
   InspectorTab,
 } from "@/components/inspector/inspector-tabs-store";
-import { detached } from "@/lib/detached";
 
 type UseDocxTabEditSessionOptions = {
   tabs: readonly InspectorTab[];
@@ -35,7 +34,7 @@ export const useDocxTabEditSession = ({
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const handleStartDocxEdit = useCallback(
-    async (tabId: string) => {
+    (tabId: string) => {
       const compatibility = docxCompatibilityByTab.get(tabId);
       const blockReason = getDocxEditBlockReason({
         canSafelyEdit: compatibility?.canSafelyEdit,
@@ -54,22 +53,10 @@ export const useDocxTabEditSession = ({
         return;
       }
 
-      if (editingDocxTabId !== null && editingDocxTabId !== tabId) {
-        const currentAction = docxActionsRef.current.get(editingDocxTabId);
-        // A lock that could not be released stays with its tab.
-        if (currentAction !== undefined && !(await currentAction.cancel())) {
-          return;
-        }
-        docxActionsRef.current.delete(editingDocxTabId);
-        setEditingDocxTabId((current) =>
-          current === editingDocxTabId ? null : current,
-        );
-      }
-
       setEditingDocxTabId(tabId);
       docxActionsRef.current.get(tabId)?.unlock();
     },
-    [docxCompatibilityByTab, editingDocxTabId, t],
+    [docxCompatibilityByTab, t],
   );
 
   const pendingDocxEditTabId = useInspectorCommandStore(
@@ -107,10 +94,7 @@ export const useDocxTabEditSession = ({
     // continuation, so its state write does not run inside the effect.
     clearDocxEditRequest();
     queueMicrotask(() => {
-      detached(
-        handleStartDocxEdit(target.id),
-        "use-docx-tab-edit-session.start-docx-edit",
-      );
+      handleStartDocxEdit(target.id);
     });
   }, [
     pendingDocxEditTabId,

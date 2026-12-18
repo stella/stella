@@ -1,10 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { describe, expect, jest, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 
+import {
+  finishReleasedDocxEditors,
+  retryDocxEditorRelease,
+  useDocxEditorHostStore,
+} from "./docx-editor-host-store";
 import {
   claimDocxEditorSlot,
   DOCX_EDITOR_RELEASE_GRACE_MS,
@@ -13,6 +20,7 @@ import {
   docxEditorHostKey,
   docxEditorSlotForPane,
   EMPTY_DOCX_EDITOR_REGISTRY,
+  finishDocxEditorRelease,
   isDocxEditorHostClaimed,
   nextDocxEditorSweepAt,
   releaseDocxEditorSlot,
@@ -350,18 +358,41 @@ describe("hosted DOCX editor: the grace window", () => {
     ).toBeDefined();
   });
 
-  test("an instance survives right up to its deadline and not past it", () => {
+  test("the deadline starts a single leave and only a successful save drops the editor", () => {
     const graceMs = DOCX_EDITOR_RELEASE_GRACE_MS;
     expect(
       sweepDocxEditorRegistry(released, { graceMs, now: 1000 + graceMs - 1 })[
         hostKey
       ],
     ).toBeDefined();
+    const finishing = sweepDocxEditorRegistry(released, {
+      graceMs,
+      now: 1000 + graceMs,
+    });
+    const entry = finishing[hostKey] ?? panic("Editor dropped before saving");
+    expect(entry.releasedAt).toBe("finishing");
+    expect(nextDocxEditorSweepAt(finishing, graceMs)).toBeNull();
     expect(
-      sweepDocxEditorRegistry(released, { graceMs, now: 1000 + graceMs })[
+      finishDocxEditorRelease(finishing, { hostKey, entry, saved: true })[
         hostKey
       ],
     ).toBeUndefined();
+    const failed = finishDocxEditorRelease(finishing, {
+      hostKey,
+      entry,
+      saved: false,
+    });
+    expect(failed[hostKey]?.releasedAt).toBe("failed");
+    expect(nextDocxEditorSweepAt(failed, graceMs)).toBeNull();
+    for (const saved of [true, false]) {
+      const reclaimed = claimDocxEditorSlot(finishing, {
+        hostKey,
+        claim: inspectorClaim(2),
+      });
+      expect(
+        finishDocxEditorRelease(reclaimed, { hostKey, entry, saved }),
+      ).toBe(reclaimed);
+    }
   });
 
   test("a sweep that drops nothing returns the same registry", () => {
@@ -502,4 +533,62 @@ describe("hosted DOCX editor: any order of claims and releases", () => {
       {},
     );
   });
+});
+
+describe("every last DOCX slot finishes through the mounted editor", () => {
+  for (const slot of Object.values(DOCX_EDITOR_SLOT)) {
+    for (const saved of [true, false]) {
+      test(`${slot} retains the editor until leave succeeds (saved=${saved})`, async () => {
+        jest.useFakeTimers();
+        const { claimSlot, releaseSlot } = useDocxEditorHostStore.getState();
+        const current = () =>
+          useDocxEditorHostStore.getState().registry[hostKey];
+        const gate = Promise.withResolvers<boolean>();
+        let attempts = 0;
+        try {
+          claimSlot(hostKey, claimFor(slot, 1));
+          const entry = current() ?? panic("missing claimed editor");
+          entry.hostActionsRef.current = {
+            leave: async () => {
+              attempts += 1;
+              return await gate.promise;
+            },
+            flushPendingChanges: async () => await Promise.resolve(),
+            print: () => undefined,
+            unlock: () => undefined,
+          };
+          releaseSlot({ hostKey, sequence: 1, slot });
+          const released = current()?.releasedAt;
+          if (typeof released !== "number") {
+            panic("missing release timestamp");
+          }
+          const deadline = released + DOCX_EDITOR_RELEASE_GRACE_MS;
+          await finishReleasedDocxEditors(deadline - 1);
+          expect(attempts).toBe(0);
+          const finishing = finishReleasedDocxEditors(deadline);
+          await finishReleasedDocxEditors(deadline + 1);
+          expect(
+            attempts,
+            JSON.stringify({ oracle: "docx.release.leave" }),
+          ).toBe(1);
+          expect(current()?.releasedAt).toBe("finishing");
+          gate.resolve(saved);
+          await finishing;
+          if (!saved) {
+            expect(current()?.releasedAt).toBe("failed");
+            expect(current()?.hostActionsRef).toBe(entry.hostActionsRef);
+            entry.hostActionsRef.current.leave = async () => true;
+            await retryDocxEditorRelease(hostKey);
+          }
+          expect(current()).toBeUndefined();
+        } finally {
+          gate.resolve(false);
+          restoreRealTimers();
+          useDocxEditorHostStore.setState({
+            registry: EMPTY_DOCX_EDITOR_REGISTRY,
+          });
+        }
+      });
+    }
+  }
 });

@@ -3,8 +3,13 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type * as v from "valibot";
 
+import {
+  CHAT_EDIT_APPLY_MODE,
+  DOCX_EDIT_REPRESENTATION,
+} from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { CONNECT_CONNECTOR_TOOL_NAME } from "@stll/api-contract/chat-connector";
+import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
@@ -367,6 +372,57 @@ describe("the runtime a surface shows now", () => {
       key: threadRef,
       queryClient,
     });
+
+  test("the next DOCX request reads the replacement field and its mounted editor before the thread refetches", () => {
+    const queryClient = new QueryClient();
+    const data = buildThreadData();
+    const file = {
+      entityId: toSafeId<"entity">("11111111-1111-4111-8111-111111111111"),
+      fileName: "Agreement.docx",
+      supportsDocxEdits: true,
+    };
+    const previous = {
+      ...file,
+      fileFieldId: toSafeId<"field">("11111111-1111-4111-8111-111111111112"),
+    };
+    const current = {
+      ...file,
+      fileFieldId: toSafeId<"field">("11111111-1111-4111-8111-111111111113"),
+      docxEditSnapshot: {
+        blocks: [
+          { id: "FA12BE34", kind: "paragraph" as const, text: "Revised terms" },
+        ],
+        canApplyEdits: true,
+      },
+    };
+    const overlay = {
+      ...context,
+      getDocxSuggestionSurface: () => DOCX_SUGGESTION_SURFACE.fileOverlay,
+    };
+    // The old editor ref clears on unmount. Its file still owns the same
+    // thread as the new editor while the previous turn's refetch is pending.
+    const original = acquireFor(queryClient, data, {
+      ...overlay,
+      getActiveFile: () => previous,
+      getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.auto,
+      getDocxEditRepresentation: () => DOCX_EDIT_REPRESENTATION.direct,
+    });
+    const reattached = acquireFor(queryClient, data, {
+      ...overlay,
+      getActiveFile: () => current,
+      getEditApplyMode: () => CHAT_EDIT_APPLY_MODE.manual,
+      getDocxEditRepresentation: () => undefined,
+    });
+    expect(reattached).toBe(original);
+    const next = queuedChatSendOf(reattached, {
+      content: "Update the revised terms.",
+      id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d5"),
+    });
+    expect(next.activeFile).toEqual(current);
+    expect(next.editApplyMode).toBe(CHAT_EDIT_APPLY_MODE.manual);
+    expect(next.docxEditRepresentation).toBeUndefined();
+    queryClient.clear();
+  });
 
   const localTarget = {
     kind: "local",

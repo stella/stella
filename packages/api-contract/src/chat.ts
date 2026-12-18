@@ -4,6 +4,7 @@ import type { ChatSendMode } from "@stll/anonymize-chat";
 
 import type { BrowserExtensionStatus } from "./browser-control";
 import type { ChatConsultRequest } from "./chat-consult";
+import type { DocxEditSnapshot } from "./chat-docx-suggestions";
 import type { ChatRunTarget } from "./chat-run-target";
 import type { ChatRunMode, ChatTurnIntent } from "./chat-turn-request";
 import type { SafeId } from "./safe-id";
@@ -133,17 +134,6 @@ export const isBrowserResolvedChatToolCall = (part: unknown): boolean => {
 export const CHAT_TOOL_SCOPE = {
   suggestTemplateFields: "suggest-template-fields",
 } as const;
-
-type DocxEditSnapshot = {
-  canApplyEdits?: boolean;
-  blocks: {
-    displayLabel?: string;
-    id: string;
-    kind: "heading" | "listItem" | "paragraph";
-    styleId?: string;
-    text: string;
-  }[];
-};
 
 export type ChatInterruptResolution =
   | {

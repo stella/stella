@@ -1,0 +1,3 @@
+{
+  "add-column": "The constant expire default preserves existing desktop sessions without a table rewrite. Session writes queue briefly during the catalog change. Lock acquisition is capped at 1s and the statement at 10s."
+}

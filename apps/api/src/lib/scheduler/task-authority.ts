@@ -227,10 +227,16 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "corpus-projection-revision-sweep.ts",
     "Public legal corpus index bookkeeping retention.",
   ),
-  "desktopEditSessions.expire": platform(
-    "desktop-edit-session-expiry.ts",
-    "Expires sessions past their token lifetime, recorded as a service.",
-  ),
+  "desktopEditSessions.expire": {
+    authority: "member-run",
+    module: `${TASKS}/desktop-edit-session-expiry.ts`,
+    runActor: {
+      module: "apps/api/src/handlers/entities/finalize-desktop-edit-session.ts",
+      resolver: "holdMemberAccessOnTx",
+    },
+    reason:
+      "Expires stale sessions and holds the creator's current write access when publishing a browser draft.",
+  },
   "dictation.deleteKeptTranscripts": platform(
     "kept-transcript-deletion.ts",
     "Deletes transcripts a transcription provider kept; reads provider ids only.",

@@ -22,6 +22,7 @@ import {
 import {
   findFileFieldForProperty,
   plainDocumentText,
+  readDocumentVersionIds,
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
@@ -90,11 +91,9 @@ const expectCollaborativeDocumentReady = async ({
   expectedText: string;
   page: Page;
 }) => {
-  // Publication is enabled only after the editor has joined and synced.
-  await expect(
-    page.getByRole("button", { exact: true, name: "Create version" }).first(),
-  ).toBeEnabled({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS });
-  await expect(syncedStatus(page)).toBeVisible();
+  await expect(syncedStatus(page)).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+  });
   await expect
     .poll(async () => await readDocumentText(page), {
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
@@ -253,9 +252,21 @@ test.describe("lockless DOCX collaboration", () => {
         .toEqual({ converged: true, leftEdit: true, rightEdit: true });
 
       const beforePublication = await readDocumentText(page);
-      const createVersion = page
-        .getByRole("button", { exact: true, name: "Create version" })
-        .first();
+      const matter = `/workspaces/${testWorkspace.id}`;
+      const returnToDocument = async (expectedText: string) => {
+        await expect(page).toHaveURL(
+          ({ pathname }) => !pathname.endsWith("/document"),
+          { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+        );
+        await openCollaborativeDocument({
+          entityId: uploaded.entityId,
+          expectedText,
+          fieldId: (await currentFile()).id,
+          page,
+          viewId: testWorkspace.viewId,
+          workspaceId: testWorkspace.id,
+        });
+      };
       const publish = async () => {
         const [response] = await Promise.all([
           page.waitForResponse(
@@ -264,7 +275,7 @@ test.describe("lockless DOCX collaboration", () => {
               candidate.url().endsWith("/folio-collab-rooms/publish-version"),
             { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
           ),
-          createVersion.click(),
+          page.locator(`a[href="${matter}"]`).click(),
         ]);
         return response;
       };
@@ -276,23 +287,8 @@ test.describe("lockless DOCX collaboration", () => {
         collaboratorPage.keyboard.insertText(whilePublishingToken),
       ]);
       expect(publishResponse.ok()).toBe(true);
-      await expect(page.getByText("Version created").first()).toBeVisible({
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-      });
-
-      await expect
-        .poll(async () => await readDocumentText(page))
-        .toContain(whilePublishingToken);
-      await expect(
-        page
-          .getByRole("button", { exact: true, name: "Create version" })
-          .first(),
-      ).toBeEnabled();
-      await expect(
-        collaboratorPage
-          .getByRole("button", { exact: true, name: "Create version" })
-          .first(),
-      ).toBeEnabled();
+      await returnToDocument(whilePublishingToken);
+      await expect(syncedStatus(collaboratorPage)).toBeVisible();
 
       const deletion = await apiDeleteStatus(
         request,
@@ -300,7 +296,6 @@ test.describe("lockless DOCX collaboration", () => {
       );
       expect(deletion.status).toBe(409);
 
-      const matter = `/workspaces/${testWorkspace.id}`;
       const entity = `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`;
       const ownerToken = "OWNER_EDIT";
       await test.step("the server rechecks membership while both editors stay open", async () => {
@@ -349,11 +344,7 @@ test.describe("lockless DOCX collaboration", () => {
             .filter({ hasText: "View only" })
             .first(),
         ).toBeVisible();
-        await expect(
-          collaboratorPage
-            .getByRole("button", { exact: true, name: "Create version" })
-            .first(),
-        ).toBeDisabled();
+        await expect(syncedStatus(collaboratorPage)).toBeHidden();
         await collaboratorPage.locator(".layout-run-text").first().click();
         await collaboratorPage.keyboard.press("Control+End");
         await collaboratorPage.keyboard.insertText("REVOKED_EDIT");
@@ -432,11 +423,7 @@ test.describe("lockless DOCX collaboration", () => {
               .filter({ hasText: "Reconnecting" })
               .first(),
           ).toBeVisible();
-          await expect(
-            rejoinedPage
-              .getByRole("button", { exact: true, name: "Create version" })
-              .first(),
-          ).toBeDisabled();
+          await expect(syncedStatus(rejoinedPage)).toBeHidden();
           await rejoinedPage.locator(".layout-run-text").first().click();
           await rejoinedPage.keyboard.press("Control+End");
           await rejoinedPage.keyboard.insertText(secondToken);
@@ -482,15 +469,7 @@ test.describe("lockless DOCX collaboration", () => {
       });
 
       const convergedText = await readDocumentText(page);
-      const versionHistory = async () => {
-        const history = await apiGet<{
-          versions: { id: string }[];
-          olderCursor: string | null;
-        }>(request, `${entity}/versions`);
-        expect(history.olderCursor).toBeNull();
-        return history.versions.map(({ id }) => id);
-      };
-      const previousVersions = await versionHistory();
+      const previousVersions = await readDocumentVersionIds(request, entity);
       // Lose the first response after a real commit. Only the user's retry
       // should send a second POST, using the original publication identity.
       const committed: v.InferOutput<typeof publicationReceipt>[] = [];
@@ -534,29 +513,23 @@ test.describe("lockless DOCX collaboration", () => {
       await expect(
         page.getByText("Could not create version").first(),
       ).toBeVisible();
-      // The commit can replace the editor while the interrupted response
-      // re-enables publication. Check all three conditions in one budget.
-      const enabledCreateVersion = createVersion.and(
-        page.getByRole("button", { disabled: false }),
-      );
+      // A failed exit keeps the editor open for a retry of the same version.
+      await expect(page).toHaveURL(/\/document\?/u);
       await expect
         .poll(async () => ({
-          canPublish: await enabledCreateVersion.isVisible(),
           synced: await syncedStatus(page).isVisible(),
           text: await readDocumentText(page),
         }))
-        .toEqual({ canPublish: true, synced: true, text: convergedText });
+        .toEqual({ synced: true, text: convergedText });
       expect(attempts).toBe(1);
       const replay = await publish();
       expect(replay.ok()).toBe(true);
       const receipt = v.parse(publicationReceipt, await replay.json());
       expect(receipt.idempotent).toBe(true);
       expect(committed).toEqual([{ ...receipt, idempotent: false }]);
-      await expect(page.getByText("Version created").first()).toBeVisible({
-        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
-      });
+      await returnToDocument(convergedText);
       expect(attempts).toBe(2);
-      expect(await versionHistory()).toEqual([
+      expect(await readDocumentVersionIds(request, entity)).toEqual([
         receipt.versionId,
         ...previousVersions,
       ]);
