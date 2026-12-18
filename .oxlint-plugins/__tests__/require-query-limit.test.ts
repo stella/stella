@@ -131,4 +131,16 @@ describe.serial("grouped lateral reads through the bounded owner", () => {
     expect(unbounded).not.toBe(source);
     expect(await lint(unbounded)).toHaveLength(2);
   });
+  test("unwraps asserted options and parenthesized chains", async () => {
+    expect(
+      await lint(
+        [
+          "await tx.query.foo.findMany({ where: cond } satisfies Opts);",
+          "await tx.query.foo.findMany({ where: cond } as const);",
+          "await tx.query.foo.findFirst({ with: { bars: { orderBy: col } as const } });",
+          "await (tx.select().from(foo)).orderBy(col);",
+        ].join("\n"),
+      ),
+    ).toEqual([1, 2, 3, 4]);
+  });
 });

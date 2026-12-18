@@ -4017,7 +4017,7 @@ const config = defineConfig({
       // Window-opening primitives are restricted to the isolated navigation
       // boundary and the validated OAuth compatibility path.
       files: [
-        ...browserSurfaceFiles,
+        ...browserBundleFiles,
         ".oxlint-plugins/__fixtures__/require-safe-window-open.fixture.ts",
       ],
       excludeFiles: [
@@ -4025,6 +4025,9 @@ const config = defineConfig({
         // OAuth intentionally preserves opener as a BroadcastChannel fallback;
         // this module owns origin/schema validation for that narrow exception.
         "apps/web/src/lib/mcp-oauth-channel.ts",
+        // Standalone publishable package; passes noopener,noreferrer directly
+        // on validated chat composer anchors without depending on apps/web.
+        "packages/chat/src/link-editor.ts",
       ],
       rules: {
         "require-safe-window-open/require-safe-window-open": "error",
@@ -4035,7 +4038,7 @@ const config = defineConfig({
       // cleanup and server-managed auth cookies. Navigation exceptions above
       // must not weaken these independent boundaries.
       files: [
-        ...browserSurfaceFiles,
+        ...browserBundleFiles,
         ".oxlint-plugins/__fixtures__/no-object-url-leak.fixture.ts",
         ".oxlint-plugins/__fixtures__/no-auth-token-in-web-storage.fixture.ts",
       ],
@@ -7346,15 +7349,37 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/api/src/**/*.{ts,tsx}", "apps/api/scripts/**/*.ts"],
+      files: [
+        "apps/api/src/**/*.{ts,tsx}",
+        "apps/api/scripts/**/*.ts",
+        "apps/legal-atlas-runner/src/**/*.ts",
+      ],
       rules: {
         "drizzle/enforce-delete-with-where": [
           "error",
-          { drizzleObjectName: ["db", "tx"] },
+          {
+            drizzleObjectName: [
+              "db",
+              "tx",
+              "rootDb",
+              "scopedDb",
+              "innerTx",
+              "trx",
+            ],
+          },
         ],
         "drizzle/enforce-update-with-where": [
           "error",
-          { drizzleObjectName: ["db", "tx"] },
+          {
+            drizzleObjectName: [
+              "db",
+              "tx",
+              "rootDb",
+              "scopedDb",
+              "innerTx",
+              "trx",
+            ],
+          },
         ],
         "security-guards/no-raw-filename-write": "error",
         "no-direct-pdf-save/no-direct-pdf-save": "error",

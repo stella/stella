@@ -157,25 +157,19 @@ export default eslintCompatPlugin({
               }
               return;
             }
-            const object = unwrapExpression(options);
+            const messageProperties = providerMessageProperties(
+              context,
+              options,
+            );
+            const effectiveMessage = messageProperties.at(-1);
             if (
-              object?.type !== "ObjectExpression" ||
-              !Array.isArray(object.properties)
+              effectiveMessage !== undefined &&
+              !isConstantMessage(context, effectiveMessage.value)
             ) {
-              return;
-            }
-            for (const property of object.properties) {
-              if (
-                isAstNode(property) &&
-                property.type === "Property" &&
-                getPropertyName(property.key) === "message" &&
-                !isConstantMessage(context, property.value)
-              ) {
-                context.report({
-                  node: property,
-                  messageId: "dynamicHandlerMessage",
-                });
-              }
+              context.report({
+                node: effectiveMessage,
+                messageId: "dynamicHandlerMessage",
+              });
             }
           },
         };

@@ -126,6 +126,12 @@ const isResultErrCall = (node: unknown): boolean =>
 
 const isFailureValue = (node: unknown): boolean => {
   const expression = unwrapExpression(node);
+  if (expression?.type === "ConditionalExpression") {
+    return (
+      isFailureValue(expression.consequent) ||
+      isFailureValue(expression.alternate)
+    );
+  }
   return (
     isFailureObject(expression) ||
     isFailureConstructor(expression) ||
@@ -168,23 +174,59 @@ const MUTATION_METHODS = new Set(["insert", "update", "delete"]);
 const AUDIT_CALLEE_PATTERN =
   /^(?:record[A-Z][A-Za-z0-9]*?AuditEvents?|recordAuditEvent|auditedPresignDownload|auditedDownloadLink)$/u;
 
+const SQL_WRITE_VERB =
+  /\b(?:INSERT\s+INTO|UPDATE\s+\S+(?:\s+(?:AS\s+)?\S+)?\s+SET|DELETE\s+FROM)\b/iu;
+
+const stripSqlLiteralsAndComments = (text: string): string =>
+  text
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, " ")
+    .replaceAll(/--[^\n]*/gu, " ")
+    .replaceAll(/'(?:''|[^'])*'/gu, " '' ");
+
+const isRawSqlWrite = (args: readonly unknown[]): boolean => {
+  const first = unwrapExpression(args.at(0));
+  if (first?.type !== "TaggedTemplateExpression") {
+    return false;
+  }
+  const quasi = isAstNode(first.quasi) ? first.quasi : null;
+  const quasis = Array.isArray(quasi?.quasis) ? quasi.quasis : [];
+  const raw = quasis
+    .map((part) => {
+      const value = isAstNode(part) ? part.value : null;
+      return typeof value === "object" &&
+        value !== null &&
+        "raw" in value &&
+        typeof value.raw === "string"
+        ? value.raw
+        : "";
+    })
+    .join(" _ ");
+  return SQL_WRITE_VERB.test(stripSqlLiteralsAndComments(raw));
+};
+
 // A call that writes rows through the open transaction: `tx.insert`,
-// `tx.update`, `tx.delete`, or an audit recorder (an audit row is a row, so a
-// rejection after one still commits it). Reads through the handle
-// (`tx.select`, `tx.query.*`, `tx.$count`) write nothing.
+// `tx.update`, `tx.delete`, `tx.execute(sql\`INSERT|UPDATE|DELETE...\`)`, or an
+// audit recorder (an audit row is a row, so a rejection after one still commits
+// it). Reads through the handle (`tx.select`, `tx.query.*`, `tx.$count`) write
+// nothing.
 const isWriteCall = (node: unknown): boolean => {
   if (!isAstNode(node) || node.type !== "CallExpression") {
     return false;
   }
   const callee = unwrapExpression(node.callee);
-  if (
-    callee?.type === "MemberExpression" &&
-    callee.computed === false &&
-    isIdentifier(callee.object) &&
-    isTransactionReceiver(callee.object.name)
-  ) {
-    const method = getPropertyName(callee.property);
-    return method !== null && MUTATION_METHODS.has(method);
+  const receiver =
+    callee?.type === "MemberExpression" && callee.computed === false
+      ? unwrapExpression(callee.object)
+      : null;
+  if (isIdentifier(receiver) && isTransactionReceiver(receiver.name)) {
+    const method = getPropertyName(callee?.property);
+    if (method !== null && MUTATION_METHODS.has(method)) {
+      return true;
+    }
+    if (method === "execute" && Array.isArray(node.arguments)) {
+      return isRawSqlWrite(node.arguments);
+    }
+    return false;
   }
   const tail = calleeTail(callee);
   return tail !== null && AUDIT_CALLEE_PATTERN.test(tail);

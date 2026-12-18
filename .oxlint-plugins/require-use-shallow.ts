@@ -46,10 +46,31 @@ const isInlineFunction = (node) =>
 
 const isFreshReferenceLiteral = (node) => {
   const unwrapped = unwrapExpression(node);
-  return (
-    unwrapped?.type === "ObjectExpression" ||
-    unwrapped?.type === "ArrayExpression"
-  );
+  if (!unwrapped) {
+    return false;
+  }
+  if (
+    unwrapped.type === "ObjectExpression" ||
+    unwrapped.type === "ArrayExpression"
+  ) {
+    return true;
+  }
+  if (unwrapped.type === "ConditionalExpression") {
+    return (
+      isFreshReferenceLiteral(unwrapped.consequent) ||
+      isFreshReferenceLiteral(unwrapped.alternate)
+    );
+  }
+  if (unwrapped.type === "LogicalExpression") {
+    if (unwrapped.operator === "&&") {
+      return isFreshReferenceLiteral(unwrapped.right);
+    }
+    return (
+      isFreshReferenceLiteral(unwrapped.left) ||
+      isFreshReferenceLiteral(unwrapped.right)
+    );
+  }
+  return false;
 };
 
 const selectorReturnsFreshReference = (fn) => {
@@ -107,12 +128,13 @@ export default eslintCompatPlugin({
             }
 
             const args = node.arguments;
-            const selectorArg =
+            const selectorArg = unwrapExpression(
               callee.name === BARE_STORE_HOOK_NAME && args.length >= 2
                 ? args[1]
-                : args[0];
+                : args[0],
+            );
 
-            if (selectorArg === undefined) {
+            if (selectorArg === null) {
               return;
             }
 

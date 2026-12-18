@@ -660,8 +660,6 @@ const requestChatTurnStop = async ({
     : sent.value;
 };
 
-const ignoreAbandonedStreamError = (_error: unknown): void => undefined;
-
 export class ChatMessageStartError extends ChatRequestError {
   readonly messageId: SafeId<"chatMessage">;
 
@@ -916,7 +914,7 @@ export const createChatRuntime = ({
     operation: () => Promise<void>,
   ): Promise<void> => {
     const queued = toolResultQueue.then(operation);
-    toolResultQueue = queued.catch(ignoreAbandonedStreamError);
+    toolResultQueue = Promise.allSettled([queued]).then(() => undefined);
     await queued;
   };
 

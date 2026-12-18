@@ -171,18 +171,38 @@ describe("entity parent mutation ownership", () => {
       "tx.update(entities).set({ name }).where(filter);",
       "tx.update(otherTable).set({ parentId }).where(filter);",
       "tx.update(entities).set({ ['parentId']: id }).where(filter);",
+      "tx.update(schema.entities).set({ parentId } as const).where(filter);",
     ].join("\n");
     expect(
       await lintSingleRule("no-direct-entity-reparent", source, {
         plugin: PLUGIN_NAME,
         sourcePath: "apps/api/src/handlers/entities/other.ts",
       }),
-    ).toEqual([1, 4]);
+    ).toEqual([1, 4, 5]);
     expect(
       await lintSingleRule("no-direct-entity-reparent", source, {
         plugin: PLUGIN_NAME,
         sourcePath: "apps/api/src/handlers/entities/move.ts",
       }),
     ).toEqual([]);
+  });
+  test("catches wrapped receivers in delete and update rules", async () => {
+    const source = [
+      "(tx as Transaction).delete(users);",
+      "tx!.update(users).set({ active: false });",
+      "rootDb.delete(users);",
+    ].join("\n");
+    expect(
+      await lintSingleRule("enforce-delete-with-where", source, {
+        plugin: PLUGIN_NAME,
+        ruleOptions: { drizzleObjectName: ["db", "tx", "rootDb"] },
+      }),
+    ).toEqual([1, 3]);
+    expect(
+      await lintSingleRule("enforce-update-with-where", source, {
+        plugin: PLUGIN_NAME,
+        ruleOptions: { drizzleObjectName: ["db", "tx", "rootDb"] },
+      }),
+    ).toEqual([2]);
   });
 });
