@@ -27,12 +27,60 @@ export const widthOf = (text: string) => {
 };
 
 /** Text drawn on one baseline: left to right from `x`, or, for text set
- *  right to left, leftwards from `x` in logical order. */
+ *  right to left, leftwards from `x` in logical order; or, with `angle`,
+ *  turned that many degrees counterclockwise about its start. */
 export type Fragment = {
   text: string;
   x: number;
   baseline: number;
   direction?: "rtl";
+  angle?: number;
+  size?: number;
+};
+
+/** A turned glyph's box is the upright box's corners, turned, bounded
+ *  along the axes; its baseline is where its origin lands. */
+const turnedGlyphsOf = ({
+  text,
+  x,
+  baseline,
+  angle,
+  size,
+}: Fragment & { angle: number; size: number }) => {
+  const radians = (angle * Math.PI) / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const scale = size / SIZE;
+  let pen = 0;
+  return Array.from(text, (char): ExtractedPdfChar => {
+    const width = advance(char) * scale;
+    const corners = [
+      [pen, -0.2 * size],
+      [pen + width, -0.2 * size],
+      [pen + width, 0.8 * size],
+      [pen, 0.8 * size],
+    ].map(([u = 0, v = 0]) => ({
+      x: x + u * cos - v * sin,
+      y: baseline + u * sin + v * cos,
+    }));
+    const xs = corners.map((corner) => corner.x);
+    const ys = corners.map((corner) => corner.y);
+    const left = Math.min(...xs);
+    const bottom = Math.min(...ys);
+    const glyph = {
+      char,
+      baseline: baseline + pen * sin,
+      fontSize: size,
+      bbox: {
+        x: left,
+        y: bottom,
+        width: Math.max(...xs) - left,
+        height: Math.max(...ys) - bottom,
+      },
+    };
+    pen += width;
+    return glyph;
+  });
 };
 
 const glyphsOf = ({ text, x, baseline, direction }: Fragment) => {
@@ -57,26 +105,28 @@ export const rightToLeft = (
   direction: "rtl",
 });
 
-const leftOf = (fragment: Fragment) =>
-  fragment.direction === "rtl"
-    ? fragment.x - widthOf(fragment.text)
-    : fragment.x;
+/** Glyphs LibPDF reads as one run: on one baseline, the pen moving on. */
+type Run = {
+  baseline: number;
+  glyphs: readonly ExtractedPdfChar[];
+  rightToLeft: boolean;
+};
+
+const leftOf = ({ glyphs }: Run) =>
+  Math.min(...glyphs.map(({ bbox }) => bbox.x));
 
 /**
- * One LibPDF line from fragments on (nearly) one baseline: glyphs by
- * position, or right to left for text set that way, with the space LibPDF
- * inserts between glyphs that stand apart.
+ * One LibPDF line from runs on (nearly) one baseline: by position, or right
+ * to left for text set that way, with the space LibPDF inserts between
+ * glyphs that stand apart.
  */
-const libpdfLine = (fragments: readonly Fragment[]): ExtractedPdfChar[] => {
-  const setRightToLeft = fragments.every(
-    ({ direction }) => direction === "rtl",
-  );
-  const ordered = fragments.toSorted((a, b) =>
+const libpdfLine = (runs: readonly Run[]): ExtractedPdfChar[] => {
+  const setRightToLeft = runs.every((run) => run.rightToLeft);
+  const ordered = runs.toSorted((a, b) =>
     setRightToLeft ? leftOf(b) - leftOf(a) : leftOf(a) - leftOf(b),
   );
   const chars: ExtractedPdfChar[] = [];
-  for (const fragment of ordered) {
-    const glyphs = glyphsOf(fragment);
+  for (const { glyphs } of ordered) {
     const previous = chars.at(-1);
     const next = glyphs.at(0);
     if (previous !== undefined && next !== undefined) {
@@ -98,29 +148,58 @@ const libpdfLine = (fragments: readonly Fragment[]): ExtractedPdfChar[] => {
   return chars;
 };
 
-/** A page as LibPDF reads it: fragments within its baseline tolerance share
- *  a line, lines top to bottom. */
+/** A fragment's runs: one, or one per glyph for text turned, whose glyphs
+ *  each stand on a baseline of their own. */
+const runsOf = (fragment: Fragment): Run[] => {
+  if (fragment.angle === undefined) {
+    return [
+      {
+        baseline: fragment.baseline,
+        glyphs: glyphsOf(fragment),
+        rightToLeft: fragment.direction === "rtl",
+      },
+    ];
+  }
+  return turnedGlyphsOf({
+    ...fragment,
+    angle: fragment.angle,
+    size: fragment.size ?? SIZE,
+  }).map((glyph) => ({
+    baseline: glyph.baseline,
+    glyphs: [glyph],
+    rightToLeft: false,
+  }));
+};
+
+/** A page as LibPDF reads it: runs within its baseline tolerance share a
+ *  line, lines top to bottom, every glyph numbered in drawing order. */
 export const libpdfPage = (
   fragments: readonly Fragment[],
 ): ExtractedPdfPageText => {
-  const lines: { baseline: number; fragments: Fragment[] }[] = [];
-  for (const fragment of fragments.toSorted(
-    (a, b) => b.baseline - a.baseline,
-  )) {
+  let sequence = 0;
+  const runs = fragments.flatMap(runsOf).map((run) => ({
+    ...run,
+    glyphs: run.glyphs.map((glyph) => {
+      sequence += 1;
+      return { ...glyph, sequenceIndex: sequence };
+    }),
+  }));
+  const lines: { baseline: number; runs: Run[] }[] = [];
+  for (const run of runs.toSorted((a, b) => b.baseline - a.baseline)) {
     const line = lines.find(
       ({ baseline }) =>
-        Math.abs(baseline - fragment.baseline) <= LIBPDF_BASELINE_TOLERANCE,
+        Math.abs(baseline - run.baseline) <= LIBPDF_BASELINE_TOLERANCE,
     );
     if (line === undefined) {
-      lines.push({ baseline: fragment.baseline, fragments: [fragment] });
+      lines.push({ baseline: run.baseline, runs: [run] });
     } else {
-      line.fragments.push(fragment);
+      line.runs.push(run);
     }
   }
   return {
     lines: lines
       .toSorted((a, b) => b.baseline - a.baseline)
-      .map((line) => ({ spans: [{ chars: libpdfLine(line.fragments) }] })),
+      .map((line) => ({ spans: [{ chars: libpdfLine(line.runs) }] })),
   };
 };
 

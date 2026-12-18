@@ -5,6 +5,7 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  compareMarksInReadingOrder,
   DETACHED_REASON,
   placeMark,
   readPdfPageAnchorText,
@@ -184,6 +185,59 @@ describe("a mark made on a page in columns before it was read in reading order",
     expect(box?.width).toBeCloseTo(to - from, 6);
     expect(box?.y).toBeCloseTo(FIRST_BASELINE - 0.2 * SIZE, 6);
     expect(box?.height).toBeCloseTo(SIZE, 6);
+  });
+
+  test("marks made on either order sort by where they are read", () => {
+    const markOn = (id: string, pageText: string, words: string) => {
+      const at = pageText.indexOf(words);
+      expect(at).toBeGreaterThanOrEqual(0);
+      return {
+        id,
+        pageNumber: 1,
+        startOffset: at,
+        placement: placeMark({
+          anchor: {
+            fieldId: "field-of-this-version",
+            pageNumber: 1,
+            startOffset: at,
+            endOffset: at + words.length,
+            quote: words,
+            pageTextSha256: digest(pageText),
+          },
+          page: markPageOf(read),
+          pagesRead: true,
+          viewedFieldId: "field-of-this-version",
+        }),
+      };
+    };
+    const marks = [
+      markOn("line order: A member state", legacy, "A member state"),
+      markOn("reading order: not act within", read.text, "not act within"),
+      markOn("line order: within thirty days", legacy, "within thirty days"),
+      markOn(
+        "reading order: request and state",
+        read.text,
+        "request and state",
+      ),
+    ];
+    const [memberState] = marks;
+    expect(memberState?.placement).toMatchObject({
+      type: "placed",
+      readingOffset: read.text.indexOf("A member state"),
+    });
+    // The stored offsets index two different texts: by them alone the right
+    // column's first words would come first.
+    expect(
+      marks.toSorted((a, b) => a.startOffset - b.startOffset).at(0)?.id,
+    ).toBe("line order: A member state");
+    expect(
+      marks.toSorted(compareMarksInReadingOrder).map(({ id }) => id),
+    ).toEqual([
+      "line order: within thirty days",
+      "reading order: request and state",
+      "line order: A member state",
+      "reading order: not act within",
+    ]);
   });
 
   test("without the line order, the mark on another version is detached", () => {

@@ -46,7 +46,14 @@ const lineArb = (minChars: number, maxChars: number) =>
       return text.padEnd(minChars, ".");
     });
 
-type Draw = { text: string; x: number; y: number };
+type Draw = {
+  text: string;
+  x: number;
+  y: number;
+  /** Degrees counterclockwise. */
+  angle?: number;
+  size?: number;
+};
 
 /**
  * A title across two columns whose lines are spaced differently, so their
@@ -83,8 +90,13 @@ const columnPageArb = fc
 const pdfOf = async (draws: readonly Draw[]) => {
   const pdf = PDF.create();
   const page = pdf.addPage({ width: 600, height: 800 });
-  for (const { text, x, y } of draws) {
-    page.drawText(text, { x, y, size: SIZE });
+  for (const { text, x, y, angle, size } of draws) {
+    page.drawText(text, {
+      x,
+      y,
+      size: size ?? SIZE,
+      ...(angle === undefined ? {} : { rotate: { angle } }),
+    });
   }
   return await pdf.save();
 };
@@ -116,6 +128,80 @@ describe("a PDF page's text as the server reads it", () => {
       ),
       { numRuns: 40 },
     );
+  });
+
+  describe("under a diagonal watermark and a note up the margin", () => {
+    const watermark: Draw = {
+      text: "DRAFT",
+      x: 150,
+      y: 600,
+      angle: 45,
+      size: 60,
+    };
+    const marginNote: Draw = {
+      text: "Page 3 of 12",
+      x: 30,
+      y: 600,
+      angle: 90,
+      size: 8,
+    };
+    const left = [
+      "The seller shall deliver the goods within",
+      "thirty days of the order and at the place",
+      "named in the contract, packed for carriage",
+      "by road and insured at the seller's cost.",
+      "Risk passes when the goods are delivered.",
+    ];
+    const right = [
+      "The buyer shall pay the price in full upon",
+      "delivery of the goods at the place named",
+      "in the contract, by transfer to the account",
+      "the seller names in writing before then.",
+      "Late payment bears interest at the rate.",
+    ];
+
+    test("columns read in columns, the turned text after them", async () => {
+      const page = await pageOne(
+        await pdfOf([
+          ...left.map((text, row) => ({ text, x: MARGIN, y: 700 - row * 12 })),
+          ...right.map((text, row) => ({
+            text,
+            x: MARGIN + COLUMN_WIDTH + 20,
+            y: 700 - row * 12,
+          })),
+          watermark,
+          marginNote,
+        ]),
+      );
+      const lines = page.text.split("\n");
+      const columns = left.length + right.length;
+      expect(lines.slice(0, columns).map((line) => line.trim())).toEqual([
+        ...left,
+        ...right,
+      ]);
+      const turned = lines.slice(columns).join("").replace(/\s/gu, "");
+      const letters = (text: string) => text.split("").toSorted();
+      expect(letters(turned)).toEqual(
+        letters(`${watermark.text}${marginNote.text}`.replace(/\s/gu, "")),
+      );
+      expect(page.lineBoxes).toHaveLength(lines.length);
+    });
+
+    test("a page in one column reads exactly as LibPDF reads it", async () => {
+      const bytes = await pdfOf([
+        ...[...left, ...right].map((text, row) => ({
+          text,
+          x: MARGIN,
+          y: 700 - row * 12,
+        })),
+        watermark,
+        marginNote,
+      ]);
+      const extracted =
+        (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
+        panic("the fixture has no first page");
+      expect((await pageOne(bytes)).text).toBe(extracted.text);
+    });
   });
 
   test("a page in one column reads as LibPDF reads it", async () => {

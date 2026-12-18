@@ -110,23 +110,64 @@ export const readPdfPageGlyphText = (
  * can go once no stored anchor on a page with columns still names it.
  */
 export type PdfPageAnchorText = PdfPageGlyphText & {
-  lineOrder: PdfPageGlyphText | null;
+  lineOrder: PdfLineOrderGlyphText | null;
+};
+
+/**
+ * A page's glyph text in LibPDF's line order, with, for each UTF-16 unit,
+ * the offset of the same glyph's unit in the reading order: null for the
+ * newline between lines, and for a space between two columns, which the
+ * reading order leaves out.
+ */
+export type PdfLineOrderGlyphText = PdfPageGlyphText & {
+  readingOffsetByOffset: (number | null)[];
+};
+
+/** The same glyphs (the same objects) in both orders, matched by identity. */
+const readingOffsetsOf = (
+  reading: readonly PdfPageLine[],
+  lineOrder: readonly PdfPageLine[],
+): (number | null)[] => {
+  const readingOffsetOf = new Map<ExtractedPdfChar, number>();
+  let offset = 0;
+  for (const [lineIndex, line] of reading.entries()) {
+    offset += lineIndex > 0 ? 1 : 0;
+    for (const glyph of line) {
+      readingOffsetOf.set(glyph, offset);
+      offset += glyph.char.length;
+    }
+  }
+  const byOffset: (number | null)[] = [];
+  for (const [lineIndex, line] of lineOrder.entries()) {
+    if (lineIndex > 0) {
+      byOffset.push(null);
+    }
+    for (const glyph of line) {
+      const at = readingOffsetOf.get(glyph);
+      for (let unit = 0; unit < glyph.char.length; unit += 1) {
+        byOffset.push(at === undefined ? null : at + unit);
+      }
+    }
+  }
+  return byOffset;
 };
 
 export const readPdfPageAnchorText = (
   pageText: ExtractedPdfPageText,
 ): PdfPageAnchorText => {
   const { order, lines } = readPdfPageLines(pageText);
+  if (order === PDF_PAGE_LINE_ORDER.extracted) {
+    return { ...glyphTextOf(lines), lineOrder: null };
+  }
+  const lineOrder = pageText.lines.map((line) =>
+    line.spans.flatMap((span) => span.chars),
+  );
   return {
     ...glyphTextOf(lines),
-    lineOrder:
-      order === PDF_PAGE_LINE_ORDER.extracted
-        ? null
-        : glyphTextOf(
-            pageText.lines.map((line) =>
-              line.spans.flatMap((span) => span.chars),
-            ),
-          ),
+    lineOrder: {
+      ...glyphTextOf(lineOrder),
+      readingOffsetByOffset: readingOffsetsOf(lines, lineOrder),
+    },
   };
 };
 
@@ -203,7 +244,7 @@ export type MarkAnchor = {
  *  order name (`PdfPageAnchorText`). */
 type DigestedGlyphText = PdfPageGlyphText & { sha256: string };
 export type MarkPageText = DigestedGlyphText & {
-  lineOrder: DigestedGlyphText | null;
+  lineOrder: (PdfLineOrderGlyphText & { sha256: string }) | null;
 };
 
 /** Why a mark is listed beside the pages instead of drawn on one. */
@@ -220,8 +261,15 @@ export type MarkPlacement =
   /** The page's text is still being read. */
   | { type: "reading" }
   /** `range` indexes the page text the mark was placed by: the reading
-   *  order, or the line order of a mark made before it. */
-  | { type: "placed"; boxes: PdfTextBox[]; range: TextRange }
+   *  order, or the line order of a mark made before it. `readingOffset` is
+   *  where its first glyph stands in the reading order, whichever text
+   *  placed it, so marks on a page sort by where they are read. */
+  | {
+      type: "placed";
+      boxes: PdfTextBox[];
+      range: TextRange;
+      readingOffset: number;
+    }
   | { type: "detached"; reason: DetachedReason };
 
 const isWhitespace = (character: string) => /\s/u.test(character);
@@ -334,15 +382,54 @@ const boxesFor = (page: PdfPageGlyphText, range: TextRange): PdfTextBox[] =>
       .filter((box): box is PdfTextBox => box !== null),
   );
 
+/** One of a page's texts a mark may be placed by, with where an offset
+ *  into it reads in the page's reading order. */
+type PlacingText = {
+  glyphs: DigestedGlyphText;
+  readingOffsetOf: (offset: number) => number;
+};
+
+/** The texts a mark may be placed by: the reading order, then the line
+ *  order. An offset into the line order reads where its glyph, or the first
+ *  glyph after it that the reading order keeps, reads. */
+const placingTexts = (page: MarkPageText): PlacingText[] => {
+  const reading = { glyphs: page, readingOffsetOf: (offset: number) => offset };
+  const { lineOrder } = page;
+  if (lineOrder === null) {
+    return [reading];
+  }
+  return [
+    reading,
+    {
+      glyphs: lineOrder,
+      readingOffsetOf: (offset) => {
+        const { readingOffsetByOffset } = lineOrder;
+        for (let at = offset; at < readingOffsetByOffset.length; at += 1) {
+          const readingOffset = readingOffsetByOffset.at(at);
+          if (readingOffset !== undefined && readingOffset !== null) {
+            return readingOffset;
+          }
+        }
+        return page.text.length;
+      },
+    },
+  ];
+};
+
 const placed = (
-  page: PdfPageGlyphText,
+  { glyphs, readingOffsetOf }: PlacingText,
   range: TextRange | null,
   reason: DetachedReason,
 ): MarkPlacement => {
-  const boxes = range === null ? [] : boxesFor(page, range);
+  const boxes = range === null ? [] : boxesFor(glyphs, range);
   return range === null || boxes.length === 0
     ? { type: "detached", reason }
-    : { type: "placed", boxes, range };
+    : {
+        type: "placed",
+        boxes,
+        range,
+        readingOffset: readingOffsetOf(range.start),
+      };
 };
 
 type PlaceMarkOptions = {
@@ -383,9 +470,9 @@ export const placeMark = ({
         }
       : { type: "reading" };
   }
-  const orders = page.lineOrder === null ? [page] : [page, page.lineOrder];
+  const orders = placingTexts(page);
   const sameText = orders.find(
-    (glyphs) =>
+    ({ glyphs }) =>
       glyphs.sha256 === anchor.pageTextSha256 &&
       glyphs.text.slice(anchor.startOffset, anchor.endOffset) === anchor.quote,
   );
@@ -399,15 +486,40 @@ export const placeMark = ({
   if (anchor.fieldId !== viewedFieldId) {
     return { type: "detached", reason: DETACHED_REASON.otherVersion };
   }
-  for (const glyphs of orders) {
+  for (const order of orders) {
     const range = findWordsOnPage({
       near: anchor.startOffset,
-      pageText: glyphs.text,
+      pageText: order.glyphs.text,
       words: anchor.quote,
     });
     if (range !== null) {
-      return placed(glyphs, range, DETACHED_REASON.textChanged);
+      return placed(order, range, DETACHED_REASON.textChanged);
     }
   }
   return { type: "detached", reason: DETACHED_REASON.textChanged };
 };
+
+type MarkOnPage = {
+  pageNumber: number;
+  startOffset: number;
+  placement: MarkPlacement;
+};
+
+const readingPosition = ({ placement }: MarkOnPage) =>
+  placement.type === "placed"
+    ? placement.readingOffset
+    : Number.MAX_SAFE_INTEGER;
+
+/**
+ * Marks in reading order: by page, then by where each is read on it (a
+ * mark made on the line order of a page in columns sorts among those made
+ * on its reading order); marks not placed follow their page's placed marks,
+ * by their stored offsets.
+ */
+export const compareMarksInReadingOrder = (
+  first: MarkOnPage,
+  second: MarkOnPage,
+): number =>
+  first.pageNumber - second.pageNumber ||
+  readingPosition(first) - readingPosition(second) ||
+  first.startOffset - second.startOffset;

@@ -9,7 +9,9 @@
  * leaves empty while text sits on both sides of it. Everything outside such a
  * run (a title across the columns, running headers and footers, a table, a
  * page set in one column) keeps LibPDF's lines, so a page without columns
- * reads exactly as LibPDF reads it.
+ * reads exactly as LibPDF reads it. Text set at an angle (a watermark, a
+ * note up the margin) takes no part in finding columns; on a page in
+ * columns it follows the rest of the page.
  *
  * Every measure is in ems of the page's typical font size, so a layout reads
  * the same at any scale.
@@ -30,6 +32,9 @@ export type ExtractedPdfChar = {
   bbox: PdfTextBox;
   baseline: number;
   fontSize: number;
+  /** Its place in the order the page draws its glyphs, where LibPDF knows
+   *  it. */
+  sequenceIndex?: number;
 };
 
 /**
@@ -661,26 +666,110 @@ const partChars = ({ row, segments }: Part): ExtractedPdfChar[] => {
 };
 
 /**
- * Whether the pass can measure a glyph: finite coordinates, a box of no
- * negative size, a positive size, and, for ink, upright on its baseline.
- * Mirrored, rotated or malformed text leaves the page as LibPDF reads it.
+ * Whether a glyph's geometry is sound: finite, a box of no negative size, a
+ * positive size. A page with any other glyph is malformed and keeps
+ * LibPDF's lines.
  */
-const isMeasurable = (glyph: ExtractedPdfChar): boolean => {
-  const { bbox, baseline, fontSize } = glyph;
-  return (
-    [bbox.x, bbox.y, bbox.width, bbox.height, baseline, fontSize].every(
-      Number.isFinite,
-    ) &&
-    bbox.width >= 0 &&
-    bbox.height >= 0 &&
-    fontSize > 0 &&
-    (kindOf(glyph) !== GLYPH_KIND.ink || isUprightGlyph(glyph))
-  );
+const isSound = ({ bbox, baseline, fontSize }: ExtractedPdfChar): boolean =>
+  [bbox.x, bbox.y, bbox.width, bbox.height, baseline, fontSize].every(
+    Number.isFinite,
+  ) &&
+  bbox.width >= 0 &&
+  bbox.height >= 0 &&
+  fontSize > 0;
+
+/**
+ * Two glyphs drawn one after the other, of one size and within this many
+ * ems of each other, are letters of one string. The box centres of a string
+ * set horizontally stay level; set at an angle, they climb or fall by more
+ * than `TURNED_MIN_SLOPE` of their advance and by more than
+ * `TURNED_MIN_RISE_EM` (so a glyph drawn twice, slightly offset, as a bold
+ * imitation, stays level).
+ */
+const STRING_STEP_EM = 1.5;
+const SAME_SIZE_RATIO = 0.01;
+/** tan 20°. */
+const TURNED_MIN_SLOPE = 0.36;
+const TURNED_MIN_RISE_EM = 0.1;
+
+/**
+ * The ink glyphs set at an angle: not upright on their baseline (turned
+ * 180° or clockwise), or, in drawing order, climbing or falling from a
+ * neighbouring letter of their string (a diagonal watermark, a line up the
+ * margin), with the whitespace drawn between two of them. A lone glyph set
+ * at an angle counterclockwise has no neighbour to show it and reads as
+ * upright.
+ */
+const turnedGlyphs = (
+  lines: readonly PdfPageLine[],
+): ReadonlySet<ExtractedPdfChar> => {
+  const turned = new Set<ExtractedPdfChar>();
+  const drawn: { glyph: ExtractedPdfChar; sequence: number }[] = [];
+  for (const glyph of lines.flat()) {
+    if (kindOf(glyph) === GLYPH_KIND.ink && !isUprightGlyph(glyph)) {
+      turned.add(glyph);
+    }
+    if (glyph.sequenceIndex !== undefined) {
+      drawn.push({ glyph, sequence: glyph.sequenceIndex });
+    }
+  }
+  const inDrawingOrder = drawn
+    .toSorted((a, b) => a.sequence - b.sequence)
+    .map(({ glyph }) => glyph);
+  const centreOf = ({ bbox }: ExtractedPdfChar) => ({
+    x: bbox.x + bbox.width / 2,
+    y: bbox.y + bbox.height / 2,
+  });
+  let previous: ExtractedPdfChar | null = null;
+  for (const glyph of inDrawingOrder) {
+    if (kindOf(glyph) !== GLYPH_KIND.ink) {
+      continue;
+    }
+    if (
+      previous !== null &&
+      Math.abs(previous.fontSize - glyph.fontSize) <=
+        SAME_SIZE_RATIO * glyph.fontSize
+    ) {
+      const from = centreOf(previous);
+      const to = centreOf(glyph);
+      const run = Math.abs(to.x - from.x);
+      const rise = Math.abs(to.y - from.y);
+      if (
+        Math.hypot(run, rise) <= STRING_STEP_EM * glyph.fontSize &&
+        rise > TURNED_MIN_RISE_EM * glyph.fontSize &&
+        rise > TURNED_MIN_SLOPE * run
+      ) {
+        turned.add(previous);
+        turned.add(glyph);
+      }
+    }
+    previous = glyph;
+  }
+  let lastInk: ExtractedPdfChar | null = null;
+  let between: ExtractedPdfChar[] = [];
+  for (const glyph of inDrawingOrder) {
+    if (kindOf(glyph) !== GLYPH_KIND.ink) {
+      between.push(glyph);
+      continue;
+    }
+    if (lastInk !== null && turned.has(lastInk) && turned.has(glyph)) {
+      for (const inside of between) {
+        turned.add(inside);
+      }
+    }
+    lastInk = glyph;
+    between = [];
+  }
+  return turned;
 };
 
 /**
- * The page's lines in reading order. A page without columns, or with any
- * glyph the pass cannot measure (`isMeasurable`), keeps LibPDF's lines.
+ * The page's lines in reading order. A page without columns, or with a
+ * glyph of unsound geometry (`isSound`), keeps LibPDF's lines. Glyphs set at
+ * an angle (`turnedGlyphs`) are left out while columns are found; on a page
+ * in columns they follow its other text, line by line in LibPDF's order: a
+ * line of them alone as it is, a line's share of them among other text as
+ * a line of its own.
  */
 export const readPdfPageLines = (
   pageText: ExtractedPdfPageText,
@@ -688,10 +777,24 @@ export const readPdfPageLines = (
   const extracted = pageText.lines.map((line) =>
     line.spans.flatMap((span) => span.chars),
   );
-  if (!extracted.every((line) => line.every(isMeasurable))) {
+  if (!extracted.every((line) => line.every(isSound))) {
     return { order: PDF_PAGE_LINE_ORDER.extracted, lines: extracted };
   }
-  const rows = extracted.map(segmentRow);
+  const turned = turnedGlyphs(extracted);
+  const level: PdfPageLine[] = [];
+  const angled: PdfPageLine[] = [];
+  for (const line of extracted) {
+    const kept = line.filter((glyph) => !turned.has(glyph));
+    if (kept.length === line.length) {
+      level.push(line);
+    } else if (kept.some((glyph) => kindOf(glyph) === GLYPH_KIND.ink)) {
+      level.push(kept);
+      angled.push(line.filter((glyph) => turned.has(glyph)));
+    } else {
+      angled.push(line);
+    }
+  }
+  const rows = level.map(segmentRow);
   const em = median(
     rows.flatMap(({ segments }) =>
       inkOf(segments).map(
@@ -703,7 +806,10 @@ export const readPdfPageLines = (
   const ordered = em === null ? parts : orderRegion(parts, em, 0);
   return ordered === parts
     ? { order: PDF_PAGE_LINE_ORDER.extracted, lines: extracted }
-    : { order: PDF_PAGE_LINE_ORDER.columns, lines: ordered.map(partChars) };
+    : {
+        order: PDF_PAGE_LINE_ORDER.columns,
+        lines: [...ordered.map(partChars), ...angled],
+      };
 };
 
 /** A line's text: its characters as extracted. */

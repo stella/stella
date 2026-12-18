@@ -271,6 +271,58 @@ const stackedBlocksArb = fc
     ]),
   ]);
 
+// ---------------------------------------------------------------------------
+// Text set at an angle over a page: a diagonal watermark, a note up or down
+// the margin. Sizes other than the page's own tell its glyphs apart.
+
+const watermarkArb = fc
+  .record({
+    text: fc.constantFrom("DRAFT", "COPY", "CONFIDENTIAL"),
+    angle: fc.integer({ min: 30, max: 60 }),
+    size: fc.integer({ min: 40, max: 80 }),
+    x: fc.integer({ min: 80, max: 250 }),
+    baseline: fc.integer({ min: 300, max: 650 }),
+  })
+  .map((fragment): Fragment => fragment);
+
+const marginNoteArb = fc
+  .record({
+    text: fc.constantFrom("Page 3 of 12", "1 2 3 4 5 6 7 8 9 10"),
+    angle: fc.constantFrom(90, 270),
+    size: fc.integer({ min: 7, max: 9 }),
+    x: fc.integer({ min: 20, max: 30 }),
+    baseline: fc.integer({ min: 300, max: 650 }),
+  })
+  .map((fragment): Fragment => fragment);
+
+const decorationsArb = fc
+  .tuple(fc.option(watermarkArb), fc.option(marginNoteArb))
+  .map((decorations) => decorations.filter((fragment) => fragment !== null));
+
+const isDecoration = (glyph: ExtractedPdfChar) => glyph.fontSize !== SIZE;
+
+/** Text with whitespace runs as one space and blank lines left out. */
+const squeezed = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .filter((line) => line !== "")
+    .join("\n");
+
+/** What the page's own text reads: its lines without the decorations'
+ *  glyphs, `squeezed`. */
+const ownText = (lines: readonly (readonly ExtractedPdfChar[])[]) =>
+  squeezed(
+    lines
+      .map((line) =>
+        line
+          .filter((glyph) => !isDecoration(glyph))
+          .map(({ char }) => char)
+          .join(""),
+      )
+      .join("\n"),
+  );
+
 const singleColumnPageArb = fc
   .array(
     fc.oneof(
@@ -305,11 +357,16 @@ const singleColumnPageArb = fc
     );
   });
 
+/** A page in one column, under a watermark or beside a margin note or not. */
+const singleColumnDecoratedArb = fc
+  .tuple(singleColumnPageArb, decorationsArb)
+  .map(([fragments, decorations]) => [...fragments, ...decorations]);
+
 describe("PDF page lines in reading order", () => {
   test("a page in one column reads exactly as LibPDF reads it", () => {
     assertProperty(
       "pdf-page-lines: one column reads as extracted",
-      fc.property(singleColumnPageArb, (fragments) => {
+      fc.property(singleColumnDecoratedArb, (fragments) => {
         const page = libpdfPage(fragments);
         const read = readPdfPageLines(page);
         expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
@@ -334,13 +391,41 @@ describe("PDF page lines in reading order", () => {
     );
   });
 
+  test("text set at an angle follows the columns, which read as without it", () => {
+    assertProperty(
+      "pdf-page-lines: turned text follows the columns",
+      fc.property(
+        columnPageArb,
+        decorationsArb.filter((decorations) => decorations.length > 0),
+        ({ fragments, expected }, decorations) => {
+          const read = readPdfPageLines(
+            libpdfPage([...fragments, ...decorations]),
+          );
+          expect(read.order).toBe(PDF_PAGE_LINE_ORDER.columns);
+          expect(ownText(read.lines)).toBe(squeezed(expected));
+          const glyphs = read.lines.flat();
+          const lastOwnInk = glyphs.findLastIndex(
+            (glyph) => !isDecoration(glyph) && glyph.char.trim() !== "",
+          );
+          const firstDecoration = glyphs.findIndex(isDecoration);
+          expect(firstDecoration).toBeGreaterThan(lastOwnInk);
+        },
+      ),
+    );
+  });
+
   test("every glyph is read exactly once; only gutter spaces are dropped", () => {
     assertProperty(
       "pdf-page-lines: every glyph once",
       fc.property(
         fc.oneof(
-          columnPageArb.map(({ fragments }) => fragments),
-          singleColumnPageArb,
+          fc
+            .tuple(columnPageArb, decorationsArb)
+            .map(([{ fragments }, decorations]) => [
+              ...fragments,
+              ...decorations,
+            ]),
+          singleColumnDecoratedArb,
         ),
         (fragments) => {
           const page = libpdfPage(fragments);
@@ -529,7 +614,7 @@ describe("PDF page lines in reading order", () => {
     }
   });
 
-  describe("geometry the pass cannot measure keeps LibPDF's lines", () => {
+  describe("malformed geometry keeps LibPDF's lines", () => {
     const columnsPage = () =>
       libpdfPage([
         ...columnLines({
@@ -589,7 +674,7 @@ describe("PDF page lines in reading order", () => {
       );
     });
 
-    test("text turned 180°: boxes below their baselines", () => {
+    test("a page of text turned 180° alone: no line to find columns in", () => {
       const page = columnsPage();
       expectExtracted({
         lines: page.lines.map(({ spans }) => ({
@@ -634,6 +719,94 @@ describe("PDF page lines in reading order", () => {
 
     test("a page of one glyph", () => {
       expectExtracted(libpdfPage([{ text: "7", x: 300, baseline: 40 }]));
+    });
+  });
+
+  describe("text set at an angle", () => {
+    const watermark: Fragment = {
+      text: "DRAFT",
+      x: 150,
+      baseline: 600,
+      angle: 45,
+      size: 60,
+    };
+    const marginNote: Fragment = {
+      text: "Page 3 of 12",
+      x: 30,
+      baseline: 640,
+      angle: 90,
+      size: 8,
+    };
+    const columnsUnder = (decorations: readonly Fragment[]) =>
+      libpdfPage([
+        ...columnLines({
+          texts: twoColumns.left,
+          x: MARGIN,
+          top: 700,
+          pitch: 12,
+        }),
+        ...columnLines({
+          texts: twoColumns.right,
+          x: RIGHT_X,
+          top: 700,
+          pitch: 12,
+        }),
+        ...decorations,
+      ]);
+
+    test.each([
+      ["a diagonal watermark", [watermark]],
+      ["a note up the margin", [marginNote]],
+      ["both", [watermark, marginNote]],
+    ])(
+      "columns under %s read in columns, the turned text after",
+      (_label, decorations) => {
+        const page = columnsUnder(decorations);
+        if (decorations.includes(watermark)) {
+          // The watermark's letters join the columns' lines in LibPDF's text.
+          expect(
+            page.lines.some(({ spans }) => {
+              const chars = spans.flatMap((span) => span.chars);
+              return (
+                chars.some(isDecoration) &&
+                chars.some((glyph) => !isDecoration(glyph))
+              );
+            }),
+          ).toBe(true);
+        }
+        const read = readPdfPageLines(page);
+        expect(read.order).toBe(PDF_PAGE_LINE_ORDER.columns);
+        expect(ownText(read.lines)).toBe(
+          [...twoColumns.left, ...twoColumns.right].join("\n"),
+        );
+        const glyphs = read.lines.flat();
+        expect(glyphs.findIndex(isDecoration)).toBeGreaterThan(
+          glyphs.findLastIndex(
+            (glyph) => !isDecoration(glyph) && glyph.char.trim() !== "",
+          ),
+        );
+      },
+    );
+
+    test("a page in one column under a watermark reads exactly as LibPDF reads it", () => {
+      const page = libpdfPage([
+        ...columnLines({
+          texts: [
+            "The authority shall notify the parties within thirty days of receipt",
+            "of the request and state the measures taken under the provision in",
+            "this annex; a member state may refer the matter to the court where",
+            "the authority does not act within the period referred to above.",
+          ],
+          x: MARGIN,
+          top: 700,
+          pitch: 12,
+        }),
+        watermark,
+        marginNote,
+      ]);
+      const read = readPdfPageLines(page);
+      expect(read.order).toBe(PDF_PAGE_LINE_ORDER.extracted);
+      expect(pdfPageLinesText(read.lines)).toBe(extractedText(page));
     });
   });
 
