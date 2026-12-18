@@ -10,6 +10,7 @@ import { panic, Result } from "better-result";
 // Only the product's browser traffic can supply writes. Only direct test
 // reads can supply readback, so a query the UI was already making never counts.
 const writes = [
+  ["create-list", /^PUT \/v1\/lists\/[^/]+$/u],
   ["propose", /^PUT \/v1\/docx-suggestions\/[^/]+\/entity\/[^/]+$/u],
   [
     "resolve-proposal",
@@ -34,6 +35,9 @@ const writes = [
 ] as const;
 
 const reads = [
+  ["tasks", /^GET \/v1\/tasks$/u],
+  ["lists", /^GET \/v1\/lists\/[^/]+$/u],
+  ["list-items", /^GET \/v1\/lists\/[^/]+\/[^/]+\/items$/u],
   ["template", /^GET \/v1\/templates\/[^/]+$/u],
   ["versions", /^GET \/v1\/entities\/[^/]+\/entity\/[^/]+\/versions$/u],
   ["entity", /^GET \/v1\/entities\/[^/]+\/entity\/[^/]+$/u],

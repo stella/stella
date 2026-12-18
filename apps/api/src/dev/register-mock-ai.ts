@@ -10,7 +10,10 @@ import type {
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+import {
+  MOCK_CHAT_PROMPT,
+  MOCK_CHAT_REPLY,
+} from "@stll/api-contract/chat-mock-prompts";
 import {
   REQUEST_SECRET_TOOL_NAME,
   requestSecretInputSchema,
@@ -66,10 +69,6 @@ import { registerBatchGenerator } from "@/api/lib/workflow/generate-batch-provid
 // which is what actually proves a reply painted. The "Mock AI" composer badge
 // is the visible signal that the model is stubbed; captures hide it as dev
 // chrome (`data-dev-chrome`).
-const MOCK_REPLY =
-  "Based on the documents in this workspace, the notice periods, governing " +
-  "law, and liability caps are the provisions that differ most. Ask a " +
-  "follow-up to open any of them at the cited passage.";
 
 const CONSULT_WORKER_SYSTEM_MARKER =
   "You are one independent reviewer in a multi-model consultation.";
@@ -910,7 +909,7 @@ async function* mockTextChatStream(
       delta:
         createDocumentPhase === "reply"
           ? E2E_CREATE_DOCUMENT_REPLY
-          : MOCK_REPLY,
+          : MOCK_CHAT_REPLY,
       model,
       timestamp,
     } satisfies AdapterYieldChunk;

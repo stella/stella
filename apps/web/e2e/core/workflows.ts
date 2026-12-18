@@ -31,7 +31,10 @@ export const CORE_WORKFLOW = {
   taskName: "@core-task-name-on-close",
   organizationLogin: "@core-organization-login",
   professionalUse: "@core-professional-use",
+  overviewTask: "@core-overview-create",
+  listItem: "@core-list-item",
   searchTask: "@core-search-task",
+  sendAfterStop: "@core-chat-send-after-stop",
 } as const;
 
 type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
@@ -130,8 +133,24 @@ export const REQUIRED_EVIDENCE = {
     "messages",
     "navigation",
   ],
+  [CORE_WORKFLOW.sendAfterStop]: [
+    "send",
+    "send",
+    "send",
+    "messages",
+    "navigation",
+    "messages",
+  ],
   [CORE_WORKFLOW.taskName]: task,
-  [CORE_WORKFLOW.searchTask]: ["create-task", ...task],
+  [CORE_WORKFLOW.searchTask]: ["create-task", ...task, "tasks"],
+  [CORE_WORKFLOW.overviewTask]: ["create-task", "navigation", "tasks"],
+  [CORE_WORKFLOW.listItem]: [
+    "create-list",
+    "create-task",
+    "navigation",
+    "lists",
+    "list-items",
+  ],
   [CORE_WORKFLOW.organizationLogin]: ["activate", "navigation", "session"],
   [CORE_WORKFLOW.professionalUse]: ["accept", "acceptance", "matter-list"],
 } as const satisfies Record<
