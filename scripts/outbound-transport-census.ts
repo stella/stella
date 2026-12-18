@@ -1094,6 +1094,11 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Native chat tool boundary for a scoped connector request.",
   },
   {
+    path: "apps/api/src/handlers/chat/tools/web-search-tools.ts",
+    reason:
+      "Native chat tool boundary for reading one page the turn offered (a search result or a URL in the user's message).",
+  },
+  {
     path: "apps/api/src/handlers/catalogue/install.ts",
     reason: "Issues request authority for catalogue skill installation.",
   },

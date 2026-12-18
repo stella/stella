@@ -327,6 +327,7 @@ const buildFullCoverageChatTools = (
   const urlFetcher: UrlFetcher = {
     name: "jina",
     fetch: async () => ({
+      status: "ok",
       url: "",
       content: "",
       truncated: false,

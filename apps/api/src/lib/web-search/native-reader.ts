@@ -1,0 +1,397 @@
+/**
+ * The built-in page reader behind `fetch_url`: fetches one page through the
+ * SSRF-checked outbound transport and turns it into text for the model.
+ * Markdown and plain text pass through, PDFs go to the PDF text worker, HTML
+ * goes through main-content extraction. Every outcome is a `FetchUrlOutput`
+ * branch; nothing a page does throws.
+ */
+import { panic, Result } from "better-result";
+
+import { decodeDeclared } from "@stll/mojibake/declared-charset";
+
+import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { readPdfTextLines } from "@/api/lib/files/pdf-text-lines";
+import {
+  fetchBytesFollowingRedirects,
+  RedirectChainError,
+} from "@/api/lib/redirect-fetch";
+import {
+  isOutboundResponseTooLarge,
+  isOutboundTimeout,
+  isOutboundTransportFailure,
+} from "@/api/lib/safe-outbound-fetch";
+import type { SafeOutboundFetchError } from "@/api/lib/safe-outbound-fetch";
+import { extractMainContent } from "@/api/lib/web-search/page-reader/main-content";
+import {
+  FETCH_URL_BLOCKED_REASON,
+  FETCH_URL_STATUS,
+} from "@/api/lib/web-search/types";
+import type {
+  FetchUrlOutput,
+  UrlFetcher,
+  UrlFetcherArgs,
+} from "@/api/lib/web-search/types";
+
+const PROVIDER = "native";
+
+/** A page, PDF included, larger than this is not read. */
+const NATIVE_READER_MAX_BYTES = 8 * 1024 * 1024;
+const MAX_REDIRECT_HOPS = 5;
+/** Per request; the tool's own deadline bounds the whole read. */
+const REQUEST_TIMEOUT_MS = 15_000;
+const PDF_TEXT_TIMEOUT_MS = 15_000;
+const PDF_WORKER_RSS_BYTES = 512 * 1024 * 1024;
+
+export const NATIVE_READER_ACCEPT =
+  "text/markdown, text/plain;q=0.9, text/html;q=0.8, application/pdf;q=0.7";
+
+const MEDIA_TYPE = {
+  markdown: "text/markdown",
+  plain: "text/plain",
+  html: "text/html",
+  xhtml: "application/xhtml+xml",
+  pdf: "application/pdf",
+  octetStream: "application/octet-stream",
+} as const;
+
+const PDF_MAGIC = "%PDF-";
+
+const HINT = {
+  blocked:
+    "This address cannot be read: it is not a public HTTPS page. Use another source.",
+  httpError: (status: number): string => {
+    if (status === 401 || status === 403) {
+      return `The site refused the request (HTTP ${status}); it may need a sign-in or block automated readers. Tell the user, or use another result.`;
+    }
+    if (status === 404 || status === 410) {
+      return `The page does not exist (HTTP ${status}). Do not retry this URL; use another result.`;
+    }
+    if (status === 429) {
+      return "The site is rate limiting requests (HTTP 429). Use another result, or tell the user to try later.";
+    }
+    if (status >= 500) {
+      return `The site failed to serve the page (HTTP ${status}). Use another result, or tell the user to try later.`;
+    }
+    return `The site answered HTTP ${status} instead of the page. Use another result.`;
+  },
+  timeout:
+    "The site did not answer in time. Use another result, or tell the user the page could not be read.",
+  unreachable:
+    "The site could not be reached (DNS, connection or redirect failure). Use another result.",
+  tooLarge:
+    "The page is too large to read here. Tell the user, or use a more specific page.",
+  requiresBrowser:
+    "The page builds its text with JavaScript, which this reader does not run. If a browser tool is available, use it; otherwise tell the user the page needs a browser.",
+  unsupportedType: (contentType: string): string =>
+    `The address serves ${contentType === "" ? "content without a type" : contentType}, not a web page, text or PDF. Tell the user it cannot be read here.`,
+  pdfWithoutText:
+    "The PDF has no text layer (it is likely a scan). Tell the user its text could not be read.",
+  pdfUnreadable:
+    "The PDF could not be opened. Tell the user its text could not be read.",
+  busy: "The reader is busy. Try again shortly, or continue without this page.",
+} as const;
+
+type FetchBytes = typeof safeOutboundFetchBytes;
+type ReadPdfText = (
+  bytes: Uint8Array,
+  signal: AbortSignal,
+) => Promise<PdfTextOutcome>;
+
+export type PdfTextOutcome =
+  | { type: "text"; text: string }
+  | { type: "unreadable" }
+  | { type: "busy"; retryAfterMs: number };
+
+/** PDF text through the worker, admitted by the shared heavy-work pool. */
+const readPdfTextInWorker: ReadPdfText = async (bytes, signal) => {
+  const { admitWork, WorkRefusal } =
+    await import("@/api/lib/load/work-admission");
+  const worked = await admitWork({
+    pool: "heavy-sidecar",
+    kind: "web-page-pdf-text",
+    bytes: bytes.byteLength,
+    signal,
+    run: async ({ signal: admittedSignal }) =>
+      await readPdfTextLines(bytes, PDF_TEXT_TIMEOUT_MS, {
+        signal: admittedSignal,
+        maxRssBytes: PDF_WORKER_RSS_BYTES,
+      }),
+  });
+  if (Result.isError(worked)) {
+    return WorkRefusal.is(worked.error) && worked.error.reason !== "aborted"
+      ? { type: "busy", retryAfterMs: worked.error.retryAfterMs }
+      : { type: "unreadable" };
+  }
+  return Result.isError(worked.value)
+    ? { type: "unreadable" }
+    : { type: "text", text: worked.value.value.join("\n") };
+};
+
+/** The media type, and the raw header the charset owner reads its charset from. */
+type ContentType = { mediaType: string; header: string | null };
+
+const parseContentType = (header: string | null): ContentType => ({
+  mediaType: (header ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "",
+  header,
+});
+
+/** Text in the charset the response or the document declares. */
+const decodeText = ({ bytes, contentType }: ReadContext): string =>
+  decodeDeclared(bytes, { contentType: contentType.header }).text;
+
+const startsWithPdfMagic = (bytes: Uint8Array): boolean =>
+  new TextDecoder("latin1").decode(bytes.subarray(0, PDF_MAGIC.length)) ===
+  PDF_MAGIC;
+
+const bounded = (
+  text: string,
+  maxChars: number,
+): { content: string; truncated: boolean } => ({
+  content: text.slice(0, maxChars),
+  truncated: text.length > maxChars,
+});
+
+type ReadContext = {
+  url: string;
+  maxChars: number;
+  bytes: Uint8Array;
+  contentType: ContentType;
+  signal: AbortSignal;
+  readPdfText: ReadPdfText;
+};
+
+const readPdf = async ({
+  url,
+  maxChars,
+  bytes,
+  signal,
+  readPdfText,
+}: ReadContext): Promise<FetchUrlOutput> => {
+  const pdf = await readPdfText(bytes, signal);
+  switch (pdf.type) {
+    case "busy":
+      return {
+        status: FETCH_URL_STATUS.busy,
+        url,
+        provider: PROVIDER,
+        retryAfterMs: pdf.retryAfterMs,
+        hint: HINT.busy,
+      };
+    case "unreadable":
+      return {
+        status: FETCH_URL_STATUS.unreadable,
+        url,
+        provider: PROVIDER,
+        hint: HINT.pdfUnreadable,
+      };
+    case "text":
+      if (pdf.text.trim() === "") {
+        return {
+          status: FETCH_URL_STATUS.unreadable,
+          url,
+          provider: PROVIDER,
+          hint: HINT.pdfWithoutText,
+        };
+      }
+      return {
+        status: FETCH_URL_STATUS.ok,
+        url,
+        provider: PROVIDER,
+        ...bounded(pdf.text, maxChars),
+      };
+    default:
+      pdf satisfies never;
+      return panic("unhandled PDF text outcome");
+  }
+};
+
+const readHtml = (context: ReadContext): FetchUrlOutput => {
+  const { url, maxChars } = context;
+  const html = decodeText(context);
+  const extracted = Result.try(() =>
+    extractMainContent({ html, pageUrl: url }),
+  );
+  // A document nested deeper than the walk's stack can hold is as unreadable
+  // as one past the DOM budget.
+  if (Result.isError(extracted) || extracted.value.type === "too_complex") {
+    return {
+      status: FETCH_URL_STATUS.tooLarge,
+      url,
+      provider: PROVIDER,
+      hint: HINT.tooLarge,
+    };
+  }
+  const extraction = extracted.value;
+  switch (extraction.type) {
+    case "requires_browser":
+      return {
+        status: FETCH_URL_STATUS.requiresBrowser,
+        url,
+        provider: PROVIDER,
+        hint: HINT.requiresBrowser,
+        ...(extraction.metadata.title === undefined
+          ? {}
+          : { title: extraction.metadata.title }),
+      };
+    case "content": {
+      const { title, canonicalUrl, publishedAt, language } =
+        extraction.metadata;
+      return {
+        status: FETCH_URL_STATUS.ok,
+        url,
+        provider: PROVIDER,
+        ...bounded(extraction.markdown, maxChars),
+        ...(title === undefined ? {} : { title }),
+        ...(canonicalUrl === undefined ? {} : { canonicalUrl }),
+        ...(publishedAt === undefined ? {} : { publishedAt }),
+        ...(language === undefined ? {} : { language }),
+      };
+    }
+    default:
+      extraction satisfies never;
+      return panic("unhandled extraction outcome");
+  }
+};
+
+const readBody = async (context: ReadContext): Promise<FetchUrlOutput> => {
+  const { mediaType } = context.contentType;
+  switch (mediaType) {
+    case MEDIA_TYPE.markdown:
+    case MEDIA_TYPE.plain:
+      return {
+        status: FETCH_URL_STATUS.ok,
+        url: context.url,
+        provider: PROVIDER,
+        ...bounded(decodeText(context), context.maxChars),
+      };
+    case MEDIA_TYPE.html:
+    case MEDIA_TYPE.xhtml:
+      return readHtml(context);
+    case MEDIA_TYPE.pdf:
+      return await readPdf(context);
+    default:
+      // Servers often label PDFs as generic bytes; the file's magic decides.
+      if (
+        (mediaType === "" || mediaType === MEDIA_TYPE.octetStream) &&
+        startsWithPdfMagic(context.bytes)
+      ) {
+        return await readPdf(context);
+      }
+      return {
+        status: FETCH_URL_STATUS.unsupportedType,
+        url: context.url,
+        provider: PROVIDER,
+        contentType: mediaType,
+        hint: HINT.unsupportedType(mediaType),
+      };
+  }
+};
+
+const transportFailure = (
+  error: SafeOutboundFetchError | RedirectChainError,
+  url: string,
+  signal: AbortSignal,
+): FetchUrlOutput => {
+  if (RedirectChainError.is(error)) {
+    return {
+      status: FETCH_URL_STATUS.unreachable,
+      url,
+      provider: PROVIDER,
+      hint: HINT.unreachable,
+    };
+  }
+  if (signal.aborted || isOutboundTimeout(error)) {
+    return {
+      status: FETCH_URL_STATUS.timeout,
+      url,
+      provider: PROVIDER,
+      hint: HINT.timeout,
+    };
+  }
+  if (isOutboundResponseTooLarge(error)) {
+    return {
+      status: FETCH_URL_STATUS.tooLarge,
+      url,
+      provider: PROVIDER,
+      hint: HINT.tooLarge,
+    };
+  }
+  if (isOutboundTransportFailure(error)) {
+    return {
+      status: FETCH_URL_STATUS.unreachable,
+      url,
+      provider: PROVIDER,
+      hint: HINT.unreachable,
+    };
+  }
+  // The transport's own refusal: not HTTPS, a private or local address.
+  return {
+    status: FETCH_URL_STATUS.blocked,
+    url,
+    provider: PROVIDER,
+    reason: FETCH_URL_BLOCKED_REASON.unsafeDestination,
+    hint: HINT.blocked,
+  };
+};
+
+type NativeUrlFetcherDependencies = {
+  fetchBytes?: FetchBytes | undefined;
+  readPdfText?: ReadPdfText | undefined;
+};
+
+export const createNativeUrlFetcher = ({
+  fetchBytes = safeOutboundFetchBytes,
+  readPdfText = readPdfTextInWorker,
+}: NativeUrlFetcherDependencies = {}): UrlFetcher => ({
+  name: PROVIDER,
+  fetch: async ({
+    url,
+    maxChars,
+    signal,
+    permit,
+  }: UrlFetcherArgs): Promise<FetchUrlOutput> => {
+    let finalUrl = url;
+    const response = await fetchBytesFollowingRedirects({
+      url,
+      maxHops: MAX_REDIRECT_HOPS,
+      // Each hop re-enters the transport, which validates and pins the
+      // redirect target as it did the first URL.
+      fetchBytes: async (target) => {
+        finalUrl = target;
+        return await fetchBytes({
+          url: target,
+          permit,
+          maxBytes: NATIVE_READER_MAX_BYTES,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          redirect: "manual",
+          signal,
+          headers: {
+            Accept: NATIVE_READER_ACCEPT,
+            "Accept-Encoding": "identity",
+          },
+        });
+      },
+    });
+    if (Result.isError(response)) {
+      return transportFailure(response.error, finalUrl, signal);
+    }
+    const { status, headers, body } = response.value;
+    if (status < 200 || status >= 300) {
+      return {
+        status: FETCH_URL_STATUS.httpError,
+        url: finalUrl,
+        provider: PROVIDER,
+        httpStatus: status,
+        hint: HINT.httpError(status),
+      };
+    }
+    return await readBody({
+      url: finalUrl,
+      maxChars,
+      bytes: new Uint8Array(body),
+      contentType: parseContentType(headers.get("content-type")),
+      signal,
+      readPdfText,
+    });
+  },
+});

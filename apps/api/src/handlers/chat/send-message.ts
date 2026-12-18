@@ -179,6 +179,7 @@ import {
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
+import { urlsOfLatestUserMessage } from "@/api/handlers/chat/latest-user-urls";
 import type {
   LocalChatRun,
   LocalRunAppIssuer,
@@ -3963,6 +3964,9 @@ export const createSendMessage = (
             downloadSource: callerDownloadSource(session),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
+            latestUserMessageUrls: urlsOfLatestUserMessage(
+              latestMessagePlan.messages,
+            ),
             externalConnectors,
             modelAdmission,
             externalTools: externalMcpTools?.tools ?? {},

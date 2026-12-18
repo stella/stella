@@ -686,6 +686,12 @@ export type GetChatToolsProps = {
    */
   mentionedEntities?: readonly MentionedEntity[] | undefined;
   /**
+   * The web addresses the user wrote in the turn's latest message, which
+   * `fetch_url` may read without a search first. Run set only, like
+   * `sourceScopes`; subagents inherit them through the props re-spread.
+   */
+  latestUserMessageUrls?: readonly string[] | undefined;
+  /**
    * The loaded external connectors behind `externalTools`, so a scoped turn
    * keeps a named connector's tools by that connector's own tool list.
    */
@@ -1272,6 +1278,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     disabledNativeToolSlugs,
     sourceScopes = [],
     mentionedEntities = [],
+    latestUserMessageUrls,
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1463,6 +1470,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ? createWebSearchTools({
           webSearchProvider,
           urlFetcher,
+          latestUserMessageUrls,
           observeWebSearch: actionRequestObserver(
             organizationId,
             ACTION_COST_CALL_KIND.webSearchRequest,

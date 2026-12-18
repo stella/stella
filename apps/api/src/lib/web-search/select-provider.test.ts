@@ -55,11 +55,19 @@ describe("resolveWebSearchProviders", () => {
     expect(resolveWebSearchProviders(deploy()).urlFetcher?.name).toBe("jina");
   });
 
-  test("no fetch provider selected means no url fetcher", () => {
+  test("no fetch provider selected means the built-in reader", () => {
     expect(
-      resolveWebSearchProviders(deploy({ fetchProvider: undefined }))
-        .urlFetcher,
-    ).toBeNull();
+      resolveWebSearchProviders(deploy({ fetchProvider: undefined })).urlFetcher
+        ?.name,
+    ).toBe("native");
+  });
+
+  test("an org fetch key alone does not switch the reader to Jina", () => {
+    expect(
+      resolveWebSearchProviders(deploy({ fetchProvider: undefined }), {
+        fetchApiKey: "org-jina",
+      }).urlFetcher?.name,
+    ).toBe("native");
   });
 });
 
