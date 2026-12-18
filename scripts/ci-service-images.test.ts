@@ -43,6 +43,7 @@ import {
   validateInventory,
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
+import { assertNodeRuntime } from "./node-runtime";
 import {
   IMAGE_PULL_SCHEDULE,
   LARGE_IMAGE_PULL_SCHEDULE,
@@ -249,7 +250,28 @@ describe("service image mirror inventory", () => {
         /^\d+\.\d+\.\d+(?=-(?:bookworm-)?slim@|@)/u.exec(
           source.slice(prefix.length),
         )?.[0] ?? "";
-      expect(Bun.semver.satisfies(version, `^${selector}`), source).toBe(true);
+      assertNodeRuntime({ version, selector });
+    }
+  });
+
+  test("runtime comparison agrees with stable same-major semver ordering", () => {
+    const selector = "26.15.1";
+    for (const version of [
+      "26.9.9",
+      "26.15.0",
+      selector,
+      "26.15.10",
+      "26.16.0",
+      "26.16.0-rc.1",
+      "27.0.0",
+      "latest",
+    ]) {
+      const check = () => assertNodeRuntime({ version, selector });
+      if (Bun.semver.satisfies(version, `^${selector}`)) {
+        expect(check).not.toThrow();
+      } else {
+        expect(check).toThrow(/Node|stable/u);
+      }
     }
   });
 
