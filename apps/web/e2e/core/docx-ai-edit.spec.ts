@@ -302,7 +302,7 @@ test(
       await expect(preview).toBeVisible(ready);
       await expect(bar).toBeHidden(ready);
 
-      const [created] = await Promise.all([
+      const [created, sent] = await Promise.all([
         page.waitForResponse(
           (response) =>
             response.request().method() === "PUT" &&
@@ -316,7 +316,20 @@ test(
       const pending = await readSuggestions("pending");
       expect(pending).toHaveLength(1);
       const row = pending.at(0) ?? panic("Missing pending DOCX suggestion");
-      expect(row).toMatchObject({ origin: "chat", status: "pending" });
+      const hash = sent.activeFile.docxEditSnapshot.blocks.find(
+        ({ text }) => text === "Stella E2E test document.",
+      )?.blockTextHash;
+      expect(hash).toBeTruthy();
+      expect(row).toMatchObject({
+        origin: "chat",
+        status: "pending",
+        opPayload: {
+          type: "replaceInBlock",
+          find: "test document",
+          replace: "revised agreement",
+          precondition: { blockTextHash: hash },
+        },
+      });
       // Facet switches keep the editor mounted but hide the document.
       await expect(bar).toBeVisible(ready);
       await expect(preview).toBeVisible(ready);

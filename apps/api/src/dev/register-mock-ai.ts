@@ -582,22 +582,32 @@ const mockDocxEdit = (
     return panic("The mock DOCX edit needs the fixture paragraph and its hash");
   }
 
-  return {
-    ...(documentVersion !== undefined && { documentVersion }),
-    operations: [
-      {
-        type: "replaceInBlock",
-        blockId: block.blockId,
-        precondition: { blockTextHash: block.blockTextHash },
-        find: edit.find,
-        replace: edit.replace,
-        ...(documentVersion === undefined && {
-          severity: "low",
-          area: "Wording",
-        }),
-      },
-    ],
+  const operation = {
+    type: "replaceInBlock",
+    blockId: block.blockId,
+    precondition: { blockTextHash: block.blockTextHash },
+    find: edit.find,
+    replace: edit.replace,
   };
+  if (documentVersion !== undefined) {
+    return { documentVersion, operations: [operation] };
+  }
+  const proposal = { ...operation, severity: "low", area: "Wording" };
+  if (template) {
+    return { operations: [proposal] };
+  }
+  // Both spans exist and do not overlap. Only the first precondition
+  // distinguishes the obsolete proposal from an actionable edit.
+  const hash = block.blockTextHash;
+  const previous = {
+    ...proposal,
+    find: "Stella",
+    replace: "Customer",
+    precondition: {
+      blockTextHash: `${hash.slice(0, -1)}${hash.endsWith("0") ? "1" : "0"}`,
+    },
+  };
+  return { operations: [previous, proposal] };
 };
 
 type DocumentCallChunksOptions = {
