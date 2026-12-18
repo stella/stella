@@ -5128,13 +5128,13 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": [
@@ -5142,7 +5142,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
             "full"
           ],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
@@ -13839,13 +13839,13 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": [
@@ -13853,7 +13853,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
             "full"
           ],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
@@ -20330,13 +20330,13 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": [
@@ -20344,7 +20344,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
             "full"
           ],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {

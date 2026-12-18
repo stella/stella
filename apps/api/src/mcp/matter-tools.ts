@@ -1167,13 +1167,13 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     legal_jurisdiction: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description("GLEIF name search: ISO country or subdivision code."),
+        v.description("GLEIF name search: ISO country or subdivision code"),
       ),
     ),
     location: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description("FDIC name search: HQ city, state code or both."),
+        v.description("us-fdic name search: HQ city and/or state code"),
       ),
     ),
     detail: v.optional(
