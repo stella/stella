@@ -592,20 +592,24 @@ describe("compareTwinCandidates", () => {
       ["No. 18,935", "18,935"],
       ["99-2496 (GK)", "No. 99-2496"],
       ["No. 160, Docket 30630", "Docket 30630"],
+      // The publisher's copy counter is no part of the number.
+      ["16374_1", "No. 16374"],
+      ["22632-_1", "22632"],
+      ["96-5612_1 (GK)", "No. 96-5612"],
       // A short number is not read as a year.
       ["No. 19-67", "Nos. 19-67, 19-1234"],
     ] as const) {
       expect(pair(left, right).kind).toBe("twin");
     }
-    // Words, a term or a year are no number, and a missing number cannot
-    // rule out a companion.
+    // Words, a term or a year are no number; unless both sides carry a
+    // number, the dockets do not decide.
     for (const [left, right] of [
       ["No. 96-5612", null],
       [null, "No. 96-5612"],
       ["No. 96-5612", "Docket No."],
       ["September Term, 1997", "September Term, 1997"],
     ] as const) {
-      expect(pair(left, right)).toMatchObject({ reason: "docket-absent" });
+      expect(pair(left, right).kind).toBe("twin");
     }
     // Short orders keep their own rule: equal text naming the party, caption and date.
     const order = "Metropolitan Board. Petition for writ of certiorari denied.";
@@ -619,6 +623,79 @@ describe("compareTwinCandidates", () => {
         }),
       ).kind,
     ).toBe("twin");
+  });
+
+  // A docket number as [series, prefix, main]; a printing of it adds a label,
+  // a separator, leading zeros, the series' case and the judge's initials.
+  const docketNumber = fc
+    .tuple(
+      fc.constantFrom("", "CR", "CV", "Civ", "A"),
+      fc.option(fc.integer({ min: 1, max: 99 }), { nil: null }),
+      fc.integer({ min: 1, max: 99_999 }),
+    )
+    // A bare four-digit year is read as a term, not a number.
+    .filter(
+      ([, prefix, main]) =>
+        prefix !== null || !/^(?:1[6-9]|20)\d{2}$/u.test(String(main)),
+    );
+  const printing = fc.record({
+    label: fc.constantFrom("", "No. ", "Nos. ", "Docket No. ", "Case No. "),
+    separator: fc.constantFrom("-", "\u2013", "\u2014", "\u2212", " "),
+    zeros: fc.integer({ min: 0, max: 2 }),
+    lower: fc.boolean(),
+    initials: fc.constantFrom("", " (GK)", " (JMF)"),
+    copy: fc.constantFrom("", "_1", "_2"),
+  });
+  type Printing = typeof printing extends fc.Arbitrary<infer T> ? T : never;
+  const print = (
+    [series, prefix, main]: readonly [string, number | null, number],
+    { label, separator, zeros, lower, initials, copy }: Printing,
+  ) => {
+    const number = `${"0".repeat(zeros)}${main}`;
+    const lead =
+      series === "" ? "" : `${lower ? series.toLowerCase() : series} `;
+    const body = prefix === null ? number : `${prefix}${separator}${number}`;
+    return `${label}${lead}${body}${initials}${copy}`;
+  };
+  const dockets = (left: string, right: string) =>
+    compareTwinCandidates(
+      cluster("1", { docketNumber: left, text: LONG }),
+      cluster("2", {
+        docketNumber: right,
+        publisherSource: "U",
+        text: republished(LONG),
+      }),
+    );
+
+  test("two printings of one docket number are one docket", () => {
+    assertProperty(
+      "two printings of one docket number are one docket",
+      fc.property(docketNumber, printing, printing, (number, left, right) => {
+        expect(dockets(print(number, left), print(number, right)).kind).toBe(
+          "twin",
+        );
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  test("two different docket numbers are two dockets, however printed", () => {
+    assertProperty(
+      "two different docket numbers are two dockets, however printed",
+      fc.property(
+        docketNumber,
+        docketNumber,
+        printing,
+        printing,
+        (one, other, left, right) => {
+          fc.pre(one.join("|") !== other.join("|"));
+          expect(dockets(print(one, left), print(other, right))).toMatchObject({
+            reason: "docket-differs",
+          });
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 
   // A text, and a cut and edited copy of it: [seed, length, every, cut].

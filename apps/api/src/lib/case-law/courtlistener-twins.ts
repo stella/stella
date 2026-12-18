@@ -20,8 +20,9 @@
  * caption. A long opinion contained in its copy, filed on the same day in the
  * same court, is one text of one case whether or not it repeats the caption.
  * Companion and consolidated cases publish one long opinion under several
- * dockets, so long copies merge only when their docket numbers share a
- * number; a copy without a docket number does not merge.
+ * dockets, so where both long copies print a docket number they merge only
+ * when the numbers share one. A copy without a number gives no docket
+ * evidence; the other checks alone decide.
  * Every refusal is typed so an audit can count each class.
  *
  * Only this module creates a `ProvenTwinGroup`; code that retires decisions
@@ -44,7 +45,7 @@ import {
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 4;
+export const TWIN_DETECTOR_VERSION = 5;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -268,8 +269,6 @@ const TWIN_REFUSALS = [
   "text-mismatch",
   /** A text that names no party of its caption cannot prove its case. */
   "text-names-no-party",
-  /** A copy without a docket number cannot show it is not a companion case. */
-  "docket-absent",
   /** Companion or consolidated cases: one text, dockets sharing no number. */
   "docket-differs",
 ] as const;
@@ -715,6 +714,12 @@ type Prepared = {
  */
 const DOCKET_SEPARATOR_RE = /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b/u;
 
+/**
+ * A copy counter the publisher appends to a repeated docket: "16374_1",
+ * "22632-_1". After a letter ("13-MA_39") the digits are the number's own.
+ */
+const DOCKET_COPY_SUFFIX_RE = /(?<!\p{L})_\p{N}+\s*$/u;
+
 /** A judge's or division's initials after the number: "99-2496 (GK)". */
 const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
 
@@ -739,15 +744,15 @@ const DOCKET_LABELS = new Set([
 
 /**
  * The docket numbers a docket string holds. Each entry of a consolidated
- * caption is one number: its tokens with the labels ("No.", "Docket")
- * dropped, initials in parentheses dropped, leading zeros of each digit run
- * dropped and the remaining tokens joined by "-". So "Docket No. 96-05612",
- * "96–5612" and "96 5612" are one number, while "1:96-cv-01234" and
- * "1:96-cv-01235", "CR 96-123" and "CA 96-123", or "18,935" and "18,936"
- * are not. Where the string labels an entry "Docket", its other entries are
- * calendar numbers ("No. 160, Docket 30630") and do not count. An entry
- * without a digit, or whose only digits are a year, is no number. Null when
- * the string holds none.
+ * caption is one number: its tokens with the labels ("No.", "Docket"),
+ * initials in parentheses, a trailing copy counter ("_1") and the leading
+ * zeros of each digit run dropped, and the remaining tokens joined by "-".
+ * So "Docket No. 96-05612", "96–5612" and "96 5612" are one number, while
+ * "1:96-cv-01234" and "1:96-cv-01235", "CR 96-123" and "CA 96-123", or
+ * "18,935" and "18,936" are not. Where the string labels an entry "Docket",
+ * its other entries are calendar numbers ("No. 160, Docket 30630") and do
+ * not count. An entry without a digit, or whose only digits are a year, is
+ * no number. Null when the string holds none.
  */
 const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
   if (docket === null) {
@@ -755,6 +760,7 @@ const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
   }
   const entries = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
     .replaceAll(DOCKET_SUFFIX_RE, " ")
+    .replace(DOCKET_COPY_SUFFIX_RE, "")
     .split(DOCKET_SEPARATOR_RE)
     .map((entry) =>
       Array.from(
@@ -963,13 +969,15 @@ const longTextVerdict = (
     return refuse("text-names-no-party", counted);
   }
   // Companion and consolidated cases publish one opinion under each docket:
-  // one long text proves one case only when the dockets share a number.
+  // where both copies print a docket number, the numbers must share one. A
+  // copy without a number carries no docket evidence either way.
   const leftDockets = left.prepared.dockets;
   const rightDockets = right.prepared.dockets;
-  if (leftDockets === null || rightDockets === null) {
-    return refuse("docket-absent", counted);
-  }
-  if (sharedCount(leftDockets, rightDockets) === 0) {
+  if (
+    leftDockets !== null &&
+    rightDockets !== null &&
+    sharedCount(leftDockets, rightDockets) === 0
+  ) {
     return refuse("docket-differs", counted);
   }
   return { evidence: counted, kind: "twin" };
