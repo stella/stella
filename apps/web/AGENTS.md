@@ -75,7 +75,7 @@
   coss primitives over hand-rolled controls.
 - Compose class names with `cn()` (`require-cn-for-classname-composition`); Zustand
   selectors returning several slices use `useShallow()` (`require-use-shallow`).
-- Use `useDebouncedCallback` or `useDebouncedValue` from `@stll/ui/effects` instead of implementing debounce with
+- Use `useDebouncedCallback` from `use-debounce` instead of implementing debounce with
   `useRef<setTimeout>` and manual cleanup.
 - Call the API through the typed client in `apps/web/src/lib/api.ts`. The `api`
   export is a typed proxy over the generated route table; use dot notation with HTTP
