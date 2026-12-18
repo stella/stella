@@ -18,11 +18,14 @@
  * a text with fewer prose words than a shingled text needs, or copies filed
  * on different days) each text must also name a distinctive party of its own
  * caption. A long opinion contained in its copy, filed on the same day in the
- * same court, is one text of one case whether or not it repeats the caption.
- * Companion and consolidated cases publish one long opinion under several
- * dockets, so where both long copies print a docket number they merge only
- * when the numbers share one. A copy without a number gives no docket
- * evidence; the other checks alone decide.
+ * same court, may instead show its case by a docket number both copies print.
+ * Companion and consolidated cases publish one opinion or order under
+ * several dockets, so where both copies print a docket number they merge
+ * only when the numbers share one, long or short. Containment alone never
+ * merges: a merge also needs positive evidence that both copies are the one
+ * case, either each text naming a party of its caption or the two dockets
+ * sharing a number. A same-day long copy without a docket number on one side
+ * and without a party named therefore stays apart.
  * Every refusal is typed so an audit can count each class.
  *
  * Only this module creates a `ProvenTwinGroup`; code that retires decisions
@@ -39,13 +42,12 @@ import { Temporal } from "@stll/time";
 import {
   estimateSimilarity,
   minHashSeeds,
-  minHashSketch,
-  shingleTexts,
+  minHashSignatureOfShingles,
   SIGNATURE_LENGTH,
 } from "@/api/lib/uploads/near-duplicates/minhash";
 
 /** Bumped whenever a verdict can change; an audit binds to one version. */
-export const TWIN_DETECTOR_VERSION = 5;
+export const TWIN_DETECTOR_VERSION = 6;
 
 /** Public data: the key only fixes the permutations, it hides nothing. */
 const SEEDS = minHashSeeds("case-law-courtlistener-twins-v1");
@@ -91,6 +93,18 @@ export const TWIN_THRESHOLDS = {
    * moves only with `TWIN_DETECTOR_VERSION`.
    */
   orderProseWords: 50,
+  /**
+   * Words per shingle. The twin texts own it rather than borrowing the
+   * uploads module's: a change there must not move a twin verdict without
+   * `TWIN_DETECTOR_VERSION`.
+   */
+  shingleWords: 5,
+  /**
+   * Folded words a text needs to be long (shingled and contained); below it
+   * a text is short and matches only as equal folded text. Owned here for
+   * the same reason as `shingleWords`.
+   */
+  longTextMinWords: 50,
 } as const;
 
 export type TwinTextFingerprint =
@@ -170,13 +184,26 @@ class TwinShingles {
 
 export type { TwinShingles };
 
+/** The text's distinct shingles of folded words; null below the long-text bound. */
+const shingleSetOf = (words: readonly string[]): Set<string> | null => {
+  if (words.length < TWIN_THRESHOLDS.longTextMinWords) {
+    return null;
+  }
+  const size = TWIN_THRESHOLDS.shingleWords;
+  const shingles = new Set<string>();
+  for (let index = 0; index + size <= words.length; index++) {
+    shingles.add(words.slice(index, index + size).join(" "));
+  }
+  return shingles;
+};
+
 /** The shingles of `text`, or null when it is too short to shingle. */
 export const twinShingles = (text: string): TwinShingles | null => {
-  const shingles = shingleTexts(text);
+  const words = foldedWords(text);
+  const shingles = shingleSetOf(words);
   if (shingles === null) {
     return null;
   }
-  const words = foldedWords(text);
   return new TwinShingles(
     shingles,
     textDigestOf(words),
@@ -271,6 +298,12 @@ const TWIN_REFUSALS = [
   "text-names-no-party",
   /** Companion or consolidated cases: one text, dockets sharing no number. */
   "docket-differs",
+  /**
+   * Contained text with no positive evidence of one case: neither text names
+   * a party of its caption and the dockets share no number (one or both
+   * print none).
+   */
+  "no-party-no-docket",
 ] as const;
 
 type TwinRefusal = (typeof TWIN_REFUSALS)[number];
@@ -397,11 +430,16 @@ const textDigestOf = (words: readonly string[]): string =>
 const TEXT_DIGEST = /^[\da-f]{64}$/u;
 
 export const twinTextFingerprint = (text: string): TwinTextFingerprint => {
-  const sketch = minHashSketch(text, SEEDS);
   const words = foldedWords(text);
-  return sketch === null
+  const shingles = shingleSetOf(words);
+  return shingles === null
     ? { kind: "short", folded: words.join(" ") }
-    : { kind: "long", ...sketch, textDigest: textDigestOf(words) };
+    : {
+        kind: "long",
+        shingleCount: shingles.size,
+        signature: minHashSignatureOfShingles(shingles, SEEDS),
+        textDigest: textDigestOf(words),
+      };
 };
 
 /** Words that differ between publishers' captions of one case. */
@@ -726,8 +764,46 @@ const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
 /** Leading zeros of a digit run: "96-cv-01234" is "96-cv-1234". */
 const DOCKET_LEADING_ZEROS_RE = /(?<!\p{N})0+(?=\p{N})/gu;
 
-/** A term or a year alone ("September Term, 1997") is shared by a court's whole year. */
-const DOCKET_YEAR_RE = /^(?:1[6-9]|20)\d{2}$/u;
+/** A four-digit run: a year only where the docket string dates a term. */
+const FOUR_DIGITS_RE = /^\p{N}{4}$/u;
+
+/**
+ * Words that date a sitting ("September Term, 1997", "Jan. Session 1839").
+ * Only beside one of them is an unlabelled four-digit run a year, shared by
+ * the court's whole term; anywhere else it is a number ("1839", "No. 1997").
+ * A value range would hide real numbers: 1600 to 2099 are live dockets.
+ */
+const DOCKET_TERM_WORDS = new Set([
+  "term",
+  "terms",
+  "session",
+  "sessions",
+  "sitting",
+  "january",
+  "jan",
+  "february",
+  "feb",
+  "march",
+  "mar",
+  "april",
+  "apr",
+  "may",
+  "june",
+  "jun",
+  "july",
+  "jul",
+  "august",
+  "aug",
+  "september",
+  "sept",
+  "sep",
+  "october",
+  "oct",
+  "november",
+  "nov",
+  "december",
+  "dec",
+]);
 
 /** Words that only announce a number; any other letters before it are its series ("CR", "Civ."). */
 const DOCKET_LABELS = new Set([
@@ -751,8 +827,10 @@ const DOCKET_LABELS = new Set([
  * "1:96-cv-01234" and "1:96-cv-01235", "CR 96-123" and "CA 96-123", or
  * "18,935" and "18,936" are not. Where the string labels an entry "Docket",
  * its other entries are calendar numbers ("No. 160, Docket 30630") and do
- * not count. An entry without a digit, or whose only digits are a year, is
- * no number. Null when the string holds none.
+ * not count. An entry without a digit is no number, nor is an unlabelled
+ * lone four-digit run in a string that dates a term ("No. 45, September
+ * Term, 1997" holds 45 only); "No. 1839", "Misc. No. 1997" and a bare
+ * "1839" are numbers. Null when the string holds none.
  */
 const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
   if (docket === null) {
@@ -771,13 +849,18 @@ const docketNumbersOf = (docket: string | null): ReadonlySet<string> | null => {
       ),
     );
   const labelled = entries.filter((tokens) => tokens.includes("docket"));
+  const datesTerm = entries.some((tokens) =>
+    tokens.some((token) => DOCKET_TERM_WORDS.has(token)),
+  );
   const numbers = new Set(
     (labelled.length > 0 ? labelled : entries).flatMap((tokens) => {
       const runs = tokens.join(" ").match(/\p{N}+/gu) ?? [];
-      if (
-        runs.length === 0 ||
-        (runs.length === 1 && DOCKET_YEAR_RE.test(runs[0] ?? ""))
-      ) {
+      const termYear =
+        datesTerm &&
+        runs.length === 1 &&
+        FOUR_DIGITS_RE.test(runs[0] ?? "") &&
+        !tokens.some((token) => DOCKET_LABELS.has(token));
+      if (runs.length === 0 || termYear) {
         return [];
       }
       return [tokens.filter((token) => !DOCKET_LABELS.has(token)).join("-")];
@@ -806,6 +889,18 @@ const prepare = (input: TwinClusterInput): Prepared => {
     input,
   };
 };
+
+/** Both copies print a docket number and no number is shared: two dockets. */
+const docketsDiffer = (left: Prepared, right: Prepared): boolean =>
+  left.dockets !== null &&
+  right.dockets !== null &&
+  sharedCount(left.dockets, right.dockets) === 0;
+
+/** Both copies print a docket number and they share one: positive evidence. */
+const docketsMatch = (left: Prepared, right: Prepared): boolean =>
+  left.dockets !== null &&
+  right.dockets !== null &&
+  sharedCount(left.dockets, right.dockets) > 0;
 
 const comparePrepared = (
   left: Prepared,
@@ -869,6 +964,10 @@ const comparePrepared = (
       a.folded.length > 0 && a.folded === b.folded && base.dateGapDays === 0;
     if (!equal) {
       return refuse("short-text-differs");
+    }
+    // One order entered on two companion dockets is two cases' orders.
+    if (docketsDiffer(left, right)) {
+      return refuse("docket-differs");
     }
     const named = (side: Prepared, folded: string): boolean =>
       namesItsCase(side.caption, nameForms(folded.split(" ")));
@@ -955,30 +1054,27 @@ const longTextVerdict = (
   if (!((counted.containmentExact ?? 0) >= required)) {
     return refuse("distinct-text", counted);
   }
-  // A contained opinion filed the same day is its case's own text. An order
-  // formula or list, or copies filed apart, could be another case's page.
+  // Companion and consolidated cases publish one opinion under each docket:
+  // where both copies print a docket number, the numbers must share one.
+  if (docketsDiffer(left.prepared, right.prepared)) {
+    return refuse("docket-differs", counted);
+  }
+  const namesParty =
+    leftShingles.namesPartyOf(left.prepared.caption) &&
+    rightShingles.namesPartyOf(right.prepared.caption);
+  // An order formula or list, or copies filed apart, could be another case's
+  // page: only the party named in both texts ties them to their case.
   const ownText =
     base.dateGapDays === 0 &&
     !leftShingles.isOrderSized &&
     !rightShingles.isOrderSized;
-  if (
-    !ownText &&
-    (!leftShingles.namesPartyOf(left.prepared.caption) ||
-      !rightShingles.namesPartyOf(right.prepared.caption))
-  ) {
+  if (!ownText && !namesParty) {
     return refuse("text-names-no-party", counted);
   }
-  // Companion and consolidated cases publish one opinion under each docket:
-  // where both copies print a docket number, the numbers must share one. A
-  // copy without a number carries no docket evidence either way.
-  const leftDockets = left.prepared.dockets;
-  const rightDockets = right.prepared.dockets;
-  if (
-    leftDockets !== null &&
-    rightDockets !== null &&
-    sharedCount(leftDockets, rightDockets) === 0
-  ) {
-    return refuse("docket-differs", counted);
+  // Containment shows one text, not one case: a merge also needs a party
+  // named in both texts or a docket number both copies print.
+  if (!namesParty && !docketsMatch(left.prepared, right.prepared)) {
+    return refuse("no-party-no-docket", counted);
   }
   return { evidence: counted, kind: "twin" };
 };

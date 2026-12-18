@@ -436,7 +436,7 @@ describe("compareTwinCandidates", () => {
     expect(short("Steenburgh v. House. Appeal dismissed.").kind).toBe("twin");
   });
 
-  test("a long opinion filed the same day proves its case without naming a party", () => {
+  test("a long opinion filed the same day under one docket number proves its case without naming a party", () => {
     const unnamed = opinion(5, 900).replace("metropolitan ", "");
     const pair = (
       first: string,
@@ -627,17 +627,16 @@ describe("compareTwinCandidates", () => {
 
   // A docket number as [series, prefix, main]; a printing of it adds a label,
   // a separator, leading zeros, the series' case and the judge's initials.
-  const docketNumber = fc
-    .tuple(
-      fc.constantFrom("", "CR", "CV", "Civ", "A"),
-      fc.option(fc.integer({ min: 1, max: 99 }), { nil: null }),
+  // Mains from 1600 to 2099 are drawn as often as the rest: they look like
+  // years and are live docket numbers.
+  const docketNumber = fc.tuple(
+    fc.constantFrom("", "CR", "CV", "Civ", "A", "Misc"),
+    fc.option(fc.integer({ min: 1, max: 99 }), { nil: null }),
+    fc.oneof(
       fc.integer({ min: 1, max: 99_999 }),
-    )
-    // A bare four-digit year is read as a term, not a number.
-    .filter(
-      ([, prefix, main]) =>
-        prefix !== null || !/^(?:1[6-9]|20)\d{2}$/u.test(String(main)),
-    );
+      fc.integer({ min: 1600, max: 2099 }),
+    ),
+  );
   const printing = fc.record({
     label: fc.constantFrom("", "No. ", "Nos. ", "Docket No. ", "Case No. "),
     separator: fc.constantFrom("-", "\u2013", "\u2014", "\u2212", " "),
@@ -696,6 +695,142 @@ describe("compareTwinCandidates", () => {
       ),
       { numRuns: 100 },
     );
+  });
+
+  test("a four-digit docket number is a number, and a year only beside a term", () => {
+    for (const [left, right] of [
+      ["No. 1839", "No. 1840"],
+      ["Misc. No. 1997", "Misc. No. 1998"],
+      ["Nos. 1839, 1840", "Nos. 1841, 1842"],
+      ["1839", "1840"],
+      ["No. 2099", "No. 1600"],
+    ] as const) {
+      expect(dockets(left, right)).toMatchObject({ reason: "docket-differs" });
+    }
+    for (const [left, right] of [
+      ["No. 1839", "1839"],
+      ["Nos. 1839, 1840", "No. 1840"],
+      ["Misc. No. 1997", "Misc. No. 01997"],
+      // The term's year is shared by the court's whole term: the number decides.
+      ["No. 45, September Term, 1997", "No. 45, September Term, 1998"],
+      ["No. 45, Jan. Session 1839", "No. 45"],
+    ] as const) {
+      expect(dockets(left, right).kind).toBe("twin");
+    }
+    // A term alone is no number on either side.
+    expect(dockets("October Term, 1997", "October Term, 1998").kind).toBe(
+      "twin",
+    );
+    // The second docket of a term is still a number.
+    expect(
+      dockets("No. 1839, October Term 1997", "No. 1840, October Term 1997"),
+    ).toMatchObject({ reason: "docket-differs" });
+  });
+
+  test("a copy without a docket number never bridges two numbered dockets", () => {
+    const citation = { citationKeys: ["10 Pa. 1"] };
+    const detection = detectCourtListenerTwins([
+      cluster("1", {
+        ...citation,
+        docketNumber: null,
+        publisherSource: "U",
+        text: LONG,
+      }),
+      cluster("2", {
+        ...citation,
+        docketNumber: "No. 1839",
+        publisherSource: "C",
+        text: republished(LONG),
+      }),
+      cluster("3", {
+        ...citation,
+        docketNumber: "No. 1840",
+        publisherSource: "R",
+        text: LONG,
+      }),
+    ]);
+    expect(detection.groups).toEqual([]);
+    expect(detection.refusedPairs).toContainEqual({
+      left: "2",
+      right: "3",
+      reason: "docket-differs",
+    });
+  });
+
+  test("one short order entered under two dockets is two cases' orders", () => {
+    const order = "Metropolitan Board. Petition for writ of certiorari denied.";
+    const pair = (left: string | null, right: string | null) =>
+      compareTwinCandidates(
+        cluster("1", { docketNumber: left, text: order }),
+        cluster("2", {
+          docketNumber: right,
+          publisherSource: "U",
+          text: order,
+        }),
+      );
+    expect(pair("No. 96-5612", "No. 96-5613")).toMatchObject({
+      reason: "docket-differs",
+    });
+    expect(pair("No. 1839", "No. 1840")).toMatchObject({
+      reason: "docket-differs",
+    });
+    expect(pair("No. 96-5612", "96-5612").kind).toBe("twin");
+    // The order names its party, which is the evidence where a number is missing.
+    expect(pair(null, "No. 96-5613").kind).toBe("twin");
+  });
+
+  test("contained same-day text without a party named needs a docket both copies share", () => {
+    const unnamed = opinion(5, 900).replace("metropolitan ", "");
+    const pair = (
+      left: string | null,
+      right: string | null,
+      text = unnamed,
+      publisherSource = "U",
+    ) =>
+      compareTwinCandidates(
+        cluster("1", { docketNumber: left, text }),
+        cluster("2", { docketNumber: right, publisherSource, text }),
+      );
+    for (const [left, right] of [
+      [null, "No. 96-5612"],
+      ["No. 96-5612", null],
+      [null, null],
+      ["Docket No.", "No. 96-5612"],
+      ["September Term, 1997", "September Term, 1997"],
+    ] as const) {
+      expect(pair(left, right)).toMatchObject({
+        evidence: { containmentExact: 1, dateGapDays: 0 },
+        reason: "no-party-no-docket",
+      });
+      // One publisher's two clusters too.
+      expect(pair(left, right, unnamed, "R")).toMatchObject({
+        reason: "no-party-no-docket",
+      });
+      // A party named in both texts is the evidence a missing number is not.
+      expect(pair(left, right, `Metropolitan ${unnamed}`).kind).toBe("twin");
+    }
+    expect(pair("No. 96-5612", "96-5612").kind).toBe("twin");
+    expect(pair("No. 96-5612", "No. 96-5613")).toMatchObject({
+      reason: "docket-differs",
+    });
+  });
+
+  test("the twin texts own their shingle size and long-text bound", () => {
+    expect(TWIN_THRESHOLDS.shingleWords).toBe(5);
+    expect(TWIN_THRESHOLDS.longTextMinWords).toBe(50);
+    const words = (count: number) => opinion(3, count);
+    expect(twinTextFingerprint(words(49)).kind).toBe("short");
+    const long = twinTextFingerprint(words(50));
+    expect(long).toMatchObject({ kind: "long" });
+    // 50 words hold 46 five-word shingles; repeated shingles count once.
+    expect(twinShingles(words(50))?.size).toBe(
+      new Set(
+        Array.from({ length: 46 }, (_, start) =>
+          firstWords(words(50).split(" ").slice(start).join(" "), 5),
+        ),
+      ).size,
+    );
+    expect(twinShingles(words(49))).toBeNull();
   });
 
   // A text, and a cut and edited copy of it: [seed, length, every, cut].

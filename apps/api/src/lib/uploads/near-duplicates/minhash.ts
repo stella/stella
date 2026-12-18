@@ -115,6 +115,15 @@ const signatureOf = (
   return signature;
 };
 
+/**
+ * The signature of a shingle set the caller built itself, for a caller that
+ * owns its shingle size and length bound (case-law twins).
+ */
+export const minHashSignatureOfShingles = (
+  shingles: ReadonlySet<string>,
+  seeds: MinHashSeeds,
+): Uint32Array => signatureOf(shingles, seeds);
+
 /** `null` when the text is too short to compare. */
 export const minHashSignature = (
   text: string,
