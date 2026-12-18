@@ -452,6 +452,7 @@
       "containedHandler",
       "contentDir",
       "createKanbanDropIntent",
+      "cx",
       "duplicateColumnIds",
       "emptyColor",
       "entityTabGlyph",
@@ -1190,6 +1191,8 @@
       "isDocumentMarkKind"
     ],
     "./effects": [
+      "useDebouncedCallback",
+      "useDebouncedValue",
       "useExternalSyncEffect",
       "useHasMounted",
       "useIsMounted",
@@ -1720,7 +1723,7 @@
       "OVERLAY_LAYER_CLASS_NAMES",
       "SHELL_CHROME_LAYER_CLASS_NAME"
     ],
-    "./lib/utils": ["cn", "composeRefs"],
+    "./lib/utils": ["cn", "composeRefs", "cx"],
     "./lib/week": ["getFirstWeekday", "getLocaleWeekInfo", "getWeekendDays"],
     "./list": [
       "List",
@@ -2133,7 +2136,7 @@
     "./use-mobile": ["useIsMobile"],
     "./use-prefers-reduced-motion": ["usePrefersReducedMotion"],
     "./use-viewport-width": ["useViewportWidth"],
-    "./utils": ["cn", "composeRefs"],
+    "./utils": ["cn", "composeRefs", "cx"],
     "./view-toolbar": [
       "ViewChromeBar",
       "ViewFilterButton",

@@ -1,6 +1,7 @@
 import { Temporal } from "temporal-polyfill/full";
 
 export type DebounceOptions = {
+  readonly leading?: boolean | undefined;
   readonly maxWait?: number | undefined;
 };
 
@@ -11,6 +12,7 @@ export type DebouncerOptions<
 > = {
   readonly invoke: (...args: TArgs) => TResult;
   readonly wait: number;
+  readonly leading?: boolean | undefined;
   readonly maxWait?: number | undefined;
   readonly now?: () => number;
   readonly setTimer?: (callback: () => void, delayMs: number) => TTimer;
@@ -22,7 +24,12 @@ export type Debouncer<TArgs extends readonly unknown[], TResult> = {
   readonly cancel: () => void;
   readonly flush: () => TResult | undefined;
   readonly isPending: () => boolean;
-  readonly updateConfig: (wait: number, maxWait: number | undefined) => void;
+  readonly updateConfig: (
+    wait: number,
+    maxWait: number | undefined,
+    leading?: boolean | undefined,
+    nextInvoke?: (...args: TArgs) => TResult,
+  ) => void;
 };
 
 const normalizeWait = (wait: number): number =>
@@ -44,14 +51,17 @@ export const createDebouncer = <
   TResult,
   TTimer = ReturnType<typeof setTimeout>,
 >({
-  invoke,
+  invoke: initialInvoke,
   wait: initialWait,
+  leading: initialLeading = false,
   maxWait: initialMaxWait,
   now = () => Temporal.Now.instant().epochMilliseconds,
   setTimer,
   clearTimer,
 }: DebouncerOptions<TArgs, TResult, TTimer>): Debouncer<TArgs, TResult> => {
+  let invoke = initialInvoke;
   let wait = normalizeWait(initialWait);
+  let leading = initialLeading;
   let maxWait = normalizeMaxWait(wait, initialMaxWait);
   let cancelTimer: (() => void) | null = null;
   let pendingArgs: TArgs | null = null;
@@ -69,11 +79,11 @@ export const createDebouncer = <
   const fire = (): TResult | undefined => {
     stopTimer();
     const args = pendingArgs;
+    pendingArgs = null;
+    burstStart = null;
     if (args === null) {
       return lastResult;
     }
-    pendingArgs = null;
-    burstStart = null;
     lastResult = invoke(...args);
     return lastResult;
   };
@@ -100,6 +110,12 @@ export const createDebouncer = <
 
   const call = (...args: TArgs): TResult | undefined => {
     const currentTime = now();
+    if (leading && cancelTimer === null && pendingArgs === null) {
+      burstStart = currentTime;
+      schedule(wait);
+      lastResult = invoke(...args);
+      return lastResult;
+    }
     pendingArgs = args;
     burstStart ??= currentTime;
     if (maxWait !== undefined) {
@@ -132,9 +148,17 @@ export const createDebouncer = <
   const updateConfig = (
     nextWait: number,
     nextMaxWait: number | undefined,
+    nextLeading?: boolean | undefined,
+    nextInvoke?: (...args: TArgs) => TResult,
   ): void => {
     wait = normalizeWait(nextWait);
     maxWait = normalizeMaxWait(wait, nextMaxWait);
+    if (nextLeading !== undefined) {
+      leading = nextLeading;
+    }
+    if (nextInvoke !== undefined) {
+      invoke = nextInvoke;
+    }
   };
 
   return { call, cancel, flush, isPending, updateConfig };

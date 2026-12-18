@@ -147,6 +147,41 @@ describe("createDebouncer", () => {
     expect(seen).toEqual(["second"]);
   });
 
+  test("leading invokes immediately on the first call of a burst and trails subsequent calls", () => {
+    const clock = createFakeClock();
+    const seen: string[] = [];
+    const debouncer = createDebouncer({
+      invoke: (value: string) => {
+        seen.push(value);
+        return value;
+      },
+      wait: 100,
+      leading: true,
+      maxWait: 100,
+      now: clock.now,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+
+    expect(debouncer.call("first")).toBe("first");
+    expect(seen).toEqual(["first"]);
+    expect(debouncer.isPending()).toBe(false);
+
+    clock.advance(40);
+    debouncer.call("second");
+    expect(debouncer.isPending()).toBe(true);
+    expect(seen).toEqual(["first"]);
+
+    clock.advance(60);
+    expect(seen).toEqual(["first", "second"]);
+    expect(debouncer.isPending()).toBe(false);
+
+    // After quiet window expires, next call fires on the leading edge again.
+    clock.advance(150);
+    expect(debouncer.call("third")).toBe("third");
+    expect(seen).toEqual(["first", "second", "third"]);
+  });
+
   test("model property: random call/advance/flush/cancel sequences match reference oracle", () => {
     type Op =
       | { kind: "call"; arg: number }

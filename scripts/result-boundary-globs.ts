@@ -298,6 +298,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/errors/src/**/*.ts",
   "packages/fetch/src/**/*.ts",
   "packages/invoicing/src/**/*.ts",
+  "packages/env/src/**/*.ts",
   "packages/legal-morphology/src/**/*.ts",
   "packages/legal-atlas/src/**/*.ts",
   "packages/mojibake/src/**/*.ts",

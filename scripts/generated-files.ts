@@ -2033,6 +2033,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       packageInputs("http-wire"),
+      "packages/env/src/index.ts",
       "apps/api/src/mcp/**",
       "apps/api/src/handlers/**",
       "apps/api/src/lib/db/aggregate-chain-entries/*.ts",
@@ -2957,6 +2958,7 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "scripts/env-tool.ts",
+      "packages/env/src/index.ts",
       "packages/scripts/src/syntax-tree.ts",
       "scripts/env-catalog.ts",
       "scripts/env-dependency-readers.ts",
@@ -3015,6 +3017,7 @@ const GENERATOR_DECLARATIONS = [
       "bunfig.toml",
       "scripts/env-catalog.ts",
       "scripts/env-tool.ts",
+      "packages/env/src/index.ts",
       "scripts/env-dependency-readers.ts",
       "scripts/env-lookup-keys.ts",
       "scripts/env-source-readers.ts",

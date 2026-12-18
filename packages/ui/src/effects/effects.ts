@@ -326,8 +326,8 @@ export const useDebouncedCallback = <
   wait: number,
   options?: DebounceOptions,
 ): DebouncedCallback<TArgs, TResult> => {
-  const callbackRef = useRef(callback);
   const maxWait = options?.maxWait;
+  const leading = options?.leading;
 
   const stateRef = useRef<{
     debouncer: Debouncer<TArgs, TResult>;
@@ -336,9 +336,10 @@ export const useDebouncedCallback = <
 
   if (stateRef.current === null) {
     const debouncer = createDebouncer<TArgs, TResult>({
-      invoke: (...args) => callbackRef.current(...args),
+      invoke: callback,
       wait,
       maxWait,
+      leading,
     });
     stateRef.current = {
       debouncer,
@@ -346,10 +347,10 @@ export const useDebouncedCallback = <
     };
   }
 
-  useLayoutEffect(() => {
-    callbackRef.current = callback;
-    stateRef.current?.debouncer.updateConfig(wait, maxWait);
-  });
+  // `effects.ts` is excluded from React Compiler; keeping callback and config
+  // current during render ensures layout-effect cleanups that flush during a
+  // prop transition (before layout setups run) observe the new render's handler.
+  stateRef.current.debouncer.updateConfig(wait, maxWait, leading, callback);
 
   useEffect(
     () => () => {
@@ -366,11 +367,19 @@ export const useDebouncedCallback = <
  * Returns `value` synchronously on the first render and cancels any pending
  * update if `value` reverts to the current debounced value (`Object.is`).
  */
-export const useDebouncedValue = <T>(value: T, wait: number): T => {
+export const useDebouncedValue = <T>(
+  value: T,
+  wait: number,
+  options?: DebounceOptions,
+): T => {
   const [debounced, setDebounced] = useState<T>(value);
-  const schedule = useDebouncedCallback((next: T) => {
-    setDebounced(next);
-  }, wait);
+  const schedule = useDebouncedCallback(
+    (next: T) => {
+      setDebounced(next);
+    },
+    wait,
+    options,
+  );
 
   useEffect(() => {
     if (Object.is(value, debounced)) {
