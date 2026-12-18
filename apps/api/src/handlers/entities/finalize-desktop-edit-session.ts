@@ -512,13 +512,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         } as const;
       }
 
-      const checkpointKey = createFileKey({
-        fileId: editSession.checkpointFileId,
-        mimeType: canonicalMimeType,
-        organizationId: authorizedSession.value.organizationId,
-        workspaceId: authorizedSession.value.workspaceId,
-      });
-
       const conflict = resolveEditVersionConflict({
         session: editSession,
         currentVersionId: entity.currentVersionId,
@@ -529,17 +522,24 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           error: { message: "The conflicting draft changed.", statusCode: 409 },
         } as const;
       }
-      if (conflict !== "continue") {
-        if (conflict === "retain") {
-          return {
-            error: {
-              code: "desktop_edit_session_draft_diverged",
-              message:
-                "The file changed while editing. Your draft was retained.",
-              statusCode: 409,
-            },
-          } as const;
-        }
+      if (conflict === "retain") {
+        return {
+          error: {
+            code: "desktop_edit_session_draft_diverged",
+            message: "The file changed while editing. Your draft was retained.",
+            statusCode: 409,
+          },
+        } as const;
+      }
+
+      const checkpointKey = createFileKey({
+        fileId: editSession.checkpointFileId,
+        mimeType: canonicalMimeType,
+        organizationId: authorizedSession.value.organizationId,
+        workspaceId: authorizedSession.value.workspaceId,
+      });
+
+      if (entity.currentVersionId !== editSession.baseVersionId) {
         const closed = await transition({
           tx,
           spec: TRANSITIONS.desktopEditSessions,
@@ -568,6 +568,10 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         });
         switch (closed.type) {
           case "transitioned":
+            if (conflict === "discard") {
+              checkpointKeyToDelete = checkpointKey;
+              return { outcome: "no_changes" } as const;
+            }
             break;
           case "stale":
             return panic("Locked desktop edit session failed to close");
@@ -577,9 +581,6 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         }
 
         checkpointKeyToDelete = checkpointKey;
-        if (conflict === "discard") {
-          return { outcome: "no_changes" } as const;
-        }
 
         return {
           error: {

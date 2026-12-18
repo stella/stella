@@ -358,7 +358,7 @@ type DesktopCloseKind =
 
 const prepareDesktopClose = async (
   kind: DesktopCloseKind,
-  caller: "client" | "expiry" = "client",
+  caller: "client" | "browser" | "expiry" = "client",
 ) => {
   const f = storedDocumentConsumerFixture();
   const store = startFakeS3();
@@ -436,7 +436,7 @@ const prepareDesktopClose = async (
       checkpointUpdatedAt:
         kind === "no_checkpoint" ? null : new Date(clock.now()),
       sessionTokenHash: hashDesktopEditSessionToken(token),
-      onExpiry: caller === "expiry" ? "finalize" : "expire",
+      onExpiry: caller === "client" ? "expire" : "finalize",
       tokenExpiresAt: new Date(
         clock.now() + (caller === "expiry" ? -60_000 : 60_000),
       ),
@@ -464,7 +464,7 @@ const prepareDesktopClose = async (
       checkpointKey,
       store,
       originalCurrentVersionId,
-      finalize: async () =>
+      finalize: async (onConflict?: "discard") =>
         caller === "expiry"
           ? await finalizeExpiredDocxDraft(
               {
@@ -478,7 +478,7 @@ const prepareDesktopClose = async (
             )
           : await finalizeDesktopEditSessionHandler({
               sessionId,
-              body: { sessionToken: token },
+              body: { sessionToken: token, onConflict },
               request: new Request("http://localhost/desktop-edit/finalize", {
                 method: "POST",
               }),
@@ -977,6 +977,43 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       }
     });
   }
+
+  test("a diverged browser draft survives repeated close until explicit discard", async () => {
+    const fixture = await prepareDesktopClose(
+      "base_version_diverged",
+      "browser",
+    );
+    const key = `${envBase.S3_BUCKET}/${fixture.checkpointKey}`;
+    try {
+      const initial = await fixture.read();
+      for (const attempt of [1, 2]) {
+        const result = await fixture.finalize();
+        expect(result).toMatchObject({
+          code: 409,
+          response: { code: "desktop_edit_session_draft_diverged" },
+        });
+        const retained = await fixture.read();
+        expect(retained.session.status).toBe("open");
+        expect(retained.session.checkpointFileId).toBe(
+          initial.session.checkpointFileId,
+        );
+        expect(retained.intents).toEqual([]);
+        expect(fixture.store.objects.has(key), `attempt ${attempt}`).toBe(true);
+      }
+      expect(await fixture.finalize("discard")).toMatchObject({
+        outcome: "no_changes",
+      });
+      const discarded = await fixture.read();
+      expect(discarded.session.status).toBe("cancelled");
+      expect(discarded.entity.currentVersionId).toBe(
+        fixture.originalCurrentVersionId,
+      );
+      expect(discarded.versions).toHaveLength(initial.versions.length);
+      expect(fixture.store.objects.has(key)).toBe(false);
+    } finally {
+      await fixture.dispose();
+    }
+  });
 
   for (const kind of [
     "finalized",
