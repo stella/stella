@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, use, useCallback, useMemo, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -88,12 +88,14 @@ import {
   resolveFileReviewSessionId,
 } from "@/components/ai-suggestions/file-review-session";
 import type { PendingReviewChoice } from "@/components/ai-suggestions/file-review-session";
+import { FileReviewBarEntity } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { ChatThreadCard, PromptBar } from "@/components/ai-suggestions/host";
 import {
   PENDING_REVIEW_PROMPT_STATUS,
   PendingReviewNewThreadPrompt,
 } from "@/components/ai-suggestions/pending-review-new-thread-prompt";
 import { replayResolvedSuggestions } from "@/components/ai-suggestions/review-change-resolution.logic";
+import { queueChatReview } from "@/components/ai-suggestions/review-inspector";
 import { reviewOperationSkipReason } from "@/components/ai-suggestions/review-operation-utils";
 import {
   serializeSuggestionWrite,
@@ -159,7 +161,6 @@ import type { DocxComments } from "@/components/docx/app-docx-editor";
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { getLiveEditor } from "@/components/live-editor";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -425,6 +426,7 @@ const inputOperationArea = (operation: { area?: string | undefined }): string =>
   operation.area ?? REVIEW_UNSPECIFIED_AREA;
 
 type QueueReviewSuggestionsOptions = {
+  barEntityId: string | null;
   entityId: string;
   prepared: readonly PreparedOperation[];
   /**
@@ -445,6 +447,7 @@ type QueueReviewSuggestionsOptions = {
  * prompt) when the user explicitly chooses to apply each one.
  */
 const queueReviewSuggestions = ({
+  barEntityId,
   entityId,
   prepared,
   snapshot,
@@ -507,23 +510,7 @@ const queueReviewSuggestions = ({
     },
   );
 
-  if (items.length === 0) {
-    return { queuedIds, skipped, items };
-  }
-  useReviewStore.getState().appendSuggestions(entityId, items);
-
-  // Auto-switch the inspector's tab for this entity to the document-review
-  // facet with a teaching pulse, so the user immediately sees where the
-  // proposals landed — they list there under "From chat", beside whatever a
-  // review run found. Locating the tab by entityId rather than by tab id keeps
-  // the chat overlay ignorant of inspector internals.
-  const inspectorState = useInspectorTabsStore.getState();
-  const tab = inspectorState.tabs.find(
-    (candidate) => candidate.type === "pdf" && candidate.entityId === entityId,
-  );
-  if (tab) {
-    inspectorState.setFileFacet(tab.id, "playbook", { pulse: true });
-  }
+  queueChatReview({ entityId, items, barEntityId });
 
   // `items` are the suggestions actually appended to the store (client
   // ids, folio op, comment, severity, area). The caller uses them to
@@ -1288,6 +1275,7 @@ const FileChatOverlayInner = ({
     docxEditorRef !== undefined;
   // The review pill and the thread card both dock in the composer column
   // (DockedChatStack), so they stack without either measuring the other.
+  const barEntityId = use(FileReviewBarEntity);
   const { pendingReviewCount, reviewEntityId } = useFileChatReviewState({
     activeDraft,
     activeFile,
@@ -1445,6 +1433,7 @@ const FileChatOverlayInner = ({
       // preview + apply both handle that defensively.
       const lastSnapshot = lastSentDocxEditSnapshotRef.current;
       const { queuedIds, skipped, items } = queueReviewSuggestions({
+        barEntityId,
         entityId: reviewEntityId,
         prepared,
         snapshot: lastSnapshot,

@@ -9,7 +9,10 @@ import { DockedComposerPending } from "@/components/chat/docked-composer";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 
 import { FileChatOverlayBoundary } from "./file-chat-overlay-boundary";
-import { FILE_CHAT_OVERLAY_ACTIVATION } from "./file-viewer-with-ai-config";
+import {
+  FILE_CHAT_OVERLAY_ACTIVATION,
+  FileReviewBarEntity,
+} from "./file-viewer-with-ai-config";
 import type { FileChatOverlayActivation } from "./file-viewer-with-ai-config";
 import type { FileViewerWithAIProps } from "./file-viewer-with-ai.impl";
 
@@ -69,6 +72,7 @@ export const FileViewerWithAI = ({
   presets,
   requestDocxEditMode,
   children,
+  fileReviewBar,
 }: FileViewerWithAIProps) => {
   const overlayIsActive =
     overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.active;
@@ -110,6 +114,7 @@ export const FileViewerWithAI = ({
         data-file-viewer-root="true"
       >
         {children}
+        {fileReviewBar}
         {overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.gated && (
           // Its own boundary, not the active overlay's: a rejected chunk here
           // would otherwise climb to whichever ancestor catches first and take
@@ -147,28 +152,32 @@ export const FileViewerWithAI = ({
             overlayKey={overlayKey}
             pending={<DockedComposerPending surface="chat" />}
           >
-            <LazyFileChatOverlayHost
-              activeSkillFile={activeSkillFile}
-              activeExternal={activeExternal}
-              activeDraft={activeDraft}
-              activeFile={activeFile}
-              activeLegal={activeLegal}
-              chatThreadId={activeChatThreadId}
-              docxComments={docxComments}
-              docxEditable={docxEditable}
-              docxEditSafety={docxEditSafety}
-              docxEditorRef={docxEditorRef}
-              key={overlayKey}
-              onChatThreadIdChange={(threadId) => {
-                setOverlayThread({ overlayKey, threadId });
-                onChatThreadIdChange?.(threadId);
-              }}
-              onActiveDraftChatBound={onActiveDraftChatBound}
-              onDocxCommentsChange={onDocxCommentsChange}
-              presets={presets}
-              requestDocxEditMode={requestDocxEditMode}
-              workspaceId={workspaceId}
-            />
+            <FileReviewBarEntity
+              value={fileReviewBar ? (activeFile?.entityId ?? null) : null}
+            >
+              <LazyFileChatOverlayHost
+                activeSkillFile={activeSkillFile}
+                activeExternal={activeExternal}
+                activeDraft={activeDraft}
+                activeFile={activeFile}
+                activeLegal={activeLegal}
+                chatThreadId={activeChatThreadId}
+                docxComments={docxComments}
+                docxEditable={docxEditable}
+                docxEditSafety={docxEditSafety}
+                docxEditorRef={docxEditorRef}
+                key={overlayKey}
+                onChatThreadIdChange={(threadId) => {
+                  setOverlayThread({ overlayKey, threadId });
+                  onChatThreadIdChange?.(threadId);
+                }}
+                onActiveDraftChatBound={onActiveDraftChatBound}
+                onDocxCommentsChange={onDocxCommentsChange}
+                presets={presets}
+                requestDocxEditMode={requestDocxEditMode}
+                workspaceId={workspaceId}
+              />
+            </FileReviewBarEntity>
           </FileChatOverlayBoundary>
         )}
         {docxEditorRef !== undefined && <DocxHorizontalScrollbar />}
