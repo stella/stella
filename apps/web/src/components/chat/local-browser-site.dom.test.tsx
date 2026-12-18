@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { Result } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
@@ -10,12 +11,16 @@ GlobalRegistrator.register({ url: "https://app.example.test" });
 
 /** The websites the API allows now, as a card's own fresh read finds them. */
 let storedGrants: readonly string[] = [];
+let grantRoute: ((request: Request) => Promise<Response>) | undefined;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = Object.assign(
-  async (input: RequestInfo | URL) => {
+  async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.includes("browser-site-grants")) {
       return Response.json(null, { status: 404 });
+    }
+    if (grantRoute) {
+      return await grantRoute(new Request(input, init));
     }
     return Response.json({
       grants: storedGrants.map((origin, index) => ({
@@ -26,7 +31,7 @@ globalThis.fetch = Object.assign(
   },
   { preconnect: () => undefined },
 );
-const { cleanup, fireEvent, render, waitFor, within } =
+const { cleanup, fireEvent, render, renderHook, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -36,13 +41,19 @@ const { ChatApprovalContext } = await import("./chat-approval-context");
 const { isApprovalPart } = await import("./chat-ui-tools");
 const { ToolApprovalCard } = await import("./tool-approval-card");
 const { localBrowserQuestion } = await import("./local-browser-site");
-const { browserSiteGrantsOptions } =
-  await import("@/features/chat/browser-control/browser-site-grants");
+const {
+  browserSiteGrantsOptions,
+  deleteBrowserSiteGrant,
+  useBrowserSiteGrants,
+} = await import("@/features/chat/browser-control/browser-site-grants");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { toSafeId } = await import("@/lib/safe-id");
 
-afterEach(cleanup);
+afterEach(() => {
+  grantRoute = undefined;
+  cleanup();
+});
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
@@ -132,6 +143,92 @@ const renderLocalCard = (
   );
   return { approvedForRun, approvedOnce, queryClient, view };
 };
+
+test.each([{ revokeBeforeRetry: true }, { revokeBeforeRetry: false }])(
+  "a website approval retry respects removal (revoked before retry: $revokeBeforeRetry)",
+  async ({ revokeBeforeRetry }) => {
+    const grantId = "00000000-0000-4000-8000-000000000101";
+    const keys: string[] = [];
+    const posted: unknown[] = [];
+    let allowed = false;
+    grantRoute = async (request) => {
+      if (request.method === "GET") {
+        return Response.json({
+          grants: allowed ? [{ id: grantId, origin: SITE }] : [],
+        });
+      }
+      if (request.method === "DELETE") {
+        expect(
+          new URL(request.url).pathname.endsWith(
+            `/browser-site-grants/${grantId}`,
+          ),
+        ).toBe(true);
+        allowed = false;
+        return Response.json({ deleted: true });
+      }
+      expect(request.method).toBe("POST");
+      posted.push(await request.json());
+      const key = request.headers.get("Idempotency-Key") ?? "";
+      expect(key).not.toBe("");
+      const replay = keys.includes(key);
+      keys.push(key);
+      // Receipts outlive revocation. A replay returns the old answer without
+      // granting access a second time.
+      if (!replay) {
+        allowed = true;
+      }
+      if (keys.length === 1) {
+        return Response.json({ message: "Gateway timeout" }, { status: 504 });
+      }
+      return Response.json(
+        { created: true, id: grantId, origin: SITE },
+        { headers: replay ? { "Idempotency-Replayed": "true" } : {} },
+      );
+    };
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useBrowserSiteGrants(true), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          <AuthenticatedUserProvider user={member}>
+            {children}
+          </AuthenticatedUserProvider>
+        </QueryClientProvider>
+      ),
+    });
+    const attempt = async () =>
+      await Result.tryPromise({
+        try: async () => await result.current.allow(SITE),
+        catch: (cause) => cause,
+      });
+    const lost = await attempt();
+    expect(lost.isErr() && lost.error).toMatchObject({ status: 504 });
+    expect(posted).toEqual([{ url: SITE }]);
+    expect(keys.at(0)).toBeTruthy();
+    if (revokeBeforeRetry) {
+      await deleteBrowserSiteGrant(grantId);
+      const late = await attempt();
+      expect(late.isErr() && late.error).toMatchObject({
+        _tag: "ApprovalNoLongerActive",
+      });
+    } else {
+      await result.current.allow(SITE);
+      await waitFor(() =>
+        expect(result.current.grantedOrigins.has(SITE)).toBe(true),
+      );
+      await deleteBrowserSiteGrant(grantId);
+    }
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(await result.current.readFresh()).toEqual(new Set());
+    await result.current.allow(SITE);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(posted).toEqual(Array.from({ length: 3 }, () => ({ url: SITE })));
+    expect(await result.current.readFresh()).toEqual(new Set([SITE]));
+    queryClient.clear();
+  },
+);
 
 describe("always allowing a website from a step on the member's computer", () => {
   test("names the exact origin of the page the desktop read, or of the address it opens, and why it asks", () => {

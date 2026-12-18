@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 
 import { chatBrowserSiteGrants } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { createResponseSet } from "@/api/http/context";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -82,15 +83,25 @@ const principal = (userId: SafeId<"user"> = ids.userA1) => ({
   user: { id: userId },
 });
 
-const store = async (url: string, userId?: SafeId<"user">) =>
+const store = async (
+  url: string,
+  { idempotencyKey }: { idempotencyKey?: string } = {},
+) =>
   await createBrowserSiteGrant.handler(
     createTestHandlerContext<
       Parameters<typeof createBrowserSiteGrant.handler>[0]
     >({
-      ...principal(userId),
+      ...principal(),
       body: { url },
+      params: {},
+      query: {},
+      set: createResponseSet(),
       request: new Request("https://example.test/v1/chat/browser-site-grants", {
         method: "POST",
+        headers:
+          idempotencyKey === undefined
+            ? {}
+            : { "Idempotency-Key": idempotencyKey },
       }),
       route: "/v1/chat/browser-site-grants",
     }),
@@ -179,6 +190,41 @@ describe("browser site grants (database)", () => {
     expect(await remove(stored.id)).toEqual({ deleted: true });
     expect(await reload()).toEqual([]);
     expect(await remove(stored.id)).toEqual({ deleted: false });
+  });
+
+  test("a late retry cannot restore a revoked approval, but a new approval can", async () => {
+    const origin = "https://docs.example.com";
+    const original = { idempotencyKey: "browser-site-approval-original" };
+    const first = await store(origin, original);
+    if (first instanceof HttpStatusResponse) {
+      return panic("Expected the first approval to succeed");
+    }
+    expect(first).toMatchObject({ created: true, origin });
+    expect(await reload()).toEqual([{ id: first.id, origin }]);
+    expect(await remove(first.id)).toEqual({ deleted: true });
+    expect(await reload()).toEqual([]);
+
+    const auditCount = audits.length;
+    const retry = await store(origin, original);
+    if (!(retry instanceof Response)) {
+      return panic("Expected the original approval receipt");
+    }
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("Idempotency-Replayed")).toBe("true");
+    expect(await retry.json()).toEqual(first);
+    expect(await reload()).toEqual([]);
+    expect(audits).toHaveLength(auditCount);
+
+    const next = await store(origin, {
+      idempotencyKey: "browser-site-approval-renewed",
+    });
+    if (next instanceof HttpStatusResponse) {
+      return panic("Expected the new approval to succeed");
+    }
+    expect(next).toMatchObject({ created: true, origin });
+    expect(next.id).not.toBe(first.id);
+    expect(await reload()).toEqual([{ id: next.id, origin }]);
+    expect(audits).toHaveLength(auditCount + 1);
   });
 
   test("reads the same work for the member's grants whatever a colleague holds", async () => {
