@@ -426,14 +426,14 @@ const studioReplacement = {
   id: "seller",
   type: "replaceInBlock",
   blockId: "B1",
-  find: "Acme",
+  find: "Silverbrook",
   replace: "{{seller.name}}",
   severity: "low",
   area: "Names",
 } as const;
 
 test("completed streamed operations and final placements both require the sent document and a matching precondition", () => {
-  const live = createFolioAIEditSnapshot(studioDoc("Acme"));
+  const live = createFolioAIEditSnapshot(studioDoc("Silverbrook"));
   const stale = {
     ...studioReplacement,
     precondition: { blockTextHash: "hwrong" },
@@ -468,7 +468,7 @@ test("completed streamed operations and final placements both require the sent d
 });
 
 test("a refused preview frees its span for a valid sibling in the final batch", () => {
-  const doc = studioDoc("Seller: Acme");
+  const doc = studioDoc("Seller: Silverbrook");
   const options = {
     doc,
     sent: createFolioAIEditSnapshot(doc),
@@ -514,7 +514,7 @@ test("a refused preview frees its span for a valid sibling in the final batch", 
 });
 
 test("a validated call displaces overlapping sibling previews without inheriting their metadata", () => {
-  const doc = studioDoc("Acme Beta Gamma");
+  const doc = studioDoc("Silverbrook Pinecroft Harborstone");
   const registered: string[] = [];
   const options = {
     doc,
@@ -530,11 +530,11 @@ test("a validated call displaces overlapping sibling previews without inheriting
     ...options,
     toolCallId: "existing",
     decorations: [],
-    operations: [{ ...studioReplacement, id: "keep", find: "Gamma" }],
+    operations: [{ ...studioReplacement, id: "keep", find: "Harborstone" }],
   });
   const provisional = [
-    { ...studioReplacement, id: "acme" },
-    { ...studioReplacement, id: "beta", find: "Beta" },
+    { ...studioReplacement, id: "silverbrook" },
+    { ...studioReplacement, id: "pinecroft", find: "Pinecroft" },
   ];
   const first = prepareStudioPreview(
     {
@@ -549,8 +549,8 @@ test("a validated call displaces overlapping sibling previews without inheriting
     throw new TypeError("Expected first call previews");
   }
   expect(first.decorations.map((item) => item.originalText)).toEqual([
-    "Acme",
-    "Beta",
+    "Silverbrook",
+    "Pinecroft",
   ]);
   const before = replaceStudioPreviews(
     existing.suggestions,
@@ -562,8 +562,8 @@ test("a validated call displaces overlapping sibling previews without inheriting
     toolCallId: "second",
     decorations: before,
     operations: [
-      { ...studioReplacement, id: "claim", find: "cme" },
-      { ...studioReplacement, id: "blocked", find: "Gamma" },
+      { ...studioReplacement, id: "claim", find: "brook" },
+      { ...studioReplacement, id: "blocked", find: "Harborstone" },
     ],
   };
   const blocked = prepareStudioPreview(second, undefined);
@@ -576,7 +576,7 @@ test("a validated call displaces overlapping sibling previews without inheriting
       },
       blocked?.preview,
     )?.decorations.map((item) => item.originalText),
-  ).toEqual(["cme"]);
+  ).toEqual(["brook"]);
   expect(registered).toEqual(existing.suggestions.map((item) => item.id));
   const result = placeStudioOperations(second);
   expect(result.queued).toEqual([{ id: "claim" }]);
@@ -598,7 +598,7 @@ test("streamed call prefixes never overlap and a shifted paragraph is reprojecte
       fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
       fc.integer({ min: 1, max: 32 }),
       (deltas, width) => {
-        const doc = studioDoc("A", "Acme");
+        const doc = studioDoc("A", "Silverbrook");
         const sent = createFolioAIEditSnapshot(doc);
         const operations = deltas.map((stale, index) => ({
           ...studioReplacement,
@@ -637,7 +637,7 @@ test("streamed call prefixes never overlap and a shifted paragraph is reprojecte
             extended.preview,
           ),
         ).toBeNull();
-        const shifted = studioDoc("A".repeat(width + 1), "Acme");
+        const shifted = studioDoc("A".repeat(width + 1), "Silverbrook");
         const rebuilt = prepareStudioPreview(
           { ...options, doc: shifted, decorations: extended.decorations },
           extended.preview,
@@ -654,10 +654,10 @@ test("streamed call prefixes never overlap and a shifted paragraph is reprojecte
 });
 
 test("a preceding edit shifts the final placement even if the target text stays unchanged", () => {
-  const oldDoc = studioDoc("Seller", "Acme");
+  const oldDoc = studioDoc("Seller", "Silverbrook");
   const sent = createFolioAIEditSnapshot(oldDoc);
   const operation = { ...studioReplacement, blockId: "B2" };
-  for (const doc of [oldDoc, studioDoc("Seller and buyer", "Acme")]) {
+  for (const doc of [oldDoc, studioDoc("Seller and buyer", "Silverbrook")]) {
     const live = createFolioAIEditSnapshot(doc);
     const { specs } = buildOperationSpecs({
       operations: [operation],
@@ -674,7 +674,7 @@ test("a preceding edit shifts the final placement even if the target text stays 
 
 test("a whole paragraph in a table cell remains inside its target bounds", () => {
   const cell = folioSchema.node("tableCell", undefined, [
-    studioDoc("Acme").child(0),
+    studioDoc("Silverbrook").child(0),
   ]);
   const row = folioSchema.node("tableRow", undefined, [cell]);
   const doc = folioSchema.node("doc", undefined, [
@@ -690,15 +690,20 @@ test("a whole paragraph in a table cell remains inside its target bounds", () =>
   const { suggestions } = buildReplacementSuggestions(doc, specs);
   expect(
     suggestions.map((item) => doc.textBetween(item.range.from, item.range.to)),
-  ).toEqual(["Acme"]);
+  ).toEqual(["Silverbrook"]);
 });
 
 test("an edit stays in the addressed paragraph even with identical text elsewhere", () => {
-  const doc = studioDoc("Acme delivers.", "Acme delivers.");
+  const doc = studioDoc("Silverbrook delivers.", "Silverbrook delivers.");
   const snapshot = createFolioAIEditSnapshot(doc);
   const { specs } = buildOperationSpecs({
     operations: [
-      { type: "replaceInBlock", blockId: "B2", find: "Acme", replace: "Beta" },
+      {
+        type: "replaceInBlock",
+        blockId: "B2",
+        find: "Silverbrook",
+        replace: "Pinecroft",
+      },
     ],
     sent: snapshot,
     live: snapshot,
@@ -711,15 +716,17 @@ test("an edit stays in the addressed paragraph even with identical text elsewher
 });
 
 test("a changed block cannot borrow a matching literal from another paragraph", () => {
-  const sent = createFolioAIEditSnapshot(studioDoc("Acme", "Acme"));
-  const doc = studioDoc("Beta", "Acme");
+  const sent = createFolioAIEditSnapshot(
+    studioDoc("Silverbrook", "Silverbrook"),
+  );
+  const doc = studioDoc("Pinecroft", "Silverbrook");
   const live = createFolioAIEditSnapshot(doc);
   const operation = {
     type: "replaceInBlock",
     id: "seller",
     blockId: "B1",
-    find: "Acme",
-    replace: "Gamma",
+    find: "Silverbrook",
+    replace: "Harborstone",
   } as const;
   const { specs, skipped } = buildOperationSpecs({
     operations: [operation],
@@ -792,22 +799,22 @@ describe("buildOperationSpecs", () => {
         {
           type: "replaceInBlock",
           blockId: "B1",
-          find: "Acme",
+          find: "Silverbrook",
           replace: "{{seller.name}}",
           severity: "low",
           area: "Names",
         },
       ],
       startIndex: 4,
-      sent: createFolioAIEditSnapshot(studioDoc("Acme delivers.")),
-      live: createFolioAIEditSnapshot(studioDoc("Acme delivers.")),
+      sent: createFolioAIEditSnapshot(studioDoc("Silverbrook delivers.")),
+      live: createFolioAIEditSnapshot(studioDoc("Silverbrook delivers.")),
       buildReplaceSpec,
     });
 
     expect(specs[0]?.id).toBe("tpl-edit-5-B1");
     expect(specs.at(0)?.target).toEqual({
       from: 0,
-      to: studioDoc("Acme delivers.").content.size,
+      to: studioDoc("Silverbrook delivers.").content.size,
     });
   });
 });
