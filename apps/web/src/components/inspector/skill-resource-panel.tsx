@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
+import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
 import { PencilIcon, SaveIcon, XIcon } from "@stll/ui/icons";
@@ -13,6 +14,9 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
+import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import {
@@ -44,6 +48,7 @@ import {
   type SerializedSaveContext,
 } from "./skill-history/serialized-save";
 import { SkillBodyWorkspace } from "./skill-history/skill-body-workspace";
+import { useSkillFileBuffer } from "./skill-history/skill-file-buffers";
 import { useSkillEditAccess } from "./skill-history/use-skill-edit-access";
 import { acknowledgeSkillFile } from "./skill-history/use-skill-writes";
 
@@ -139,17 +144,12 @@ type InstalledSkillResourcePanelProps = {
   onClose: () => void;
 };
 
-const InstalledSkillResourcePanel = ({
-  tab,
-  onClose,
-}: InstalledSkillResourcePanelProps) => {
-  const t = useTranslations();
-  const updateSkillResourceTabContent = useInspectorTabsStore(
-    (s) => s.updateSkillResourceTabContent,
-  );
+const isSkillChatFile = (tab: InstalledSkillResourceTab, mode: RenderMode) =>
+  tab.origin !== "bundled" &&
+  mode !== "pdf" &&
+  !isKnownBinaryResourcePath(tab.resourcePath);
 
-  const renderMode = detectRenderMode(tab.mimeType, tab.resourcePath);
-  const access = useSkillEditAccess(tab.skillId);
+const useSavedFile = () => {
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const saved = (
@@ -172,16 +172,30 @@ const InstalledSkillResourcePanel = ({
       "skill-resource.refresh",
     );
   };
+  return { user, saved };
+};
+const InstalledSkillResourcePanel = ({
+  tab,
+  onClose,
+}: InstalledSkillResourcePanelProps) => {
+  const t = useTranslations();
+  const updateSkillResourceTabContent = useInspectorTabsStore(
+    (s) => s.updateSkillResourceTabContent,
+  );
+
+  const renderMode = detectRenderMode(tab.mimeType, tab.resourcePath);
+  const access = useSkillEditAccess(tab.skillId);
+  const { user, saved } = useSavedFile();
   const detail = useQuery(
     skillDetailOptions(user.activeOrganizationId, user.id, tab.skillId),
   );
   const data = detail.isSuccess ? detail.data : undefined;
   // Chat previews can predate the detail read. Only pair an unversioned
   // preview with a read that contains exactly the same text.
-  const source =
-    tab.target === "body"
-      ? data?.body
-      : data?.resources.find((file) => file.path === tab.resourcePath)?.content;
+  const storedFile = data?.resources.find(
+    (file) => file.path === tab.resourcePath,
+  );
+  const source = tab.target === "body" ? data?.body : storedFile?.content;
   const expectedUpdatedAt =
     tab.updatedAt ?? (source === tab.content ? data?.updatedAt : undefined);
   const [acknowledged] = useState(
@@ -201,6 +215,11 @@ const InstalledSkillResourcePanel = ({
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(tab.content);
+  const editor = useSkillFileBuffer(
+    tab.skillId,
+    tab.target === "resource" ? tab.resourcePath : "",
+    editing ? draft : tab.content,
+  );
   const [saving, setSaving] = useState(false);
 
   // Reset the editor when the underlying tab identity or server content
@@ -323,10 +342,11 @@ const InstalledSkillResourcePanel = ({
   // The body was replaced wholesale by something other than the editor (an
   // accepted proposal). The server already holds it; only the open tab needs
   // to catch up, and the frontmatter stays the metadata the form owns.
-  const adoptBody = (editorMarkdown: string) => {
+  const adoptBody = (editorMarkdown: string, updatedAt?: string) => {
     updateSkillResourceTabContent(
       tab.id,
       toStoredMarkdown(editorMarkdown, tab.content),
+      updatedAt,
     );
   };
 
@@ -369,6 +389,7 @@ const InstalledSkillResourcePanel = ({
     }
     return (
       <MarkdownHybridEditor
+        ref={editor}
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
         label={t("markdownEditor.rawLabel")}
         onOpenLink={openIsolatedWindow}
@@ -444,7 +465,34 @@ const InstalledSkillResourcePanel = ({
         matter={<SkillResourceTabMatter tab={tab} />}
         onClose={onClose}
       />
-      {renderContentPane()}
+      {tab.target === "resource" ? (
+        <FileViewerWithAI
+          className="flex min-h-0 flex-1 flex-col"
+          activeSkillFile={{
+            skillId: tab.skillId,
+            path: tab.resourcePath,
+            content: tab.content,
+            expectedUpdatedAt,
+          }}
+          overlayActivation={
+            editing ||
+            !isSkillChatFile(tab, renderMode) ||
+            !storedFile ||
+            storedFile.originalMediaType
+              ? FILE_CHAT_OVERLAY_ACTIVATION.deferred
+              : FILE_CHAT_OVERLAY_ACTIVATION.active
+          }
+        >
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            {...(useHybridEditor ? DOCKED_COMPOSER_CLEARANCE : {})}
+          >
+            {renderContentPane()}
+          </div>
+        </FileViewerWithAI>
+      ) : (
+        renderContentPane()
+      )}
     </div>
   );
 };
@@ -511,7 +559,7 @@ const SkillResourcePreview = ({
   }
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <article className="px-4 py-3 text-sm">
+      <article className="px-4 py-3 text-sm" {...DOCKED_COMPOSER_CLEARANCE}>
         {renderMode === "markdown" ? (
           <MarkdownPreview>{content}</MarkdownPreview>
         ) : (

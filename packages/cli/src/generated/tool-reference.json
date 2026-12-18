@@ -3759,6 +3759,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "resources-changes-create"],
+    "description": "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
+    "name": "capability:skills.resources.changes.create",
+    "title": "skills.resources.changes.create"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "resources-create"],
     "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Add one text file to an agent skill at a path such as references/checklist.md. A path already used in the skill is a 409, a skill at its file limit is refused, and bundled skills cannot be edited. Team skills require admin or owner, private ones their author. Use skills.resources.upload for a DOCX or PDF whose text must be extracted first.",
     "name": "capability:skills.resources.create",
@@ -3781,7 +3788,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rewrite"],
-    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. Consumes AI usage.",
+    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. For a file change set including moves and splits, pass preview.expectedUpdatedAt from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
     "name": "capability:skills.resources.rewrite",
     "title": "skills.resources.rewrite"
   },

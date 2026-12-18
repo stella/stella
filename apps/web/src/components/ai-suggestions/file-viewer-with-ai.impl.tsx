@@ -14,7 +14,7 @@
  */
 
 import type { ReactNode, RefObject } from "react";
-import { startTransition, useRef } from "react";
+import { Fragment, startTransition, useRef } from "react";
 
 import { panic } from "better-result";
 
@@ -51,6 +51,7 @@ import {
 import { useReviewStore } from "./review-store";
 import type { ReviewSuggestion } from "./review-store";
 import { stageReviewSuggestions } from "./review-suggestion-staging";
+import type { SkillFileContext } from "./skill-file-composer";
 import "./file-viewer-with-ai.css";
 
 type ActiveFile = {
@@ -78,6 +79,7 @@ type ActiveDocumentDraft = {
 };
 
 export type FileViewerWithAIProps = {
+  activeSkillFile?: SkillFileContext | undefined;
   /**
    * Controls whether the lazy overlay is mounted without changing the viewer root.
    */
@@ -258,6 +260,7 @@ const ReviewFolioDecorationsBridge = ({
 };
 
 export const FileChatOverlayHost = ({
+  activeSkillFile,
   workspaceId,
   chatThreadId,
   activeFile,
@@ -326,13 +329,14 @@ export const FileChatOverlayHost = ({
     activeFile,
   });
 
+  const Scope = activeSkillFile ? Fragment : ChatEditorScope;
   return (
     // The overlay's composer gates every send on the AI key and registers
     // with a chat editor manager. Readers mount it from routes outside the
     // app shell (the public law surface and its inspector views), so the host
     // brings both rather than trusting every route to have put them above it.
     <AIAvailabilityProvider>
-      <ChatEditorScope>
+      <Scope>
         {docxEditorRef !== undefined && reviewSessionId !== undefined && (
           <ReviewFolioDecorationsBridge
             docxEditorRef={docxEditorRef}
@@ -341,6 +345,7 @@ export const FileChatOverlayHost = ({
           />
         )}
         <FileChatOverlay
+          activeSkillFile={activeSkillFile}
           activeExternal={activeExternal}
           activeDraft={activeDraft}
           activeFile={activeFile}
@@ -358,7 +363,7 @@ export const FileChatOverlayHost = ({
           requestDocxEditMode={requestDocxEditMode}
           workspaceId={workspaceId}
         />
-      </ChatEditorScope>
+      </Scope>
     </AIAvailabilityProvider>
   );
 };

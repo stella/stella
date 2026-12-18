@@ -1256,6 +1256,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "read",
   },
+  "POST /v1/skills/:skillId/resources/changes": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/skills/:skillId/resources/rename": {
     type: "non-replay",
     reason: "current-state",

@@ -464,6 +464,7 @@
         "./capabilities/skills.proposals.suggest-improvements.create.json",
         "./capabilities/skills.proposals.update.json",
         "./capabilities/skills.resources.archive.json",
+        "./capabilities/skills.resources.changes.create.json",
         "./capabilities/skills.resources.create.json",
         "./capabilities/skills.resources.delete.json",
         "./capabilities/skills.resources.download.json",

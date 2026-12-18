@@ -215,6 +215,11 @@ import {
 } from "@/lib/reserved-chat-commands";
 import { createUuid } from "@/lib/uuid";
 
+import {
+  SkillFileComposer,
+  type SkillFileContext,
+} from "./skill-file-composer";
+
 type ActiveFile = {
   docxEditSnapshot?:
     | {
@@ -757,6 +762,7 @@ const normalizeDocxComments = (
 };
 
 type FileChatOverlayProps = {
+  activeSkillFile?: SkillFileContext | undefined;
   /** Workspace this viewer belongs to. Scopes the thread + mention sources. */
   workspaceId?: string | undefined;
   /** Explicit thread id for non-file previews and newly-created chat sessions. */
@@ -839,6 +845,7 @@ const hasPersistedActiveDraftChatBinding = ({
   });
 
 export const FileChatOverlay = ({
+  activeSkillFile,
   workspaceId,
   chatThreadId,
   activeFile,
@@ -856,6 +863,11 @@ export const FileChatOverlay = ({
   presets,
   requestDocxEditMode,
 }: FileChatOverlayProps) => {
+  // File instructions use the scoped rewrite owner. A general chat thread
+  // would also expose tools that write outside the reviewed change set.
+  if (activeSkillFile) {
+    return <SkillFileComposer file={activeSkillFile} />;
+  }
   if (chatThreadId === undefined) {
     const fileFieldId = activeFile?.fileFieldId;
     if (
