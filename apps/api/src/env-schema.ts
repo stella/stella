@@ -905,9 +905,10 @@ export const envApiServerSchema = {
   TAVILY_API_KEY: v.optional(v.string()),
 
   /**
-   * URL-fetch backend used by the chat `fetch_url` tool. Jina Reader
-   * (r.jina.ai) is keyless at low volume; supply JINA_API_KEY (or an
-   * org BYOK key in settings, which takes precedence) to raise the
+   * URL-fetch backend used by the chat `fetch_url` tool. Unset, stella
+   * reads pages itself. `jina` sends every page read to Jina Reader
+   * (r.jina.ai) instead; it is keyless at low volume, and JINA_API_KEY
+   * (or an org BYOK key in settings, which takes precedence) raises the
    * rate limit.
    */
   WEB_FETCH_PROVIDER: v.optional(v.picklist(["jina"])),

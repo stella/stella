@@ -265,7 +265,9 @@ const latestReplacedColumn = (
     )
     FROM ${chatMessageRewrites} r
     WHERE r.thread_id = ${threadId}
-      AND r.message_id = ${chatMessages.id}
+      -- Named in full: a select from one table renders its columns bare,
+      -- and a bare id here would be the rewrite's own.
+      AND r.message_id = ${chatMessages}.${sql.identifier(chatMessages.id.name)}
       AND r.fate = ${CHAT_MESSAGE_REWRITE_FATE.replaced}
       AND r.kind IN (${sql.join(
         kinds.map((kind) => sql`${kind}`),

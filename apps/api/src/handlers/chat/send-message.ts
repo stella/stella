@@ -38,6 +38,7 @@ import {
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
+import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
@@ -182,6 +183,10 @@ import {
   resolveTruncationTarget,
 } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
+import {
+  chatMessageTextWriterReader,
+  urlsOfSendersLatestMessage,
+} from "@/api/handlers/chat/latest-user-urls";
 import type {
   LocalChatRun,
   LocalRunAppIssuer,
@@ -203,7 +208,6 @@ import {
 } from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import { combinePassageStampers } from "@/api/handlers/chat/passage-stamper";
-import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
@@ -1609,6 +1613,70 @@ const chatTurnAuditSource = (
   }
 };
 
+type LatestMessagePlan = ReturnType<typeof planMessagePersistence>;
+
+type UserMessageRewrite =
+  { type: "planned"; plan: LatestMessagePlan } | { type: "missing_target" };
+
+/**
+ * The plan of a send that rewrites a stored user message. An edit writes the
+ * edited message and the run answers it, never the stored copy it replaces.
+ * A regeneration answers the stored message again and writes it back as
+ * stored: the client's copy only names it, and a changed text is an edit,
+ * kept and attributed as one. Any other send keeps its own plan.
+ */
+const planUserMessageRewrite = ({
+  base,
+  message,
+  turnIntent,
+}: {
+  base: LatestMessagePlan;
+  message: PersistableChatMessage;
+  turnIntent: ChatTurnIntent | undefined;
+}): UserMessageRewrite => {
+  if (turnIntent === undefined) {
+    return { type: "planned", plan: base };
+  }
+  if (base.persistencePlan.type !== "none") {
+    return { type: "missing_target" };
+  }
+  switch (turnIntent) {
+    case CHAT_TURN_INTENT.edit:
+      return {
+        type: "planned",
+        plan: {
+          existingIds: base.existingIds,
+          messages: base.messages.map((stored) =>
+            stored.id === message.id ? message : stored,
+          ),
+          persistencePlan: { message, messageId: message.id, type: "update" },
+        },
+      };
+    case CHAT_TURN_INTENT.regenerate: {
+      const stored = base.messages.find(
+        ({ id, role }) => id === message.id && role === "user",
+      );
+      return stored === undefined
+        ? { type: "missing_target" }
+        : {
+            type: "planned",
+            plan: {
+              existingIds: base.existingIds,
+              messages: base.messages,
+              persistencePlan: {
+                message: stored,
+                messageId: stored.id,
+                type: "update",
+              },
+            },
+          };
+    }
+    default:
+      turnIntent satisfies never;
+      return panic("unhandled chat turn intent");
+  }
+};
+
 type AcceptIncomingTurnOptions = {
   /** Who asked for the turn: the member, or their queue sending for them. */
   source: ChatTurnSource;
@@ -1740,10 +1808,12 @@ const acceptIncomingTurn = async ({
       storedMessages: messagesForPersistence,
       incomingMessageExists,
     });
-    if (
-      (isExplicitRegeneration || isEdit) &&
-      baseLatestMessagePlan.persistencePlan.type !== "none"
-    ) {
+    const rewrite = planUserMessageRewrite({
+      base: baseLatestMessagePlan,
+      message: parsedMessage.message,
+      turnIntent: body.turnIntent,
+    });
+    if (rewrite.type === "missing_target") {
       return Result.err(
         isEdit
           ? refuseChatUserMessageEditTarget()
@@ -1753,30 +1823,7 @@ const acceptIncomingTurn = async ({
             }),
       );
     }
-    const rewritePlan = {
-      message: parsedMessage.message,
-      messageId: parsedMessage.message.id,
-      type: "update",
-    } satisfies MessagePersistencePlan;
-    let latestMessagePlan = baseLatestMessagePlan;
-    if (isExplicitRegeneration) {
-      latestMessagePlan = {
-        existingIds: baseLatestMessagePlan.existingIds,
-        messages: baseLatestMessagePlan.messages,
-        persistencePlan: rewritePlan,
-      };
-    } else if (isEdit) {
-      // The run answers the edited message, never the stored copy it replaces.
-      latestMessagePlan = {
-        existingIds: baseLatestMessagePlan.existingIds,
-        messages: baseLatestMessagePlan.messages.map((message) =>
-          message.id === parsedMessage.message.id
-            ? parsedMessage.message
-            : message,
-        ),
-        persistencePlan: rewritePlan,
-      };
-    }
+    const latestMessagePlan = rewrite.plan;
     if (
       replayTargetMessageId !== undefined &&
       latestMessagePlan.persistencePlan.type !== "update"
@@ -2137,12 +2184,12 @@ type PrepareValidatedIncomingMessageOptions = {
   };
 };
 
-/** Validates the provider-facing message and adopts thread/file rollback ownership. */
 /** An upload a legal hold refused answers with the shared hold refusal. */
 const uploadRefusal = <UploadError>(
   error: UploadError | LegalHoldActiveError,
 ) => (LegalHoldActiveError.is(error) ? legalHoldRefusal(error) : error);
 
+/** Validates the provider-facing message and adopts thread/file rollback ownership. */
 const prepareValidatedIncomingMessage = async ({
   dependencies: { caseLawDb, loadWebSearchProviders, uploadMessageFiles },
   authorization: {
@@ -2545,15 +2592,32 @@ const prepareValidatedIncomingMessage = async ({
       );
     }
 
-    const uploadResult = await uploadMessageFiles({
-      message: stampedValidatedMessage.message,
-      organizationId,
-      recordAuditEvent,
-      safeDb,
-      threadId: thread.data.id,
-      threadState: thread,
-      userId,
-    });
+    const uploadResult = await (async () => {
+      switch (body.turnIntent) {
+        case undefined:
+        case CHAT_TURN_INTENT.edit:
+          return await uploadMessageFiles({
+            message: stampedValidatedMessage.message,
+            organizationId,
+            recordAuditEvent,
+            safeDb,
+            threadId: thread.data.id,
+            threadState: thread,
+            userId,
+          });
+        // A regeneration answers the stored message again: the client's copy
+        // only names it, so none of its file parts is stored. Only a new
+        // message or an edit brings files of its own.
+        case CHAT_TURN_INTENT.regenerate:
+          return Result.ok({
+            message: stampedValidatedMessage.message,
+            uploadedFiles: [],
+          });
+        default:
+          body.turnIntent satisfies never;
+          return panic("Unhandled chat turn intent");
+      }
+    })();
     if (Result.isError(uploadResult)) {
       // The upload helper already cleans a partial upload (and a newly
       // created thread) before returning an error.
@@ -3953,6 +4017,22 @@ export const createSendMessage = (
         const sourceScopes = sourceScopesOfLatestUserMessage(
           latestMessagePlan.messages,
         );
+        // Addresses `fetch_url` may read without a search: only those the
+        // sender wrote, never another member's in a shared thread.
+        const latestUserMessageUrls = yield* Result.await(
+          settleInternalPreflight(
+            urlsOfSendersLatestMessage({
+              messages: latestMessagePlan.messages,
+              persistencePlan: latestMessagePlan.persistencePlan,
+              senderUserId: user.id,
+              readWriter: chatMessageTextWriterReader({
+                safeDb,
+                threadId: thread.data.id,
+              }),
+            }),
+            lifecycle,
+          ),
+        );
         const usedSkillIds = resumedSkillIds(
           authorizedHistory,
           owningAssistantMessage?.id,
@@ -3969,6 +4049,7 @@ export const createSendMessage = (
             downloadSource: callerDownloadSource(session),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
+            latestUserMessageUrls,
             externalConnectors,
             modelAdmission,
             externalTools: externalMcpTools?.tools ?? {},

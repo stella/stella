@@ -338,6 +338,10 @@ export const TAGGED_FAILURE_REASON = {
   HealthCheckError: "tagged_failure",
   HeavyWorkSlotError: "tagged_failure",
   HostedCustomerErasureTerminalError: "tagged_failure",
+  // Fetched markup that builds more DOM than its reader budgets for.
+  HtmlAllocationBudgetExceeded: "publisher_resource_limit",
+  HtmlParseFailed: "tagged_failure",
+  HtmlReadFailed: "tagged_failure",
   HostedEventNeedsOperator: "tagged_failure",
   HostedEventOrderingConflict: "tagged_failure",
   HostedProviderContractMismatch: "tagged_failure",
@@ -457,6 +461,8 @@ export const TAGGED_FAILURE_REASON = {
   OutputUploadFailed: "tagged_failure",
   OwnerAccessLostError: "tagged_failure",
   P7mParseError: "request_invalid",
+  // A web page past the native reader's script, DOM or depth budget.
+  PageBudgetExceeded: "publisher_resource_limit",
   ParameterStoreError: "tagged_failure",
   ParseXmlError: "tagged_failure",
   PartnerClientOperatorError: "tagged_failure",

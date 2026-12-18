@@ -94,6 +94,7 @@ const webSearchProvider: WebSearchProvider = {
 const urlFetcher: UrlFetcher = {
   name: "jina",
   fetch: async () => ({
+    status: "ok",
     url: "",
     content: "",
     truncated: false,

@@ -69,6 +69,7 @@
     "eval:reader-explain": "bun evals/reader-explain-local.ts",
     "eval:site-notes": "bun evals/site-notes-local.ts",
     "eval:dictation-cleanup": "bun evals/dictation-cleanup-local.ts",
+    "eval:page-extraction": "bun evals/page-extraction.ts",
     "eval:recording-cleanup": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/recording-cleanup.ts",
     "eval:generated-views": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env.example evals/generated-views-local.ts",
     "eval:judge-cases": "NODE_ENV=development STELLA_LOCAL_DEV=1 bun --env-file=.env evals/judge-cases.ts",

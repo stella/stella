@@ -563,6 +563,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/usage/*",
     "apps/api/src/lib/usage/action-costs/*",
     "apps/api/src/lib/web-search/*",
+    "apps/api/src/lib/web-search/page-reader/*",
     "apps/api/src/lib/work-obligations/*",
     "apps/api/src/lib/workflow/*",
     "apps/api/src/lib/workflow/decisions/*",
