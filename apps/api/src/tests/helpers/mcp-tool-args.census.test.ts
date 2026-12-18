@@ -320,9 +320,9 @@ const ALLOWED: readonly Allowance[] = [
   {
     file: "src/mcp/tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 23,
+    count: 24,
     reason:
-      "Sends deprecated aliases (document_id, entity_id, q, resume_after, range bounds, the matter_id single read), values outside an enum or type (one a section spelled with a space), one batch entry's fields beside items[], keys a schema refuses (matter_id and document_id with a disagreeing entity_id to a switched-off save_time_entry), a name no set registers, and a name law mode does not serve.",
+      "Sends deprecated aliases (document_id, entity_id, q, resume_after, range bounds, the matter_id single read), values outside an enum or type (including a section spelled with a space and register display labels read from lookup_business_registry descriptions), one batch entry's fields beside items[], keys a schema refuses (matter_id and document_id with a disagreeing entity_id to a switched-off save_time_entry), a name no set registers, and a name law mode does not serve.",
   },
   {
     file: "src/mcp/web-handoff-links.test.ts",

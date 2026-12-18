@@ -2205,11 +2205,13 @@ describe("OpenAI-compatible MCP tools", () => {
             ),
           );
           for (const mention of mentions) {
-            const phrase =
-              /^[\p{L}\p{N}-]+ [\p{L}\p{N}-]+/u.exec(
-                text.slice(mention.index),
-              )?.[0] ?? label;
-            if (!identifierKinds.some((kind) => kind.startsWith(phrase))) {
+            const phrase = /^[\p{L}\p{N}-]+ [\p{L}\p{N}-]+/u.exec(
+              text.slice(mention.index),
+            )?.[0];
+            if (
+              phrase === undefined ||
+              !identifierKinds.some((kind) => kind.startsWith(phrase))
+            ) {
               named.push({ label, slug: handler.slug });
             }
           }
