@@ -953,6 +953,17 @@ const RateEntriesView = ({
   const table = tables.find((tbl) => tbl.id === rateTableId);
   const members = org.members;
 
+  const submitRateEntry = async (values: RateEntryBody) => {
+    const created = await Result.tryPromise(
+      async () => await writes.createEntry({ rateTableId, ...values }),
+    );
+    if (created.isErr()) {
+      notifyUserError(created.error.cause, t("common.somethingWentWrong"));
+      return;
+    }
+    setShowForm(false);
+  };
+
   const handleDelete = (id: string) => writes.deleteEntry({ rateTableId, id });
 
   const today = localISODate();
@@ -996,24 +1007,7 @@ const RateEntriesView = ({
           owner={owner}
           members={members}
           onCancel={() => setShowForm(false)}
-          onSubmit={async (values) => {
-            const created = await Result.tryPromise(
-              async () =>
-                await writes.createEntry({
-                  rateTableId,
-                  currency: table.currency,
-                  ...values,
-                }),
-            );
-            if (created.isErr()) {
-              notifyUserError(
-                created.error.cause,
-                t("common.somethingWentWrong"),
-              );
-              return;
-            }
-            setShowForm(false);
-          }}
+          onSubmit={submitRateEntry}
           today={today}
         />
       )}
@@ -1072,14 +1066,7 @@ const CreateRateEntryForm = ({
   owner: RateOwner;
   currency: string;
   today: string;
-  onSubmit: (values: {
-    userId?: string | null;
-    role?: (typeof ORGANIZATION_ROLE_NAMES)[number] | null;
-    activityCodeId?: string | null;
-    hourlyRate: number;
-    effectiveFrom: string;
-    effectiveTo?: string | null;
-  }) => Promise<void>;
+  onSubmit: (values: RateEntryBody) => Promise<void>;
   onCancel: () => void;
 }) => {
   const t = useTranslations();
@@ -1139,7 +1126,7 @@ const CreateRateEntryForm = ({
         effectiveTo: "",
       },
       onSubmit: async ({ value }) => {
-        await onSubmit(value);
+        await onSubmit({ ...value, currency });
       },
     }),
   );

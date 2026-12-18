@@ -304,6 +304,19 @@ const BillingCodesPanel = ({
     billingCodesManagementOptions(owner, activeTab),
   );
 
+  const submitCode: Parameters<typeof CreateCodeForm>[0]["onSubmit"] = async (
+    values,
+  ) => {
+    const created = await Result.tryPromise(
+      async () => await writes.create({ type: activeTab, ...values }),
+    );
+    if (created.isErr()) {
+      notifyUserError(created.error.cause, t("common.somethingWentWrong"));
+      return;
+    }
+    setShowForm(false);
+  };
+
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-lg">
@@ -343,20 +356,7 @@ const BillingCodesPanel = ({
             {showForm && (
               <CreateCodeForm
                 onCancel={() => setShowForm(false)}
-                onSubmit={async (values) => {
-                  const created = await Result.tryPromise(
-                    async () =>
-                      await writes.create({ type: activeTab, ...values }),
-                  );
-                  if (created.isErr()) {
-                    notifyUserError(
-                      created.error.cause,
-                      t("common.somethingWentWrong"),
-                    );
-                    return;
-                  }
-                  setShowForm(false);
-                }}
+                onSubmit={submitCode}
               />
             )}
 
