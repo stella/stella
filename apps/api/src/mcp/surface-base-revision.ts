@@ -80,7 +80,26 @@ export const surfaceBaseRevision = ({
    * rather than a merge, so the base the event names need not be an
    * ancestor: the change grew out of the commit the two share.
    */
-  const whereBranchLeft = (eventBase: string): string => {
+  const whereBranchLeft = (eventBase: string, payload: unknown): string => {
+    // Match scripts/merge-target-base.sh. GitHub may build its test merge on a
+    // newer target than the event recorded. A branch head can itself be a
+    // merge, so identify the test merge by its second parent.
+    const branch = fieldAt(payload, ["pull_request", "head", "sha"]);
+    if (typeof branch === "string" && COMMIT_SHA.test(branch)) {
+      const row = git(["rev-list", "--parents", "-n", "1", "HEAD"]);
+      const [tip, target, second, extra] = row.out.split(" ");
+      if (
+        row.ok &&
+        tip === head.out &&
+        target !== undefined &&
+        COMMIT_SHA.test(target) &&
+        second === branch &&
+        extra === undefined &&
+        git(["merge-base", "--is-ancestor", eventBase, target]).ok
+      ) {
+        return target;
+      }
+    }
     const shared = git(["merge-base", eventBase, "HEAD"]);
     return shared.ok && COMMIT_SHA.test(shared.out) ? shared.out : eventBase;
   };
@@ -97,9 +116,9 @@ export const surfaceBaseRevision = ({
   // the exported base: any other event names its own.
   const exported =
     eventName === "merge_group" ? env["MERGE_GROUP_BASE_SHA"] : undefined;
+  const payload = fields === undefined ? undefined : readEvent();
   const named: unknown =
-    exported ||
-    (fields === undefined ? undefined : fieldAt(readEvent(), fields));
+    exported || (fields === undefined ? undefined : fieldAt(payload, fields));
   // A branch's first push has no commit before it, so it is compared as any
   // change without an event is. Only a push names that; anything else that
   // is not a commit is a base that cannot be checked.
@@ -115,7 +134,9 @@ export const surfaceBaseRevision = ({
       };
     }
     const base = asBase(
-      eventName === "pull_request" ? whereBranchLeft(eventBase) : eventBase,
+      eventName === "pull_request"
+        ? whereBranchLeft(eventBase, payload)
+        : eventBase,
     );
     return base.ok
       ? base
