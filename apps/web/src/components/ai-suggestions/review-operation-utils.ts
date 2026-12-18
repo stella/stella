@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { FolioAIParagraphBlock } from "@stll/folio-core";
+import { createFolioAITextRangeHandle } from "@stll/folio-core/ai-edits";
 import type { FolioAIEditSkipReason } from "@stll/folio-core/ai-edits";
 import type {
   FolioAIEditOperation,
@@ -27,6 +28,18 @@ export const reviewOperationSkipReason = (
   }
   if (snapshotPreconditionFailed(operation, anchors)) {
     return "preconditionFailed";
+  }
+  if ("range" in operation) {
+    const { startOffset, endOffset, selectedTextHash } = operation.range;
+    const selection = createFolioAITextRangeHandle({
+      blockId,
+      text: block.text,
+      startOffset,
+      endOffset,
+    });
+    if (selection?.selectedTextHash !== selectedTextHash) {
+      return "staleRange";
+    }
   }
   switch (operation.type) {
     case "replaceInBlock":

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
+import {
+  createFolioAIEditSnapshot,
+  createFolioAITextRangeHandle,
+} from "@stll/folio-core/ai-edits";
 import { schema } from "@stll/folio-core/prosemirror";
 import type { FolioAIEditOperation } from "@stll/folio-react";
 
@@ -161,7 +164,7 @@ test("only the target block's snapshot hash can satisfy a review precondition", 
   const target = snapshot.anchors[blockId];
   const other = snapshot.anchors["B2"];
   if (!target || !other) {
-    return expect.unreachable("Expected both paragraph anchors");
+    expect.unreachable("Expected both paragraph anchors");
   }
   const operations = [
     { type: "replaceBlock", blockId, text: "Cost", id: "whole" },
@@ -173,6 +176,7 @@ test("only the target block's snapshot hash can satisfy a review precondition", 
       id: "part",
     },
     { type: "deleteBlock", blockId, id: "delete" },
+    { type: "insertAfterBlock", blockId, id: "insert", text: "After" },
     {
       type: "commentOnBlock",
       blockId,
@@ -209,6 +213,37 @@ test("only the target block's snapshot hash can satisfy a review precondition", 
       expect(reviewOperationSkipReason(proposed, blocks, {})).toBe(
         "preconditionFailed",
       );
+    }
+  }
+});
+
+test("selected text must still match its own range within a valid block", () => {
+  const blockId = "A1";
+  const text = "Fee 💡 due";
+  const range = createFolioAITextRangeHandle({
+    blockId,
+    text,
+    startOffset: 4,
+    endOffset: 6,
+  });
+  if (!range) {
+    expect.unreachable("Expected a complete character");
+  }
+  const blocks = new Map([[blockId, { id: blockId, text }]]);
+  for (const op of [
+    { type: "replaceRange", id: "edit", range, replace: "now" },
+    { type: "commentOnRange", id: "note", range, comment: { text: "Review" } },
+  ] satisfies FolioAIEditOperation[]) {
+    expect(reviewOperationSkipReason(op, blocks, {})).toBeNull();
+    for (const stale of [
+      { ...range, startOffset: 0, endOffset: 3 },
+      { ...range, startOffset: 5 },
+      { ...range, endOffset: text.length + 1 },
+      { ...range, selectedTextHash: "h00000001" },
+    ]) {
+      expect(
+        reviewOperationSkipReason({ ...op, range: stale }, blocks, {}),
+      ).toBe("staleRange");
     }
   }
 });
