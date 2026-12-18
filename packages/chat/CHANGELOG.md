@@ -1,5 +1,15 @@
 # @stll/chat
 
+## 0.6.54
+
+### Patch Changes
+
+- [#11556](https://github.com/stella/stella/pull/11556) [`d77bdd3`](https://github.com/stella/stella/commit/d77bdd35b71bb6e0eb0fb3fe072c4ceb8547d087) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `htmlToMarkdown` numbers an ordered list from its `start` attribute and keeps the lettered or Roman labels its `type` attribute asks for.
+- Updated dependencies [[`d77bdd3`](https://github.com/stella/stella/commit/d77bdd35b71bb6e0eb0fb3fe072c4ceb8547d087), [`333b930`](https://github.com/stella/stella/commit/333b930fb4044d8ac9c49c16648ce66c1da384d9), [`9e06b02`](https://github.com/stella/stella/commit/9e06b02a691876feac9ebb16caeaa3f9d0136c15)]:
+  - @stll/html@0.2.0
+  - @stll/ui@0.121.0
+  - @stll/ai-catalog@0.26.0
+
 ## 0.6.53
 
 ### Patch Changes
