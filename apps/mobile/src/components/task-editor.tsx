@@ -157,7 +157,8 @@ const TaskFields = ({
   };
   const notice = nameFailure();
 
-  const save = (change: TaskChange, submitted = draft.name) => {
+  const save = (change: TaskChange, name?: TaskDraft["name"]) => {
+    const submitted = name ?? draft.name;
     startSaving(async () => {
       setFailure(null);
       show(change);
