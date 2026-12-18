@@ -41,7 +41,7 @@ export const useDocxEditorMode = (
         return;
       default:
         reason satisfies never;
-        return panic("Unknown document edit refusal");
+        panic("Unknown document edit refusal");
     }
   };
 

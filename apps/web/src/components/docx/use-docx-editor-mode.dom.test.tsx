@@ -12,9 +12,22 @@ const { useDocxEditorMode } =
   await import("@/components/docx/use-docx-editor-mode");
 
 const { IntlProvider } = await import("use-intl");
-const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const { folioMessageLoaders, loadLocaleMessages } =
+  await import("@/i18n/i18n-store");
 const { stellaToast } = await import("@stll/ui/toast");
 const messages = await loadLocaleMessages("en");
+const { UI_LOCALES } = await import("@stll/locales");
+
+test.each(UI_LOCALES)(
+  "the %s app catalog includes review guidance from the editor",
+  async (locale) => {
+    const app = await loadLocaleMessages(locale);
+    const editor = await folioMessageLoaders[locale]();
+    expect(app.folio).toMatchObject({
+      readOnlyReason: editor.folio.readOnlyReason,
+    });
+  },
+);
 const wrapper = ({ children }: { children: ReactNode }) => (
   <IntlProvider locale="en" messages={messages} timeZone="UTC">
     {children}

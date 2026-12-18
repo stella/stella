@@ -194,6 +194,10 @@ for (const mode of DISPLAY_MODES) {
         await expect(display("all-markup")).toBeVisible();
         await page.keyboard.type("yz");
         await checkText("all-markup", "xyz");
+        // Close with a dirty edit while revisions are hidden. The saved
+        // bytes must contain the authored revisions, including hidden runs.
+        await choose("all-markup", mode);
+        await checkText(mode, "xyz");
 
         await pane
           .locator('[data-slot="inspector-panel-header"]')
