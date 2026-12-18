@@ -1,0 +1,5 @@
+{
+  "metric": "direct-third-party-declarations",
+  "delta": 1,
+  "reason": "The API PDF worker reads @stll/folio-fonts directly for headless DOCX layout and font embedding. It shares the existing catalog version with the editor and mobile client and ships those same assets in the API image."
+}
