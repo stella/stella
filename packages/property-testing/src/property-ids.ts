@@ -25,14 +25,17 @@ export const isPropertyIdCheckedFile = (file: string): boolean =>
 
 const PROPERTY_TESTING_MODULE = "@stll/property-testing";
 const PROPERTY_TESTING_PACKAGE_DIR = "packages/property-testing/";
+// Every specifier that can reach the package contains this, relative or not.
+const PROPERTY_TESTING_SPECIFIER_PART = "property-testing";
 const PROPERTY_TESTING_ENTRY_DIR = "packages/property-testing/src";
 const ASSERT_PROPERTY = "assertProperty";
 const BUN_TEST_MODULE = "bun:test";
 const TEST_FUNCTIONS: ReadonlySet<string> = new Set(["test", "it"]);
 const UNRESOLVABLE_HINT = "use a string literal or a single module-level const";
 
-// The package's own tests import its entry by relative path: `.`, `./`,
-// `./index`, `./index.ts`, `./index.js` and the like all name the directory.
+// A relative specifier is resolved from the importing file's directory, so
+// `.`, `./index.js` inside the package and `../../packages/property-testing/src`
+// from elsewhere all name the entry directory.
 const isPropertyTestingSource = (file: string, source: string): boolean =>
   source === PROPERTY_TESTING_MODULE ||
   (source.startsWith(".") &&
@@ -227,6 +230,29 @@ type ImportBindings = {
 const unsupportedLoad = (form: string): string =>
   `unsupported way to load ${PROPERTY_TESTING_MODULE} (${form}); import { ${ASSERT_PROPERTY} } or a namespace from it`;
 
+// The form of a call that loads a module at run time, when its specifier
+// reaches the package: `require()`, `import.meta.require()` or `import()`.
+const dynamicLoadForm = (
+  node: Node,
+  loads: (specifier: Node | undefined) => boolean,
+): string | undefined => {
+  if (node.type === "ImportExpression") {
+    return loads(node.source) ? "dynamic import()" : undefined;
+  }
+  if (node.type !== "CallExpression") {
+    return undefined;
+  }
+  const { callee } = node;
+  const callsRequire =
+    (callee.type === "Identifier" && callee.name === "require") ||
+    (callee.type === "MemberExpression" &&
+      !callee.computed &&
+      callee.object.type === "MetaProperty" &&
+      callee.property.type === "Identifier" &&
+      callee.property.name === "require");
+  return callsRequire && loads(node.arguments.at(0)) ? "require()" : undefined;
+};
+
 const readImportBindings = (file: string, program: Program): ImportBindings => {
   const bindings: ImportBindings = {
     assertions: new Set(),
@@ -241,8 +267,15 @@ const readImportBindings = (file: string, program: Program): ImportBindings => {
         statement.source !== null) ||
       statement.type === "ExportAllDeclaration"
     ) {
+      // `export { type X } from` re-exports only types, like `export type`.
+      const typeOnly =
+        statement.exportKind === "type" ||
+        (statement.type === "ExportNamedDeclaration" &&
+          statement.specifiers.every(
+            (specifier) => specifier.exportKind === "type",
+          ));
       if (
-        statement.exportKind !== "type" &&
+        !typeOnly &&
         statement.source !== null &&
         isPropertyTestingSource(file, statement.source.value)
       ) {
@@ -387,7 +420,7 @@ export const readPropertyIds = (
   const ids = new Set<string>();
   const violations = [...unsupported];
   const loadsPropertyTesting = (specifier: Node | undefined): boolean => {
-    const value = specifier === undefined ? undefined : literalValue(specifier);
+    const value = specifier === undefined ? undefined : stringValue(specifier);
     return value !== undefined && isPropertyTestingSource(file, value);
   };
 
@@ -485,17 +518,11 @@ export const readPropertyIds = (
     ) {
       return;
     }
-    if (node.type === "ImportExpression" && loadsPropertyTesting(node.source)) {
-      violations.push(unsupportedLoad("dynamic import()"));
+    const loadForm = dynamicLoadForm(node, loadsPropertyTesting);
+    if (loadForm !== undefined) {
+      violations.push(unsupportedLoad(loadForm));
     }
     if (node.type === "CallExpression") {
-      if (
-        node.callee.type === "Identifier" &&
-        node.callee.name === "require" &&
-        loadsPropertyTesting(node.arguments.at(0))
-      ) {
-        violations.push(unsupportedLoad("require()"));
-      }
       if (isAssertionCallee(node.callee)) {
         checkAssertion(node.arguments.at(0), title);
         for (const argument of node.arguments.slice(1)) {
@@ -584,7 +611,7 @@ export const checkPropertyIdFiles = (
     const source = readFileSync(path.join(root, file), "utf-8");
     if (
       !file.startsWith(PROPERTY_TESTING_PACKAGE_DIR) &&
-      !source.includes(PROPERTY_TESTING_MODULE)
+      !source.includes(PROPERTY_TESTING_SPECIFIER_PART)
     ) {
       continue;
     }
