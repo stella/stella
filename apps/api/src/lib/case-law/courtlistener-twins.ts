@@ -752,12 +752,6 @@ type Prepared = {
  */
 const DOCKET_SEPARATOR_RE = /[;&]|(?<!\p{N}),|,(?!\p{N})|\band\b/u;
 
-/**
- * A copy counter the publisher appends to a repeated docket: "16374_1",
- * "22632-_1". After a letter ("13-MA_39") the digits are the number's own.
- */
-const DOCKET_COPY_SUFFIX_RE = /(?<!\p{L})_\p{N}+\s*$/u;
-
 /** A judge's or division's initials after the number: "99-2496 (GK)". */
 const DOCKET_SUFFIX_RE = /\([^)]*\)/gu;
 
@@ -828,8 +822,10 @@ const DOCKET_LABELS = new Set([
 /**
  * The docket numbers a docket string holds. Each entry of a consolidated
  * caption is one number: its tokens with the labels ("No.", "Docket"),
- * initials in parentheses, a trailing copy counter ("_1") and the leading
- * zeros of each digit run dropped, and the remaining tokens joined by "-".
+ * initials in parentheses and the leading zeros of each digit run dropped,
+ * and the remaining tokens joined by "-". A trailing "_1" stays part of the
+ * number: across a whole edition's dockets, dropping it joins more distinct
+ * dockets of one court than it joins copies.
  * So "Docket No. 96-05612", "96–5612" and "96 5612" are one number, while
  * "1:96-cv-01234" and "1:96-cv-01235", "CR 96-123" and "CA 96-123", or
  * "18,935" and "18,936" are not. Where the string labels an entry "Docket",
@@ -869,7 +865,6 @@ const docketNumbersOf = (docket: string | null): DocketNumbers | null => {
   }
   const entries = foldSearchMatchText(docket.replaceAll(DASH_RE, "-"))
     .replaceAll(DOCKET_SUFFIX_RE, " ")
-    .replace(DOCKET_COPY_SUFFIX_RE, "")
     .split(DOCKET_SEPARATOR_RE)
     .map((entry) =>
       Array.from(

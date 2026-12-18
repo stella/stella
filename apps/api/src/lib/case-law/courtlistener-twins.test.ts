@@ -578,6 +578,11 @@ describe("compareTwinCandidates", () => {
       ["CR 96-123", "CA 96-123"],
       // Separators keep their place.
       ["No. 1-234", "No. 12-34"],
+      // A trailing counter is part of the number: across a whole edition it
+      // separates more distinct dockets than it marks copies.
+      ["16374_1", "No. 16374"],
+      ["16374_1", "16374_2"],
+      ["96-5612_1 (GK)", "No. 96-5612"],
     ] as const) {
       expect(pair(left, right)).toMatchObject({ reason: "docket-differs" });
     }
@@ -592,10 +597,7 @@ describe("compareTwinCandidates", () => {
       ["No. 18,935", "18,935"],
       ["99-2496 (GK)", "No. 99-2496"],
       ["No. 160, Docket 30630", "Docket 30630"],
-      // The publisher's copy counter is no part of the number.
-      ["16374_1", "No. 16374"],
-      ["22632-_1", "22632"],
-      ["96-5612_1 (GK)", "No. 96-5612"],
+      ["16374_1", "No. 16374_1"],
       // A short number is not read as a year.
       ["No. 19-67", "Nos. 19-67, 19-1234"],
     ] as const) {
@@ -626,7 +628,8 @@ describe("compareTwinCandidates", () => {
   });
 
   // A docket number as [series, prefix, main]; a printing of it adds a label,
-  // a separator, leading zeros, the series' case and the judge's initials.
+  // a separator, leading zeros, the series' case, the judge's initials and a
+  // term or date.
   // Mains from 1600 to 2099 are drawn as often as the rest: they look like
   // years and are live docket numbers.
   const docketNumber = fc.tuple(
@@ -643,7 +646,6 @@ describe("compareTwinCandidates", () => {
     zeros: fc.integer({ min: 0, max: 2 }),
     lower: fc.boolean(),
     initials: fc.constantFrom("", " (GK)", " (JMF)"),
-    copy: fc.constantFrom("", "_1", "_2"),
     date: fc.constantFrom(
       "",
       ", September Term, 1997",
@@ -654,20 +656,19 @@ describe("compareTwinCandidates", () => {
   });
   type Printing = typeof printing extends fc.Arbitrary<infer T> ? T : never;
   // A bare trailing year is a date only after a single "No."; after a bare
-  // number or "Nos." it may be a second number. A copy counter ends the string.
+  // number or "Nos." it may be a second number.
   const SINGLE_NUMBER_LABELS = new Set(["No. ", "Docket No. ", "Case No. "]);
-  const printable = ({ label, copy, date }: Printing) =>
-    (date !== ", 1997" || SINGLE_NUMBER_LABELS.has(label)) &&
-    (copy === "" || date === "");
+  const printable = ({ label, date }: Printing) =>
+    date !== ", 1997" || SINGLE_NUMBER_LABELS.has(label);
   const print = (
     [series, prefix, main]: readonly [string, number | null, number],
-    { label, separator, zeros, lower, initials, copy, date }: Printing,
+    { label, separator, zeros, lower, initials, date }: Printing,
   ) => {
     const number = `${"0".repeat(zeros)}${main}`;
     const lead =
       series === "" ? "" : `${lower ? series.toLowerCase() : series} `;
     const body = prefix === null ? number : `${prefix}${separator}${number}`;
-    return `${label}${lead}${body}${initials}${copy}${date}`;
+    return `${label}${lead}${body}${initials}${date}`;
   };
   const dockets = (left: string, right: string) =>
     compareTwinCandidates(
