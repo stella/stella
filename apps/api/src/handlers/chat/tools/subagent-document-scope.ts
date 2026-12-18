@@ -3,7 +3,6 @@ import { panic, Result } from "better-result";
 import { isPublicLawReadName } from "@/api/handlers/chat/tools/corpus-scope";
 import type { ChatCodeModeToolMap } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import { ENTITY_ID_PARAM } from "@/api/handlers/chat/tools/mentioned-entity-reads";
-import { READ_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { RegistryReadToolName } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { getChatToolPolicy } from "@/api/handlers/chat/tools/tool-policy";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
@@ -32,19 +31,20 @@ export const subagentDocumentRefs = (
 ): string[] => documents.map((document) => refRegistry.toEntityRef(document));
 
 /**
- * Whether `toolName` reads one matter document and nothing else: its only
- * chat ref is the document it names. A read that also takes a matter, a
- * folder or other items reads more than that document.
+ * The tenant reads a document-scoped subagent may make: each reads the one
+ * document its `document_id` names and nothing else (`read_document`'s
+ * version ids are that document's own). A read that also takes a matter, a
+ * folder, a template or any other item reads more than the document, so it
+ * stays off this list (`reformat_into_template_download` reads an
+ * organisation template too); a read added later is refused until listed.
  */
-const readsOnlyOneDocument = (toolName: RegistryReadToolName): boolean => {
-  const entry = READ_TOOL_REF_FIELD_MAP[toolName];
-  if (!entry.chatProjectable) {
-    return false;
-  }
-  // An entity ref is always the read's `document_id`.
-  const [only, ...rest] = entry.inputRefs;
-  return rest.length === 0 && only?.kind === "entity";
-};
+export const SUBAGENT_SINGLE_DOCUMENT_READS = [
+  "read_document",
+  "read_content_across_matters",
+] as const satisfies readonly RegistryReadToolName[];
+
+const readsOnlyOneDocument = (toolName: RegistryReadToolName): boolean =>
+  SUBAGENT_SINGLE_DOCUMENT_READS.some((name) => name === toolName);
 
 type HoldReadToSubagentDocumentsProps = {
   toolName: RegistryReadToolName;

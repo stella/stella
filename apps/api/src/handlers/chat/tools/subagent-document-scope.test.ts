@@ -19,6 +19,7 @@ import {
   holdReadToSubagentDocuments,
   holdToolsToSubagentDocuments,
   SUBAGENT_ALL_DOCUMENTS,
+  SUBAGENT_SINGLE_DOCUMENT_READS,
 } from "./subagent-document-scope";
 import type { SubagentDocumentScope } from "./subagent-document-scope";
 
@@ -37,14 +38,8 @@ const READ_TOOL_NAMES = Object.keys(READ_TOOL_REF_FIELD_MAP).filter(
 );
 
 /** The reads a listed scope admits: one document by id, and nothing more. */
-const readsExactlyOneDocument = (toolName: RegistryReadToolName) => {
-  const entry = READ_TOOL_REF_FIELD_MAP[toolName];
-  return (
-    entry.chatProjectable &&
-    entry.inputRefs.length === 1 &&
-    entry.inputRefs.every((ref) => ref.kind === "entity")
-  );
-};
+const readsExactlyOneDocument = (toolName: RegistryReadToolName) =>
+  SUBAGENT_SINGLE_DOCUMENT_READS.some((name) => name === toolName);
 
 describe("a document-scoped subagent reads only its documents", () => {
   test("every read tool passes or is refused by what it reads", () => {
@@ -69,9 +64,32 @@ describe("a document-scoped subagent reads only its documents", () => {
     );
   });
 
+  test("every admitted read takes the document's ref and no other", () => {
+    for (const toolName of SUBAGENT_SINGLE_DOCUMENT_READS) {
+      expect(READ_TOOL_REF_FIELD_MAP[toolName].inputRefs).toEqual([
+        { kind: "entity", param: "document_id" },
+      ]);
+    }
+  });
+
+  test("a read of the document plus an organisation template is refused", () => {
+    // Its only chat ref is the document; the template id passes as a handle.
+    const held = holdReadToSubagentDocuments({
+      toolName: "reformat_into_template_download",
+      args: { document_id: LISTED, template_id: UNLISTED },
+      scope: LISTED_SCOPE,
+      refRegistry: createChatRefRegistry(),
+    });
+
+    expect(Result.isError(held)).toBe(true);
+  });
+
   test("the classifier covers the reads that matter", () => {
     // Guards the property above against a vacuous classification.
     expect(readsExactlyOneDocument("read_document")).toBe(true);
+    expect(readsExactlyOneDocument("reformat_into_template_download")).toBe(
+      false,
+    );
     expect(readsExactlyOneDocument("list_documents")).toBe(false);
     expect(readsExactlyOneDocument("list_time_entries")).toBe(false);
     expect(isPublicLawReadName("search_case_law")).toBe(true);
