@@ -12,7 +12,12 @@ ADD --checksum=sha256:b6874fc0d7af15e16a15ef1b73177731f698c296c73d26aa4a90840c07
     https://github.com/Sparticuz/chromium/releases/download/v153.0.0/chromium-v153.0.0-pack.arm64.tar /chromium.tar
 RUN mkdir -p /chromium && tar -xf /chromium.tar -C /chromium
 
-FROM public.ecr.aws/lambda/nodejs:26.2026.12.16.13-arm64@sha256:7a465533f38d035fa53074ce2a9db5281693d9cdd4ff40b502ef5672f54b4d1a
+FROM public.ecr.aws/lambda/nodejs:26.2026.12.17.23-arm64@sha256:9af39237812e88d3026f51689ada2c64143a2b90fb928642b408a4423b892ecc
+# Lambda image tags encode the build date. Check the runtime they actually ship.
+RUN --mount=type=bind,source=.node-version,target=/tmp/node-version \
+    /var/lang/bin/node -e 'const min = require("node:fs").readFileSync("/tmp/node-version", "utf8").trim(); \
+      const version = process.versions.node; \
+      require("node:assert")(/^26[.][0-9]+[.][0-9]+$/.test(version) && version.localeCompare(min, "en", {numeric:true}) >= 0, version)'
 COPY --from=builder /chromium /opt/chromium
 COPY --from=builder /app/handler.mjs /var/task/handler.mjs
 COPY --from=builder /runtime/node_modules /var/task/node_modules

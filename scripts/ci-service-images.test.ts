@@ -233,6 +233,26 @@ docker run --rm "$browser_image"
 });
 
 describe("service image mirror inventory", () => {
+  test("Node images and cloud setup stay on the supported runtime line", () => {
+    const selector = readFileSync(
+      path.join(import.meta.dir, "../.node-version"),
+      "utf-8",
+    ).trim();
+    expect(Bun.semver.satisfies(selector, "^26.15.1")).toBe(true);
+    const prefix = "docker.io/library/node:";
+    const nodes = mirrorImages.filter(({ source }) =>
+      source.startsWith(prefix),
+    );
+    expect(nodes.length).toBeGreaterThan(0);
+    for (const { source } of nodes) {
+      const version =
+        /^\d+\.\d+\.\d+(?=-(?:bookworm-)?slim@|@)/u.exec(
+          source.slice(prefix.length),
+        )?.[0] ?? "";
+      expect(Bun.semver.satisfies(version, `^${selector}`), source).toBe(true);
+    }
+  });
+
   const references = [
     `docker.io/library/postgres:17@sha256:${"a".repeat(64)}`,
     `docker.io/library/redis:7@sha256:${"b".repeat(64)}`,
