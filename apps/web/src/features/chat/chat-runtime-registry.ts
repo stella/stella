@@ -138,7 +138,7 @@ const seedSignalsEqual = (
 
 /**
  * The latest point each runtime is known to hold the thread as stored: the
- * read it was built from, then each stored state the page showed on it
+ * read it was built from, each new pause, and each stored state shown
  * without rebuilding it (`showSavedChatMessages`, `showReadChatMessages`,
  * `showStoredChatThread`). Nothing else replaces a runtime's messages: the
  * writer is the registry's alone (`chatRuntimeMessageWriter`).
@@ -893,6 +893,11 @@ export const acquireChatRuntime = ({
       }
       // The runtime then reloads the thread (`reloadThread`), as stored with
       // the failed turn's outcome.
+    },
+    onMemberWait: () => {
+      // A read begun before the pause, even mid-stream, cannot establish
+      // that another device has already answered this request.
+      learnedAt(runtime, nextChatThreadTick());
     },
     onFinish: () => {
       // Invalidate only — do NOT evict the registry entry here. The
