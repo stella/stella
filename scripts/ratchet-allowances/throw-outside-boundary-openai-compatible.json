@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 3,
+  "reason": "The OpenAI-compatible transport is the fetch function the OpenAI client calls, so an aborted signal or a refused destination must reject it as fetch does (2). The provider probe for that server follows the other probes: a transport failure rejects and validate-provider maps it to a 502 (1)."
+}

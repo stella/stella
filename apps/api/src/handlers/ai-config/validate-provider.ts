@@ -105,6 +105,15 @@ const validateProvider = createSafeSessionHandler(
         }),
       );
     }
+    if (body.provider === "openai_compatible" && body.models === undefined) {
+      return Result.err(
+        new HandlerError({
+          code: "ai_config_provider_invalid",
+          status: 400,
+          message: "Add at least one model for openai_compatible",
+        }),
+      );
+    }
     const keyedApiKey = body.apiKey;
     if (body.provider !== "openai_compatible" && keyedApiKey === undefined) {
       return Result.err(
@@ -170,7 +179,8 @@ const validateProvider = createSafeSessionHandler(
         ? {
             apiKey: body.apiKey,
             endpoint: body.endpoint,
-            openAICompatibleModels: body.models ?? [],
+            openAICompatibleModels:
+              body.models ?? panic("Models were checked above"),
             permit: grantThirdPartyOutboundPermit(),
             provider: body.provider,
           }

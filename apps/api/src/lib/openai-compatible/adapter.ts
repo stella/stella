@@ -29,18 +29,24 @@ type AdapterTools = Parameters<AnyTextAdapter["chatStream"]>[0]["tools"];
  * The engine hands the adapter each schema already converted to JSON Schema.
  */
 const offeredToolsOf = (tools: AdapterTools): readonly OfferedTool[] =>
-  (tools ?? []).map((tool) => {
-    // `AnyTool` types its fields as `any`; read them as unknown.
-    const name: unknown = tool.name;
-    const declared: unknown = tool.inputSchema;
-    const inputJsonSchema = isRecord(declared) ? declared : ANY_OBJECT_SCHEMA;
-    return {
-      name: typeof name === "string" ? name : panic("A tool name is a string"),
-      inputJsonSchema,
-      accepts: (args) =>
-        !("issues" in validateJsonSchema(inputJsonSchema, args)),
-    };
-  });
+  // A request without tools offers none to recover.
+  tools === undefined
+    ? []
+    : tools.map((tool) => {
+        // `AnyTool` types its fields as `any`; read them as unknown.
+        const name: unknown = tool.name;
+        const declared: unknown = tool.inputSchema;
+        const inputJsonSchema = isRecord(declared)
+          ? declared
+          : ANY_OBJECT_SCHEMA;
+        return {
+          name:
+            typeof name === "string" ? name : panic("A tool name is a string"),
+          inputJsonSchema,
+          accepts: (args) =>
+            !("issues" in validateJsonSchema(inputJsonSchema, args)),
+        };
+      });
 
 const RECOVERY_MODE_BY_REPLY_START = {
   answer: "text",

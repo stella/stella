@@ -194,6 +194,14 @@ const propertySchemaOf = (tool: OfferedTool, key: string): unknown => {
     : undefined;
 };
 
+/** A token already matched against the JSON number grammar, read as JSON. */
+const jsonNumber = (token: string): number | undefined => {
+  const result = Result.try((): unknown => JSON.parse(token));
+  return result.isOk() && typeof result.value === "number"
+    ? result.value
+    : undefined;
+};
+
 /**
  * Parameter values are text. The Qwen3-Coder template renders booleans and
  * null through Jinja's `string` filter (`True`, `False`, `None`), so those
@@ -213,14 +221,14 @@ const coerceAs = (schemaType: JsonSchemaType, raw: string): Parsed<unknown> => {
       }
       return value === "false" || value === "False" ? parsed(false) : MALFORMED;
     case "integer": {
-      const number = Number(value);
-      return JSON_INTEGER.test(value) && Number.isSafeInteger(number)
+      const number = JSON_INTEGER.test(value) ? jsonNumber(value) : undefined;
+      return number !== undefined && Number.isSafeInteger(number)
         ? parsed(number)
         : MALFORMED;
     }
     case "number": {
-      const number = Number(value);
-      return JSON_NUMBER.test(value) && Number.isFinite(number)
+      const number = JSON_NUMBER.test(value) ? jsonNumber(value) : undefined;
+      return number !== undefined && Number.isFinite(number)
         ? parsed(number)
         : MALFORMED;
     }
