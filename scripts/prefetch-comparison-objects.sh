@@ -14,8 +14,8 @@ set -euo pipefail
 # Covers HEAD's first parent, the base branch tip (origin/$GITHUB_BASE_REF,
 # else origin/main), its merge base with HEAD, $CI_COMPARISON_BASE when set,
 # and every named commit, which must resolve. Paths limit the fetch to the
-# files a sparse checkout's reads stay within. Before a first checkout (no
-# HEAD), it fetches every blob of the named commits under those paths.
+# files a sparse checkout's reads stay within, and cover HEAD as well. Before
+# a first checkout there is no HEAD, and the named commits alone count.
 
 promisor=""
 while read -r key value; do
@@ -71,26 +71,28 @@ if [[ ${#commits[@]} -eq 0 ]]; then
   exit 0
 fi
 
-# A blob HEAD shares is local: the checkout wrote it (a sparse checkout only
-# within its cone, so it names its paths). Only the paths a commit holds
-# differently can lack theirs, and listing them reads trees alone.
-changed_blobs() {
+# Without paths, a blob HEAD shares is local, because the full checkout wrote
+# it: only the paths a commit holds differently can lack theirs. Named paths
+# can reach outside a sparse checkout's cone, where HEAD's own blobs are
+# missing too, so every blob under them counts. Both list trees alone.
+comparison_blobs() {
   local commit
-  for commit in "${commits[@]}"; do
-    if [[ -n "$head" ]]; then
-      git diff-tree -r --raw --no-abbrev --no-renames HEAD "$commit" -- \
-        ${paths[@]+"${paths[@]}"} |
+  if [[ -n "$head" && ${#paths[@]} -eq 0 ]]; then
+    for commit in "${commits[@]}"; do
+      git diff-tree -r --raw --no-abbrev --no-renames HEAD "$commit" |
         awk '$2 != "160000" && $4 !~ /^0+$/ { print $4 }'
-    else
-      git ls-tree -r --format='%(objecttype) %(objectname)' "$commit" -- \
-        ${paths[@]+"${paths[@]}"} |
-        awk '$1 == "blob" { print $2 }'
-    fi
+    done
+    return
+  fi
+  for commit in ${head:+"$head"} "${commits[@]}"; do
+    git ls-tree -r --format='%(objecttype) %(objectname)' "$commit" -- \
+      ${paths[@]+"${paths[@]}"} |
+      awk '$1 == "blob" { print $2 }'
   done
 }
 
 missing_blobs() {
-  changed_blobs |
+  comparison_blobs |
     sort -u |
     git --no-lazy-fetch cat-file --batch-check='%(objectname)' |
     awk '$2 == "missing" { print $1 }'

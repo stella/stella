@@ -98,6 +98,8 @@ const source = () => {
     ),
   );
   writeFileSync(path.join(origin, "kept.txt"), "kept\n");
+  mkdirSync(path.join(origin, "docs"));
+  writeFileSync(path.join(origin, "docs", "unchanged.txt"), "unchanged\n");
   git(origin, ["add", "."]);
   git(origin, ["commit", "--quiet", "-m", "base"]);
   const base = git(origin, ["rev-parse", "HEAD"]);
@@ -158,6 +160,34 @@ describe("prefetch-comparison-objects.sh", () => {
         GIT_NO_LAZY_FETCH: "1",
       }).stdout,
     ).toBe("kept\n");
+  });
+
+  test("named paths outside the sparse cone are fetched even when unchanged", () => {
+    const { root, origin, base } = source();
+    const clone = path.join(root, "sparse");
+    git(root, [
+      "clone",
+      "--quiet",
+      "--filter=blob:none",
+      "--no-local",
+      "--no-checkout",
+      `file://${origin}`,
+      clone,
+    ]);
+    git(clone, ["sparse-checkout", "set", "--no-cone", "/kept.txt"]);
+    git(clone, ["checkout", "--quiet", "main"]);
+    const fetched = prefetch(clone, [base, "--", "docs"]);
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    for (const commit of [base, "HEAD"]) {
+      const read = spawn(
+        clone,
+        ["git", "show", `${commit}:docs/unchanged.txt`],
+        { GIT_NO_LAZY_FETCH: "1" },
+      );
+      expect(read.exitCode, read.stderr).toBe(0);
+      expect(read.stdout).toBe("unchanged\n");
+    }
   });
 
   test("before a first checkout it fetches the named commit's blobs", () => {
