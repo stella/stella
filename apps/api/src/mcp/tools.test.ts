@@ -2225,7 +2225,10 @@ describe("OpenAI-compatible MCP tools", () => {
         const result = await handleMcpToolCall({
           args: { registry: label, query: "27074358" },
           context: createContext(),
-          toolName: "lookup_business_registry",
+          toolName: uncheckedMcpToolName(
+            "lookup_business_registry",
+            "sends display labels read from the tool description so runtime enum normalization answers",
+          ),
         });
         const payload = parseToolPayload(result);
         const refused =
