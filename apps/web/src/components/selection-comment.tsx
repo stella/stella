@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { useState } from "react";
 
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -9,6 +10,10 @@ import { AddCommentIcon } from "@stll/ui/icons";
 import { ReviewCommentNote } from "@stll/ui/review-comment-card";
 import { Textarea } from "@stll/ui/textarea";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import type { ComposerMarginItem } from "@/components/legal-reader/margin-notes";
 import {
   type NotePlacement,
@@ -42,6 +47,8 @@ type ComposerDraft =
       onDelete: () => void;
     };
 
+export type CommentWrite = Promise<Result<void, unknown>>;
+
 const NEW_COMMENT_DRAFT = { type: "new" } as const satisfies ComposerDraft;
 
 /**
@@ -59,8 +66,8 @@ export const SelectionCommentComposer = ({
     | ComposerMarginItem
     | {
         targetType: "skill";
-        onCancel: () => void;
-        onSubmit: (body: string) => void;
+        onClose: () => void;
+        onSubmit: (body: string) => CommentWrite;
       };
   placement: NotePlacement;
 }) => {
@@ -71,90 +78,92 @@ export const SelectionCommentComposer = ({
     draft.type === "edit" ? draft.visibility : "private",
   );
   const empty = body.trim() === "";
-  const submit = () => {
-    const trimmed = body.trim();
-    if (trimmed !== "") {
-      if (item.targetType === "skill") {
-        item.onSubmit(trimmed);
-      } else {
-        item.onSubmit(trimmed, visibility);
+  const submission = useBlockingSubmission({
+    validate: () => !empty,
+    onSubmit: async () => {
+      const trimmed = body.trim();
+      const outcome =
+        item.targetType === "skill"
+          ? await item.onSubmit(trimmed)
+          : await item.onSubmit(trimmed, visibility);
+      if (Result.isOk(outcome)) {
+        item.onClose();
       }
-    }
-  };
+    },
+  });
 
   return (
     <div className={position.className} style={position.style}>
-      <Form
-        layout="sections"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <div
-          className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
-          style={{ borderInlineStartColor: "var(--option-sky)" }}
-        >
-          <Textarea
-            aria-label={t("folio.comment")}
-            autoFocus
-            className="min-h-14"
-            size="sm"
-            onChange={(event) => setBody(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) {
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                item.onCancel();
-                return;
-              }
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={t("legalReader.annotations.commentPlaceholder")}
-            value={body}
-          />
-          <div className="flex items-center justify-between gap-1">
-            {item.targetType !== "skill" && (
-              <AnnotationVisibilityToggle
-                targetType={item.targetType}
-                visibility={visibility}
-                onToggle={() =>
-                  setVisibility(visibility === "private" ? "shared" : "private")
+      <Form layout="sections" onSubmit={submission.submit}>
+        <BlockingFields pending={submission.pending}>
+          <div
+            className="flex flex-col gap-1.5 border-s-[3px] py-1 ps-2.5 pe-2"
+            style={{ borderInlineStartColor: "var(--option-sky)" }}
+          >
+            <Textarea
+              aria-label={t("folio.comment")}
+              autoFocus
+              className="min-h-14"
+              size="sm"
+              onChange={(event) => setBody(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) {
+                  return;
                 }
-              />
-            )}
-            <div className="ms-auto flex items-center gap-1">
-              <Button
-                onClick={item.onCancel}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              {/* An edit emptied of text deletes the comment; otherwise it saves. */}
-              <Button
-                size="xs"
-                {...(draft.type === "edit" && empty
-                  ? ({
-                      onClick: draft.onDelete,
-                      type: "button",
-                      variant: "destructive-ghost",
-                    } as const)
-                  : ({ disabled: empty, type: "submit" } as const))}
-              >
-                {draft.type === "edit" && empty
-                  ? t("common.delete")
-                  : t("common.save")}
-              </Button>
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  if (!submission.pending) {
+                    item.onClose();
+                  }
+                  return;
+                }
+                if (event.key === "Enter" && !event.shiftKey) {
+                  submission.submit(event);
+                }
+              }}
+              placeholder={t("legalReader.annotations.commentPlaceholder")}
+              value={body}
+            />
+            <div className="flex items-center justify-between gap-1">
+              {item.targetType !== "skill" && (
+                <AnnotationVisibilityToggle
+                  targetType={item.targetType}
+                  visibility={visibility}
+                  onToggle={() =>
+                    setVisibility(
+                      visibility === "private" ? "shared" : "private",
+                    )
+                  }
+                />
+              )}
+              <div className="ms-auto flex items-center gap-1">
+                <Button
+                  onClick={item.onClose}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  {t("common.cancel")}
+                </Button>
+                {/* An edit emptied of text deletes the comment; otherwise it saves. */}
+                <Button
+                  size="xs"
+                  {...(draft.type === "edit" && empty
+                    ? ({
+                        onClick: draft.onDelete,
+                        type: "button",
+                        variant: "destructive-ghost",
+                      } as const)
+                    : ({ disabled: empty, type: "submit" } as const))}
+                >
+                  {draft.type === "edit" && empty
+                    ? t("common.delete")
+                    : t("common.save")}
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
+        </BlockingFields>
       </Form>
     </div>
   );

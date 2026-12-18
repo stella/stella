@@ -209,6 +209,45 @@ test("a colleague's shared comment reads without controls; the reviewer's own ca
   ).toHaveLength(1);
 });
 
+test("a refused creation preserves the draft through rollback and retry", async () => {
+  mount([]);
+  answers.push(
+    Response.json({ message: "Unavailable" }, { status: 503 }),
+    page([]),
+  );
+  fireEvent.click(screen.getByRole("button", { name: messages.folio.comment }));
+  const draft = () =>
+    screen.getByRole("textbox", { name: messages.folio.comment });
+  const stored = comment({
+    id: "comment-retry",
+    body: "Check the minutes.",
+    mine: true,
+  });
+  fireEvent.change(draft(), { target: { value: stored.body } });
+  fireEvent.keyDown(draft(), { key: "Enter" });
+  await waitFor(() => expect(requests).toHaveLength(2));
+  await waitFor(() =>
+    expect(draft().closest("fieldset")?.disabled).toBe(false),
+  );
+  expect(draft()).toHaveProperty("value", stored.body);
+  answers.push(
+    Response.json({ groupId: null, id: stored.id, ids: [stored.id] }),
+    page([stored]),
+  );
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox") === null).toBe(true),
+  );
+  expect(requests.map(({ method }) => method)).toEqual([
+    "POST",
+    "GET",
+    "POST",
+    "GET",
+  ]);
+  expect(requests.at(2)?.body).toEqual(requests.at(0)?.body);
+  expect(screen.getAllByText(stored.body)).toHaveLength(1);
+});
+
 test("a reviewer adds, edits and deletes a comment on the selected claim", async () => {
   mount([]);
   expect(screen.getByText(messages.folio.comments.noComments)).toBeTruthy();
@@ -324,7 +363,10 @@ test("editing and sharing a private comment stores its words before sharing them
   answers.push(page([stored]));
   answers.push(Response.json({ ok: true }));
   answers.push(page([{ ...stored, visibility: "shared" as const }]));
-  edit();
+  const draft = screen.getByRole("textbox", { name: messages.folio.comment });
+  expect(draft).toHaveProperty("value", "Final.");
+  await waitFor(() => expect(draft.closest("fieldset")?.disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
   await waitFor(() => expect(requests).toHaveLength(4));
   expect(requests.map(({ method, body }) => [method, body])).toEqual([
     ["PATCH", { change: "body", body: "Final." }],
@@ -351,12 +393,23 @@ test("a comment still being stored offers no controls until the server answers",
       target: { value: "Ask for the minutes." },
     },
   );
-  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  const draft = screen.getByRole("textbox", { name: messages.folio.comment });
+  const form = screen
+    .getByRole("button", { name: messages.common.save })
+    .closest("form");
+  if (!form) {
+    return panic("Expected comment form");
+  }
+  fireEvent.keyDown(draft, { key: "Enter" });
+  fireEvent.submit(form);
   await waitFor(() => expect(requests).toHaveLength(1));
 
   // The optimistic comment shows at once, with nothing to edit, delete or
   // share it by: the server has not given it an id yet.
-  expect(screen.getByText("Ask for the minutes.")).toBeTruthy();
+  expect(draft.closest("fieldset")?.disabled).toBe(true);
+  expect(
+    screen.getByText("Ask for the minutes.", { selector: ":not(textarea)" }),
+  ).toBeTruthy();
   for (const name of [
     messages.legalReader.annotations.editComment,
     messages.common.delete,

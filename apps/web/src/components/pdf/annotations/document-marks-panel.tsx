@@ -12,6 +12,7 @@ import { ReviewCommentCard } from "@stll/ui/review-comment-card";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { BlockingSubmissionGroup } from "@/components/blocking-form";
 import { saveCommentEdit } from "@/components/legal-reader/annotations/comment-edit";
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import {
@@ -94,24 +95,20 @@ const commentItem = (
   onDelete: () => {
     detached(marks.remove(mark.id), "document-annotations.remove");
   },
-  onEdit: (edit) => {
-    detached(
-      saveCommentEdit({
-        comment: {
-          body: mark.body ?? "",
-          id: mark.id,
-          visibility: mark.visibility,
-        },
-        edit,
-        // A failed write has already rolled back and told the reader why.
-        update: async (change) =>
-          (await Result.tryPromise(async () => marks.update(change))).map(
-            () => undefined,
-          ),
-      }),
-      "document-annotations.edit",
-    );
-  },
+  onEdit: (edit) =>
+    saveCommentEdit({
+      comment: {
+        body: mark.body ?? "",
+        id: mark.id,
+        visibility: mark.visibility,
+      },
+      edit,
+      // A failed write has already rolled back and told the reader why.
+      update: async (change) =>
+        (await Result.tryPromise(async () => marks.update(change))).map(
+          () => undefined,
+        ),
+    }),
   onToggleVisibility: () => {
     detached(
       marks.update({
@@ -162,109 +159,110 @@ export const DocumentMarksPanel = ({
   const detachedMarks = detachedRows(marks.marks);
 
   return (
-    <aside
-      aria-label={t("folio.comments.visibility")}
-      className="bg-background flex h-full w-72 shrink-0 flex-col border-s"
-      style={PANEL_TEXT_SCALE}
-    >
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <h2 className="text-sm font-medium">
-          {t("folio.comments.visibility")}
-        </h2>
-        <Button
-          aria-label={t("common.close")}
-          onClick={onClose}
-          size="icon-xs"
-          variant="ghost"
-        >
-          <XIcon />
-        </Button>
-      </div>
-      <ScrollArea className="min-h-0 flex-1">
-        {composing === null ? null : (
-          <div className="border-b px-3 py-2">
-            <TruncatedText
-              className="text-muted-foreground text-2xs mb-1 italic"
-              lines={2}
-              render={<p />}
-            >
-              {composing.quote}
-            </TruncatedText>
-            <MarginNotes
-              items={[
-                {
-                  id: "document-comment-composer",
-                  kind: "composer",
-                  onCancel: onComposed,
-                  onSubmit: (body, visibility) => {
-                    detached(
-                      marks.create({
-                        body,
-                        kind: "comment",
-                        spans: composing.spans,
-                        visibility,
-                      }),
-                      "document-annotations.comment",
-                    );
-                    onComposed();
-                  },
-                  startAnchorId: readerPdfPageAnchorId(
-                    composing.spans.at(0)?.pageNumber ??
-                      panic("A pending comment has no span"),
-                  ),
-                  targetType: "matter-document",
-                },
-              ]}
-              placement="inline"
-            />
-          </div>
-        )}
-        {comments.length === 0 && composing === null ? (
-          <p className="text-muted-foreground px-3 py-2 text-xs">
-            {t("workspaces.pdf.annotations.empty")}
-          </p>
-        ) : (
-          <ul className="divide-y">
-            {comments.map((mark) => (
-              <li
-                className="px-3 py-1.5"
-                data-active={mark.id === activeId ? "true" : undefined}
-                key={mark.id}
+    <BlockingSubmissionGroup>
+      <aside
+        aria-label={t("folio.comments.visibility")}
+        className="bg-background flex h-full w-72 shrink-0 flex-col border-s"
+        style={PANEL_TEXT_SCALE}
+      >
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+          <h2 className="text-sm font-medium">
+            {t("folio.comments.visibility")}
+          </h2>
+          <Button
+            aria-label={t("common.close")}
+            onClick={onClose}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <XIcon />
+          </Button>
+        </div>
+        <ScrollArea className="min-h-0 flex-1">
+          {composing === null ? null : (
+            <div className="border-b px-3 py-2">
+              <TruncatedText
+                className="text-muted-foreground text-2xs mb-1 italic"
+                lines={2}
+                render={<p />}
               >
-                <Button
-                  aria-pressed={mark.id === activeId}
-                  onClick={() => onActivate(mark)}
-                  size="xs"
-                  variant="ghost"
-                >
-                  {t("workspaces.pdf.selection.pageLocator", {
-                    page: String(mark.pageNumber),
-                  })}
-                </Button>
-                <InlineCommentNote item={commentItem(marks, mark)} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {detachedMarks.length === 0 ? null : (
-          <section className="border-t">
-            <h3 className="text-muted-foreground px-3 pt-2 text-xs font-medium">
-              {t("workspaces.pdf.annotations.detachedHeading")}
-            </h3>
+                {composing.quote}
+              </TruncatedText>
+              <MarginNotes
+                items={[
+                  {
+                    id: "document-comment-composer",
+                    kind: "composer",
+                    onClose: onComposed,
+                    onSubmit: async (body, visibility) =>
+                      (
+                        await Result.tryPromise(async () =>
+                          marks.create({
+                            body,
+                            kind: "comment",
+                            spans: composing.spans,
+                            visibility,
+                          }),
+                        )
+                      ).map(() => undefined),
+                    startAnchorId: readerPdfPageAnchorId(
+                      composing.spans.at(0)?.pageNumber ??
+                        panic("A pending comment has no span"),
+                    ),
+                    targetType: "matter-document",
+                  },
+                ]}
+                placement="inline"
+              />
+            </div>
+          )}
+          {comments.length === 0 && composing === null ? (
+            <p className="text-muted-foreground px-3 py-2 text-xs">
+              {t("workspaces.pdf.annotations.empty")}
+            </p>
+          ) : (
             <ul className="divide-y">
-              {detachedMarks.map(({ body, mark }) => (
-                <DetachedMark
-                  body={body}
+              {comments.map((mark) => (
+                <li
+                  className="px-3 py-1.5"
+                  data-active={mark.id === activeId ? "true" : undefined}
                   key={mark.id}
-                  mark={mark}
-                  marks={marks}
-                />
+                >
+                  <Button
+                    aria-pressed={mark.id === activeId}
+                    onClick={() => onActivate(mark)}
+                    size="xs"
+                    variant="ghost"
+                  >
+                    {t("workspaces.pdf.selection.pageLocator", {
+                      page: String(mark.pageNumber),
+                    })}
+                  </Button>
+                  <InlineCommentNote item={commentItem(marks, mark)} />
+                </li>
               ))}
             </ul>
-          </section>
-        )}
-      </ScrollArea>
-    </aside>
+          )}
+          {detachedMarks.length === 0 ? null : (
+            <section className="border-t">
+              <h3 className="text-muted-foreground px-3 pt-2 text-xs font-medium">
+                {t("workspaces.pdf.annotations.detachedHeading")}
+              </h3>
+              <ul className="divide-y">
+                {detachedMarks.map(({ body, mark }) => (
+                  <DetachedMark
+                    body={body}
+                    key={mark.id}
+                    mark={mark}
+                    marks={marks}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+        </ScrollArea>
+      </aside>
+    </BlockingSubmissionGroup>
   );
 };
 

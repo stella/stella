@@ -10,12 +10,12 @@ import type {
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import {
+  type CommentWrite,
   SelectionCommentAction,
   SelectionCommentComposer,
 } from "@/components/selection-comment";
 import { SelectionToolbar } from "@/components/selection-toolbar";
 import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
-import { detached } from "@/lib/detached";
 
 import { canCommentOnSkill } from "./skill-history.logic";
 import type { SkillCommentRow } from "./skill-history.logic";
@@ -29,9 +29,7 @@ type Props = {
   revisionId: string | null;
   role: string | undefined;
   frontmatterLength: number;
-  onSave: (
-    input: Range & { revisionId: string; body: string },
-  ) => Promise<void>;
+  onSave: (input: Range & { revisionId: string; body: string }) => CommentWrite;
 };
 
 /** The editor counts source characters from the visible body. The API counts
@@ -116,19 +114,15 @@ export const SkillCommentEditor = ({
           placement={{ type: "inline" }}
           item={{
             targetType: "skill",
-            onCancel: () => setDraft(null),
-            onSubmit: (body) => {
-              detached(
-                onSave({
-                  revisionId,
-                  start: draft.start + frontmatterLength,
-                  end: draft.end + frontmatterLength,
-                  body,
-                }),
-                "skill-history.add-comment",
-              );
-              setDraft(null);
-            },
+            onClose: () =>
+              setDraft((current) => (current === draft ? null : current)),
+            onSubmit: (body) =>
+              onSave({
+                revisionId,
+                start: draft.start + frontmatterLength,
+                end: draft.end + frontmatterLength,
+                body,
+              }),
           }}
         />
       )}
