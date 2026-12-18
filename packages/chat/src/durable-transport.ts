@@ -158,13 +158,15 @@ const createChatResumePersistence = <TMessages extends UIMessage[]>({
       let retries = 0;
       while (now() - began < RECONNECT_WINDOW_MS) {
         const result = await Result.tryPromise(async () => await probe());
+        const errorCause = Result.isError(result)
+          ? result.error.cause
+          : undefined;
         if (
-          Result.isError(result) &&
-          result.error.cause instanceof ChatReconnectError &&
-          result.error.cause.code !== undefined
+          errorCause instanceof ChatReconnectError &&
+          errorCause.code !== undefined
         ) {
           onReconnectChange(false);
-          onError(result.error.cause);
+          onError(errorCause);
           return undefined;
         }
         if (Result.isOk(result)) {
