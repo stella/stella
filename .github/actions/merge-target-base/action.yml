@@ -18,7 +18,7 @@ runs:
     - id: resolve
       shell: bash
       env:
-        RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
+        RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
         EVENT_NAME: ${{ github.event_name }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -28,6 +28,6 @@ runs:
     - if: steps.resolve.outputs.base_sha != ''
       shell: bash
       env:
-        RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
+        RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
         BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
       run: bash "$GITHUB_ACTION_PATH/../../../scripts/retry.sh" bash "$GITHUB_ACTION_PATH/../../../scripts/prefetch-comparison-objects.sh" "$BASE_SHA"

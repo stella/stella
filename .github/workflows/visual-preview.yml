@@ -68,7 +68,7 @@ jobs:
         timeout-minutes: 10
         id: scope
         env:
-          RETRY_ATTEMPT_TIMEOUT_SECONDS: 60
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "60"
           BASE_SHA: ${{ steps.target-base.outputs.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
         # A merge group runs the preview when it changes a path of this
