@@ -50,7 +50,7 @@ const SOURCE = caseLawSourceRow({ name: "Held page source" });
 describe("the hold on a page with unbuilt items is bounded", () => {
   test("the same page advances within the bound, whatever hold it starts from", () => {
     assertProperty(
-      "item build failure hold advances the same page within the bound",
+      "the same page advances within the bound, whatever hold it starts from",
       fc.property(
         fc.option(
           fc.record({
@@ -130,7 +130,7 @@ describe("the hold on a page with unbuilt items is bounded", () => {
 
   test("the count never passes the bound, however long one cursor holds", () => {
     assertProperty(
-      "item build failure hold count stays within the bound",
+      "the count never passes the bound, however long one cursor holds",
       fc.property(
         fc.integer({ min: 1, max: 20 }),
         fc.array(failureArbitrary, { minLength: 1, maxLength: 3 }),
@@ -179,7 +179,7 @@ describe("the hold on a page with unbuilt items is bounded", () => {
 describe("which failures a page leaves unsettled", () => {
   test("a typed refusal is settled by the row it returns, nothing else is", () => {
     assertProperty(
-      "item build failures are settled only by returned typed rows",
+      "a typed refusal is settled by the row it returns, nothing else is",
       fc.property(
         fc.array(failureArbitrary, { maxLength: 8 }),
         fc.nat({ max: 8 }),
