@@ -16,6 +16,9 @@ import {
   extractFieldMarkerPath,
   operationFingerprint,
   resolveStudioSuggestions,
+  reviewableStudioSuggestions,
+  settleStudioPreviews,
+  streamedStudioOperations,
 } from "./template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
@@ -508,6 +511,35 @@ describe("buildReplacementSuggestions occupiedRanges", () => {
   });
 });
 
+test("a late batch refusal removes only its previews and never exposes them for acceptance", () => {
+  const { suggestions } = buildReplacementSuggestions(makeDoc(["A B C"]), [
+    spec({ id: "a", literalText: "A", suggestedText: "Alpha" }),
+    spec({ id: "b", literalText: "B", suggestedText: "Beta" }),
+    spec({ id: "c", literalText: "C", suggestedText: "Gamma" }),
+  ]);
+  expect(suggestions).toHaveLength(3);
+  const pending = suggestions.map((item, index) =>
+    index === 0 ? item : { ...item, previewCallId: String(index) },
+  );
+  expect(reviewableStudioSuggestions(pending)).toEqual(suggestions.slice(0, 1));
+  const declined = settleStudioPreviews(pending, {
+    id: "1",
+    outcome: "discarded",
+  });
+  expect(declined).toEqual([pending[0], pending[2]]);
+  const finalized = settleStudioPreviews(declined, {
+    id: "2",
+    outcome: "validated",
+  });
+  expect(reviewableStudioSuggestions(finalized)).toEqual([
+    suggestions[0],
+    suggestions[2],
+  ]);
+  expect(
+    settleStudioPreviews(finalized, { id: "1", outcome: "validated" }),
+  ).toBe(finalized);
+});
+
 describe("extractCompletedStreamingOperations", () => {
   const completeOp: DocxEditOperation = {
     type: "replaceInBlock",
@@ -518,6 +550,49 @@ describe("extractCompletedStreamingOperations", () => {
     area: "Names",
   };
 
+  const streaming = { status: "streaming", turnAbandoned: false } as const;
+  const preview = (input: unknown) =>
+    streamedStudioOperations(
+      streaming,
+      { state: "input-streaming", input, arguments: "" },
+      false,
+    );
+  test("a completed preview retires on stop or idle unless a live executor still owns it", () => {
+    const complete = { state: "input-complete", arguments: "{}" } as const;
+    const ready = { status: "ready", turnAbandoned: false } as const;
+    expect(streamedStudioOperations(ready, complete, false)).toBeNull();
+    expect(streamedStudioOperations(ready, complete, true)).toEqual([]);
+    expect(
+      streamedStudioOperations(
+        { ...streaming, turnAbandoned: true },
+        complete,
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      streamedStudioOperations(
+        { status: "error", turnAbandoned: false },
+        complete,
+        true,
+      ),
+    ).toBeNull();
+  });
+  test("partial strings preserve earlier previews until the scope changes", () => {
+    const prefix = `{"operations":[${JSON.stringify(completeOp)},`;
+    expect(preview(`${prefix}{"type":"rep`)).toEqual([completeOp]);
+    expect(
+      streamedStudioOperations(
+        streaming,
+        { state: "input-streaming", arguments: `${prefix}{"type":"rep` },
+        false,
+      ),
+    ).toEqual([completeOp]);
+    expect(preview("{")).toEqual([]);
+    expect(preview(`${prefix}{}],"story":{"type":"hea`)).toBeNull();
+    expect(
+      preview({ operations: [completeOp, {}], existingRevisions: "allow" }),
+    ).toBeNull();
+  });
   test("returns every element except the trailing (possibly partial) one", () => {
     const operations = extractCompletedStreamingOperations({
       operations: [
