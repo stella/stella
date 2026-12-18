@@ -1635,7 +1635,8 @@ const runScopedIngestionPipeline = async ({
       }
       return placed;
     }
-    if (page.excludedItems !== undefined) {
+    // An empty list opens no store transaction.
+    if (page.excludedItems !== undefined && page.excludedItems.length > 0) {
       await retireExcludedItems(page.excludedItems, observation);
     }
     const unbuilt = await settleItemBuildFailures(page, observation);

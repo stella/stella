@@ -19,6 +19,8 @@ import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constan
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
+  LISTING_EXCLUSION_REASON,
+  listingIdentityKey,
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   StoredRawReadError,
@@ -61,6 +63,7 @@ import {
   caseLawIngestionFailureEvidence,
   caseLawReconciliationItems,
   caseLawSources,
+  RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
@@ -1877,6 +1880,97 @@ test("a saved EU hold starts fresh when the unavailable surface changes", () => 
     origin: "crawl",
     canaryPart: "notice",
     marker: { ...held.state.marker, consecutiveCycles: 1 },
+  });
+});
+
+describe("a page's excluded records", () => {
+  const excludedRecord = (id: string) => ({
+    identityKey:
+      listingIdentityKey({
+        type: "excluded",
+        sourceDocumentId: id,
+        reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+      }) ?? panic("An excluded record keys on its publisher id"),
+    slice: BASE.decisionDate,
+    payload: { id },
+    reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+  });
+
+  test("are retired with their reason as the page advances, and never stored", async () => {
+    const sourceId = await crawlSource();
+    const record = excludedRecord("notice-1");
+
+    const advanced = await cycle(sourceId, {
+      decisions: [fullDecision("kept")],
+      excludedItems: [record],
+    });
+
+    expect(advanced.haltReason).toBeNull();
+    expect((await sourceState(sourceId)).cursor).toBe("page-2");
+    expect(
+      await db
+        .select({
+          identityKey: caseLawReconciliationItems.identityKey,
+          slice: caseLawReconciliationItems.slice,
+          status: caseLawReconciliationItems.status,
+          lastError: caseLawReconciliationItems.lastError,
+        })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([
+      {
+        identityKey: record.identityKey,
+        slice: record.slice,
+        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+        lastError: record.reason,
+      },
+    ]);
+    expect(await decisionRow(sourceId, "notice-1")).toBeUndefined();
+    expect(await decisionRow(sourceId, "kept")).toBeDefined();
+  });
+
+  test("an empty list opens no store transaction", async () => {
+    const transactionsFor = async (
+      page: Omit<SyncPage, "nextCursor" | "publisherRequest">,
+    ) => {
+      const sourceId = await crawlSource();
+      const sourceLease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("expected the source lease to be free");
+      let opened = 0;
+      const counted: ScopedDb = async (callback) => {
+        opened += 1;
+        return await scopedDb(callback);
+      };
+      czNsAdapter.fetchPage = async () =>
+        await Promise.resolve(
+          Result.ok({
+            ...page,
+            publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+            nextCursor: "page-2",
+          }),
+        );
+      try {
+        await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
+          source: sourceLease.source,
+          sourceLease,
+          scopedDb: counted,
+          maxPages: 1,
+          corpus,
+        });
+      } finally {
+        await sourceLease.release();
+      }
+      return opened;
+    };
+
+    expect(
+      await transactionsFor({
+        decisions: [fullDecision("listed-a")],
+        excludedItems: [],
+      }),
+    ).toBe(await transactionsFor({ decisions: [fullDecision("listed-b")] }));
   });
 });
 
