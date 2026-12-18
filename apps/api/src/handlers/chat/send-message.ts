@@ -180,7 +180,7 @@ import {
 } from "@/api/handlers/chat/history-window";
 import { sourceScopesOfLatestUserMessage } from "@/api/handlers/chat/latest-source-scopes";
 import {
-  chatMessageAuthorReader,
+  chatMessageTextWriterReader,
   urlsOfSendersLatestMessage,
 } from "@/api/handlers/chat/latest-user-urls";
 import type {
@@ -3959,7 +3959,7 @@ export const createSendMessage = (
               messages: latestMessagePlan.messages,
               persistencePlan: latestMessagePlan.persistencePlan,
               senderUserId: user.id,
-              readAuthor: chatMessageAuthorReader({
+              readWriter: chatMessageTextWriterReader({
                 safeDb,
                 threadId: thread.data.id,
               }),

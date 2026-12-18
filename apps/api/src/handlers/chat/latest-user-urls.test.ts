@@ -41,7 +41,7 @@ const thread = [
   },
 ] satisfies Parameters<typeof urlsOfSendersLatestMessage>[0]["messages"];
 
-const authors =
+const writers =
   (byId: Partial<Record<SafeId<"chatMessage">, string>>) =>
   async (id: SafeId<"chatMessage">) =>
     Result.ok(byId[id] ?? null);
@@ -72,7 +72,7 @@ describe("urls of the sender's latest message", () => {
       messages: thread,
       persistencePlan: { type: "insert", message: { id: LATEST_ID } },
       senderUserId: SENDER,
-      readAuthor: authors({}),
+      readWriter: writers({}),
     });
     expect(result.unwrap()).toEqual([LATEST_URL]);
   });
@@ -82,7 +82,7 @@ describe("urls of the sender's latest message", () => {
       messages: thread,
       persistencePlan: { type: "none" },
       senderUserId: SENDER,
-      readAuthor: authors({ [LATEST_ID]: SENDER }),
+      readWriter: writers({ [LATEST_ID]: SENDER }),
     });
     expect(own.unwrap()).toEqual([LATEST_URL]);
 
@@ -90,7 +90,7 @@ describe("urls of the sender's latest message", () => {
       messages: thread,
       persistencePlan: { type: "update" },
       senderUserId: SENDER,
-      readAuthor: authors({ [LATEST_ID]: OTHER_MEMBER, [EARLIER_ID]: SENDER }),
+      readWriter: writers({ [LATEST_ID]: OTHER_MEMBER, [EARLIER_ID]: SENDER }),
     });
     expect(otherMembers.unwrap()).toEqual([]);
   });
@@ -100,7 +100,7 @@ describe("urls of the sender's latest message", () => {
       messages: thread,
       persistencePlan: { type: "insert", message: { id: ANSWER_ID } },
       senderUserId: SENDER,
-      readAuthor: authors({ [LATEST_ID]: OTHER_MEMBER }),
+      readWriter: writers({ [LATEST_ID]: OTHER_MEMBER }),
     });
     expect(result.unwrap()).toEqual([]);
   });

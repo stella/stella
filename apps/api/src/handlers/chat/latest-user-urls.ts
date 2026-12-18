@@ -8,6 +8,10 @@ import { chatMessages } from "@/api/db/schema";
 import { isChatTextPart } from "@/api/handlers/chat/chat-message-parts";
 import { markdownLinkHrefs } from "@/api/handlers/chat/markdown-link-hrefs";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
+import {
+  latestEditColumn,
+  latestRewriteOf,
+} from "@/api/handlers/chat/thread-shares/rewrites";
 import type { PersistableChatMessage } from "@/api/handlers/chat/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
@@ -43,8 +47,12 @@ export const urlsOfMessage = (
   return [...urls];
 };
 
-/** The stored author of one message of the thread, or null when it has none. */
-type ReadMessageAuthor = (
+/**
+ * Who wrote the text a stored message of the thread shows: whoever edited it
+ * last, else its author. Null when the thread holds no such message, or the
+ * last editor's account is gone.
+ */
+type ReadTextWriter = (
   messageId: SafeId<"chatMessage">,
 ) => Promise<Result<string | null, SafeDbError>>;
 
@@ -54,21 +62,21 @@ type UrlsOfSendersLatestMessageOptions = {
   /** What this send writes; a new message is written by the sender. */
   persistencePlan: SendWrite;
   senderUserId: string;
-  readAuthor: ReadMessageAuthor;
+  readWriter: ReadTextWriter;
 };
 
 /**
  * The web addresses in the thread's latest user message, when the user this
- * turn runs for wrote it. In a shared thread that message may be another
- * member's, and its links are not this user's request. Read from history,
- * like the message's source scopes, so a turn continuing after an approval
- * keeps them.
+ * turn runs for wrote its text. In a shared thread that message may be
+ * another member's, or carry another member's edit, and its links are then
+ * not this user's request. Read from history, like the message's source
+ * scopes, so a turn continuing after an approval keeps them.
  */
 export const urlsOfSendersLatestMessage = async ({
   messages,
   persistencePlan,
   senderUserId,
-  readAuthor,
+  readWriter,
 }: UrlsOfSendersLatestMessageOptions): Promise<
   Result<string[], SafeDbError>
 > => {
@@ -82,27 +90,35 @@ export const urlsOfSendersLatestMessage = async ({
   ) {
     return Result.ok(urlsOfMessage(latest));
   }
-  const author = await readAuthor(latest.id);
-  if (Result.isError(author)) {
-    return Result.err(author.error);
+  const writer = await readWriter(latest.id);
+  if (Result.isError(writer)) {
+    return Result.err(writer.error);
   }
-  return Result.ok(author.value === senderUserId ? urlsOfMessage(latest) : []);
+  return Result.ok(writer.value === senderUserId ? urlsOfMessage(latest) : []);
 };
 
-/** Reads who wrote a stored message of the thread. */
-export const chatMessageAuthorReader =
+/**
+ * Reads who wrote the text a stored message of the thread shows. An edit
+ * keeps the message's author, so the latest edit kept for the message names
+ * who wrote what it shows now; a thread that keeps no edits was only ever
+ * rewritten by its owner, who wrote all of it.
+ */
+export const chatMessageTextWriterReader =
   ({
     safeDb,
     threadId,
   }: {
     safeDb: SafeDb;
     threadId: SafeId<"chatThread">;
-  }): ReadMessageAuthor =>
+  }): ReadTextWriter =>
   async (messageId) =>
     (
       await safeDb((tx) =>
         tx
-          .select({ userId: chatMessages.userId })
+          .select({
+            authorId: chatMessages.userId,
+            edit: latestEditColumn(threadId),
+          })
           .from(chatMessages)
           .where(
             and(
@@ -112,4 +128,11 @@ export const chatMessageAuthorReader =
           )
           .limit(1),
       )
-    ).map((rows) => rows.at(0)?.userId ?? null);
+    ).map((rows) => {
+      const row = rows.at(0);
+      if (row === undefined) {
+        return null;
+      }
+      const edit = latestRewriteOf(row.edit);
+      return edit === null ? row.authorId : edit.editorId;
+    });
