@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 
+import { contrastRatio } from "../apps/web/e2e/helpers/contrast-ratio";
 import {
   AUTH_SKY_DEFAULT_PHASE,
   AUTH_SKY_PHASES,
@@ -12,7 +13,6 @@ import type {
   AuthSkyPhase,
   AuthSkyScheme,
 } from "../packages/ui/src/lib/auth-sky.logic";
-import { contrastRatio } from "./contrast-ratio";
 import { authSkySelectors } from "./generate-mobile-ui-theme";
 import {
   isDarkScheme,

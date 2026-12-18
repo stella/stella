@@ -61,6 +61,7 @@ type CreateDocxSuggestionsRequestArgs = DocxSuggestionTarget & {
 
 export const CREATE_DOCX_SUGGESTIONS_ERROR = {
   pendingLimit: "pending-limit",
+  uncertain: "uncertain",
   failed: "failed",
 } as const;
 
@@ -69,6 +70,7 @@ type CreateDocxSuggestionsError =
       type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.pendingLimit;
       cause: unknown;
     }
+  | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.uncertain; cause: unknown }
   | { type: typeof CREATE_DOCX_SUGGESTIONS_ERROR.failed; cause: unknown };
 
 type CreatedDocxSuggestions = {
@@ -117,18 +119,36 @@ export const createDocxSuggestionsRequest = async ({
   // Suggestion refs already identify this immutable batch intent across retries.
   const intent = createSubmitIntent(() => first.ref);
   const request = intent.request();
-  const result = await Result.tryPromise({
-    try: async () => {
-      const response = await api["docx-suggestions"]({ workspaceId })
-        .entity({ entityId })
-        .put(
-          { suggestions: body, originThreadId: chatThreadId ?? null },
-          request,
-        );
-      return unwrapApiResponse(response);
-    },
-    catch: (cause) => cause,
-  });
+  const send = async () =>
+    await Result.tryPromise({
+      try: async () => {
+        const response = await api["docx-suggestions"]({ workspaceId })
+          .entity({ entityId })
+          .put(
+            { suggestions: body, originThreadId: chatThreadId ?? null },
+            request,
+          );
+        return unwrapApiResponse(response);
+      },
+      catch: (cause) => cause,
+    });
+  const attempt = await send();
+  // Only a missing response permits replay. This PUT is registered for
+  // idempotency, and the original refs, payload and key stay fixed.
+  const unconfirmed =
+    attempt.isErr() &&
+    APIError.is(attempt.error) &&
+    (attempt.error.transportKind === "network" ||
+      attempt.error.transportKind === "timeout");
+  const result = unconfirmed ? await send() : attempt;
+  if (unconfirmed && result.isErr()) {
+    // Even a refusal on replay cannot tell us whether the first write landed.
+    await refetchDocxSuggestionsList({ queryClient, workspaceId, entityId });
+    return Result.err({
+      type: CREATE_DOCX_SUGGESTIONS_ERROR.uncertain,
+      cause: result.error,
+    });
+  }
   if (Result.isError(result)) {
     // The server refuses a batch that would take the document past its
     // pending cap; those suggestions stay client-only, like any failed create.

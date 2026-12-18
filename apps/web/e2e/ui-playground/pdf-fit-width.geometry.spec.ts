@@ -16,8 +16,8 @@
 
 import type { Page } from "@playwright/test";
 
-import { contrastRatio } from "../../../../scripts/contrast-ratio";
 import { PDF_PAGE_INLINE_INSET_PX } from "../../src/lib/pdf/pdf-fit-width.logic";
+import { contrastRatio } from "../helpers/contrast-ratio";
 import {
   expect,
   test,

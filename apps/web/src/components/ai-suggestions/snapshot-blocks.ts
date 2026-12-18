@@ -1,6 +1,19 @@
 import { panic } from "better-result";
 
-import type { FolioAIEditSnapshot } from "@stll/folio-react";
+import type {
+  FolioAIEditOperation,
+  FolioAIEditSnapshot,
+} from "@stll/folio-react";
+
+import { folioOperationBlockId } from "./review-suggestion-builder";
+
+export const snapshotPreconditionFailed = (
+  operation: FolioAIEditOperation,
+  anchors: FolioAIEditSnapshot["anchors"],
+) =>
+  operation.precondition !== undefined &&
+  operation.precondition.blockTextHash !==
+    anchors[folioOperationBlockId(operation)]?.textHash;
 
 /**
  * Snapshot blocks as sent to the model: each carries folio's normalized text

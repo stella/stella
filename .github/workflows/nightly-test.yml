@@ -86,7 +86,6 @@ jobs:
         run: bun scripts/case-law-fixture-freshness.ts
 
   workspace-replay:
-    if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 44
     permissions:
@@ -129,9 +128,6 @@ jobs:
       - name: Start docker stack and API server
         id: e2e-stack
         uses: ./.github/actions/setup-e2e-stack
-        with:
-          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
-          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry for browser images
         if: github.event.pull_request.head.repo.fork != true && github.token != ''
@@ -193,7 +189,7 @@ jobs:
       - name: Explore workspace interactions
         id: workspace-exploration
         timeout-minutes: 15
-        if: ${{ !cancelled() && steps.web-ready.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.web-ready.outcome == 'success' }}
         env:
           E2E_SOAK_SEED: ${{ github.run_id }}
           E2E_SOAK_STEPS: "200"
