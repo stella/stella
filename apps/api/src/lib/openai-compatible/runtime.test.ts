@@ -458,7 +458,7 @@ describe("validating an OpenAI-compatible server on save", () => {
       openAICompatibleModels: models.map((id) => ({ id })),
       network,
       permit: grantThirdPartyOutboundPermit(),
-      timeoutMs,
+      timeoutMs, // timeout: HAPPY_PATH_TIMEOUT_MS unless a test sets the deadline under test
     });
 
   test("passes when the server lists every model, with one GET of /models", async () => {
@@ -520,7 +520,7 @@ describe("validating an OpenAI-compatible server on save", () => {
     const pending = probe({
       endpoint: `${ORIGIN}/slow/v1`,
       models: ["plain-model"],
-      timeoutMs: 200,
+      timeoutMs: 200, // timeout under test
     });
     expect(await rejectionOf(pending)).toMatchObject({
       message: "Request timed out",

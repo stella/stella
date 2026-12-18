@@ -1363,7 +1363,7 @@ describe("operator private origins", () => {
 
   test("an origin the operator did not list is held to public HTTPS", async () => {
     await assertProperty(
-      "operator private origins: an unlisted origin is held to the public policy",
+      "an origin the operator did not list is held to public HTTPS",
       fc.asyncProperty(
         fc.constantFrom(...PRIVATE_ADDRESSES),
         fc.constantFrom(

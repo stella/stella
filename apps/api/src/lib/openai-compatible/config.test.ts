@@ -26,7 +26,7 @@ const MODEL = {
 describe("an OpenAI-compatible base URL", () => {
   test("normalizing is a fixed point: a stored URL reads back as itself", () => {
     assertProperty(
-      "openai-compatible base URL normalization is idempotent",
+      "normalizing is a fixed point: a stored URL reads back as itself",
       fc.property(
         fc.constantFrom(
           "https://models.example.com",
