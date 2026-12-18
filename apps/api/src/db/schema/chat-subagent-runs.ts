@@ -160,6 +160,9 @@ export const chatSubagentRuns = p.pgTable.withRLS(
     p.index("chat_subagent_runs_user_idx").on(table.userId),
     p.index("chat_subagent_runs_workspace_idx").on(table.workspaceId),
     p.index("chat_subagent_runs_updated_at_idx").on(table.updatedAt),
+    p
+      .index("chat_subagent_runs_read_workspace_ids_idx")
+      .using("gin", table.readWorkspaceIds),
     p.check(
       "chat_subagent_runs_status_check",
       sql`${table.status} IN (${sqlValues(CHAT_SUBAGENT_RUN_STATUSES)})`,

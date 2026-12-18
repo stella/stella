@@ -35,6 +35,7 @@ CREATE INDEX "chat_subagent_runs_org_thread_idx" ON "chat_subagent_runs" USING b
 CREATE INDEX "chat_subagent_runs_user_idx" ON "chat_subagent_runs" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "chat_subagent_runs_workspace_idx" ON "chat_subagent_runs" USING btree ("workspace_id");--> statement-breakpoint
 CREATE INDEX "chat_subagent_runs_updated_at_idx" ON "chat_subagent_runs" USING btree ("updated_at");--> statement-breakpoint
+CREATE INDEX "chat_subagent_runs_read_workspace_ids_idx" ON "chat_subagent_runs" USING gin ("read_workspace_ids");--> statement-breakpoint
 ALTER TABLE "chat_subagent_runs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "chat_subagent_runs" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "chat_subagent_runs" TO stella;--> statement-breakpoint
