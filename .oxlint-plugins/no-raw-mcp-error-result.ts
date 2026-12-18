@@ -66,6 +66,9 @@ const isInternalErrorMessage = (
     return true;
   }
   if (node.type === "LogicalExpression") {
+    if (node.operator === "&&") {
+      return isInternalErrorMessage(context, node.right, depth + 1);
+    }
     return (
       isInternalErrorMessage(context, node.left, depth + 1) ||
       isInternalErrorMessage(context, node.right, depth + 1)
@@ -104,6 +107,7 @@ export default eslintCompatPlugin({
       createOnce(context) {
         return {
           CallExpression(node) {
+            const rawCallee = unwrapExpression(node.callee);
             const callee = invokedCallee(node);
             const isErrorResultCall =
               isIdentifier(callee, "errorResult") ||
@@ -113,11 +117,25 @@ export default eslintCompatPlugin({
                 modules: [TOOL_UTILS_MODULE],
                 names: ERROR_RESULT_NAMES,
               });
-            if (
-              !isErrorResultCall ||
-              !Array.isArray(node.arguments) ||
-              !isInternalErrorMessage(context, node.arguments.at(0))
-            ) {
+            if (!isErrorResultCall || !Array.isArray(node.arguments)) {
+              return;
+            }
+            const callMethod =
+              rawCallee?.type === "MemberExpression" && rawCallee !== callee
+                ? memberPropertyName(rawCallee)
+                : null;
+            let messageArg: unknown = node.arguments.at(0);
+            if (callMethod === "call") {
+              messageArg = node.arguments.at(1);
+            } else if (callMethod === "apply") {
+              const argArray = unwrapExpression(node.arguments.at(1));
+              messageArg =
+                argArray?.type === "ArrayExpression" &&
+                Array.isArray(argArray.elements)
+                  ? argArray.elements.at(0)
+                  : undefined;
+            }
+            if (!isInternalErrorMessage(context, messageArg)) {
               return;
             }
             context.report({ node, messageId: "internalMessage" });

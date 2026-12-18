@@ -58,6 +58,7 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifierReference,
+  memberPropertyName,
   resolveImport,
   resolveVariable,
   stableInitializer,
@@ -144,24 +145,16 @@ const getField = (node: unknown, field: string): unknown => {
   return node[field];
 };
 
-const isComputed = (node: unknown): boolean =>
-  getField(node, "computed") === true;
-
 // Name of the method invoked by a `CallExpression` whose callee is a
-// non-computed `MemberExpression` (e.g. `foo.bar()` -> "bar"). Null otherwise.
+// static `MemberExpression` (e.g. `foo.bar()` or `foo["bar"]()` -> "bar").
+// Returns null for dynamic computed keys like `foo[bar]()`.
 const calleeMethodName = (callExpression: unknown): string | null => {
   const call = unwrapExpression(callExpression);
   if (getType(call) !== "CallExpression") {
     return null;
   }
   const callee = unwrapExpression(getField(call, "callee"));
-  if (getType(callee) !== "MemberExpression") {
-    return null;
-  }
-  if (isComputed(callee)) {
-    return getPropertyName(getField(callee, "property"));
-  }
-  return getPropertyName(getField(callee, "property"));
+  return memberPropertyName(callee);
 };
 
 // Collect every method name invoked across the whole fluent chain that
@@ -178,7 +171,7 @@ const collectChainMethodNames = (node: unknown): Set<string> => {
       "MemberExpression"
   ) {
     const callee = unwrapExpression(getField(current, "callee"));
-    const name = getPropertyName(getField(callee, "property"));
+    const name = memberPropertyName(callee);
     if (name !== null) {
       names.add(name);
     }
@@ -199,6 +192,10 @@ const collectChainMethodNames = (node: unknown): Set<string> => {
     ) {
       break;
     }
+    const name = memberPropertyName(parent);
+    if (name === null) {
+      break;
+    }
     const grandparent = getField(parent, "parent");
     if (
       getType(grandparent) !== "CallExpression" ||
@@ -206,10 +203,7 @@ const collectChainMethodNames = (node: unknown): Set<string> => {
     ) {
       break;
     }
-    const name = getPropertyName(getField(parent, "property"));
-    if (name !== null) {
-      names.add(name);
-    }
+    names.add(name);
     child = grandparent;
     parent = getField(grandparent, "parent");
   }

@@ -270,12 +270,17 @@ export default eslintCompatPlugin({
               return;
             }
             const method = memberPropertyName(callee);
+            const targetIndex =
+              method === "catch" ? 0 : method === "then" ? 1 : -1;
+            const hasPrecedingSpread =
+              targetIndex >= 0 &&
+              node.arguments
+                .slice(0, targetIndex + 1)
+                .some((arg) => isAstNode(arg) && arg.type === "SpreadElement");
             const callbackArg =
-              method === "catch"
-                ? node.arguments.at(0)
-                : method === "then"
-                  ? node.arguments.at(1)
-                  : undefined;
+              targetIndex >= 0 && !hasPrecedingSpread
+                ? node.arguments.at(targetIndex)
+                : undefined;
             const callback = unwrapExpression(callbackArg);
             if (
               isAstNode(callback) &&
@@ -344,12 +349,17 @@ export default eslintCompatPlugin({
               return;
             }
             const method = memberPropertyName(callee);
+            const targetIndex =
+              method === "catch" ? 0 : method === "then" ? 1 : -1;
+            const hasPrecedingSpread =
+              targetIndex >= 0 &&
+              node.arguments
+                .slice(0, targetIndex + 1)
+                .some((arg) => isAstNode(arg) && arg.type === "SpreadElement");
             const callbackArg =
-              method === "catch"
-                ? node.arguments.at(0)
-                : method === "then"
-                  ? node.arguments.at(1)
-                  : undefined;
+              targetIndex >= 0 && !hasPrecedingSpread
+                ? node.arguments.at(targetIndex)
+                : undefined;
             const callback = unwrapExpression(callbackArg);
             if (
               isAstNode(callback) &&

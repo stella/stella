@@ -62,6 +62,9 @@ const isFreshReferenceLiteral = (node) => {
     );
   }
   if (unwrapped.type === "LogicalExpression") {
+    if (unwrapped.operator === "&&") {
+      return isFreshReferenceLiteral(unwrapped.right);
+    }
     return (
       isFreshReferenceLiteral(unwrapped.left) ||
       isFreshReferenceLiteral(unwrapped.right)

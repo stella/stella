@@ -35,8 +35,16 @@ const hasWhere = (node) => {
   let currentMember = node;
   let call = node.parent;
   while (call?.type === "CallExpression" && call.callee === currentMember) {
-    const member = call.parent;
-    if (member?.type !== "MemberExpression" || member.object !== call) {
+    let wrappedCall = call;
+    let member = call.parent;
+    while (
+      isAstNode(member) &&
+      unwrapExpression(member) === unwrapExpression(wrappedCall)
+    ) {
+      wrappedCall = member;
+      member = member.parent;
+    }
+    if (member?.type !== "MemberExpression" || member.object !== wrappedCall) {
       return false;
     }
     const nextCall = member.parent;

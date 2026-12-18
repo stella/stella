@@ -157,16 +157,19 @@ export default eslintCompatPlugin({
               }
               return;
             }
-            for (const property of providerMessageProperties(
+            const messageProperties = providerMessageProperties(
               context,
               options,
-            )) {
-              if (!isConstantMessage(context, property.value)) {
-                context.report({
-                  node: property,
-                  messageId: "dynamicHandlerMessage",
-                });
-              }
+            );
+            const effectiveMessage = messageProperties.at(-1);
+            if (
+              effectiveMessage !== undefined &&
+              !isConstantMessage(context, effectiveMessage.value)
+            ) {
+              context.report({
+                node: effectiveMessage,
+                messageId: "dynamicHandlerMessage",
+              });
             }
           },
         };

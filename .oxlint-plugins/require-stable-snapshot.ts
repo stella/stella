@@ -110,6 +110,9 @@ const isFreshReferenceExpression = (node) => {
     );
   }
   if (unwrapped.type === "LogicalExpression") {
+    if (unwrapped.operator === "&&") {
+      return isFreshReferenceExpression(unwrapped.right);
+    }
     return (
       isFreshReferenceExpression(unwrapped.left) ||
       isFreshReferenceExpression(unwrapped.right)

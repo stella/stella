@@ -38,6 +38,29 @@ const isRangedAstValue = (
 // Depth-first scan for `valibotSchema(...)` calls inside an argument
 // subtree. Oxlint AST nodes carry parent back-references, so the walk
 // skips `parent` and keeps a visited set to stay cycle-safe.
+const isNonValueIdentifier = (node: Record<string, unknown>): boolean => {
+  const parent = node.parent;
+  if (!isAstValue(parent)) {
+    return false;
+  }
+  if (
+    parent.type === "Property" &&
+    parent.key === node &&
+    parent.computed !== true &&
+    parent.shorthand !== true
+  ) {
+    return true;
+  }
+  if (
+    parent.type === "MemberExpression" &&
+    parent.property === node &&
+    parent.computed !== true
+  ) {
+    return true;
+  }
+  return false;
+};
+
 const findValibotSchemaCalls = (
   context: RuleContext,
   node: unknown,
@@ -61,7 +84,7 @@ const findValibotSchemaCalls = (
   ) {
     found.push(node);
   }
-  if (isIdentifierReference(node)) {
+  if (isIdentifierReference(node) && !isNonValueIdentifier(node)) {
     const variable = resolveVariable(context, node);
     const init = variable === null ? null : stableInitializer(variable);
     if (init !== null) {

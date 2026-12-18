@@ -175,7 +175,13 @@ const AUDIT_CALLEE_PATTERN =
   /^(?:record[A-Z][A-Za-z0-9]*?AuditEvents?|recordAuditEvent|auditedPresignDownload|auditedDownloadLink)$/u;
 
 const SQL_WRITE_VERB =
-  /\b(?:INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\b/iu;
+  /\b(?:INSERT\s+INTO|UPDATE\s+\S+(?:\s+(?:AS\s+)?\S+)?\s+SET|DELETE\s+FROM)\b/iu;
+
+const stripSqlLiteralsAndComments = (text: string): string =>
+  text
+    .replaceAll(/\/\*[\s\S]*?\*\//gu, " ")
+    .replaceAll(/--[^\n]*/gu, " ")
+    .replaceAll(/'(?:''|[^'])*'/gu, " '' ");
 
 const isRawSqlWrite = (args: readonly unknown[]): boolean => {
   const first = unwrapExpression(args.at(0));
@@ -194,8 +200,8 @@ const isRawSqlWrite = (args: readonly unknown[]): boolean => {
         ? value.raw
         : "";
     })
-    .join(" ");
-  return SQL_WRITE_VERB.test(raw);
+    .join(" _ ");
+  return SQL_WRITE_VERB.test(stripSqlLiteralsAndComments(raw));
 };
 
 // A call that writes rows through the open transaction: `tx.insert`,

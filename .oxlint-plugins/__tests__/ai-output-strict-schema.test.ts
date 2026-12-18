@@ -39,6 +39,8 @@ test("rejects valibotSchema extracted into a local const", async () => {
       [
         "const converted = valibotSchema(rawSchema);",
         "Output.object({ schema: converted });",
+        "const schema = valibotSchema(other);",
+        "Output.object({ schema: strictOutputSchema(rawSchema) });",
       ].join("\n"),
     ),
   ).toEqual([1]);
