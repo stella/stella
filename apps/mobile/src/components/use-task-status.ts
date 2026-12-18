@@ -36,7 +36,7 @@ export const useTaskStatus = ({
   });
   const next = nextTaskStatus(value);
   const change = () => {
-    const previous = value;
+    const reverted = nextTaskStatus(next);
     write(
       next,
       async () =>
@@ -46,13 +46,13 @@ export const useTaskStatus = ({
       label: isTaskClosed(next) ? t("markedDone") : t("reopened"),
       onUndo: () => {
         write(
-          previous,
+          reverted,
           async () =>
             await setTaskStatus({
               fetch,
               matterId,
               source,
-              status: previous,
+              status: reverted,
               taskId,
             }),
         );
