@@ -11,6 +11,7 @@ import { entityFeatureGateMetadata } from "@/api/db/entity-feature-gate-metadata
 import { SETTING_ORGANIZATION_DELETION_IDS } from "@/api/db/rls";
 import {
   aiMemories,
+  chatSubagentRuns,
   chatThreadCompactions,
   chatThreads,
   desktopEditSessions,
@@ -299,6 +300,9 @@ const WORKSPACE_DERIVED_REFERENCE_DISPOSITION = {
   "ai_memories.source_data_workspace_ids": "delete-derived-row-and-trigger",
   "chat_thread_compactions.memory_extraction_data_workspace_ids":
     "delete-derived-row",
+  // A run's transcript holds what it read; its matter gone, no continuation
+  // could replay it.
+  "chat_subagent_runs.read_workspace_ids": "delete-derived-row",
   "chat_threads.context_matter_ids": "prune-reference",
   "chat_threads.data_workspace_ids": "delete-derived-thread",
   // A run's MCP token only narrows the live access set; an id of a deleted
@@ -1150,6 +1154,14 @@ export const completeWorkspaceDeletion = async ({
             .where(eq(chatThreads.organizationId, organizationId)),
         ),
         sql`${chatThreadCompactions.memoryExtractionDataWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
+      ),
+    );
+  await tx
+    .delete(chatSubagentRuns)
+    .where(
+      and(
+        eq(chatSubagentRuns.organizationId, organizationId),
+        sql`${chatSubagentRuns.readWorkspaceIds} @> ARRAY[${workspaceId}]::uuid[]`,
       ),
     );
   await tx

@@ -18,6 +18,7 @@ import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
   chatMessages,
+  chatSubagentRuns,
   chatThreadCompactions,
   chatThreads,
   contacts,
@@ -399,6 +400,26 @@ beforeAll(async () => {
     totalSummarizedMessageCount: 1,
     totalTokens: 1,
   });
+
+  const subagentRun = (readWorkspaceIds: SafeId<"workspace">[]) => ({
+    documentScope: "all" as const,
+    effort: "standard" as const,
+    id: createSafeId<"chatSubagentRun">(),
+    leaseToken: createSafeId<"chatSubagentRunLease">(),
+    organizationId,
+    readWorkspaceIds,
+    status: "completed" as const,
+    threadId: retainedThread.threadId,
+    transcript: [],
+    userId: actorUserId,
+    workspaceId: retainedWorkspaceId,
+  });
+  await testDb
+    .insert(chatSubagentRuns)
+    .values([
+      subagentRun([retainedWorkspaceId, targetWorkspaceId]),
+      subagentRun([retainedWorkspaceId]),
+    ]);
 
   const retainedDocument = await seedDocument(retainedWorkspaceId);
   const derivedMemoryId = createSafeId<"aiMemory">();
@@ -901,6 +922,12 @@ describe("workspace deletion", () => {
         .from(docxSuggestions)
         .where(eq(docxSuggestions.id, fixture.derivedSuggestionId)),
     ).toEqual([]);
+    expect(
+      await testDb
+        .select({ readWorkspaceIds: chatSubagentRuns.readWorkspaceIds })
+        .from(chatSubagentRuns)
+        .where(eq(chatSubagentRuns.threadId, fixture.retainedThreadId)),
+    ).toEqual([{ readWorkspaceIds: [fixture.retainedWorkspaceId] }]);
     expect(
       await testDb
         .select({ lastActiveWorkspaceId: member.lastActiveWorkspaceId })
