@@ -12,8 +12,8 @@ import {
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import heroGradientDark from "../../assets/hero-gradient-dark.png";
-import heroGradientLight from "../../assets/hero-gradient-light.png";
+import heroGradientDark from "../../modules/device-privacy/ios/Resources/hero-gradient-dark.png";
+import heroGradientLight from "../../modules/device-privacy/ios/Resources/hero-gradient-light.png";
 
 /**
  * Matches `apps/landing/src/lib/animated-gradient.ts` (`IOS_GRADIENT_DURATION_MS`
