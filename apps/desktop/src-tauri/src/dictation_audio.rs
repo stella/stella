@@ -43,9 +43,9 @@ pub const MIN_STRETCH_MILLIS: usize = 1_000;
 /// Silence kept before speech; longer silence is dropped as it arrives.
 pub const LEAD_MILLIS: usize = PAUSE_MILLIS / 2;
 /// The audio after the last pause is transcribed on the pause gate's word
-/// once its loud frames add up to this much: longer than the click of the
-/// key coming up, shorter than a soft, short word.
-pub const GATED_SPEECH_MILLIS: usize = 3 * FRAME_MILLIS;
+/// once a consecutive run of loud frames reaches this length: longer than
+/// key clicks, shorter than a soft, short word.
+pub const GATED_SPEECH_MILLIS: usize = 5 * FRAME_MILLIS;
 // Whole frames make up a pause, and a stretch outlasts the pause ending it.
 const _: () = assert!(
   PAUSE_MILLIS.is_multiple_of(FRAME_MILLIS) && MIN_STRETCH_MILLIS > PAUSE_MILLIS
