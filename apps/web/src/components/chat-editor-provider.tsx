@@ -307,16 +307,18 @@ const recoverUnsentDraft = ({
     return createChatDraftState(submitted);
   }
   const attachments = [...submitted.attachments, ...current.attachments];
-  const first = isEmptyChatDraftDoc(submitted.doc)
-    ? []
-    : (submitted.doc.content ?? []);
-  const second = isEmptyChatDraftDoc(current.doc)
-    ? []
-    : (current.doc.content ?? []);
-  const content =
-    first.length > 0 && second.length > 0
-      ? [...first, { type: "paragraph" }, ...second]
-      : [...first, ...second];
+  const content: JSONContent[] = [];
+  for (const { doc } of [submitted, current]) {
+    if (!doc.content?.length || isEmptyChatDraftDoc(doc)) {
+      continue;
+    }
+    if (content.length > 0) {
+      content.push({ type: "paragraph" });
+    }
+    for (const node of doc.content) {
+      content.push(node);
+    }
+  }
   if (content.length === 0) {
     content.push({ type: "paragraph" });
   }
