@@ -2,6 +2,10 @@
 export const CORE_WORKFLOW = {
   close: "@core-docx-close",
   aiEdit: "@core-docx-ai-edit",
+  allMarkup: "@core-docx-all-markup",
+  simpleMarkup: "@core-docx-simple-markup",
+  noMarkup: "@core-docx-no-markup",
+  originalMarkup: "@core-docx-original-markup",
   fullscreen: "@core-docx-fullscreen",
   handoff: "@core-docx-handoff",
   switchFile: "@core-docx-switch",

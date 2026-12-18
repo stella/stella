@@ -297,7 +297,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     previewFile,
   });
   const { isUnlocked, requestEditMode } = opening;
-  const { editorMode, handleEditorModeChange } = useDocxEditorMode(isUnlocked);
+  const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
+    useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
   useDocxWheelZoom(containerRef, editorRef);
   useDocxBlockScroll({ editorRef, fieldId });
@@ -499,7 +500,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
           onChange={view.editorChange(
             isUnlocked ? autosave.handleChange : null,
           )}
-          onReadonlyEditAttempt={opening.handleLockedEditAttempt}
+          onReadonlyEditAttempt={handleReadonlyEditAttempt}
           {...(initialScrollTop !== undefined ? { initialScrollTop } : {})}
           {...(onScrollTopChange !== undefined ? { onScrollTopChange } : {})}
           loadingIndicator={loadingFallback}
