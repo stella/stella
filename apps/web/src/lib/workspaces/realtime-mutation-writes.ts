@@ -645,6 +645,13 @@ export const RESOURCE_MUTATION_WRITES = {
   saveMcpToken: [
     { type: "handler-route", method: "POST", route: "/mcp/connections" },
   ],
+  updateMcpConnection: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/mcp/connections/:connectionId",
+    },
+  ],
   removeBrowserSiteNote: [
     {
       type: "handler-route",

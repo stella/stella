@@ -61,6 +61,7 @@ import {
 } from "@/lib/knowledge/queries";
 import { catalogueOptions } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 
 type McpWritePolicy = IntegrationConnection["writePolicy"];
 
@@ -268,7 +269,11 @@ const IntegrationRow = ({
   const proxied = useProxiedIconSrc(entry.iconUrl);
   const src = getCatalogueIconImageSrc(entry.icon) ?? proxied;
   const reconnect = useMcpReconnect(connectorSlug);
-  const updateWritePolicy = useMutation({
+  const updateWritePolicy = useResourceMutation({
+    resource: {
+      mutation: "updateMcpConnection",
+      scope: { type: "organization" },
+    },
     mutationFn: async (nextPolicy: McpWritePolicy) => {
       if (connection === undefined) {
         return;
