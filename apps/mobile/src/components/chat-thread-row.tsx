@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { Link } from "expo-router";
 import { View } from "react-native";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
@@ -20,7 +21,6 @@ import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
 import { ChatThreadSharedBy } from "@/components/chat-thread-person";
-import { useOpenThread } from "@/components/open-thread";
 import { useLayout, useSelection } from "@/components/selection";
 import { SwipeRow } from "@/components/swipe-row";
 import type { SwipeAccessibility, SwipeActions } from "@/components/swipe-row";
@@ -48,9 +48,11 @@ import type { ChatThreadSummary } from "@/state/chat-threads";
  * A chat a colleague shared with the reader says who shared it.
  */
 export const ChatThreadRow = ({
+  last = false,
   row,
   source,
 }: {
+  last?: boolean;
   row: InboxThread;
   source: AccessTokenSource;
 }) => {
@@ -59,6 +61,7 @@ export const ChatThreadRow = ({
       return (
         <MarkableRow
           day={row.day}
+          last={last}
           runState={row.runState}
           source={source}
           thread={row.thread}
@@ -69,6 +72,8 @@ export const ChatThreadRow = ({
         <ThreadPressable
           accessibility={undefined}
           day={row.day}
+          last={last}
+          menu={undefined}
           runState={row.runState}
           sharedBy={undefined}
           thread={row.thread}
@@ -81,13 +86,30 @@ export const ChatThreadRow = ({
   }
 };
 
+type ThreadMenuActions = {
+  readonly read: {
+    readonly disabled: boolean;
+    readonly icon: "envelope.open" | "envelope.badge";
+    readonly label: string;
+    readonly onPress: () => void;
+  };
+  readonly pin: {
+    readonly disabled: boolean;
+    readonly icon: "pin" | "pin.slash";
+    readonly label: string;
+    readonly onPress: () => void;
+  };
+};
+
 const MarkableRow = ({
   day,
+  last,
   runState,
   source,
   thread,
 }: {
   day: InboxThread["day"];
+  last: boolean;
   runState: ChatActiveRunState | undefined;
   source: AccessTokenSource;
   thread: ChatThreadSummary;
@@ -115,6 +137,25 @@ const MarkableRow = ({
   };
   const nextRead = otherReadState(read.value);
   const nextPin = otherPinState(pin.value);
+  const readLabel = t(
+    nextRead === CHAT_THREAD_READ_STATE.read ? "markRead" : "markUnread",
+  );
+  const pinLabel = t(
+    nextPin === CHAT_THREAD_PIN_STATE.pinned ? "pin" : "unpin",
+  );
+  const toggleRead = () => {
+    read.write(
+      nextRead,
+      async () =>
+        await setChatThreadReadState({ ...scope, readState: nextRead }),
+    );
+  };
+  const togglePin = () => {
+    pin.write(
+      nextPin,
+      async () => await setChatThreadPinState({ ...scope, pinState: nextPin }),
+    );
+  };
   const actions: SwipeActions = {
     leading: read.saving
       ? null
@@ -123,34 +164,35 @@ const MarkableRow = ({
             nextRead === CHAT_THREAD_READ_STATE.read
               ? CheckCheckIcon
               : MailIcon,
-          label: t(
-            nextRead === CHAT_THREAD_READ_STATE.read
-              ? "markRead"
-              : "markUnread",
-          ),
+          label: readLabel,
           name: "changeReadState",
-          run: () => {
-            read.write(
-              nextRead,
-              async () =>
-                await setChatThreadReadState({ ...scope, readState: nextRead }),
-            );
-          },
+          run: toggleRead,
         },
     trailing: pin.saving
       ? null
       : {
           icon: nextPin === CHAT_THREAD_PIN_STATE.pinned ? PinIcon : PinOffIcon,
-          label: t(nextPin === CHAT_THREAD_PIN_STATE.pinned ? "pin" : "unpin"),
+          label: pinLabel,
           name: "changePinState",
-          run: () => {
-            pin.write(
-              nextPin,
-              async () =>
-                await setChatThreadPinState({ ...scope, pinState: nextPin }),
-            );
-          },
+          run: togglePin,
         },
+  };
+  const menu: ThreadMenuActions = {
+    read: {
+      disabled: read.saving,
+      icon:
+        nextRead === CHAT_THREAD_READ_STATE.read
+          ? "envelope.open"
+          : "envelope.badge",
+      label: readLabel,
+      onPress: toggleRead,
+    },
+    pin: {
+      disabled: pin.saving,
+      icon: nextPin === CHAT_THREAD_PIN_STATE.pinned ? "pin" : "pin.slash",
+      label: pinLabel,
+      onPress: togglePin,
+    },
   };
 
   return (
@@ -159,6 +201,8 @@ const MarkableRow = ({
         <ThreadPressable
           accessibility={accessibility}
           day={day}
+          last={last}
+          menu={menu}
           runState={runState}
           sharedBy={readerAccessOf(thread.access)?.owner}
           thread={thread}
@@ -216,6 +260,8 @@ const ThreadPressable = ({
   accessibility,
   children,
   day,
+  last,
+  menu,
   runState,
   sharedBy,
   thread,
@@ -225,6 +271,9 @@ const ThreadPressable = ({
   accessibility: SwipeAccessibility | undefined;
   /** The day heading the thread's last activity falls under. */
   day: InboxThread["day"];
+  last: boolean;
+  /** Context menu actions for listed rows; absent for run-only rows. */
+  menu: ThreadMenuActions | undefined;
   runState: ChatActiveRunState | undefined;
   /** Who shared the chat with the reader; absent for one of their own. */
   sharedBy: ChatThreadPerson | undefined;
@@ -242,64 +291,108 @@ const ThreadPressable = ({
       ? format.dateTime(updatedAt, { hour: "numeric", minute: "2-digit" })
       : format.dateTime(updatedAt, { day: "numeric", month: "short" });
   const title = thread.title.trim() === "" ? t("untitled") : thread.title;
-  const openThread = useOpenThread();
   const layout = useLayout();
   const selection = useSelection();
   const open = layout.usesSplitView && selection.thread?.threadId === thread.id;
 
   return (
-    <Button
-      {...accessibility}
-      // Selected, the ghost row holds the accent fill while the thread is open.
-      accessibilityState={{ selected: open }}
-      // Said after the title, so the dot is not the only sign of it.
-      accessibilityValue={unread ? { text: t("unread") } : undefined}
-      onPress={() => {
-        openThread({ matterId: thread.matterId, threadId: thread.id, title });
+    <Link
+      asChild
+      href={{
+        pathname: "/thread/[threadId]",
+        params: {
+          threadId: thread.id,
+          title,
+          ...(thread.matterId === undefined
+            ? {}
+            : { matterId: thread.matterId }),
+        },
       }}
-      size="row"
-      variant="ghost"
+      onPress={(event) => {
+        if (layout.usesSplitView) {
+          event.preventDefault();
+          selection.select("thread", {
+            matterId: thread.matterId,
+            threadId: thread.id,
+            title,
+          });
+        }
+      }}
     >
-      <Separator className="absolute inset-x-0 bottom-0" />
-      <View className="flex-1 gap-0.5">
-        <View className="flex-row items-start gap-3">
-          <View className="flex-1 flex-row items-center gap-1.5">
-            {unread ? <View className="bg-info size-2 rounded-full" /> : null}
-            <View className="flex-1">
-              <Text numberOfLines={2} variant="rowTitle">
-                {title}
-              </Text>
+      <Link.Trigger>
+        <Button
+          {...accessibility}
+          // Selected, the ghost row holds the accent fill while the thread is open.
+          accessibilityState={{ selected: open }}
+          // Said after the title, so the dot is not the only sign of it.
+          accessibilityValue={unread ? { text: t("unread") } : undefined}
+          size="row"
+          variant="ghost"
+        >
+          {last ? null : <Separator className="absolute inset-x-0 bottom-0" />}
+          <View className="flex-1 gap-0.5">
+            <View className="flex-row items-start gap-3">
+              <View className="flex-1 flex-row items-center gap-1.5">
+                {unread ? (
+                  <View className="bg-info size-2 rounded-full" />
+                ) : null}
+                <View className="flex-1">
+                  <Text numberOfLines={2} variant="rowTitle">
+                    {title}
+                  </Text>
+                </View>
+              </View>
+              <View className="flex-row items-center gap-1.5">
+                {runState === undefined ? null : (
+                  <RunStateMark state={runState} />
+                )}
+                <Text variant="caption">{when}</Text>
+              </View>
             </View>
+            {thread.matterName === undefined ||
+            thread.matterId === undefined ? null : (
+              <View className="flex-row items-center gap-1.5">
+                <MatterIcon
+                  locale={locale}
+                  matter={{
+                    id: thread.matterId,
+                    color: thread.matterColor,
+                    name: thread.matterName,
+                  }}
+                  size={12}
+                />
+                <View className="flex-1">
+                  <Text numberOfLines={1} variant="caption">
+                    {thread.matterName}
+                  </Text>
+                </View>
+              </View>
+            )}
+            {sharedBy === undefined ? null : (
+              <ChatThreadSharedBy owner={sharedBy} />
+            )}
+            {children}
           </View>
-          <View className="flex-row items-center gap-1.5">
-            {runState === undefined ? null : <RunStateMark state={runState} />}
-            <Text variant="caption">{when}</Text>
-          </View>
-        </View>
-        {thread.matterName === undefined ||
-        thread.matterId === undefined ? null : (
-          <View className="flex-row items-center gap-1.5">
-            <MatterIcon
-              locale={locale}
-              matter={{
-                id: thread.matterId,
-                color: thread.matterColor,
-                name: thread.matterName,
-              }}
-              size={12}
-            />
-            <View className="flex-1">
-              <Text numberOfLines={1} variant="caption">
-                {thread.matterName}
-              </Text>
-            </View>
-          </View>
-        )}
-        {sharedBy === undefined ? null : (
-          <ChatThreadSharedBy owner={sharedBy} />
-        )}
-        {children}
-      </View>
-    </Button>
+        </Button>
+      </Link.Trigger>
+      {menu === undefined ? null : (
+        <Link.Menu>
+          <Link.MenuAction
+            disabled={menu.read.disabled}
+            icon={menu.read.icon}
+            onPress={menu.read.onPress}
+          >
+            {menu.read.label}
+          </Link.MenuAction>
+          <Link.MenuAction
+            disabled={menu.pin.disabled}
+            icon={menu.pin.icon}
+            onPress={menu.pin.onPress}
+          >
+            {menu.pin.label}
+          </Link.MenuAction>
+        </Link.Menu>
+      )}
+    </Link>
   );
 };

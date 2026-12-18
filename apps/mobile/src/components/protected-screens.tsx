@@ -117,9 +117,6 @@ const Screens = () => {
             <Stack.Screen
               name="(tabs)"
               options={{
-                ...(Platform.OS === "ios"
-                  ? { headerBlurEffect: "systemChromeMaterial" }
-                  : {}),
                 headerShadowVisible: false,
                 headerShown: true,
                 headerTintColor: colors.text,
