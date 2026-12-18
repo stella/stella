@@ -14,12 +14,12 @@ import {
 // before the mutation or on an enclosing call cannot filter its rows. This
 // checks configured receiver names; aliases and separately stored builders are
 // outside the analysis boundary.
-const receiverName = (node) => {
+const receiverName = (node: unknown): string | null => {
   const unwrapped = unwrapExpression(node);
   if (!unwrapped) {
     return null;
   }
-  if (unwrapped.type === "Identifier") {
+  if (unwrapped.type === "Identifier" && typeof unwrapped.name === "string") {
     return unwrapped.name;
   }
   if (unwrapped.type === "MemberExpression") {
@@ -109,9 +109,10 @@ const rule = (mutation: "delete" | "update"): CreateOnceRule => ({
         const names = configuredReceiverNames(context.options.at(0));
         const name = receiverName(node.object);
         if (
-          typeof names === "string"
+          name === null ||
+          (typeof names === "string"
             ? name !== names
-            : names.length > 0 && !names.includes(name)
+            : names.length > 0 && !names.includes(name))
         ) {
           return;
         }

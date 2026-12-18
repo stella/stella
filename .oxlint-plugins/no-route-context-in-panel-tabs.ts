@@ -67,12 +67,25 @@ export default eslintCompatPlugin({
                 // object without one is known to be non-strict.
                 const nonStrict =
                   options?.type === "ObjectExpression" &&
+                  Array.isArray(options.properties) &&
                   options.properties.every(
-                    (property) => property.type === "Property",
+                    (property) =>
+                      typeof property === "object" &&
+                      property !== null &&
+                      "type" in property &&
+                      property.type === "Property",
                   ) &&
                   options.properties.some(
                     (property) =>
+                      typeof property === "object" &&
+                      property !== null &&
+                      "key" in property &&
+                      "value" in property &&
                       getPropertyName(property.key) === "strict" &&
+                      typeof property.value === "object" &&
+                      property.value !== null &&
+                      "type" in property.value &&
+                      "value" in property.value &&
                       property.value.type === "Literal" &&
                       property.value.value === false,
                   );

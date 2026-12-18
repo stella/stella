@@ -192,6 +192,32 @@ const swallowedBody = (node: unknown): boolean => {
   );
 };
 
+const hasSwallowedRejectionCallback = (
+  node: ESTree.CallExpression,
+): boolean => {
+  const callee = unwrapExpression(node.callee);
+  if (!isAstNode(callee) || callee.type !== "MemberExpression") {
+    return false;
+  }
+  const method = memberPropertyName(callee);
+  const targetIndex = method === "catch" ? 0 : method === "then" ? 1 : -1;
+  if (targetIndex < 0) {
+    return false;
+  }
+  const hasPrecedingSpread = node.arguments
+    .slice(0, targetIndex + 1)
+    .some((arg) => isAstNode(arg) && arg.type === "SpreadElement");
+  if (hasPrecedingSpread) {
+    return false;
+  }
+  const callback = unwrapExpression(node.arguments.at(targetIndex));
+  return (
+    isAstNode(callback) &&
+    FUNCTION_TYPES.has(callback.type) &&
+    swallowedBody(callback.body)
+  );
+};
+
 export default eslintCompatPlugin({
   meta: { name: RULE_NAME },
   rules: {
@@ -265,28 +291,7 @@ export default eslintCompatPlugin({
             }
           },
           CallExpression(node) {
-            const callee = unwrapExpression(node.callee);
-            if (!isAstNode(callee) || callee.type !== "MemberExpression") {
-              return;
-            }
-            const method = memberPropertyName(callee);
-            const targetIndex =
-              method === "catch" ? 0 : method === "then" ? 1 : -1;
-            const hasPrecedingSpread =
-              targetIndex >= 0 &&
-              node.arguments
-                .slice(0, targetIndex + 1)
-                .some((arg) => isAstNode(arg) && arg.type === "SpreadElement");
-            const callbackArg =
-              targetIndex >= 0 && !hasPrecedingSpread
-                ? node.arguments.at(targetIndex)
-                : undefined;
-            const callback = unwrapExpression(callbackArg);
-            if (
-              isAstNode(callback) &&
-              FUNCTION_TYPES.has(callback.type) &&
-              swallowedBody(callback.body)
-            ) {
+            if (hasSwallowedRejectionCallback(node)) {
               report(node);
             }
           },
@@ -344,29 +349,7 @@ export default eslintCompatPlugin({
             }
           },
           CallExpression(node) {
-            const callee = unwrapExpression(node.callee);
-            if (!isAstNode(callee) || callee.type !== "MemberExpression") {
-              return;
-            }
-            const method = memberPropertyName(callee);
-            const targetIndex =
-              method === "catch" ? 0 : method === "then" ? 1 : -1;
-            const hasPrecedingSpread =
-              targetIndex >= 0 &&
-              node.arguments
-                .slice(0, targetIndex + 1)
-                .some((arg) => isAstNode(arg) && arg.type === "SpreadElement");
-            const callbackArg =
-              targetIndex >= 0 && !hasPrecedingSpread
-                ? node.arguments.at(targetIndex)
-                : undefined;
-            const callback = unwrapExpression(callbackArg);
-            if (
-              isAstNode(callback) &&
-              FUNCTION_TYPES.has(callback.type) &&
-              insideItemLoop(node) &&
-              swallowedBody(callback.body)
-            ) {
+            if (hasSwallowedRejectionCallback(node) && insideItemLoop(node)) {
               record(node);
             }
           },

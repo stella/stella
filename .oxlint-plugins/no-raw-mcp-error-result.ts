@@ -107,8 +107,12 @@ export default eslintCompatPlugin({
       createOnce(context) {
         return {
           CallExpression(node) {
-            const rawCallee = unwrapExpression(node.callee);
-            const callee = invokedCallee(node);
+            const callNode = unwrapExpression(node);
+            if (callNode === null) {
+              return;
+            }
+            const rawCallee = unwrapExpression(callNode.callee);
+            const callee = invokedCallee(callNode);
             const isErrorResultCall =
               isIdentifier(callee, "errorResult") ||
               isImportedFrom({
