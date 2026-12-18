@@ -31,7 +31,7 @@ globalThis.fetch = Object.assign(
   },
   { preconnect: () => undefined },
 );
-const { cleanup, fireEvent, render, renderHook, waitFor, within } =
+const { act, cleanup, fireEvent, render, renderHook, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -196,23 +196,24 @@ test.each([{ revokeBeforeRetry: true }, { revokeBeforeRetry: false }])(
         </QueryClientProvider>
       ),
     });
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     const attempt = async () =>
       await Result.tryPromise({
         try: async () => await result.current.allow(SITE),
         catch: (cause) => cause,
       });
-    const lost = await attempt();
+    const lost = await act(attempt);
     expect(lost.isErr() && lost.error).toMatchObject({ status: 504 });
     expect(posted).toEqual([{ url: SITE }]);
     expect(keys.at(0)).toBeTruthy();
     if (revokeBeforeRetry) {
       await deleteBrowserSiteGrant(grantId);
-      const late = await attempt();
+      const late = await act(attempt);
       expect(late.isErr() && late.error).toMatchObject({
         _tag: "ApprovalNoLongerActive",
       });
     } else {
-      await result.current.allow(SITE);
+      await act(async () => await result.current.allow(SITE));
       await waitFor(() =>
         expect(result.current.grantedOrigins.has(SITE)).toBe(true),
       );
@@ -221,7 +222,10 @@ test.each([{ revokeBeforeRetry: true }, { revokeBeforeRetry: false }])(
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
     expect(await result.current.readFresh()).toEqual(new Set());
-    await result.current.allow(SITE);
+    await act(async () => await result.current.allow(SITE));
+    await waitFor(() =>
+      expect(result.current.grantedOrigins.has(SITE)).toBe(true),
+    );
     expect(keys).toHaveLength(3);
     expect(keys[2]).not.toBe(keys[0]);
     expect(posted).toEqual(Array.from({ length: 3 }, () => ({ url: SITE })));

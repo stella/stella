@@ -197,7 +197,7 @@ describe("browser site grants (database)", () => {
     const original = { idempotencyKey: "browser-site-approval-original" };
     const first = await store(origin, original);
     if (first instanceof HttpStatusResponse) {
-      return panic("Expected the first approval to succeed");
+      panic("Expected the first approval to succeed");
     }
     expect(first).toMatchObject({ created: true, origin });
     expect(await reload()).toEqual([{ id: first.id, origin }]);
@@ -207,7 +207,7 @@ describe("browser site grants (database)", () => {
     const auditCount = audits.length;
     const retry = await store(origin, original);
     if (!(retry instanceof Response)) {
-      return panic("Expected the original approval receipt");
+      panic("Expected the original approval receipt");
     }
     expect(retry.status).toBe(200);
     expect(retry.headers.get("Idempotency-Replayed")).toBe("true");
@@ -219,7 +219,7 @@ describe("browser site grants (database)", () => {
       idempotencyKey: "browser-site-approval-renewed",
     });
     if (next instanceof HttpStatusResponse) {
-      return panic("Expected the new approval to succeed");
+      panic("Expected the new approval to succeed");
     }
     expect(next).toMatchObject({ created: true, origin });
     expect(next.id).not.toBe(first.id);
