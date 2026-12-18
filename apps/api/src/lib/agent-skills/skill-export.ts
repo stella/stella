@@ -266,7 +266,9 @@ export const loadSkillPackageSource = async (
       kept.push({ original, path });
       continue;
     }
-    const exported = exportedResourcePath(path, taken);
+    // Resource downloads keep the tree path. Only an installable package
+    // needs Markdown names and matching references for extracted text.
+    const exported = selection ? path : exportedResourcePath(path, taken);
     taken.add(exported);
     if (exported !== path) {
       renamed.set(path, exported);

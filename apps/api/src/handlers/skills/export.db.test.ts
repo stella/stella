@@ -266,10 +266,11 @@ const archiveAs = async (
   return { response, events };
 };
 
-test("a reader archives one folder or selected files with UTF-8 paths and one audit event", async () => {
+test("folder and selection ZIPs keep UTF-8 paths for edited extracted text and audit once", async () => {
   const folder = "references/lhůty";
   const resources = [
-    { path: `${folder}/řízení.md`, content: "Lhůta" },
+    // Editing extracted text clears the stored original and keeps its path.
+    { path: `${folder}/řízení.pdf`, content: "Lhůta" },
     { path: `${folder}/soud/dny.md`, content: "Dny" },
     { path: `${folder}-jiné/popis.md`, content: "Popis" },
   ];
@@ -305,7 +306,7 @@ test("a reader archives one folder or selected files with UTF-8 paths and one au
       paths.map((file) => file.path).toSorted(),
     );
     expect(
-      await entries.find((entry) => entry.path.endsWith("řízení.md"))?.text(),
+      await entries.find((entry) => entry.path.endsWith("řízení.pdf"))?.text(),
     ).toBe("Lhůta");
     expect(events).toMatchObject([
       {
