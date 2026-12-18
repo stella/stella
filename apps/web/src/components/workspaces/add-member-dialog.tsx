@@ -78,6 +78,7 @@ const AddMemberDialogBody = ({
   const candidates = addMemberCandidates(organizationView, membersView);
   const addMember = useAddWorkspaceMember();
   const submitOnce = useSingleFlight();
+  const busy = addMember.isPending || submitOnce.pending;
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
   const addSelectedMember = (settled: () => void) => {
@@ -123,6 +124,7 @@ const AddMemberDialogBody = ({
       case "items":
         return (
           <MemberCombobox
+            disabled={busy}
             autoFocus
             label={t("workspaces.members.addMember")}
             members={candidates.members}
@@ -167,9 +169,9 @@ const AddMemberDialogBody = ({
           {t("common.cancel")}
         </DialogClose>
         <Button
-          disabled={selectedUserId === null || addMember.isPending}
+          disabled={selectedUserId === null || busy}
           disabledReason={
-            addMember.isPending
+            busy
               ? t("workspaces.members.addingMember")
               : t("workspaces.members.selectMemberToAdd")
           }

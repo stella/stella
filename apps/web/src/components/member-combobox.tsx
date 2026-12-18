@@ -251,6 +251,7 @@ export const MemberCombobox = ({
         id={id}
         onKeyDown={(event) => {
           if (
+            disabled ||
             event.key !== "Enter" ||
             open ||
             selectedMember === null ||

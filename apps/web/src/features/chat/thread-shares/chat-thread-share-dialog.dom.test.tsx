@@ -76,11 +76,13 @@ const server: {
   refuseNextShare: Refusal | null;
   /** The refusal the next role change answers with. */
   refuseNextRoleChange: Refusal | null;
+  holdShare: Promise<undefined> | null;
   writes: string[];
 } = {
   shares: { participants: [], matterShare: null },
   refuseNextShare: null,
   refuseNextRoleChange: null,
+  holdShare: null,
   writes: [],
 };
 
@@ -107,6 +109,9 @@ globalThis.fetch = Object.assign(
     }
     server.writes.push(`${request.method} ${rest || "/"}`);
     if (request.method === "POST" && rest === "") {
+      if (server.holdShare !== null) {
+        await server.holdShare;
+      }
       const refusal = server.refuseNextShare;
       if (refusal !== null) {
         server.refuseNextShare = null;
@@ -318,6 +323,7 @@ afterEach(async () => {
   server.shares = { participants: [], matterShare: null };
   server.refuseNextShare = null;
   server.refuseNextRoleChange = null;
+  server.holdShare = null;
   server.writes = [];
 });
 
@@ -423,6 +429,43 @@ describe("refusals", () => {
         ),
     );
     expect(dialogText()).not.toContain("English text from the server");
+  });
+
+  test("locks the chosen colleague through a share and retains it for retry on refusal", async () => {
+    server.shares.participants = [participantOf(PARALEGAL)];
+    server.refuseNextShare = {
+      status: 409,
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached,
+      message: "English text from the server",
+    };
+    const response = Promise.withResolvers<undefined>();
+    server.holdShare = response.promise;
+    renderDialog(GLOBAL_THREAD);
+    await pickColleague(ASSOCIATE.user.name);
+    await click(share.action);
+    const picker = () =>
+      testing.screen.getByRole("combobox", { name: share.addPerson });
+    try {
+      await testing.waitFor(() => expect(server.writes).toEqual(["POST /"]));
+      await testing.waitFor(() =>
+        expect(picker().hasAttribute("disabled")).toBe(true),
+      );
+    } finally {
+      response.resolve(undefined);
+    }
+    await testing.screen.findByRole("alert");
+    await testing.waitFor(() =>
+      expect(picker().hasAttribute("disabled")).toBe(false),
+    );
+    const input = picker();
+    if (!(input instanceof HTMLInputElement)) {
+      throw new TypeError("Expected the colleague picker input");
+    }
+    expect(input.value).toBe(ASSOCIATE.user.name);
+    await click(share.action);
+    await testing.waitFor(() =>
+      expect(server.writes).toEqual(["POST /", "POST /"]),
+    );
   });
 
   test("any other refusal reads as its own localized sentence", async () => {
