@@ -160,6 +160,7 @@ import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
+import { celexToCaseNumber } from "@/api/handlers/case-law/ingestion/eu-case-number";
 import {
   ecjFormexDocuments,
   encodeEcjFormexArchive,
@@ -184,6 +185,12 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import {
+  NOTICE_MODIFIED_AT_METADATA_KEY,
+  type NoticeDate,
+  type NoticeDatedMetadata,
+  noticeDateOf,
+} from "@/api/lib/case-law/notice-modified-at";
 import {
   isReadRefusal,
   isStoredReadUnavailable,
@@ -753,33 +760,6 @@ const queryDecisions = async ({
 };
 
 // -- CELEX to case number --
-
-/**
- * Parse a CELEX number into a human-readable case number.
- *
- * CELEX sector 6 format: 6{year}{type}{number}
- * e.g. "62024CJ0436" → "C-436/24"
- *      "62023TJ0201" → "T-201/23"
- */
-/**
- * A case-law CELEX number: sector 6, the year, a two-letter descriptor and
- * the case number. The descriptor's first letter names the court (C the Court
- * of Justice, T the General Court, F the Civil Service Tribunal) and its
- * second the document (J judgment, O order, C opinion, T third-party
- * proceedings, …), so every document form of a court maps to that court's
- * register, `62013FO0060` (an order) as much as `62009FJ0100`.
- */
-const CASE_LAW_CELEX =
-  /^6(?<year>\d{4})(?<court>[CTF])[A-Z](?<num>\d{1,4})(?!\d)/u;
-
-export const celexToCaseNumber = (celex: string): string => {
-  const { year, court, num } = CASE_LAW_CELEX.exec(celex)?.groups ?? {};
-  if (year === undefined || court === undefined || num === undefined) {
-    return celex;
-  }
-  // "2024" → "24"; leading zeros of the case number drop.
-  return `${court}-${String(Number.parseInt(num, 10))}/${year.slice(2)}`;
-};
 
 /**
  * A docket inside the publisher's wording of it: `Case C-128/22`, `Věc
@@ -1821,6 +1801,37 @@ const presentEntries = (
     ),
   );
 
+type EcjNoticeDateOptions = {
+  /** The CELEX of the row, which the notice may or may not be about. */
+  celex: string;
+  facts: EcjNoticeFacts | undefined;
+  parts: SourceRawParts;
+};
+
+/** What the row's notice dates, or why none was read. */
+const ecjNoticeDate = ({
+  celex,
+  facts,
+  parts,
+}: EcjNoticeDateOptions): NoticeDate => {
+  if (facts !== undefined) {
+    return noticeDateOf({
+      celex,
+      work: facts.reviewRelations.work,
+      modifiedAt: facts.modifiedAt,
+    });
+  }
+  const state = parts[RAW_PART.NOTICE_STATE];
+  if (state === "notice:pending") {
+    return { type: "unread", reason: "pending" };
+  }
+  return {
+    type: "unread",
+    reason:
+      state?.startsWith("notice:refused:") === true ? "refused" : "absent",
+  };
+};
+
 /** What the notice states about this variant, as the row keeps it. */
 const noticeMetadata = (facts: EcjNoticeFacts) => ({
   noticeCelex: facts.celex,
@@ -1834,6 +1845,7 @@ const noticeMetadata = (facts: EcjNoticeFacts) => ({
   referringCountry: facts.referringCountry,
   // The language of the case, which an exact lookup answers in by default.
   [DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY]: facts.procedureLanguage,
+  reviewRelations: facts.reviewRelations,
   procedureType: facts.procedureType,
   observations: facts.observations,
   nationalJudgment: facts.nationalJudgment,
@@ -2163,13 +2175,19 @@ const ecjDecisionFromParts = ({
                 reportsSequence: bibliography.sequence,
                 reportsPages: bibliography.pages,
               })),
+          ...presentEntries({ converterVersion }),
           celex,
           ecli,
           decisionDate,
           decisionType,
           keywords,
-          ...presentEntries({ converterVersion }),
-        },
+          // Stated last: a replayed row's metadata may hold an earlier one.
+          [NOTICE_MODIFIED_AT_METADATA_KEY]: ecjNoticeDate({
+            celex,
+            facts,
+            parts,
+          }),
+        } satisfies NoticeDatedMetadata,
         { type: "stored", schema: EU_ECJ_METADATA_URL_SCHEMA },
       ),
       textFields,
@@ -3823,6 +3841,9 @@ const SOURCE_FIELDS = [
   "notice.WORK/CASE-LAW_DELIVERED_BY_ADVOCATE-GENERAL",
   "notice.WORK/CASE-LAW_DELIVERED_BY_JUDGE",
   "notice.WORK/CASE-LAW_HAS_TYPE_PROCEDURE_CONCEPT_TYPE_PROCEDURE",
+  "notice.WORK/CASE-LAW_CONFIRMS_RESOURCE_LEGAL",
+  "notice.WORK/CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL",
+  "notice.WORK/CASE-LAW_AMENDS_RESOURCE_LEGAL",
   "notice.WORK/CASE-LAW_INTERPRETES_RESOURCE_LEGAL",
   "notice.WORK/CASE-LAW_IS-ABOUT_CASE-LAW-SUBJECT-MATTER",
   "notice.WORK/CASE-LAW_IS_ABOUT_CONCEPT",
@@ -4010,6 +4031,22 @@ const EU_ECJ_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "procedureType" },
   },
+  "notice.WORK/CASE-LAW_CONFIRMS_RESOURCE_LEGAL": {
+    disposition: "stored",
+    target: { type: "metadata", key: "reviewRelations", path: ["confirms"] },
+  },
+  "notice.WORK/CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL": {
+    disposition: "stored",
+    target: {
+      type: "metadata",
+      key: "reviewRelations",
+      path: ["declaresVoid"],
+    },
+  },
+  "notice.WORK/CASE-LAW_AMENDS_RESOURCE_LEGAL": {
+    disposition: "stored",
+    target: { type: "metadata", key: "reviewRelations", path: ["amends"] },
+  },
   "notice.WORK/CASE-LAW_INTERPRETES_RESOURCE_LEGAL": {
     disposition: "stored",
     target: { type: "metadata", key: "interprets" },
@@ -4059,7 +4096,10 @@ const EU_ECJ_SOURCE_FIELDS = {
   "notice.WORK/ID_CELEX": RETAINED_NOTICE_FIELD,
   "notice.WORK/ID_SECTOR": RETAINED_NOTICE_FIELD,
   "notice.WORK/IS_ABOUT": RETAINED_NOTICE_FIELD,
-  "notice.WORK/LASTMODIFICATIONDATE": RETAINED_NOTICE_FIELD,
+  "notice.WORK/LASTMODIFICATIONDATE": {
+    disposition: "stored",
+    target: { type: "metadata", key: NOTICE_MODIFIED_AT_METADATA_KEY },
+  },
   "notice.WORK/PART_OF": RETAINED_NOTICE_FIELD,
   "notice.WORK/RESOURCE_LEGAL_DATE_REQUEST_OPINION": {
     disposition: "stored",
@@ -4520,7 +4560,12 @@ const ecjListingOnlyRow = (
             ecli,
             decisionDate,
             decisionType,
-          },
+            [NOTICE_MODIFIED_AT_METADATA_KEY]: ecjNoticeDate({
+              celex,
+              facts: undefined,
+              parts,
+            }),
+          } satisfies NoticeDatedMetadata,
           { type: "stored", schema: EU_ECJ_METADATA_URL_SCHEMA },
         ),
         textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),

@@ -74,6 +74,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import {
   CASE_LAW_CONFORMANCE_FIXTURES,
   coeEchrPlaceholderFixture,
+  euEcjFixture,
   huBhgyFixture,
   plCourtsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -256,6 +257,24 @@ const metadataDisplayTextCensus = (
 };
 
 const additionalFieldFixtures = (key: SourceRegistrationKey) => {
+  if (key === ADAPTER_KEYS.EU_ECJ) {
+    // Each relation names its own ruling, so a dropped or swapped one shows.
+    const related = [
+      ["CASE-LAW_CONFIRMS_RESOURCE_LEGAL", "62017TJ0814"],
+      ["CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL", "62016TJ0865"],
+      ["CASE-LAW_AMENDS_RESOURCE_LEGAL", "62021TJ0227"],
+    ] as const;
+    const workRelations = related
+      .map(
+        ([tag, celex]) =>
+          `<${tag}><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>${celex}</IDENTIFIER></URI></SAMEAS></${tag}>`,
+      )
+      .join("");
+    const noticeFieldValues = Object.fromEntries(
+      related.map(([tag, celex]) => [`notice.WORK/${tag}`, [celex]]),
+    );
+    return [() => euEcjFixture({ workRelations, noticeFieldValues })];
+  }
   if (key === ADAPTER_KEYS.HU_BHGY) {
     return [
       () =>

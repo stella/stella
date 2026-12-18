@@ -57,7 +57,7 @@ import {
 import { settledDecisionColumns } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { reviewExtractionVersionOf } from "@/api/handlers/case-law/ingestion/review-extractors";
 import {
   detachSupplementsLeftOut,
   lockSupplementTarget,
@@ -223,7 +223,7 @@ const insertedRowValues = (write: DecisionRowWrite, slug: string) => {
     // writes, in the same transaction; written here, so that stamp finds the
     // row already holding it and takes no second version.
     reviewExtractionVersion:
-      reviews !== null ? CASE_LAW_REVIEW_EXTRACTION_VERSION : null,
+      reviews !== null ? reviewExtractionVersionOf(write.result.country) : null,
     ...(stagedCorpus?.settledAtInsert === true
       ? settledInsertColumns(write, stagedCorpus)
       : {}),

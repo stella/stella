@@ -18,7 +18,7 @@ import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
-  APPEAL_REVIEWS_COUNTRY,
+  APPEAL_REVIEWS_COUNTRIES,
   DECISION_REVIEWS_CLASS_NAMES,
 } from "@/features/case-law/components/case-viewer/decision-appeal-reviews.pending";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -26,16 +26,19 @@ import type { TranslationKey } from "@/i18n/types";
 import { formatDecisionDate } from "@/lib/decision-date";
 
 // A decision that no other decision reviews shows no status: the row exists
-// only for the reviews it lists.
+// only for the reviews it lists, or for an EU ruling's recorded silence. A
+// court no appeal lies against shows no incoming line at all.
 type ShownStatus = Exclude<
   DecisionReviews["status"],
-  "none_found" | "not_read"
+  "none_found" | "not_read" | "none_recorded" | "not_applicable"
 >;
 
 const STATUS_LABEL = {
   upheld: "caseLaw.viewer.appealReviews.upheld",
   overturned: "caseLaw.viewer.appealReviews.overturned",
   partly: "caseLaw.viewer.appealReviews.partly",
+  set_aside_in_whole_or_part:
+    "caseLaw.viewer.appealReviews.setAsideInWholeOrPart",
   under_review: "caseLaw.viewer.appealReviews.underReview",
   pending: "caseLaw.viewer.appealReviews.underReview",
   unknown: "caseLaw.viewer.appealReviews.unknown",
@@ -54,6 +57,7 @@ const STATUS_TONE = {
   upheld: "neutral",
   overturned: "warning",
   partly: "warning",
+  set_aside_in_whole_or_part: "warning",
   under_review: "neutral",
   pending: "neutral",
   unknown: "neutral",
@@ -62,9 +66,31 @@ const STATUS_TONE = {
   ReviewStatusTone
 >;
 
-/** Whether a decision is reviewed by, or itself reviews, another decision. */
+/**
+ * Whether the row has something to say: a decision reviewed by, or itself
+ * reviewing, another decision, or an EU ruling with no appeal recorded.
+ */
 const hasAppealReviews = (reviews: DecisionReviews): boolean =>
-  reviews.reviewedBy.length > 0 || reviews.reviews.length > 0;
+  reviews.reviewedBy.length > 0 ||
+  reviews.reviews.length > 0 ||
+  reviews.status === "none_recorded";
+
+/** The status chip each status shows, total over the contract's statuses. */
+const SHOWN_STATUS = {
+  none_found: null,
+  not_read: null,
+  none_recorded: null,
+  not_applicable: null,
+  upheld: "upheld",
+  overturned: "overturned",
+  partly: "partly",
+  set_aside_in_whole_or_part: "set_aside_in_whole_or_part",
+  under_review: "under_review",
+  unknown: "unknown",
+} as const satisfies Record<DecisionReviews["status"], ShownStatus | null>;
+
+const shownStatus = (status: DecisionReviews["status"]): ShownStatus | null =>
+  SHOWN_STATUS[status];
 
 type DecisionAppealReviewsProps = {
   reviews: DecisionReviews;
@@ -73,7 +99,8 @@ type DecisionAppealReviewsProps = {
 
 /**
  * Procedural review evidence, distinct from the authority citator. It shows
- * only the reviews found: a decision with none has no row at all.
+ * the reviews found, and for an EU ruling with none the recorded silence;
+ * otherwise a decision with none has no row at all.
  */
 export const DecisionAppealReviews = ({
   reviews,
@@ -97,9 +124,13 @@ export const DecisionAppealReviews = ({
   const hasConflict = [...reviews.reviewedBy, ...reviews.reviews].some(
     ({ evidenceStatus }) => evidenceStatus === "conflict",
   );
-  if (country !== APPEAL_REVIEWS_COUNTRY || !hasAppealReviews(reviews)) {
+  if (
+    !APPEAL_REVIEWS_COUNTRIES.includes(country) ||
+    !hasAppealReviews(reviews)
+  ) {
     return null;
   }
+  const status = shownStatus(reviews.status);
   return (
     <section
       aria-label={t("caseLaw.viewer.appealReviews.title")}
@@ -109,12 +140,17 @@ export const DecisionAppealReviews = ({
         <h2 className={DECISION_REVIEWS_CLASS_NAMES.heading}>
           {t("caseLaw.viewer.appealReviews.title")}
         </h2>
-        {reviews.status !== "not_read" && reviews.status !== "none_found" && (
-          <ReviewStatusBadge tone={STATUS_TONE[reviews.status]}>
-            {t(STATUS_LABEL[reviews.status])}
+        {status !== null && (
+          <ReviewStatusBadge tone={STATUS_TONE[status]}>
+            {t(STATUS_LABEL[status])}
           </ReviewStatusBadge>
         )}
       </div>
+      {reviews.status === "none_recorded" && (
+        <p className="text-muted-foreground text-xs">
+          {t("caseLaw.viewer.appealReviews.noneRecorded")}
+        </p>
+      )}
       {hasConflict && (
         <p className="text-warning-foreground text-xs">
           {t("caseLaw.viewer.appealReviews.conflict")}
@@ -251,17 +287,18 @@ export const DecisionAppealReviewsHeaderButton = ({
   country,
 }: DecisionAppealReviewsProps) => {
   const t = useTranslations();
-  if (country !== APPEAL_REVIEWS_COUNTRY || !hasAppealReviews(reviews)) {
+  if (
+    !APPEAL_REVIEWS_COUNTRIES.includes(country) ||
+    !hasAppealReviews(reviews)
+  ) {
     return null;
   }
   const title = t("caseLaw.viewer.appealReviews.title");
+  const shown = shownStatus(reviews.status);
   const status =
-    reviews.status === "not_read" || reviews.status === "none_found"
+    shown === null
       ? null
-      : {
-          label: t(STATUS_LABEL[reviews.status]),
-          tone: STATUS_TONE[reviews.status],
-        };
+      : { label: t(STATUS_LABEL[shown]), tone: STATUS_TONE[shown] };
   return (
     <Popover>
       <PopoverTrigger

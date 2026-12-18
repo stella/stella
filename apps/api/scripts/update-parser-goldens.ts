@@ -32,7 +32,7 @@ for (const adapter of listAdapters()) {
     key: adapter.key,
     fingerprint: {
       version: PARSER_VERSIONS[adapter.key],
-      fingerprint: replayParserFingerprint(decision),
+      fingerprint: await replayParserFingerprint(adapter.key, decision),
     },
   });
 }

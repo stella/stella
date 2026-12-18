@@ -1,11 +1,18 @@
-// parser-output-unchanged: [case-law-reviews] Only the read response distinguishes coverage.
 import * as v from "valibot";
 
-/** Review edges are procedural history, independent of precedential citations. */
+import { keyedVariant } from "./keyed-variant";
+
+/**
+ * Review edges are procedural history, independent of precedential citations.
+ * `set_aside_in_whole_or_part` is what the Court of Justice's structured data
+ * can say of a General Court ruling it declared void: set aside, without
+ * telling whether entirely.
+ */
 export const DECISION_REVIEW_OUTCOMES = [
   "upheld",
   "overturned",
   "partly",
+  "set_aside_in_whole_or_part",
   "unknown",
   "pending",
 ] as const;
@@ -52,30 +59,61 @@ const reviewEvidence = {
   reviewsTruncated: v.boolean(),
 };
 
-/** Status describes incoming reviews of this decision; `reviews` names lower targets.
- * No incoming link is evidence of absence only within the available corpus. */
-export const decisionReviewsSchema = v.variant("status", [
-  v.strictObject({
+const reviewedStatus = v.strictObject({
+  status: v.picklist([
+    "upheld",
+    "overturned",
+    "partly",
+    "set_aside_in_whole_or_part",
+    "under_review",
+    "unknown",
+  ]),
+  ...reviewEvidence,
+});
+
+/**
+ * Every branch of {@link decisionReviewsSchema} under each status it accepts.
+ * A schema derived from it keys its own branches by these statuses.
+ */
+export const DECISION_REVIEW_BRANCHES = {
+  none_found: v.strictObject({
     status: v.literal("none_found"),
     reason: v.literal("no_link_in_corpus"),
     ...reviewEvidence,
   }),
-  v.strictObject({
+  // An EU appeal can exist without a relation in the Court's data, so the
+  // absence of one never means that no appeal was brought.
+  none_recorded: v.strictObject({
+    status: v.literal("none_recorded"),
+    reason: v.literal("none_in_court_data_held"),
+    ...reviewEvidence,
+  }),
+  not_read: v.strictObject({
     status: v.literal("not_read"),
     reason: v.literal("reviews_not_extracted_check_court_register"),
     ...reviewEvidence,
   }),
-  v.strictObject({
-    status: v.picklist([
-      "upheld",
-      "overturned",
-      "partly",
-      "under_review",
-      "unknown",
-    ]),
+  // A court of last instance: nothing is said about appeals against it, and
+  // `reviews` still names the rulings it reviewed.
+  not_applicable: v.strictObject({
+    status: v.literal("not_applicable"),
+    reason: v.literal("last_instance_court"),
     ...reviewEvidence,
   }),
-]);
+  upheld: reviewedStatus,
+  overturned: reviewedStatus,
+  partly: reviewedStatus,
+  set_aside_in_whole_or_part: reviewedStatus,
+  under_review: reviewedStatus,
+  unknown: reviewedStatus,
+} as const;
+
+/** Status describes incoming reviews of this decision; `reviews` names lower targets.
+ * No incoming link is evidence of absence only within the available corpus. */
+export const decisionReviewsSchema = keyedVariant(
+  "status",
+  DECISION_REVIEW_BRANCHES,
+);
 
 export type DecisionReviewLink = v.InferOutput<typeof decisionReviewLinkSchema>;
 export type DecisionReviews = v.InferOutput<typeof decisionReviewsSchema>;

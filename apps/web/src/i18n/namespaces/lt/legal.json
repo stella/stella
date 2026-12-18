@@ -372,10 +372,12 @@
       "abstract": "Santrauka",
       "appealReviews": {
         "conflict": "Duomenys apie peržiūrą yra neišsamūs arba prieštaringi. Peržiūros rezultatą reikia patikrinti.",
+        "noneRecorded": "Mūsų turimuose Teisingumo Teismo duomenyse apeliacinis skundas neužregistruotas",
         "overturned": "Panaikinta arba pakeista",
         "partly": "Iš dalies panaikinta",
         "reviewedBy": "Peržiūrintys sprendimai",
         "reviews": "Peržiūrėti sprendimai",
+        "setAsideInWholeOrPart": "Panaikinta visiškai arba iš dalies",
         "sourceHistory": "Proceso istorija",
         "sourceMetadata": "Leidėjo metaduomenys",
         "sourceOpening": "Įvadinė pastraipa",

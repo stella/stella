@@ -4,12 +4,14 @@ import { expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { caseLawDecisions } from "@/api/db/schema";
+import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { REVIEW_EXTRACTION_VERSIONS } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -214,9 +216,7 @@ test("the public NSS/KS pair converges under replay and links a later target arr
         [REVIEWING],
       )
     ).rows,
-  ).toEqual([
-    { review_extraction_version: CASE_LAW_REVIEW_EXTRACTION_VERSION },
-  ]);
+  ).toEqual([{ review_extraction_version: REVIEW_EXTRACTION_VERSIONS.CZE }]);
 });
 
 test("same dockets at another court, date or sheet cannot receive a review edge", async () => {
@@ -564,4 +564,123 @@ test("duplicate publisher identities converge without electing conflicting offic
     await apply({ db, id: REVIEWING, plan });
     expect(await links(client)).toEqual(stored);
   }
+});
+
+test("a later EU target resolves by work across translations, excluding other acts on the docket", async () => {
+  await using client = await prepare();
+  const db = drizzle({ client });
+  // The notice confirms the ruling and records the appeal as dismissed.
+  const plan = planDecisionReviews({
+    country: "EU",
+    sections: [],
+    metadata: {
+      celex: "62021CJ0042",
+      reviewRelations: {
+        work: ["62021CJ0042"],
+        confirms: ["62017TJ0814"],
+        declaresVoid: [],
+        amends: [],
+      },
+      procedureType: [{ code: "PVOI=RF" }],
+    },
+  });
+  const review = plan?.at(0) ?? panic("Missing EU target");
+  await db.execute(sql`INSERT INTO case_law_decisions(id,country,court,case_number)
+    VALUES (${REVIEWING},'EU','Court of Justice','C-42/21 P')`);
+  await apply({ db, id: REVIEWING, plan, country: "EU" });
+  for (const celex of ["62017TO0814", "62017TJ0814", "62017TJ0814"]) {
+    const id = createSafeId<"caseLawDecision">();
+    await db.execute(sql`INSERT INTO case_law_decisions(id,country,court,case_number,docket_family_key,metadata)
+      VALUES (${id},'EU','General Court','T-814/17',${review.reviewedDocketFamilyKey},jsonb_build_object('celex',${celex}::text))`);
+    await apply({ db, id, plan: null, country: "EU" });
+    expect(await links(client)).toEqual([
+      expect.objectContaining({
+        reviewed_decision_id:
+          celex === "62017TO0814" ? null : expect.any(String),
+        outcome: "upheld",
+      }),
+    ]);
+  }
+  const before = await links(client);
+  await apply({ db, id: REVIEWING, plan, country: "EU" });
+  expect(await links(client)).toEqual(before);
+});
+
+const euPlan = (relations: { confirms?: string[]; declaresVoid?: string[] }) =>
+  planDecisionReviews({
+    country: "EU",
+    sections: [],
+    metadata: {
+      celex: "62021CJ0042",
+      reviewRelations: {
+        work: ["62021CJ0042"],
+        confirms: relations.confirms ?? [],
+        declaresVoid: relations.declaresVoid ?? [],
+        amends: [],
+      },
+    },
+  });
+
+const insertGeneralCourtAct = async (
+  db: Db,
+  { celex, ecli }: { celex: string; ecli: string | null },
+) => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.execute(sql`INSERT INTO case_law_decisions(id,country,court,case_number,docket_family_key,citation_key,ecli,metadata)
+    VALUES (${id},'EU','General Court','T-814/17',${docketFamilyKeyOf("T-814/17", "EU")},${bareCitationKey("T-814/17")},${ecli},jsonb_build_object('celex',${celex}::text))`);
+  await apply({ db, id, plan: null, country: "EU" });
+  return id;
+};
+
+test("a translation without an ECLI does not split its work into a second candidate", async () => {
+  for (const eclis of [
+    ["ECLI:EU:T:2019:1", null, "ECLI:EU:T:2019:1"],
+    [null, null],
+  ]) {
+    await using client = await prepare();
+    const db = drizzle({ client });
+    const plan = euPlan({ confirms: ["62017TJ0814"] });
+    await db.execute(sql`INSERT INTO case_law_decisions(id,country,court,case_number)
+      VALUES (${REVIEWING},'EU','Court of Justice','C-42/21 P')`);
+    await apply({ db, id: REVIEWING, plan, country: "EU" });
+    for (const ecli of eclis) {
+      await insertGeneralCourtAct(db, { celex: "62017TJ0814", ecli });
+      expect(await links(client)).toEqual([
+        expect.objectContaining({ reviewed_decision_id: expect.any(String) }),
+      ]);
+    }
+  }
+});
+
+test("an unpinned docket abstains while only an order of it is stored", async () => {
+  await using client = await prepare();
+  const db = drizzle({ client });
+  // Distinct acts on one docket leave only the docket as the target.
+  const plan = euPlan({
+    confirms: ["62017TJ0814"],
+    declaresVoid: ["62017TO0814"],
+  });
+  expect(plan).toEqual([
+    expect.objectContaining({
+      reviewedCitationKey: bareCitationKey("T-814/17"),
+      outcome: "unknown",
+    }),
+  ]);
+  await db.execute(sql`INSERT INTO case_law_decisions(id,country,court,case_number)
+    VALUES (${REVIEWING},'EU','Court of Justice','C-42/21 P')`);
+  await apply({ db, id: REVIEWING, plan, country: "EU" });
+  await insertGeneralCourtAct(db, {
+    celex: "62017TO0814",
+    ecli: "ECLI:EU:T:2018:5",
+  });
+  expect(await links(client)).toEqual([
+    expect.objectContaining({ reviewed_decision_id: null }),
+  ]);
+  const judgment = await insertGeneralCourtAct(db, {
+    celex: "62017TJ0814",
+    ecli: "ECLI:EU:T:2019:1",
+  });
+  expect(await links(client)).toEqual([
+    expect.objectContaining({ reviewed_decision_id: judgment }),
+  ]);
 });

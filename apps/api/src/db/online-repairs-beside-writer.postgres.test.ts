@@ -1914,6 +1914,21 @@ const SEEDS = {
     EARLIER_NOT_VALID_ROWS.case_law_decision_identifiers(
       "case_law_decision_identifiers_type_values",
     ),
+  // A set-aside outcome, the value the replaced check admits.
+  case_law_decision_reviews_outcome_values: noRowSeed(
+    "case_law_decision_reviews",
+    "case_law_decision_reviews_outcome_values",
+    `INSERT INTO case_law_decision_reviews (reviewing_decision_id, reviewed_case_number, reviewed_citation_key, reviewed_docket_family_key, reviewed_court, outcome, source, evidence_classification, opening_evidence, parser_version) VALUES ('${ID_2}', 'T-1/19', 't-1/19', 't-1/19', 'General Court', 'set_aside_in_whole_or_part', 'metadata', 'metadata_only', '[]'::jsonb, 5)`,
+    {
+      ingestion: true,
+      parents: async (client) => {
+        await exec(client, [
+          FIXTURE_CASE_LAW_SOURCE,
+          FIXTURE_CASE_LAW_DECISION,
+        ]);
+      },
+    },
+  ),
   case_law_decisions_case_number_type_values:
     EARLIER_NOT_VALID_ROWS.case_law_decisions(
       "case_law_decisions_case_number_type_values",

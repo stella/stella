@@ -35,6 +35,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-decision-review-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-decision-source-redistribution",
     "lifecycle": "pending",
     "type": "constraints"
@@ -2816,6 +2821,11 @@
   },
   {
     "id": "repairs-case-law-decision-retirement-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-decision-review-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

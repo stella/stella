@@ -19,7 +19,6 @@ import { createTestClock } from "@stll/test-kit";
 
 import {
   buildListingQuery,
-  celexToCaseNumber,
   ECJ_DECISION_PATTERN,
   ECJ_TOTAL_COUNT_QUERY,
   ecjCaseNumber,
@@ -28,6 +27,7 @@ import {
   readDecisionsByCelex,
   SPARQL_LIMIT,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { celexToCaseNumber } from "@/api/handlers/case-law/ingestion/eu-case-number";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";

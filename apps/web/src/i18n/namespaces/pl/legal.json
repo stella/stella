@@ -372,10 +372,12 @@
       "abstract": "Streszczenie",
       "appealReviews": {
         "conflict": "Informacje o kontroli orzeczenia są niepełne lub sprzeczne. Wynik kontroli wymaga weryfikacji.",
+        "noneRecorded": "W posiadanych przez nas danych Trybunału nie odnotowano odwołania",
         "overturned": "Uchylone lub zmienione",
         "partly": "Częściowo uchylone",
         "reviewedBy": "Orzeczenia kontrolujące",
         "reviews": "Orzeczenia kontrolowane",
+        "setAsideInWholeOrPart": "Uchylone w całości lub w części",
         "sourceHistory": "Historia postępowania",
         "sourceMetadata": "Metadane wydawcy",
         "sourceOpening": "Akapit wstępny",

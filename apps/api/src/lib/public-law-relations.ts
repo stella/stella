@@ -342,9 +342,7 @@ const CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS = {
   slug: "required",
   ecli: "required",
   citation_key: "required",
-  // Granted a release after the column (expand first); the read probes
-  // for the grant and falls back to the spellings without it.
-  docket_family_key: "permitted",
+  docket_family_key: "required",
   court: "required",
   court_id: "required",
   country: "required",
@@ -375,6 +373,10 @@ const CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS = {
 // but generators must not grant a column the migrated views do not contain.
 const CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
   text_state: "permitted",
+  // In the views already. The review read takes a work's language versions and
+  // their replay state from them once a later release grants them.
+  source_document_id: "permitted",
+  parser_version: "permitted",
 } as const;
 
 // The same, on the published view alone.

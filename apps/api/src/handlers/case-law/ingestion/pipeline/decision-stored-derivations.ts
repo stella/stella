@@ -22,7 +22,7 @@ import {
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { rewriteStoredDecisionCitationsTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
 import type { DerivedOutputVersions } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { reviewExtractionVersionOf } from "@/api/handlers/case-law/ingestion/review-extractors";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -220,7 +220,7 @@ export const storedDerivationVersions = (
   reviewExtractionVersion:
     plan.reviews === null
       ? stored.reviewExtractionVersion
-      : CASE_LAW_REVIEW_EXTRACTION_VERSION,
+      : reviewExtractionVersionOf(plan.country),
 });
 
 type StoredDerivationPlan = InferOk<

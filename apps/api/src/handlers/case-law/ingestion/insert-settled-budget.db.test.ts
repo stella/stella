@@ -25,7 +25,7 @@ import { prepareCaseLawIngestionBatch } from "@/api/handlers/case-law/ingestion/
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { REVIEW_EXTRACTION_VERSIONS } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -382,7 +382,7 @@ const expectPointsIntoLanded = async (
       });
     }
     expect(row.contentHash).not.toBeNull();
-    expect(row.reviewVersion).toBe(CASE_LAW_REVIEW_EXTRACTION_VERSION);
+    expect(row.reviewVersion).toBe(REVIEW_EXTRACTION_VERSIONS.CZE);
   }
 };
 

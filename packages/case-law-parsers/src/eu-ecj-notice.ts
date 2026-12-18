@@ -26,9 +26,33 @@
  * different courts.
  */
 
+import { Result } from "better-result";
+import * as slimdom from "slimdom";
+
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { Element } from "@stll/html/nodes";
+import { Temporal } from "@stll/time";
+
+/**
+ * Whether the notice is one whole branch notice: well-formed XML under the
+ * XML specification (one root, every element closed, nothing after the
+ * root), a `NOTICE` of type `branch` at the root, and exactly one `WORK`
+ * directly under it. The lenient reader used for the facts accepts damaged
+ * markup, so it cannot tell an empty relation list from a lost one.
+ */
+const isWholeBranchNotice = (xml: string): boolean => {
+  const parsed = Result.try(() => slimdom.parseXmlDocument(xml));
+  if (parsed.isErr()) {
+    return false;
+  }
+  const root = parsed.value.documentElement;
+  return (
+    root?.localName === "NOTICE" &&
+    root.getAttribute("type") === "branch" &&
+    root.children.filter((child) => child.localName === "WORK").length === 1
+  );
+};
 
 /** The three scopes a branch notice states facts at. */
 const ECJ_NOTICE_SCOPE = {
@@ -78,12 +102,31 @@ export type EcjNoticeFacts = {
   form: readonly EcjNoticeConcept[];
   /** Whether the Office holds this record as definitive or as provisional. */
   recordVersion: readonly string[];
+  /**
+   * When the Office last changed the work's record, as a UTC instant with
+   * milliseconds. The notice prints it in Brussels time, whose offset changes
+   * over the year, so the printed texts do not sort by time. Undefined unless
+   * the notice is one whole branch notice, as for `reviewRelations.work`, and
+   * its work states exactly one valid instant.
+   */
+  modifiedAt: string | undefined;
   decisionDate: readonly string[];
   lodgedOn: readonly string[];
   /** Country the request originates in, as a label. */
   referringCountry: readonly EcjNoticeConcept[];
   /** Authority code of the authentic language, which is not this row's. */
   procedureLanguage: readonly EcjNoticeConcept[];
+  reviewRelations: {
+    /**
+     * The CELEX of the work these relations were read from. Empty unless
+     * the notice is one whole, well-formed branch notice of one work, so a
+     * damaged notice cannot state that there are no relations.
+     */
+    work: readonly string[];
+    confirms: readonly string[];
+    declaresVoid: readonly string[];
+    amends: readonly string[];
+  };
   procedureType: readonly EcjNoticeConcept[];
   /** Who filed observations, as the notice labels them. */
   observations: readonly string[];
@@ -258,6 +301,27 @@ const dataValues = (
     values.push(...textValues($, $(element)));
   }
   return values;
+};
+
+/** A calendar year from 0001 to 9999, the years a stored timestamp reads. */
+const FOUR_DIGIT_YEAR = /^(?!0000)\d{4}-/u;
+
+/**
+ * The one instant these values state, in UTC, or undefined. An extended ISO
+ * year (`+010000`, `-000001`) is no date the Office can have changed a
+ * record on, so it states none.
+ */
+const soleInstant = (values: readonly string[]): string | undefined => {
+  const [value] = values;
+  if (value === undefined || values.length !== 1) {
+    return undefined;
+  }
+  const instant = Result.try(() =>
+    Temporal.Instant.from(value).toString({ fractionalSecondDigits: 3 }),
+  ).unwrapOr(undefined);
+  return instant !== undefined && FOUR_DIGIT_YEAR.test(instant)
+    ? instant
+    : undefined;
 };
 
 /** Labels of every `type="concept"` child with this tag. */
@@ -453,6 +517,9 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
   const dossier = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > DOSSIER");
   const event = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > EVENT");
   const noticeTitle = dataValues($, expression, "EXPRESSION_TITLE");
+  // Damage anywhere can keep the CELEX and the date and lose the relations
+  // after them; both speak only for the one work of a whole branch notice.
+  const whole = work.length === 1 && isWholeBranchNotice(xml);
   return {
     celex: dataValues($, work, "RESOURCE_LEGAL_ID_CELEX"),
     ecli: dataValues($, work, "ECLI"),
@@ -460,10 +527,34 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
     celexType: dataValues($, work, "RESOURCE_LEGAL_TYPE"),
     form: concepts($, work, "WORK_HAS_RESOURCE-TYPE"),
     recordVersion: dataValues($, work, "VERSION"),
+    modifiedAt: whole
+      ? soleInstant(dataValues($, work, "LASTMODIFICATIONDATE"))
+      : undefined,
     decisionDate: dataValues($, work, "WORK_DATE_DOCUMENT"),
     lodgedOn: dataValues($, work, "RESOURCE_LEGAL_DATE_REQUEST_OPINION"),
     referringCountry: concepts($, work, "CASE-LAW_ORIGINATES_IN_COUNTRY"),
     procedureLanguage: concepts($, work, "CASE-LAW_USES_PROCEDURE_LANGUAGE"),
+    reviewRelations: {
+      work: whole ? dataValues($, work, "RESOURCE_LEGAL_ID_CELEX") : [],
+      confirms: sameAsIdentifiers(
+        $,
+        work,
+        "CASE-LAW_CONFIRMS_RESOURCE_LEGAL",
+        "celex",
+      ),
+      declaresVoid: sameAsIdentifiers(
+        $,
+        work,
+        "CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL",
+        "celex",
+      ),
+      amends: sameAsIdentifiers(
+        $,
+        work,
+        "CASE-LAW_AMENDS_RESOURCE_LEGAL",
+        "celex",
+      ),
+    },
     procedureType: concepts(
       $,
       work,
