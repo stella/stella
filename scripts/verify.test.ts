@@ -382,8 +382,9 @@ test("a regenerated output passes when current, fails when stale, and is put bac
     writeFileSync(output, "one\n");
     git(["add", "."]);
     git(["commit", "-qm", "fixture"]);
-    expect(check()).toBe(0);
-    // An output the step added goes; a file that is no output stays.
+    // An output the step added (missing from the working tree) fails the check
+    // and is removed; a file that is no output stays.
+    expect(check()).toBe(1);
     const added = path.join(repo, "added.gen.txt");
     expect(existsSync(added)).toBe(false);
     expect(existsSync(path.join(repo, "log.txt"))).toBe(true);
@@ -391,6 +392,12 @@ test("a regenerated output passes when current, fails when stale, and is put bac
     writeFileSync(added, "mine\n");
     expect(check()).toBe(0);
     expect(readFileSync(added, "utf-8")).toBe("mine\n");
+
+    // A deleted tracked output recreated by the step also fails and stays gone.
+    rmSync(output);
+    expect(check()).toBe(1);
+    expect(existsSync(output)).toBe(false);
+    writeFileSync(output, "one\n");
 
     // Stale, and not committed: the check fails and leaves both files alone.
     writeFileSync(source, "two\n");
@@ -1105,6 +1112,7 @@ if [[ "$1" == install ]]; then
 fi
 case "$1" in
   */verify.ts|*fixture-typegen.ts|*autofix-protected-paths.ts) exec '${process.execPath}' "$@" ;;
+  *generated-files-guard.ts) if [[ "$2" == --owned-by || "$2" == --affected ]]; then exec '${process.execPath}' "$@"; fi ;;
   run) if [[ "$2" == typegen ]]; then exec '${process.execPath}' "$@"; fi ;;
   *check-tauri-package-alignment.ts) printf false ;;
   scripts/*|apps/*|packages/*|test|fmt|--bun|--filter|--no-install) ;;
@@ -1212,10 +1220,14 @@ exit 0
           // family is affected, so exactly its owning step runs.
           writeFileSync(
             path.join(fixture, "scripts/generated-files-guard.ts"),
-            `export const changedSince = () => [];
-export const affectedCheckedGenerators = () => [
-  { check: null, checkedBy: "Visual sandbox document tests", outputs: ["apps/api/src/**"], write: ["bun"] },
-];
+            `if (process.argv.at(2) === "--owned-by") {
+  const step = process.argv.at(3) ?? "";
+  process.stdout.write(
+    JSON.stringify(step === "Visual sandbox document tests" ? [["bun"]] : []) + "\\n",
+  );
+} else if (process.argv.at(2) === "--affected") {
+  process.stdout.write("[]\\n");
+}
 `,
           );
           const git = (args: string[]) => {

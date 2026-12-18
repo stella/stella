@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import type { Generator } from "./generated-files";
 import { VerifyError } from "./verify-error";
 
 export type FastPreflightStep = {
@@ -378,8 +377,15 @@ export const collectFastPreflightDiff = (
 const formatSeconds = (ms: number): string => `${(ms / 1000).toFixed(2)}s`;
 
 /** The families whose check is not the command of a planned step. */
+export type CheckedFamilySummary = {
+  id: string;
+  check: readonly string[] | null;
+  checkedWith?: readonly string[];
+  write: readonly string[];
+};
+
 export const uncheckedFamilies = (
-  families: readonly Generator[],
+  families: readonly CheckedFamilySummary[],
   steps: readonly FastPreflightStep[],
 ): string[] => {
   const planned = new Set(steps.map(({ command }) => JSON.stringify(command)));

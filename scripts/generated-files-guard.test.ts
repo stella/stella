@@ -272,7 +272,11 @@ test("a renamed input reports both the removed and destination paths", async () 
 test("the affected families include the ones another CI step checks", () => {
   const ids = (files: readonly string[] | null) =>
     affectedCheckedGenerators(files).map(({ id }) => id);
-  expect(ids([])).toEqual([]);
+  expect(ids([])).toEqual(
+    GENERATORS.filter(
+      (entry: Generator) => entry.checkAlways !== undefined,
+    ).map(({ id }) => id),
+  );
   expect(
     ids(["apps/api/src/handlers/visual-sandbox/generated/runtime.js.txt"]),
   ).toContain("visual-sandbox-bundle");

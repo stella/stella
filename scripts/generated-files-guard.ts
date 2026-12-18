@@ -4,7 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
-import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import {
+  trackedPaths,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import {
   effectiveGeneratorInputs,
@@ -565,12 +568,7 @@ export const changedSince = ({
     panic(`No merge base with ${base}: ${decode(mergeBase.stderr)}`);
   }
   const start = decode(mergeBase.stdout).trim();
-  return [
-    ...new Set([
-      ...list([...diff, start]),
-      ...list(["ls-files", "--others", "--exclude-standard", "-z"]),
-    ]),
-  ];
+  return [...new Set([...list([...diff, start]), ...untrackedPaths(root)])];
 };
 
 export const undeclaredInputFailure = (
@@ -616,11 +614,25 @@ export const affectedCheckedGenerators = (
 /** The paths `.gitmodules` declares. */
 const submodulePaths = (root: string): readonly string[] => {
   const config = path.join(root, ".gitmodules");
-  return existsSync(config)
-    ? [
-        ...readFileSync(config, "utf-8").matchAll(/^\s*path\s*=\s*(.+)$/gmu),
-      ].map((match) => (match[1] ?? "").trim())
-    : [];
+  if (!existsSync(config)) {
+    return [];
+  }
+  const paths: string[] = [];
+  for (const rawLine of readFileSync(config, "utf-8").split("\n")) {
+    const line = rawLine.trim();
+    if (!line.startsWith("path")) {
+      continue;
+    }
+    const rest = line.slice("path".length).trimStart();
+    if (!rest.startsWith("=")) {
+      continue;
+    }
+    const value = rest.slice(1).trim();
+    if (value !== "") {
+      paths.push(value);
+    }
+  }
+  return paths;
 };
 
 /** What to do when a check runs a file of a submodule that is not there. */
@@ -903,9 +915,42 @@ if (import.meta.main) {
       await guardA();
       await guardB();
       break;
+    case "--owned-by": {
+      const stepName = process.argv.at(3) ?? "";
+      const baseArg = process.argv.at(4) ?? "";
+      const base = baseArg === "" ? null : baseArg;
+      const owned = affectedCheckedGenerators(
+        base === null ? null : changedSince({ base, workingTree: true }),
+      ).filter(
+        ({ check, checkedBy }) => check === null && checkedBy === stepName,
+      );
+      process.stdout.write(
+        `${JSON.stringify(owned.map(({ write }) => write))}\n`,
+      );
+      break;
+    }
+    case "--affected": {
+      const parsed: unknown = JSON.parse(readFileSync(0, "utf-8"));
+      if (
+        !Array.isArray(parsed) ||
+        !parsed.every((item): item is string => typeof item === "string")
+      ) {
+        panic("--affected expects a JSON string array on stdin");
+      }
+      const affected = affectedCheckedGenerators(parsed).map(
+        ({ id, check, checkedWith, write }) => ({
+          id,
+          check,
+          ...(checkedWith === undefined ? {} : { checkedWith }),
+          write,
+        }),
+      );
+      process.stdout.write(`${JSON.stringify(affected)}\n`);
+      break;
+    }
     default:
       panic(
-        "Usage: bun scripts/generated-files-guard.ts --guard-a|--guard-b|--check",
+        "Usage: bun scripts/generated-files-guard.ts --guard-a|--guard-b|--check|--owned-by <step> [base]|--affected",
       );
   }
 }

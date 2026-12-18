@@ -589,10 +589,11 @@ if (import.meta.main) {
   const inventorySqlFiles = aliasInventory.map(
     ({ fileName }) => `apps/api/drizzle/${fileName}/migration.sql`,
   );
+  const localVerify = Bun.env["STELLA_VERIFY_LOCAL"] === "true";
   // Local verification judges the tree as it stands. Any other run judges the
   // commit, which is what gets pushed, whatever the tree around it holds.
   const readJudged = (file: string): Uint8Array =>
-    Bun.env["STELLA_VERIFY_LOCAL"] === "true"
+    localVerify
       ? readFileSync(path.join(REPO_ROOT, file))
       : readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT });
   const headHashes = Object.fromEntries(
@@ -680,11 +681,12 @@ if (import.meta.main) {
       .split("\n"),
   );
   for (const file of changedMigrationSqlFiles) {
-    // Both copies count: a migration may not be committed yet, and an edit
-    // that is not committed cannot clear the copy that is.
+    // Local verification judges the working tree so fixing a malformed
+    // `requires` line passes before committing. CI checks both copies so an
+    // uncommitted edit cannot mask a malformed committed migration.
     const copies = [
       readFileSync(path.join(REPO_ROOT, file)),
-      ...(committedSqlFiles.has(file)
+      ...(!localVerify && committedSqlFiles.has(file)
         ? [readGitFile({ ref: "HEAD", file, cwd: REPO_ROOT })]
         : []),
     ];

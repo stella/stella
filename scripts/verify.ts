@@ -8,7 +8,10 @@ import {
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
-import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import {
+  GIT_LIST_FILES,
+  untrackedPaths,
+} from "../packages/scripts/src/git-tracked-paths";
 import {
   admitLocal,
   BOTH_GATES_REFUSED,
@@ -19,6 +22,7 @@ import {
 } from "./verify-admission";
 import { VerifyError } from "./verify-error";
 import {
+  type CheckedFamilySummary,
   collectFastPreflightDiff,
   createFastPreflightRunner,
   formatFastPreflightPlan,
@@ -433,20 +437,23 @@ export const runOnLiveTree = ({
   };
   liveGit(["read-tree", "HEAD"]);
   liveGit(["add", "--all", "--", "."]);
+  const outputs = (args: readonly string[]) =>
+    liveGit(args)
+      .split("\0")
+      .filter((file) => file !== "" && isOutput(file));
+  const createdOutputs = () =>
+    outputs([GIT_LIST_FILES, "--others", "--exclude-standard", "-z"]);
+  let created: string[] = [];
   try {
-    return run({ GIT_INDEX_FILE: index });
+    const status = run({ GIT_INDEX_FILE: index });
+    // A tracked output deleted from the working tree was dropped from the
+    // temporary index above, so `git diff` alone misses its recreation.
+    created = createdOutputs();
+    return status === 0 && created.length > 0 ? 1 : status;
   } finally {
-    const outputs = (args: readonly string[]) =>
-      liveGit(args)
-        .split("\0")
-        .filter((file) => file !== "" && isOutput(file));
     // The index holds every file that was there, so any other one is new.
-    for (const file of outputs([
-      "ls-files",
-      "--others",
-      "--exclude-standard",
-      "-z",
-    ])) {
+    const toRemove = created.length > 0 ? created : createdOutputs();
+    for (const file of toRemove) {
       rmSync(path.join(root, file));
     }
     const rewritten = outputs(["diff", "--name-only", "-z"]);
@@ -459,6 +466,61 @@ export const runOnLiveTree = ({
   }
 };
 
+const isStringArray = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.every((part): part is string => typeof part === "string");
+
+const parseWriteCommands = (raw: string): readonly (readonly string[])[] => {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || !parsed.every(isStringArray)) {
+    throw new VerifyError(
+      "generated-files-guard --owned-by returned invalid JSON",
+    );
+  }
+  return parsed;
+};
+
+const isCheckedFamilySummary = (
+  value: unknown,
+): value is CheckedFamilySummary =>
+  typeof value === "object" &&
+  value !== null &&
+  "id" in value &&
+  typeof value.id === "string" &&
+  "check" in value &&
+  (value.check === null || isStringArray(value.check)) &&
+  (!("checkedWith" in value) ||
+    value.checkedWith === undefined ||
+    isStringArray(value.checkedWith)) &&
+  "write" in value &&
+  isStringArray(value.write);
+
+const queryAffectedFamilies = (
+  changedFiles: readonly string[],
+): readonly CheckedFamilySummary[] => {
+  const query = Bun.spawnSync(
+    ["bun", "scripts/generated-files-guard.ts", "--affected"],
+    {
+      cwd: repo,
+      stdin: new TextEncoder().encode(JSON.stringify(changedFiles)),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  if (query.exitCode !== 0) {
+    throw new VerifyError(
+      `generated-files-guard --affected failed: ${query.stderr.toString()}`,
+    );
+  }
+  const parsed: unknown = JSON.parse(query.stdout.toString());
+  if (!Array.isArray(parsed) || !parsed.every(isCheckedFamilySummary)) {
+    throw new VerifyError(
+      "generated-files-guard --affected returned invalid JSON",
+    );
+  }
+  return parsed;
+};
+
 type RegenerateStepOptions = {
   step: VerifyWorkflowStep;
   /** The commit to find affected families from; `null` takes every family. */
@@ -466,35 +528,45 @@ type RegenerateStepOptions = {
   index: string;
   run: VerifyStepRunner;
 };
-const runRegenerateStep = async ({
+const runRegenerateStep = ({
   step,
   base,
   index,
   run,
-}: RegenerateStepOptions): Promise<number> => {
-  // Loaded here: the prepare steps install what these modules import.
-  const { affectedCheckedGenerators, changedSince } =
-    await import("./generated-files-guard");
-  const { matchesGeneratedGlob } = await import("./generated-files");
-  const owned = affectedCheckedGenerators(
-    base === null ? null : changedSince({ base, workingTree: true }),
-  ).filter(({ check, checkedBy }) => check === null && checkedBy === step.name);
-  if (owned.length === 0) {
+}: RegenerateStepOptions): number => {
+  // Invoked as a subprocess so verify.ts keeps its install-free import closure.
+  const query = Bun.spawnSync(
+    [
+      "bun",
+      "scripts/generated-files-guard.ts",
+      "--owned-by",
+      step.name,
+      base ?? "",
+    ],
+    { cwd: repo, stdout: "pipe", stderr: "pipe" },
+  );
+  if (query.exitCode !== 0) {
+    throw new VerifyError(
+      `generated-files-guard --owned-by failed: ${query.stderr.toString()}`,
+    );
+  }
+  const writeCommands = parseWriteCommands(query.stdout.toString());
+  if (writeCommands.length === 0) {
     console.log(`verify: [unaffected] ${step.job} / ${step.name}`);
     return 0;
   }
   const status = runOnLiveTree({
     root: repo,
     index,
-    isOutput: (file) =>
-      owned.some(({ outputs }) =>
-        outputs.some((glob) => matchesGeneratedGlob(glob, file)),
-      ),
+    // Restore every file the regeneration step created or rewrote (including
+    // cross-family outputs and formatted files) so later checks see the
+    // working tree as supplied.
+    isOutput: () => true,
     run: (env) => run({ ...step, env: { ...step.env, ...env } }),
   });
   if (status !== 0) {
     console.error(
-      `verify: if an output is stale, regenerate it with:\n${owned.map(({ write }) => `  ${write.join(" ")}`).join("\n")}`,
+      `verify: if an output is stale, regenerate it with:\n${writeCommands.map((write) => `  ${write.join(" ")}`).join("\n")}`,
     );
   }
   return status;
@@ -572,7 +644,7 @@ const localChecks = async (
   const runCheck = createAsyncStepRunner(env, run);
   const runAsync: AsyncVerifyStepRunner = async (step, stepOptions) =>
     step.phase === "regenerate"
-      ? await runRegenerateStep({
+      ? runRegenerateStep({
           step,
           base: options.scope === "all" ? null : mergeBase,
           index: path.join(temporary, "live-tree-index"),
@@ -807,11 +879,8 @@ if (import.meta.main) {
         diff.base,
         diff.context,
       );
-      // Loaded here: a full run starts before its dependencies are installed.
-      const { affectedCheckedGenerators } =
-        await import("./generated-files-guard");
       const unchecked = uncheckedFamilies(
-        affectedCheckedGenerators(diff.changedFiles),
+        queryAffectedFamilies(diff.changedFiles),
         steps,
       );
       if (options.mode === "list") {
