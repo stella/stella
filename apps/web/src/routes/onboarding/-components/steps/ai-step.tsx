@@ -13,19 +13,19 @@ import { stellaToast } from "@stll/ui/toast";
 
 import { AIConfigProvidersEditor } from "@/components/ai-config-providers-editor";
 import type { ProviderRowStatus } from "@/components/ai-config-providers-editor";
-import {
-  getProviderValues,
-  PROVIDER_LABELS,
-} from "@/components/ai-config-role-models.logic";
+import { getProviderValues } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
   ProviderPreview,
 } from "@/components/ai-config-role-models.logic";
+import { useProviderLabel } from "@/components/use-provider-label";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import {
   canContinueWithProviderConfiguration,
   createProviderPreview,
+  fingerprintProviderDraft,
+  providerValidationBody,
   type RowStateMap,
 } from "@/routes/onboarding/-components/steps/ai-step.logic";
 
@@ -37,20 +37,6 @@ type AIStepProps = {
   onSkip: () => void;
 };
 
-const PROVIDER_KEY_PREVIEW_LEN = 8;
-
-const fingerprintKey = (key: string) =>
-  `${key.length}:${key.slice(-PROVIDER_KEY_PREVIEW_LEN)}`;
-
-const fingerprintDraft = (draft: ProviderCredentialDraft): string | null => {
-  const apiKey = draft.apiKey.trim();
-  if (!apiKey) {
-    return null;
-  }
-  const keyFingerprint = fingerprintKey(apiKey);
-  return keyFingerprint;
-};
-
 const INITIAL_ROW_STATES: RowStateMap = {
   google: { status: "idle" },
   anthropic: { status: "idle" },
@@ -59,6 +45,7 @@ const INITIAL_ROW_STATES: RowStateMap = {
   mistral: { status: "idle" },
   bedrock: { status: "idle" },
   azure_foundry: { status: "idle" },
+  openai_compatible: { status: "idle" },
 };
 
 export const AIStep = ({
@@ -70,6 +57,7 @@ export const AIStep = ({
 }: AIStepProps) => {
   const t = useTranslations();
   const tOrganization = useTranslations("organization");
+  const providerLabel = useProviderLabel();
 
   const [rowStates, setRowStates] = useState<RowStateMap>(INITIAL_ROW_STATES);
   const rowStatesRef = useRef(rowStates);
@@ -102,7 +90,7 @@ export const AIStep = ({
   // Every provider in the list is either explicitly saved (valid)
   // or carries a previously-stored masked key.
   const allProvidersConfirmed = providers.every((draft) => {
-    const fp = fingerprintDraft(draft);
+    const fp = fingerprintProviderDraft(draft);
     const state = rowStates[draft.provider];
     if (state.status === "valid" && state.savedKey === fp) {
       return true;
@@ -127,6 +115,15 @@ export const AIStep = ({
   // `useRef(new Set())`.
   const [toasted] = useState(() => new Set<string>());
 
+  // An OpenAI-compatible server is checked on its address and models as
+  // well as its key, so its failure does not blame the key alone.
+  const checkFailedTitle = (draft: ProviderCredentialDraft) =>
+    draft.provider === "openai_compatible"
+      ? tOrganization("aiConfig.openAICompatible.checkFailed")
+      : tOrganization("aiConfig.providerKeyInvalid", {
+          provider: providerLabel(draft.provider),
+        });
+
   // Whenever a key changes against its saved fingerprint, reset
   // that row to idle so the user must save again.
   const saveRow = async (index: number) => {
@@ -134,12 +131,9 @@ export const AIStep = ({
     if (!draft) {
       return;
     }
-    const apiKey = draft.apiKey.trim();
-    if (!apiKey) {
-      return;
-    }
-    const fp = fingerprintDraft(draft);
-    if (!fp) {
+    const fp = fingerprintProviderDraft(draft);
+    const body = providerValidationBody(draft);
+    if (!fp || body === null) {
       return;
     }
     commitRowStates({
@@ -147,11 +141,7 @@ export const AIStep = ({
       [draft.provider]: { status: "checking", savedKey: fp },
     });
 
-    const response = await api["ai-config"]["validate-provider"].post({
-      provider: draft.provider,
-      apiKey,
-      ...(draft.provider === "google" ? { region: draft.region } : {}),
-    });
+    const response = await api["ai-config"]["validate-provider"].post(body);
 
     if (response.error) {
       // Provider unreachable (502) — treat as soft pass so the
@@ -167,12 +157,7 @@ export const AIStep = ({
         ...rowStatesRef.current,
         [draft.provider]: { status: "invalid", savedKey: fp },
       });
-      stellaToast.add({
-        title: tOrganization("aiConfig.providerKeyInvalid", {
-          provider: PROVIDER_LABELS[draft.provider],
-        }),
-        type: "warning",
-      });
+      stellaToast.add({ title: checkFailedTitle(draft), type: "warning" });
       return;
     }
 
@@ -185,9 +170,7 @@ export const AIStep = ({
       if (!toasted.has(toastKey)) {
         toasted.add(toastKey);
         stellaToast.add({
-          title: tOrganization("aiConfig.providerKeyInvalid", {
-            provider: PROVIDER_LABELS[draft.provider],
-          }),
+          title: checkFailedTitle(draft),
           description: response.data.error,
           type: "warning",
         });
@@ -224,13 +207,16 @@ export const AIStep = ({
       azure_foundry: stillPresent.has("azure_foundry")
         ? current.azure_foundry
         : { status: "idle" },
+      openai_compatible: stillPresent.has("openai_compatible")
+        ? current.openai_compatible
+        : { status: "idle" },
     };
     const resetProviders = new Map<
       keyof RowStateMap,
       RowStateMap[keyof RowStateMap]
     >();
     for (const draft of next) {
-      const fingerprint = fingerprintDraft(draft);
+      const fingerprint = fingerprintProviderDraft(draft);
       const state = nextRowStates[draft.provider];
       const changedSavedKey =
         state.status !== "idle" &&
