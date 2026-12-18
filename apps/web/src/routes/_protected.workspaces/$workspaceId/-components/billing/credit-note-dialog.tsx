@@ -125,7 +125,9 @@ const CreditNoteForm = ({
   workspaceId,
   onClose,
   submit,
-}: Omit<CreditNoteDialogProps, "open" | "onOpenChange"> & {
+}: {
+  invoice: CreditNoteDialogProps["invoice"];
+  workspaceId: CreditNoteDialogProps["workspaceId"];
   submit: ReturnType<typeof useIdempotentSubmit>;
   onClose: () => void;
 }) => {
