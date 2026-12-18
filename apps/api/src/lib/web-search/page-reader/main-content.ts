@@ -42,7 +42,9 @@ const MAX_DOM_DEPTH = 512;
  * measuring take about 100 ms of CPU per MiB of text-dense HTML, all of it on
  * the request's thread, so this keeps a page near 50 ms; it still holds far
  * more text than a read returns. Past it the rest of the document is left
- * unread and the result is marked truncated.
+ * unread and the result is marked truncated. Other markup that is not text
+ * (a JSON-LD block, inline SVG) still counts, so a page that puts a very
+ * large one before its body reads less of the body.
  */
 const MAX_HTML_CHARS = 512 * 1024;
 /**
