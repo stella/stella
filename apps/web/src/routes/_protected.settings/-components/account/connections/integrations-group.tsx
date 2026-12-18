@@ -273,7 +273,7 @@ const IntegrationRow = ({
       if (connection === undefined) {
         return;
       }
-      return await invokeAppOnlyWrite(
+      await invokeAppOnlyWrite(
         "mcp.connections.write-policy.update",
         async () =>
           unwrapApiResponse(
@@ -305,8 +305,7 @@ const IntegrationRow = ({
     (connection?.status === "needs_reauth" || connection?.status === "revoked");
   const canConfigureWritePolicy =
     !canReconnect &&
-    connection !== undefined &&
-    connection.status === "connected" &&
+    connection?.status === "connected" &&
     connection.responseDisposition === "normal";
   const reconnectAction =
     entry.authType === "oauth"
