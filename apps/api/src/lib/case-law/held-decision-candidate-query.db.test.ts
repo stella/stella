@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -14,6 +15,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { propertyTestTimeout } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import {
@@ -23,7 +25,10 @@ import {
   relations,
 } from "@/api/db/schema";
 import { observeDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
-import { matchHostDecisionsTx } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import {
+  matchHostDecisionsTx,
+  readHostMatch,
+} from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
@@ -33,6 +38,7 @@ import {
 } from "@/api/lib/case-law/held-decision-candidate-query";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { HELD_DECISION_AMBIGUOUS_CANDIDATES_MAX } from "@/api/lib/legal-search/held-decision-attachment-values";
+import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -112,15 +118,20 @@ const fixture = async (index: number) => {
       input: plainTextIngestionResult(observedInput),
       heldDecisionAttachment: policy,
     }).unwrap();
-    return await runExclusiveCitationGraphTransaction(
+    const options = {
+      sourceId: collection.id,
+      declaration: policy,
+      observation,
+    };
+    const matched = await runExclusiveCitationGraphTransaction(
       createIngestionRoleScopedDb(db),
-      async (tx) =>
-        await matchHostDecisionsTx(tx, {
-          sourceId: collection.id,
-          declaration: policy,
-          observation,
-        }),
+      async (tx) => await matchHostDecisionsTx(tx, options),
     );
+    // A read-only caller's match answers what the writer's does.
+    expect(
+      await readHostMatch(createIngestionRoleScopedDb(db), options),
+    ).toEqual(matched);
+    return matched;
   };
   return {
     publisher,
@@ -132,6 +143,30 @@ const fixture = async (index: number) => {
     ecli: `ECLI:US:SCOTUS:2024:${index}`,
   };
 };
+
+test("the read-only host match leaves even a writer's transaction it is handed unable to write", async () => {
+  const f = await fixture(23);
+  await f.host();
+  const observation = observeDecision({
+    sourceId: f.collection.id,
+    input: plainTextIngestionResult(f.input),
+    heldDecisionAttachment: f.declaration,
+  }).unwrap();
+  const refused = await rejectionOf(
+    createIngestionRoleScopedDb(db)(async (tx) => {
+      await readHostMatch(async (read) => await read(tx), {
+        sourceId: f.collection.id,
+        declaration: f.declaration,
+        observation,
+      });
+      await tx
+        .update(caseLawDecisions)
+        .set({ updatedAt: sql`${caseLawDecisions.updatedAt}` })
+        .where(sql`false`);
+    }),
+  );
+  expect(getPgErrorCode(refused)).toBe(PG_ERROR.READ_ONLY_SQL_TRANSACTION);
+});
 
 test("an independently registered non-Czech publisher outside attachment policy prevents own creation", async () => {
   const f = await fixture(1);
