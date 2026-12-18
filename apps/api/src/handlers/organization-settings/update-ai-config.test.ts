@@ -1237,3 +1237,260 @@ describe("Azure AI Foundry settings", () => {
     }
   });
 });
+
+describe("OpenAI-compatible server settings", () => {
+  const ENDPOINT = "https://models.example.com/v1";
+  const CHAT_MODEL = {
+    id: "local-chat",
+    toolCalling: "supported",
+    replyStart: "answer",
+    contextWindowTokens: 32_768,
+  } as const;
+  const FAST_MODEL = {
+    id: "local-fast",
+    toolCalling: "unsupported",
+    replyStart: "reasoning",
+    contextWindowTokens: 8192,
+  } as const;
+  const compatibleOverrides = {
+    fast: { provider: "openai_compatible", modelId: FAST_MODEL.id },
+    chat: { provider: "openai_compatible", modelId: CHAT_MODEL.id },
+    reasoning: { provider: "openai_compatible", modelId: CHAT_MODEL.id },
+  } as const;
+
+  /** The server lists `served`; every probe request is recorded. */
+  const recordProbes = (served: readonly string[]) => {
+    const requests: { url: string; authorization: string | null }[] = [];
+    const probe = spyOn(outbound, "safeOutboundFetchBytes").mockImplementation(
+      async (options) => {
+        requests.push({
+          url: String(options.url),
+          authorization: new Headers(options.headers).get("authorization"),
+        });
+        return Result.ok({
+          body: new TextEncoder().encode(
+            JSON.stringify({ data: served.map((id) => ({ id })) }),
+          ).buffer,
+          headers: new Headers(),
+          ok: true,
+          status: 200,
+        });
+      },
+    );
+    return { probe, requests };
+  };
+
+  const save = async (
+    db: ReturnType<typeof createSettingsDb>,
+    body: UpdateContext["body"],
+  ) =>
+    await updateAIConfig.handler(
+      createTestHandlerContext<UpdateContext>({
+        scopedDb: NO_DB,
+        audit: auditRecorderDouble(),
+        safeDb: db.safeDb,
+        body,
+      }),
+    );
+
+  const savedProviders = async (db: ReturnType<typeof createSettingsDb>) => {
+    const written = db.written() ?? panic("Expected saved settings");
+    return (
+      await decryptAIConfig(
+        toSafeId<"organization">("org_test"),
+        written.aiConfigEncrypted,
+        written.aiConfigIv,
+      )
+    ).providers;
+  };
+
+  const storedKeyless: OrgAIConfig = {
+    providers: [
+      {
+        provider: "openai_compatible",
+        apiKey: "stored-server-key",
+        baseURL: ENDPOINT,
+        models: [CHAT_MODEL, FAST_MODEL],
+      },
+    ],
+    overrideModels: compatibleOverrides,
+    decision: null,
+  };
+
+  test("a server without a key is validated with one GET of its models and stored with them", async () => {
+    const { probe, requests } = recordProbes([CHAT_MODEL.id, FAST_MODEL.id]);
+    try {
+      const db = createSettingsDb();
+      const result = await save(db, {
+        providers: [
+          {
+            provider: "openai_compatible",
+            endpoint: `${ENDPOINT}/`,
+            models: [CHAT_MODEL, FAST_MODEL],
+          },
+        ],
+        overrideModels: compatibleOverrides,
+      });
+      expect(result).toMatchObject({
+        providers: [
+          {
+            provider: "openai_compatible",
+            region: "global",
+            endpoint: ENDPOINT,
+            openAICompatibleModels: {
+              status: "validated",
+              models: [CHAT_MODEL, FAST_MODEL],
+            },
+          },
+        ],
+        overrideModels: compatibleOverrides,
+      });
+      expect(JSON.stringify(result)).not.toContain("apiKeyMasked");
+      expect(requests).toEqual([
+        { url: `${ENDPOINT}/models`, authorization: null },
+      ]);
+      expect(await savedProviders(db)).toEqual([
+        {
+          provider: "openai_compatible",
+          baseURL: ENDPOINT,
+          models: [CHAT_MODEL, FAST_MODEL],
+        },
+      ]);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("a model the server does not serve is refused before writing", async () => {
+    const { probe } = recordProbes([CHAT_MODEL.id]);
+    try {
+      const db = createSettingsDb();
+      const result = await save(db, {
+        providers: [
+          {
+            provider: "openai_compatible",
+            apiKey: "server-key",
+            endpoint: ENDPOINT,
+            models: [CHAT_MODEL, FAST_MODEL],
+          },
+        ],
+        overrideModels: compatibleOverrides,
+      });
+      expect(result).toMatchObject({ code: 400 });
+      expect(JSON.stringify(result)).toContain(FAST_MODEL.id);
+      expect(JSON.stringify(result)).not.toContain("server-key");
+      expect(db.written()).toBeUndefined();
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("an omitted key and models keep the stored ones; null removes the key", async () => {
+    const { probe, requests } = recordProbes([CHAT_MODEL.id, FAST_MODEL.id]);
+    try {
+      const kept = createSettingsDb("global", storedKeyless);
+      await save(kept, {
+        providers: [{ provider: "openai_compatible" }],
+        overrideModels: compatibleOverrides,
+      });
+      expect(await savedProviders(kept)).toEqual(storedKeyless.providers);
+      // Nothing the check reads changed, so nothing was sent.
+      expect(requests).toHaveLength(0);
+
+      const removed = createSettingsDb("global", storedKeyless);
+      await save(removed, {
+        providers: [{ provider: "openai_compatible", apiKey: null }],
+        overrideModels: compatibleOverrides,
+      });
+      expect(await savedProviders(removed)).toEqual([
+        {
+          provider: "openai_compatible",
+          baseURL: ENDPOINT,
+          models: [CHAT_MODEL, FAST_MODEL],
+        },
+      ]);
+      expect(requests).toEqual([
+        { url: `${ENDPOINT}/models`, authorization: null },
+      ]);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("refuses fields of other providers, a regional setting, a private endpoint and the PDF role", async () => {
+    const { probe, requests } = recordProbes([CHAT_MODEL.id, FAST_MODEL.id]);
+    try {
+      for (const body of [
+        {
+          providers: [
+            {
+              provider: "openai_compatible",
+              endpoint: ENDPOINT,
+              models: [CHAT_MODEL],
+              region: "eu",
+            },
+          ],
+        },
+        {
+          providers: [
+            {
+              provider: "openai_compatible",
+              endpoint: ENDPOINT,
+              models: [CHAT_MODEL],
+              deployments: [{ name: "chat-prod", family: "openai" }],
+            },
+          ],
+        },
+        {
+          providers: [
+            { provider: "google", apiKey: "google-key", models: [CHAT_MODEL] },
+          ],
+        },
+        // Private and loopback servers need the operator's allowlist.
+        {
+          providers: [
+            {
+              provider: "openai_compatible",
+              endpoint: "http://10.0.0.5:8000/v1",
+              models: [CHAT_MODEL],
+            },
+          ],
+        },
+        {
+          providers: [
+            {
+              provider: "openai_compatible",
+              endpoint: "https://localhost:8443/v1",
+              models: [CHAT_MODEL],
+            },
+          ],
+        },
+      ] satisfies UpdateContext["body"][]) {
+        const db = createSettingsDb();
+        expect(await save(db, body)).toMatchObject({ code: 400 });
+        expect(db.written()).toBeUndefined();
+      }
+      expect(requests).toHaveLength(0);
+
+      const pdf = createSettingsDb();
+      expect(
+        await save(pdf, {
+          providers: [
+            {
+              provider: "openai_compatible",
+              endpoint: ENDPOINT,
+              models: [CHAT_MODEL, FAST_MODEL],
+            },
+          ],
+          overrideModels: {
+            ...compatibleOverrides,
+            pdf: { provider: "openai_compatible", modelId: CHAT_MODEL.id },
+          },
+        }),
+      ).toMatchObject({ code: 400 });
+      expect(pdf.written()).toBeUndefined();
+    } finally {
+      probe.mockRestore();
+    }
+  });
+});

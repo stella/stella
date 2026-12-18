@@ -22,13 +22,10 @@ import {
   resolveOrgAIModelForOverrideGroup,
   supportsRegion,
 } from "@/api/lib/ai-config";
-import {
-  decryptAIConfig,
-  encryptAIConfig,
-  maskApiKey,
-} from "@/api/lib/ai-config-crypto";
+import { decryptAIConfig, encryptAIConfig } from "@/api/lib/ai-config-crypto";
 import {
   decisionModelResponse,
+  providerKeyResponse,
   providerResponseExtras,
   providerResponseRegion,
   storedAIConfigUnreadableError,
@@ -55,6 +52,12 @@ import type {
 import { createSafeId } from "@/api/lib/branded-types";
 import { OPTIONAL_ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  normalizeOpenAICompatibleBaseURL,
+  openAICompatibleModelsSchema,
+} from "@/api/lib/openai-compatible/config";
+import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
+import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
 import { isAllowedOrgModelForTask } from "@/api/lib/tanstack-ai-models";
 import { probeDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 
@@ -66,7 +69,11 @@ type BYOKProvider = OrganizationAIProvider;
 
 const providerBody = v.object({
   provider: v.picklist(BYOK_PROVIDER_VALUES),
-  apiKey: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(4096))),
+  // Absent keeps the stored key. Null removes it, for an OpenAI-compatible
+  // server that takes none.
+  apiKey: v.optional(
+    v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(4096))),
+  ),
   anthropicWorkspaceId: v.optional(
     v.pipe(
       v.string(),
@@ -75,9 +82,12 @@ const providerBody = v.object({
     ),
   ),
   region: v.optional(v.picklist(["global", "eu", "ch"])),
-  // Azure AI Foundry only. Absent keeps the stored value.
+  // Azure AI Foundry and OpenAI-compatible servers only. Absent keeps the
+  // stored value.
   endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
   deployments: v.optional(azureFoundryDeploymentsInputSchema),
+  // OpenAI-compatible servers only. Absent keeps the stored models.
+  models: v.optional(openAICompatibleModelsSchema),
 });
 
 const modelSelectionBody = v.object({
@@ -363,7 +373,7 @@ const updateAIConfig = createSafeRootHandler(
     return Result.ok({
       providers: orgConfig.providers.map((providerConfig) => ({
         provider: providerConfig.provider,
-        apiKeyMasked: maskApiKey(providerConfig.apiKey),
+        ...providerKeyResponse(providerConfig),
         region: providerResponseRegion(providerConfig),
         ...providerResponseExtras(providerConfig),
       })),
@@ -418,12 +428,97 @@ const firstUnassignedRole = (
 
 type ProviderConfigInput = {
   provider: BYOKProvider;
-  apiKey?: string | undefined;
+  apiKey?: string | null | undefined;
   anthropicWorkspaceId?: string | undefined;
   region?: DataRegion | undefined;
   endpoint?: string | undefined;
   deployments?: readonly AzureFoundryDeploymentInput[] | undefined;
+  models?: readonly OpenAICompatibleModel[] | undefined;
 };
+
+type OpenAICompatibleProviderConfig = Extract<
+  OrgAIProviderConfig,
+  { provider: "openai_compatible" }
+>;
+
+/**
+ * An OpenAI-compatible server's config from a save: its endpoint and models,
+ * each kept from the stored config when the save leaves it out, and its key
+ * (the entered one, the stored one, removed with null, or none).
+ */
+const resolveOpenAICompatibleConfig = ({
+  existingProvider,
+  providerInput,
+}: {
+  existingProvider: OrgAIProviderConfig | undefined;
+  providerInput: ProviderConfigInput;
+}):
+  | { valid: true; config: OpenAICompatibleProviderConfig }
+  | { valid: false; error: string } => {
+  if (
+    providerInput.anthropicWorkspaceId !== undefined ||
+    providerInput.deployments !== undefined ||
+    (providerInput.region !== undefined && providerInput.region !== "global")
+  ) {
+    return {
+      valid: false,
+      error:
+        "An OpenAI-compatible server takes an endpoint, models and an optional key",
+    };
+  }
+  const existing =
+    existingProvider?.provider === "openai_compatible"
+      ? existingProvider
+      : undefined;
+  const endpoint = providerInput.endpoint?.trim() || existing?.baseURL;
+  if (!endpoint) {
+    return {
+      valid: false,
+      error: "Endpoint is required for openai_compatible",
+    };
+  }
+  const normalized = normalizeOpenAICompatibleBaseURL(
+    endpoint,
+    openAICompatibleNetworkPolicy(),
+  );
+  if (!normalized.ok) {
+    return { valid: false, error: normalized.error };
+  }
+  const models = providerInput.models ?? existing?.models;
+  if (models === undefined) {
+    return {
+      valid: false,
+      error: "Add at least one model for openai_compatible",
+    };
+  }
+  const apiKey =
+    providerInput.apiKey === null
+      ? undefined
+      : providerInput.apiKey?.trim() || existing?.apiKey;
+  return {
+    valid: true,
+    config: {
+      provider: "openai_compatible",
+      ...(apiKey === undefined ? {} : { apiKey }),
+      baseURL: normalized.baseURL,
+      models: [...models],
+    },
+  };
+};
+
+/**
+ * Whether a resolved OpenAI-compatible config differs from the stored one in
+ * anything its validation checks: the endpoint, the key, or the served ids.
+ */
+const openAICompatibleConfigChanged = (
+  config: OpenAICompatibleProviderConfig,
+  existing: OrgAIProviderConfig | undefined,
+): boolean =>
+  existing?.provider !== "openai_compatible" ||
+  config.baseURL !== existing.baseURL ||
+  config.apiKey !== existing.apiKey ||
+  config.models.map(({ id }) => id).join("\n") !==
+    existing.models.map(({ id }) => id).join("\n");
 
 type AzureFoundryProviderConfig = Extract<
   OrgAIProviderConfig,
@@ -574,6 +669,116 @@ type ProviderConfigResult =
     }
   | { valid: false; error: string };
 
+type ResolveProviderConfigArgs = {
+  providerInput: ProviderConfigInput;
+  existingProvider: OrgAIConfig["providers"][number] | undefined;
+};
+
+/** One provider's config to store: the submitted fields over the stored ones. */
+const resolveProviderConfig = ({
+  providerInput,
+  existingProvider,
+}: ResolveProviderConfigArgs):
+  | { valid: true; config: TanStackBYOKProviderConfig }
+  | { valid: false; error: string } => {
+  if (providerInput.provider === "openai_compatible") {
+    return resolveOpenAICompatibleConfig({ existingProvider, providerInput });
+  }
+  if (providerInput.models !== undefined) {
+    return {
+      valid: false,
+      error: "Models are listed only for an OpenAI-compatible server",
+    };
+  }
+  const apiKey =
+    (providerInput.apiKey ?? undefined)?.trim() || existingProvider?.apiKey;
+
+  if (!apiKey) {
+    return {
+      valid: false,
+      error: `API key is required for ${providerInput.provider}`,
+    };
+  }
+
+  const existingRegion =
+    existingProvider?.provider === providerInput.provider &&
+    existingProvider.provider !== "azure_foundry"
+      ? existingProvider.region
+      : undefined;
+
+  const region = providerInput.region ?? existingRegion ?? "global";
+  if (region !== "global" && !supportsRegion(providerInput.provider)) {
+    return {
+      valid: false,
+      error: `The selected endpoint setting is not supported by ${providerInput.provider}. Use global.`,
+    };
+  }
+
+  if (providerInput.provider === "azure_foundry") {
+    if (providerInput.anthropicWorkspaceId !== undefined) {
+      return {
+        valid: false,
+        error: "Workspace ID is supported only for Anthropic",
+      };
+    }
+    const resolved = resolveAzureFoundryConfig({
+      apiKey,
+      existingProvider,
+      providerInput,
+    });
+    if (!resolved.valid) {
+      return resolved;
+    }
+    return { valid: true, config: resolved.config };
+  }
+  if (
+    providerInput.endpoint !== undefined ||
+    providerInput.deployments !== undefined
+  ) {
+    return {
+      valid: false,
+      error: "Endpoint and deployments are supported only for Azure AI Foundry",
+    };
+  }
+
+  if (providerInput.provider === "anthropic") {
+    const existingAnthropicWorkspaceId =
+      existingProvider?.provider === "anthropic"
+        ? existingProvider.anthropicWorkspaceId
+        : undefined;
+    let anthropicWorkspaceId = providerInput.apiKey
+      ? undefined
+      : existingAnthropicWorkspaceId;
+    if (providerInput.anthropicWorkspaceId !== undefined) {
+      anthropicWorkspaceId =
+        providerInput.anthropicWorkspaceId.trim() || undefined;
+    }
+    return {
+      valid: true,
+      config: {
+        provider: "anthropic",
+        apiKey,
+        region,
+        anthropicWorkspaceId,
+      },
+    };
+  }
+  if (providerInput.anthropicWorkspaceId !== undefined) {
+    return {
+      valid: false,
+      error: "Workspace ID is supported only for Anthropic",
+    };
+  }
+  return {
+    valid: true,
+    config: {
+      provider: providerInput.provider,
+      apiKey,
+      region,
+    },
+  };
+};
+
 const resolveProviderConfigs = (
   providers: readonly ProviderConfigInput[],
   existingConfig: OrgAIConfig | undefined,
@@ -601,92 +806,14 @@ const resolveProviderConfigs = (
     }
     seenProviders.add(providerInput.provider);
 
-    const existingProvider = existingProvidersByProvider.get(
-      providerInput.provider,
-    );
-    const apiKey = providerInput.apiKey?.trim() || existingProvider?.apiKey;
-
-    if (!apiKey) {
-      return {
-        valid: false,
-        error: `API key is required for ${providerInput.provider}`,
-      };
-    }
-
-    const existingRegion =
-      existingProvider?.provider === providerInput.provider &&
-      existingProvider.provider !== "azure_foundry"
-        ? existingProvider.region
-        : undefined;
-
-    const region = providerInput.region ?? existingRegion ?? "global";
-    if (region !== "global" && !supportsRegion(providerInput.provider)) {
-      return {
-        valid: false,
-        error: `The selected endpoint setting is not supported by ${providerInput.provider}. Use global.`,
-      };
-    }
-
-    if (providerInput.provider === "azure_foundry") {
-      if (providerInput.anthropicWorkspaceId !== undefined) {
-        return {
-          valid: false,
-          error: "Workspace ID is supported only for Anthropic",
-        };
-      }
-      const resolved = resolveAzureFoundryConfig({
-        apiKey,
-        existingProvider,
-        providerInput,
-      });
-      if (!resolved.valid) {
-        return resolved;
-      }
-      resolvedProviders.push(resolved.config);
-      continue;
-    }
-    if (
-      providerInput.endpoint !== undefined ||
-      providerInput.deployments !== undefined
-    ) {
-      return {
-        valid: false,
-        error:
-          "Endpoint and deployments are supported only for Azure AI Foundry",
-      };
-    }
-
-    if (providerInput.provider === "anthropic") {
-      const existingAnthropicWorkspaceId =
-        existingProvider?.provider === "anthropic"
-          ? existingProvider.anthropicWorkspaceId
-          : undefined;
-      let anthropicWorkspaceId = providerInput.apiKey
-        ? undefined
-        : existingAnthropicWorkspaceId;
-      if (providerInput.anthropicWorkspaceId !== undefined) {
-        anthropicWorkspaceId =
-          providerInput.anthropicWorkspaceId.trim() || undefined;
-      }
-      resolvedProviders.push({
-        provider: "anthropic",
-        apiKey,
-        region,
-        anthropicWorkspaceId,
-      });
-      continue;
-    }
-    if (providerInput.anthropicWorkspaceId !== undefined) {
-      return {
-        valid: false,
-        error: "Workspace ID is supported only for Anthropic",
-      };
-    }
-    resolvedProviders.push({
-      provider: providerInput.provider,
-      apiKey,
-      region,
+    const resolved = resolveProviderConfig({
+      providerInput,
+      existingProvider: existingProvidersByProvider.get(providerInput.provider),
     });
+    if (!resolved.valid) {
+      return resolved;
+    }
+    resolvedProviders.push(resolved.config);
   }
 
   return { valid: true, providers: resolvedProviders };
@@ -842,6 +969,14 @@ const shouldValidateProviderConfig = ({
       ),
     );
   }
+  if (providerConfig.provider === "openai_compatible") {
+    return openAICompatibleConfigChanged(
+      providerConfig,
+      existingConfig?.providers.find(
+        ({ provider }) => provider === "openai_compatible",
+      ),
+    );
+  }
   return false;
 };
 
@@ -860,21 +995,32 @@ const validateProviderKey = async (
   providerConfig: TanStackBYOKProviderConfig,
   permit: ThirdPartyOutboundPermit,
 ): Promise<ValidationResult> =>
-  await probeProvider({
-    apiKey: providerConfig.apiKey,
-    anthropicWorkspaceId:
-      providerConfig.provider === "anthropic"
-        ? providerConfig.anthropicWorkspaceId
-        : undefined,
-    ...(providerConfig.provider === "azure_foundry"
+  await probeProvider(
+    providerConfig.provider === "openai_compatible"
       ? {
+          apiKey: providerConfig.apiKey,
           endpoint: providerConfig.baseURL,
-          azureDeployments: providerConfig.deployments,
+          openAICompatibleModels: providerConfig.models,
+          permit,
+          provider: providerConfig.provider,
+          timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,
         }
-      : {}),
-    permit,
-    provider: providerConfig.provider,
-    timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,
-  });
+      : {
+          apiKey: providerConfig.apiKey,
+          anthropicWorkspaceId:
+            providerConfig.provider === "anthropic"
+              ? providerConfig.anthropicWorkspaceId
+              : undefined,
+          ...(providerConfig.provider === "azure_foundry"
+            ? {
+                endpoint: providerConfig.baseURL,
+                azureDeployments: providerConfig.deployments,
+              }
+            : {}),
+          permit,
+          provider: providerConfig.provider,
+          timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,
+        },
+  );
 
 export default updateAIConfig;

@@ -19,6 +19,7 @@ import type {
 
 import type { UsageServiceTier } from "@/api/db/schema";
 import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
+import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
 
 export type DataRegion = "eu" | "global" | "ch";
 export type AIRequestServiceTier = UsageServiceTier;
@@ -100,7 +101,10 @@ export type OrgDecisionModelConfig =
     };
 
 type StandardOrgAIProviderConfig = {
-  provider: Exclude<AIProvider, "azure_foundry" | "huggingface" | "anthropic">;
+  provider: Exclude<
+    AIProvider,
+    "azure_foundry" | "openai_compatible" | "huggingface" | "anthropic"
+  >;
   /** Decrypted API key. */
   apiKey: string;
   /** Stored endpoint selection; validated against the provider on save. */
@@ -134,6 +138,20 @@ type AzureFoundryOrgAIProviderConfig = {
   deployments?: AzureFoundryDeployment[] | undefined;
 };
 
+type OpenAICompatibleOrgAIProviderConfig = {
+  provider: "openai_compatible";
+  /** Decrypted API key; absent when the server takes none. */
+  apiKey?: string | undefined;
+  /**
+   * The server's API root (`<origin><path>`, no trailing slash). Read it
+   * through `openAICompatibleConfigState`, which applies the current
+   * network policy.
+   */
+  baseURL: string;
+  /** The models the server served when the config was saved. */
+  models: OpenAICompatibleModel[];
+};
+
 type HuggingFaceOrgAIProviderConfig = {
   provider: "huggingface";
   /** Decrypted API key (HF user token or Inference Endpoint token). */
@@ -149,6 +167,7 @@ export type OrgAIProviderConfig =
   | StandardOrgAIProviderConfig
   | AnthropicOrgAIProviderConfig
   | AzureFoundryOrgAIProviderConfig
+  | OpenAICompatibleOrgAIProviderConfig
   | HuggingFaceOrgAIProviderConfig;
 
 export type OrgAIModelSelection = {
@@ -182,6 +201,7 @@ const normalizeOrgAIProviderConfig = (
           ? {}
           : { deployments: config.deployments }),
       };
+    case "openai_compatible":
     case "huggingface":
       return config;
     case "google":
@@ -190,7 +210,6 @@ const normalizeOrgAIProviderConfig = (
     case "anthropic":
     case "bedrock":
     case "mistral":
-    case "openai_compatible":
       return {
         ...config,
         region: normalizeProviderRegion(config.provider, config.region),

@@ -31,6 +31,7 @@ import type {
   OrganizationAIProvider,
   ReasoningEffort,
 } from "@stll/ai-catalog";
+import { deploymentWireProvider } from "@stll/ai-catalog/deployment-capabilities";
 import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 import { sleep } from "@stll/concurrency/sleep";
 import { withTimeout } from "@stll/concurrency/with-timeout";
@@ -3022,6 +3023,7 @@ const anthropicThinking = (
     case "mistral":
     case "openai":
     case "openrouter":
+    case "openai_compatible":
       return undefined;
     default:
       model satisfies never;
@@ -3339,6 +3341,17 @@ export const mergeGenerationOptions = ({
           model satisfies never;
           return panic("Unhandled Azure AI Foundry model family");
       }
+    case "openai_compatible":
+      return {
+        ...model.modelOptions,
+        ...(maxOutputTokens === undefined
+          ? {}
+          : {
+              [OUTPUT_CEILING_OPTION[deploymentWireProvider(model.deployment)]]:
+                maxOutputTokens,
+            }),
+        ...temperatureOverride,
+      };
     default: {
       model satisfies never;
       return panic(`Unhandled model: ${String(model)}`);

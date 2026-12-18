@@ -30,8 +30,12 @@ import {
   isOutboundTransportFailure,
   SafeOutboundFetchError,
 } from "@/api/lib/safe-outbound-fetch";
+import { normalizeOpenAICompatibleBaseURL } from "@/api/lib/openai-compatible/config";
+import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
+import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
 import type {
   BoundedMetadataTransferPolicy,
+  OutboundNetworkPolicy,
   SafeOutboundFetchBody,
   SafeOutboundFetchResponse,
   SafeOutboundHeaders,
@@ -45,6 +49,7 @@ type ProbeFetch = (
     body?: SafeOutboundFetchBody;
     headers?: SafeOutboundHeaders;
     method?: string;
+    network?: OutboundNetworkPolicy;
     permit: ThirdPartyOutboundPermit;
     url: string | URL;
   } & (
@@ -65,6 +70,7 @@ const PROVIDER_PROBE_VALUES = [
   "anthropic",
   "bedrock",
   "mistral",
+  "openai_compatible",
   "huggingface",
 ] as const;
 
@@ -106,7 +112,10 @@ type ProbeTarget = {
 };
 
 const PROBE_TARGETS: Record<
-  Exclude<ProviderProbeValue, "azure_foundry" | "huggingface">,
+  Exclude<
+    ProviderProbeValue,
+    "azure_foundry" | "openai_compatible" | "huggingface"
+  >,
   (apiKey: string) => ProbeTarget
 > = {
   google: (apiKey) => ({
@@ -148,6 +157,7 @@ const PROVIDER_LABELS: Record<ProviderProbeValue, string> = {
   azure_foundry: "Azure AI Foundry",
   openrouter: "OpenRouter",
   mistral: "Mistral",
+  openai_compatible: "The OpenAI-compatible server",
   huggingface: "Hugging Face",
 };
 
@@ -160,6 +170,7 @@ const PROVIDER_REJECTED_SETTING = {
   azure_foundry: "key, endpoint or deployment",
   openrouter: "key",
   mistral: "key",
+  openai_compatible: "key or endpoint",
   huggingface: "key or endpoint",
 } as const satisfies Record<ProviderProbeValue, string>;
 
@@ -177,7 +188,7 @@ const parseJsonBody = (
 
 const extractDetail = (
   response: SafeOutboundFetchResponse,
-  apiKey: string,
+  secrets: readonly string[],
 ): string | undefined => {
   const body = parseJsonBody(response);
   if (!body) {
@@ -185,25 +196,26 @@ const extractDetail = (
   }
   const errorField = body["error"];
   if (typeof errorField === "string") {
-    return sanitizeCredentialText(errorField, [apiKey]).text;
+    return sanitizeCredentialText(errorField, secrets).text;
   }
   if (isRecord(errorField) && typeof errorField["message"] === "string") {
-    return sanitizeCredentialText(errorField["message"], [apiKey]).text;
+    return sanitizeCredentialText(errorField["message"], secrets).text;
   }
   if (typeof body["message"] === "string") {
-    return sanitizeCredentialText(body["message"], [apiKey]).text;
+    return sanitizeCredentialText(body["message"], secrets).text;
   }
   return undefined;
 };
 
 type ProviderProbeFailureOptions = {
-  apiKey: string;
+  /** Credentials the request carried, redacted from the provider's reply. */
+  secrets: readonly string[];
   provider: ProviderProbeValue;
   response: SafeOutboundFetchResponse;
 };
 
 const providerProbeFailure = ({
-  apiKey,
+  secrets,
   provider,
   response,
 }: ProviderProbeFailureOptions): ProviderProbeFailure => {
@@ -219,7 +231,7 @@ const providerProbeFailure = ({
   if (code === undefined && isRetryLaterStatus(response.status)) {
     return unavailable();
   }
-  const detail = extractDetail(response, apiKey);
+  const detail = extractDetail(response, secrets);
   if (
     detail !== undefined &&
     Buffer.byteLength(detail) > PROVIDER_ERROR_TEXT_MAX_BYTES
@@ -244,15 +256,43 @@ const providerProbeFailure = ({
  * deployments it must expose, and how the probe reaches it.
  */
 export type ProbeProviderOptions = {
-  apiKey: string;
   permit: ThirdPartyOutboundPermit;
-  provider: ProviderProbeValue;
   anthropicWorkspaceId?: string | undefined;
   endpoint?: string | undefined;
   /** The Azure AI Foundry deployments to call, each on its family's API. */
   azureDeployments?: readonly AzureFoundryProbeInput[] | undefined;
   timeoutMs?: number;
   fetchBytes?: ProbeFetch;
+} & (
+  | {
+      provider: Exclude<ProviderProbeValue, "openai_compatible">;
+      apiKey: string;
+    }
+  | {
+      provider: "openai_compatible";
+      /** Absent when the server takes no key. */
+      apiKey: string | undefined;
+      /** The models the organization lists, each of which must be served. */
+      openAICompatibleModels: readonly Pick<OpenAICompatibleModel, "id">[];
+      network?: OutboundNetworkPolicy;
+    }
+);
+
+export const probeProvider = async (
+  options: ProbeProviderOptions,
+): Promise<ProviderProbeResult> => {
+  if (options.provider === "openai_compatible") {
+    return await probeOpenAICompatible({
+      apiKey: options.apiKey,
+      endpoint: options.endpoint,
+      models: options.openAICompatibleModels,
+      network: options.network ?? openAICompatibleNetworkPolicy(),
+      fetchBytes: options.fetchBytes ?? safeOutboundFetchBytes,
+      permit: options.permit,
+      timeoutMs: options.timeoutMs ?? DEFAULT_VALIDATION_TIMEOUT_MS,
+    });
+  }
+  return await probeKeyedProvider(options);
 };
 
 const probeFetchFailure = (
@@ -276,7 +316,7 @@ const probeFetchFailure = (
       };
 };
 
-export const probeProvider = async ({
+const probeKeyedProvider = async ({
   apiKey,
   provider,
   permit,
@@ -285,7 +325,9 @@ export const probeProvider = async ({
   azureDeployments,
   timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
   fetchBytes = safeOutboundFetchBytes,
-}: ProbeProviderOptions): Promise<ProviderProbeResult> => {
+}: Extract<ProbeProviderOptions, { apiKey: string }> & {
+  provider: Exclude<ProviderProbeValue, "openai_compatible">;
+}): Promise<ProviderProbeResult> => {
   if (provider === "anthropic" && apiKey.startsWith("sk-ant-oat")) {
     return {
       valid: false,
@@ -344,7 +386,11 @@ export const probeProvider = async ({
     return { valid: true };
   }
 
-  return providerProbeFailure({ apiKey, provider, response: response.value });
+  return providerProbeFailure({
+    secrets: [apiKey],
+    provider,
+    response: response.value,
+  });
 };
 
 const probeHuggingFace = async ({
@@ -392,10 +438,107 @@ const probeHuggingFace = async ({
   }
 
   return providerProbeFailure({
-    apiKey,
+    secrets: [apiKey],
     provider: "huggingface",
     response: response.value,
   });
+};
+
+/** How many served model ids a failed check names. */
+const LISTED_SERVED_MODELS_MAX = 10;
+
+const servedModelIds = (
+  response: SafeOutboundFetchResponse,
+): readonly string[] | undefined => {
+  const data = parseJsonBody(response)?.["data"];
+  if (!Array.isArray(data)) {
+    return undefined;
+  }
+  return data.flatMap((entry: unknown) => {
+    const id = isRecord(entry) ? entry["id"] : undefined;
+    return typeof id === "string" ? [id] : [];
+  });
+};
+
+/**
+ * Validate an organization's OpenAI-compatible server with one cheap
+ * request, `GET <base URL>/models`, through the same transport and network
+ * policy as its model requests: the endpoint must answer as an OpenAI
+ * models list with the key (if any), and serve every model listed.
+ */
+const probeOpenAICompatible = async ({
+  apiKey,
+  endpoint,
+  models,
+  network,
+  fetchBytes,
+  permit,
+  timeoutMs,
+}: {
+  apiKey: string | undefined;
+  endpoint: string | undefined;
+  models: readonly Pick<OpenAICompatibleModel, "id">[];
+  network: OutboundNetworkPolicy;
+  fetchBytes: ProbeFetch;
+  permit: ThirdPartyOutboundPermit;
+  timeoutMs: number;
+}): Promise<ProviderProbeResult> => {
+  const trimmed = endpoint?.trim();
+  if (!trimmed) {
+    return { valid: false, error: "The server's base URL is required" };
+  }
+  if (models.length === 0) {
+    return { valid: false, error: "Add at least one model" };
+  }
+  const normalized = normalizeOpenAICompatibleBaseURL(trimmed, network);
+  if (!normalized.ok) {
+    return { valid: false, error: normalized.error };
+  }
+  const response = await fetchBytes({
+    permit,
+    url: new URL(`${normalized.baseURL}/models`),
+    ...(apiKey === undefined
+      ? {}
+      : { headers: { Authorization: `Bearer ${apiKey}` } }),
+    maxBytes: PROBE_MAX_BYTES,
+    method: "GET",
+    network,
+    timeoutMs,
+  });
+  if (Result.isError(response)) {
+    throw response.error;
+  }
+  if (!response.value.ok) {
+    return providerProbeFailure({
+      secrets: apiKey === undefined ? [] : [apiKey],
+      provider: "openai_compatible",
+      response: response.value,
+    });
+  }
+  const served = servedModelIds(response.value);
+  if (served === undefined) {
+    return {
+      valid: false,
+      error:
+        "The endpoint did not answer with an OpenAI models list. Enter the " +
+        "server's API root, which usually ends in /v1.",
+    };
+  }
+  const missing = models.filter(({ id }) => !served.includes(id));
+  if (missing.length === 0) {
+    return { valid: true };
+  }
+  const offered = served.slice(0, LISTED_SERVED_MODELS_MAX).join(", ");
+  const more = served.length > LISTED_SERVED_MODELS_MAX ? ", ..." : "";
+  const servedNote =
+    served.length === 0
+      ? "It lists no models."
+      : `It serves: ${offered}${more}.`;
+  const missingIds = missing.map(({ id }) => `"${id}"`).join(", ");
+  return {
+    valid: false,
+    error: `The server does not serve ${missingIds}. ${servedNote}`,
+  };
 };
 
 const AZURE_FOUNDRY_RATE_LIMITED_STATUS = 429;
@@ -508,7 +651,7 @@ const probeAzureFoundryDeployment = async ({
     };
   }
   const failure = providerProbeFailure({
-    apiKey: options.apiKey,
+    secrets: [options.apiKey],
     provider: "azure_foundry",
     response,
   });

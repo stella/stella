@@ -264,15 +264,7 @@ const CHAT_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -352,15 +344,7 @@ const REASONING_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -422,15 +406,7 @@ const PDF_DEFAULTS = {
     rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
   },
   mistral: { kind: "unsupported", reason: "document-input-unsupported" },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {
@@ -502,15 +478,7 @@ const FAST_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
   },
-  openai_compatible: {
-    kind: "candidate",
-    candidate: {
-      modelId: "default",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
-  },
+  openai_compatible: { kind: "organization-deployment" },
   huggingface: {
     kind: "candidate",
     candidate: {

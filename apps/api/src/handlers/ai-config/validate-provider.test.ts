@@ -119,3 +119,37 @@ test("an unreachable provider returns a safe retryable response", async () => {
     budget.mockRestore();
   }
 });
+
+test("only an OpenAI-compatible server may be checked without a key, and only it takes models", async () => {
+  const model = {
+    id: "local-chat",
+    toolCalling: "supported",
+    replyStart: "answer",
+    contextWindowTokens: 32_768,
+  } as const;
+  expect(
+    v.is(validateProviderBody, {
+      provider: "openai_compatible",
+      endpoint: "https://models.example.com/v1",
+      models: [model],
+    }),
+  ).toBe(true);
+  for (const body of [
+    { provider: "openai" },
+    { provider: "google", apiKey: "test-key", models: [model] },
+    { provider: "mistral", apiKey: "test-key", endpoint: "https://x.test/v1" },
+  ] satisfies Context["body"][]) {
+    const result = await validateProvider.handler(
+      createTestHandlerContext<Context>({
+        audit: NO_AUDIT,
+        safeDb: NO_DB,
+        scopedDb: NO_DB,
+        body,
+      }),
+    );
+    expect(result).toMatchObject({
+      code: 400,
+      response: { code: "ai_config_provider_invalid" },
+    });
+  }
+});

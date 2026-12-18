@@ -109,8 +109,12 @@ const mockSafeOutboundFetchBytes = async (
   });
 };
 
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
 const probeProvider = async (
-  options: Omit<ProbeProviderOptions, "fetchBytes" | "permit">,
+  options: DistributiveOmit<ProbeProviderOptions, "fetchBytes" | "permit">,
 ) =>
   await probeProviderImpl({
     ...options,
@@ -774,7 +778,7 @@ const largeModelListOptions = [
 >[];
 
 const assertLargeModelList = async (
-  options: Omit<ProbeProviderOptions, "fetchBytes" | "permit">,
+  options: DistributiveOmit<ProbeProviderOptions, "fetchBytes" | "permit">,
 ) => {
   const body = {
     data: [
@@ -793,7 +797,7 @@ const assertLargeModelList = async (
 };
 
 const assertOversizedError = async (
-  options: Omit<ProbeProviderOptions, "fetchBytes" | "permit">,
+  options: DistributiveOmit<ProbeProviderOptions, "fetchBytes" | "permit">,
 ) => {
   const message = "Neutral provider diagnostic ".repeat(3000);
   nextResponse = { kind: "ok", status: 400, body: { error: { message } } };
